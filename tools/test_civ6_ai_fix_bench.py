@@ -8,9 +8,11 @@ played, so most of what is held here is a game that must NOT count.
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -21,7 +23,7 @@ sys.path.insert(0, str(HERE))
 import civ6_ai_fix_bench as bench  # noqa: E402
 import civ6_play  # noqa: E402
 import live_status  # noqa: E402
-from civ6_control import rival_mods, rivals  # noqa: E402
+from civ6_control import install, rival_mods, rivals  # noqa: E402
 
 
 def major(seat: int, fix: bool, **values) -> dict:
@@ -64,6 +66,18 @@ class Games(unittest.TestCase):
         self.assertAlmostEqual(bench.edge(read, 50, "cities"), 0.0)
         self.assertIsNone(bench.edge(read, 100, "score"), "the game was over by then")
         self.assertIsNone(bench.edge(read, 50, "culture"), "a reading nobody took is not a zero")
+
+    def test_a_trial_against_the_published_build(self) -> None:
+        def both(turn, majors):
+            return [{**m, "fix_rest": "holy|holy|0|0"} if m["player"] in (4, 5) else m for m in majors]
+        named = {"ai_fix_trial": True, "ai_fix_rest": "4,5", "ai_fix_rest_build": "def456"}
+        read = self.read(game(edit=both, **named))
+        self.assertIsNone(read["problem"])
+        block = bench.report([read, self.read(game(), "firaxis-selfplay-2")])["builds"]
+        self.assertEqual(sorted(block), ["abc123abc123 mixed", "abc123abc123 mixed against published def456"])
+        self.assertIn("over the published def456 seats", bench.show(bench.report([read])))
+        self.assertIn("published build had no plan for seat 4", self.read(game(**named), "firaxis-selfplay-3")["problem"])
+        self.assertIn("seat 4 played with the published build", self.read(game(edit=both), "firaxis-selfplay-4")["problem"])
 
     def test_the_seat_the_autoplay_took_is_on_neither_side(self) -> None:
         read = self.read(game(edit=lambda turn, majors: [{**m, "score": 9999} if m["player"] == 0 else m
@@ -141,7 +155,7 @@ class Playing(unittest.TestCase):
 
     def args(self, **more) -> SimpleNamespace:
         return SimpleNamespace(**{"first": 0, "games": 3, "seed": 0, "difficulty": "DIFFICULTY_DEITY",
-                                  "extra": [], "plan": False, "lineups": "mixed,strong", **more})
+                                  "extra": [], "plan": False, "trial": False, "rest": "stock", "lineups": "mixed,strong", **more})
 
     def test_the_operator_s_halt_starts_nothing(self) -> None:
         started: list = []
@@ -166,6 +180,79 @@ class Playing(unittest.TestCase):
         self.assertEqual([bench.lineup(i, ["mixed", "strong"]) for i in range(6)],
                          ["mixed", "mixed", "strong", "strong", "mixed", "mixed"])
 
+    def test_choose_ai_reaches_the_actual_create_game_database(self) -> None:
+        # Run the files referenced by the installed FrontEnd action. A value in
+        # the control Lua alone cannot change the Create Game screen on macOS.
+        for mode in ("strong", "jack", "holy", "tourist", "moonshot", "swing", "siege", "mixed"):
+            words = bench.command((1, 3, 5), mode, "DIFFICULTY_DEITY", [])[2:]
+            args = civ6_play.build_parser().parse_args(words)
+            self.assertIsNone(civ6_play.apply_firaxis_self_play(args))
+            with tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp)
+                install._write_mod(target, civ6_play.build_config(args))
+                control = ET.parse(target / "CivvisControl.modinfo")
+                actions = control.findall("FrontEndActions/UpdateDatabase")
+                files = {file.text for file in control.findall("Files/File")}
+                additions = [a for a in actions if a.get("id") != "CivvisControlSetupDefaults"]
+                self.assertEqual(len(additions), int(mode != "mixed"), mode)
+                for published in (True, False):
+                    with self.subTest(mode=mode, published=published), sqlite3.connect(":memory:") as db:
+                        db.executescript("""
+                            CREATE TABLE Parameters(ParameterId PRIMARY KEY, Name, Description, Domain,
+                                DefaultValue, ConfigurationGroup, ConfigurationId, GroupId, SortIndex,
+                                SupportsLANMultiplayer, SupportsInternetMultiplayer, SupportsPlayByCloud,
+                                Visible DEFAULT 1);
+                            CREATE TABLE DomainValues(Domain, Value, Name, Description, SortIndex);
+                            CREATE TABLE ParameterDependencies(ParameterId, ConfigurationGroup,
+                                ConfigurationId, Operator, ConfigurationValue);
+                            INSERT INTO Parameters (ParameterId, DefaultValue)
+                                VALUES ('GameDifficulty', 'DIFFICULTY_DEITY');
+                        """)
+                        if published:
+                            db.executescript((rivals.SOURCE / "CivvisSetup.sql").read_text())
+                        for action in additions:
+                            self.assertGreater(int(action.findtext("Properties/LoadOrder", "0")), 0)
+                            name = action.findtext("File")
+                            self.assertIn(name, files)
+                            db.executescript((target / name).read_text())
+                        rows = db.execute("""
+                            SELECT p.DefaultValue, p.Visible FROM Parameters p
+                            JOIN DomainValues v ON v.Domain = p.Domain AND v.Value = p.DefaultValue
+                            WHERE p.ConfigurationGroup = 'Game' AND p.ConfigurationId = 'CIVVIS_LINEUP'
+                        """).fetchall()
+                        want = [(mode, int(published))] if published or mode != "mixed" else []
+                        self.assertEqual(rows, want)
+                        difficulty = db.execute("SELECT DefaultValue FROM Parameters WHERE "
+                                                "ParameterId='GameDifficulty'").fetchone()
+                        self.assertEqual(difficulty, ("DIFFICULTY_DEITY",))
+
+    def test_only_explicit_benchmarks_get_a_lineup_override(self) -> None:
+        values = {"GameValues": {"CIVVIS_LINEUP": "holy"}}
+        for other in ({}, {"AiFixSeats": "1"}, {"FiraxisSelfPlay": True},
+                      {"FiraxisSelfPlay": True, "AiFixSeats": "1", "GameValues": {}}):
+            with tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp)
+                install._write_mod(target, {**values, **other})
+                self.assertEqual((target / "CivvisControl.modinfo").read_bytes(),
+                                 (install.MOD_SOURCE / "CivvisControl.modinfo").read_bytes())
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            install._write_mod(Path(tmp), {"FiraxisSelfPlay": True, "AiFixSeats": "1",
+                                          "GameValues": {"CIVVIS_LINEUP": "not-a-lineup"}})
+
+    def test_autoplay_confirms_the_requested_lineup(self) -> None:
+        for wanted, observed, mismatch in (("strong", "strong", False), ("strong", "mixed", True),
+                                            ("holy", None, True), (None, None, False)):
+            row = {"kind": "autoplay", "ctx": "agent", "started": True}
+            if observed:
+                row["ai_fix_lineup"] = observed
+            reading = {"requested_lineup": wanted}
+            civ6_play.firaxis_self_play_note(reading, row)
+            self.assertEqual(reading["autoplay"].get("ai_fix_lineup"), observed)
+            self.assertEqual(reading["autoplay"].get("requested_lineup"), wanted)
+            self.assertEqual(bool(reading["autoplay"].get("lineup_error")), mismatch)
+            self.assertTrue(reading["autoplay"]["started"])
+            self.assertNotIn("lineup_error", row)
+
     def test_the_autoplay_seat_and_nonsense_are_refused(self) -> None:
         for seats in ("0,1", "", "one", "1,,2", "-1"):
             args = civ6_play.build_parser().parse_args(["--firaxis-self-play", f"--ai-fix-seats={seats}"])
@@ -186,6 +273,45 @@ class TheModStaysOutOfOtherGames(unittest.TestCase):
     def test_a_game_of_ours_seats_nobody_with_it(self) -> None:
         config = civ6_play.build_config(civ6_play.build_parser().parse_args(["--tag", "civvis-1"]))
         self.assertEqual((config["AiFixSeats"], config["AiFixId"]), ("", self.OWN))
+
+    def test_a_trial_build_is_asked_for_and_read_back(self) -> None:
+        trial = SimpleNamespace(rival_mods=[], ai_fix_seats="1,3", ai_fix_trial=True, ai_fix_rest="stock")
+        both = SimpleNamespace(**{**vars(trial), "ai_fix_rest": "published"})
+        mine = rival_mods.TRIAL_MOD_ID
+        self.assertEqual(rivals.TRIAL_ID, mine)
+        self.assertIn(mine, rival_mods.known_ids())
+        self.assertEqual(civ6_play.rival_mods_drift({"rival_mods": [mine]}, trial), [])
+        self.assertTrue(civ6_play.rival_mods_drift({"rival_mods": [self.OWN]}, trial), "the published build played")
+        self.assertEqual(civ6_play.rival_mods_drift({"rival_mods": [self.OWN, mine]}, both), [])
+        self.assertTrue(civ6_play.rival_mods_drift({"rival_mods": [mine]}, both))
+        self.assertTrue(civ6_play.rival_mods_drift({"rival_mods": [mine]}, SimpleNamespace(rival_mods=[])),
+                        "a trial left behind stops a lane game")
+
+    def test_the_trial_seats_and_the_rest_reach_the_game(self) -> None:
+        def config(*more):
+            args = civ6_play.build_parser().parse_args(
+                ["--firaxis-self-play", "--ai-fix-seats", "4,2", "--ai-fix-trial", *more])
+            self.assertIsNone(civ6_play.apply_firaxis_self_play(args))
+            return civ6_play.build_config(args)
+        with patch.object(rival_mods, "own_subscribed", return_value=Path("steam")):
+            alone, both = config(), config("--ai-fix-rest", "published")
+        self.assertEqual((alone["AiFixSeats"], alone["AiFixTrial"], alone.get("AiFixRest")), ("2,4", True, None))
+        self.assertEqual(both["AiFixRest"], "1,3,5", "seat 0 is on neither side")
+        args = civ6_play.build_parser().parse_args(
+            ["--firaxis-self-play", "--ai-fix-seats", "2", "--ai-fix-trial", "--ai-fix-rest", "published"])
+        with patch.object(rival_mods, "own_subscribed", return_value=None):
+            self.assertIn("none", civ6_play.apply_firaxis_self_play(args))
+
+    def test_the_trial_is_installed_beside_steam_s_copy_and_removed(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            parent = Path(scratch)
+            with patch.object(rival_mods, "own_subscribed", return_value=Path("steam")):
+                self.assertTrue(rival_mods.sync(parent, [], False, True))
+                self.assertFalse(rival_mods.sync(parent, [], False, True), "unchanged the second time")
+            folder, = parent.iterdir()
+            self.assertEqual({p.name: p.read_text(encoding="utf-8") for p in folder.iterdir()}, rivals.trial_files())
+            self.assertTrue(rival_mods.sync(parent, []))
+            self.assertEqual(list(parent.iterdir()), [])
 
     def test_a_lane_game_is_filed_against_it_and_a_test_game_needs_it(self) -> None:
         lane = SimpleNamespace(rival_mods=[], ai_fix_seats=None)

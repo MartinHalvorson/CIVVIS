@@ -399,7 +399,7 @@ class ThePlans(unittest.TestCase):
         # The page works its sentence out of the seats picked: written by
         # hand it stood over the Religious seats too, who open on Religion.
         self.assertNotIn("Most seats open on Expansion", PAGE)
-        self.assertIn("$(axis.say).textContent = opening(counted, axis);", SCRIPT)
+        self.assertIn("answer(axis.say, opening(counted, axis));", SCRIPT)
         faith = plans["targets"]["religious"]
         self.assertGreater(faith["posture"]["religion"][0], faith["posture"]["expansion"][0])
         # The page's sentence about the chart, said of the snapshot it draws.
@@ -642,6 +642,50 @@ class Drawn(unittest.TestCase):
             self.assertTrue(by_turn.startswith(f"{100 * share:.0f}% of these seats open on {word}"), (target, by_turn))
             self.assertTrue(through.startswith(f"{100 * share:.0f}% of these seats open on {word}"), (target, through))
         self.assertTrue(by_turn.endswith(", and most stay on it."), by_turn)
+
+    def test_the_plan_s_charts_say_their_answers(self):
+        # Each said what it counts, and left what it shows to the reader.
+        self.opened(1440)
+        said = lambda name: self.read(f"document.getElementById('{name}').textContent")
+        targets = self.plans["targets"]
+        rate = {aim: counted["wins"] / counted["seats"] for aim, counted in targets.items() if aim != "all"}
+        words = {aim: "its own choice" if aim == "civvis" else aim.capitalize() for aim in rate}
+        ranges = {}
+        for aim, share in rate.items():
+            n, z = targets[aim]["seats"], 1.96
+            middle, half = share + z * z / (2 * n), z * (share * (1 - share) / n + z * z / (4 * n * n)) ** 0.5
+            ranges[aim] = ((middle - half) / (1 + z * z / n), (middle + half) / (1 + z * z / n))
+        order = sorted(rate, key=rate.get, reverse=True)
+        listed = lambda held: ", ".join(held[:-1]) + " and " + held[-1]
+        above = [words[aim] for aim in order if ranges[aim][0] > 1 / 6]
+        below = [words[aim] for aim in order if ranges[aim][1] < 1 / 6]
+        aims = said("int-aims-say")
+        self.assertTrue(aims.startswith(f"Above an even share, one seat in six: {listed(above)}. Below: {listed(below)}. "), aims)
+        # The kind whose wins come least by the victory it aims for.
+        own = {aim: targets[aim]["won_by"][aim] / targets[aim]["wins"] for aim in rate if aim != "civvis"}
+        stray = min(own, key=own.get)
+        by = max(targets[stray]["won_by"], key=targets[stray]["won_by"].get)
+        self.assertLess(own[stray], 0.5)
+        self.assertTrue(aims.endswith(
+            f"Of the {targets[stray]['wins']} wins by seats aiming for {stray.capitalize()}, {targets[stray]['won_by'][by]} came by "
+            f"{by.capitalize()} and {targets[stray]['won_by'][stray] or 'none'} by {stray.capitalize()}."), aims)
+        # The measure the kinds differ most in, at the last mark a hundred
+        # seats of each still play.
+        marks = max(i for i in range(len(self.plans["marks"])) if all(targets[aim]["at_marks"][i] >= 100 for aim in rate))
+        spread = {}
+        for measure in self.plans["measures"]:
+            held = sorted(targets[aim]["marks"][measure][marks] for aim in rate)
+            spread[measure] = (held[-1] / held[0], held[0], held[-1])
+        most, least = max(spread, key=spread.get), min(spread, key=spread.get)
+        empire = said("int-smalls-say")
+        self.assertTrue(empire.startswith(f"At turn {self.plans['marks'][marks]} they differ most in {most.capitalize()} a turn: {spread[most][2]:.0f} for "), empire)
+        self.assertIn(f"{spread[most][1]:.0f} for a ", empire)
+        self.assertTrue(empire.endswith(f"They differ least in {least}, {spread[least][1]:.0f} to {spread[least][2]:.0f}."), empire)
+        # What stands in its way follows the seats picked.
+        way = "document.getElementById('int-bottleneck-most').textContent"
+        self.assertEqual(self.read(way), "Most often: rivals it has not met yet.")
+        self.read("document.querySelector('#int-target button[data-target=\"science\"]').click()")
+        self.assertEqual(self.read(way), "Most often: technologies still to research.")
 
     def test_the_same_as_a_table_fits_the_window(self):
         # On a phone 503 px of its eleven columns were off the edge.

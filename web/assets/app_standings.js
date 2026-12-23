@@ -417,10 +417,11 @@ function hudNumericTickKeepsShape(record) {
   return hudTextSameTabularShape(prev, next);
 }
 // The fitter sizes the victory tracker's headings and none of its paths, whose
-// rows change places on most turns: no `RESPONSIVE_TEXT_RULES` rule reaches in.
+// rows change places on most turns, and nothing in the two logs of the side
+// panel: no `RESPONSIVE_TEXT_RULES` rule reaches in.
 function hudOutsideTheFitter(record) {
   const target = record.target;
-  return Boolean((target?.closest ? target : target?.parentElement)?.closest?.(".victory-ribbon"));
+  return Boolean((target?.closest ? target : target?.parentElement)?.closest?.(".victory-ribbon, .reason-list, .event-list"));
 }
 
 // A paused poll that returns the exact same unchanged world snapshot owes no

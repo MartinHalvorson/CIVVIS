@@ -12247,7 +12247,9 @@ fn closed_sidebar_sections_build_their_rows_only_when_opened() {
     let guard = reasoning
         .find("if (inClosedSidebarSection(el)) return;")
         .expect("closed-section guard");
-    let built = reasoning.find("el.innerHTML = thoughts.map").expect("rows");
+    let built = reasoning
+        .find("writeListRows(el, thoughts.map")
+        .expect("rows");
     assert!(absorbed < guard && guard < built);
 
     let events = EMBEDDED_INDEX
@@ -12260,7 +12262,7 @@ fn closed_sidebar_sections_build_their_rows_only_when_opened() {
     let guard = events
         .find("if (inClosedSidebarSection(el)) return;")
         .expect("closed-section guard");
-    let built = events.find("el.innerHTML = events.map").expect("rows");
+    let built = events.find("writeListRows(el, events.map").expect("rows");
     assert!(label < guard && guard < built);
 
     // Opening a section answers now, not on the next turn.
@@ -17236,7 +17238,7 @@ fn a_launch_passing_another_world_crosses_the_top_of_the_frame() {
         .split_once("\n}\n")
         .expect("the end of the flyby route")
         .0;
-    // At its own launch's rate: four times as fast in a world watched at Max.
+    // At its own launch's rate: twice as fast in a world watched at Max.
     assert!(flyby.contains("launch.duration = skyLaunchMs(launch, SKY_FLYBY_MS);"));
     assert!(flyby.contains("launch.endsAt = launch.t0 + launch.duration;"));
     assert!(flyby.contains("return {start:{x:left, y}, end:{x:right, y},"));

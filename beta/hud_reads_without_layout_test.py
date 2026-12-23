@@ -734,7 +734,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "for (let i = 0; i < 20; i++) updateSpecPauseButtons(); const steady = writes - first;\n"
             "specPaused = true; updateSpecPauseButtons();\n"
             + function("app_standings.js", "hudOutsideTheFitter") + "\n"
-            "const at = inside => ({closest: s => inside && s === '.victory-ribbon' ? {} : null});\n"
+            "const at = inside => ({closest: s => inside && s.split(', ').includes('.victory-ribbon') ? {} : null});\n"
             "console.log(JSON.stringify({first, steady, paused: writes - first - steady, label: els.specpause.held,\n"
             "  held: els['finale-pause'].held, row: hudOutsideTheFitter({target: at(true)}),\n"
             "  text: hudOutsideTheFitter({target: {parentElement: at(true)}}), heading: hudOutsideTheFitter({target: at(false)}),\n"
@@ -743,7 +743,12 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
                                "row": True, "text": True, "heading": False, "loose": False})
         self.assertIn("|| hudOutsideTheFitter(record)) continue;", source("app.js"))
         rules = statement("app.js", "const RESPONSIVE_TEXT_RULES = [")
-        self.assertNotIn(".victory-ribbon", rules)
+        outside = function("app_standings.js", "hudOutsideTheFitter")
+        for part in (".victory-ribbon", ".reason-list", ".event-list"):
+            self.assertIn(part, outside)
+            self.assertNotIn(part, rules)
+        for part in (".reason-item", ".reason-head", ".reason-topic", ".event-item", ".event-text", ".event-turn"):
+            self.assertNotIn(part, rules)
         self.assertNotIn(".victory-track", rules)
         self.assertNotIn(".victory-entry", rules)
 

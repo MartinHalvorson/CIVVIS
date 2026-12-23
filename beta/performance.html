@@ -557,6 +557,9 @@
   .perf-trend-now small { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
   .perf-trend-pace { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
   .perf-trend-pace b { color: var(--text); }
+  .perf-trend-pace i { display: inline-block; width: 14px; height: 2px; margin-right: 6px; border-radius: 1px; background: var(--series); vertical-align: middle; }
+  .perf-trend-pace i.is-second { background: var(--series-2); }
+  .perf-trend-pace i.is-third { background: var(--series-3); }
   .perf-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
   .perf-keys li { display: inline-flex; align-items: center; gap: 6px; }
   .perf-keys i { display: inline-block; flex: none; width: 14px; height: 2px; border-radius: 1px; background: var(--series); }
@@ -1494,7 +1497,7 @@
         <div class="perf-tiles perf-control-tiles" id="perf-control-tiles"></div>
         <p class="perf-facts" id="perf-control-split" hidden></p>
         <ul class="res-legend" aria-label="What is drawn">
-          <li id="perf-control-lately" hidden><span class="res-linekey" style="background: var(--series-3)"></span>Middle game of seven days</li>
+          <li id="perf-control-lately" hidden><span class="res-linekey" style="background: var(--series-3)"></span>Middle game of seven days or more</li>
           <li><span class="res-linekey"></span>The day&#8217;s middle game</li>
           <li><span class="res-swatch" style="opacity: 0.42"></span><span>Eight games in ten<span id="perf-control-cut" hidden>, cut at the chart&#8217;s edge</span></span></li>
         </ul>
@@ -2717,8 +2720,8 @@
       .filter((row) => row.key && row.lines.length);
     if (trends.length) {
       const LINES = {
-        readings: "Benchmark readings", days: "Every day’s middle game", tournament: "Tournament, the middle game of a batch",
-        hours: "Hourly benchmark, processor time a game", production: "Hourly benchmark, from one finished game to the next",
+        readings: "Benchmark", days: "Every day’s middle game", tournament: "Tournament batch, middle game",
+        hours: "Benchmark hour, processor time a game", production: "Benchmark hour, one finished game to the next",
       };
       const COLOURS = { readings: "var(--series)", days: "var(--series)", tournament: "var(--series-2)", hours: "var(--series-3)", production: "var(--series-3)" };
       const MARKS = { tournament: "is-second", hours: "is-third", production: "is-third" };
@@ -2752,21 +2755,13 @@
         if (newest.worked) now.append(el("small", "", "worked out, not timed"));
         head.append(el("b", "perf-trend-name", title(row.key)), now);
         panel.append(head);
+        // Two lines are told apart by name as well as by colour: each line's
+        // pace opens with its key.
         for (const line of row.lines) {
           const pace = el("p", "perf-trend-pace");
-          if (row.lines.length > 1) pace.append(LINES[line.kind] + ": ");
+          if (row.lines.length > 1) pace.append(el("i", MARKS[line.kind] || ""), (LINES[line.kind] || text(line.kind)) + ": ");
           pace.append(paced(line.pace));
           panel.append(pace);
-        }
-        // Two lines are told apart by a key as well as by colour.
-        if (row.lines.length > 1) {
-          const keys = el("ul", "perf-keys");
-          for (const line of row.lines) {
-            const item = el("li"), mark = el("i", MARKS[line.kind] || "");
-            item.append(mark, LINES[line.kind] || text(line.kind));
-            keys.append(item);
-          }
-          panel.append(keys);
         }
         const plot = el("div", "perf-trend-plot");
         panel.append(plot);
@@ -2824,7 +2819,10 @@
             const colour = COLOURS[line.kind] || "var(--series)";
             const points = line.points.map((point) => [x(placed(point)), y(point.seconds), point]);
             if (points.length > 1) {
-              const drawn = svg("path", { d: "M" + points.map(([px, py]) => px.toFixed(1) + "," + py.toFixed(1)).join("L"), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+              // The days' line stops where no games were played, as it does
+              // on the chart of those days alone.
+              const joined = (i) => i && !(line.kind === "days" && placed(points[i][2]) - placed(points[i - 1][2]) > 3 * DAY_MS);
+              const drawn = svg("path", { d: points.map(([px, py], i) => (joined(i) ? "L" : "M") + px.toFixed(1) + "," + py.toFixed(1)).join(""), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
               drawn.style.stroke = colour;
               root.append(drawn);
             }
@@ -3264,8 +3262,12 @@
     let drawControl = null;
     if (CDAYS.length && control.week && three(control.week.p)) {
       const week = control.week, first = control.first && three(control.first.p) ? control.first : null, newest = CDAYS[CDAYS.length - 1];
-      const hand = Number(control.by_hand) || 0, counted = Number(control.window_days) || 0;
-      const lately = counted ? "last " + counted + " days" : "lately";
+      const hand = Number(control.by_hand) || 0, counted = Number(control.window_days) || 0, least = Number(control.window_games) || 0;
+      // The reading is of seven days, or of more where those hold few games
+      // (`control_times.reading`), so its tiles say how many days it is.
+      const held = DAY_ISO.test(String(week.from)) && DAY_ISO.test(String(week.to))
+        ? Math.round((Date.parse(week.to + "T00:00:00Z") - Date.parse(week.from + "T00:00:00Z")) / 86400000) + 1 : 0;
+      const lately = held || counted ? "last " + Math.max(held, counted) + " days" : "lately";
       // A time as this part words it: seconds under a hundred of them, then
       // minutes to a tenth, then hours.
       const span = (x) => (x < 99.5 ? secs(x) : x < 5970 ? (x / 60).toFixed(1) + " min" : (x / 3600).toFixed(1) + " h");
@@ -3296,7 +3298,9 @@
       }
       tile("Newest day", span(newest.p[1]), day(newest.day), count(newest.games) + (levels(newest) ? " · " + levels(newest) : ""));
       if (first) {
-        tile("When the record began", span(first.p[1]), "a game is " + faster(first.p[1] / week.p[1]) + " faster now",
+        // The games are shorter now as well, so a turn's own gain is beside it.
+        const turned = three(first.a_turn) && three(week.a_turn) ? first.a_turn[1] / week.a_turn[1] : 0;
+        tile("When the record began", span(first.p[1]), "now " + faster(first.p[1] / week.p[1]) + " faster a game" + (turned ? ", " + faster(turned) + " a turn" : ""),
           days(first.from, first.to) + " · " + count(first.games) + (levels(first) ? " · " + levels(first) : ""));
       }
 
@@ -3320,7 +3324,7 @@
 
       const all = control.all && typeof control.all === "object" ? control.all : {};
       document.getElementById("perf-control-note").textContent = "The blue line is each day’s middle game and the band holds eight of its games in ten. "
-        + (counted ? "The green line is the middle game of the " + fmt(counted) + " days to each day, every game counted once: the first tile’s figure as it stood then. Neither is drawn over a stretch with no games. " : "")
+        + (counted ? "The green line is the middle game of the " + fmt(counted) + " days to each day" + (least ? ", or of the days it takes to hold " + fmt(least) + " games, four weeks at most" : "") + ": the first tile’s figure as it stood then. Neither is drawn over a stretch with no games. " : "")
         + "The scale goes by multiples, so the same drop anywhere on it is the same share of the time saved. "
         + "A game counts when it was played to a victory, ours or a rival’s"
         + (all.games ? ": " + count(all.games) + (all.from && all.to ? ", " + days(all.from, all.to) : "") : "") + ". "
@@ -3427,7 +3431,7 @@
           root.append(line);
         }
         // What the chart is for: the benchmark's reading as it stood each
-        // day, the middle of every game of the seven days to it
+        // day, the middle of every game of the days it counts
         // (`control_times.record` `lately`), so its last point is the first
         // tile's figure. Until 2026-12-22 it was a middle of the days'
         // middles, a day of three games and one of forty alike, drawn
@@ -3479,7 +3483,7 @@
           const rows = [
             { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[2]), name: "one in ten slower" + (p[2] > hiVal ? " (clipped)" : "") },
             { colour: "var(--series)", value: measure.words(p[1]), name: "the middle game" },
-            ...(lately(d) ? [{ colour: "var(--series-3)", value: measure.words(lately(d)), name: "the middle of seven days, " + count(d.lately[0]) }] : []),
+            ...(lately(d) ? [{ colour: "var(--series-3)", value: measure.words(lately(d)), name: "the middle of " + count(d.lately[0]) + (Number(d.lately[3]) ? ", " + fmt(Math.max(d.lately[3], counted)) + " days" : "") }] : []),
             { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[0]), name: "one in ten faster" + (p[0] < loVal ? " (clipped)" : "") },
           ];
           if (cstate.measure === "turn") rows.push({ value: span(d.p[1]), name: "a game" });

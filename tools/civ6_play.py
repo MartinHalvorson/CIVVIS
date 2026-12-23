@@ -145,6 +145,9 @@ def apply_firaxis_self_play(args) -> str | None:
             return (f"--ai-fix-seats takes computer seats from 1 up, such as 1,3,5 "
                     f"(got {seats!r})")
         args.ai_fix_seats = ",".join(str(seat) for seat in sorted({int(part) for part in numbers}))
+    if getattr(args, "ai_fix_rest", None) == "published" and rival_mods.own_subscribed() is None:
+        return ("--ai-fix-rest published needs the copy Steam keeps of CIVVIS AI fix, "
+                "and this computer has none")
     # No seat is ours: no decider, and no board for one.
     args.civvis_decides = False
     args.export_state = False
@@ -213,8 +216,15 @@ def firaxis_self_play_note(reading: dict, event: dict) -> None:
     if kind == "autoplay":
         reading["autoplay"] = {key: event.get(key) for key in (
             "started", "turn", "turns", "seat", "observe", "manager", "error", "scale",
-            "ai_fix_seats", "ai_fix_build") if key in event or not key.startswith("ai_fix")}
+            "ai_fix_seats", "ai_fix_build", "ai_fix_trial", "ai_fix_rest",
+            "ai_fix_rest_build", "ai_fix_lineup") if key in event or not key.startswith("ai_fix")}
         reading["autoplay"]["utc"] = event.get("utc")
+        if wanted := reading.get("requested_lineup"):
+            handover = reading["autoplay"]
+            handover["requested_lineup"] = wanted
+            seen = event.get("ai_fix_lineup")
+            if wanted != seen:
+                handover["lineup_error"] = f"Choose AI requested {wanted}, game reported {seen!r}"
         if event.get("majors"):
             reading["majors"] = event["majors"]
     elif kind == "autoplay_start":
@@ -2904,6 +2914,13 @@ def build_config(args: argparse.Namespace) -> dict:
         # and the lineup, set as the player's own setup screen sets it.
         if getattr(args, "ai_fix_seats", None):
             config["AiFixSeats"] = args.ai_fix_seats
+            if getattr(args, "ai_fix_trial", False):
+                config["AiFixTrial"] = True
+                if getattr(args, "ai_fix_rest", None) == "published":
+                    dealt = {int(seat) for seat in args.ai_fix_seats.split(",")}
+                    config["AiFixRest"] = ",".join(
+                        str(seat) for seat in range(1, getattr(args, "players", None) or 6)
+                        if seat not in dealt)
             if getattr(args, "ai_fix_lineup", None):
                 config["GameValues"] = {**(config.get("GameValues") or {}),
                                         "CIVVIS_LINEUP": args.ai_fix_lineup}
@@ -7866,6 +7883,16 @@ def rival_ai_summary(record: dict | None) -> dict | None:
             "players": players, "stale": stale, "thinking": not stale}
 
 
+def ai_fix_builds(args: argparse.Namespace) -> list[str]:
+    """The builds of CIVVIS AI fix that play in this game, as the seat names them."""
+    if not getattr(args, "ai_fix_seats", None):
+        return []
+    if not getattr(args, "ai_fix_trial", False):
+        return [rival_mods.OWN_NAME]
+    published = getattr(args, "ai_fix_rest", None) == "published"
+    return [rival_mods.TRIAL_NAME, *([rival_mods.OWN_NAME] if published else [])]
+
+
 def rival_mods_drift(event: dict, args: argparse.Namespace) -> list[str]:
     """How the rival AI mods the game says are active differ from `--rival-mods`.
 
@@ -7888,7 +7915,7 @@ def rival_mods_drift(event: dict, args: argparse.Namespace) -> list[str]:
         return []
     have = rival_mods.names_for_ids(reported)
     want = sorted([*(getattr(args, "rival_mods", None) or []),
-                   *([rival_mods.OWN_NAME] if getattr(args, "ai_fix_seats", None) else [])])
+                   *ai_fix_builds(args)])
     if rival_mods.OWN_NAME not in want:
         have = [name for name in have if name != rival_mods.OWN_NAME]
     if have != want:
@@ -8365,6 +8392,8 @@ def _play(args: argparse.Namespace) -> int:
     # A Firaxis self-play run (`FIRAXIS_SELF_PLAY_PREFIX`): its own folder, and
     # what its summary is built from. `None` for every game of ours.
     self_play = {"load_start": host_load()} if firaxis_self_play(args) else None
+    if self_play is not None and getattr(args, "ai_fix_lineup", None):
+        self_play["requested_lineup"] = args.ai_fix_lineup
     run_dir = run_root(args) / args.tag
     run_dir.mkdir(parents=True, exist_ok=True)
     # Bound the corpus before adding to it. See `prune_old_run_screenshots`.
@@ -9070,6 +9099,7 @@ def _play(args: argparse.Namespace) -> int:
             # the run ends when the game does, or on a game that is not the
             # one asked for.
             return (firaxis_self_play_over(event)
+                    or bool((self_play.get("autoplay") or {}).get("lineup_error"))
                     or (kind == "seat" and not state["configured"]))
         if is_terminal_result(event):
             return True
@@ -9346,6 +9376,8 @@ def _play(args: argparse.Namespace) -> int:
             and (self_play.get("autoplay") or {}).get("started") is False):
         print("the autoplay manager did not take the seat; ending the run "
               f"({(self_play.get('autoplay') or {}).get('error')})", flush=True)
+        refused_at_seat = True
+    if self_play is not None and (self_play.get("autoplay") or {}).get("lineup_error"):
         refused_at_seat = True
 
     # Unattended upkeep is optional on a shared desktop. Keep processing
@@ -10013,6 +10045,9 @@ def _play(args: argparse.Namespace) -> int:
         # Not a result of ours: no ladder row and no ledger publish. The run's
         # folder is the whole record.
         reading = summary["firaxis_self_play"]
+        if error := (reading.get("autoplay") or {}).get("lineup_error"):
+            print(error, file=sys.stderr, flush=True)
+            return 1
         print(f"[self-play] {reading['outcome'] or 'no outcome'} at turn "
               f"{reading['final_turn']}: {reading['play_seconds']} s from the first "
               f"turn, {reading['run_seconds']} s the whole run; "
@@ -10334,6 +10369,10 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--ai-fix-seats is for a --firaxis-self-play game")
     if getattr(args, "ai_fix_lineup", None) and not getattr(args, "ai_fix_seats", None):
         ap.error("--ai-fix-lineup needs --ai-fix-seats")
+    if getattr(args, "ai_fix_trial", False) and not getattr(args, "ai_fix_seats", None):
+        ap.error("--ai-fix-trial needs --ai-fix-seats")
+    if getattr(args, "ai_fix_rest", None) == "published" and not getattr(args, "ai_fix_trial", False):
+        ap.error("--ai-fix-rest published needs --ai-fix-trial")
     if firaxis_self_play(args) and not args.status:
         refusal = apply_firaxis_self_play(args)
         if refusal is not None:
@@ -10903,9 +10942,16 @@ def build_parser() -> argparse.ArgumentParser:
                          "with CIVVIS AI fix, our Workshop mod, against the stock "
                          "AI in the others (tools/civ6_ai_fix_bench.py deals them)")
     ap.add_argument("--ai-fix-lineup", dest="ai_fix_lineup", default=None,
-                    choices=("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege"),
+                    choices=modinstall.AI_FIX_LINEUPS,
                     help="with --ai-fix-seats: the mod's lineup (its setup option); "
                          "without this the game's default")
+    ap.add_argument("--ai-fix-trial", dest="ai_fix_trial", action="store_true",
+                    help="with --ai-fix-seats: those seats play this checkout's "
+                         "build of the mod, before it is published")
+    ap.add_argument("--ai-fix-rest", dest="ai_fix_rest", default=None,
+                    choices=("stock", "published"),
+                    help="with --ai-fix-trial: what the other computer seats play, "
+                         "the stock AI (the default) or the build Steam keeps here")
     ap.add_argument("--firaxis-self-play-observe", dest="firaxis_self_play_observe",
                     choices=("seat", "none"), default="seat",
                     help="what a self-play game draws: our seat's view, as a lane "
