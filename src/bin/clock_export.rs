@@ -258,7 +258,7 @@ fn main() {
         // alone, and the frames timed.
         let mut timing = (0u128, 0u128, 0u32);
         // Of that, the readings: what a seat's roads share, then each road's.
-        let mut reading_costs = [0u128; 5];
+        let mut reading_costs = [0u128; 6];
         while game.winner.is_none() && game.turn <= game.max_turns {
             if observed_turn != Some(game.turn) {
                 observed_turn = Some(game.turn);
@@ -352,7 +352,7 @@ fn main() {
         if timing.2 > 0 {
             let frames = f64::from(timing.2) * 1000.0;
             eprintln!(
-                "seed {seed} clocks: {:.1} us a frame published, {:.1} us the forecaster alone, {} frames of {} seats timed; readings shared {:.1}, science {:.1}, culture {:.1}, religion {:.1}, diplomacy {:.1}",
+                "seed {seed} clocks: {:.1} us a frame published, {:.1} us the forecaster alone, {} frames of {} seats timed; readings shared {:.1}, science {:.1}, culture {:.1}, religion {:.1}, diplomacy {:.1}, domination {:.1}",
                 timing.0 as f64 / frames,
                 timing.1 as f64 / frames,
                 timing.2,
@@ -362,6 +362,7 @@ fn main() {
                 reading_costs[2] as f64 / frames,
                 reading_costs[3] as f64 / frames,
                 reading_costs[4] as f64 / frames,
+                reading_costs[5] as f64 / frames,
             );
         }
     });

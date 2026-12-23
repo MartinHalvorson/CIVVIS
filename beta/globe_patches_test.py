@@ -974,6 +974,7 @@ state = {...state, seed: 8}; clock += 1000; map.bake = null; map.maxClose = 256;
         )
         self.check_js(overlay_src + """
 let lean = true, sel = null, mapSearchQuery = "", mapSearchCivId = null, sitePick = null, mapLens = null, lensWrites = false;
+const HEALTH_FIGURE_MIN_DEVICE_PX = 6;
 const leanEffects = () => lean, planetLensWrites = () => lensWrites;
 const unitIntelLayers = () => [];
 const routePreviewNow = () => null;
@@ -1059,7 +1060,7 @@ assert.equal(planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 },
 planetGpuOverlayQueueTail([10, 20, 30, 40, 30, 40, 50, 60], "#ffffff", "#ff0000", 0.5, [false, true], [0, .5, .5, 1]);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20), true);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 180, 150, 20, 20), true);
-// Pause for a clipped/natural-wonder unit: must decline while paused, resume after.
+// Pause for a unit on a natural wonder, or cut by the canvas: must decline while paused, resume after.
 planetGpuOverlayPause(true);
 assert.equal(planetGpuOverlayActive(), false);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 190, 150, 20, 20), false);
@@ -1125,6 +1126,48 @@ assert.equal(planetGpuOverlayBegin(gpu, true), true);
 planetGpuOverlayQueueHealth(150, 160, 16, 3, 1, 0.65, "#4fd45c", 0);
 planetGpuOverlayFlush();
 assert.deepEqual(draws.splice(0), [["inst", 4, 2]]);
+
+// A flag wider than its tile is cut to it, with its bar, in its place among the others. The corners
+// go beside the flags', clockwise on the page however the tile lists them; the uncut have none.
+const tile = (n, turn) => Array.from({length: n}, (_, i) => ({x: 300 + 9 * Math.cos(turn * i * 2 * Math.PI / n), y: 200 + 14 * Math.sin(turn * i * 2 * Math.PI / n)}));
+for (const [corners, turn] of [[6, 1], [6, -1], [5, 1], [5, -1], [4, -1]]) {
+  // What the last frame left must not cut this one's.
+  planetGpuOverlayState.cut.data.fill(7);
+  sent.length = 0; draws.length = 0;
+  assert.equal(planetGpuOverlayBegin(gpu, true), true);
+  planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
+  assert.equal(planetGpuOverlayCutTo(tile(corners, turn), 8), true);
+  planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 290, 190, 20, 20);
+  planetGpuOverlayQueueHealth(300, 200, 16, 3, 1, 0.65, "#4fd45c", 0);
+  assert.equal(planetGpuOverlayCutTo(null), false);
+  planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 158, 150, 20, 20);
+  planetGpuOverlayFlush();
+  assert.deepEqual(draws.splice(0), [["inst", 4, 5]]);
+  const [cuts, flags] = sent, cutOf = i => cuts.slice(i * 12, i * 12 + 12);
+  assert.equal(cuts.length, 60); assert.equal(flags.length, 60);
+  for (const i of [0, 4]) assert.ok(cutOf(i).every(v => v === 0), `${i} is not cut`);
+  for (const i of [1, 2, 3]) {
+    const c = cutOf(i), points = Array.from({length: 6}, (_, k) => [c[k * 2], c[k * 2 + 1]]);
+    assert.equal(new Set(points.map(String)).size, corners);
+    let sides = 0;
+    points.forEach(([ax, ay], k) => {
+      const [bx, by] = points[(k + 1) % 6], along = Math.hypot(bx - ax, by - ay);
+      if (along < .001) return;
+      sides++; assert.ok(((bx - ax) * (200 - ay) - (by - ay) * (300 - ax)) / along > 6, "the middle is inside every side");
+    });
+    assert.equal(sides, corners);
+  }
+}
+// None is cut: nothing is said about it. What cannot be cut here is left to the page's canvas.
+sent.length = 0;
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayCutTo(tile(7, 1), 8), false);
+assert.equal(planetGpuOverlayCutTo(tile(6, 1), 10.5), false);
+planetGpuOverlayPause(true); assert.equal(planetGpuOverlayCutTo(tile(6, 1), 8), false); planetGpuOverlayPause(false);
+planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
+planetGpuOverlayFlush();
+assert.deepEqual(sent.map(a => a.length), [12]);
+draws.length = 0;
 
 // The natural wonders lie under everything else, each lane of their outlines over the last.
 const wonderSheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [] };
