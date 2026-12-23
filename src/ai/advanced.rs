@@ -21778,10 +21778,6 @@ impl AdvancedAi {
         let mut value = self.yield_value(yields, strategy);
         value += self.trade_growth_to_district_premium(g, pid, origin, yields);
         value += self.trade_production_to_launch_premium(g, pid, origin, yields);
-        // `statue-city-starts-the-routes`: the same, for the city building a
-        // wonder that pays Diplomatic points. Zero with the gene off. See
-        // `advanced/statue_city_starts_the_routes.rs`.
-        value += self.points_wonder_route_premium(g, pid, origin, yields);
         // `quest_trade_route`: the Envoy a city-state asking us for a route
         // pays for one. See `advanced/city_state_quests.rs`.
         value += self.quest_trade_route_premium(g, pid, city.owner, strategy);
@@ -21821,6 +21817,10 @@ impl AdvancedAi {
         value += self.research_alliance_route_premium(g, pid, city.owner);
         let objective = self.decision_objective(strategy);
         value += self.culture_route_bonus(g, pid, city.owner, objective);
+        // `statue-city-starts-the-routes`: the launch premium, for the city
+        // building a wonder that pays Diplomatic points. Zero with the gene
+        // off. See `advanced/statue_city_starts_the_routes.rs`.
+        value += self.points_wonder_route_premium(g, pid, origin, yields);
         // `commercial-hub-and-traders`: at peace with every major, a route's
         // Gold to a city-state or a rival we are not targeting. Not even a
         // zero is added off. See `advanced/commercial_routes.rs`.
