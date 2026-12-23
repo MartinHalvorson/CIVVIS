@@ -89,6 +89,10 @@ def hosted(game):
     }
 
 
+# `GameSpeed::turn_limit`: the turn a game of each speed ends on by itself.
+SPEED_LIMITS = {"online": 250, "quick": 330, "standard": 500, "epic": 750, "marathon": 1500}
+
+
 def shape(seats, limit, difficulty):
     """A table's shape as the engine reads it for a clock."""
     return [float(seats), math.log(limit / FITTED_TURN_LIMIT), float(LEVELS.index(difficulty))]
@@ -101,9 +105,11 @@ class Corpus:
         self.pulse = pulse
         self.games = []          # one dict a game
         self.names = None        # regime -> reading names
-        self.sample = {k: [] for k in ("game", "seat", "turn", "end", "limit", "won", "alive")}
+        self.sample = {k: [] for k in ("game", "seat", "turn", "end", "limit", "pace", "won", "alive")}
         self.published = []      # per sample: turns left by road, nan = no clock
         self.fitted = []         # per sample: the engine's own fitted clock, nan = none
+        self.shown = []          # per sample: the clocks the exporting build would show; None
+                                 # from a build that did not write them
         self.enabled = []        # per sample: road enabled in this game
         self.rows = {name: {"sample": [], "x": []} for name in REGIME_ROAD}
 
@@ -142,6 +148,8 @@ class Corpus:
         majors = game["majors"]
         winners = set(game["winners"] or [])
         end, limit = game["end_turn"], game["max_turns"]
+        # The engine reads a game on its speed's own clock, whatever turn limit it was given.
+        pace = SPEED_LIMITS[game["speed"]]
         enabled = np.array([road in game["victories"] for road in ROADS])
         # A field is who sat at the table; the stock table is six seats at Online speed, and
         # any other shape is a field of its own.
@@ -164,10 +172,11 @@ class Corpus:
             "victory": game["victory"], "players": len(majors), "speed": game["speed"],
             "difficulty": game["difficulty"], "map": game.get("map", "continents"),
             "pool": game["field"], "off": "-".join(off) or "none",
+            "pace": pace,
         })
         if self.pulse:
             self.games[-1]["pulse"] = np.array(game["pulse"], dtype=np.float32)
-        table = shape(len(majors), limit, game["difficulty"])
+        table = shape(len(majors), pace, game["difficulty"])
         for sample in game["samples"]:
             turn = sample["turn"]
             for seat, probe in enumerate(sample["seats"]):
@@ -177,6 +186,7 @@ class Corpus:
                 self.sample["turn"].append(turn)
                 self.sample["end"].append(end)
                 self.sample["limit"].append(limit)
+                self.sample["pace"].append(pace)
                 self.sample["won"].append(majors[seat] in winners)
                 self.sample["alive"].append(bool(probe["alive"]))
                 self.enabled.append(enabled)
@@ -190,13 +200,21 @@ class Corpus:
                     if remaining is not None:
                         clocks[ROAD[road]] = remaining
                 self.fitted.append(clocks)
+                if "shown" in probe:
+                    clocks = np.full(len(ROADS), np.nan)
+                    for road, remaining in probe["shown"]:
+                        if remaining is not None:
+                            clocks[ROAD[road]] = remaining
+                    self.shown.append(clocks)
+                else:
+                    self.shown.append(None)
                 for regime, values in probe["readings"]:
                     self.rows[regime]["sample"].append(sid)
                     self.rows[regime]["x"].append(values + table if shapeless else values)
                 if marchless:
                     shared = next(values[:4] for regime, values in probe["readings"]
                                   if regime.startswith("diplomacy"))
-                    values = domination(shared, probe["domination"], game["speed"], limit)
+                    values = domination(shared, probe["domination"], game["speed"], pace)
                     if values is not None:
                         self.rows["domination"]["sample"].append(sid)
                         self.rows["domination"]["x"].append(values + table)
@@ -206,12 +224,15 @@ class Corpus:
             self.sample[key] = np.array(values)
         self.published = np.array(self.published)
         self.fitted = np.array(self.fitted)
+        self.shown = None if any(row is None for row in self.shown) else np.array(self.shown)
         self.enabled = np.array(self.enabled)
         self.victory = np.array([ROAD.get(g["victory"], -1) for g in self.games])
         self.field = np.array([g["field"] for g in self.games])
         self.seed = np.array([g["seed"] for g in self.games])
         self.pool = np.array([g["pool"] for g in self.games])
-        self.stock = np.array([(g["players"], g["limit"], g["difficulty"]) == STOCK for g in self.games])
+        self.stock = np.array([(g["players"], g["pace"], g["difficulty"]) == STOCK for g in self.games])
+        # A game given a turn limit of its own is not one the engine publishes a fit for.
+        self.own_limit = np.array([g["limit"] != g["pace"] for g in self.games])
         for regime, rows in self.rows.items():
             rows["sample"] = np.array(rows["sample"], dtype=int)
             width = len(self.names[regime])
@@ -220,7 +241,7 @@ class Corpus:
 
     # --- what a fit needs -------------------------------------------------------------------
     def stretch(self, samples):
-        return self.sample["limit"][samples] / FITTED_TURN_LIMIT
+        return self.sample["pace"][samples] / FITTED_TURN_LIMIT
 
     def regime(self, regime):
         """Rows of one regime a clock can learn from: the seat alive, the game still on, the road

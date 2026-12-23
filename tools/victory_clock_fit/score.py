@@ -141,8 +141,10 @@ def show(label, m):
 
 
 def engine(corpus):
-    """The clocks the exporting build published: its fitted clock wherever it had one, and
-    the forecaster's own on every other road."""
+    """The clocks the exporting build would show. A build from before it wrote them is read
+    as publishing its fitted clock wherever it had one, and the forecaster's own elsewhere."""
+    if corpus.shown is not None:
+        return corpus.shown
     return np.where(np.isfinite(corpus.fitted), corpus.fitted, corpus.published)
 
 

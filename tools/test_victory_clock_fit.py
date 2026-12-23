@@ -149,13 +149,12 @@ class RecordTest(unittest.TestCase):
         for key in ("winner_mean", "soonest_mean"):
             self.assertGreater(held["interval"][key]["gain"][0], 3.0, key)
 
-    def test_a_shape_is_published_to_only_where_its_games_were_the_closer(self):
-        """The rule the engine's list of tables is made by, worked again from the record: a
-        size, a speed or a difficulty is carried on enough games that the fitted clocks read
-        closer, on the winner's clock and on the table's soonest; a shape is published to
-        when its three are carried and every two of them were played together."""
-        rec = record()
-        rule, axes = rec["tables"], rec["held_out"]["by_axis"]
+    def rule_holds(self, part, levels, name):
+        """The rule a fit's list of tables is made by, worked again from its part of the
+        record: a size, a speed or a difficulty is carried on enough games that the fitted
+        clocks read closer, on the winner's clock and on the table's soonest; a shape is
+        published to when its three are carried and every two of them were played together."""
+        rule, axes = part["tables"], part["held_out"]["by_axis"]
         self.assertGreaterEqual(rule["fewest_games"], 40)
         self.assertGreaterEqual(rule["fewest_together"], 8)
 
@@ -170,21 +169,71 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(sorted(rule["difficulties"]), sorted(carried("difficulty")))
         for speed in rule["speeds"]:
             self.assertEqual(rule["turn_limits"][speed], SPEED_LIMITS[speed])
-        import_free = []
+        shapes = []
         for seats in rule["seats"]:
             for speed in rule["speeds"]:
                 for level in rule["difficulties"]:
                     pairs = (f"seats {seats}, {speed}", f"seats {seats}, {level}", f"{speed}, {level}")
                     if all(rule["together"].get(pair, 0) >= rule["fewest_together"] for pair in pairs):
-                        import_free.append([seats, SPEED_LIMITS[speed], rec["levels"].index(level)])
-        self.assertEqual(rule["published"], import_free)
+                        shapes.append([seats, SPEED_LIMITS[speed], levels.index(level)])
+        self.assertEqual(rule["published"], shapes)
         self.assertEqual(rule["published"], sorted(rule["published"]))
-        self.assertIn([6, 250, rec["levels"].index("prince")], rule["published"])
-        self.assertGreater(len(rule["published"]), 1)
         with open(TABLE) as handle:
             table = squeezed(handle.read())
         listed = "".join(f"({a},{b},{c})," for a, b, c in rule["published"])
-        self.assertIn(f"TABLES:[(usize,u32,usize);{len(rule['published'])}]=[{listed[:-1]}];", table)
+        self.assertIn(f"{name}:[(usize,u32,usize);{len(rule['published'])}]=[{listed[:-1]}];", table)
+        # A road keeps its fitted clock only if enough games were won by it at a size the
+        # fit is carried to.
+        for regime in emit.REGIMES:
+            won = part["won_at_size"][regime] >= part["fewest_winning_games"]
+            self.assertEqual(regime in part["models"], won, regime)
+        self.assertGreaterEqual(part["fewest_winning_games"], 20)
+
+    def test_a_shape_is_published_to_only_where_its_games_were_the_closer(self):
+        rec = record()
+        self.rule_holds(rec, rec["levels"], "TABLES")
+        self.assertIn([6, 250, rec["levels"].index("prince")], rec["tables"]["published"])
+        self.assertGreater(len(rec["tables"]["published"]), 1)
+
+    def test_mirrored_games_have_a_fit_of_their_own_by_the_same_rule(self):
+        """Recorded games of Civilization VI, replayed through the mirror: fitted on their
+        own, scored five parts apart, and published where they read closer."""
+        rec = record()
+        mirror = rec["mirror"]
+        self.rule_holds(mirror, rec["levels"], "MIRROR_TABLES")
+        self.assertEqual(mirror["tables"]["published"], [[6, 250, rec["levels"].index("deity")]])
+        self.assertEqual(mirror["corpus"]["pools"], {"host": sum(mirror["corpus"]["seats"].values())})
+        self.assertGreaterEqual(mirror["corpus"]["pools"]["host"], 130)
+        # A straight line for every regime, and only the roads enough games were won by.
+        self.assertEqual(sorted(mirror["models"]),
+                         ["diplomacy", "diplomacy_open", "science_build", "science_flight"])
+        self.assertTrue(all(not model["hidden"] for model in mirror["models"].values()))
+        for check in mirror["checks"]:
+            model = mirror["models"][check["regime"]]
+            got = turns(model, check["readings"], rec["log_offset"])
+            self.assertAlmostEqual(got, check["turns"], delta=1e-9 * (1 + check["turns"]))
+        self.assertGreaterEqual(len(mirror["checks"]), 12)
+        held = mirror["held_out"]["published"]
+        before, after = held["before"], held["after"]
+        self.assertGreaterEqual(held["games"], 70)
+        self.assertLess(after["winner_mean"], 0.5 * before["winner_mean"])
+        self.assertLessEqual(after["winner_unpriced"], before["winner_unpriced"])
+        for road in ("science", "diplomatic"):
+            self.assertLess(after["roads"][road]["mean"], 0.6 * before["roads"][road]["mean"], road)
+        self.assertLess(after["roads"]["diplomatic"]["unpriced"], 0.02)
+        self.assertLess(after["phases"]["all"]["mean"], 0.8 * before["phases"]["all"]["mean"])
+        self.assertGreater(after["phases"]["all"]["right"], before["phases"]["all"]["right"])
+        for key in ("winner_mean", "soonest_mean"):
+            self.assertGreater(held["interval"][key]["gain"][0], 2.0, key)
+        # A rival the seat has not met has no clock from either: nothing is known of it.
+        self.assertGreater(after["roads"]["science"]["unpriced"], 0.4)
+        self.assertEqual(after["roads"]["science"]["unpriced"], before["roads"]["science"]["unpriced"])
+        # Duels and the lower difficulties were recorded too, read no closer, and keep the
+        # forecaster's clocks.
+        axes = mirror["held_out"]["by_axis"]
+        self.assertGreaterEqual(axes["seats"]["2"]["games"], 40)
+        self.assertNotIn(2, mirror["tables"]["seats"])
+        self.assertEqual(mirror["tables"]["difficulties"], ["deity"])
 
     def test_the_fit_holds_on_another_map_and_with_victories_switched_off(self):
         """Which is why neither is something the engine asks about before it publishes."""
@@ -420,6 +469,66 @@ class FitTest(unittest.TestCase):
         self.assertEqual(game["majors"], [0, 1, 2, 3, 4, 5])
         self.assertEqual(game["samples"], [{"turn": 5, "seats": [{"seat": 0}, {"seat": 1}]}])
         self.assertEqual(game["seed"], corpus.hosted(dict(game_of("run-1")))["seed"])
+
+    def played(self, limit, shown=None):
+        """A two-seat game of one reading: the least the corpus reads."""
+        probe = {"alive": True, "published": [["science", 40.0, "research"]],
+                 "fitted": [["science", 30.0]], "readings": [["science_flight", [0.5, 6.0, 0.0, 3.0]]]}
+        if shown is not None:
+            probe["shown"] = shown
+        return {"schema": "civvis-clock-v2", "field": "site", "seed": limit, "majors": [0, 1],
+                "winners": [0], "end_turn": 60, "max_turns": limit, "speed": "online",
+                "difficulty": "prince", "victory": "science", "victories": ["science", "culture"],
+                "reading_names": {regime: ["frac", "seats", "pace", "level"] for regime in emit.REGIMES},
+                "samples": [{"turn": 5, "seats": [probe, probe]}]}
+
+    def test_a_game_with_a_turn_limit_of_its_own_is_set_apart(self):
+        """The engine reads a game on its speed's clock whatever limit it was given, and
+        publishes no fit for one whose limit is its own: so does the corpus."""
+        import corpus
+        games = corpus.Corpus()
+        for limit in (250, 120):
+            games.add_game(self.played(limit))
+        games.freeze()
+        self.assertEqual(list(games.own_limit), [False, True])
+        self.assertEqual(list(games.sample["pace"]), [250] * 4)
+        self.assertEqual(list(games.sample["limit"]), [250, 250, 120, 120])
+        self.assertEqual(list(games.stretch(np.arange(4))), [1.0] * 4)
+        self.assertEqual(corpus.SPEED_LIMITS, SPEED_LIMITS)
+
+    def test_the_clocks_a_build_shows_are_read_where_it_wrote_them(self):
+        import corpus
+        import score
+        shows = corpus.Corpus()
+        shows.add_game(self.played(250, shown=[["science", 40.0], ["culture", None]]))
+        shows.freeze()
+        science, culture = corpus.ROAD["science"], corpus.ROAD["culture"]
+        # A build that says what it shows is taken at its word: here the forecaster's clock,
+        # as at a table its fit is not published to.
+        self.assertEqual(list(score.engine(shows)[:, science]), [40.0, 40.0])
+        self.assertTrue(np.isnan(score.engine(shows)[:, culture]).all())
+        silent = corpus.Corpus()
+        silent.add_game(self.played(250))
+        silent.freeze()
+        self.assertIsNone(silent.shown)
+        self.assertEqual(list(score.engine(silent)[:, science]), [30.0, 30.0])
+
+    def test_the_fits_of_a_study_are_the_same_made_one_at_a_time_or_together(self):
+        import fit
+        made = []
+        for jobs in (1, 3):
+            said = []
+            fit._STUDY.clear()
+            original, fit.fit_models = fit.fit_models, lambda *a, **k: (k["log"]("fitted"), a[1].sum())[1]
+            try:
+                parts, shipped = fit.fit_parts(None, np.ones(10, dtype=bool), np.arange(10) % fit.FOLDS,
+                                               None, None, None, jobs, said.append)
+            finally:
+                fit.fit_models = original
+            made.append((parts, shipped, said))
+        self.assertEqual(made[0], made[1])
+        self.assertEqual((made[0][0], made[0][1]), ([8] * fit.FOLDS, 10))
+        self.assertEqual(len(made[0][2]), 2 * (fit.FOLDS + 1))
 
     def test_the_games_a_weight_is_chosen_on_are_not_the_games_held_out(self):
         import corpus

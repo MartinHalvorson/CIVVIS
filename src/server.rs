@@ -4220,8 +4220,9 @@ fn held_frame(token: &str) -> Option<SpectatorFrame> {
 /// The turns are the published victory clocks (`AdvancedAi::victory_clocks`),
 /// not a meter extrapolated by the page: the research, the launch production,
 /// the tourism race against every defender and the cities still to convert
-/// are read off the board and, at the table self-play games were recorded at,
-/// fitted to how long those games really took from a board like it. A
+/// are read off the board and, at a table recorded games were the closer for
+/// (the engine's own games, or mirrored games of Civilization VI), fitted to
+/// how long those games really took from a board like it. A
 /// road with no clock from here — every religion founded by somebody else, no
 /// army able to take a capital — is left out rather than guessed at, so a
 /// seat with no such road at all sends an empty list. Ties keep the victory

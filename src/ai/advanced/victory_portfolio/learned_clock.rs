@@ -1,4 +1,4 @@
-//! The published victory clocks, fitted to how self-play games really ended.
+//! The published victory clocks, fitted to how recorded games really ended.
 //!
 //! A clock built from parts alone (research still to pay for, visitors still
 //! to draw, cities still to convert) holds today's pace and misses what the
@@ -8,13 +8,16 @@
 //! to win by that road really took from a board like this one.
 //!
 //! The readings are taken here, by this code, both when a game is exported
-//! for fitting (`clock_export`) and when a clock is published, so a fit never
+//! for fitting (`clock_export`, and `odds_export --replay` for a recorded
+//! game of Civilization VI) and when a clock is published, so a fit never
 //! sees a number the live clock would compute differently.
 //!
-//! Display only: the planner keeps `AdvancedAi::victory_forecasts`. And only
-//! for games like the recorded ones, which the engine plays itself at a table
-//! whose size, speed and difficulty the fit was shown to carry to: any other
-//! game keeps the forecaster's own clocks (`fitted_for`).
+//! There are two fits ([`Fit`]): one of the games the engine plays itself,
+//! one of games of Civilization VI seen through the mirror. Display only: the
+//! planner keeps `AdvancedAi::victory_forecasts`. And only for games like the
+//! recorded ones, at a table whose size, speed and difficulty the game's own
+//! fit was shown to carry to: any other game keeps the forecaster's own
+//! clocks (`fitted_for`).
 
 use super::clock_model::{MIRROR_MODELS, MIRROR_TABLES, MODELS, TABLES};
 use super::{
@@ -1197,12 +1200,14 @@ pub(super) fn turns_left(
 }
 
 /// Whether a game was set up as every recorded game was, the table's size,
-/// speed and difficulty apart: from the Ancient Era, one victory enough to
-/// win, no Mercy Rule, no teams, no seat dealt a difficulty of its own, and
-/// on the map size its number of majors is dealt by default.
+/// speed and difficulty apart: from the Ancient Era, to its speed's own turn
+/// limit (the readings count on that clock), one victory enough to win, no
+/// Mercy Rule, no teams, no seat dealt a difficulty of its own, and on the
+/// map size its number of majors is dealt by default.
 fn stock_setup(g: &Game) -> bool {
     let size = crate::setup::MapSize::for_players(seats(g));
     g.start_era == 0
+        && g.max_turns == g.game_speed.turn_limit()
         && g.required_victory_types <= 1
         && g.mercy_rule.is_none()
         && g.seat_cheat_levels.is_empty()

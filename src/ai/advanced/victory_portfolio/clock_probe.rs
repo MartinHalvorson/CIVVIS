@@ -136,9 +136,21 @@ impl AdvancedAi {
                 ])
             })
             .collect();
+        // What the standings would show from this board: the fitted clock where
+        // the game is one a fit is published for, the forecaster's elsewhere.
+        let shown: Vec<Value> = Self::victory_clocks(g, pid)
+            .into_iter()
+            .map(|forecast| {
+                json!([
+                    forecast.target.as_str(),
+                    forecast.finish_turn.map(|turn| round(turn - now, 2)),
+                ])
+            })
+            .collect();
         json!({
             "pid": pid,
             "alive": player.alive,
+            "shown": shown,
             "origin": growth_origin(g),
             "races": [
                 round(races.science, 1), round(races.culture, 1), round(races.religious, 1),

@@ -197,6 +197,9 @@ fn the_fit_speaks_only_for_a_game_set_up_as_the_recorded_ones_were() {
         ..stock()
     });
     assert!(!fitted_for(&later_start));
+    let cut_short = Game::new_with(table(6, "online", 120, "prince"));
+    assert_eq!(cut_short.game_speed.turn_limit(), 250);
+    assert!(!fitted_for(&cut_short), "a turn limit of its own");
     let two_victories = Game::new_with(GameOptions {
         required_victory_types: 2,
         ..stock()

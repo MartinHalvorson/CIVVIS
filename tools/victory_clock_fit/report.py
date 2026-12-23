@@ -50,10 +50,10 @@ def tables(before, after):
     return "\n".join(lines)
 
 
-def axis(record, key, name):
-    """One line for each value along an axis: its games, each scored by clocks fitted without
-    it, and whether the fit is carried there."""
-    levels = record["levels"]
+def axis(part, levels, key, name):
+    """One line for each value along an axis of one fit: its games, each scored by clocks
+    fitted without it, and whether the fit is carried there."""
+    record = part
     order = {"seats": int, "speed": SPEEDS.index, "difficulty": levels.index}.get(key, str)
     rule = record["tables"]
     carried = {"seats": [str(v) for v in rule["seats"]], "speed": rule["speeds"],
@@ -85,34 +85,64 @@ def headline(scores, name):
     print()
 
 
+def models(part):
+    print("| Regime | Rows | Winners' rows | Censored weight | Readings | Hidden units | Start kept | Sigma |")
+    print("|---|---|---|---|---|---|---|---|")
+    for regime, model in part["models"].items():
+        print(f"| `{regime}` | {model['rows']} | {model['winners']} | {model['censored_weight']} | "
+              f"{len(model['index'])} | {len(model['hidden'])} | "
+              f"{model['seed'] if model['hidden'] else '-'} | {model['sigma']:.3f} |")
+
+
+def rule(part):
+    made = part["tables"]
+    print(f"Majors {made['seats']}; speeds {made['speeds']}; difficulties {made['difficulties']}; "
+          f"a value is carried on {made['fewest_games']} games or more, and every two of a shape's "
+          f"three were played together in {made['fewest_together']} games or more. "
+          f"Shapes: {made['published']}.")
+    print(f"Games won by each regime's road at a size carried to: "
+          f"{json.dumps(part['won_at_size'], sort_keys=True)}; "
+          f"{part['fewest_winning_games']} or more keep the fitted clock.")
+
+
 def main():
     with open(os.path.join(HERE, "clock_model.json")) as handle:
         record = json.load(handle)
-    held = record["held_out"]
+    held, levels = record["held_out"], record["levels"]
     print(f"Corpus: {json.dumps(record['corpus'], sort_keys=True)}")
     print(f"Censored weight {record['censored_weight']}; {record['folds']} parts.\n")
     headline(held["stock"], "The stock table")
     headline(held["other_tables"], "Every other table")
+    headline(held["published"], "Every table published to")
+    if "unpublished" in held:
+        headline(held["unpublished"], "The tables not published to")
     for key, name in AXES:
         print(f"### By {name.lower()}\n")
-        print(axis(record, key, name))
+        print(axis(record, levels, key, name))
         print()
     for pool, scores in sorted(held["pools"].items()):
         headline(scores, f"The {pool} pool, never fitted on")
-    rule = record["tables"]
-    print(f"### Published to {len(rule['published'])} shapes\n")
-    print(f"Majors {rule['seats']}; speeds {rule['speeds']}; difficulties {rule['difficulties']}; "
-          f"a value is carried on {rule['fewest_games']} games or more, and every two of a shape's "
-          f"three were played together in {rule['fewest_together']} games or more.")
+    print(f"### Published to {len(record['tables']['published'])} shapes\n")
+    rule(record)
     print("\n### The shipped models\n")
-    print("| Regime | Rows | Winners' rows | Censored weight | Readings | Hidden units | Start kept | Sigma |")
-    print("|---|---|---|---|---|---|---|---|")
-    for regime in record["regimes"]:
-        model = record["models"].get(regime)
-        if model:
-            print(f"| `{regime}` | {model['rows']} | {model['winners']} | {model['censored_weight']} | "
-                  f"{len(model['index'])} | {len(model['hidden'])} | "
-                  f"{model['seed'] if model['hidden'] else '-'} | {model['sigma']:.3f} |")
+    models(record)
+    mirror = record["mirror"]
+    if not mirror["models"]:
+        return
+    print("\n## Mirrored games of Civilization VI\n")
+    print(f"Corpus: {json.dumps(mirror['corpus'], sort_keys=True)}\n")
+    headline(mirror["held_out"]["published"], "The tables published to")
+    if "unpublished" in mirror["held_out"]:
+        headline(mirror["held_out"]["unpublished"], "The tables not published to")
+    for key, name in AXES:
+        if len(mirror["held_out"]["by_axis"][key]) > 1:
+            print(f"### By {name.lower()}\n")
+            print(axis(mirror, levels, key, name))
+            print()
+    print(f"### Published to {len(mirror['tables']['published'])} shapes\n")
+    rule(mirror)
+    print("\n### The shipped models\n")
+    models(mirror)
 
 
 if __name__ == "__main__":
