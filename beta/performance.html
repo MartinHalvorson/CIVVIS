@@ -1501,6 +1501,7 @@
           <li id="perf-control-lately" hidden><span class="res-linekey" style="background: var(--series-3)"></span>Median of seven days or more</li>
           <li><span class="res-linekey"></span>The day&#8217;s median</li>
           <li><span class="res-swatch" style="opacity: 0.42"></span><span>Eight games in ten<span id="perf-control-cut" hidden>, cut at the chart&#8217;s edge</span></span></li>
+          <li id="perf-control-busy" hidden><span class="res-swatch" style="width: 10px; height: 10px; background: none; border: 1.5px solid var(--muted); border-radius: 50%"></span>Games on a busy computer, not counted</li>
         </ul>
         <div class="res-plot" id="perf-control-plot"></div>
         <details class="res-details">
@@ -3277,6 +3278,9 @@
     const three = (value) => Array.isArray(value) && value.length === 3 && value.every((v) => Number(v) > 0);
     const DAY_ISO = /^\d{4}-\d{2}-\d{2}$/;
     const CDAYS = (control && Array.isArray(control.days) ? control.days : []).filter((d) => d && DAY_ISO.test(String(d.day)) && three(d.p));
+    // The games of a computer with too much other work, by the day
+    // (`control_times.BUSY`): drawn, and in none of the figures.
+    const CBUSY = (control && Array.isArray(control.busy) ? control.busy : []).filter((d) => d && DAY_ISO.test(String(d.day)) && three(d.p));
     let drawControl = null;
     if (CDAYS.length && control.week && three(control.week.p)) {
       const week = control.week, first = control.first && three(control.first.p) ? control.first : null, newest = CDAYS[CDAYS.length - 1];
@@ -3347,6 +3351,7 @@
         + "A game counts when it was played to a victory, ours or a rival’s"
         + (all.games ? ": " + count(all.games) + (all.from && all.to ? ", " + days(all.from, all.to) : "") : "") + ". "
         + (control.min_games ? "A day is drawn from " + fmt(control.min_games) + " games. " : "")
+        + (CBUSY.length ? "The rings are the median of " + count(CBUSY.reduce((sum, d) => sum + Number(d.games), 0)) + " whose computer had at least 2.5 times the work it could do. They time that work, so no figure counts them. " : "")
         + "A game is timed by the harness’s own clock where its runs carry one" + (all.clocked ? " (" + count(all.clocked) + " so far)" : "")
         + ", and otherwise from the launch stamp in its tag to the stamp of its result."
         + (all.untimed ? " " + count(all.untimed) + " reloaded from an autosave before the clock have no time and are left out." : "");
@@ -3372,9 +3377,10 @@
         const points = CDAYS.filter((d) => measure.p(d));
         const n = points.length;
         if (!n) return;
-        const width = Math.max(280, plot.clientWidth), height = 310, m = { l: 48, r: 64, t: 14, b: 44 };
+        const width = Math.max(240, plot.clientWidth), height = 310, m = { l: 48, r: 64, t: 14, b: 44 };
         const inner = width - m.l - m.r, bottom = height - m.b;
-        const t0 = at(points[0].day), reach = Math.max(DAY_MS, at(points[n - 1].day) - t0);
+        const busy = CBUSY.filter((d) => measure.p(d) && d.day >= points[0].day);
+        const t0 = at(points[0].day), reach = Math.max(DAY_MS, at(points[n - 1].day) - t0, ...busy.map((d) => at(d.day) - t0));
         const across = (when) => m.l + ((when - t0) / reach) * inner;
         const x = (d) => across(at(d.day));
         // The axis holds every day's middle game with room to spare, and as
@@ -3464,6 +3470,12 @@
           trend.style.stroke = "var(--series-3)";
           root.append(trend);
         }
+        for (const d of busy) {
+          const ring = svg("circle", { class: "perf-busy", cx: x(d), cy: y(measure.p(d)[1]), r: 3.5, fill: "none", "stroke-width": 1.5 });
+          ring.style.stroke = "var(--muted)";
+          root.append(ring);
+        }
+        document.getElementById("perf-control-busy").hidden = !busy.length;
         // The newest day is the one point marked and named.
         const marker = (d, r) => {
           const dot = svg("circle", { cx: x(d), cy: y(measure.p(d)[1]), r, "stroke-width": 2 });
@@ -3504,6 +3516,8 @@
             ...(lately(d) ? [{ colour: "var(--series-3)", value: measure.words(lately(d)), name: "the median of " + count(d.lately[0]) + (Number(d.lately[3]) ? ", " + fmt(Math.max(d.lately[3], counted)) + " days" : "") }] : []),
             { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[0]), name: "one in ten faster" + (p[0] < loVal ? " (clipped)" : "") },
           ];
+          const slowed = busy.find((other) => other.day === d.day);
+          if (slowed) rows.push({ colour: "var(--muted)", value: measure.words(measure.p(slowed)[1]), name: count(slowed.games) + " on a busy computer, not counted" });
           if (cstate.measure === "turn") rows.push({ value: span(d.p[1]), name: "a game" });
           else if (three(d.a_turn)) rows.push({ value: turnTime(d.a_turn[1]), name: "a turn" });
           if (d.turns) rows.push({ value: fmt(d.turns), name: "turns in the median game" });

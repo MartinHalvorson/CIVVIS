@@ -14,14 +14,20 @@ SCOPE = Path(__file__).resolve().parents[1] / ".github/actions/paired-cost-scope
 # The step asks this tool which commit the baseline is
 # (`tools/test_ci_merged_base.py` covers the answer itself).
 TOOL = Path(__file__).resolve().parent / "ci_merged_base.py"
+# Git that never fetches a missing object when it is asked for one.
+OFFLINE = dict(os.environ, GIT_NO_LAZY_FETCH="1")
 
 
-def baseline_step():
+def script_of(name):
     text = SCOPE.read_text()
-    step = text.split("    - name: Fetch pinned paired-cost baseline\n", 1)[1]
+    step = text.split(f"    - name: {name}\n", 1)[1]
     step = step.split("\n    - ", 1)[0]
     script = step.split("      run: |\n", 1)[1]
     return "\n".join(line[8:] for line in script.splitlines() if line.startswith("        "))
+
+
+def baseline_step():
+    return script_of("Fetch pinned paired-cost baseline")
 
 
 class SpeedCheckoutTests(unittest.TestCase):
@@ -56,6 +62,10 @@ class SpeedCheckoutTests(unittest.TestCase):
         self.candidate = self.git(self.full, "rev-parse", "HEAD")
         self.remote = self.root / "remote.git"
         self.git(self.root, "clone", "--bare", str(self.full), str(self.remote))
+        # As GitHub serves a repository: by commit, and without file contents
+        # when asked for none.
+        self.git(self.remote, "config", "uploadpack.allowFilter", "true")
+        self.git(self.remote, "config", "uploadpack.allowAnySHA1InWant", "true")
         self.limited = self.root / "limited"
         # file:// is required: a plain local clone ignores --depth.
         self.git(self.root, "clone", "--depth=1", "--no-tags", "--single-branch",
@@ -98,7 +108,7 @@ class SpeedCheckoutTests(unittest.TestCase):
             self.assertIn("ref: ${{ github.sha }}", checkout)
             self.assertIn("fetch-depth: 1", checkout)
             self.assertNotIn("fetch-depth: 0", checkout)
-        self.assertIn('git diff --name-only "$BASELINE" HEAD', SCOPE.read_text())
+        self.assertIn('git diff --name-only --no-renames "$BASELINE" HEAD', SCOPE.read_text())
         self.assertIn('git checkout --detach "$BASELINE"', text)
 
     def test_shallow_fetch_preserves_candidate_baseline_and_return_checkout(self):
@@ -130,9 +140,24 @@ class SpeedCheckoutTests(unittest.TestCase):
         self.git(self.limited, "checkout", "--force", "-")
         self.assertEqual(self.git(self.limited, "rev-parse", "HEAD"), self.candidate)
         self.assertEqual((self.limited / "src/main.rs").read_text(), "candidate source\n")
+        # Asked offline: the filtered fetch lets Git fetch what it is asked for.
         historical = subprocess.run(["git", "cat-file", "-e", f"{self.historical}^{{commit}}"],
-                                    cwd=self.limited, capture_output=True)
+                                    cwd=self.limited, env=OFFLINE, capture_output=True)
         self.assertNotEqual(historical.returncode, 0, "the retired history must remain unfetched")
+
+    def test_the_decision_reads_no_file_and_the_build_gets_every_file(self):
+        """The fetch brought the baseline's whole tree, 1.9 GB, for a list of
+        names."""
+        self.assertEqual(self.fetch(self.base).returncode, 0)
+        absent = f"{self.merged_with}:src/main.rs"
+        blob = subprocess.run(["git", "cat-file", "-e", absent], cwd=self.limited, env=OFFLINE, capture_output=True)
+        self.assertNotEqual(blob.returncode, 0, "the baseline's own files were fetched")
+        self.output.write_text("")
+        decided = subprocess.run(["bash", "-e", "-c", script_of("Is there anything to measure?")], cwd=self.limited,
+                                 env=dict(OFFLINE, BASELINE=self.merged_with, GITHUB_OUTPUT=str(self.output)), text=True, capture_output=True)
+        self.assertEqual((decided.returncode, self.output.read_text()), (0, "measure=true\n"), decided.stderr)
+        self.git(self.limited, "checkout", "--detach", self.merged_with)
+        self.assertEqual((self.limited / "src/main.rs").read_text(), "baseline source\n")
 
     def test_unavailable_baseline_fails_without_changing_the_candidate(self):
         # Not this pull request's merge, so the event's base is asked for,

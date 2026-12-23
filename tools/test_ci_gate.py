@@ -38,14 +38,14 @@ def job(name, status="completed", conclusion="success"):
     return {"name": name, "status": status, "conclusion": conclusion}
 
 
-def workflow_jobs() -> dict:
-    """Each job of tests.yml and its text, comments stripped.
+def workflow_jobs(workflow: Path = WORKFLOW) -> dict:
+    """Each job of a workflow, tests.yml unless named, and its text, comments stripped.
 
     Read as text on purpose: a runner's Python has no YAML parser, and the
     stripping is what keeps a job named in a comment from counting.
     """
     lines = []
-    for line in WORKFLOW.read_text(encoding="utf-8").splitlines():
+    for line in workflow.read_text(encoding="utf-8").splitlines():
         head, _, _ = line.partition("#")
         if head.strip():
             lines.append(head.rstrip())
@@ -1129,6 +1129,38 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertNotRegex(site, r"(?m)^    needs:")
         self.assertIn("    if: github.event_name != 'pull_request' || "
                       "github.event.pull_request.changed_files > 0\n", site)
+
+    def test_an_empty_claim_takes_no_runner(self):
+        """Every task opens a pull request with an empty commit. Of the 500
+        pull-request runs up to 2026-12-23T06:35Z, 163 were for one, and each
+        claim cost 7.8 runner-minutes checking `main` against itself (speed
+        4.0, collaboration-policy 2.6, rust-quality 0.7, overwrite-guard 0.6)
+        while finished work waited in the same queue.
+
+        Only `opened` is let off. `overwrite-guard` also starts on `edited`
+        and `ready_for_review`, whose payload can lag a push by seconds, and a
+        required check that was skipped counts as passed on `main`.
+        """
+        opened = "github.event.action != 'opened' || github.event.pull_request.changed_files > 0"
+        workflows = WORKFLOW.parent
+        for name, jobs in (("speed", ["paired-cost", "paired-cost-baseline"]),
+                           ("quality", ["rust-quality"]),
+                           ("overwrite-guard", ["overwrite-guard"])):
+            found = workflow_jobs(workflows / f"{name}.yml")
+            self.assertEqual(sorted(found), jobs)
+            for job_name in jobs:
+                with self.subTest(job=job_name):
+                    self.assertEqual(re.findall(r"(?m)^    if: (.*)$", found[job_name]), [opened])
+        # The ownership block is the whole point of a claim, so that is read.
+        policy = workflow_jobs(workflows / "collaboration-policy.yml")["collaboration-policy"]
+        self.assertNotRegex(policy, r"(?m)^    if:")
+        self.assertIn("      CLAIM_ONLY: ${{ github.event.action == 'opened' && "
+                      "github.event.pull_request.changed_files == 0 }}\n", policy)
+        steps = policy.split("      - ")[2:]
+        self.assertEqual(len(steps), 5)
+        for step in steps:
+            with self.subTest(step=step.splitlines()[0]):
+                self.assertEqual("env.CLAIM_ONLY != 'true'" in step, "check-pr" not in step)
 
     # What starts a Rust job: on a pull request `scope`'s answer, on a push
     # nothing but the push. `!cancelled()` is there because a job whose
