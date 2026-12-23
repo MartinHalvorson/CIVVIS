@@ -109,7 +109,7 @@ fn goddard_earns_rocketry_once_and_production_for_each_charge() {
         .insert(crate::name!("mausoleum_at_halicarnassus"), center);
     game.players[0].research = Some("rocketry".into());
     game.players[0].research_progress = 7.0;
-    let expected = 7.0 + game.tech_cost("rocketry") * game.node_boost_frac(0, "rocketry", true);
+    let expected = 7.0 + game.node_boost_credit(0, crate::name!("rocketry"), true);
     let prior = game.clone();
     game.claim_great_person(0, "engineer", None).unwrap();
     check_rate(&prior, &game, city, 0.40);
