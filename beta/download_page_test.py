@@ -31,6 +31,18 @@ class Page(unittest.TestCase):
         linked = re.findall(r'<a class="get" href="https://civvis\.ai/github/releases/latest/download/([^"]+)"', PAGE)
         self.assertEqual(sorted(linked), sorted(built))
 
+    def test_single_player_goes_to_the_same_workshop_item_before_the_simulator_builds(self):
+        guide = (ROOT / "beta/battle.html").read_text(encoding="utf-8")
+        card = guide.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
+        item, = re.findall(r'href="(https://steamcommunity\.com/sharedfiles/filedetails/\?id=\d+)"', card)
+        intro = PAGE.split("<main>", 1)[1].split('class="downloads"', 1)[0]
+        self.assertIn("Single Player", intro)
+        self.assertIn(f'href="{item}"', intro)
+        self.assertIn("CIVVIS AI fix", intro)
+        self.assertIn('href="../battle-civvis-ai-in-civ-6/"', intro)
+        self.assertIn("Hot Seat", intro)
+        self.assertIn("<h2>Simulator downloads</h2>", intro)
+
     def test_every_command_is_one_the_program_answers_to_as_typed(self):
         commands = [html.unescape(one) for one in re.findall(r"<dt>(.*?)</dt>", PAGE)]
         self.assertGreaterEqual(len(commands), 5)
