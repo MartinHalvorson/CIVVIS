@@ -108,6 +108,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 import home_rankings as ranks
@@ -1741,6 +1742,8 @@ def hour_batches(hours: list[dict], after: str | None, by_day: bool = False) -> 
         monday = (day if by_day else day - datetime.timedelta(days=day.weekday())).isoformat()
         week = weeks.setdefault(monday, {"batch": "hours-" + monday, "began": day.isoformat(), "ended": day.isoformat(), "seats": 0})
         week["began"], week["ended"] = min(week["began"], day.isoformat()), max(week["ended"], day.isoformat())
+        if re.fullmatch(r"[0-9a-f]{7,40}", str(hour.get("build") or "")):
+            week["builds"] = sorted({*week.get("builds", ()), hour["build"]})
         week["seats"] += seats
         for field in ("city2", "city3", "religion", "civs"):
             for key, pair in (tallies.get(field) or {}).items() if isinstance(tallies.get(field), dict) else ():
@@ -1799,6 +1802,50 @@ def recent_civs(batches: list[dict]) -> list[dict]:
             break
         kept.append(batch)
     return kept[::-1]
+
+
+#: The yields `data/civs.json` can add to every city of a civ, as
+#: `city_<name>` among its effects.
+YIELDS = ("food", "production", "gold", "science", "culture", "faith")
+RULES = "data/civs.json"
+
+
+def flat_yields(source: pathlib.Path, builds: set[str]) -> dict[str, str]:
+    """The civs that `builds` of the simulator gave a flat yield in every
+    city, each with what it was: `{"Poland": "+1 Production and +1 Faith"}`.
+    The rules of the tree itself when git holds none of the builds.
+
+    ⭐ WHY (2026-12-23). Civilization VI has no such trait: they stood in for
+    abilities the simulator did not model yet. They decided the ranking: 30
+    of the 50 civs had one and held 24 of its first 26 places, and over 600
+    games with the same maps and seats, taking them out moved those civs from
+    22.6% of their seats won to 18.0%, and the others from 15.2% to 22.4%.
+    #8694 is to take them out; the marks leave the page a week after."""
+    texts = []
+    if builds:
+        shown = subprocess.run(["git", "-C", str(source), "cat-file", "--batch"], capture_output=True, check=False,
+                               input="".join(f"{build}:{RULES}\n" for build in sorted(builds)).encode())
+        held, at, seen = shown.stdout, 0, set()
+        while at < len(held):
+            end = held.index(b"\n", at)
+            head, at = held[at:end].split(), end + 1
+            if len(head) != 3 or not head[2].isdigit():
+                continue  # a build this clone does not hold
+            size = int(head[2])
+            if head[0] not in seen:
+                seen.add(head[0])
+                texts.append(held[at:at + size])
+            at += size + 1
+    if not texts:
+        texts = [(source / RULES).read_bytes()]
+    out = {}
+    for text in texts:
+        for civ, rules in json.loads(text).items():
+            effects = rules.get("effects") or {}
+            given = [f"+{effects['city_' + name]:g} {name.capitalize()}" for name in YIELDS if effects.get("city_" + name, 0) > 0]
+            if given:
+                out[civ] = " and ".join(given)
+    return out
 
 
 def self_play(snapshot: dict, by_day: list[dict] | None = None) -> dict | None:
@@ -1878,8 +1925,12 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
         held = snapshot.get("batches") or []
         after = max((b["ended"] for b in held if isinstance(b.get("ended"), str)), default=None)
         hours = self_play_hours.lines(source) or []
-        out["self_play"] = self_play({**snapshot, "batches": held + hour_batches(hours, after)},
-                                     held + hour_batches(hours, after, by_day=True))
+        by_day = held + hour_batches(hours, after, by_day=True)
+        out["self_play"] = self_play({**snapshot, "batches": held + hour_batches(hours, after)}, by_day)
+        civs = (out["self_play"] or {}).get("civs")
+        if civs:
+            given = flat_yields(source, {build for batch in recent_civs(by_day) for build in batch.get("builds", ())})
+            civs["given"] = {name: given[name] for name, _, _ in civs["rows"] if name in given}
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"civs_page: no self-play seats ({error})", file=sys.stderr)
     try:
