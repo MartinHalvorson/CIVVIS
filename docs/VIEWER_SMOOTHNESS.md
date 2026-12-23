@@ -2458,6 +2458,43 @@ under a moving camera the ground differs from one painted from nothing in at mos
 
 `beta/globe_chart_test.py` holds each question to the canvas's own projection.
 
+## Without a graphics processor (2026-12-23)
+
+A browser without graphics acceleration (a virtual machine, a remote desktop, a
+driver Chrome refuses) is given no WebGL, or one the processor plays. The page
+refuses that one, rightly: it took 850 ms of processor time a frame. Such a page
+drew the globe on its canvas, some 1,700 tiles filled, washed and stroked again on
+every frame, and the globe turns on every frame.
+
+The graphics processor's path needs little of a graphics processor: the ground is
+painted once, on the six squares of a cube, and each pixel looks up which tile it is
+on, that tile's colour, and the ink over it. So `planetSoftGl` keeps the squares in
+memory, handed over by the same calls from the same painting, and `planetSoftFill`
+does for each pixel what the ground's shaders do, in whole numbers, two channels at
+a time. The minimap's ground is looked up the same way.
+
+- Toward the globe's edge a pixel covers several texels, and one of them made
+  borders a row of dots. There it reads a copy at half or a quarter of the size.
+- The largest square is 1,536 texels a side, which serves "Watch as". Closer in,
+  with few and large tiles on the stage, the canvas draws as before.
+- Each unit's flag is kept on a small canvas of its own, since one large sheet is
+  slow to copy from without a graphics processor.
+- A huge world keeps its own path, and `?map=canvas` still draws everything on the
+  canvas, to compare with.
+
+MEASURED
+
+The home globe, "Watch as", the swapped chart, a lens, a closer globe and the
+minimap were compared by eye in one held world, drawn by the canvas, by this and by
+a graphics processor: this one and the graphics processor's look the same.
+
+Tried and left: software WebGL (above); one path for all tiles of a colour; marking
+which texels have no ink; working out every eighth pixel and stepping between (some
+pixels wrong for a tenth of the time); signed instead of unsigned arrays.
+
+`beta/globe_soft_test.py` holds each pixel to the shader's arithmetic done one float
+at a time, and the squares to what was handed over.
+
 ## A phone opens on the map (2026-12-22)
 
 Operator, on civvis.ai on a phone: "with limited screen real estate, maybe we

@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""The globe's ground on a page that has no graphics processor.
+
+`planetSoftGl` keeps the painted squares a graphics processor would keep, and
+`planetSoftDraw` looks each pixel of the globe up in them. Both are held here to
+the plain way of doing the same: the squares to what was handed over, and each
+pixel to the shader's own arithmetic, one float at a time, on a small world of
+864 four-sided tiles.
+"""
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import unittest
+
+ASSETS = Path(__file__).resolve().parents[1] / "web" / "assets"
+FILES = {name: (ASSETS / name).read_text(encoding="utf-8")
+         for name in ("app.js", "app_palette.js", "app_setup.js")}
+
+
+def function(file, name):
+    """One of the page's functions, whole."""
+    source = FILES[file]
+    begin = re.search(rf"^function {name}\(", source, re.M).start()
+    line_end = source.index("\n", begin)
+    if source[begin:line_end].rstrip().endswith("}"):
+        return source[begin:line_end + 1]
+    return source[begin:source.index("\n}\n", begin) + 3]
+
+
+def between(file, start, end):
+    source = FILES[file]
+    begin = source.index(start)
+    return source[begin:source.index(end, begin)]
+
+
+SOFT = between("app_setup.js", "const PLANET_SOFT_FACE_MAX =", "// ---- Zoomed in, only the squares on the stage are kept")
+
+SOURCE = "\n".join([
+    "const assert = require('node:assert/strict'); const key = pos => pos.join(',');",
+    "let MAPW = 300, MAPH = 220, DPR = 1, PLANET, PLANET_GPU = null; const S = 24, SKY_MARKERS = 1, leanEffects = () => true;",
+    "const PARCH = '#c8b88a', PARCH_SPHERE = ['#e0d0a0', '#c8b88a', '#8a7a50', '#403010'], PLANET_STRATEGIC_INRADIUS = 20;",
+    "const planetGroundPoint = p => p, planetGroundInputY = y => y, planetGroundScreenY = y => y, tetraNetIsOpen = () => false;",
+    "const AZIMUTHAL_MINI_SQUARE_HALF = 1.994, PLANET_STRATEGIC_DETAIL_SCALE = .3; let state = {map:{tiles:[]}};",
+    "class ImageData { constructor(width, height) { Object.assign(this, {width, height, data:new Uint8ClampedArray(4 * width * height)}); } }",
+    r"""
+// A canvas that keeps its pixels, as they are given to it, and can be filled.
+function canvas(width = 1, height = 1) {
+  const made = {width, height, ink:new Uint32Array(width * height)};
+  const context = {
+    getImageData(x, y, w, h) {
+      const out = new Uint32Array(w * h);
+      for (let row = 0; row < h; row++) for (let column = 0; column < w; column++) out[row * w + column] = context.at(x + column, y + row);
+      return {data:new Uint8ClampedArray(out.buffer)};
+    },
+    at:(x, y) => context.wash ? 0xff00ff00 : made.ink[y * made.width + x],
+    createRadialGradient:() => ({addColorStop() {}}), fillRect() { context.wash = true; }, set fillStyle(_) {},
+  };
+  made.getContext = () => context;
+  return made;
+}
+const document = {createElement:() => canvas()};
+""",
+    between("app.js", "const dot3 =", "const cross3 ="),
+    between("app.js", "const cross3 =", ";\n") + ";",
+    between("app.js", "const PLANET_GPU_MAP_MARK_HALF =", "const PLANET_FLOODPLAIN_FEATURES"),
+    *(function("app.js", name) for name in (
+        "pointInsidePlanetCell", "planetGpuMapFaceCoords", "planetGpuMapGeometry", "planetGpuMapFaceGeometry",
+        "planetGpuMapFaceSize", "planetGpuMapHolds", "planetGpuMapTexture", "createPlanetGpu", "syncPlanetGpuCanvas",
+        "orthographicMiniProjection", "azimuthalMiniProjection", "azimuthalMiniLocalSphereAt",
+        "azimuthalMiniSphereAt", "orthographicMiniSphereAt", "planetMiniSphereAt")),
+    between("app_setup.js", "const PLANET_GPU_MAP_SQUARE =", "function planetGpuMapPaintSquare("),
+    function("app_setup.js", "planetGpuSpread"),
+    "function planetGpuCloseDrop() {} function rgbOf(hex) { const n = parseInt(hex.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }",
+    "const planetStageReach = () => Math.hypot(MAPW, MAPH) / 2; function planetViewBasis(camera) { return camera.basis; }",
+    SOFT,
+    r"""
+// A cube blown up into a ball: 12 tiles by 12 on each face.
+{
+  const N = 12, cells = new Map(), corners = [], ids = new Map();
+  const at = (face, a, b) => {
+    const s = Math.tan((a / N - .5) * Math.PI / 2), t = Math.tan((b / N - .5) * Math.PI / 2);
+    const p = [[1, s, t], [-1, s, t], [s, 1, t], [s, -1, t], [s, t, 1], [s, t, -1]][face], long = Math.hypot(...p);
+    return p.map(v => v / long);
+  };
+  const corner = p => {
+    const name = p.map(v => Math.round(v * 1e6) + 0).join();
+    if (!ids.has(name)) { ids.set(name, corners.length / 3); corners.push(...p); }
+    return ids.get(name);
+  };
+  for (let face = 0; face < 6; face++) for (let b = 0; b < N; b++) for (let a = 0; a < N; a++) {
+    const cell = {pos:[face * N + a, b], center:at(face, a + .5, b + .5), nbrs:[],
+                  ids:[at(face, a, b), at(face, a + 1, b), at(face, a + 1, b + 1), at(face, a, b + 1)].map(corner)};
+    cells.set(key(cell.pos), cell);
+  }
+  PLANET = {cells, corners:Float64Array.from(corners), reach:.1, frequency:N};
+}
+let dice = 7;
+const chance = () => (dice = (dice * 16807) % 2147483647) / 2147483647, whole = most => Math.floor(chance() * most);
+const ink = () => (whole(256) << 24 | whole(256) << 16 | whole(256) << 8 | whole(256)) >>> 0;
+function basis() {
+  const unit = p => { const long = Math.hypot(...p); return p.map(v => v / long); };
+  const out = unit([chance() - .5, chance() - .5, chance() - .5]), right = unit(cross3([chance(), chance(), chance() + .1], out));
+  return {out, right, up:cross3(out, right)};
+}
+// A world handed over: each face's lines from `paint(face, x, y)`, straight alpha.
+function world(size, paint) {
+  const gpu = planetSoftGpu(), {map, gl} = gpu;
+  gpu.width = MAPW * DPR; gpu.height = MAPH * DPR;
+  planetGpuMapGeometry(gl, map);
+  map.bake = {faceSize:size, radius:100};
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines);
+  for (let face = 0; face < 6; face++) {
+    const sheet = canvas(size, size);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) sheet.ink[y * size + x] = paint(face, x, y);
+    gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
+  }
+  const data = new Float32Array(map.cells.length * 8);
+  for (let cell = 0; cell < map.cells.length; cell++) data.set([chance(), chance(), chance(), 1, -1, -1, 0, 0], cell * 8);
+  map.instances = {data};
+  return gpu;
+}
+const frameOf = (radius, chart) => ({basis:basis(), radius, scale:.2, centerX:MAPW / 2 + whole(9), centerY:MAPH / 2 - whole(9), spectator:true, sheet:chart ? -.7 : null});
+// Where on the ball a pixel looks: null off it.
+function lookAt(frame, x, y) {
+  const h = ((x + .5) / DPR - frame.centerX) / frame.radius, v = (frame.centerY - (y + .5) / DPR) / frame.radius, away = Math.hypot(h, v);
+  if (frame.sheet == null ? away >= 1 : away >= Math.acos(frame.sheet)) return null;
+  const k = frame.sheet == null ? 1 : Math.sin(away) / away, z = frame.sheet == null ? Math.sqrt(1 - away * away) : Math.cos(away);
+  return {z, p:[0, 1, 2].map(i => frame.basis.out[i] * z + frame.basis.right[i] * h * k + frame.basis.up[i] * v * k)};
+}
+const faceOf = p => [0, 1, 2, 3, 4, 5].reduce((best, face) => planetGpuMapFaceCoords(face, ...p)[0] > planetGpuMapFaceCoords(best, ...p)[0] ? face : best, 0);
+const cellsAt = (map, p, slack) => map.cells.map((cell, index) => [index, dot3(cell.center, p)]).sort((a, b) => b[1] - a[1]).slice(0, 6)
+  .filter(([index]) => inside(map.cells[index], p, slack)).map(([index]) => index);
+function inside(cell, p, slack) {
+  const at = id => [0, 1, 2].map(i => PLANET.corners[3 * id + i]);
+  return cell.ids.every((id, i) => { const n = cross3(at(id), at(cell.ids[(i + 1) % cell.ids.length])), side = Math.sign(dot3(n, cell.center)); return side * dot3(n, p) / Math.hypot(...n) >= -slack; });
+}
+const parts = c => [c & 255, c >>> 8 & 255, c >>> 16 & 255];
+"""])
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the viewer")
+class GlobeWithoutAGraphicsProcessor(unittest.TestCase):
+    def check_js(self, body):
+        done = subprocess.run(["node", "-"], input=SOURCE + body, text=True, capture_output=True)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+
+    def test_each_pixel_is_what_the_shader_would_make_it(self):
+        self.check_js(r"""
+const size = 256, soft = [0, 1, 2, 3, 4, 5].map(() => [chance() * 9, chance() * 9, chance() * 9]);
+// Lines that change slowly, so that a texel's sixteenth either way is no matter.
+const wave = (face, x, y, k) => 127 + 120 * Math.sin((x * (k + 1) + y * (3 - k)) / 60 + soft[face][k % 3]);
+const lines = (face, x, y) => (Math.max(0, Math.round(wave(face, x, y, 3))) << 24 | Math.round(wave(face, x, y, 2)) << 16 | Math.round(wave(face, x, y, 1)) << 8 | Math.round(wave(face, x, y, 0))) >>> 0;
+const gpu = world(size, lines), {map} = gpu;
+let checked = 0, between = 0;
+for (const chart of [false, true]) for (const radius of [70, 104, 160]) {
+  const frame = frameOf(radius, chart); map.bake.faces = null; map.soft.ids = [];
+  planetSoftDraw(gpu, frame);
+  const {out} = map.soft.stage;
+  for (let i = 0; i < 500; i++) {
+    const x = whole(gpu.width), y = whole(gpu.height), at = lookAt(frame, x, y), got = parts(out[y * gpu.width + x]);
+    if (!at) { if (frame.sheet == null && Math.hypot(x + .5 - frame.centerX, y + .5 - frame.centerY) > radius + 1) assert.deepEqual(got, [0, 0, 0], "the sky is black"); continue; }
+    if (frame.sheet == null && at.z < .1) continue;           // its edge, which fades into the black
+    const tiles = cellsAt(map, at.p, 0);
+    if (tiles.length !== 1 || cellsAt(map, at.p, .012).length > 1) { between++; continue; }
+    const [cell] = tiles, face = faceOf(at.p), [major, s, t] = planetGpuMapFaceCoords(face, ...at.p);
+    const u = (Math.atan2(s, major) * 4 / Math.PI + 1) * size / 2 - .5, v = (Math.atan2(t, major) * 4 / Math.PI + 1) * size / 2 - .5;
+    if (u < 3 || v < 3 || u > size - 4 || v > size - 4) continue;
+    const facing = dot3(map.cells[cell].center, frame.basis.out);
+    if (facing < (frame.sheet ?? -.03)) continue;
+    const light = chart ? 1 : .70 + .34 * Math.max(0, facing), alpha = wave(face, u, v, 3) / 255;
+    for (let k = 0; k < 3; k++) {
+      const ground = Math.min(255, map.instances.data[cell * 8 + k] * light * 255), want = ground * (1 - alpha) + wave(face, u, v, k) * alpha;
+      assert.ok(Math.abs(want - got[k]) <= 9, `${chart} ${radius} at ${x},${y}: ${got} for ${want} in ${k}`);
+    }
+    checked++;
+  }
+}
+assert.ok(checked > 1000 && between > 50, `${checked} ${between}`);
+""")
+
+    def test_every_texel_knows_its_tile(self):
+        self.check_js(r"""
+const gpu = world(256, () => 0), {map} = gpu; let checked = 0;
+for (let face = 0; face < 6; face++) {
+  const ids = planetSoftFaceIds(map, map.bake, face);
+  for (let i = 0; i < 400; i++) {
+    const x = whole(256), y = whole(256), s = Math.tan(((x + .5) / 128 - 1) * Math.PI / 4), t = Math.tan(((y + .5) / 128 - 1) * Math.PI / 4);
+    const p = [[1, -t, -s], [-1, -t, s], [s, 1, t], [s, -1, -t], [s, -t, 1], [-s, -t, -1]][face], long = Math.hypot(...p), at = p.map(v => v / long);
+    assert.deepEqual(planetGpuMapFaceCoords(face, ...p).map(v => +v.toFixed(6)), [1, s, t].map(v => +v.toFixed(6)));
+    assert.ok(cellsAt(map, at, .004).includes(ids[y * 256 + x]), `${face} ${x},${y}`); checked++;
+  }
+  assert.ok(ids.every(id => id !== PLANET_SOFT_NOBODY), "a texel of nobody's is a hole in the ground");
+}
+""")
+
+    def test_squares_are_kept_as_they_were_handed_over(self):
+        self.check_js(r"""
+const gl = planetSoftGl(), size = 48, texture = gl.createTexture(), whole_ = new Uint32Array(size * size);
+gl.bindTexture(gl.TEXTURE_CUBE_MAP, texture); gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + 2, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+const face = texture.faces[2];
+for (let i = 0; i < 200; i++) {
+  // A patch from somewhere on a sheet, of which all the rest is something else.
+  const w = 1 + whole(20), h = 1 + whole(20), x = whole(size - w + 1), y = whole(size - h + 1), sx = whole(7), sy = whole(7), sheet = canvas(40, 40);
+  for (let k = 0; k < sheet.ink.length; k++) sheet.ink[k] = [0, 0xff102030, ink()][whole(3)];
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, sx); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, sy);
+  gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + 2, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
+  for (let row = 0; row < h; row++) for (let column = 0; column < w; column++) {
+    const c = sheet.ink[(sy + row) * 40 + sx + column], a = c >>> 24;
+    whole_[(y + row) * size + x + column] = (a << 24 | Math.round((c >>> 16 & 255) * a / 255) << 16 | Math.round((c >>> 8 & 255) * a / 255) << 8 | Math.round((c & 255) * a / 255)) >>> 0;
+  }
+}
+assert.deepEqual(face.inks[0], whole_);
+// Its smaller copies are the middle of each four, wherever the patches fell.
+for (let level = 1; level < 3; level++) {
+  const fine = face.inks[level - 1], small = face.inks[level], n = size >> level;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) for (const shift of [0, 8, 16, 24]) {
+    const sum = [[0, 0], [1, 0], [0, 1], [1, 1]].reduce((all, [i, j]) => all + (fine[(2 * y + j) * 2 * n + 2 * x + i] >>> shift & 255), 0);
+    assert.equal(small[y * n + x] >>> shift & 255, sum >> 2);
+  }
+}
+gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+""")
+
+    def test_marks_tints_and_ground_nobody_sees(self):
+        self.check_js(r"""
+const gpu = world(256, () => 0), {map, gl} = gpu, size = 32, frame = {...frameOf(200, false), scale:1};
+// One sheet of four marks: solid red, and nothing.
+const sheet = canvas(64, 64); for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) sheet.ink[y * 64 + x] = x < 32 && y < 32 ? 0xff0000ff : 0;
+gl.bindTexture(gl.TEXTURE_2D, map.marks); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
+map.marks_ = {slot:size, atlas:64};
+const data = map.instances.data, facing = map.cells.map(cell => dot3(cell.center, frame.basis.out));
+const [marked, faint, tinted, dark, unseen] = map.cells.map((_, index) => index).sort((a, b) => facing[b] - facing[a]);
+data.set([0, 1, 0, 1, 0, 0, 0, 0], marked * 8); data.set([0, 1, 0, 0, 0, 0, 0, 0], faint * 8);
+data.set([0, 1, 0, 1, -1, -1, 0x4080c0, .5], tinted * 8); data.set([1, 1, 1, 0, -1, -1, 0, 0], dark * 8); data[unseen * 8 + 3] = -1;
+planetSoftDraw(gpu, frame);
+const at = cell => { const c = map.cells[cell].center; return parts(map.soft.stage.out[Math.floor(frame.centerY - dot3(c, frame.basis.up) * frame.radius) * gpu.width + Math.floor(frame.centerX + dot3(c, frame.basis.right) * frame.radius)]); };
+const near = (got, want, why) => assert.ok(got.every((v, k) => Math.abs(v - want[k]) <= 3), `${why}: ${got} for ${want}`);
+const lit = cell => 255 * Math.min(1, .70 + .34 * facing[cell]);
+near(at(marked), [255, 0, 0], "a mark covers its tile");
+near(at(faint), [.52 * 255, .48 * .30 * 255, 0], "out of sight it is faint");
+near(at(tinted), [32, lit(tinted) / 2 + 64, 96], "a lens tints the ground");
+near(at(dark), [76, 76, 76], "ground nobody sees is dark");
+near(at(unseen), [0, 255, 0], "and ground nobody has seen is the bare sphere");
+""")
+
+    def test_a_turning_globe_leaves_nothing_behind(self):
+        self.check_js(r"""
+const lines = () => ink(), gpu = world(256, lines), {map} = gpu;
+let last;
+for (let i = 0; i < 12; i++) {
+  // Turned where it stands, zoomed where it stands, or somewhere else.
+  const frame = [() => frameOf(60 + whole(80), i % 2 === 0), () => ({...last, basis:basis()}), () => ({...last, radius:last.radius * 1.2})][i % 3](); last = frame;
+  map.soft.ids = []; planetSoftDraw(gpu, frame);
+  const kept = map.soft.stage.out.slice(), {image} = map.soft; assert.equal(image.width, gpu.width);
+  map.soft.stage = null; planetSoftDraw(gpu, frame);
+  assert.deepEqual(kept, map.soft.stage.out);
+}
+""")
+
+    def test_the_minimap_shows_each_tile_where_it_was(self):
+        self.check_js(r"""
+const gpu = PLANET_GPU = world(256, () => 0), {map} = gpu; let checked = 0;
+const index = {entries:map.cells.map(cell => ({cell, color:[whole(256), whole(256), whole(256)]}))};
+for (const make of [azimuthalMiniProjection, orthographicMiniProjection]) for (DPR of [1, 2]) {
+  const projection = make(180, 174, {basis:basis()}), image = planetSoftMini(projection, index, true), got = new Uint32Array(image.data.buffer);
+  assert.equal(image.width, 180 * DPR);
+  for (let i = 0; i < 500; i++) {
+    const x = whole(image.width), y = whole(image.height), p = planetMiniSphereAt((x + .5) / DPR, (y + .5) / DPR, projection);
+    if (!p) { if (Math.abs(x / DPR - 90) > 89) assert.deepEqual(parts(got[y * image.width + x]), [7, 17, 15]); continue; }
+    const tiles = cellsAt(map, p, .03);
+    if (tiles.length !== 1) continue;
+    checked++; assert.deepEqual(parts(got[y * image.width + x]), index.entries[tiles[0]].color);
+  }
+}
+assert.ok(checked > 300, checked);
+PLANET_GPU = {gl:{}, map:{}}; assert.equal(planetSoftMini(null, null, true), null);
+""")
+
+    def test_only_a_page_with_no_graphics_processor_draws_so(self):
+        self.check_js(r"""
+const PLANET_GPU_MAP = true, PLANET_GPU_MAX_PIXELS = 1e7, cv = {width:300, height:220}, area = {insertBefore() {}};
+const planetGpuEarlyCanvas = () => null, planetGpuContextOptions = () => ({}), planetGpuSoftwareRenderer = () => software; let huge = false, software = false, asked = [];
+var planetIsHuge = () => huge, planetGpuProgram = () => null;
+const page = gl => { PLANET_GPU = null; asked = []; document.createElement = () => ({style:{}, setAttribute() {}, remove() {}, addEventListener() {}, getContext:kind => { asked.push(kind); return kind === "2d" ? {} : gl[kind] || null; }}); return createPlanetGpu(); };
+assert.ok(page({}).soft); assert.ok(!asked.includes("webgl"), "it does not look for an older one first");
+assert.equal(createPlanetGpu(), PLANET_GPU); syncPlanetGpuCanvas(); assert.deepEqual([PLANET_GPU.width, PLANET_GPU.height], [300, 220]);
+software = true; assert.ok(page({webgl2:{getExtension() {}}}).soft, "nor is one the processor plays");
+software = false; assert.equal(page({webgl2:{getExtension() {}}}), null); assert.ok(!PLANET_GPU.soft);
+huge = true; page({}); assert.ok(!PLANET_GPU.soft, "a huge world has a path of its own");
+""")
+
+    def test_what_a_closer_view_is_drawn_from(self):
+        self.check_js(r"""
+let last = 0;
+for (let radius = 60; radius < 1400; radius += 7) {
+  const size = planetSoftFaceSize(radius), wanted = radius * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY;
+  assert.ok(size >= last); last = size;
+  if (wanted <= PLANET_SOFT_FACE_MAX) assert.equal(size, planetGpuMapFaceSize(radius));
+  else assert.equal(size > PLANET_SOFT_FACE_MAX, wanted > PLANET_SOFT_FACE_MAX * PLANET_SOFT_STRETCH);
+}
+""")
+
+    def test_the_page_draws_it_and_stands_aside_for_what_it_cannot(self):
+        drawn = function("app.js", "drawPlanetGpuMap")
+        self.assertLess(drawn.index("if (near && gpu.soft)"), drawn.index("planetSoftDraw(gpu, frame)"))
+        self.assertLess(drawn.index("planetSoftDraw(gpu, frame)"), drawn.index("gl.viewport("))
+        self.assertIn("if (gpuMap && PLANET_GPU.soft) cx.putImageData(PLANET_GPU.map.soft.image, 0, 0);", function("app.js", "drawPlanetMap"))
+        self.assertIn("!gpu || gpu.lost || gpu.soft", function("app.js", "drawPlanetGpuSurface"))
+        self.assertIn("gpu.lost || gpu.soft ||", function("app.js", "planetGpuCanAnimate"))
+        self.assertIn("gpu.lost || gpu.soft ||", function("app_setup.js", "planetGpuOverlayBegin"))
+        self.assertIn("map.closeOn = far && !map.soft &&", function("app_setup.js", "planetGpuMapBakeLines"))
+        self.assertIn("!PLANET_GPU.lost && !PLANET_GPU.soft &&", FILES["app.js"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
