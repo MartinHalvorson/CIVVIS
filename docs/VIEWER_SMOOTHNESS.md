@@ -2749,6 +2749,55 @@ tenth of the time saved, some pixels wrong); signed instead of unsigned arrays.
 
 `beta/globe_soft_test.py` holds each pixel to the shader's arithmetic done one float
 at a time, and the squares to what was handed over.
+## Safari copies the whole canvas (2026-12-23)
+
+Every measurement above this one was made in Chrome. The first ones in WebKit (27.2,
+Playwright's build, headless, on an M5 Max) showed a page twice as busy: a turn cost
+the page's thread 28 ms against 12, and one picture in ten took it over 18.
+
+A sample of its processes says why. WebKit keeps a page's canvases in another process.
+To hand WebGL any part of one it copies all of it back, and the page waits. A turn does
+that about ten times: 4 to 5 patches of ground, 4 to 5 marks. For one patch of 128
+pixels, painted and handed over:
+
+| on a canvas of | WebKit, as a canvas | WebKit, read out first | Chrome, as a canvas | Chrome, read out first |
+|---|---|---|---|---|
+| 512 | 0.95 ms | 0.45 ms | 0.01 ms | 0.04 ms |
+| 2,048 | 7.65 ms | 0.45 ms | 0.01 ms | 0.04 ms |
+| 128, kept in memory | 0.10 ms | 0.10 ms | 0.02 ms | 0.03 ms |
+
+**The change** (`planetGpuMapHolds`, `planetGpuMapPaintPatches` in `web/assets/app.js`):
+in a browser whose `navigator.vendor` is Apple's, which is Safari and every browser on an
+iPhone, a patch of ground is read out by itself (`getImageData`) and sent as pixels, and
+the canvas the marks are painted on is kept in memory (`willReadFrequently`). Other
+browsers keep what they had. In play, turns 30-90, pages by turns, the middle visit:
+
+| WebKit | page's thread a turn | 9 in 10 pictures under | map pictures a second |
+|---|---|---|---|
+| 1440x900 at two pixels to a point (7 pairs) | 28.5 → 24.8 ms | 18 → 14 ms | 60 → 61 |
+| 2560x1440 at two (4 pairs) | 42.0 → 36.3 ms | 30 → 26 ms | 43.7 → 47.8 |
+| 390x844 at three, a phone's (4 pairs) | 22.7 → 20.9 ms | 15 → 14 ms | 60 → 61 |
+| lean effects (7 rounds) | 17.2 → 17.2 ms | 10 → 10 ms | 60 → 60 |
+
+Both ways were sent to spare textures and read back: 633 patches, 54 million pixels,
+none more than one step of 255 apart.
+
+- Chrome with the same change: 11.8 → 17.1 ms a turn. It is not for every browser.
+- The ground's canvas kept in memory as well: 4.5 → 5.6 ms a turn in WebKit, whose
+  processor then paints it.
+- Firefox 162 with lean effects: no difference. Its full effects cannot be judged
+  headless, where it draws the whole window in software; a page that slow turns lean by
+  itself (28 → 105 pictures a second).
+- The rules that fetch a hovered page ahead cost WebKit's page 2.4% of its time, as a
+  pattern or as a list of addresses. Left.
+- Left in WebKit: painting the panels (10% of the page's thread), styles (10%), layout
+  (5%), and eight waits a turn for new flags' pictures (1.1 ms).
+
+To measure there: `pip install playwright`, `playwright install webkit`, a hook on
+`requestAnimationFrame` that sums the page's time by picture, and macOS's `sample` on the
+`WebContent` process for the names. Its clock ticks in whole milliseconds, so only sums
+say anything.
+
 ## A panel's edge restyled the page (2026-12-23)
 
 Every button of a playing game was pressed on a page held to quarter speed (172 of
@@ -3174,3 +3223,39 @@ Not measured: the two together in a game on the site.
 
 `beta/tiles_in_view_test.py` holds the list to what the canvas's own globe gives,
 tile for tile and in its order, and holds what is asked for to what is used.
+
+## A player's frame wrote its corners out as text (2026-12-23)
+
+With no yields shown, which is how most games are played, a turning globe cost a player
+three times the script it cost someone watching. Two things a player has were the
+difference, and both come from the line round what is in sight.
+
+- Its steps go to the graphics processor, each told whether it starts where another
+  ends. That was asked by writing both corners of every step out as text, some 900 of
+  them, a quarter of the whole frame. A corner is one number now
+  (`planetGpuOverlayQueueEdges`).
+- The tiles along that line were found by name, placed, and had six corners worked out
+  on every frame, on the stage or not. They are looked up once for as long as the line
+  holds (`planetGpuMapOverlayStanding`), placed as the yields' tiles are
+  (`planetNearPlacer`), and left out when they are off the stage. A wonder's tiles and
+  whatever a selection, a search or a missile asks for are kept wherever they are.
+- Yields are not shown from far out, yet with them on the page still went over every
+  tile in view there. It does so only from where they are shown.
+
+The page's own map frame, whole, on a turning globe, 4 GB laptop, a real opening world
+of 3,242 tiles grown to 55 cities and 200 units with 1,006 tiles in sight, the page's
+own code in Node 24 with stand-ins for the canvas and the graphics processor, middle of
+300 frames, three runs each, before and after in turn (milliseconds):
+
+| | before | after |
+|---|---|---|
+| a player, the whole globe | 4.0, 5.4, 4.7 | 3.9, 2.5, 2.5 |
+| a player, zoomed in | 5.0, 4.2, 4.1 | 2.0, 1.7, 1.8 |
+| the same with a unit selected | 5.5, 7.0, 5.8 | 2.3, 1.6, 2.6 |
+| yields on, the whole globe | 7.3, 6.8, 6.9 | 2.7, 2.4, 1.6 |
+
+What is drawn is the same: over 750 frames of nine views, everything sent to the graphics
+processor and every stroke on the page's canvas was compared, and the only ones gone
+are lines that lay off the stage. Not measured: a browser, or a game on the site.
+
+`beta/tiles_in_view_test.py` holds this shorter list to the canvas's own placing.
