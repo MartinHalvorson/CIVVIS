@@ -24,8 +24,22 @@ together, and still the closer. A road keeps its fitted clock only if enough gam
 by it at a size the fit is carried to. The record of all of it is `clock_model.json`.
 
 Games of another pool (`--field screen`) are scored and never fitted on.
+
+Two more things are scored and never fitted on, and each widens where the engine publishes a
+fit by a rule of its own. Mirrored games at a table the mirror's own fit is not published at
+are read by the fit of the engine's own games, and the table borrows that fit where it read
+closer beyond chance (`borrowed`, `MIRROR_BORROWED_TABLES`). Games of a setup of the player's
+own (`--setups`: another size of map, a later era, a turn limit of its own) are read by the
+shipped clocks, and the fit is published as far from the recorded setup as every value on
+the way read closer (`setups`, the switches in clock_model.rs).
+
+`--played-record RECORD` keeps the fit of the engine's own games as RECORD holds it and makes
+the rest again: the mirror's fit, the borrowed tables and the setups. It needs no game of the
+engine's own, and is how the mirror's fit follows the games of Civilization VI a machine
+records (`host_runs.py`).
 """
 import argparse
+import json
 import multiprocessing
 import os
 import pickle
@@ -73,6 +87,13 @@ FOLDS = 5
 # unless that kind of pair was shown not to need it (`pairs_apart`).
 FEWEST_GAMES = 40
 FEWEST_TOGETHER = 8
+# A mirrored table the mirror's own fit is not published at borrows the fit of the engine's
+# own games when that fit is published there, at least this many mirrored games were recorded
+# there, and over those games the whole 95% interval of what the borrowed clocks take off the
+# forecaster's is above zero, for the winner's own clock and for the soonest clock. The
+# borrowed fit never saw a mirrored game: nothing is fitted to the games it is judged on, so
+# fewer of them will do than a fit of their own asks for, and the interval does the judging.
+FEWEST_BORROWED = 15
 
 
 def won_by(corpus, games, regime):
@@ -487,9 +508,103 @@ def study(corpus, mine, weight, hidden, log, jobs=1, pairs=False):
             "checks": checks(corpus, shipped)}, apart
 
 
+# A setup of the player's own that no game of the fit had: a map some sizes smaller or larger
+# than the table's majors are dealt, a later era to begin in, a turn limit past the speed's own
+# or short of it. Games of each were played and scored by the shipped clocks, which never saw
+# one. A value is closer when it has at least FEWEST_GAMES games and the fitted clocks read
+# them closer than the forecaster's on both measures, and the engine publishes the fit as far
+# from the recorded setup as every value on the way was closer: so many sizes smaller, so many
+# larger, so late an era; a longer limit, and a shorter one, when every limit played was.
+SETUPS = ("map_size_smaller", "map_size_larger", "start_era", "longer_turn_limit", "shorter_turn_limit")
+
+
+def setup_of(game):
+    """The kind of setup of its own a game has and how far it is from the recorded one (a
+    turn limit's is the limit); None for a game set up as the fitted ones were, or with
+    more than one thing of its own."""
+    kinds = []
+    if game["size"] != 0:
+        kinds.append(("map_size_smaller" if game["size"] < 0 else "map_size_larger", abs(game["size"])))
+    if game["era"] != 0:
+        kinds.append(("start_era", game["era"]))
+    if game["limit"] != game["pace"]:
+        kinds.append(("longer_turn_limit" if game["limit"] > game["pace"] else "shorter_turn_limit",
+                      game["limit"]))
+    return kinds[0] if len(kinds) == 1 else None
+
+
+def reach(kind, closer):
+    """How far a kind of setup is carried, from which of its values (value -> closer or not)
+    read closer: for a turn limit whether every one played did, for the others the furthest
+    value with every value up to it closer."""
+    if kind.endswith("turn_limit"):
+        return bool(closer) and all(closer.values())
+    far = 0
+    while closer.get(far + 1):
+        far += 1
+    return far
+
+
+def setups(corpus, models, log):
+    """Games of setups of the player's own by the shipped clocks: every value played, and
+    how far each kind is carried."""
+    lent = clocks(corpus, models)
+    kinds = [setup_of(game) for game in corpus.games]
+    out = {"fewest_games": FEWEST_GAMES, "held_out": {}, "carried": {}}
+    for kind in SETUPS:
+        closer = {}
+        for value in sorted({found[1] for found in kinds if found and found[0] == kind}):
+            games = np.array([found == (kind, value) for found in kinds])
+            held = scored(corpus, lent, games, f"{kind} {value}, by the shipped clocks", log)
+            held["same_readings"] = score.same_readings(corpus, corpus.published, lent,
+                                                        games[corpus.sample["game"]])
+            held["endings"] = {road: int((corpus.victory[games] == index).sum())
+                               for road, index in C.ROAD.items()
+                               if (corpus.victory[games] == index).any()}
+            held["tables"] = sorted({f"{game['players']} seats, {game['difficulty']}"
+                                     for game, at in zip(corpus.games, games) if at})
+            before, after = held["before"], held["after"]
+            closer[value] = held["closer"] = bool(
+                held["games"] >= FEWEST_GAMES and after["winner_mean"] < before["winner_mean"]
+                and after["phases"]["all"]["mean"] < before["phases"]["all"]["mean"])
+            out["held_out"][f"{kind} {value}"] = held
+        out["carried"][kind] = reach(kind, closer)
+        log(f"  {kind}: carried {out['carried'][kind]} (played {sorted(closer)})")
+    return out
+
+
+def borrowed(host, mine, record, log):
+    """The mirrored tables read by the fit of the engine's own games (`FEWEST_BORROWED`): the
+    rule, every table it was asked of and what the borrowed clocks did there."""
+    lent = clocks(host, record["models"])
+    own = {tuple(shape) for shape in record["mirror"]["tables"]["published"]}
+    offered = {tuple(shape) for shape in record["tables"]["published"]}
+    at = [(game["players"], int(game["pace"]), C.LEVELS.index(game["difficulty"])) for game in host.games]
+    out = {"fewest_games": FEWEST_BORROWED, "tables": [], "held_out": {}}
+    for shape in sorted(set(at)):
+        games = mine & np.array([table == shape for table in at])
+        if shape in own or shape not in offered or games.sum() < FEWEST_BORROWED:
+            continue
+        name = f"{shape[0]} seats, {shape[1]} turns, {C.LEVELS[shape[2]]}"
+        held = scored(host, lent, games, f"mirrored games at {name}, by the fit of the engine's own games", log)
+        held["same_readings"] = score.same_readings(host, host.published, lent, games[host.sample["game"]])
+        closer = min(held["interval"][key]["gain"][0] for key in ("winner_mean", "soonest_mean")) > 0
+        out["held_out"][",".join(str(part) for part in shape)] = held
+        if closer:
+            out["tables"].append(list(shape))
+        log(f"  {name}: {'borrowed' if closer else 'left to the forecaster'}")
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("games", nargs="+", help="clock_export JSON lines, or one corpus pickle")
+    parser.add_argument("games", nargs="*", help="clock_export JSON lines, or one corpus pickle")
+    parser.add_argument("--played-record",
+                        help="a record (clock_model.json) whose fit of the engine's own games is "
+                             "kept as it is: only the mirrored games are fitted again")
+    parser.add_argument("--setups", nargs="+", default=[],
+                        help="clock_export JSON lines of games of setups of the player's own "
+                             "(--map-size, --start-era, --turn-limit): scored, never fitted on")
     parser.add_argument("--mirror", nargs="+", default=[],
                         help="odds_export --replay JSON lines: recorded games of Civilization VI")
     parser.add_argument("--choose", action="store_true",
@@ -500,46 +615,65 @@ def main():
     parser.add_argument("--jobs", type=int, default=1, help="fits to make at a time (six are made)")
     args = parser.parse_args()
     log = print
-    if len(args.games) == 1 and args.games[0].endswith(".pkl"):
-        corpus = pickle.load(open(args.games[0], "rb"))
+    if args.played_record:
+        if args.games or args.choose or not args.mirror:
+            raise SystemExit("--played-record takes --mirror and no games of the engine's own")
+        with open(args.played_record) as handle:
+            record = json.load(handle)
+        names, weight = record["reading_names"], record["censored_weight"]
     else:
-        corpus = C.load(args.games)
-    if args.save_corpus:
-        pickle.dump(corpus, open(args.save_corpus, "wb"), protocol=4)
-    # A game given a turn limit of its own is not read as one by the engine, which publishes
-    # no fit for it: it is neither fitted on nor scored.
-    fitted = (corpus.pool == "site") & ~corpus.own_limit
-    log(f"{len(corpus.games)} games, {int(fitted.sum())} of the site's pool: {summary(corpus, fitted)}")
-    weight = WEIGHTS
-    if args.choose:
-        log("choosing the censored weights on a fifth of the first part's training games:")
-        weight = choose_weight(corpus, fitted & (C.fold(corpus.seed, FOLDS) != 0),
-                               [0.02, 0.03, 0.05, 0.08, 0.12, 0.2], log)
-    log(f"censored weight {weight}")
-    record, apart = study(corpus, fitted, weight, HIDDEN, log, args.jobs, pairs=True)
-    held = record["held_out"]
-    held["stock"] = scored(corpus, apart, fitted & corpus.stock, "the stock table", log)
-    held["other_tables"] = scored(corpus, apart, fitted & ~corpus.stock, "every other table", log)
-    held["pools"] = {}
-    for pool in sorted(set(corpus.pool[~fitted])):
-        games = (corpus.pool == pool) & ~corpus.own_limit
-        held["pools"][pool] = scored(corpus, apart, games, f"the {pool} pool, never fitted on", log)
-        del held["pools"][pool]["interval"]
-        record["corpus"]["pools"][pool] = int(games.sum())
-    stock = [C.STOCK[0], C.STOCK[1], C.LEVELS.index(C.STOCK[2])]
-    if stock not in record["tables"]["published"]:
-        raise SystemExit("the stock table is not among the shapes published to")
-    record.update({
-        "schema": "civvis-clock-model-v3",
-        "log_offset": C.LOG_OFFSET, "fitted_turn_limit": C.FITTED_TURN_LIMIT,
-        "regimes": emit.REGIMES, "reading_names": corpus.names, "shape": C.SHAPE,
-        "levels": C.LEVELS, "folds": FOLDS,
-    })
+        if not args.games:
+            raise SystemExit("no games to fit on")
+        if len(args.games) == 1 and args.games[0].endswith(".pkl"):
+            corpus = pickle.load(open(args.games[0], "rb"))
+        else:
+            corpus = C.load(args.games)
+        if args.save_corpus:
+            pickle.dump(corpus, open(args.save_corpus, "wb"), protocol=4)
+        # A game given a turn limit of its own is not read as one by the engine, which publishes
+        # no fit for it: it is neither fitted on nor scored.
+        fitted = (corpus.pool == "site") & ~corpus.own_limit & ~corpus.own_setup
+        log(f"{len(corpus.games)} games, {int(fitted.sum())} of the site's pool: {summary(corpus, fitted)}")
+        weight = WEIGHTS
+        if args.choose:
+            log("choosing the censored weights on a fifth of the first part's training games:")
+            weight = choose_weight(corpus, fitted & (C.fold(corpus.seed, FOLDS) != 0),
+                                   [0.02, 0.03, 0.05, 0.08, 0.12, 0.2], log)
+        log(f"censored weight {weight}")
+        record, apart = study(corpus, fitted, weight, HIDDEN, log, args.jobs, pairs=True)
+        held = record["held_out"]
+        held["stock"] = scored(corpus, apart, fitted & corpus.stock, "the stock table", log)
+        held["other_tables"] = scored(corpus, apart, fitted & ~corpus.stock, "every other table", log)
+        held["pools"] = {}
+        for pool in sorted(set(corpus.pool[~fitted])):
+            games = (corpus.pool == pool) & ~corpus.own_limit
+            held["pools"][pool] = scored(corpus, apart, games, f"the {pool} pool, never fitted on", log)
+            del held["pools"][pool]["interval"]
+            record["corpus"]["pools"][pool] = int(games.sum())
+        stock = [C.STOCK[0], C.STOCK[1], C.LEVELS.index(C.STOCK[2])]
+        if stock not in record["tables"]["published"]:
+            raise SystemExit("the stock table is not among the shapes published to")
+        record.update({
+            "schema": "civvis-clock-model-v3",
+            "log_offset": C.LOG_OFFSET, "fitted_turn_limit": C.FITTED_TURN_LIMIT,
+            "regimes": emit.REGIMES, "reading_names": corpus.names, "shape": C.SHAPE,
+            "levels": C.LEVELS, "folds": FOLDS,
+        })
+        names = corpus.names
+    if args.setups:
+        log("== setups of the player's own")
+        own = C.load(args.setups)
+        if own.names != names:
+            raise SystemExit("the games of other setups were exported by another build: the readings differ")
+        record["setups"] = setups(own, record["models"], log)
+    elif "setups" not in record:
+        record["setups"] = {"fewest_games": FEWEST_GAMES, "held_out": {},
+                            "carried": {kind: reach(kind, {}) for kind in SETUPS}}
     record["mirror"] = {"models": {}, "checks": [], "tables": {"published": []}}
     if args.mirror:
         log("== the mirrored games of Civilization VI")
         host = C.load(args.mirror)
-        if host.names != corpus.names:
+        if host.names != names:
             raise SystemExit("the mirrored games were replayed by another build: the readings differ")
         every = ~host.own_limit
         log(f"{len(host.games)} games, {int(host.own_limit.sum())} of them left out for a turn limit "
@@ -551,6 +685,7 @@ def main():
         record["mirror"]["held_out"]["played_fit"] = scored(
             host, clocks(host, record["models"]), every,
             "mirrored games, by the fit of the engine's own games", log)
+        record["mirror"]["borrowed"] = borrowed(host, every, record, log)
     if args.write:
         emit.write(record, JSON_PATH, RUST_PATH)
         log(f"wrote {JSON_PATH} and {RUST_PATH}")
