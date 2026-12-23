@@ -1,5 +1,6 @@
 //! What a named Great Person hands over when they retire: units, buildings
-//! and one-off yields. What stays for good is `LASTING_EFFECTS`.
+//! and one-off yields. What stays for good with the empire is
+//! `LASTING_EFFECTS`, and with one city `CityKeepsakes`.
 //!
 //! The amounts are `ModifierArguments` rows of
 //! `GreatPersonIndividualActionModifiers`. Those marked `ScaleByGameSpeed`
@@ -7,7 +8,7 @@
 //! eight of eight logged games and Imhotep's 175 Production paid 87.5.
 
 use super::*;
-use crate::rules::{GreatPersonGifts, GreatPersonSpec};
+use crate::rules::{CityKeepsakes, GreatPersonGifts, GreatPersonSpec};
 
 #[cfg(test)]
 mod tests;
@@ -79,6 +80,12 @@ impl Game {
                 }
             }
         }
+        if !gifts.keeps.is_empty() {
+            if let Some(city) = self.city_for_keepsakes(pid, gifts) {
+                let city = self.cities.get_mut(&city).unwrap();
+                city.keepsakes.add(&gifts.keeps);
+            }
+        }
         let unit = gifts
             .unit
             .or_else(|| self.newest_unit_of_class(pid, gifts.unit_class.as_deref()?));
@@ -142,6 +149,94 @@ impl Game {
                     .count();
                 (missing, self.cities[city].pop, Reverse(*city))
             })
+    }
+
+    /// Where a person whose gift stays in one city retires: the city shortest
+    /// of it, then the largest. For a bonus on regional buildings that is the
+    /// district with the most of the empire's cities in reach.
+    fn city_for_keepsakes(&self, pid: usize, gifts: &GreatPersonGifts) -> Option<u32> {
+        let keeps = &gifts.keeps;
+        let cities = self.player_city_ids(pid);
+        let need = |id: u32| -> i64 {
+            let city = &self.cities[&id];
+            if keeps.industry_production != 0 || keeps.entertainment_amenities != 0 {
+                let Some(at) = gifts
+                    .district
+                    .and_then(|district| self.city_district_family_position(city, district))
+                else {
+                    return 0;
+                };
+                let sends = city.buildings.iter().any(|building| {
+                    let spec = &self.rules.buildings[building];
+                    spec.regional_range > 0
+                        && spec.district.is_some_and(|district| {
+                            gifts
+                                .district
+                                .is_some_and(|family| self.district_is_family(district, family))
+                        })
+                });
+                let reached = cities
+                    .iter()
+                    .filter(|other| self.wdist(at, self.cities[other].pos) <= 9)
+                    .count() as i64;
+                return reached + if sends { 1_000 } else { 0 };
+            }
+            if keeps.loyalty != 0 {
+                return -(city.loyalty.round() as i64);
+            }
+            if keeps.housing != 0 {
+                return -(self.city_housing_headroom(city).floor() as i64);
+            }
+            if keeps.district_slots != 0 {
+                let built = city
+                    .districts
+                    .keys()
+                    .filter(|district| self.rules.districts[**district].specialty)
+                    .count();
+                return i64::from(built >= self.city_specialty_district_capacity(city));
+            }
+            0
+        };
+        cities
+            .iter()
+            .copied()
+            .filter(|city| {
+                gifts.district.is_none_or(|district| {
+                    self.city_has_active_district_family(&self.cities[city], district)
+                })
+            })
+            .max_by_key(|&city| (need(city), self.cities[&city].pop, Reverse(city)))
+    }
+
+    /// Give a live seat's cities what the people used in them left there. Set,
+    /// not added: a board is told about everybody again on every turn.
+    pub(crate) fn set_city_keepsakes(&mut self, pid: usize, used: &[(String, Pos)]) {
+        let mut kept: BTreeMap<u32, CityKeepsakes> = BTreeMap::new();
+        for (name, position) in used {
+            let Some(gifts) = self
+                .rules
+                .great_people
+                .get(name.as_str())
+                .and_then(|person| person.gifts.as_deref())
+                .filter(|gifts| !gifts.keeps.is_empty())
+            else {
+                continue;
+            };
+            let city = self
+                .map
+                .get(*position)
+                .and_then(|tile| tile.owner_city)
+                .or_else(|| self.city_at(*position));
+            if let Some(city) = city {
+                kept.entry(city).or_default().add(&gifts.keeps);
+            }
+        }
+        for city in self.player_city_ids(pid) {
+            let keeps = kept.get(&city).copied().unwrap_or_default();
+            if self.cities[&city].keepsakes != keeps {
+                self.cities.get_mut(&city).unwrap().keepsakes = keeps;
+            }
+        }
     }
 
     /// Largest first; an Admiral's ship needs a Harbor to appear in.

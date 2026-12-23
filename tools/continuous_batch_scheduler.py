@@ -3469,7 +3469,20 @@ RUST_TEST_RETRY_LIMIT = 3
 #: single-threaded in 178-188 s, after a 3.1-minute compile, with 15 of 16 cores
 #: idle. CI runs the same suite in parallel (nextest); a test that misses a
 #: wall-clock bound under the load still gets ``run_rust_tests``'s isolated retry.
-SHARED_HOST_RUST_TEST_ENV = {"RUST_TEST_THREADS": "1"}
+#:
+#: The compile before them is held to three jobs there and built as CI builds it
+#: (`.github/workflows/tests.yml`: no LTO across the crate's own codegen units,
+#: nothing kept for a next build, because there is none: ten publications of ten
+#: compiled once). Measured on mbp-m5-pro-64 (2026-12-23), three jobs both ways:
+#: 1,728 CPU seconds against 2,411, and 0.75 GB against 4.4. On every core it had
+#: pushed the host past its CPU limit, which parks the games: a median 390 of a
+#: 10,000-game batch lost to each publication, over seven.
+SHARED_HOST_RUST_TEST_ENV = {
+    "RUST_TEST_THREADS": "1",
+    "CARGO_BUILD_JOBS": "3",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_PROFILE_CI_LTO": "off",
+}
 FAILED_TEST = re.compile(r"^test (\S+) \.\.\. FAILED$", re.MULTILINE)
 
 

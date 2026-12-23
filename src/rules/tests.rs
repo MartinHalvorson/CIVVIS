@@ -428,9 +428,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // substitute.
     // 2026-12-23: the thirty Civilization VI civilizations that carried an
     // invented flat yield in every city no longer do.
+    // 2026-12-23: seven more join, and five who were there leave what they
+    // ship in one city (`keeps`): Tesla and Roebling had hurried a Wonder.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:8b3b6c8b50b2ad65"
+        "fnv1a64:0179b6c7ad5caf8d"
     );
 }
 

@@ -3566,6 +3566,9 @@ impl Game {
                     shared_h.bool(self.city_is_powered(c));
                 }
                 if any_reg {
+                    shared_h.u64(c.keepsakes.stamp());
+                }
+                if any_reg {
                     shared_h.usize(c.districts.len());
                     for &(d, ref positions) in &c.districts.0 {
                         for &dpos in positions {
@@ -3641,6 +3644,7 @@ impl Game {
                 ch.bool(c.loyalty >= 100.0 - f64::EPSILON);
                 ch.u64(u64::from(c.reactor_age));
                 ch.u64(c.great_person_foreign_route_gold.to_bits());
+                ch.u64(c.keepsakes.stamp());
                 ch.usize(c.building_eras.len());
                 for (&b, &era) in &c.building_eras {
                     ch.u64(u64::from(b.id()));
@@ -4725,6 +4729,7 @@ impl Game {
             let mut ch = StampMix::new(0x6c6f_6361_6c31);
             ch.u64(u64::from(cid));
             ch.u64(city.occupied_from.map_or(u64::MAX, |o| o as u64));
+            ch.u64(city.keepsakes.stamp());
             if has_any_wonder {
                 ch.u64(city.loyalty.to_bits());
             }
@@ -8090,6 +8095,7 @@ fn public_city(c: &RememberedCity) -> City {
         occupation_grievance: None,
         reactor_age: 0,
         great_person_foreign_route_gold: 0.0,
+        keepsakes: Default::default(),
     }
 }
 

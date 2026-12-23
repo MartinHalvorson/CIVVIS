@@ -3738,10 +3738,7 @@ fn play_game_with_target(
                             rival_seat(kind, rival_lane_seed(seed, offset), genes, &genomes[index])
                         };
                         if let Some(lanes) = &profile.rival_lanes {
-                            match lanes.draw(seed, offset) {
-                                Some(target) => ai.retarget(target),
-                                None => ai.adapt(),
-                            }
+                            lanes.assign(&mut ai, seed, offset);
                         }
                         if oldguard_settles_like_deity(kind, &difficulty) {
                             ai.enable_rapid_city_expansion_2();

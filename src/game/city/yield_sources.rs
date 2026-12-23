@@ -1251,7 +1251,7 @@ impl Game {
     /// Check the building's own effects before locating the district or
     /// deriving its yields. Take the placed district's base out exactly as
     /// for the original payout, including when it replaces the usual one.
-    fn add_building_adjacency(
+    pub(in crate::game) fn add_building_adjacency(
         &self,
         city: &City,
         building: &crate::rules::BuildingSpec,

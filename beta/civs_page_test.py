@@ -698,7 +698,7 @@ class TheRecord(unittest.TestCase):
                                          "faith50", "faith100", "science_ours100",
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
                                          "spaceport", "launches", "space_lost", "exoplanet", "offworld", "flight", "rival_flight",
-                                         "cities100", "campuses100", "population100",
+                                         "cities100", "campuses100", "population100", "districts100",
                                          "army50", "army100", "settler_army",
                                          "dvp150", "rival_dvp150", "favor150", "screen", "arm",
                                          "space_offered", "space_ours", "space_share",
@@ -717,7 +717,7 @@ class TheRecord(unittest.TestCase):
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
-        unread = [-1] * 26
+        unread = [-1] * 27
         # No summary held a turn-150 board: the race reads -1.
         race = [-1] * 3
         research = [-1] * 6  # technologies at 100 and 150, then boosted and inspired
@@ -843,7 +843,7 @@ class TheRecord(unittest.TestCase):
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
-                    7, 9, 51.0, 183.0, housing_capped=3, amenity_short=7, faith=131.4, campuses=5, population=40,
+                    7, 9, 51.0, 183.0, housing_capped=3, amenity_short=7, faith=131.4, campuses=5, districts=11, population=40,
                     military=476, rival_military=896),
                     # At turn 150 we held 14 Diplomatic Victory points to the
                     # best rival's 10 and made 6.6 Favor a turn.
@@ -910,7 +910,7 @@ class TheRecord(unittest.TestCase):
                                       "mahabodhi_offered": 64, "mahabodhi_built": 0,
                                       "spaceport": 171, "launches": 2, "space_lost": 196,
                                       "exoplanet": 0, "offworld": 188, "flight": 1, "rival_flight": 6,
-                                      "cities100": 7, "campuses100": 71, "population100": 40,
+                                      "cities100": 7, "campuses100": 71, "population100": 40, "districts100": 11,
                                       "army50": 38, "army100": 53, "settler_army": 2,
                                       "dvp150": 14, "rival_dvp150": 10, "favor150": 7,
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0,
@@ -929,7 +929,7 @@ class TheRecord(unittest.TestCase):
                                        "mahabodhi_offered": -1, "mahabodhi_built": -1,
                                        "spaceport": -1, "launches": -1, "space_lost": 0,
                                        "exoplanet": -1, "offworld": -1, "flight": -1, "rival_flight": -1,
-                                       "cities100": 3, "campuses100": -1, "population100": -1,
+                                       "cities100": 3, "campuses100": -1, "population100": -1, "districts100": -1,
                                        "army50": -1, "army100": -1, "settler_army": -1,
                                        "dvp150": -1, "rival_dvp150": -1, "favor150": -1,
                                        "screen": "", "arm": -1,

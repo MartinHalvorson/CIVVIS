@@ -106,6 +106,28 @@ def rust(record):
                      "sorted."])
     lines += tables("MIRROR_TABLES", mirror["tables"]["published"],
                     ["The same for the fit of mirrored games of Civilization VI."])
+    lines += tables("MIRROR_BORROWED_TABLES", mirror.get("borrowed", {}).get("tables", []),
+                    ["The tables a mirrored game is read at by the fit of the engine's own games:",
+                     "the mirror's own fit is not published there, and on the mirrored games",
+                     "recorded there the borrowed clocks were the closer."])
+    carried = record.get("setups", {}).get("carried", {})
+    for name, kind, kept, setup in (
+            ("MAP_SIZES_SMALLER", "map_size_smaller", "usize",
+             ["How many sizes smaller than its majors are dealt a map can be and the fit of",
+              "the engine's own games still speak for the game: games played so, which the",
+              "fit never saw, read closer by it that far."]),
+            ("MAP_SIZES_LARGER", "map_size_larger", "usize", ["The same for a larger map."]),
+            ("LATEST_START_ERA", "start_era", "usize",
+             ["The latest era a game can begin in and the fit still speak for it, the",
+              "Ancient Era 0."]),
+            ("LONGER_TURN_LIMIT", "longer_turn_limit", "bool",
+             ["Whether the fit speaks for a game with a turn limit past its speed's own."]),
+            ("SHORTER_TURN_LIMIT", "shorter_turn_limit", "bool",
+             ["Whether it speaks for one with a turn limit short of its speed's own."])):
+        value = carried.get(kind, 0)
+        written = ("true" if value else "false") if kept == "bool" else str(int(value))
+        lines += [f"/// {line}" for line in setup]
+        lines += [f"pub(super) static {name}: {kept} = {written};", ""]
     lines += table("MODELS", record["models"]) + [""]
     lines += table("MIRROR_MODELS", mirror["models"])
     return "\n".join(lines) + "\n"

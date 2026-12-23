@@ -613,8 +613,8 @@ the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **181 of Gathering Storm's 212 individuals**
-(150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **188 of Gathering Storm's 212 individuals**
+(181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -713,6 +713,45 @@ production modifier again. The Rocketry Eureka can be earned only once.
 `Projects.SpaceRace` covers the four launches and both laser stations.
 Train Astronauts shares their district and earns none of this bonus.
 In a mirrored game the host handles activation after physical recruitment.
+
+### What stays with one city
+
+Some people change the city, or the district, they retire in for good. The
+`keeps` of their `gifts` say what, `City::keepsakes` holds the sum, and each
+reading below adds it.
+
+| Person | Leaves | Where |
+| --- | --- | --- |
+| Nikola Tesla | +2 Production and 3 tiles more reach for each regional building | an Industrial Zone |
+| Joseph Paxton | +1 Amenity and 3 tiles more reach for each regional building | an Entertainment Complex |
+| Jane Drew | 4 Housing, 3 Amenities | a city |
+| John A. Roebling | 2 Housing, 1 Amenity, twice | a city each time |
+| Alvar Aalto, Charles Correa | 1 and 2 Appeal on every tile the city owns | a city |
+| Bi Sheng, Ada Lovelace | one specialty district beyond the population limit | a city |
+| Æthelflæd, Simón Bolívar, Sudirman | 2, 4 and 6 Loyalty a turn | a city |
+| Togo Heihachiro | 6 Loyalty a turn | a city with a Harbor |
+
+Tesla and Roebling had paid 750 and 1,000 Production toward a Wonder, and Togo
+had made an Armada. No shipped row does either.
+
+**Tesla on the host.** He retired in Addis Ababa on turn 146 of
+`civvis-t12-20261222T123730Z-cont1`. On turn 147 every Factory line read 8, not
+6, and three more cities had one. The Coal Power Plant, which has no regional
+yield of its own, paid his 2 to each city in reach that had none. Addis Ababa's
+own went from 2 to 4. Axum's stayed at 3 and Mekele's at 4: a city with a plant
+takes the better of the two, not both. Two other games show the same.
+
+**Paxton and Lovelace on the host.** The turn after Paxton retired on turn 165
+of `civvis-t12-20261222T101856Z`, the five cities his Zoo and Stadium already
+reached had exactly 2 more Amenities from entertainment, and five farther ones
+had 5 or 6 more. Lovelace took Nagara Jayasri's `district_capacity` from 5 to 6
+on turn 146 of `civvis-t12-20261222T183345Z`.
+
+A simulated empire sends them to the city shortest of the gift: the least loyal,
+the one with the least Housing to spare, the one whose district slots are full,
+or the district with the most cities in reach. On a live board the `gp` row's
+tile says which city it was. A resumed game writes a new log, so the board also
+reads the logs of the runs it goes on from, up to the turn it took them up.
 
 ### ⚠ Gathering Storm deletes two individuals and then re-adds them
 

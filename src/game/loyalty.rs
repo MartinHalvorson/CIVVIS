@@ -584,6 +584,9 @@ impl Game {
         let names = loyalty_names();
         let tf_table = super::player_view::TerrainFlagsTable::get(&self.rules);
         let player = &self.players[pid];
+        if city.keepsakes.loyalty != 0 {
+            delta += f64::from(city.keepsakes.loyalty);
+        }
         let trace_policy_reads = ctx
             .map(|c| c.trace_policy_reads)
             .unwrap_or_else(|| self.query_memo.policy_reads_on.get());
@@ -1510,6 +1513,7 @@ impl Game {
             occupation_grievance: None,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
+            keepsakes: Default::default(),
         };
         city.wall_hp = self.city_max_wall_hp(&city);
         if !is_minor

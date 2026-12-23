@@ -1,6 +1,9 @@
 # Victory clocks refitted with the games played since: Settler carried
 
-_2026-12-23 · follows `docs/eval/2026-12-23-victory-clock-every-table.md`_
+_2026-12-23 · follows `docs/eval/2026-12-23-victory-clock-every-table.md` ·
+followed by `docs/eval/2026-12-23-victory-clock-live-games.md`, which measures
+what is left open here; it does not bear out the last section's "a corpus of
+the day's engine would" mend the table's age_
 
 ## What was asked
 
