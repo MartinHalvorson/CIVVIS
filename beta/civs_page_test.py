@@ -1334,7 +1334,7 @@ class TheSnapshots(unittest.TestCase):
             self.assertEqual(civs_page.flat_yields(repo, {"0" * 9}), {"Inca": "+1 Food"})
             self.assertEqual(civs_page.flat_yields(repo, set()), {"Inca": "+1 Food"})
         # An hour names the build it played, and a batch of hours all of theirs.
-        hour = lambda taken, build: {"taken": taken, "games": 1, "seats": 6, "religion": {"1": [6, 1]}, "civs": {"Rome": [6, 1]}, "build": build}
+        hour = lambda taken, build: {"taken": taken, "games": 1, "charts": {"seats": 6, "civs": {"Rome": [6, 1]}}, "build": build}
         week = civs_page.hour_batches([hour("2026-12-22T02:00:00Z", "c44b2728e"), hour("2026-12-22T03:00:00Z", "ab46906d1"),
                                        hour("2026-12-23T03:00:00Z", None), hour("2026-12-23T04:00:00Z", "--all")], after="2026-12-01")
         self.assertEqual([batch["builds"] for batch in week], [["ab46906d1", "c44b2728e"]])
