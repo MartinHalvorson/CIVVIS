@@ -742,8 +742,8 @@ assert.deepEqual([...live], [map.lines]);
 
     # A globe of 900 tiles, and a painter that keeps what each was last painted from.
     WAITING = """
-let clock = 0, gpuNeedsSettledPaint = false, cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {}, lean = false;
-const performance = {now: () => clock}, setTimeout = () => 1, clearTimeout = () => {}, leanEffects = () => lean;
+let clock = 0, gpuNeedsSettledPaint = false, cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {};
+const performance = {now: () => clock}, setTimeout = () => 1, clearTimeout = () => {};
 const MAPW = 1000, MAPH = 700, DPR = 1, PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10,
       PLANET_GPU_MAP_SETTLE_MS = 600, PLANET_GPU_MAP_REBAKE_DRIFT = .02, PLANET_GPU_MAP_MOVING_DRIFT = .25,
       PLANET_GPU_MAP_MOVING_REBAKE_MS = 300, PLANET_GPU_MAP_FACE_QUALITY = 1.2, PLANET_GPU_CLOSE_PITCH = 504, PLANET_GPU_CLOSE_SLOT = 512;
@@ -822,23 +822,6 @@ for (let step = 0, degrees = 180; step < 400; step++) {
 }
 // Another world owes nothing of this one's.
 change(nearest(0)); state = {...state, seed: 8}; look(180); assert.equal(map.bake.owed, undefined);
-""")
-
-    def test_a_long_flight_over_a_shrinking_globe_gets_ground_of_the_size_it_is_seen(self):
-        self.check_js(self.WAITING + """
-look(0, 440); assert.equal(map.bake.faceSize, 512);
-cameraFlight = {}; const first = map.bake;
-// Smaller by a hair, or seen that size for a moment only: the ground serves as it is.
-clock += 5000; look(0, 215); assert.equal(map.ahead ?? null, null); assert.equal(map.bake, first);
-map.bake.madeAt = clock; clock += 1000; look(0, 180); assert.equal(map.bake, first); assert.equal(map.ahead ?? null, null);
-// A zoom by hand or by touch settles soon, and its ground is made then.
-clock += 5000; cameraZoom = {}; look(0, 180); assert.equal(map.bake, first); cameraZoom = null;
-touchGesture = {}; look(0, 180); assert.equal(map.bake, first); touchGesture = null;
-// Else it is made anew, as sharp as a still camera would have it and no less.
-for (let i = 0; i < 20 && map.bake === first; i++) { change(nearest(0)); trueToView(look(0, 180), "meanwhile"); }
-assert.notEqual(map.bake, first); assert.equal(map.bake.faceSize, 256); assert.equal(map.bake.radius, 180);
-trueToView(look(0, 180), "after");
-const second = map.bake; clock += 5000; look(0, 180); assert.equal(map.bake, second, "once");
 """)
 
     def test_zoomed_in_only_the_squares_on_the_stage_are_kept_and_the_shader_finds_them(self):

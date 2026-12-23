@@ -4281,10 +4281,6 @@ const PLANET_GPU_MAP_SQUARE = 512, PLANET_GPU_MAP_AHEAD_MS = 8;
 // How far the painted ground is stretched or shrunk under a moving camera
 // before the cells are inked one by one instead, which costs twice the frame.
 const PLANET_GPU_MAP_MOVING_STRETCH = 4, PLANET_GPU_MAP_MOVING_SHRINK = 8;
-// Watch as follows its empire in one long flight, and a flight may ease out for
-// a whole game: ground painted for a closer view is made again at the size it is
-// seen, once that is this much smaller, and this long after it was last made.
-const PLANET_GPU_MAP_FLIGHT_MARGIN = 1.1, PLANET_GPU_MAP_FLIGHT_MS = 2000;
 // By squares a side: each one's face, place, middle and reach.
 const PLANET_GPU_MAP_SQUARES = new Map();
 function planetGpuMapSquares(size) {
@@ -4404,7 +4400,7 @@ function planetGpuMapDropAhead(gl, map) {
 function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
   const started = performance.now();
   let ahead = map.ahead;
-  if (ahead && (ahead.signature !== want.signature || ((!settling || want.eased) && ahead.faceSize !== want.faceSize) ||
+  if (ahead && (ahead.signature !== want.signature || (!settling && ahead.faceSize !== want.faceSize) ||
                 Math.abs(frame.radius / ahead.radius - 1) > (settling ? .5 : PLANET_GPU_MAP_REBAKE_DRIFT))) {
     planetGpuMapDropAhead(gl, map); ahead = null;
   }
@@ -4444,9 +4440,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
   // Six faces of 2048 are 134 MB with their smaller copies: a lean page, which
   // is short of memory as a rule, goes over to the squares at half of that size.
   const most = typeof leanEffects === "function" && leanEffects() ? Math.min(map.maxCube, 1024) : map.maxCube;
-  const sharp = planetGpuMapFaceSize(frame.radius), eased = settling && !cameraZoom && !touchGesture && bake.signature === signature &&
-    started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_FLIGHT_MS && planetGpuMapFaceSize(frame.radius * PLANET_GPU_MAP_FLIGHT_MARGIN) < bake.faceSize;
-  const faceSize = settling && !eased ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
+  const sharp = planetGpuMapFaceSize(frame.radius), faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
   // Sharper than six faces can be: the squares on the stage, by themselves.
   // Until they are painted the faces there are serve, stretched.
   const far = sharp > most;
@@ -4459,11 +4453,11 @@ function planetGpuMapBakeLines(gl, map, frame) {
   try {
     if (!whole) {
       const drift = frame.radius / bake.radius;
-      const renew = far && !settling ? false : eased || bake.signature !== signature || (settling
+      const renew = far && !settling ? false : bake.signature !== signature || (settling
         ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1) && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
         : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
       if (renew) {
-        if (planetGpuMapBakeAhead(gl, map, frame, {ground, signature, radius:frame.radius, faceSize, eased}, settling)) bake = map.bake;
+        if (planetGpuMapBakeAhead(gl, map, frame, {ground, signature, radius:frame.radius, faceSize}, settling)) bake = map.bake;
         else gpuNeedsSettledPaint = true;
       } else if (!settling) planetGpuMapDropAhead(gl, map);
       // A still globe gets no more frames by itself: ask for the sharp one.
