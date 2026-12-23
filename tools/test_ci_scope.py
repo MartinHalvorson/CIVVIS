@@ -29,7 +29,7 @@ class CiScopeTests(unittest.TestCase):
             "Cargo.lock",
             "build.rs",
             ".github/workflows/tests.yml",
-            "beta/app.js",
+            "beta/shim.js",
             "new-unclassified-file.txt",
         ):
             with self.subTest(path=path):
