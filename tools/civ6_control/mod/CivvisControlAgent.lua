@@ -37512,6 +37512,13 @@ function CivvisSelfPlay.measure(row, player)
 	row.military = try(function() return player:GetStats():GetMilitaryStrength(); end, nil);
 	row.tourism = try(function() return player:GetStats():GetTourism(); end, nil);
 	row.points = try(function() return player:GetStats():GetDiplomaticVictoryPoints(); end, nil);
+	-- An orbital laser takes aluminum, and aircraft use it up every turn:
+	-- stock, income, what units use, reserved, cap (TopPanel_Expansion2.lua).
+	row.aluminum = try(function()
+		local r, kind = player:GetResources(), "RESOURCE_ALUMINUM";
+		return table.concat({ r:GetResourceAmount(kind), r:GetResourceAccumulationPerTurn(kind),
+			r:GetUnitResourceDemandPerTurn(kind), r:GetReservedResourceAmount(kind), r:GetResourceStockpileCap(kind) }, "/");
+	end, nil);
 end
 -- One `turn` row a game turn. `score` is the seat we handed over, as a lane
 -- game's is its own seat's.

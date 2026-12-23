@@ -67,8 +67,14 @@ assert(active("1,3", "abc", true, "2,4,5") == OWN .. ",other", "and is reported 
 
 -- A lever screen (rivals/levers.py): the levers dealt reach the script that
 -- answers the game, seat by seat, and what was asked for is written down.
-local template = assert(read(here .. "/../rivals/levers.py"):match('SCRIPT = """(.-)"""'))
-local script = template:gsub("{letters}", "abc"):gsub("{stamp}", "abc123"):gsub("{{", "{"):gsub("}}", "}")
+local script = built and built["CivvisTrialLevers.lua"] -- Python's embedded Lua has no popen
+if not script then
+	local file = assert(io.popen("PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import levers; " ..
+		"print(levers.files(\"test\")[\"CivvisTrialLevers.lua\"])'"))
+	script = file:read("*a"); file:close()
+end
+local letters = assert(script:match('local letters = "(%a+)"'), "the lever screen's script")
+local stamp = assert(script:match('CivvisAiFixLeversBuild = "(%x+)"'), "and its build")
 local function event() local fns = {}
 	return { Add = function(f) fns[#fns + 1] = f end, call = function(...) return fns[1](...) end } end
 local function screen(dealt, info, techs, nodes)
@@ -78,6 +84,7 @@ local function screen(dealt, info, techs, nodes)
 		local env = { cfg = { AiFixSeats = "", AiFixLevers = dealt }, ExposedMembers = exposed, GameEvents = events,
 			GameInfo = info, Players = setmetatable({}, { __index = function(_, id) return {
 				IsMajor = function() return id < 20 end,
+				GetID = function() return id end,
 				-- Each context has only its own calls, as in the game.
 				GetTechs = function() local out = {}
 					for _, name in ipairs(calls) do
@@ -92,15 +99,15 @@ local function screen(dealt, info, techs, nodes)
 	end
 	context(publish, { "IsTechRevealed", "CanResearch" },
 		{ Game = { GetTechs = function() return { GetActiveTechNodes = function() return nodes end } end } })
-	return context(script, { "HasTech", "GetResearchingTech", "SetResearchingTech" }), saved
+	return context(script, { "HasTech", "CanResearch", "GetResearchingTech", "SetResearchingTech" }), saved
 end
 local env, saved = screen(";1=ac;2=;11=b;")
 assert(env.ExposedMembers.CivvisAiFixOnly == ",,", "the published copy sits out a lever screen")
-assert(env.ExposedMembers.CivvisAiFixLeversBuild == "abc123", "the build says its name")
+assert(env.ExposedMembers.CivvisAiFixLeversBuild == stamp, "the build says its name")
 local ask = env.GameEvents.CivvisTrialLever.call
 for id, held in pairs({ [0] = "", [1] = "ac", [2] = "", [3] = "", [11] = "b" }) do
-	for number = 1, 4 do
-		local letter = ("abc"):sub(number, number)
+	for number = 1, #letters + 1 do
+		local letter = letters:sub(number, number)
 		assert(ask(id, number) == (letter ~= "" and held:find(letter, 1, true) ~= nil), id .. " " .. number)
 	end
 	env.GameEvents.PlayerTurnStartComplete.call(id)
@@ -109,63 +116,74 @@ end
 env = screen(nil)
 assert(env.GameEvents.CivvisTrialLever.call(1, 1) == false, "no lever outside a screen")
 
--- Lever m orders research. Mining, Flight, Rocketry and Nanotechnology lead to
--- Mars; Astrology and Lasers do not. Of the Future Era the static tree says
--- nothing: Seasteads leads to Smart Materials in this game only.
-script = script:gsub('letters = "abc"', 'letters = "m"')
-local names = { "MINING", "ASTROLOGY", "FLIGHT", "ROCKETRY", "LASERS", "NANOTECHNOLOGY", "SEASTEADS", "SMART_MATERIALS",
-	"CYBERNETICS" }
-local costs = { 50, 50, 1200, 1480, 1850, 1900, 2200, 2200, 2200 }
-local MINING, ASTROLOGY, FLIGHT, ROCKETRY, LASERS, NANO, SEASTEADS, SMART, CYBER = 1, 2, 3, 4, 5, 6, 7, 8, 9
-local before = { [FLIGHT] = MINING, [ROCKETRY] = FLIGHT, [LASERS] = MINING, [NANO] = ROCKETRY,
+-- Research. Every seat dealt a hand follows the mod's own orders, Rocketry first
+-- and only off a technology that costs 1000; a seat with lever m goes for the
+-- University and the Research Lab first and starts at 120. The rule itself is
+-- tested on the subscriber's files (workshop_research_test.lua).
+local names = { "MINING", "WRITING", "IRON_WORKING", "EDUCATION", "CASTLES", "CHEMISTRY", "ROCKETRY", "LASERS",
+	"SATELLITES", "NANOTECHNOLOGY", "SEASTEADS", "SMART_MATERIALS", "CYBERNETICS" }
+local costs = { 50, 50, 120, 390, 390, 1370, 1480, 1850, 1850, 2155, 2200, 2300, 2200 }
+local MINING, WRITING, IRON, EDUCATION, CASTLES, CHEMISTRY, ROCKETRY, LASERS = 1, 2, 3, 4, 5, 6, 7, 8
+local SATELLITES, NANO, SEASTEADS, SMART, CYBER = 9, 10, 11, 12, 13
+local before = { [IRON] = MINING, [EDUCATION] = WRITING, [CASTLES] = IRON, [CHEMISTRY] = EDUCATION,
+	[ROCKETRY] = MINING, [LASERS] = MINING, [SATELLITES] = ROCKETRY, [NANO] = SATELLITES,
 	[SEASTEADS] = NANO, [SMART] = SEASTEADS, [CYBER] = NANO }
+-- Smart Materials needs Lasers too, and shows once Lasers is done.
+local also = { [SMART] = LASERS }
+-- The live tree names a technology by its hash, the calls take its index.
 local rows, prereqs, nodes = {}, {}, {}
 for index, name in ipairs(names) do
-	local row = { Index = index, Hash = -index, TechnologyType = "TECH_" .. name, Cost = costs[index] }
-	rows[index], rows[row.TechnologyType] = row, row
-	nodes[index] = { TechType = index, PrereqTechTypes = { before[index] } }
+	local row = { Index = index, TechnologyType = "TECH_" .. name, Cost = costs[index],
+		EraType = index >= SEASTEADS and "ERA_FUTURE" or index >= LASERS and "ERA_INFORMATION" or "ERA_ATOMIC" }
+	rows[index], rows[row.TechnologyType], rows[-1000 - index] = row, row, row
+	nodes[index] = { TechType = -1000 - index,
+		PrereqTechTypes = { before[index] and -1000 - before[index], also[index] and -1000 - also[index] } }
 	if before[index] and index < SEASTEADS then
 		prereqs[#prereqs + 1] = { Technology = row.TechnologyType, PrereqTech = "TECH_" .. names[before[index]] }
 	end
 end
-local info = { Technologies = rows, TechnologyPrereqs = function() local i = 0
-	return function() i = i + 1; return prereqs[i] end end }
-local function player(now, has, options)
-	options = options or {}
-	return { now = now, has = has, HasTech = function(p, i) return p.has[i] == true end,
+local function each(list) return function() local i = 0; return function() i = i + 1; return list[i] end end end
+local info = { Technologies = setmetatable({}, { __index = rows, __call = each(rows) }), TechnologyPrereqs = each(prereqs) }
+local function player(now, has)
+	local own = {}
+	for _, i in ipairs(has) do own[i] = true end
+	return { now = now, has = own, HasTech = function(p, i) return p.has[i] == true end,
 		GetResearchingTech = function(p) return p.now end,
-		IsTechRevealed = function(p, i) return i < SEASTEADS or not options.hidden end,
-		CanResearch = function(p, i) return not p.has[i] and (not before[i] or p.has[before[i]] == true) end,
+		IsTechRevealed = function(p, i) return i < SMART or i == CYBER or p.has[before[i]] == true or p.has[also[i]] == true end,
+		CanResearch = function(p, i) return not p.has[i] and (not before[i] or p.has[before[i]] == true)
+			and (not also[i] or p.has[also[i]] == true) end,
 		SetResearchingTech = function(p, i)
-			if options.hash then i = -i end
-			if rows[i] then
-				assert(p:CanResearch(i) and p:IsTechRevealed(i), "an order the game would not allow: " .. names[i])
-				p.now = i
-			end end }
+			assert(p:CanResearch(i) and p:IsTechRevealed(i), "an order the game would not allow: " .. names[i])
+			p.now = i
+		end }
 end
-local function upTo(last) local has = {}; for i = 1, last do has[i] = i ~= LASERS end; return has end
-local seats = { player(LASERS, { true }), player(LASERS, { true }), player(ASTROLOGY, { true }),
-	player(LASERS, { true }, { hash = true }), player(-1, upTo(FLIGHT)), player(CYBER, upTo(NANO)), player(-1, {}),
-	player(CYBER, upTo(NANO), { hidden = true }), player(LASERS, upTo(SMART)) }
-env, saved = screen(";1=m;2=;3=m;4=m;5=m;6=m;7=m;8=m;9=m;10=m;", info, seats, nodes)
-local function turn(id) env.GameEvents.PlayerTurnStartComplete.call(id); return saved[id].CivvisTrialOrders end
-assert(turn(1) == "set 1 kept 0 lost 0 hash 0 refused 0" and seats[1].now == FLIGHT, "off Lasers, onto what is open")
-assert(saved[1].CivvisTrialPath == 1, "one of the four on the way to Mars")
-assert(turn(1) == "set 1 kept 1 lost 0 hash 0 refused 0", "an order that stands is not given twice")
-seats[1].now = LASERS
-assert(turn(1) == "set 2 kept 1 lost 1 hash 0 refused 0" and seats[1].now == FLIGHT, "one the AI drops is counted and given again")
-seats[1].has[FLIGHT], seats[1].now = true, -1
-assert(turn(1) == "set 3 kept 2 lost 1 hash 0 refused 0" and seats[1].now == ROCKETRY, "a finished order was kept")
-assert(turn(2) == nil and seats[2].now == LASERS and saved[2].CivvisTrialPath == 1, "a seat without it is only counted")
-turn(3); assert(seats[3].now == ASTROLOGY, "a cheap technology stays the AI's own choice")
-assert(turn(4) == "set 1 kept 0 lost 0 hash 1 refused 0" and seats[4].now == FLIGHT, "a hash where an index is refused")
-turn(5); assert(seats[5].now == ROCKETRY, "an idle seat is put on the path")
-turn(6); assert(seats[6].now == SEASTEADS, "past Mars it follows this game's own tree, one it can research")
-turn(7); assert(seats[7].now == -1, "a cheap next step is the AI's own")
-turn(8); assert(seats[8].now == CYBER, "what the game hides from the seat is not used")
-turn(9); assert(seats[9].now == LASERS, "past the last launch it is left alone")
-assert(turn(10):find("^error"), "a call the game does not have is said, not thrown")
-env.ExposedMembers.CivvisTech = nil
-assert(turn(4):find("^error") and seats[4].now == FLIGHT, "no answer from the game, no order")
+local toMars = { MINING, WRITING, EDUCATION, CHEMISTRY, ROCKETRY, SATELLITES, NANO, LASERS }
+local seats = { player(CASTLES, { MINING, IRON }), player(CASTLES, { MINING, IRON }), player(LASERS, { MINING, WRITING }),
+	player(LASERS, { MINING, WRITING }), player(IRON, { MINING }), player(MINING, {}), player(CYBER, toMars),
+	player(LASERS, { MINING }), player(-1, { MINING, WRITING }) }
+env, saved = screen(";1=am;2=b;3=m;4=;5=m;6=m;7=c;9=m;", info, seats, nodes)
+env.GameConfiguration = { GetValue = function() return nil end }
+local function turn(id) env.GameEvents.PlayerTurnStartComplete.call(id); return (saved[id] or {}).CivvisTrialOrders end
+assert(turn(1) == "set 1 kept 0 lost 0" and seats[1].now == WRITING, "m: off Castles, to the University's first step")
+assert(saved[1].CivvisTrialPath == 1, "Iron Working is not on the way to Mars, Mining is")
+assert(turn(2) == "set 0 kept 0 lost 0" and seats[2].now == CASTLES, "without m the early ones stay the AI's own")
+assert(turn(1) == "set 1 kept 1 lost 0", "an order that stands is not given twice")
+seats[1].now = CASTLES
+assert(turn(1) == "set 2 kept 1 lost 1" and seats[1].now == WRITING, "one the AI drops is counted and given again")
+seats[1].has[WRITING], seats[1].now = true, CASTLES
+assert(turn(1) == "set 3 kept 2 lost 1" and seats[1].now == EDUCATION, "a finished order was kept")
+seats[1].has[EDUCATION], seats[1].now = true, CASTLES
+turn(1); assert(seats[1].now == CHEMISTRY, "then the Research Lab")
+seats[1].has[CHEMISTRY], seats[1].now = true, CASTLES
+turn(1); assert(seats[1].now == ROCKETRY, "then the launches")
+turn(3); assert(seats[3].now == EDUCATION, "m: schools before Rocketry")
+turn(4); assert(seats[4].now == ROCKETRY, "without m: Rocketry, as in the mod")
+turn(5); assert(seats[5].now == WRITING, "m starts at 120")
+turn(6); assert(seats[6].now == MINING, "and leaves the first technologies alone")
+turn(7); assert(seats[7].now == SEASTEADS, "past Mars every seat follows this game's own tree")
+assert(turn(8) == nil and seats[8].now == LASERS, "a seat that was dealt nothing is left alone")
+turn(9); assert(seats[9].now == EDUCATION, "an idle seat is put on the path")
+env.ExposedMembers.CivvisTech, seats[7].now = nil, CYBER
+assert(turn(7):find("^error") and seats[7].now == CYBER, "no answer from the game: said, and no order")
 
 print("AI fix seat checks passed")
