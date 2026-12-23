@@ -3283,10 +3283,6 @@ pub const GENES: &[Gene] = &[
     // opening buys that tile above the upkeep floor once a turn, at peace.
     // See `advanced/gold_buys_the_production_tile.rs`.
     Gene { tag: "gold-buys-the-production-tile", field: "gold_buys_the_production_tile", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_buys_the_production_tile, disable: AdvancedAi::disable_gold_buys_the_production_tile },
-    // ProdMaxxer's opening (`strategies::ROSTER`, `foundry`): builds, Builders and
-    // research by payback until turn 120, then Science. See
-    // `advanced/production_first.rs`.
-    Gene { tag: "production-first", field: "production_first", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first, disable: AdvancedAi::disable_production_first },
     // Refine an existing emergency land defender; see `advanced/spears_answer_the_horse.rs`.
     Gene { tag: "spears-answer-the-horse", field: "spears_answer_the_horse", kind: Kind::OptIn, enable: AdvancedAi::enable_spears_answer_the_horse, disable: AdvancedAi::disable_spears_answer_the_horse },
     // Live Lv 7 Immortal Standard (11-04), the first battle-planner-2
@@ -4960,6 +4956,10 @@ pub const GENES: &[Gene] = &[
     // opens counterweight defense to Science, Culture, and Adaptive seats when
     // a rival faith engages our veto. See `advanced/religious_veto_defence_2.rs`.
     Gene { tag: "religious-veto-defence-2", field: "religious_veto_defence_2", kind: Kind::OptIn, enable: AdvancedAi::enable_religious_veto_defence_2, disable: AdvancedAi::disable_religious_veto_defence_2 },
+    // ProdMaxxer's opening (`strategies::ROSTER`, `foundry`): builds, Builders and
+    // research by payback until turn 120, then Science. See
+    // `advanced/production_first.rs`.
+    Gene { tag: "production-first", field: "production_first", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first, disable: AdvancedAi::disable_production_first },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost

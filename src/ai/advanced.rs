@@ -6662,14 +6662,6 @@ pub struct AdvancedAi {
     /// border tile of two or more Production beside a city working a poorer
     /// one. See `advanced/gold_buys_the_production_tile.rs`. Off by default.
     gold_buys_the_production_tile: bool,
-    /// `production-first`: until turn 120 of an Online game queues, Builders
-    /// and research go to whatever returns its Production soonest, then the
-    /// seat turns to Science. See `advanced/production_first.rs`. Off by
-    /// default.
-    production_first: bool,
-    /// The seat chose `victory_target` itself (`choose_early_victory`); no
-    /// one assigned it.
-    chose_its_lane: bool,
     /// `korea-mines-beside-the-seowon`: Korea's Builders price a Mine +1
     /// Science and a Farm +1 Food per adjacent own Seowon (Three Kingdoms).
     /// See `advanced/korea_mines_beside_the_seowon.rs`. Off by default.
@@ -7937,6 +7929,14 @@ pub struct AdvancedAi {
     /// protection, and cross-lane counterweight defense. See
     /// `advanced/religious_veto_defence_2.rs`. Opt-in.
     religious_veto_defence_2: bool,
+    /// `production-first`: until turn 120 of an Online game queues, Builders
+    /// and research go to whatever returns its Production soonest, then the
+    /// seat turns to Science. See `advanced/production_first.rs`. Off by
+    /// default.
+    production_first: bool,
+    /// The seat chose `victory_target` itself (`choose_early_victory`); no
+    /// one assigned it.
+    chose_its_lane: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
