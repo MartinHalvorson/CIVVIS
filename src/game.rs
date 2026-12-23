@@ -1278,6 +1278,70 @@ fn cube_round(q: f64, r: f64, s: f64) -> Pos {
     (rq as i32, rr as i32)
 }
 
+/// EXPERIMENT ONLY, never merged: a free advantage for the measured seat
+/// (`handicap_exempt`), read once from `CIVVIS_SEAT_GIFT`, such as
+/// `science=25` (percent), `strength=5` or `era=5` (points at each era's end).
+pub(crate) struct SeatGift {
+    pub yields: Yields,
+    pub strength: f64,
+    pub era_score: i64,
+    pub housing: f64,
+    pub amenities: i64,
+    pub trade: i64,
+    pub settlers: usize,
+    /// The yields above count only before (`true`) or from (`false`) turn 60.
+    pub early: Option<bool>,
+}
+
+pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
+    static GIFT: std::sync::OnceLock<Option<SeatGift>> = std::sync::OnceLock::new();
+    GIFT.get_or_init(|| {
+        let text = std::env::var("CIVVIS_SEAT_GIFT").ok()?;
+        let mut gift = SeatGift {
+            yields: Yields::default(),
+            strength: 0.0,
+            era_score: 0,
+            housing: 0.0,
+            amenities: 0,
+            trade: 0,
+            settlers: 0,
+            early: None,
+        };
+        let (key, value) = text.split_once('=')?;
+        let value: f64 = value.parse().ok()?;
+        match key {
+            "all" => {
+                gift.yields = Yields {
+                    food: value,
+                    production: value,
+                    gold: value,
+                    science: value,
+                    culture: value,
+                    faith: value,
+                };
+            }
+            "housing" => gift.housing = value,
+            "amenities" => gift.amenities = value as i64,
+            "trade" => gift.trade = value as i64,
+            "settlers" => gift.settlers = value as usize,
+            "science" => gift.yields.science = value,
+            "production" => gift.yields.production = value,
+            "production_early" | "production_late" => {
+                gift.yields.production = value;
+                gift.early = Some(key == "production_early");
+            }
+            "food" => gift.yields.food = value,
+            "culture" => gift.yields.culture = value,
+            "gold" => gift.yields.gold = value,
+            "strength" => gift.strength = value,
+            "era" => gift.era_score = value as i64,
+            _ => panic!("unknown gift {key}"),
+        }
+        Some(gift)
+    })
+    .as_ref()
+}
+
 impl Game {
     /// Stock setup profile governing this world. Exact stock dimensions win;
     /// custom maps fall back to the profile for their major-player count.
@@ -13565,6 +13629,12 @@ impl Game {
                     g.spawn_unit(&kind, i, *pos);
                 }
             }
+            for _ in 0..seat_gift()
+                .filter(|_| g.is_handicap_exempt(i))
+                .map_or(0, |gift| gift.settlers)
+            {
+                g.spawn_unit("settler", i, *pos);
+            }
             g.reveal(i, *pos, 3);
         }
         if map_script.is_battlefield() {
@@ -14278,6 +14348,12 @@ impl Game {
     /// handicapped — the shipped scaling covers the four spendable yields and
     /// Faith, and growth stays on the honest curve.
     pub fn handicap_yield_pct(&self, pid: usize) -> Yields {
+        if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
+            return match gift.early {
+                Some(early) if early != (self.turn < 60) => Yields::default(),
+                _ => gift.yields,
+            };
+        }
         // A seat dealt its own cheat level converts that level's percentage,
         // whole: the calibration knobs below are the undealt rival field's.
         if !self.seat_cheat_levels.is_empty() && self.seat_cheat_level(pid).is_some() {
@@ -18976,7 +19052,11 @@ impl Game {
         }
         for pid in majors.iter().copied() {
             let cities = self.player_city_ids(pid).len().max(1) as i64;
+            let gift = seat_gift()
+                .filter(|_| self.is_handicap_exempt(pid))
+                .map_or(0, |gift| gift.era_score);
             let player = &mut self.players[pid];
+            player.era_score += gift;
             let normal = if player.normal_age_threshold > 0 {
                 player.normal_age_threshold
             } else {

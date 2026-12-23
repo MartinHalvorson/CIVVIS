@@ -124,7 +124,11 @@ impl Game {
         }
         let names = TradeRouteNames::get();
         let has_carthage = self.grants_city_state_unique_bonus(pid, "Carthage");
-        let mut cap = tree_capacity + contacts;
+        let mut cap = tree_capacity
+            + contacts
+            + seat_gift()
+                .filter(|_| self.is_handicap_exempt(pid))
+                .map_or(0, |gift| gift.trade);
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
                 let city = &self.cities[&cid];
