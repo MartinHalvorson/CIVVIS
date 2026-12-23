@@ -1176,12 +1176,16 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         gate = re.search(r"(?m)^    if: (.*)$", jobs["cargo-test"]).group(1)
         asked = re.search(r"      - name: Decide whether .*?(?=^      (?:- |#))",
                           jobs["cargo-test"], re.M | re.S).group(0)
+        checkout = re.search(r"      - uses: actions/checkout@v4\n(?:        .*\n)*",
+                             re.sub(r"(?m)^\s*#.*\n", "", jobs["cargo-test"])).group(0)
         for name in gate_arguments("--rust-lane"):
             body = re.sub(r"(?m)^\s*#.*\n", "", jobs[name].rstrip() + "\n")
             with self.subTest(job=name):
                 self.assertEqual(re.findall(r"(?m)^    if: (.*)$", body), [gate])
                 steps = re.split(r"(?m)^(?=      - )", body.split("    steps:\n", 1)[1])[1:]
-                self.assertEqual(steps[0], "      - uses: actions/checkout@v4\n")
+                # The same tree `cargo-test` checks out, archives left behind
+                # (`tools/test_ci_checkouts.py`).
+                self.assertEqual(steps[0], checkout)
                 # The question is put exactly as `cargo-test` puts it, and
                 # its failing is the job's.
                 self.assertEqual(steps[1], asked)

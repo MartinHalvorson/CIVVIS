@@ -221,8 +221,9 @@ local function fixture(opts)
 	return state, player
 end
 
--- A rejected equalized Great Work quote is proposed once, then waits for
--- the engine's actual verdict. This drives the real session lifecycle.
+-- A Great Work ask refused at a price waits for the quote behind the refusal
+-- and accepts it once, sending nothing in between (`deal_paid_once_test.lua`
+-- has the live games). This drives the real session lifecycle.
 ;(function()
     local function resetWork()
         trade.pending, trade.asked, trade.sessions = {}, {}, {};
@@ -257,29 +258,24 @@ end
 
     local fair = workSession();
     answer(DealProposalAction.REJECTED);
-    check("a rejected exact affordable work quote is PROPOSED", fair.sends[2] and fair.sends[2][1], "proposed");
-    check("a quote is not accepted without the rival's verdict", #fair.sends, 2);
-    check("the proposal ledger names PROPOSED", eventField(lastEvent("deal_reproposed"), "action"), "PROPOSED");
-    check("the proposal preserves the pending purchase", trade.pending[3] ~= nil, true);
-    check("the proposal keeps the MAKE_DEAL session open", #sessions.closed, 0);
-    check("the proposal renews the answer hold", holds[#holds] and holds[#holds].seconds, 30);
-    check("the hold precedes the proposal", fair.sends[2] and fair.sends[2].holds, #holds);
-    fair.pending = true;
-    answer(DealProposalAction.REJECTED);
-    check("a duplicate old verdict sends no second proposal", #fair.sends, 2);
-    check("the engine's pending proposal keeps its session", #sessions.closed, 0);
-    fair.pending = false;
-    answer(DealProposalAction.ACCEPTED);
-    check("an accepted proposal reaches the existing closer", fair.sends[3] and fair.sends[3][1], "accepted");
+    check("an affordable work price is waited on, not proposed back", #fair.sends, 1);
+    check("the wait is on the ledger with its price", eventField(lastEvent("deal_quote_wait"), "want"), "GREATWORK:13");
+    check("no decline is filed", lastEvent("deal_declined"), nil);
+    check("the wait preserves the pending purchase", trade.pending[3] ~= nil, true);
+    check("the wait keeps the MAKE_DEAL session open", #sessions.closed, 0);
+    check("the wait renews the answer hold", holds[#holds] and holds[#holds].seconds, 30);
+    answer(DealProposalAction.ADJUSTED);
+    check("the quote is accepted", fair.sends[2] and fair.sends[2][1], "accepted");
     check("acceptance settles the pending request", trade.pending[3], nil);
     check("acceptance closes the session once", #sessions.closed, 1);
+    answer(DealProposalAction.ADJUSTED);
+    check("a late echo of the quote sends nothing", #fair.sends, 2);
 
     local financed = workSession({ ceiling = 500, goldCap = 227, gptCap = 20,
         incoming = quote(13, 105, 12) });
     answer(DealProposalAction.REJECTED);
-    check("an affordable financed quote is re-proposed", financed.sends[2] and financed.sends[2][1], "proposed");
-    answer(DealProposalAction.ACCEPTED);
-    check("its confirmed response can be accepted", financed.sends[3] and financed.sends[3][1], "accepted");
+    answer(DealProposalAction.ADJUSTED);
+    check("an affordable financed quote is accepted", financed.sends[2] and financed.sends[2][1], "accepted");
 
     for name, spec in pairs({
         cash = { cash = 228, gpt = 0, limit = 20 },
@@ -289,7 +285,8 @@ end
         local excess = workSession({ ceiling = 500, goldCap = 227, gptCap = spec.limit,
             incoming = quote(13, spec.cash, spec.gpt) });
         answer(DealProposalAction.REJECTED);
-        check(name .. " limit also blocks re-proposal", #excess.sends, 1);
+        check(name .. " limit declines at once", trade.pending[3], nil);
+        check(name .. " limit sends nothing", #excess.sends, 1);
     end
     -- Native 082733Z t99: proposing a changed 8 Gold + 9 GPT package
     -- returned the original 58 Gold + 7 GPT quote, then repeatedly stalled.
@@ -310,24 +307,14 @@ end
     answer(DealProposalAction.REJECTED);
     laterIncome[3].amount = 11;
     answer(DealProposalAction.ADJUSTED);
-    check("a later adjustment cannot exceed the GPT cap", #adjustedIncome.sends, 2);
+    check("a quote cannot exceed the GPT cap", #adjustedIncome.sends, 1);
 
     local refused = workSession();
     answer(DealProposalAction.REJECTED);
     answer(DealProposalAction.REJECTED);
-    check("a second rejection cannot loop proposals", #refused.sends, 2);
+    check("a second rejection sends nothing", #refused.sends, 1);
     check("a second rejection clears the request", trade.pending[3], nil);
     check("a second rejection closes the session", #sessions.closed, 1);
-
-    local pendingQuote = quote();
-    local waiting = workSession({ incoming = pendingQuote });
-    answer(DealProposalAction.REJECTED);
-    pendingQuote[2].amount, pendingQuote[3].amount = 0, 0;
-    waiting.pending = true;
-    answer(DealProposalAction.REJECTED);
-    check("a stale zero-price work callback still waits for the engine", trade.pending[3] ~= nil, true);
-    check("a stale zero-price work callback leaves the session open", #sessions.closed, 0);
-    check("a stale zero-price work callback sends no duplicate", #waiting.sends, 2);
 
     for name, incoming in pairs({
         over_budget = quote(13, 60, 5),
@@ -338,7 +325,8 @@ end
     }) do
         local guarded = workSession({ incoming = incoming });
         answer(DealProposalAction.REJECTED);
-        check(name .. " is not re-proposed", #guarded.sends, 1);
+        check(name .. " is not waited on", lastEvent("deal_quote_wait"), nil);
+        check(name .. " sends nothing", #guarded.sends, 1);
         check(name .. " closes the session", #sessions.closed, 1);
     end
     local changedQuote = quote();
@@ -346,17 +334,17 @@ end
     answer(DealProposalAction.REJECTED);
     changedQuote[2].amount, changedQuote[3].amount = 185, 0;
     answer(DealProposalAction.ADJUSTED);
-    check("a later adjustment still respects the original ceiling", #changedPrice.sends, 2);
+    check("a dearer quote still respects the original ceiling", #changedPrice.sends, 1);
     check("an over-budget adjustment clears the request", trade.pending[3], nil);
 
     local changedItem = quote();
     local substituted = workSession({ incoming = changedItem });
     answer(DealProposalAction.REJECTED);
     changedItem[1].valueType = 14;
-    answer(DealProposalAction.ACCEPTED);
-    check("an accepted response cannot substitute the purchased work", #substituted.sends, 2);
+    answer(DealProposalAction.ADJUSTED);
+    check("a quote cannot substitute the purchased work", #substituted.sends, 1);
 
-    -- An Open Borders quote takes the same two steps. The two full Pericles
+    -- An Open Borders price is waited on the same way. The two full Pericles
     -- games of 2026-11-15 asked 34 and 31 times; 24 and 25 answers were the
     -- passage alone, priced inside the ceiling and sent REJECTED, and were
     -- walked away from; 1 and 3 closed.
@@ -373,50 +361,41 @@ end
     end
     local passage = passageSession();
     answer(DealProposalAction.REJECTED);
-    check("a rejected affordable Open Borders quote is PROPOSED", passage.sends[2] and passage.sends[2][1], "proposed");
-    check("the passage is not accepted without the rival's verdict", #passage.sends, 2);
-    check("the proposal ledger names the passage", eventField(lastEvent("deal_reproposed"), "want"), "OPEN_BORDERS");
-    check("the passage proposal keeps its pending purchase", trade.pending[3] ~= nil, true);
-    check("the passage proposal keeps the MAKE_DEAL session open", #sessions.closed, 0);
-    check("the passage proposal renews the answer hold", holds[#holds] and holds[#holds].seconds, 30);
-    passage.pending = true;
-    answer(DealProposalAction.REJECTED);
-    check("the engine's pending passage proposal is not sent twice", #passage.sends, 2);
-    passage.pending = false;
+    check("an affordable Open Borders price is waited on", eventField(lastEvent("deal_quote_wait"), "want"), "OPEN_BORDERS");
+    check("the passage is not proposed back", #passage.sends, 1);
+    check("the passage wait keeps its pending purchase", trade.pending[3] ~= nil, true);
+    check("the passage wait keeps the MAKE_DEAL session open", #sessions.closed, 0);
+    check("the passage wait renews the answer hold", holds[#holds] and holds[#holds].seconds, 30);
     answer(DealProposalAction.ADJUSTED);
-    check("the rival's ADJUSTED answer to the passage is accepted", passage.sends[3] and passage.sends[3][1], "accepted");
+    check("the passage quote is accepted", passage.sends[2] and passage.sends[2][1], "accepted");
     check("the accepted passage settles the pending request", trade.pending[3], nil);
     check("the accepted passage closes the session once", #sessions.closed, 1);
     check("the closed passage is on the ledger", eventField(lastEvent("deal_closed"), "want"), "OPEN_BORDERS");
 
     local dear = passageSession({ price = 103 });
     answer(DealProposalAction.REJECTED);
-    check("a passage priced above the ceiling is not proposed", #dear.sends, 1);
+    check("a passage priced above the ceiling is not waited on", lastEvent("deal_quote_wait"), nil);
     check("…and settles as declined", trade.pending[3], nil);
+    check("...and sends nothing", #dear.sends, 1);
     local free = passageSession({ incoming = {
         { kind = DealItemTypes.AGREEMENTS, from = 3, subType = DealAgreementTypes.OPEN_BORDERS },
     } });
     answer(DealProposalAction.REJECTED);
-    check("a refusal that names no price is not proposed", #free.sends, 1);
+    check("a refusal that names no price is not waited on", lastEvent("deal_quote_wait"), nil);
     local padded = passageSession({ incoming = {
         { kind = DealItemTypes.AGREEMENTS, from = 3, subType = DealAgreementTypes.OPEN_BORDERS },
         { kind = DealItemTypes.GOLD, from = 7, amount = 14 },
         { kind = DealItemTypes.RESOURCES, from = 7, valueType = 43, amount = 1 },
     } });
     answer(DealProposalAction.REJECTED);
-    check("a passage quote that also takes a resource of ours is not proposed", #padded.sends, 1);
+    check("a passage price that also takes a resource of ours is not waited on", lastEvent("deal_quote_wait"), nil);
     local twoWay = passageSession({ incoming = {
         { kind = DealItemTypes.AGREEMENTS, from = 3, subType = DealAgreementTypes.OPEN_BORDERS },
         { kind = DealItemTypes.RESOURCES, from = 3, valueType = 43, amount = 1 },
         { kind = DealItemTypes.GOLD, from = 7, amount = 14 },
     } });
     answer(DealProposalAction.REJECTED);
-    check("a passage quote with another item on their side is not proposed", #twoWay.sends, 1);
-    local busy = passageSession();
-    DealManager.HasPendingDeal = function() return nil; end;
-    answer(DealProposalAction.REJECTED);
-    check("unreadable pending state cannot propose a passage", #busy.sends, 1);
-
+    check("a passage price with another item on their side is not waited on", lastEvent("deal_quote_wait"), nil);
     -- A resource ask keeps its own protocol (see the next block): the answer
     -- handler never sends a second request for one.
     local resource = workSession({ incoming = {
@@ -429,35 +408,15 @@ end
 
     local unequal = workSession({ dealsEqual = false });
     answer(DealProposalAction.REJECTED);
-    check("unequal copied working deals are not proposed", #unequal.sends, 1);
-    check("unequal working deals settle the request", trade.pending[3], nil);
-
-    local unavailable = workSession();
-    DealManager.HasPendingDeal = function() return nil; end;
-    answer(DealProposalAction.REJECTED);
-    check("unreadable pending state cannot propose", #unavailable.sends, 1);
-
-    local sync = workSession({ onSend = function(action)
-        if action == DealProposalAction.PROPOSED then answer(DealProposalAction.ACCEPTED); end
-    end });
-    answer(DealProposalAction.REJECTED);
-    check("a synchronous answer can accept once", sync.sends[3] and sync.sends[3][1], "accepted");
-    check("a synchronous answer closes once", #sessions.closed, 1);
-    check("a synchronous answer leaves no pending ask", trade.pending[3], nil);
-
-    local thrown = workSession({ onSend = function(action)
-        if action == DealProposalAction.PROPOSED then error("fixture send failure"); end
-    end });
-    answer(DealProposalAction.REJECTED);
-    check("a throwing proposal clears its request", trade.pending[3], nil);
-    check("a throwing proposal closes its session", #sessions.closed, 1);
-    check("a throwing proposal is never accepted", #thrown.sends, 2);
+    answer(DealProposalAction.ADJUSTED);
+    check("an unequal copy of the quote is not accepted", #unequal.sends, 1);
+    check("an unequal copy settles the request", trade.pending[3], nil);
 
     workSession();
     answer(DealProposalAction.REJECTED);
     onClosed(901);
-    check("a timed-out proposal releases the pending request", trade.pending[3], nil);
-    check("a timed-out proposal releases the session", trade.sessions[3], nil);
+    check("a timed-out wait releases the pending request", trade.pending[3], nil);
+    check("a timed-out wait releases the session", trade.sessions[3], nil);
     resetWork();
 end)()
 
@@ -541,7 +500,8 @@ end)()
     check("there is no initial EQUALIZE", #paid.sends, 1);
     check("the ledger identifies a funded initial offer", eventField(lastEvent("deal_offer"), "cash_bid"), "34");
     answer(DealProposalAction.ACCEPTED);
-    check("a real engine acceptance can be accepted", paid.sends[2] and paid.sends[2][1], "accepted");
+    check("a bid the rival accepts is finished: nothing is sent back", #paid.sends, 1);
+    check("...and logged as bought", eventField(lastEvent("deal_closed"), "finished"), "true");
     check("acceptance settles the request", trade.pending[3], nil);
     check("acceptance closes once", #sessions.closed, 1);
 
@@ -551,14 +511,15 @@ end)()
     local sync = cashSession({ onSend = function(action)
         if action == DealProposalAction.PROPOSED then answer(DealProposalAction.ACCEPTED); end
     end });
-    check("a synchronous verdict accepts once", sync.sends[2] and sync.sends[2][1], "accepted");
+    check("a synchronous verdict sends nothing back", #sync.sends, 1);
+    check("a synchronous verdict is logged as bought", eventField(lastEvent("deal_closed"), "finished"), "true");
     check("a synchronous verdict closes once", #sessions.closed, 1);
     check("a synchronous verdict leaves no pending offer", trade.pending[3], nil);
     local limited = cashSession({ goldMax = 20, incoming = quote(2, 20) });
     check("the native maximum clips the initial bid", limited.items[2] and limited.items[2].amount, 20);
     check("native clipping preserves the original reserve", trade.pending[3] and trade.pending[3].cash_reserve, 95);
     answer(DealProposalAction.ACCEPTED);
-    check("the clipped valid bid can close", limited.sends[2] and limited.sends[2][1], "accepted");
+    check("the clipped valid bid is bought", eventField(lastEvent("deal_closed"), "pay"), "20");
 
     for name, opts in pairs({
         insufficient_cash = { gold = 33 }, missing_balance = { goldMissing = true },
@@ -602,7 +563,7 @@ end)()
     answer(DealProposalAction.ACCEPTED);
     check("unequal working deals cannot be accepted", #unequal.sends, 1);
     local delayed = cashSession(); delayed.gold = 120;
-    answer(DealProposalAction.ACCEPTED);
+    answer(DealProposalAction.ADJUSTED);
     check("cash spent awaiting a verdict cannot consume the reserve", #delayed.sends, 1);
     check("cash spent awaiting a verdict settles without buying", trade.pending[3], nil);
 

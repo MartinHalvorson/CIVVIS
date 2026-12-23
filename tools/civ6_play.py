@@ -7906,6 +7906,9 @@ def rival_ai_reading(record: dict, event: dict) -> None:
         refreshed = row.get("refreshed")
         if isinstance(refreshed, int) and not isinstance(refreshed, bool):
             mine["refreshed"] = refreshed
+        fault = row.get("fault")
+        if isinstance(fault, str) and fault not in mine.setdefault("faults", []):
+            mine["faults"].append(fault)
     record["readings"] = record.get("readings", 0) + 1
     record["turn"] = turn
     if isinstance(event.get("local_player"), int):
@@ -10935,8 +10938,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "screen with REJECTED when its counter hold runs out (opt-in)")
     ap.add_argument("--luxury-quote-proposals", dest="luxury_quote_proposals",
                     action="store_true",
-                    help="propose back, once, a luxury ask the rival refuses with "
-                         "its own price inside our ceiling (opt-in)")
+                    help="take the rival's own price for a luxury it refused at "
+                         "ours, when that is inside our ceiling (opt-in)")
     ap.add_argument("--unanswered-proposal-withdraw", dest="unanswered_proposal_withdraw",
                     action="store_true",
                     help="withdraw an ask whose session closed unanswered before the "
