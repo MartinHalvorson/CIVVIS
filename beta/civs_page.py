@@ -1152,19 +1152,26 @@ def tech_table(games: list[dict], techs: list[str]) -> dict:
     percentile of its place in the game's order (first is 1, techs of one
     turn sharing the middle of their places), to the half; how often it
     came before another tech that game also had, in thousandths (a tie a
-    half); the games that had it by its middle turn, the wins among
-    them, the games that had it later and the wins among those; and the par
-    of the first and of the second in thousandths, a game's being the win
-    rate of the games of its `cohort` that had the tech. Its place
+    half); the games that took it at its middle place or sooner, the wins
+    among them, the games that took it later and the wins among those; and the
+    par of the first and of the second in thousandths, a game's being the win
+    rate of the games of its `cohort` that had the tech and had, like it,
+    been invaded (`invaded`) by the tech's middle turn or not. Its place
     in the tree is the same in every table, so the record holds it once
-    (`tree_places`)."""
+    (`tree_places`).
+
+    ⭐ WHY BY PLACE, AND WHY THE INVASION (2026-12-23). Split by the turn,
+    of the 1,837 Deity games 19 of the 22 techs from Apprenticeship to
+    Ballistics read as better early: a game that is fast has every tech at an
+    early turn. By place, Iron Working read -6.4 (+-2.7), and 55% of the games
+    that took it early had been invaded by its middle turn against 9% of the
+    rest: a rival's attack brings the military techs forward and loses games.
+    With both held, 5 of 65 techs pass their margins, three of them by luck."""
     turns: dict[str, list[int]] = {}
     places: dict[str, list[float]] = {}
     before: dict[str, list[float]] = {}
-    won_by: dict[str, list[tuple[int, int, tuple | None]]] = {}
-    peers: dict[tuple, list[int]] = {}
+    taken: dict[str, list[tuple[float, dict]]] = {}
     for game in games:
-        won = int(game["won"])
         held = sorted(game["techs"].items(), key=lambda item: item[1])
         n = len(held)
         at = 0
@@ -1180,20 +1187,28 @@ def tech_table(games: list[dict], techs: list[str]) -> dict:
                     tally = before.setdefault(tech, [0.0, 0])
                     tally[0] += (n - end) + 0.5 * (end - at - 1)
                     tally[1] += n - 1
-                won_by.setdefault(tech, []).append((turn, won, game.get("cohort")))
-                tally = peers.setdefault((tech, game.get("cohort")), [0, 0])
-                tally[0] += 1
-                tally[1] += won
+                taken.setdefault(tech, []).append(((at + 1 + end) / 2, game))
             at = end
     rows = []
     for tech, seen in turns.items():
         t50 = _quartiles(seen)[1]
         o25, o50, o75 = (round(2 * o) / 2 for o in _quartiles(places[tech]))
         b = before.get(tech, [0.0, 0])
-        early = [(won, _par(peers[tech, of])) for turn, won, of in won_by[tech] if turn <= t50]
-        late = [(won, _par(peers[tech, of])) for turn, won, of in won_by[tech] if turn > t50]
+
+        def alike(game: dict) -> tuple:
+            invaded = game.get("invaded")
+            return game.get("cohort"), None if invaded is None else 0 < invaded <= t50
+
+        peers: dict[tuple, list[int]] = {}
+        for _, game in taken[tech]:
+            tally = peers.setdefault(alike(game), [0, 0])
+            tally[0] += 1
+            tally[1] += int(game["won"])
+        early, late = (
+            [(int(game["won"]), _par(peers[alike(game)])) for place, game in taken[tech] if (place <= o50) == sooner]
+            for sooner in (True, False))
         rows.append([
-            techs.index(tech), len(seen), sum(won for _, won, _ in won_by[tech]),
+            techs.index(tech), len(seen), sum(int(game["won"]) for _, game in taken[tech]),
             round(t50), _num(o25), _num(o50), _num(o75),
             round(1000 * b[0] / b[1]) if b[1] else 500,
             len(early), sum(won for won, _ in early), len(late), sum(won for won, _ in late),
@@ -1203,16 +1218,18 @@ def tech_table(games: list[dict], techs: list[str]) -> dict:
     return {"games": len(games), "wins": sum(int(g["won"]) for g in games), "rows": rows}
 
 
-def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -> dict | None:
+def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict], invaded: dict[str, int] | None = None) -> dict | None:
     """The charts of cards and techs, for each level, set of victories
     allowed (`SWITCHES`) and window of days the page offers, under
     `<level>/<switch>/<days>`; a key whose games are a key's before it reads
     that key (`"same": key`). `None` when no game has a reading.
-    `held` is the snapshot, the summaries answering for the games it does
-    not hold."""
+    `held` and `invaded` (`held_invasions`) are the snapshots, the summaries
+    answering for the games they do not hold."""
     games = finished_games(rows)
     if not games:
         return None
+    invaded = invaded or {}
+    invaded = {**summary_invasions(source, [game for game in games if game[0] not in invaded]), **invaded}
     known = {**summary_policy_tech(source, [game for game in games if game[0] not in held]), **held}
     unread = sorted((game for game in games if game[0] not in known and game[3]), key=lambda game: game[3], reverse=True)
     if unread:
@@ -1243,7 +1260,7 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
             continue
         on = next((switched[tag] for tag in tags if tag in switched), None)
         table = next((meta[tag][2] for tag in tags if tag in meta and meta[tag][2]), None)
-        by_level.setdefault(level, []).append({"won": won, "day": day, "rules": "religion_off" if table == "religion_off" else {True: "on", False: "off"}.get(on), "cohort": cohort(table, day), **found})
+        by_level.setdefault(level, []).append({"won": won, "day": day, "rules": "religion_off" if table == "religion_off" else {True: "on", False: "off"}.get(on), "cohort": cohort(table, day), "invaded": invaded.get(key), **found})
     if not by_level:
         return None
     techs = sorted({tech for level in by_level.values() for game in level for tech in game["techs"]}, key=lambda t: (tree.get(t, 999), t))
@@ -1902,6 +1919,11 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
         out["build_orders"] = (research_page.research(source) or {}).get("build_orders")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"civs_page: no tree of build orders ({error})", file=sys.stderr)
+    invaded: dict[str, int] = {}
+    try:
+        invaded = held_invasions(json.loads((source / INVASIONS).read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        print(f"civs_page: no snapshot of first invasions ({error})", file=sys.stderr)
     try:
         rows = ranks.results(source)
         if rows:
@@ -1910,11 +1932,6 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
             except OSError as error:
                 print(f"civs_page: no snapshot of the cities and faith ({error})", file=sys.stderr)
                 held = {}
-            try:
-                invaded = held_invasions(json.loads((source / INVASIONS).read_text(encoding="utf-8")))
-            except OSError as error:
-                print(f"civs_page: no snapshot of first invasions ({error})", file=sys.stderr)
-                invaded = {}
             out["games"] = game_rows(source, rows, held, invaded)
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         print(f"civs_page: no games' cities and faith ({error})", file=sys.stderr)
@@ -1926,7 +1943,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
             except OSError as error:
                 print(f"civs_page: no snapshot of the policy cards and techs ({error})", file=sys.stderr)
                 held_cards = {}
-            out["policy_tech"] = policy_tech(source, rows, held_cards)
+            out["policy_tech"] = policy_tech(source, rows, held_cards, invaded)
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, ZeroDivisionError) as error:
         print(f"civs_page: no games' policy cards and techs ({error})", file=sys.stderr)
     try:

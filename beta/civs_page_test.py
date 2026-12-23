@@ -1102,16 +1102,37 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual(civs_page.cohort("on", "2026-12-20"), ("on", "2026-12-14"))
         self.assertEqual(civs_page.cohort("off", "2026-12-21"), ("off", "2026-12-21"))
         early, late = civs_page.cohort("on", "2026-11-09"), civs_page.cohort("on", "2026-11-23")
-        games = [{"won": i == 0, "first": 1, "last": 10, "cohort": early, "techs": {"TECH_MINING": 9},
+        games = [{"won": i == 0, "first": 1, "last": 10, "cohort": early, "techs": {"TECH_POTTERY": 5, "TECH_MINING": 9},
                   "policies": {"POLICY_CHIVALRY": [[3, 10]]}} for i in range(10)]
-        games += [{"won": i < 5, "first": 1, "last": 10, "cohort": late, "techs": {"TECH_MINING": 5},
+        games += [{"won": i < 5, "first": 1, "last": 10, "cohort": late, "techs": {"TECH_MINING": 5, "TECH_POTTERY": 9},
                    "policies": {"POLICY_RAID": [[3, 10]]} if i < 5 else {}} for i in range(10)]
         table = civs_page.card_table(games, ["POLICY_CHIVALRY", "POLICY_RAID"])
         self.assertEqual(table["base"][:2], [20, 6])
         self.assertEqual(list(zip(table["rows"], table["pars"])), [([1, 5, 5, 0, 5, 5], [500]), ([0, 10, 1, 0, 10, 1], [100])])
-        # Mining came early in the week that won half and late in the other,
+        # Mining came first in the week that won half and second in the other,
         # and each half won its par: the week's edge is not the tech's.
-        self.assertEqual(civs_page.tech_table(games, ["TECH_MINING"])["rows"][0][8:], [10, 5, 10, 1, 500, 100])
+        self.assertEqual(self.mining(games), [10, 5, 10, 1, 500, 100])
+
+    def mining(self, games: list[dict]) -> list[int]:
+        """The games that took Mining early and late, their wins and pars."""
+        techs = ["TECH_MINING", "TECH_POTTERY"]
+        return next(row[8:] for row in civs_page.tech_table(games, techs)["rows"] if row[0] == 0)
+
+    def test_a_tech_is_early_by_its_place_in_the_order_and_not_by_its_turn(self):
+        # The fast games won 8 in 10 and the slow 2 in 10, whichever tech was
+        # first. By the turn, Mining had early won 14 of 20 and late 6.
+        games = [{"won": i < (8 if fast else 2), "techs": {"TECH_MINING": a, "TECH_POTTERY": b}}
+                 for fast, turns in ((True, (5, 9)), (False, (20, 30))) for a, b in (turns, turns[::-1]) for i in range(10)]
+        self.assertEqual(self.mining(games), [20, 10, 20, 10, 500, 500])
+
+    def test_a_tech_an_attack_brings_forward_is_read_against_the_games_attacked(self):
+        # Games invaded by Mining's middle turn lost, and mostly took it
+        # first; the rest won half. The loss is the invasion's: each side won
+        # its par. An invasion after that turn is none yet.
+        first, second = {"TECH_MINING": 5, "TECH_POTTERY": 9}, {"TECH_POTTERY": 3, "TECH_MINING": 5}
+        games = [{"won": invaded != 4 and i % 2 == 0, "invaded": invaded, "techs": techs}
+                 for invaded, techs, n in ((4, first, 16), (4, second, 4), (0, first, 2), (60, first, 2), (0, second, 8), (60, second, 8)) for i in range(n)]
+        self.assertEqual(self.mining(games), [20, 2, 20, 8, 100, 400])
 
     def test_the_techs_are_ranked_by_the_order_they_were_really_researched(self):
         techs = ["TECH_MINING", "TECH_POTTERY", "TECH_WRITING"]
@@ -1128,7 +1149,8 @@ class TheSnapshots(unittest.TestCase):
         # Pottery and Writing in the first game, after Pottery in the second,
         # level with Pottery and before Writing in the third: 3.5 of 5.
         self.assertEqual(rows["TECH_MINING"][:8], [0, 3, 1, 7, 1, 1.5, 2, 700])
-        # Won one of the two games that had it by turn 7, none of the one later.
+        # Won one of the two games that took it at place 1.5 or sooner, none of
+        # the one that took it later.
         # Its games are one cohort, so the par of both is its win rate.
         self.assertEqual(rows["TECH_MINING"][8:], [2, 1, 1, 0, 333, 333])
         # Writing came last in both its games, a place ahead of nothing.
@@ -1588,6 +1610,10 @@ class Drawn(unittest.TestCase):
                          [written(*games) for games in
                           ((200, 80, 200, 20), (1000, 150, 1000, 80), (10, 4, 10, 2), (200, 20, 200, 60, 0.15, 0.25))])
         self.assertEqual([re.search(r"is-(up|down|unsure)", row["look"])[1] for row in told], ["up", "up", "unsure", "down"])
+        # The answer names those clear with all four compared at once: Worse's
+        # 10 points are past the 9.7 that takes.
+        self.assertEqual(self.dev.evaluate("document.querySelector('#civ-techs .civ-says').textContent"),
+                         "Taken early, Clear and Small went with more wins, and Worse with fewer; no other tech\u2019s place clearly mattered.")
 
     def test_a_gap_that_is_the_games_and_not_the_choice_is_said_to_be_par_s(self):
         # At Lv 5 a third city went down in the twenty games that won ten, and
