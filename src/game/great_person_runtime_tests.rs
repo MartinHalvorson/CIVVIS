@@ -1389,8 +1389,8 @@ fn added_merchants_generals_and_admirals_fire_their_exact_effects() {
 /// (all four Classical Scientists start with a letter below hers except Zhang
 /// Heng), and Andrei Rublev opens the Artist queue ahead of Donatello. #8788
 /// moved three more: Artemisia ahead of Gaius Duilius, Bi Sheng of Imhotep and
-/// Colaeus of Crassus. This test exists so the next roster change reports the same thing rather than
-/// discovering it in a recorded game.
+/// Colaeus of Crassus. This test exists so the next roster change reports the
+/// same thing rather than discovering it in a recorded game.
 #[test]
 fn the_opening_offer_of_every_class_is_pinned() {
     let game = Game::new_full(1, 24, 16, 95_014, 300, 0, false);
