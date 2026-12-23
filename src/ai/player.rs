@@ -608,6 +608,10 @@ fn execute_frame_recorded<'a>(
 /// stepped past, re-opens the turn and is returned with the others; a refused
 /// deal or economic order never stopped one and is not. `changed` is whether
 /// the frame has re-opened the turn already.
+///
+/// Ground the frame explored re-opens the turn only while one of the seat's
+/// units can still move, as the live bridge's `CivvisFrames.why` asks for a
+/// mover before it opens a frame on revealed plots.
 fn execute_past_refusals<'a>(
     game: &mut Game,
     pid: usize,
@@ -618,6 +622,7 @@ fn execute_past_refusals<'a>(
     refused_sites: &mut BTreeSet<Pos>,
 ) -> (bool, Vec<&'a Action>) {
     let mut stepped = Vec::new();
+    let explored = game.players[pid].explored.len();
     for (seat, action) in ordinary {
         if game.current != pid || game.winner.is_some() {
             break;
@@ -629,7 +634,7 @@ fn execute_past_refusals<'a>(
             game,
             pid,
             action,
-            !changed,
+            false,
             movement,
             refused,
             refused_sites,
@@ -642,11 +647,17 @@ fn execute_past_refusals<'a>(
             None => break,
         }
     }
+    let changed = changed
+        || (game.players[pid].explored.len() != explored
+            && game
+                .units
+                .values()
+                .any(|unit| unit.owner == pid && unit.moves_left > 0.0));
     (changed, stepped)
 }
 
-/// None stops a tactical refusal or terminal batch immediately. Some(true) requests a
-/// fresh observation AFTER the batch, preserving the live adapter's bounded
+/// None stops a tactical refusal or terminal batch immediately. Some(false) is an order
+/// that leaves the plan standing. Some(true) requests a fresh observation AFTER the batch, preserving the live adapter's bounded
 /// batch cadence instead of silently limiting an army to three attacks.
 #[cfg(test)]
 fn execute_observed_action(game: &mut Game, pid: usize, action: &Action) -> Option<bool> {
@@ -744,7 +755,7 @@ fn execute_observed_action_recorded_inner(
             }
         }
         // A rejected queue, plot purchase, proposal or financial trade leaves independent
-        // production and military orders executable. Refresh after the batch: stopping here can
+        // production and military orders executable: stopping here can
         // repeat the same economic refusal in every frame and never reach
         // the army. Orders still pay their authoritative costs when applied.
         // District foundations clear terrain; city transfers and access
@@ -764,7 +775,7 @@ fn execute_observed_action_recorded_inner(
             Action::RecruitGreatPerson { .. } => true,
             // Proposals are validated before being queued. A refusal cannot
             // change peace, borders or terrain, so it must not starve later
-            // Builder work or military orders. Refresh after this batch.
+            // Builder work or military orders.
             Action::ProposeDeal { .. } => true,
             Action::Produce { item, .. } => !matches!(item, crate::game::Item::District { .. }),
             Action::Trade { offer, request, .. } => {
@@ -775,7 +786,11 @@ fn execute_observed_action_recorded_inner(
             }
             _ => false,
         };
-        return economic.then_some(true);
+        // Only a refused queue asks for another look: its city stands idle, and
+        // the next frame's view has the item blocked. The other refusals leave
+        // the board as the plan read it, so a frame opened on one re-planned
+        // the whole turn to repeat itself; no live frame opens on one either.
+        return economic.then(|| matches!(action, Action::Produce { .. }));
     }
     if !defer_safe || game.players[pid].team.is_some() {
         game.flush_deferred_visibility_if_pending();
