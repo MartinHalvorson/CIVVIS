@@ -1301,7 +1301,7 @@
         </section>
         <section class="res-section" id="civ-space" aria-labelledby="civ-space-title">
           <h3 class="rank-title" id="civ-space-title">The space race, week by week</h3>
-          <p class="rank-sub" id="civ-space-sub">Does CIVVIS launch before a rival does? Games aiming at a Science victory, by the week each began.</p>
+          <p class="rank-sub" id="civ-space-sub"><b class="civ-gap-says" id="civ-space-says"></b> Games aiming at a Science victory, by the week each began.</p>
           <div class="civ-gap-grid" id="civ-space-grid"></div>
           <p class="civ-none" id="civ-space-none" hidden></p>
           <details class="fine">
@@ -2372,12 +2372,11 @@
     // CIVVIS's wins as a panel's lines: one each for the Diplomatic victory on
     // and off where the games picked hold ten of both, else one. Together
     // they read "1% → 40%" on 2026-12-22, over weeks that ran from every
-    // game with it on to most with it off: 1% → 38% on, 3% → 15% off. The
-    // Science seat's "2% → 18%" was 2% → 52% on and 4% → 4% off.
-    const winLines = (weeks, alone, apart) => {
-      const held = [["won1", apart + "Diplomatic on", CIVVIS_INK], ["won0", apart + "Diplomatic off", AMENITY_INK]]
+    // game with it on to most with it off: 1% → 38% on, 3% → 15% off.
+    const winLines = (weeks) => {
+      const held = [["won1", "Diplomatic on", CIVVIS_INK], ["won0", "Diplomatic off", AMENITY_INK]]
         .filter(([key]) => weeks.reduce((n, w) => n + (w[key] ? w[key][1] : 0), 0) >= FEW);
-      return held.length > 1 ? held.map(([key, name, ink]) => [name, ink, key]) : [[alone, CIVVIS_INK, "won"]];
+      return held.length > 1 ? held.map(([key, name, ink]) => [name, ink, key]) : [["Share of the games", CIVVIS_INK, "won"]];
     };
     const weekly = () => {
       const lv = Number(pick.games);
@@ -2622,7 +2621,7 @@
         panel("Science at turn 100, share of the best rival’s", weeks, [["CIVVIS, the median", CIVVIS_INK, "science"]],
           scienceTop, half(scienceTop, 10), whole, "%"),
         shares("Invaded before turn 50", weeks, [["Share of the games", CIVVIS_INK, "invaded"]], whole),
-        shares("CIVVIS won", weeks, winLines(weeks, "Share of the games", ""), whole),
+        shares("CIVVIS won", weeks, winLines(weeks), whole),
         // Recorded from 2026-12-07: an earlier week holds no reading.
         panel("Our cities at turn 100 that cannot grow freely", weeks,
           [["Housing-capped, the mean share", CIVVIS_INK, "capped"], ["Short of Amenities, the mean share", AMENITY_INK, "short"]],
@@ -2953,7 +2952,13 @@
     // class when each came on offer (`civ6_ladder.space_person_marks`).
     const [SPACE_OFFERED, SPACE_OURS, SPACE_SHARE] = ["space_offered", "space_ours", "space_share"].map(F);
     const SPACE_LANE = 1;
+    // A game we won with a Science victory. Most of the Science seat's wins
+    // are Diplomatic ones (68 of 86 at Deity on 2026-12-22): set against a
+    // rival's Science victories they made a race of 18% to 62% out of 3% to 62%.
+    const byScience = (r) => r[WON] === 1 && r[ENDED] === SPACE_LANE;
     const space = () => {
+      const says = document.getElementById("civ-space-says");
+      says.textContent = "";
       const grid = document.getElementById("civ-space-grid");
       const none = document.getElementById("civ-space-none");
       const figures = document.getElementById("civ-space-figures");
@@ -2988,6 +2993,7 @@
           stages: average(stages),
           lostAt: middle(rs.filter((r) => r[SPACE_LOST] > 0).map((r) => r[SPACE_LOST])),
           lost: [100 * rs.filter((r) => r[SPACE_LOST] > 0).length / rs.length, rs.length],
+          ours: ENDED < 0 ? null : [100 * rs.filter(byScience).length / rs.length, rs.length],
           launchedAt: middle(reads(EXOPLANET).filter((r) => r[EXOPLANET] > 0).map((r) => r[EXOPLANET])),
           offworld: knew.length ? [100 * knew.filter((r) => r[OFFWORLD] > 0).length / knew.length, knew.length] : null,
           offworldAt: middle(knew.filter((r) => r[OFFWORLD] > 0).map((r) => r[OFFWORLD])),
@@ -3009,17 +3015,29 @@
       grid.hidden = false;
       none.hidden = true;
       const whole = (v) => Math.round(v) + "%";
+      // The answer first, over every week: who won the race, and how far ours
+      // got. The panels under it are medians of the games that got there.
+      const got = (hit) => rows.filter(hit).length;
+      const steps = [["Spaceport", SPACEPORT, (r) => r[SPACEPORT] > 0, "finished a Spaceport in ", "we finished a Spaceport"],
+        ["Launched", EXOPLANET, (r) => r[EXOPLANET] > 0, "launched the last stage in ", "we launched the Exoplanet Expedition"],
+        ["We won", ENDED, byScience, "", "we won with a Science victory"],
+        ["A rival won", SPACE_LOST, (r) => r[SPACE_LOST] > 0, "", "a rival won with a Science victory"]].filter(([, field]) => field >= 0);
+      const far = steps.filter(([, , , did]) => did).map(([, , hit, did]) => did + fmt(got(hit)));
+      says.textContent = "A rival won the space race " + plural(got((r) => r[SPACE_LOST] > 0), "time", "times") + (ENDED < 0 ? "" : ", CIVVIS " + fmt(got(byScience)))
+        + ". Of " + plural(rows.length, "game", "games") + ", CIVVIS " + far.join(" and ") + ".";
       grid.replaceChildren(
+        bars("How far the space race got", "Share of the games, every week",
+          steps.map(([label, , hit, , words]) => ({ label, words, share: [100 * got(hit) / rows.length, rows.length], ink: label === "A rival won" ? RIVAL_INK : CIVVIS_INK })),
+          CIVVIS_INK, (v) => whole(v) + " of the games", (b) => b.words),
         shares("Our Spaceport by the game’s end", weeks, [["Share of the games", CIVVIS_INK, "built"]], whole),
         panel("Our Spaceport against a rival’s Science victory", weeks,
-          [["Our Spaceport, the median turn", CIVVIS_INK, "builtAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]],
+          [["Our Spaceport, the median where we built one", CIVVIS_INK, "builtAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]],
           250, [0, 125, 250], (v) => "turn " + Math.round(v)),
         panel("Stages of the space race done by the game’s end", weeks, [["The mean, of four", CIVVIS_INK, "stages"]],
           4, [0, 2, 4], (v) => v.toFixed(1) + " of 4"),
-        shares("How the games ended", weeks,
-          [...winLines(weeks, "We won", "We won, "), ["A rival won with a Science victory", RIVAL_INK, "lost"]], whole),
+        shares("Won with a Science victory", weeks, [["By us", CIVVIS_INK, "ours"], ["By a rival", RIVAL_INK, "lost"]], whole),
         panel("Our Exoplanet launch against a rival’s Science victory", weeks,
-          [["Our launch, the median turn", CIVVIS_INK, "launchedAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]],
+          [["Our launch, the median where we made one", CIVVIS_INK, "launchedAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]],
           250, [150, 200, 250], (v) => "turn " + Math.round(v), "", 150),
         panel("How fast the Exoplanet Expedition flew", weeks,
           [["Ours at its fastest, the median", CIVVIS_INK, "flight"], ["The fastest rival’s, the median", RIVAL_INK, "rivalFlight"]],
@@ -3261,7 +3279,8 @@
     // scale that fits them (`shareTop`; `least` holds two charts to one),
     // each with its 95% range and, under it, the games it is over; a band of
     // no games draws no bar. With `ink` a list, each band holds a bar per
-    // series side by side (`b.shares`, one per ink), and
+    // series side by side (`b.shares`, one per ink; a band of one bar may
+    // have its own, `b.ink`), and
     // `words` is the series' names, keyed with their swatches.
     const bars = (name, words, bands, ink, say, about = (b) => "our army " + b.label.toLowerCase() + " of the strongest rival's at turn 50", least = 0) => {
       const fig = el("figure", "civ-gap-panel");
@@ -3303,7 +3322,7 @@
           const at = mid + (j - (inks.length - 1) / 2) * (width + gap);
           const top = y(value), base = y(0), left = at - width / 2, right = at + width / 2;
           const r = Math.min(4, base - top, width / 2);
-          root.append(svg("path", { class: "bar" + (n < FEW ? " is-few" : ""), fill: inks[j],
+          root.append(svg("path", { class: "bar" + (n < FEW ? " is-few" : ""), fill: b.ink || inks[j],
             d: `M${left} ${base}V${top + r}Q${left} ${top} ${left + r} ${top}H${right - r}Q${right} ${top} ${right} ${top + r}V${base}Z` }));
           // A band under ten games is faint, and its range, most of the
           // scale, is in the tooltip.

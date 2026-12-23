@@ -2,7 +2,9 @@
 """Regression tests for the durable 5,000-completed-game rotation state."""
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import io
 import json
 import os
 import subprocess
@@ -2689,6 +2691,7 @@ class PublicationRecovery(unittest.TestCase):
                     return SimpleNamespace(stdout="\n".join((
                         " M docs/gene_ledger.json",
                         " M tools/gene_fire_waivers.json",
+                        f" M {scheduler.PUBLICATION_PLANS_FILE}",
                         "?? docs/gene_screens/example.json",
                     )))
                 return SimpleNamespace(stdout="")
@@ -2709,6 +2712,37 @@ class PublicationRecovery(unittest.TestCase):
             prune = commands.index([sys.executable, "tools/gene_fires.py", "--prune-proven"])
             status = next(i for i, command in enumerate(commands) if command[:2] == ["git", "status"])
             self.assertLess(prune, status, "the guard must see the pruned file")
+            # The plans are counted from this batch's own rows, and seen too.
+            plans = commands.index([sys.executable, "beta/interpretability_page.py", "--self-play",
+                                    str(scheduler.batch_directory(root, state["current"]).parent),
+                                    scheduler.PUBLICATION_PLANS_FILE])
+            self.assertLess(plans, status, "the guard must see the plans")
+
+    def test_a_batch_s_plans_never_hold_up_its_publication(self):
+        # The page the plans are for is no reason to stop a ranking: a script
+        # that fails, or a count the page's tests refuse, leaves main's file.
+        count = [sys.executable, "beta/interpretability_page.py", "--self-play", "batches",
+                 scheduler.PUBLICATION_PLANS_FILE]
+        for fails in (None, "beta/interpretability_page.py", "beta/interpretability_page_test.py"):
+            with self.subTest(fails=fails), tempfile.TemporaryDirectory() as temporary:
+                plans = Path(temporary) / scheduler.PUBLICATION_PLANS_FILE
+                plans.parent.mkdir(parents=True)
+                plans.write_text("main's\n", encoding="utf-8")
+                commands = []
+
+                def run(command, **_kwargs):
+                    commands.append(command)
+                    if command[1] == count[1]:
+                        plans.write_text("the batch's\n", encoding="utf-8")
+                    if command[1] == fails:
+                        raise scheduler.SchedulerError("failed")
+
+                said = io.StringIO()
+                with mock.patch.object(scheduler, "run_checked", side_effect=run), contextlib.redirect_stdout(said):
+                    scheduler.refresh_plans(Path(temporary), Path("batches"))
+                self.assertEqual(commands[0], count)
+                self.assertEqual(plans.read_text(encoding="utf-8"), "main's\n" if fails else "the batch's\n")
+                self.assertEqual("were not refreshed: failed" in said.getvalue(), bool(fails))
 
     def test_claimed_publication_merged_by_an_operator_skips_regeneration(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2901,7 +2935,7 @@ class PublicationOvertaken(unittest.TestCase):
             subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
                            cwd=root, check=check, capture_output=True)
 
-        generated = [*scheduler.PUBLICATION_GENERATED_FILES, *scheduler.PUBLICATION_PRUNED_FILES]
+        generated = list(scheduler.PUBLICATION_WRITTEN_FILES)
 
         def write(text: str) -> None:
             for name in [*generated, *([also] if also else [])]:
@@ -2938,8 +2972,9 @@ class PublicationOvertaken(unittest.TestCase):
 
         with mock.patch.object(scheduler, "write_publication_tables", side_effect=tables), \
                 mock.patch.object(scheduler, "run_checked", side_effect=run):
-            done = scheduler.regenerate_on_main(root, "r.json", {"publication": {"computer": "c"}})
-        self.assertEqual(checked, ["tools/genes.py", "tools/test_genes.py"] if done else [])
+            done = scheduler.regenerate_on_main(root, "r.json", {"publication": {"computer": "c"}}, root / "batches")
+        self.assertEqual(checked, ["beta/interpretability_page.py", "beta/interpretability_page_test.py",
+                                   "tools/genes.py", "tools/test_genes.py"] if done else [])
         return done, read
 
     def test_a_publication_is_redone_on_the_main_another_one_moved(self):

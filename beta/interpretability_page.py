@@ -36,7 +36,11 @@ the plans come from a snapshot, `data/interpretability/self_play_plans.json`,
 which `--self-play` rebuilds from the batch directories (the same directory
 the Performance and Win Analytics snapshots are rebuilt from). It reads the
 newest finished batch alone: the plan is a fact about one build of the AI,
-and a batch is one build.
+and a batch is one build. What each kind of seat won in the batches the file
+held before is kept under `history`, a week or more apart, so the page can
+say what changed (`compared`). The scheduler that publishes a finished batch
+refreshes the file with it (`refresh_plans` in
+`tools/continuous_batch_scheduler.py`), so it is as new as the gene ranking.
 
 How a seat's trace becomes turns: a trace holds a point whenever the plan
 changes and at least every 17 turns, so a seat is in a point's posture from
@@ -99,6 +103,9 @@ BATCH = re.compile(r"(\d{4})(\d{2})(\d{2})T\d{6}Z-[0-9a-f]+")
 
 #: The table the snapshot keeps, as the other Charts/ snapshots do.
 SETUP = {"speed": "online", "turns": 250, "players": 6, "map": "continents", "all_seats": True}
+
+#: Days apart, at least, of the batches the snapshot remembers.
+WEEK = 7
 
 #: Turns to a column of the plan chart.
 SPAN = 5
@@ -431,12 +438,37 @@ def snapshot(batches: pathlib.Path) -> dict:
     raise SystemExit(f"interpretability_page: no finished batch of the standard table under {batches}")
 
 
+def days_between(first: str, last: str) -> int:
+    return (datetime.date.fromisoformat(last) - datetime.date.fromisoformat(first)).days
+
+
+def remembered(held: dict | None, batch: str) -> list[dict]:
+    """The batches before `batch` that a refresh of the snapshot `held`
+    keeps: which each was, and what each kind of seat won in it. Batches
+    finish daily, so one is kept only a week or more after the last kept."""
+    if not held:
+        return []
+    kept = list(held.get("history") or [])
+    if held["batch"] != batch and (not kept or days_between(kept[-1]["began"], held["began"]) >= WEEK):
+        kept.append({**{key: held[key] for key in ("batch", "began", "commit", "games")},
+                     "targets": {name: {key: counted[key] for key in ("seats", "wins")} for name, counted in held["targets"].items()}})
+    return kept
+
+
+def compared(history: list[dict] | None, began: str) -> dict | None:
+    """The batch the page sets the snapshot's win rates against: the newest
+    a week or more before it, or the oldest kept while none is."""
+    return next((past for past in reversed(history or []) if days_between(past["began"], began) >= WEEK), (history or [None])[0])
+
+
 def written(data: dict) -> str:
     """The snapshot as its file holds it: a line per target, so a refresh's
     diff is the targets."""
-    head = {key: value for key, value in data.items() if key != "targets"}
+    head = {key: value for key, value in data.items() if key not in ("history", "targets")}
+    history = [f"  {json.dumps(past, separators=(',', ':'))}" for past in data.get("history") or []]
     targets = [f'  {json.dumps(key)}: {json.dumps(value, separators=(",", ":"))}' for key, value in data["targets"].items()]
-    return json.dumps(head, indent=1)[:-2] + ',\n "targets": {\n' + ",\n".join(targets) + "\n }\n}\n"
+    kept = ',\n "history": [\n' + ",\n".join(history) + "\n ]" if history else ""
+    return json.dumps(head, indent=1)[:-2] + kept + ',\n "targets": {\n' + ",\n".join(targets) + "\n }\n}\n"
 
 
 def plans(source: pathlib.Path) -> dict | None:
@@ -449,7 +481,8 @@ def plans(source: pathlib.Path) -> dict | None:
             raise ValueError("the snapshot was taken with another span or other postures; rebuild it")
         if not taken["targets"]["all"]["seats"]:
             raise ValueError("no seat")
-        return {key: value for key, value in taken.items() if key != "about"}
+        before = compared(taken.get("history"), taken["began"])
+        return {**{key: value for key, value in taken.items() if key not in ("about", "history")}, **({"before": before} if before else {})}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"interpretability_page: no plans ({error})", file=sys.stderr)
         return None
@@ -474,6 +507,15 @@ def main(argv: list[str]) -> int:
         data = snapshot(pathlib.Path(argv[2]))
         out = pathlib.Path(argv[3])
         out.parent.mkdir(parents=True, exist_ok=True)
+        held = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else None
+        # Two machines publish batches, and the older may land second. A
+        # batch's name opens with the time it began, so names sort by it.
+        if held and held["batch"] > data["batch"]:
+            print(f"interpretability_page: {out} holds the newer batch {held['batch']}; left as it is", file=sys.stderr)
+            return 0
+        history = remembered(held, data["batch"])
+        if history:
+            data["history"] = history
         out.write_text(written(data), encoding="utf-8")
         print(f"interpretability_page: the plans of {data['seats']} seats in {data['games']} games of batch {data['batch']} into {out}", file=sys.stderr)
         return 0
