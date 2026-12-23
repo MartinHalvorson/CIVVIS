@@ -8004,6 +8004,14 @@ fn translate(
                 )),
             })
         }),
+        Action::TransferTrader { unit, city } => civ6_of.get(unit).and_then(|civ6| {
+            mirror_state.game.cities.get(city).map(|origin| Order {
+                kind: "unit",
+                subject: Some(*civ6),
+                verb: Some("TELEPORT_TO_CITY".to_string()),
+                pos: Some(civvis::hex::axial_to_offset(origin.pos.0, origin.pos.1)),
+            })
+        }),
         // A builder improving the tile it stands on. Dropping this is what kept the
         // mirror looking undeveloped and made CIVVIS order builder after builder.
         // Preserve the currency and formation CIVVIS chose. The old bridge accepted

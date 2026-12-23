@@ -155,6 +155,25 @@ fn the_host_moves_an_idle_trader_to_the_wonder_city() {
 }
 
 #[test]
+fn an_idle_trader_transfers_and_then_starts_its_route_there() {
+    let board = board();
+    let trader = board.trader;
+    let origin_of_the_route = |ai: &AdvancedAi| {
+        let mut g = board.g.clone();
+        assert!(ai.advanced_trader_step(&mut g, 0, trader, GrandStrategy::Diplomacy));
+        if let Some(unit) = g.units.get_mut(&trader) {
+            assert_eq!(g.cities[&board.wonder].pos, unit.pos);
+            assert_eq!(unit.moves_left, 0.0, "the transfer takes the turn");
+            unit.moves_left = 2.0;
+            assert!(ai.advanced_trader_step(&mut g, 0, trader, GrandStrategy::Diplomacy));
+        }
+        g.routes.last().map(|route| route.origin)
+    };
+    assert_eq!(origin_of_the_route(&plain()), Some(board.other));
+    assert_eq!(origin_of_the_route(&seat()), Some(board.wonder));
+}
+
+#[test]
 fn a_richer_route_from_here_keeps_the_trader() {
     let mut board = board();
     native(&mut board);

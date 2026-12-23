@@ -72,6 +72,19 @@ impl AdvancedAi {
                 return self.base.step_toward(g, pid, uid, target);
             }
         }
+        // `statue-city-starts-the-routes`: transfer to the city building the
+        // wonder when a route from there is worth more. The live bridge asks
+        // `native_wonder_trade_origin` instead. `None` with the gene off. See
+        // `advanced/statue_city_starts_the_routes.rs`.
+        if let Some(city) =
+            origin.and_then(|from| self.trader_transfers_to_the_wonder(g, pid, uid, from, strategy))
+        {
+            if g.apply(pid, &Action::TransferTrader { unit: uid, city })
+                .is_ok()
+            {
+                return true;
+            }
+        }
         if let Some(origin) = origin {
             // `culture-routes-reach-every-rival`: a rival without a route of
             // ours first. `None` while the gene is off. See
