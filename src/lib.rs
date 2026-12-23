@@ -46,6 +46,22 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[global_allocator]
 static GLOBAL: pools::Pooled<std::alloc::System> = pools::Pooled::new(std::alloc::System);
 
+/// Measurement build only: which of the changes under test are on (`SW_ARMS`).
+pub fn sw_arm(name: &str) -> bool {
+    static ON: std::sync::OnceLock<[bool; 4]> = std::sync::OnceLock::new();
+    let on = ON.get_or_init(|| {
+        let arms = std::env::var("SW_ARMS").unwrap_or_default();
+        let has = |name: &str| arms.split(',').any(|on| on == name);
+        [has("view"), has("fert"), has("land"), has("landcost")]
+    });
+    match name {
+        "view" => on[0],
+        "fert" => on[1],
+        "land" => on[2] || on[3],
+        _ => on[3],
+    }
+}
+
 pub mod action_space;
 pub mod actionlog;
 pub mod ai;

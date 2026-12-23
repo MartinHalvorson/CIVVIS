@@ -1258,6 +1258,9 @@ fn rival_seat_on(
     // where our seats plan on the nodes the host has shown them. See
     // `AdvancedAi::set_rival_knows_the_drawn_tree`.
     ai.set_rival_knows_the_drawn_tree();
+    // ...and leaves the Fertility Rites pantheon, with its free Builder, to
+    // us. See `AdvancedAi::set_rival_leaves_fertility_rites`.
+    ai.set_rival_leaves_fertility_rites();
     if pace {
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }
@@ -3850,6 +3853,7 @@ fn play_game_with_target(
     // row then carries the final count, which is what the seat knew then.
     let pace_turn = world.standard_duration(SCIENCE_PACE_STANDARD_TURN);
     let mut techs_at_pace: Option<Vec<usize>> = None;
+    let mut sw_marked = 0;
     // The opening band, read the same way at its own mark. See
     // `OPENING_BAND_STANDARD_TURN`.
     let band_turn = world.standard_duration(OPENING_BAND_STANDARD_TURN);
@@ -3967,6 +3971,10 @@ fn play_game_with_target(
             for (pid, sample) in edge_ledger::observe(g, &majors, mark) {
                 edge_marks[pid].push(sample);
             }
+        }
+        if sw_marked != g.turn && [10, 20, 30, 40, 60, 100].contains(&g.turn) {
+            sw_marked = g.turn;
+            sw_mark(g, seed);
         }
         if techs_at_pace.is_none() && g.turn >= pace_turn {
             techs_at_pace = Some(g.players.iter().map(|p| p.techs.len()).collect());
@@ -14535,5 +14543,31 @@ mod tests {
         let plain_rows = vec![test_row(0, 0, "1", true), test_row(0, 1, "0", false)];
         assert!(mask_report(&plain, &plain_rows).is_none());
         print_victory_masks(&header, &rows);
+    }
+}
+
+/// Measurement build only: one line a mark with what each major holds.
+fn sw_mark(g: &Game, seed: u64) {
+    let Ok(path) = std::env::var("SW_MARKS") else { return };
+    let majors: Vec<_> = g.players.iter().filter(|p| !p.is_minor && !p.is_barbarian && !p.is_free_city).collect();
+    let rows: Vec<serde_json::Value> = majors.iter().map(|p| {
+        let units = |kind: &str| g.player_unit_ids(p.id).into_iter().filter(|u| g.units[u].kind.as_str() == kind).count();
+        let capital = g.player_city_ids(p.id).first().map(|c| g.cities[c].pos);
+        serde_json::json!({
+            "id": p.id, "civ": p.civ, "pantheon": p.pantheon, "builders": units("builder"), "scouts": units("scout"),
+            "cities": g.player_city_ids(p.id).len(), "techs": p.techs.len(),
+            "met": majors.iter().filter(|o| o.id != p.id && g.has_met(p.id, o.id)).map(|o| o.id).collect::<Vec<_>>(),
+            "minors": g.players.iter().filter(|o| o.is_minor && g.has_met(p.id, o.id)).count(),
+            "missions": p.diplomatic_missions.keys().copied().collect::<Vec<_>>(),
+            "far": majors.iter().filter(|o| o.id != p.id).filter_map(|o| {
+                let there = g.player_city_ids(o.id).first().map(|c| g.cities[c].pos)?;
+                Some(g.wdist(capital?, there))
+            }).collect::<Vec<_>>(),
+        })
+    }).collect();
+    let line = serde_json::json!({"seed": seed, "turn": g.turn, "majors": rows}).to_string() + "\n";
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = file.write_all(line.as_bytes());
     }
 }

@@ -11404,13 +11404,15 @@ impl AdvancedAi {
     /// 2026-12-11..22 had to settle for another. The anchor asks for Divine
     /// Spark first, so against it our seat took Religious Settlements, and
     /// its free Settler, in 57 of 60 simulated games. Against this chair it
-    /// does in 5 of 60.
+    /// does in 5 of 60. Like every simulated rival it leaves Fertility Rites
+    /// to us: [`Self::set_rival_leaves_fertility_rites`].
     ///
     /// [`Self::legacy`] itself is untouched: it is the Elo anchor
     /// (`advanced_v1_plays_the_same_game_it_always_did`).
     pub fn oldguard_rival_chair() -> AdvancedAi {
         let mut ai = Self::legacy();
         ai.enable_expansion_pantheon();
+        ai.set_rival_leaves_fertility_rites();
         ai.base.barbarian_tactics = true;
         ai.base.adjacent_camp_clear = true;
         ai.base.precise_evacuation = true;
@@ -11741,6 +11743,15 @@ impl AdvancedAi {
     /// The cities over the live curve this seat may plan for, when paced.
     pub fn rival_city_pace(&self) -> Option<usize> {
         self.rival_city_pace
+    }
+
+    /// `gene_screen`'s rival chairs ask for the Fertility Rites pantheon last.
+    /// RHAI weighs it at 1 to 3 in every strategy and Religious Settlements at
+    /// 3 to 4 (`RH_Weights_and_Setup.sql`), and in 72 live games at Emperor
+    /// and above a rival held it in 3 while our seat took it, with its free
+    /// Builder, in 57. The chairs asked for it second or third.
+    pub fn set_rival_leaves_fertility_rites(&mut self) {
+        self.base.fertility_rites_last = true;
     }
 
     /// `gene_screen --rivals firaxis-faithful`: this calibrated rival chair

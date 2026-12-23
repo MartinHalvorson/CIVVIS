@@ -414,6 +414,10 @@ impl BasicAi {
                     pantheons.push(belief.to_string());
                 }
             }
+            if self.fertility_rites_last && crate::sw_arm("fert") {
+                // A stable sort: every other pantheon keeps its place.
+                pantheons.sort_by_key(|belief| belief == "fertility_rites");
+            }
             // The shipped order is a prior, not an answer: it still decides
             // between candidates the land is silent about, so an empire with
             // nothing to work chooses exactly what it chose before. See
