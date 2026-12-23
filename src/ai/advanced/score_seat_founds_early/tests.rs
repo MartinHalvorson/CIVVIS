@@ -351,6 +351,9 @@ fn a_better_site_still_wins_when_the_settler_can_found_this_turn() {
     let richer = (13, 8);
     let mut game = early_sites(&[here, richer]);
     for tile in game.map.tiles.values_mut() {
+        // Leave only the hills so the upgrade is below the margin
+        // for walking another turn to a substantially better site.
+        tile.feature = None;
         tile.river_edges = [false; 6];
         tile.riverside = false;
     }
@@ -366,7 +369,14 @@ fn a_better_site_still_wins_when_the_settler_can_found_this_turn() {
         set_out(&mut ai, &g, uid, 12);
         ai.settler_targets.insert(uid, here);
         ai.settler_relaxed_targets.insert(uid, here);
-        assert_eq!(ai.stalled_settler_site(&g, 0, uid).unwrap().0, richer);
+        let (best, worth) = ai.stalled_settler_site(&g, 0, uid).unwrap();
+        assert_eq!(best, richer);
+        let now = ai.settle_value(&g, 0, here);
+        assert!(
+            worth > now && worth <= now + super::super::far_settle_site::FAR_SITE_MARGIN,
+            "here={now} best={worth}"
+        );
+        assert!(g.can_found_city(uid));
         assert_eq!(ai.score_seat_founds_early_step(&mut g, 0, uid), Some(true));
         if moves == 2.0 {
             assert_eq!(g.units[&uid].pos, richer);
