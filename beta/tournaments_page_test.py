@@ -288,6 +288,38 @@ class TournamentsPage(unittest.TestCase):
                       'el("p", "tour-latest-title", "Win rate by level")'):
             self.assertIn(piece, PAGE)
 
+    def test_a_game_against_an_ai_mod_rates_no_firaxis_level(self):
+        # Five of Tournament 8's games on 2026-12-11 were against RHAI and
+        # Real Strategy, and stood in its win rate against Firaxis' levels.
+        spec = {"name": "Bench", "conditions": "c", "start": "civvis-t7-", "end": "civvis-t8-",
+                "indefinite": True, "match": MATCH}
+        rows = [run(f"civvis-t7-20261121T10{i:02d}00Z", "win" if i < 3 else "defeat", "CIVILIZATION_ROME", i)
+                for i in range(6)]
+        # The second was resumed: its first run names the mod, its last has no
+        # summary of its own.
+        rows[1]["tag"] += "-cont1"
+        asked = []
+
+        def modding(tags):
+            asked.append(list(tags))
+            return {rows[0]["tag"]: ["rhai"], rows[1]["game"]: ["real-strategy"], rows[2]["tag"]: [], rows[3]["tag"]: None}
+
+        (bench,) = tournaments_page.record(rows, [spec], ["Rome"], modding=modding)["running"]
+        # The record keeps every game played; the rate by level does not.
+        self.assertEqual((bench["games"], bench["wins"]), (6, 3))
+        self.assertEqual([(lv["level"], lv["wins"], lv["games"]) for lv in bench["benchmark"]["levels"]], [(8, 1, 4)])
+        self.assertEqual(bench["benchmark"]["mods"], 2)
+        self.assertEqual(len(asked), 1)   # every series' runs in one read
+        # None met: nothing to say.
+        (bench,) = tournaments_page.record(rows, [spec], ["Rome"])["running"]
+        self.assertNotIn("mods", bench["benchmark"])
+        self.assertEqual(bench["benchmark"]["levels"][0]["games"], 6)
+        # A definition that counts by player tests the mods: it keeps them.
+        (tested,) = tournaments_page.record(rows, [{**spec, "by_player": True}], ["Rome"], modding=modding)["running"]
+        self.assertNotIn("mods", tested["benchmark"])
+        self.assertEqual(tested["benchmark"]["levels"][0]["games"], 6)
+        self.assertEqual(len(asked), 1)
+
     def test_the_benchmark_is_not_an_experiment(self):
         # Operator 2026-11-25: "tourney 7 is benchmark. please remove from
         # experiments and make the official benchmark for now." The
@@ -360,7 +392,7 @@ class TournamentsPage(unittest.TestCase):
         # Operator 2026-12-04: "Start a new indefinite tournament ... Level, Victory Type & ELO
         # Benchmarking" (T11): an indefinite definition, not the benchmark, so it is Tournament 8.
         self.assertEqual(defined["descriptions"]["8"],
-                         "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels")
+                         "Level, Victory Type & ELO Benchmarking (T11): Lv 4-8, four victory kinds, 2P duels")
         # Operator 2026-12-06 (T13): "a tournament testing the top noncheating mods". T12 has
         # no definition, so T13 is Tournament 9.
         self.assertEqual(defined["descriptions"]["9"],
@@ -998,7 +1030,7 @@ class TournamentsPage(unittest.TestCase):
             "5": "Repeat 50 game series but with 2/6 CIVVIS AI Agents (2nd half no Diplo allowed)",
             "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
             "7": "100 Lv 8 Deity games, no Diplo allowed",
-            "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels",
+            "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 4-8, four victory kinds, 2P duels",
             "9": "Top Non-Cheating AI Mods (T13), wins by player",
         })
         self.assertEqual(list(defined["descriptions"]), [str(n) for n in range(1, len(defined["descriptions"]) + 1)])
@@ -1295,7 +1327,9 @@ class Drawn(unittest.TestCase):
                   "conditions": "c", "start": "civvis-t7-20261124T000000Z", "end": "civvis-t8-", "indefinite": True,
                   "match": MATCH, "victories": {"diplomatic": False, "religious": False}},
              ]},
-        ], ["Rome"], switches=lambda tags: {tag: off[tag] for tag in tags if tag in off})
+        ], ["Rome"], switches=lambda tags: {tag: off[tag] for tag in tags if tag in off},
+            # Two of the category's twelve were against an AI mod.
+            modding=lambda tags: {row["tag"]: ["rhai"] for row in third[:2]})
         record = TournamentsPage().record()
         single = copy.deepcopy(record["finished"][0])
         single.update(name="One game", results=single["results"][:1], games=1, wins=1, losses=0)
@@ -1649,6 +1683,13 @@ class Drawn(unittest.TestCase):
             ["Benchmark", "Bench", "240 games · indefinite · 33.3% won"],
             ["Lv 8 Deity, Diplomatic and Religious off", "Third", "12 games · indefinite · 8.3% won"],
         ])
+        # Under each table of win rates by level, how to read it, and how many
+        # games it leaves out for having met an AI mod, where any did.
+        legends = self.dev.evaluate("""[...document.querySelectorAll('#tour-benchmark .tour-bench-box')].map((box) =>
+          [box.querySelector('tbody td').textContent, box.querySelector('.tour-legend').textContent.split('; ')[1]])""")
+        self.assertEqual([said for _, said in legends], [
+            "hover a day for its record.", "hover a day for its record. 2 games against AI mods are left out."])
+        self.assertTrue(legends[1][0].startswith("10% 1–9"), legends)
         # Closed, a kind of game is a line of one chart: its win rate at Lv 8
         # and that rate's 95% range, under the benchmark's own, all on one
         # scale. Lv 8 alone, because the kinds are dealt their levels in
@@ -1801,6 +1842,12 @@ class Drawn(unittest.TestCase):
             ], width)
             self.assertEqual(seen["eloBorder"], "0px", width)
             self.assertEqual(seen["page"][0], seen["page"][1], width)
+            # Each head of a column of figures ends where its figures do. The
+            # first of them, "Last 2 days", began at the left as "AI level"
+            # does, for it is the first of its own row.
+            heads = self.dev.evaluate("""[...document.querySelectorAll("#bench table.res-rates")].flatMap((table) =>
+              [...table.tHead.rows[1].cells].map((th) => getComputedStyle(th).textAlign))""")
+            self.assertEqual(heads, ["right"] * 16, width)
         self.assertEqual(self.dev.console, [])
 
 
