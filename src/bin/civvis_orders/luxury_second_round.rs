@@ -7,9 +7,9 @@
 //! a game, 31 of them only waiting for that turn, and lost 3.0% of all its
 //! yields to Amenities. A Gold purchase closed at a median of 52
 //! Gold-equivalent for 30 turns. Replayed on those games with the odds the
-//! rivals really showed, a second round bought about 2.9 luxuries a game for
-//! 150 Gold and gave back up to 1.9% of all yields. That is an upper figure:
-//! the replay does not take away the first-round purchases it makes needless.
+//! rivals really showed, this round bought about 2.1 luxuries a game for 110
+//! Gold and gave back 1.5% of all yields. That is an upper figure: the replay
+//! does not take away the first-round purchases it makes needless.
 //!
 //! It asks for less than the first round does:
 //! - only while one more Amenity in the four worst-off cities lifts a city over
