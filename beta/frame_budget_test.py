@@ -1205,7 +1205,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         # 2x supersampled source box is larger than screen pixel draw box.
         self.assertGreater(out["stamps"][0]["sw"], out["stamps"][0]["dw"] * 1.25)
 
-    def test_lean_movement_tails_batch_by_owner_and_age(self):
+    def test_lean_movement_tails_are_a_path_a_trail_in_flat_tones(self):
         stand_in = (
             "let UNIT_TAIL_TURNS = 2;\n"
             "const c0 = {center: [0, 0, 1]}, c1 = {center: [0.1, 0, 1]}, c2 = {center: [0.2, 0, 1]};\n"
@@ -1214,9 +1214,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const key = p => `${p[0]},${p[1]}`;\n"
             "const pcol = o => `#c${o}`, pcol2 = o => `#t${o}`;\n"
             "const leanEffects = () => true;\n"
-            "const ops = {save: 0, restore: 0, stroke: 0, moveTo: 0, lineTo: 0};\n"
+            "const ops = {save: 0, restore: 0, beginPath: 0, stroke: 0, moveTo: 0, lineTo: 0};\n"
             "const cx = { globalAlpha: 1, strokeStyle: null, lineWidth: 0, lineCap: '', lineJoin: '',\n"
-            "  save() { ops.save++; }, restore() { ops.restore++; }, beginPath() {},\n"
+            "  save() { ops.save++; }, restore() { ops.restore++; }, beginPath() { ops.beginPath++; },\n"
             "  moveTo() { ops.moveTo++; }, lineTo() { ops.lineTo++; }, stroke() { ops.stroke++; } };\n"
             "let state = {turn: 10, unit_move_trails: [\n"
             "  {turn: 10, owner: 0, path: [[0,0],[1,0]]},\n"
@@ -1236,11 +1236,13 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
             "console.log(JSON.stringify({ops, gradientFallbacks}));\n"
         )
-        # 4 trails fall into 3 (owner, age) groups -> 6 strokes (trim + color per group), 0 gradient fallbacks.
+        # 4 trails -> 4 paths, each stroked twice (trim, then color), 0 gradient fallbacks. A path a
+        # group was fewer strokes and ten times the graphics work: its bounds were the whole globe.
         self.assertEqual(out["gradientFallbacks"], 0)
         self.assertEqual(out["ops"]["save"], 1)
         self.assertEqual(out["ops"]["restore"], 1)
-        self.assertEqual(out["ops"]["stroke"], 6)
+        self.assertEqual(out["ops"]["beginPath"], 4)
+        self.assertEqual(out["ops"]["stroke"], 8)
         self.assertEqual(out["ops"]["lineTo"], 5)
 
     def test_lean_small_health_bars_and_cached_wonder_perimeters(self):
@@ -1397,8 +1399,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         # Flat minimap calls miniHexCenter once per tile (100, not 180) and batches 4 terrain colors + 2 owners -> <= 10 fills.
         self.assertEqual(out["miniCenterCalls"], 100)
         self.assertLessEqual(out["mxFills"], 10)
-        # 3 active flat trails fall into 2 (owner, age) groups -> 4 strokes on lean; 3 route calls on full.
-        self.assertEqual(out["leanTailStrokes"], 4)
+        # 3 active flat trails -> a path each, 6 strokes on lean; 3 route calls on full.
+        self.assertEqual(out["leanTailStrokes"], 6)
         self.assertEqual(out["routeCalls"], 3)
 
     def test_draw_scene_draw_mini_and_mobius_fast_paths(self):
