@@ -123,9 +123,9 @@ class GeometryAndCombat(unittest.TestCase):
     def test_the_wound_penalty_and_damage_are_the_engines(self):
         self.assertEqual(F.effective_strength(30, 40), 24)
         self.assertEqual(F.effective_strength(30, 100), 30)
-        self.assertEqual(F.effective_strength(30, 75), 27)
-        self.assertEqual(F.effective_strength(30, 85), 28)
-        self.assertAlmostEqual(F.mean_damage(30, 30), 30.0)
+        self.assertEqual(F.effective_strength(30, 75), 27.5)
+        self.assertEqual(F.effective_strength(30, 85), 28.5)
+        self.assertAlmostEqual(F.mean_damage(30, 30), 29.5)
         self.assertEqual(F.mean_damage(10, 100), 1.0)
         self.assertEqual(F.mean_damage(90, 10), 100.0)
 
@@ -176,10 +176,10 @@ class Extraction(unittest.TestCase):
         # Builder is no target.
         self.assertEqual(set(ids), {OUR_WARRIOR, OUR_ARCHER})
         self.assertTrue(ids[OUR_ARCHER]["still"])
-        # Our warrior is wounded to 75 by its own strike, the rival to 70:
-        # both lose 3 strength (2.5 rounds away from zero, as in the engine).
+        # Our warrior is wounded to 75 by its own strike, the rival to 70: the
+        # rival has lost half a point of strength more.
         self.assertEqual(ids[OUR_WARRIOR]["hp"], 75)
-        self.assertAlmostEqual(ids[OUR_WARRIOR]["edge"], 0.0)
+        self.assertAlmostEqual(ids[OUR_WARRIOR]["edge"], -0.5)
         self.assertTrue(F.struck_us(row))
 
     def test_the_barbarian_closed_and_the_far_archer_is_out_of_reach(self):

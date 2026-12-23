@@ -17,9 +17,9 @@
 //! target) stalled on the same era gap.
 //!
 //! The test (`field_outclass`) is plain arithmetic on the engine's own
-//! strengths. A blow's damage is `30·e^((A−D)/25)` at its centre roll and
-//! the upper roll is `COMBAT_ROLL_MAX` = 1.2 times that, so it removes a
-//! full-health unit once `A − D ≥ 25·ln(100/36) ≈ 25.5`. The strongest blow
+//! strengths. A blow's damage is `29.5·1.04^(A−D)` at its centre roll and
+//! the upper roll is `COMBAT_ROLL_MAX` = 1.19 times that, so it removes a
+//! full-health unit once `35·1.04^(A−D) ≥ 100`, near `A − D = 27`. The strongest blow
 //! among the city owner's visible land units within [`FIELD_RADIUS`] of the
 //! city (melee strength, or ranged strength for a shooter) is set against
 //! each of our land military units' defence; when at least half of them sit
@@ -49,7 +49,8 @@ use crate::game::Game;
 use crate::Pos;
 
 /// The strength gap at which a blow's upper roll removes a full-health
-/// unit: `30 · 1.2 · e^(gap/25) ≥ 100` ⇔ `gap ≥ 25.5`.
+/// unit: `35 · 1.04^gap ≥ 100` from a gap of 27; at 25 it
+/// leaves 7 of 100.
 pub(crate) const ONE_BLOW_GAP: f64 = 25.0;
 
 /// How far from the city the defenders' field is read: the city tile and

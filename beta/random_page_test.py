@@ -943,7 +943,7 @@ class LikeWithLike(InChrome):
         self.assertEqual((len(science), sum(row[2] for row in science), ours, launched), (50, 9, 3, 3))
         seen = self.read()
         self.assertEqual(self.dev.evaluate("document.getElementById('civ-space-says').textContent"),
-                         f"A rival won the space race {lost} times, CIVVIS 3. Of 50 games, CIVVIS finished a Spaceport in {built} and launched the last stage in 3.")
+                         f"Of 50 games, a rival won the space race in {lost} and CIVVIS in 3. It finished a Spaceport in {built} and launched the last stage in 3.")
         self.assertEqual(self.dev.evaluate("""(() => {
           const panel = [...document.querySelectorAll("#civ-space-grid .civ-gap-panel")][0];
           return [panel.querySelector(".civ-gap-name").textContent, [...panel.querySelectorAll(".bar-value")].map((n) => n.textContent),
@@ -1017,7 +1017,7 @@ class TheVictoriesOn(LikeWithLike):
         self.assertEqual(len(drawn["pars"]), 2)
         self.assertAlmostEqual(drawn["pars"][0], 0, delta=1)
         self.assertAlmostEqual(drawn["pars"][1], max(drawn["bars"][0], drawn["bars"][-1]), delta=1)
-        self.assertIn("Par 50%, what the same weeks\u2019 games with the same victories on won.", drawn["tips"][-1])
+        self.assertIn("Par 50%: the win rate of the same weeks\u2019 games with the same victories allowed and aimed for.", drawn["tips"][-1])
         self.assertIn("over 5 games", drawn["tips"][1])
 
 
@@ -1187,6 +1187,85 @@ class Drawn(InChrome):
             # Games a day do not add up.
             "count": [["Dec 1", "Dec 1", 31, 30], ["Dec 8", "Dec 8", 2, 3]],
             "alone": [["Dec 1", "Dec 1", 40, 4]]})
+
+    def test_a_change_holds_among_games_alike_or_is_grey(self):
+        # A week's games are a mix, and the mix moves: "90% \u2192 67%" of the
+        # Deity Religious seat's games had a religion by turn 35, and with
+        # every victory allowed the share had held.
+        self.panels(1440)
+        made = PAGE[PAGE.index("    const mean = (xs) =>"):PAGE.index("    const weekly = () => {")]
+        line = PAGE[PAGE.index("    const rangeOf = (value, n) =>"):PAGE.index("    // One small chart: `series` are")]
+        said = self.dev.evaluate("(() => { const FEW = 10, [DIPLO, RULES, VICTORY, DAY, READ] = [0, 1, 2, 3, 4], GAMES = { first: '2026-12-07' };"
+                                 " const day = String, isoDay = (iso) => Date.parse(iso) / 864e5;" + made + line + """
+          // `n` games of a kind in a week, `hit` of them with the mark.
+          const kind = (diplo, aim, week, n, hit) => Array.from({ length: n }, (_, i) => [diplo, diplo ? 1 : 2, aim, 7 * week, i < hit ? 1 : 0]);
+          const share = (rs) => ({ k: [100 * rs.filter((r) => r[READ]).length / rs.length, rs.length] });
+          const spreadOut = (centre, n, diplo, week) => Array.from({ length: n }, (_, i) => [diplo, 1, 1, 7 * week, centre + i % 5]);
+          const is = (rows, made, ranged) => { const weeks = weekByWeek(rows, made), at = points(weeks, "k", ranged);
+            return [verdict(weeks, "k", ranged, at[0], at[at.length - 1]), ran(weeks, "k", ranged).clear, weeks.map((w) => w.games)]; };
+          const medianOf = (rs) => ({ k: middle(rs.map((r) => r[READ])) }), meanOf = (rs) => ({ k: average(rs.map((r) => r[READ])) });
+          return {
+            // Nine in ten with every victory on and half with some off, both weeks.
+            mix: is([...kind(1, 1, 0, 80, 72), ...kind(0, 1, 0, 20, 10), ...kind(1, 1, 1, 20, 18), ...kind(0, 1, 1, 80, 40)], share, true),
+            // The victory aimed for is a kind too.
+            aims: is([...kind(1, 1, 0, 80, 72), ...kind(1, 2, 0, 20, 10), ...kind(1, 1, 1, 20, 18), ...kind(1, 2, 1, 80, 40)], share, true),
+            // Better in both kinds, under the same moving mix.
+            clear: is([...kind(1, 1, 0, 50, 10), ...kind(0, 1, 0, 50, 5), ...kind(1, 1, 1, 50, 40), ...kind(0, 1, 1, 50, 30)], share, true),
+            // Up over all, and down in each kind.
+            turned: is([...kind(1, 1, 0, 10, 10), ...kind(0, 1, 0, 90, 27), ...kind(1, 1, 1, 90, 72), ...kind(0, 1, 1, 10, 1)], share, true),
+            few: is([...kind(1, 1, 0, 60, 54), ...kind(0, 1, 1, 60, 20)], share, true),
+            luck: is([...kind(1, 1, 0, 20, 10), ...kind(1, 1, 1, 20, 11)], share, true),
+            bare: is([...kind(1, 1, 0, 20, 2), ...kind(1, 1, 1, 20, 19)], (rs) => ({ k: pooled(share(rs).k[0], 100, rs.length) }), false),
+            median: is([...spreadOut(20, 40, 1, 0), ...spreadOut(40, 10, 0, 0), ...spreadOut(20, 10, 1, 1), ...spreadOut(40, 40, 0, 1)], medianOf, false),
+            medianClear: is([...spreadOut(20, 40, 1, 0), ...spreadOut(40, 10, 0, 0), ...spreadOut(28, 10, 1, 1), ...spreadOut(48, 40, 0, 1)], medianOf, false),
+            mean: is([...spreadOut(20, 40, 1, 0), ...spreadOut(40, 10, 0, 0), ...spreadOut(20, 10, 1, 1), ...spreadOut(40, 40, 0, 1)], meanOf, false),
+            meanClear: is([...spreadOut(20, 40, 1, 0), ...spreadOut(40, 10, 0, 0), ...spreadOut(28, 10, 1, 1), ...spreadOut(48, 40, 0, 1)], meanOf, false) };
+        })()""")
+        self.assertEqual({name: found[:2] for name, found in said.items()}, {
+            "mix": ["mix", False], "aims": ["mix", False], "clear": ["clear", True], "turned": ["mix", False], "few": ["few", False],
+            "luck": ["luck", False], "bare": ["bare", True], "median": ["mix", False], "medianClear": ["clear", True],
+            "mean": ["mix", False], "meanClear": ["clear", True]})
+        self.assertEqual(said["mix"][2], [100, 100])
+
+    def test_par_is_of_games_aimed_at_the_same_victory(self):
+        # One week: the ten games aimed at the Religious victory won five and
+        # the ten at Science none, so par is 50% and 0%, not 25%. The chart of
+        # the aims themselves keeps the week's.
+        self.panels(1440)
+        source = PAGE[PAGE.index("    const sameWeek = (r) => {"):PAGE.index("    const counted = () => {")]
+        said = self.dev.evaluate("(() => { const [LEVEL, DIPLO, WON, DAY, VICTORY, RULES] = [0, 1, 2, 3, 4, 5], isoDay = (iso) => Date.parse(iso) / 864e5;"
+                                 " const add = (tally, key, won) => { const t = tally[key] || (tally[key] = [0, 0]); t[0] += 1; t[1] += won; };"
+                                 " const GAMES = { first: '2026-12-07', rows: [4, 1].flatMap((aim) => Array.from({ length: 10 }, (_, i) => [8, 1, aim === 4 && i < 5 ? 1 : 0, 0, aim, 1])) };"
+                                 + source + " return [GAMES.rows.slice(0, 10), GAMES.rows.slice(10)].map((rs) => [wonShare(rs).par, parOfAnyAim(rs[0])]); })()")
+        self.assertEqual(said, [[50, 0.25], [0, 0.25]])
+        self.assertEqual(PAGE.count("parOfAnyAim(r)"), 1)
+
+    def test_all_won_is_not_below_a_par_of_all(self):
+        # At Lv 4 CIVVIS won all 20 of its Religious games and the page said
+        # "Below par: Religious.": the top of 20 of 20's range was rounded to a
+        # hair under 100%, as it was for one count of games in four.
+        self.panels(1440)
+        ranged = PAGE[PAGE.index("    const rangeOf = (value, n) => {"):PAGE.index("    const ranging = (value, n)")]
+        ends = self.dev.evaluate("(() => {" + ranged + " const off = []; for (let n = 1; n <= 2000; n++) if (rangeOf(100, n)[1] !== 100 || rangeOf(0, n)[0] !== 0) off.push(n);"
+                                 " return [off.length, rangeOf(50, 20).map(Math.round), rangeOf(100, 20).map(Math.round), rangeOf(0, 20).map(Math.round)]; })()")
+        self.assertEqual(ends, [0, [30, 70], [84, 100], [0, 16]])
+        judged = PAGE[PAGE.index("    const named = (names) => (names.length < 2"):PAGE.index("    // ---- The early gap, week by week")]
+        against = lambda rows: self.dev.evaluate("(() => { const FEW = 10;" + ranged + judged + f" return against({json.dumps(rows)}); }})()")
+        self.assertEqual(against([["Religious", 20, 20, 20], ["Science", 35, 35, 34.9]]), "No victory is above or below par beyond luck.")
+        self.assertEqual(against([["Religious", 20, 12, 20], ["Science", 40, 39, 20]]), "Above par: Science; below: Religious.")
+
+    def test_a_share_of_a_few_new_games_is_said_as_a_count(self):
+        # "It opened a war in 15% of its games" was three of the newest twenty.
+        self.panels(1440)
+        source = PAGE[PAGE.index("    const asCount = ("):PAGE.index("    // One small chart: `series` are")]
+        said = self.dev.evaluate("(() => { const FEW = 10;" + source + " return [[15, 20, false], [15, 40, false], [80, 12, true]].map(([to, n, clear]) => inNewest({ to, fig: [to, n], clear })); })()")
+        self.assertEqual(said, ["3 of its newest 20 games", "15% of its newest games", "80% of its newest games"])
+
+    def test_the_weekly_charts_share_one_way_to_put_games_in_weeks(self):
+        # Eleven copies of it stood here, and none knew what kinds of game a
+        # week held.
+        self.assertEqual(PAGE.count("d + 3) % 7") + PAGE.count("r[DAY] + 3) % 7"), 2)
+        self.assertGreaterEqual(PAGE.count("weekByWeek(rows"), 11)
 
     def test_a_week_s_mean_and_median_have_their_ranges_too(self):
         # Only shares of the games had one, and a mean of eleven games read
@@ -1405,8 +1484,8 @@ class Answered(InChrome):
                 "faith": "CIVVIS has a religion by turn 35 in 100% of its newest games, from 50%. With one it won 75%, without 0%.",
                 "makeup": "70 science a turn at turn 100, from 50: 6 cities, 50% with a Campus, 6.0 citizens each.",
                 "research": "CIVVIS is behind: 26 technologies at turn 100 to the best met rival\u2019s 40, and 42 to 60 at turn 150.",
-                "army": "Our army is 50% of the strongest rival\u2019s at turn 100. Of the games not invaded by turn 50, 50% were by turn 99, from 0%.",
-                "raids": "CIVVIS had seen 50% of its met rivals\u2019 cities by turn 100. It opened a war in 50% of its games and pillaged in 25%.",
+                "army": "Our army is 50% of the strongest rival\u2019s at turn 100. Of our newest games not invaded by turn 50, 50% were by turn 99, from 0%.",
+                "raids": "CIVVIS had seen 50% of its met rivals\u2019 cities by turn 100. It opened a war in 50% of its newest games and pillaged in 25%.",
                 "volume": "Enough games to read, ten a week: Science (20 in the last two weeks) and Religious (20). Too few: Domination (4).",
                 "ends": "Rivals won 63% of the last 28 days\u2019 104 games, most often by a Science victory; CIVVIS 34%, most often by a Religious victory.",
             }, width)

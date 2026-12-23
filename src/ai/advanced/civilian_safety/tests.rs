@@ -56,7 +56,7 @@ fn live_settler_cannot_count_on_a_guard_with_less_than_one_hit_left() {
     g.units.get_mut(&enemy).unwrap().kind = crate::name!("man_at_arms");
     let here = g.cities[&city].pos;
     let guard = g.spawn_test_unit("swordsman", 0, here);
-    g.units.get_mut(&guard).unwrap().hp = 47;
+    g.units.get_mut(&guard).unwrap().hp = 50;
     let mut ai = AdvancedAi::new();
     ai.enable_live_settler_capture_lessons();
     ai.settler_guard_holds = true;
@@ -70,7 +70,7 @@ fn live_settler_cannot_count_on_a_guard_with_less_than_one_hit_left() {
     ai.enable_live_settler_capture_lessons();
     g.units.get_mut(&guard).unwrap().hp = 65;
     assert!(can_guard(&mut ai, &g), "wounded but expected to survive");
-    g.units.get_mut(&guard).unwrap().hp = 47;
+    g.units.get_mut(&guard).unwrap().hp = 50;
     g.units.get_mut(&enemy).unwrap().hp = 30;
     assert!(can_guard(&mut ai, &g), "price the attacker's wounds too");
 }

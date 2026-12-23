@@ -288,6 +288,22 @@ It makes a field that was already too easy with the Diplomatic victory open a
 little easier. Read a gene there by the turn we win, not by wins: in the live
 games a rival had won 15% of the time by t153, 45% by t177 and 87% by t193.
 
+**The chairs leave most Aid Requests alone since 2026-12-23**
+(`Game::leaves_the_aid_request`, on the same setting), and no request opens
+before the Medieval era, when the World Congress first sits. First place pays
+two Diplomatic points. Finished requests, live six-player games with the
+Diplomatic victory on (2026-12-12 to 12-23) against Deity games of this field:
+
+| Opened before turn 115 | Finished | A rival scored | We led |
+|---|---|---|---|
+| Live, 189 games | 52 | 10 (19%) | 42 (81%) |
+| Simulated before, 207 games | 114 | 114 (100%) | 3 (3%) |
+| Simulated since, 393 games | 142 | 24 (17%) | 99 (70%) |
+
+Later requests stay rarer than live (10 finished in 393 games against 42 in
+189), because the simulator runs one competition at a time. A row's
+`aid_requests` holds each request, our score and the best rival's.
+
 **The chairs ask for Religious Settlements first since 2026-12-23**
 (`AdvancedAi::oldguard_rival_chair`), as RHAI does. That pantheon gives a free
 Settler. Our seat asks for it first everywhere, and the old chairs asked for

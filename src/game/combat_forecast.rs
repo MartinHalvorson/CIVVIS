@@ -14,8 +14,8 @@
 
 use super::*;
 
-/// One blow, as the player should expect it. The roll spreads the centre by
-/// a fifth either way (`damage`), which is what `low`/`high` report.
+/// One blow, as the player should expect it. The roll lands 19% either
+/// side of the centre at most (`damage`), which is what `low`/`high` report.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CombatForecast {
     pub ranged: bool,
@@ -39,8 +39,8 @@ impl CombatForecast {
             return (0, 0);
         }
         (
-            ((mean * 0.8).round() as i32).clamp(1, 100),
-            ((mean * 1.2).round() as i32).clamp(1, 100),
+            ((mean * BLOW_LOW_SHARE).round() as i32).clamp(1, 100),
+            ((mean * BLOW_HIGH_SHARE).round() as i32).clamp(1, 100),
         )
     }
 }

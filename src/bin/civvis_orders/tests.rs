@@ -2990,7 +2990,8 @@ fn one_native_damage_roll_does_not_prove_a_live_finishing_kill() {
         game.units.get_mut(&uid).unwrap().hp = 100;
         game.units.get_mut(&target).unwrap().hp = hp;
         let (attack, defense) = game.melee_exchange_strengths(uid, target).unwrap();
-        let low_damage = (civvis::game::expected_damage(attack, defense) * 0.8)
+        let low_damage = (civvis::game::expected_damage(attack, defense)
+            * civvis::game::BLOW_LOW_SHARE)
             .round()
             .clamp(1.0, 100.0) as i32;
         let candidates = live_finishing_candidates(
@@ -3335,7 +3336,7 @@ fn finishing_survival_policy_does_not_restore_the_unsafe_wounded_followup() {
             .game
             .melee_exchange_strengths(*ours, defender)
             .unwrap();
-        let upper_damage = (30.0 * ((att - def) / 25.0).exp() * 1.2)
+        let upper_damage = (civvis::game::blow_centre(att, def) * civvis::game::BLOW_HIGH_SHARE)
             .round()
             .clamp(1.0, 100.0);
         assert!(

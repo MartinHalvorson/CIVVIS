@@ -157,6 +157,7 @@ fn mongolia_combat_minor_and_barbarian_seats_do_not_inherit_civilization_traits(
         game.players[0].is_minor = !barbarian;
         game.players[0].is_barbarian = barbarian;
         assert_eq!(game.mongolian_cavalry_strength(&game.units[&ours]), 0.0);
-        assert_eq!(game.matchup_bonus(ours, &game.units[&theirs], true), 6.0);
+        // Nor does Diplomatic Visibility count for them at all.
+        assert_eq!(game.matchup_bonus(ours, &game.units[&theirs], true), 0.0);
     }
 }

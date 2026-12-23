@@ -2380,7 +2380,7 @@ impl Game {
             .filter_map(|id| {
                 let u = &self.units[id];
                 (u.owner == owner && self.rules.units[u.kind].class == "military")
-                    .then(|| self.unit_unembarked_strength(u) - city_state_bonus)
+                    .then(|| self.unit_unembarked_strength(u))
             })
             .fold(0.0, f64::max);
         let mut s = (strongest_built - 10.0).max(garrison).max(10.0);
@@ -2421,7 +2421,8 @@ impl Game {
             && self.district_under_siege(city.owner, city.pos)
     }
 
-    pub(super) fn home_continent(&self, pid: usize) -> Option<usize> {
+    /// The city that holds `pid`'s Palace.
+    pub(super) fn home_capital(&self, pid: usize) -> Option<&City> {
         self.observed_city_palaces
             .iter()
             .filter(|(_, current)| **current)
@@ -2434,6 +2435,10 @@ impl Game {
                         && city.original_owner == pid
                 })
             })
+    }
+
+    pub(super) fn home_continent(&self, pid: usize) -> Option<usize> {
+        self.home_capital(pid)
             .and_then(|city| self.map.get(city.pos))
             .and_then(|tile| tile.continent)
     }
@@ -9413,6 +9418,13 @@ impl Game {
     ) {
         if !self.native_competitions || self.competition.is_some() || !self.victory_eligible(target)
         {
+            return;
+        }
+        // A request is a special session of the World Congress, which first
+        // sits in the Medieval era (`process_congress`). The earliest of 126
+        // live requests opened on turn 55 (189 games on Online, 2026-12-12 to
+        // 12-23); without this gate over a third of ours opened before that.
+        if self.world_era < 2 {
             return;
         }
         let Some(competition) = Self::NATIVE_COMPETITIONS.iter().find(|competition| {
