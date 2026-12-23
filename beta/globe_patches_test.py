@@ -304,6 +304,7 @@ assert.equal(resizes, 1);
     def test_mark_atlas_streams_without_full_atlas_canvas(self):
         marks_src = between(APP, "// --- marks", "// The stage as the camera has it now")
         self.check_js(marks_src + """
+// Sixty tiles of which no two look alike.
 const DPR=1, PLANET_STRATEGIC_DETAIL_SCALE=.3, PLANET_STRATEGIC_INRADIUS=10,
       PLANET_GPU_MAP_MARK_HALF=1.2, PLANET_GPU_MAP_MARK_QUALITY=1,
       PLANET_GPU_MAP_SETTLE_MS=100,
@@ -315,7 +316,7 @@ let planetGpuMapTexture=null, gpuNeedsSettledPaint=false;
 const main=cx, PLANET_GPU_MAP_STATS={markPaints:0,bakeMs:0,markMs:0};
 const FINE=()=>false, shouldDrawResourceBadges=()=>true,
       districtBuildingsByTile=()=>new Map(), isNaturalWonder=()=>false,
-      resourceMarkerVisible=()=>false, planetStrategicAlpha=()=>1, hillSeatsLow=()=>false,
+      resourceMarkerVisible=()=>false, resourceIsImproved=()=>false, hash2=()=>0, planetStrategicAlpha=()=>1, hillSeatsLow=()=>false,
       drawFloodplainPoolCluster=()=>{};
 const painted=[];
 function drawPlanetStrategicMark(t, tileKey) { assert.equal(cx, context); painted.push(tileKey); }
@@ -334,7 +335,7 @@ const gl={TEXTURE_2D:3553, RGBA:6408, UNSIGNED_BYTE:5121, TEXTURE_MIN_FILTER:102
   generateMipmap(){ ops.push(["mip"]); }};
 const context={setTransform(){}, clearRect(){}, save(){}, restore(){}, beginPath(){}, rect(){},
                clip(){}, translate(){}, scale(){}, globalAlpha:1};
-const tiles=Array.from({length:60}, (_,i)=>({pos:[i,0], terrain:"grass", hills:true, appeal:i, yields:[1,0]}));
+const tiles=Array.from({length:60}, (_,i)=>({pos:[i,0], terrain:"grass", hills:true, wonder:"w"+i, appeal:i, yields:[1,0]}));
 const map={maxTexture:2048, inradiusMax:.1, marks:1, markCanvas:{width:1,height:1}, markContext:context,
   cells:tiles.map(()=>({center:[0,0,1]})), cellIndex:new Map(tiles.map((t,i)=>[key(t.pos),i]))};
 state={seed:1, turn:5, camps:[], cities:[], active_disasters:[], map:{tiles}};
@@ -419,11 +420,94 @@ cameraZoom=null; clock+=1000; map.marks_=held;
 
 // 4. A jump to quite other tiles: no mark is placed past the end of the sheet.
 const sheet=map.marks_;
-state={...state, turn:8, map:{tiles:state.map.tiles.map(t=>({pos:[t.pos[0]+100,0], terrain:"grass", hills:true}))}};
+state={...state, turn:8, map:{tiles:state.map.tiles.map(t=>({pos:[t.pos[0]+100,0], terrain:"grass", hills:true, wonder:"x"+t.wonder}))}};
 map.cellIndex=new Map(state.map.tiles.map((t,i)=>[key(t.pos),i]));
 planetGpuMapMarks(gl, map, bigger); assert.equal(map.marks_, sheet); assert.equal(sheet.slotOf.size, 60);
 assert.ok([...sheet.slotOf.values()].every(slot=>slot<sheet.capacity)); assert.equal(new Set(sheet.slotOf.values()).size, 60);
 """)
+
+    def test_tiles_that_look_alike_share_one_picture(self):
+        marks_src = between(APP, "// --- marks", "// The stage as the camera has it now")
+        self.check_js(marks_src + """
+const DPR=1, PLANET_STRATEGIC_DETAIL_SCALE=.3, PLANET_STRATEGIC_INRADIUS=10, PLANET_GPU_MAP_MARK_HALF=1.2, PLANET_GPU_MAP_MARK_QUALITY=1, PLANET_GPU_MAP_SETTLE_MS=100,
+      RES_BADGE_DETAIL_SCALE=1, RES_WORD_LABEL_SCALE=2, WORLD_WONDER_LABEL_SCALE=2, SHOW_RESOURCES=true, RESOURCE_DISPLAY="all", SHOW_ARTIFACT_SITES=false, PLANET_FLOODPLAIN_FEATURES=new Set();
+let cam={scale:1,rot:0}, cameraZoom=null, dragState=null, touchGesture=null, cameraFlight=null, cx={}, gpuNeedsSettledPaint=false;
+const PLANET_GPU_MAP_STATS={markPaints:0,bakeMs:0,markMs:0}, FINE=()=>false, shouldDrawResourceBadges=()=>true, districtBuildingsByTile=()=>new Map(), isNaturalWonder=()=>false,
+      resourceMarkerVisible=t=>!!t.resource, resourceIsImproved=t=>!!(t.resource&&t.improvement), hillSeatsLow=()=>false, drawFloodplainPoolCluster=()=>{},
+      planetStrategicAlpha=({tile},visible,spectator)=>spectator||visible.has(key(tile.pos)) ? 1 : .5;
+const hash2=(q,r)=>{ const h=Math.sin(q*12.9+r*78.2)*43758.5; return h-Math.floor(h); };
+const DIRS=[], S=1;
+// What stands at each place of the sheet, as the painter was told it.
+const sheet=new Map(); let painted=[], now=null;
+function drawPlanetStrategicMark(t, tileKey, cities, camps) { painted.push(tileKey); now=[t.terrain==="mountain", t.hills, t.feature, t.improvement, t.improvement==="farm" ? farmLot(t) : 0, t.resource, t.resource&&t.improvement ? t.owner : 0, camps.has(tileKey), cx.globalAlpha].join(); }
+const gl={bindTexture(){}, texParameteri(){}, pixelStorei(){}, generateMipmap(){}, deleteTexture(){}, texImage2D(t,l,f,w,h){ if (w>1) sheet.clear(); }, texSubImage2D(t,l,x,y,f,u,c){ if (row) for (const [at, what] of row) sheet.set((x+at)+","+y, what); row=null; }};
+let row=null; const context={setTransform(){}, clearRect(){}, save(){}, beginPath(){}, rect(){}, clip(){}, scale(){}, globalAlpha:1, translate(x){ this.x=x; }, restore(){ (row??=[]).push([this.x-(map.marksAhead??map.marks_).slot/2, now]); }};
+const kinds=[{hills:true}, {feature:"forest"}, {terrain:"mountain"}, {hills:true, improvement:"mine"}, {improvement:"farm"}, {resource:"wheat"}, {resource:"iron", improvement:"mine"}];
+const tiles=Array.from({length:420}, (_,i)=>({pos:[i%30, Math.floor(i/30)], terrain:i%2 ? "plains" : "grass", owner:i%3, fallout_until:0, planned_district:i%5 ? null : "campus", ...kinds[i%7]}));
+const map={maxTexture:4096, inradiusMax:.1, marks:1, markCanvas:{width:1,height:1}, markContext:context, cells:tiles.map(t=>({center:[t.pos[0]/30, 0, 1]})), cellIndex:new Map(tiles.map((t,i)=>[key(t.pos),i]))};
+state={seed:1, turn:5, camps:[], cities:[], active_disasters:[], map:{tiles}};
+let frame={radius:600, scale:1, spectator:true, visible:new Set()};
+const draw=()=>{ painted=[]; assert.equal(planetGpuMapMarks(gl, map, frame), ""); return painted.length; };
+// Whatever happened, every tile shows a picture of what stands on it now, and the counts are right.
+function whole() {
+  const {marks_:m, markKeys:{context:c, wanted}} = map, cols=m.atlas/m.slot, uses=new Map(); let checked=0;
+  for (const item of wanted) { if (!m.slotOf.has(item.tileKey)) { assert.ok(m.stage); continue; } const slot=m.slotOf.get(item.tileKey), t=item.tile; assert.ok(slot<m.capacity);
+    cx={globalAlpha:1}; const keep=painted; drawPlanetStrategicMark(t, item.tileKey, c.cityTiles, c.campSet); painted=keep; painted.pop();
+    assert.equal(sheet.get(slot%cols*m.slot+","+Math.floor(slot/cols)*m.slot), now, item.tileKey); uses.set(item.markKey, (uses.get(item.markKey)||0)+1); checked++; }
+  for (const [markKey, look] of m.looks) assert.equal(look.uses, uses.get(markKey)||0); assert.ok(m.looks.size<=m.capacity); assert.equal(m.slotOf.size, checked); return checked;
+}
+// 420 tiles: five plain kinds, a farm in at most sixteen ways, an iron mine in each owner's colour.
+const first=draw(), lots=new Set(tiles.filter(t=>t.improvement==="farm").map(farmLot)).size;
+assert.equal(first, 5+lots+3); assert.ok(lots>8 && lots<=16); assert.equal(whole(), 420);
+assert.ok(map.marks_.atlas <= map.marks_.slot*Math.ceil(Math.sqrt(first*1.3+16)));
+
+// A turn that brings nothing new to look at paints nothing, but the tile shows its new picture.
+const turn=change=>{ state={...state, turn:state.turn+1, map:{tiles:state.map.tiles.map(change)}}; }, serial=map.marks_.serial;
+turn((t,i)=>i===0 ? {...t, improvement:"mine"} : t); assert.equal(draw(), 0); assert.equal(whole(), 420); assert.ok(map.marks_.serial>serial, "the instances are told");
+assert.equal(map.marks_.slotOf.get("0,0"), map.marks_.slotOf.get("3,0"));
+turn((t,i)=>i===1 ? {...t, feature:"jungle"} : i===2 ? {...t, terrain:"grass", hills:true, owner:2} : {...t, owner:t.resource&&t.improvement ? t.owner : 2}); assert.equal(draw(), 1); whole();
+const still=map.marks_.serial; turn(t=>({...t, planned_district:"harbor", appeal:4})); assert.equal(draw(), 0); assert.equal(map.marks_.serial, still);
+
+// Fog that comes and goes over the same tiles, as a scout walks: the shader makes a mark faint, so a picture serves in sight and out of it.
+const fog=hidden=>{ frame={...frame, spectator:false, visible:new Set(tiles.filter((t,i)=>!hidden(i)).map(t=>key(t.pos)))}; const n=draw(); assert.equal(whole(), 420); return n; };
+fog(()=>false); // a seat's own sheet
+for (const hidden of [i=>i<40, i=>i>=40&&i<80, i=>i%2, ()=>true]) assert.equal(fog(hidden), 0, "sight painted a mark");
+
+// Looks come and go for two hundred turns: places are handed on, never doubly, never past the end.
+frame={...frame, spectator:true}; draw(); const sheets=new Set(); let handedOn=0;
+for (let i=0; i<200; i++) { turn((t,k)=>k%20===i%20 ? {...t, feature:"f"+(i+k%3), terrain:"grass"} : t); const n=draw(), m=map.marks_; whole(); sheets.add(m); if (m.next===m.capacity) handedOn+=n;
+  assert.ok(m.atlas<=2*m.slot*Math.sqrt(map.markKeys.looks*1.3+16)+m.slot); }
+assert.ok(handedOn>50 && sheets.size<8, `${handedOn} places handed on, ${sheets.size} sheets`);
+// Another size, made beside this one a row at a time: each look once there too, and every tile finds its own.
+let made=0; const planetGpuMapTexture=()=>++made, looksNow=map.markKeys.looks; gl.texImage2D=(t,l,f,w)=>{ if (w>1) sheet.clear(); };
+const was=map.marks_; frame={...frame, radius:1200}; let laid=0, steps=0; do { laid+=draw(); steps++; } while (map.marks_===was && steps<99);
+assert.equal(laid, looksNow); assert.equal(map.marks_.asked, was.asked*2); assert.equal(whole(), 420);
+// A peak and a flat tile with the same on them are not alike.
+turn((t,i)=>i===20 || i===21 ? {pos:t.pos, terrain:i===20 ? "mountain" : "grass", hills:true} : t); draw(); whole(); assert.notEqual(map.marks_.slotOf.get("20,0"), map.marks_.slotOf.get("21,0"));
+// Another camp, a tile that loses all it had: both show.
+state={...state, turn:state.turn+1, camps:[[4,1]], map:{tiles:state.map.tiles.map((t,i)=>i===9 ? {pos:t.pos, terrain:"grass"} : t)}}; draw(); assert.equal(whole(), 419);
+""")
+
+    def test_a_landmarks_painter_reads_no_field_its_key_leaves_out(self):
+        """Tiles with one mark key share a picture, so what a painter reads must be in the key."""
+        unread = set(re.findall(r'"(\w+)"', between(APP, "const PLANET_GPU_MARK_UNREAD = new Set([", "]);")))
+        self.assertTrue({"pos", "owner", "terrain", "fallout_until"} <= unread)
+        sources = [(ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_setup.js", "app_palette.js")]
+        bodies = {m[1]: m[0] for source in sources for m in re.finditer(r"^function (\w+)\(.*?^}$", source, re.M | re.S)}
+        reached, pending = set(), ["planetGpuMapPaintMark"]
+        while pending:
+            name = pending.pop()
+            if name in reached or name not in bodies: continue
+            reached.add(name)
+            pending += re.findall(r"\b(\w+)\(", re.sub(r"//.*", "", bodies[name]))
+        self.assertTrue({"drawImprovement", "drawDistrict", "drawResourceWordBadge", "drawFeatureEffects"} <= reached)
+        reads = {(name, field) for name in reached for field in re.findall(r"\b(?:t|tile)\??\.(\w+)", re.sub(r"//.*", "", bodies[name])) if field in unread}
+        # Each of these is in the key in another form: the peak, the disaster over
+        # the tile, whether its fallout lasts, and the colours of a worked deposit.
+        self.assertEqual(reads, {("drawPlanetStrategicMark", "terrain"), ("drawStrategicTerrainMark", "terrain"), ("drawFeatureEffects", "pos"),
+                                 ("drawFeatureEffects", "fallout_until"), ("resourceLabelInk", "owner")})
+        self.assertIn("if (!resourceIsImproved(t)) return", bodies["resourceLabelInk"])
+        self.assertEqual({name for name in reached if re.search(r"\bfarmLot\(", bodies[name])} - {"farmLot"}, {"drawImprovement"})
 
     def test_a_landmarks_shadow_is_never_fetched_from_the_graphics_processor(self):
         self.check_js("const SHADE_SPRITES = {};" + between(APP, "function shadeSprite(", "function wonderFace(") +
@@ -1038,17 +1122,17 @@ let cam={scale:1.2,rot:0}, dragState=null, touchGesture=null, cameraFlight=null,
 performance.now=()=>clock;
 globalThis.setTimeout=(f,ms)=>(timers.push([f,ms]), timers.length);
 const PLANET_GPU_MAP_SETTLE_MS=100, leanEffects=()=>lean, FINE=()=>true, shouldDrawResourceBadges=()=>true,
-      districtBuildingsByTile=()=>new Map(), isNaturalWonder=()=>false, resourceMarkerVisible=()=>false,
-      planetStrategicAlpha=()=>1, hillSeatsLow=()=>false, planetCellInradius=e=>e.inradius,
+      districtBuildingsByTile=()=>new Map(), isNaturalWonder=()=>false, resourceMarkerVisible=()=>false, resourceIsImproved=()=>false, hash2=()=>0,
+      planetStrategicAlpha=(e,visible,spectator)=>spectator || visible.has(key(e.tile.pos)) ? 1 : .52, hillSeatsLow=()=>false, planetCellInradius=e=>e.inradius,
       planetStrategicScale=e=>e.inradius/PLANET_STRATEGIC_INRADIUS, planetPath=(c,points)=>c.path(points);
 // What reaches the page, and what reaches the sheet.
 const log=[];
-const surface=name=>({path(p){this.points=p;}, save(){}, restore(){}, beginPath(){}, rect(...r){this.box=r;}, clip(){},
-  clearRect(){}, setTransform(a,b,c,d,e,f){this.at=[a,e,f];}, drawImage(...a){log.push({stamp:a.slice(1), from:a[0], inside:this.points, on:name});}});
+const surface=name=>({globalAlpha:1, held:[], path(p){this.points=p;}, save(){this.held.push(this.globalAlpha);}, restore(){this.globalAlpha=this.held.pop();}, beginPath(){}, rect(...r){this.box=r;}, clip(){},
+  clearRect(){}, setTransform(a,b,c,d,e,f){this.at=[a,e,f];}, drawImage(...a){log.push({stamp:a.slice(1), from:a[0], inside:this.points, on:name, alpha:this.globalAlpha});}});
 const page=surface("page"), sheets=[];
 globalThis.document={createElement:()=>{const c={getContext:()=>c.context, context:surface("sheet")}; sheets.push(c); return c;}};
 cx=page;
-function drawPlanetStrategicMark(t, tileKey) { assert.notEqual(cx, page); log.push({paint:tileKey, at:cx.at, box:cx.box}); }
+function drawPlanetStrategicMark(t, tileKey) { assert.notEqual(cx, page); log.push({paint:tileKey, at:cx.at, box:cx.box}); assert.equal(cx.globalAlpha, 1); }
 """ + stamps_src + """
 let tiles=Array.from({length:900}, (_,i)=>({pos:[i,0], terrain:"grass", hills:i%3>0}));
 const world=()=>{state={seed:1, turn:(state?.turn||0)+1, camps:[], cities:[], active_disasters:[], map:{tiles}};};
@@ -1107,6 +1191,12 @@ const canvas=markSheet.canvas; assert.equal(canvas.width, 2048);
 timers.pop()[0](); assert.equal(markSheet.canvas, canvas);
 clock+=9000; timers.pop()[0](); assert.equal(canvas.width, 1); assert.equal(markSheet.canvas, null);
 assert.equal(draw(0, 300).paints.length, 200); assert.equal(sheets.length, 2);
+// A seat's view: what is out of sight is faint, and sight that moves paints nothing.
+const near=Array.from({length:60}, (_,i)=>({tile:tiles[i], inradius:40, center:{x:i*10,y:50}, points:["hex", i]}));
+for (const [turn, edge] of [30, 20, 45].entries()) { log.length=0; const sight=new Set(near.slice(0, edge).map(c=>key(c.tile.pos))), stamp=planetMarkStamper(near, sight, false);
+  for (const c of near) stamp(c, key(c.tile.pos));
+  assert.equal(log.filter(o=>o.paint).length, turn ? 0 : 40);
+  for (const o of log) if (o.stamp) assert.equal(o.alpha, o.inside[1]<edge ? 1 : .52); assert.equal(page.globalAlpha, 1); }
 // Full effects: painted on the page, as ever.
 lean=false; assert.equal(planetMarkStamper(cells, VISIBLE, true), null);
 """)

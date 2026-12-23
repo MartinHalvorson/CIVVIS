@@ -796,6 +796,118 @@ class InChrome(unittest.TestCase):
         shutil.rmtree(cls.profile, ignore_errors=True)
 
 
+class LikeWithLike(InChrome):
+    """Win rates read against the games of their own weeks and settings."""
+
+    #: From Monday 2026-11-02, (week, Diplomatic victory, victory aimed for,
+    #: games, won); the aims are places in `targets`, 0 for none.
+    #: Of the Science seat's fifty games, a rival won thirty with a Science
+    #: victory; of its nine wins three are Science ones and six Diplomatic.
+    PLAYED = [(0, 1, 6, 30, 0), (0, 1, 1, 10, 0),
+              (1, 1, 4, 40, 24), (1, 1, 2, 40, 4), (1, 1, 1, 20, 7), (1, 0, 1, 20, 2), (2, 0, 0, 20, 12)]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+        for week, diplo, aim, games, won in cls.PLAYED:
+            for i in range(games):
+                science = i < won and (i == 0 or diplo == 0)   # won by Science: one with the Diplomatic victory on, two with it off
+                lost = 185 if i >= won and i % 4 else 0
+                rows.append([8, diplo, int(i < won), 7 * week + i % 7, aim, 150 if i % 2 == 0 else 0, 0, lost,
+                             170 if science else 0, 1 if science or lost else 3 if i < won else 0])
+        return {"games": {"fields": ["level", "diplo", "won", "day", "victory", "spaceport", "launches", "space_lost", "exoplanet", "ended"],
+                          "first": "2026-11-02", "names": [], "screens": [], "rows": rows, "finished": {"8": len(rows)},
+                          "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]},
+                "self_play": None}
+
+    #: The answer, each victory's row (its words, and where its bar ends and
+    #: its par stands on the track), and the lines of both panels of wins.
+    READ = """(() => ({
+      says: document.getElementById("civ-victories-says").textContent,
+      rows: [...document.querySelectorAll("#civ-victories .civ-row")].map((row) => {
+        const track = row.querySelector(".civ-row-track").getBoundingClientRect(), par = row.querySelector(".civ-row-par").getBoundingClientRect();
+        return [row.querySelector(".civ-row-name").textContent, row.querySelector(".civ-row-value").textContent,
+          (row.querySelector(".civ-row-fill").getBoundingClientRect().right - track.left) / track.width, ((par.left + par.right) / 2 - track.left) / track.width]; }),
+      lines: Object.fromEntries([...document.querySelectorAll("#civ-gap-grid .civ-gap-panel, #civ-space-grid .civ-gap-panel")].map((panel) =>
+        [panel.querySelector(".civ-gap-name").textContent, [...panel.querySelectorAll(".civ-gap-key > span")].map((line) => line.textContent)])),
+      page: [document.documentElement.scrollWidth, document.documentElement.clientWidth] }))()"""
+
+    def read(self, width: int = 1440, diplo: str = "any") -> dict:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        self.dev.call("Page.navigate", {"url": self.address})
+        ready = "document.readyState === 'complete' && location.href === %s && !!document.querySelector('.civ-row')" % json.dumps(self.address)
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                if self.dev.evaluate(ready):
+                    self.dev.evaluate(f"document.querySelector('#rnd-civ-f-diplo [data-value={diplo}]').click()")
+                    return self.dev.evaluate(self.READ)
+            except Exception:  # noqa: BLE001 - the page may be between two documents
+                pass
+            time.sleep(0.1)
+        self.fail(f"the page never drew its victories ({self.dev.console[-5:]})")
+
+    def test_a_victory_s_win_rate_stands_beside_its_own_weeks_par(self):
+        # On 2026-12-22 the list put Diplomatic first, at its weeks' own rate,
+        # and Score and Domination last at 0%, tried in weeks that won
+        # three games in a thousand.
+        for width in (1440, 320):
+            seen = self.read(width)
+            self.assertEqual(seen["says"], "Above par: Religious; below: Culture. Score cannot be judged: almost nothing was won in its weeks.")
+            # Par is each game at the rate of its week and setting: Science's
+            # fifty are ten at 0%, twenty at 35% and twenty at 10%.
+            self.assertEqual([row[:2] for row in seen["rows"]], [
+                ["Religious", "60%(40)par 35%"], ["Science", "18%(50)par 18%"], ["Culture", "10%(40)par 35%"], ["Score", "0%(30)par 0%"]], width)
+            top = next(top for top in (10, 20, 30, 40, 50, 60, 80, 100) if top >= wilson(24, 40)[1] - 0.5)
+            for (_, _, bar, par), (won, level) in zip(seen["rows"], ((60, 35), (18, 18), (10, 35), (0, 0))):
+                self.assertAlmostEqual(bar, won / top, delta=0.02)
+                self.assertAlmostEqual(par, level / top, delta=0.02)
+            self.assertLessEqual(seen["page"][0], seen["page"][1], width)
+        # With the Diplomatic victory off alone, the Science seat's twenty
+        # are all there is of their week.
+        off = self.read(diplo="off")
+        self.assertEqual((off["says"], [row[:2] for row in off["rows"]]),
+                         ("No victory is above or below par beyond luck.", [["Science", "10%(20)par 10%"]]))
+        self.assertEqual(self.dev.console, [])
+
+    def test_wins_are_drawn_apart_for_each_diplomatic_setting(self):
+        # Together they read "1% \u2192 40%", over weeks that ran from every game
+        # with it on to most with it off.
+        lines = self.read()["lines"]
+        self.assertEqual(lines["CIVVIS won"], ["Diplomatic on: 0% \u2192 35%", "Diplomatic off: 10% \u2192 60%"])
+        # One setting picked is one line.
+        lines = self.read(diplo="on")["lines"]
+        self.assertEqual(lines["CIVVIS won"], ["Share of the games: 0% \u2192 35%"])
+
+    def test_the_space_race_is_our_science_victories_against_a_rivals(self):
+        # "How the games ended" set our wins of any kind, most of them
+        # Diplomatic, against a rival's Science victories alone.
+        science = [row for row in self.record()["games"]["rows"] if row[4] == 1]
+        ours, lost, built, launched = (sum(1 for row in science if hit(row)) for hit in (
+            lambda row: row[2] and row[9] == 1, lambda row: row[7] > 0, lambda row: row[5] > 0, lambda row: row[8] > 0))
+        self.assertEqual((len(science), sum(row[2] for row in science), ours, launched), (50, 9, 3, 3))
+        seen = self.read()
+        self.assertEqual(self.dev.evaluate("document.getElementById('civ-space-says').textContent"),
+                         f"A rival won the space race {lost} times, CIVVIS 3. Of 50 games, CIVVIS finished a Spaceport in {built} and launched the last stage in 3.")
+        self.assertEqual(self.dev.evaluate("""(() => {
+          const panel = [...document.querySelectorAll("#civ-space-grid .civ-gap-panel")][0];
+          return [panel.querySelector(".civ-gap-name").textContent, [...panel.querySelectorAll(".bar-value")].map((n) => n.textContent),
+            [...panel.querySelectorAll(".bar")].map((n) => n.getAttribute("fill")), [...panel.querySelectorAll(".hit")].map((n) => n.dataset.tipText.split(",")[0])]; })()"""), [
+            "How far the space race got", [f"{round(100 * n / 50)}%" for n in (built, launched, ours, lost)],
+            ["#3987e5", "#3987e5", "#3987e5", "#d95926"],
+            ["How far the space race got: we finished a Spaceport", "How far the space race got: we launched the Exoplanet Expedition",
+             "How far the space race got: we won with a Science victory", "How far the space race got: a rival won with a Science victory"]])
+        week = [row for row in science if row[3] // 7 == 1]
+        share = lambda rows, hit: math.floor(100 * sum(1 for row in rows if hit(row)) / len(rows) + 0.5)
+        first = [row for row in science if row[3] // 7 == 0]
+        self.assertEqual(seen["lines"]["Won with a Science victory"], [
+            f"By us: 0% \u2192 {share(week, lambda row: row[2] and row[9] == 1)}%",
+            f"By a rival: {share(first, lambda row: row[7] > 0)}% \u2192 {share(week, lambda row: row[7] > 0)}%"])
+        self.assertEqual(self.dev.console, [])
+
+
 class Drawn(InChrome):
     """The small charts of the games' weeks, drawn in a browser."""
 

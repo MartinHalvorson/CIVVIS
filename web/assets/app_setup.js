@@ -3527,7 +3527,6 @@ function paintMarkPicture(item, place, step, context) {
   g.save();
   g.beginPath(); g.rect(x, y, side, side); g.clip();
   g.setTransform(made, 0, 0, made, x + side / 2, y + side / 2);
-  g.globalAlpha = item.alpha;
   cx = g;
   try {
     drawPlanetStrategicMark(item.tile, item.tileKey, context.cityTiles, context.campSet, context.districtBuildings);
@@ -3596,6 +3595,7 @@ function planetMarkStamper(cells, visible, spectator) {
     if (picture?.used !== frame) return;                 // bare ground, or a sliver at the edge of the world
     const {center} = entry, half = picture.half * planetStrategicScale(entry);
     cx.save();
+    cx.globalAlpha = planetStrategicAlpha(entry, visible, spectator); // out of sight is faint: a picture serves both
     planetPath(cx, entry.points); cx.clip();
     cx.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
                  center.x - half, center.y - half, half * 2, half * 2);
@@ -4976,6 +4976,40 @@ function planetGpuMapPaintFaces(gl, map, bake, frame, painter) {
   return painted;
 }
 
+// A field is one of sixteen: four widths by four heights, tilts and crops. Side
+// by side they still differ, and those of one kind share a picture.
+function farmLot({pos}) {
+  return Math.floor(hash2(pos[0] * 23 + 3, pos[1] * 29 + 11) * 4) * 4 + Math.floor(hash2(pos[0] * 37 + 7, pos[1] * 13 + 5) * 4);
+}
+// Deals the pictures of a sheet to the tiles that are to have one. `looks` says
+// where the picture of each mark key is and how many tiles show it. One that
+// nobody shows any more is kept until its place is wanted: fog comes and goes
+// over the same tiles every turn. Answers what has yet to be painted.
+function planetGpuMapMarkDeal(marks, wanted) {
+  const {looks, slotOf, keyOf} = marks, now = new Map(), dirtyItems = [];
+  for (const item of wanted) now.set(item.tileKey, item.markKey);
+  let moved = 0;
+  for (const [tileKey, markKey] of keyOf) {
+    if (now.get(tileKey) === markKey) continue;
+    looks.get(markKey).uses--; keyOf.delete(tileKey); slotOf.delete(tileKey); moved++;
+  }
+  for (const item of wanted) {
+    if (keyOf.has(item.tileKey)) continue;
+    let look = looks.get(item.markKey);
+    if (!look) {
+      looks.set(item.markKey, look = {slot:planetGpuMapMarkPlace(marks), uses:0});
+      item.slot = look.slot; dirtyItems.push(item);
+    }
+    look.uses++; keyOf.set(item.tileKey, item.markKey); slotOf.set(item.tileKey, look.slot); moved++;
+  }
+  return {dirtyItems, moved};
+}
+function planetGpuMapMarkPlace(marks) {
+  if (marks.next < marks.capacity) return marks.next++;
+  for (const [markKey, look] of marks.looks) if (!look.uses) { marks.looks.delete(markKey); return look.slot; }
+  return marks.next++;                                    // never: a sheet has a place for every look
+}
+
 // The marks' sheet of another size or detail, made the same way: a row of
 // sprites at a time beside the sheet in use, which it then replaces. A mark
 // that changes meanwhile is put right by the turn's own update afterwards.
@@ -4989,12 +5023,13 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
   if (ahead && (ahead.signature !== want.signature || ahead.asked !== want.asked)) { planetGpuMapDropMarksAhead(gl, map); ahead = null; }
   if (!ahead) {
     ahead = map.marksAhead = {...want, slot:plan.size, atlas:plan.atlas, capacity:plan.capacity, context:map.markContext, stage,
-      slotOf:new Map(), keyOf:new Map(), free:[], next:0, serial:(map.marks_?.serial || 0) + 1, fresh:false, texture:planetGpuMapTexture(gl, gl.TEXTURE_2D)};
+      slotOf:new Map(), keyOf:new Map(), looks:new Map(), next:0, serial:(map.marks_?.serial || 0) + 1, fresh:false, texture:planetGpuMapTexture(gl, gl.TEXTURE_2D)};
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ahead.atlas, ahead.atlas, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   }
   // The first marks of a zoom from afar are missed until they are there.
   const budget = PLANET_GPU_MAP_AHEAD_MS * (map.marks_ && planetGpuMapSettling(map) ? 1 : 3);
-  const size = ahead.slot, columns = ahead.atlas / size, left = wanted.filter(item => !ahead.slotOf.has(item.tileKey));
+  const size = ahead.slot, columns = ahead.atlas / size, asked = new Map(wanted.map(item => [item.markKey, item]));
+  const left = [...asked.values()].filter(item => !ahead.looks.has(item.markKey));
   gl.bindTexture(gl.TEXTURE_2D, ahead.texture);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   let done = 0;
@@ -5005,7 +5040,7 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
       map.markCanvas.width = row.length * size; map.markCanvas.height = size;
       row.forEach((item, at) => {
         planetGpuMapPaintMark(ahead, item, context, at * size, 0);
-        ahead.slotOf.set(item.tileKey, ahead.next + at); ahead.keyOf.set(item.tileKey, item.markKey);
+        ahead.looks.set(item.markKey, {slot:ahead.next + at, uses:0});
       });
       gl.texSubImage2D(gl.TEXTURE_2D, 0, column * size, Math.floor(ahead.next / columns) * size, gl.RGBA, gl.UNSIGNED_BYTE, map.markCanvas);
       ahead.next += row.length; done += row.length;
