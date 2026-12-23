@@ -2683,19 +2683,19 @@ impl WholeMapText {
             write_special: &mut dyn FnMut(&mut Vec<u8>, &Value) -> serde_json::Result<()>,
         ) -> serde_json::Result<()> {
             let Value::Object(map) = value else {
-                return serde_json::to_writer(out, value);
+                return frame_text::write(out, value);
             };
             out.push(b'{');
             for (at, (key, value)) in map.iter().enumerate() {
                 if at > 0 {
                     out.push(b',');
                 }
-                serde_json::to_writer(&mut *out, key)?;
+                frame_text::write_string(out, key)?;
                 out.push(b':');
                 if key == special {
                     write_special(out, value)?;
                 } else {
-                    serde_json::to_writer(&mut *out, value)?;
+                    frame_text::write(out, value)?;
                 }
             }
             out.push(b'}');
@@ -2807,6 +2807,8 @@ fn tile_marks_asked() -> Option<TileRequest> {
     })
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) mod frame_text;
 mod tile_mark;
 
 struct PublicCity<'a> {
