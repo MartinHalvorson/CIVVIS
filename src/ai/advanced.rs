@@ -9571,6 +9571,11 @@ mod retainers_leads_an_amenity_crisis;
 mod royal_society_feeds_the_launch;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
+/// `spreader-keeps-its-target`: see `advanced/spreader_keeps_its_target.rs`.
+mod spreader_keeps_its_target;
+/// `spreaders-share-out-the-targets`: see
+/// `advanced/spreaders_share_out_the_targets.rs`.
+mod spreaders_share_out_the_targets;
 /// `stacked-great-people-step-apart`: see
 /// `advanced/stacked_great_people_step_apart.rs`.
 mod stacked_great_people_step_apart;
@@ -9585,11 +9590,6 @@ mod stalled_expansion_hands_over_the_lane;
 mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
-/// `spreader-keeps-its-target`: see `advanced/spreader_keeps_its_target.rs`.
-mod spreader_keeps_its_target;
-/// `spreaders-share-out-the-targets`: see
-/// `advanced/spreaders_share_out_the_targets.rs`.
-mod spreaders_share_out_the_targets;
 /// `stalled-surge-takes-the-peace`: see
 /// `advanced/stalled_surge_takes_the_peace.rs`.
 mod stalled_surge_takes_the_peace;
