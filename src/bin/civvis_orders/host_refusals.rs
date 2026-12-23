@@ -685,12 +685,6 @@ pub(super) struct RefusalRecord {
     pub(super) until: Option<u32>,
 }
 
-impl RefusalRecord {
-    fn on_cooldown(&self, turn: u32) -> bool {
-        self.until.is_some_and(|until| turn < until)
-    }
-}
-
 #[derive(Default)]
 pub(super) struct HostOrderRefusals {
     pub(super) seen: std::collections::BTreeMap<OrderIdentity, RefusalRecord>,
@@ -859,48 +853,63 @@ impl HostOrderRefusals {
         }
     }
 
-    /// Let the city choose a shot the outgoing filter will send. Only
-    /// change a plan where that same battery has another legal target.
-    /// Removing a lone shot can redirect a unit volley elsewhere. On
-    /// civvis-t12-20261220T083418Z turn 92 that cost a Knight its kill.
-    /// The outgoing filter still withholds every refused order.
-    pub(super) fn apply_city_strike_cooldowns(
+    /// Recover a city shot that the final refusal filter would discard.
+    /// Use the observed board and leave the rest of the volley intact.
+    /// Replanning the volley displaced a recorded Archer kill on turn 63
+    /// of civvis-t12-20261222T105623Z. Never claim a target another
+    /// order is using, or choose between competing targets here.
+    pub(super) fn retarget_city_strikes(
         &self,
-        plan: &mut civvis::game::Game,
-        cid_of: &std::collections::BTreeMap<i64, u32>,
-        turn: u32,
-        legal: &[Action],
-    ) {
-        let mut blocked = std::collections::BTreeSet::new();
-        for ((kind, verb, subject, pos), record) in &self.seen {
-            if kind != "city_strike" || verb.is_some() || !record.on_cooldown(turn) {
+        board: &mirror::LiveMirror,
+        state: &mirror::StateSnapshot,
+        orders: &mut [Order],
+    ) -> usize {
+        let held = |order: &Order| {
+            order.kind == "city_strike"
+                && order.verb.is_none()
+                && order.pos.is_some()
+                && self.withheld(order, state.turn).is_some()
+        };
+        if !orders.iter().any(held) {
+            return 0;
+        }
+        let legal = board
+            .game
+            .legal_actions_within(0, civvis::game::ActionFamilies::CORE);
+        let mut count = 0;
+        for i in 0..orders.len() {
+            let order = &orders[i];
+            if !held(order) {
                 continue;
             }
-            let (Some(city), Some((x, y))) = (subject.and_then(|id| cid_of.get(&id)), *pos) else {
+            let Some(&city) = order.subject.and_then(|id| board.cid_of.get(&id)) else {
                 continue;
             };
-            let target = civvis::hex::offset_to_axial(x, y);
-            blocked.insert((*city, target));
-        }
-        if blocked.is_empty() {
-            return;
-        }
-        let mut open = std::collections::BTreeSet::new();
-        let mut held = Vec::new();
-        for action in legal {
-            if let Action::CityStrike { city, target } = *action {
-                if blocked.contains(&(city, target)) {
-                    held.push((city, target, plan.turn));
-                } else {
-                    open.insert(city);
-                }
+            let mut unclaimed = legal
+                .iter()
+                .filter(
+                    |action| matches!(action, Action::CityStrike { city: id, .. } if *id == city),
+                )
+                .filter_map(|action| translate(action, board, state))
+                .filter(|shot| {
+                    !held(shot)
+                        && !orders.iter().any(|other| {
+                            matches!(
+                                other.kind,
+                                "unit"
+                                    | "city_strike"
+                                    | "district_strike"
+                                    | "encampment_strike"
+                                    | "wmd_strike"
+                            ) && other.pos == shot.pos
+                        })
+                });
+            if let (Some(shot), None) = (unclaimed.next(), unclaimed.next()) {
+                orders[i] = shot;
+                count += 1;
             }
         }
-        for shot in held {
-            if open.contains(&shot.0) {
-                std::sync::Arc::make_mut(&mut plan.blocked_city_strikes).insert(shot);
-            }
-        }
+        count
     }
 
     /// Why this order is withheld, if it is.
@@ -913,7 +922,7 @@ impl HostOrderRefusals {
         );
         self.seen
             .get(&identity)
-            .filter(|record| record.on_cooldown(turn))
+            .filter(|record| record.until.is_some_and(|until| turn < until))
             .map(|record| record.reason.as_str())
     }
 
@@ -1016,12 +1025,12 @@ pub(super) fn defer_host_peace_retries(
 }
 
 #[cfg(test)]
-#[path = "host_refusals/prophet_tests.rs"]
-mod prophet_tests;
-
-#[cfg(test)]
 #[path = "host_refusals/tests.rs"]
 mod city_strike_tests;
+
+#[cfg(test)]
+#[path = "host_refusals/prophet_tests.rs"]
+mod prophet_tests;
 
 #[cfg(test)]
 mod museum_swap_tests {

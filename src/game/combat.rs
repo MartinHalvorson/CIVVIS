@@ -558,11 +558,6 @@ impl Game {
             .max(self.unit_bombard_strength(u))
     }
 
-    pub(in crate::game) fn city_strike_blocked(&self, city: u32, target: Pos) -> bool {
-        self.blocked_city_strikes
-            .contains(&(city, target, self.turn))
-    }
-
     pub fn city_can_strike(&self, city: &City) -> bool {
         city.wall_hp > 0
             && (!city.struck

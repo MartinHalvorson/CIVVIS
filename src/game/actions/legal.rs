@@ -3170,7 +3170,6 @@ impl Game {
                                 && self.rules.units[o.kind].class == "military"
                         });
                     if hit
-                        && !self.city_strike_blocked(cid, pos)
                         && self.city_at(pos).is_none()
                         && self.defending_district_at(pos).is_none()
                         && self.combat_target_visible_at(

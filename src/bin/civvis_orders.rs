@@ -5613,18 +5613,17 @@ fn decide(
     // The planner must not count placements the outbound cap will discard.
     // Reapplied for every disposable decision board.
     ai.set_envoy_order_budget(Some(ENVOY_ORDERS_PER_TURN));
+    let (war_finishers, ai_actions_begin, air_assault_resumed) =
+        air_assault_continuation.plan_frame(ai, &mut planned_game, state, &mirror_state.civ6_of);
+    // Finishing attacks are translated explicitly below, including the reserve
+    // order that was intentionally not applied to the planning board. Ordinary
+    // AI actions start after the attacks that were applied there.
     // ⚠ MEASURE LEGALITY BEFORE THE TURN IS TAKEN. Asking afterwards reported
     // `all_legal = 0` — the enumeration short-circuits once the seat has acted — which
     // would have been read as "CIVVIS cannot declare war" when it only meant "I asked
     // at the wrong moment".
     let (pre_all_legal, pre_war_legal, pre_traders) = {
         let legal = mirror_state.game.legal_actions(0);
-        host_order_refusals.apply_city_strike_cooldowns(
-            &mut planned_game,
-            &mirror_state.cid_of,
-            state.turn,
-            &legal,
-        );
         let wars = legal
             .iter()
             .filter(|a| {
@@ -5672,11 +5671,6 @@ fn decide(
         .values()
         .filter(|u| u.owner == 0 && u.moves_left > 0.0)
         .count();
-    let (war_finishers, ai_actions_begin, air_assault_resumed) =
-        air_assault_continuation.plan_frame(ai, &mut planned_game, state, &mirror_state.civ6_of);
-    // Finishing attacks are translated explicitly below, including the reserve
-    // order that was intentionally not applied to the planning board. Ordinary
-    // AI actions start after the attacks that were applied there.
     let mut orders: Vec<Order> = war_finishers
         .actions
         .iter()
@@ -6959,6 +6953,10 @@ fn decide(
     // Respect the finished plan's district sites, including deferred builds.
     if let Some(swap) = native_plot_swap::choose(snapshot, state, &orders) {
         orders.push(swap);
+    }
+    let retargeted = host_order_refusals.retarget_city_strikes(mirror_state, state, &mut orders);
+    if retargeted > 0 {
+        note_bits.push(format!("city_strike_retargeted={retargeted}"));
     }
     let (mut orders, refused_before, asks_spared) =
         withhold_refused_orders_sparing(orders, state, host_order_refusals, |order, reason| {

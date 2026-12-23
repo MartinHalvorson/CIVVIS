@@ -2081,9 +2081,6 @@ impl Game {
         if !self.city_can_strike(&self.cities[&cid]) {
             return Err("city cannot strike".into());
         }
-        if self.city_strike_blocked(cid, target) {
-            return Err("city strike on cooldown".into());
-        }
         if self.wdist(self.cities[&cid].pos, target) > 2 {
             return Err("out of range".into());
         }
