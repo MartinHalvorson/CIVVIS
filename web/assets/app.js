@@ -17028,40 +17028,55 @@ function planetGpuMapProbe(gpu, centerPx) {
   });
 }
 
+// A cell of such a frame: what planetCells gives for one, but its corners are
+// worked out when something asks for them. Yields over the whole map want the
+// middle and the inradius of 1,700 cells, and the corners of a handful.
+class PlanetNearCell {
+  constructor(tile, cell, center, view) {
+    this.tile = tile; this.cell = cell; this.center = center; this.view = view;
+    this.corners = null; this.inradius = undefined;
+  }
+  get points() {
+    const {camera, scale, centerX, centerY, radius} = this.view;
+    return this.corners ||= planetCellCornerPoints(this.cell, camera, scale, centerX, centerY, radius);
+  }
+  // As `planetCellInradius` asks for it.
+  _calc() {
+    const {camera, scale, centerX, centerY, radius} = this.view;
+    return planetCellInradiusFromCache(this.cell, this.center, camera, scale, centerX, centerY, radius);
+  }
+}
 // The cells of a frame whose ink the Canvas draws itself: those on the stage,
 // and every cell of a natural wonder, which is placed by all of them whether
-// they are on the stage or not.
+// they are on the stage or not. The nearest is last.
+let planetNearDepths = new Float64Array(0);
 function planetGpuMapNearCells(map, camera, scale, centerX, centerY) {
   if (camera.chart) return planetCells(camera, scale, centerX, centerY);
-  // planetCells projects every corner of every cell facing the viewer before
-  // it can ask whether the cell is on the stage. Zoomed in, nearly none are:
-  // place each centre first, which is three products, and project the rest of
-  // a cell only when its centre lands within a cell and a half of the frame.
   const basis = planetViewBasis(camera);
   const radius = camera.radius * scale;
   const slack = Math.max(48, radius * 4 / Math.max(1, PLANET?.frequency || 1));
-  const reach = slack * 1.5;
   const [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, [ox, oy, oz] = basis.out;
-  const cells = [];
+  const found = [], view = {camera, scale, centerX, centerY, radius};
   const wonders = planetGpuMapWonderKeys(map);
   for (let index = 0; index < map.cells.length; index++) {
-    const [x, y, z] = map.cells[index].center;
-    if (x * ox + y * oy + z * oz <= -.03) continue;
-    const tileKey = map.cellKeys[index];
-    const wonder = wonders.has(tileKey);
-    if (!wonder) {
-      const sx = centerX + (x * rx + y * ry + z * rz) * radius;
-      if (sx < -reach || sx > MAPW + reach) continue;
-      const sy = centerY - (x * ux + y * uy + z * uz) * radius;
-      if (sy < -reach || sy > MAPH + reach) continue;
-    }
-    const tile = TMAP.get(tileKey);
-    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, -.03,
-                                          wonder ? null : slack);
-    if (entry) cells.push(entry);
+    const cell = map.cells[index], at = cell.center, x = at[0], y = at[1], z = at[2];
+    const toward = x * ox + y * oy + z * oz;
+    if (toward <= -.03) continue;
+    const sx = centerX + (x * rx + y * ry + z * rz) * radius;
+    const sy = centerY - (x * ux + y * uy + z * uz) * radius;
+    const groundY = planetGroundScreenY(sy, centerY);
+    if ((sx < -slack || sx > MAPW + slack || groundY < -slack || groundY > MAPH + slack) &&
+        !wonders.has(map.cellKeys[index])) continue;
+    const tile = TMAP.get(map.cellKeys[index]);
+    if (tile) found.push(new PlanetNearCell(tile, cell, {x:sx, y:sy, z:toward}, view));
   }
-  cells.sort((a, b) => a.center.z - b.center.z);
-  return cells;
+  // Sorted as numbers, each a depth with its place in `found` below it: a third of
+  // what it takes to ask a function which of two cells is nearer.
+  if (planetNearDepths.length < found.length) planetNearDepths = new Float64Array(found.length * 2);
+  const depths = planetNearDepths.subarray(0, found.length), places = 2 ** 20;
+  for (let i = 0; i < found.length; i++) depths[i] = Math.round((found[i].center.z + 1) * 2 ** 31) * places + i;
+  depths.sort();
+  return Array.from(depths, depth => found[depth % places]);
 }
 
 // The cells the 2D ink above the GPU ground iterates over: natural wonders
@@ -17686,17 +17701,18 @@ function planetHitCells() {
 }
 function planetCellInradius(cell) {
   if (cell.inradius !== undefined) return cell.inradius;
-  if (!cell.points && typeof cell._calc === "function") return cell.inradius = cell._calc();
+  if (typeof cell._calc === "function") return cell.inradius = cell._calc();
   const {points, center} = cell;
-  let inradius = Infinity;
+  let least = Infinity;   // squared: one root a cell, as `planetCellInradiusFromCache`
   for (let index = 0; index < points.length; index++) {
     const a = points[index], b = points[(index + 1) % points.length];
     const ex = b.x - a.x, ey = b.y - a.y;
-    const length = Math.hypot(ex, ey);
-    if (length < 1e-6) continue;
-    inradius = Math.min(inradius,
-      Math.abs((a.x - center.x) * ey - (a.y - center.y) * ex) / length);
+    const length = ex * ex + ey * ey;
+    if (length < 1e-12) continue;
+    const across = (a.x - center.x) * ey - (a.y - center.y) * ex;
+    least = Math.min(least, across * across / length);
   }
+  const inradius = Math.sqrt(least);
   return cell.inradius = Number.isFinite(inradius) ? inradius : 0;
 }
 
@@ -17911,9 +17927,9 @@ function drawPlanetFrontiers(cells, baked = false) {
 function drawPlanetNaturalWonderPerimeters(cells) {
   const byWeight = new Map();
   for (const entry of cells) {
-    const {tile, cell, points} = entry;
+    const {tile, cell} = entry;
     if (!cell || !isNaturalWonder(tile.feature)) continue;
-    const inradius = planetCellInradius(entry);
+    const points = entry.points, inradius = planetCellInradius(entry);
     const weight = Math.max(.35, Math.min(1.25,
       Math.round(4 * inradius / PLANET_LANE_TILE) / 4));
     let segments = byWeight.get(weight);
@@ -17945,17 +17961,36 @@ function drawPlanetNaturalWonderPerimeters(cells) {
   cx.restore();
 }
 
+// The sides of a cell along which the line round what is in sight runs, or null.
+// The line is drawn on every frame and moves when what is in sight does, which
+// comes as a new set: until then each cell's answer holds.
+const PLANET_SIGHT = {visible:null, size:0, sides:new Map()};
+function planetSightSides(tile, cell, visible) {
+  const held = PLANET_SIGHT;
+  if (held.visible !== visible || held.size !== visible.size) {
+    held.visible = visible; held.size = visible.size; held.sides = new Map();
+  }
+  let sides = held.sides.get(cell);
+  if (sides !== undefined) return sides;
+  sides = [];
+  if (visible.has(key(tile.pos))) cell.nbrs.forEach((across, side) => {
+    if (!across || !visible.has(across)) sides.push(side);
+  });
+  if (!sides.length) sides = null;
+  held.sides.set(cell, sides);
+  return sides;
+}
 // Exact sight is a moving shape, distinct from both explored ground and the
 // tiles retained for the rest of this player turn. Trace only seams whose
 // near side is visible now. Iterating every boundary seam naturally preserves
 // remote islands of sight from scouts, suzerain cities, and shared vision.
 function drawPlanetVisibilityPerimeter(cells, visible) {
   const segments = [];
-  for (const {tile, cell, points} of cells) {
-    if (!cell || !visible.has(key(tile.pos))) continue;
-    for (let side = 0; side < points.length; side++) {
-      const across = cell.nbrs[side];
-      if (across && visible.has(across)) continue;
+  for (const entry of cells) {
+    const sides = entry.cell && planetSightSides(entry.tile, entry.cell, visible);
+    if (!sides) continue;
+    const points = entry.points;
+    for (const side of sides) {
       const a = points[side], b = points[(side + 1) % points.length];
       segments.push([a.x, a.y, b.x, b.y]);
     }
@@ -23380,11 +23415,12 @@ function drawPlanetStrategicRivers(cells, visible, spectator) {
 
 function buildPlanetNaturalWonderPlacements(cells) {
   const placements = new Map();
-  const byPosition = new Map(cells.map(entry => [key(entry.tile.pos), entry]));
+  const wonders = cells.filter(entry => isNaturalWonder(entry.tile.feature));
+  const byPosition = new Map(wonders.map(entry => [key(entry.tile.pos), entry]));
   const visited = new Set();
-  for (const entry of cells) {
+  for (const entry of wonders) {
     const entryKey = key(entry.tile.pos);
-    if (!isNaturalWonder(entry.tile.feature) || visited.has(entryKey)) continue;
+    if (visited.has(entryKey)) continue;
     const entries = [], stack = [entry];
     visited.add(entryKey);
     while (stack.length) {

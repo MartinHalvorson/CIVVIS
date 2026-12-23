@@ -23,6 +23,14 @@ the forecaster, or unmeasured:
 This is all six, each measured. Two change what the engine shows; the rest
 are recorded so that they are not tried again blind.
 
+A seventh followed from the third. The setups the fit of the engine's own
+games could not be carried to (a start from the Medieval Era on, more than one
+victory type needed) and the one it reads poorly (teams) are games of another
+kind, and a table that has never read the setup cannot tell them from the
+stock game. `A fit that reads the setup`, below, makes a third fit with the
+setup among its readings, on games of those setups, and it is what a game set
+up by the player's own hand is now read by.
+
 ## How it was measured
 
 **The two measures** are the ones of the studies before: the mean miss of the
@@ -32,11 +40,12 @@ taken every five turns (more at slower speeds). "Named" is the share of
 readings where the soonest clock is the real winner's on the real road. An
 interval is 95% over games, resampled.
 
-**Mirrored games.** 242 finished games of Civilization VI replayed
+**Mirrored games.** 271 finished games of Civilization VI replayed
 through the engine's mirror, 21 of them left out for a turn
-limit of their own: the 157 of the studies before, and 85 kept from
+limit of their own: the 157 of the studies before, and 114 kept from
 today's run folders before those are cleared (`host_runs.py keep`), a resumed
-game joined from its parts. 16 are at Prince with the mod's
+game joined from its parts. The tables of the mirrored sections below were
+made on the first 242; the mirror's own fit and its table are of all of them. 16 are at Prince with the mod's
 rivals, the rest of the new ones at Deity with Firaxis's or the mod's.
 
 **Setups of the player's own.** `clock_export` gained `--map-size`,
@@ -44,6 +53,18 @@ rivals, the rest of the new ones at Deity with Firaxis's or the mod's.
 them set, at the stock table and at tables of four and eight majors from
 Warlord to Deity, and scored by the shipped clocks, which never saw one. The
 fit is not made on them.
+
+**The fit that reads the setup.** `clock_export` writes the turn each seat
+finished each of its roads where a winner needs more than one (`banked_on`).
+915 more games were played by builds of this branch (main at
+`515e218ab8`): two to five victory types needed (120, 60, 40 and 40
+games), a start in each era from the Industrial to the Future (40 each), 200
+with two or three things of the player's own at once and 95 with four or five,
+and 160 with one thing at other tables. With the games above and the ones of
+the setup's other rules that is 2087 games played with the setup options,
+1967 of them with a setup of their own. The fit that reads the setup is made on
+all of them and on the 3922 games of the fit of the engine's own games,
+and every game is read by a fit made without its fifth of the games.
 
 **Conquest.** 108 games with conquest the only road, or conquest and Score:
 at two, three, four, six and eight majors, Prince to Deity.
@@ -98,16 +119,17 @@ clock for conquest, so nothing changes.
 
 | Mirrored games at six majors, Online, Deity, each scored by clocks fitted without its part | Before | After |
 |---|---|---|
-| Games | 147 | |
-| Winner's own clock, mean miss | 20.5 | 8.3 |
-| 95% taken off | 9.5 to 15.6 | |
-| Soonest clock on the table, mean miss | 16.7 | 11.5 |
-| 95% taken off | 4.0 to 6.4 | |
+| Games | 176 | |
+| Winner's own clock, mean miss | 20.4 | 8.2 |
+| 95% taken off | 9.4 to 15.4 | |
+| Soonest clock on the table, mean miss | 16.7 | 11.6 |
+| 95% taken off | 3.9 to 6.3 | |
 | Winner and road named | 27% | 35% |
 
 The table before was fitted on 78 such games and read them 7.2 and 10.9 turns
-out. These are nearly twice as many, some sixty of the new ones played by
-Firaxis's own agents in every seat, and the figures are of the same order.
+out; made again on 147 it read them 8.3 and 11.5. These are 176, the fit
+made once more on the 29 games kept later the same day, and the figures are
+of the same order.
 
 Still on the forecaster at Deity, with the counts that keep them there:
 
@@ -163,31 +185,46 @@ the forecaster.
 
 ### A setup of the player's own
 
-Games the engine played with one thing set by hand, by the shipped clocks:
+Games the engine played with one thing set by hand, by the clocks of the fit
+of the engine's own games, which never saw one (the rules of the next section
+and the later eras are in the table too; they were played after):
 
 | Setup | Tables | Games | Winner's clock, before | after | 95% taken off | Soonest clock, before | after | 95% taken off | Winner and road named, before | after | Readings both speak on | before | after | Closer |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| longer turn limit 400 | 6 seats, prince; 8 seats, king | 72 | 27.1 | 12.3 | 9.6 to 20.9 | 17.7 | 10.8 | 4.6 to 9.3 | 20% | 37% | 1117 | 27.1 | 7.5 | yes |
-| map size larger 1 | 4 seats, king; 6 seats, prince | 84 | 20.4 | 8.2 | 9.4 to 16.0 | 14.3 | 12.0 | 0.0 to 4.6 | 33% | 33% | 2003 | 20.4 | 6.4 | yes |
+| longer turn limit 400 | 4 seats, chieftain; 4 seats, immortal; 6 seats, prince; 6 seats, warlord; 8 seats, chieftain; 8 seats, king; 8 seats, prince | 102 | 43.4 | 24.9 | 0.6 to 39.8 | 44.0 | 30.6 | 6.7 to 20.9 | 25% | 40% | 2172 | 43.4 | 13.8 | yes |
+| map size larger 1 | 4 seats, immortal; 4 seats, king; 4 seats, prince; 6 seats, prince; 8 seats, prince | 104 | 27.1 | 13.6 | 7.9 to 21.3 | 19.4 | 16.5 | -1.6 to 8.1 | 31% | 35% | 2624 | 27.1 | 9.2 | yes |
 | map size larger 2 | 4 seats, emperor; 6 seats, prince | 84 | 18.2 | 6.5 | 9.3 to 14.7 | 11.1 | 9.9 | -0.3 to 2.5 | 39% | 22% | 2464 | 18.2 | 6.0 | yes |
-| map size smaller 1 | 6 seats, prince; 8 seats, deity | 72 | 27.3 | 17.2 | 6.2 to 14.8 | 24.4 | 14.6 | 7.1 to 12.4 | 15% | 47% | 741 | 27.3 | 9.5 | yes |
+| map size smaller 1 | 4 seats, chieftain; 4 seats, deity; 6 seats, prince; 8 seats, deity; 8 seats, warlord | 87 | 26.5 | 18.6 | 4.4 to 12.2 | 31.5 | 16.0 | 10.3 to 21.6 | 18% | 51% | 944 | 26.5 | 10.6 | yes |
+| required victories 2 | 4 seats, immortal; 4 seats, settler; 6 seats, prince; 6 seats, settler; 8 seats, chieftain; 8 seats, immortal | 145 | 20.2 | 28.8 | -10.1 to -7.0 | 15.6 | 37.6 | -24.7 to -19.4 | 28% | 23% | 5724 | 20.2 | 27.5 | no |
+| required victories 3 | 4 seats, prince; 6 seats, prince | 65 | 1.0 | 1.0 | 0.0 to 0.0 | 3.3 | 52.3 | -56.0 to -42.0 | 14% | 4% | 1297 | 1.0 | 1.0 | no |
+| required victories 4 | 6 seats, prince | 40 | 1.0 | 1.0 | 0.0 to 0.0 | 1.0 | 23.7 | -23.8 to -21.6 | 0% | 12% | 726 | 1.0 | 1.0 | no |
+| required victories 5 | 6 seats, prince | 40 | 1.0 | 1.0 | 0.0 to 0.0 | 1.0 | 1.0 | 0.0 to 0.0 | 0% | 6% | 719 | 1.0 | 1.0 | no |
 | shorter turn limit 150 | 6 seats, prince | 60 | 1.9 | 7.5 | -10.0 to 0.0 | 1.2 | 1.2 | -0.1 to 0.1 | 13% | 16% | 247 | 1.9 | 1.1 | no |
-| start era 1 | 4 seats, immortal; 6 seats, prince | 84 | 22.0 | 11.9 | 7.5 to 12.9 | 20.6 | 12.7 | 6.5 to 9.3 | 22% | 39% | 1481 | 22.0 | 9.1 | yes |
-| start era 2 | 6 seats, prince; 8 seats, warlord | 72 | 21.8 | 23.1 | -5.6 to 2.9 | 23.3 | 19.2 | 0.5 to 7.6 | 66% | 51% | 1693 | 21.8 | 20.0 | no |
-| start era 3 | 4 seats, deity; 6 seats, prince | 84 | 22.5 | 19.2 | -0.6 to 7.2 | 23.0 | 15.0 | 4.8 to 11.2 | 58% | 49% | 1806 | 22.5 | 16.4 | yes |
+| start era 1 | 4 seats, immortal; 6 seats, prince; 8 seats, king | 89 | 21.1 | 11.5 | 7.3 to 12.1 | 20.2 | 12.2 | 6.7 to 9.2 | 22% | 41% | 1649 | 21.1 | 8.7 | yes |
+| start era 2 | 4 seats, king; 6 seats, chieftain; 6 seats, prince; 8 seats, warlord | 82 | 23.1 | 23.9 | -5.1 to 3.5 | 24.2 | 19.7 | 0.9 to 8.1 | 65% | 51% | 1913 | 23.1 | 20.4 | no |
+| start era 3 | 4 seats, deity; 6 seats, prince; 8 seats, warlord | 89 | 22.3 | 19.1 | -1.0 to 6.6 | 23.8 | 14.4 | 5.8 to 12.5 | 55% | 48% | 2005 | 22.3 | 16.3 | yes |
+| start era 4 | 6 seats, prince; 8 seats, prince | 45 | 24.0 | 26.9 | -11.3 to 4.8 | 27.6 | 20.9 | 0.0 to 12.5 | 65% | 50% | 1014 | 24.0 | 22.2 | no |
+| start era 5 | 6 seats, prince; 6 seats, settler; 8 seats, emperor | 50 | 23.3 | 32.0 | -16.0 to -1.7 | 27.3 | 21.0 | 1.3 to 11.1 | 58% | 42% | 1078 | 23.3 | 26.9 | no |
+| start era 6 | 6 seats, prince | 40 | 18.6 | 43.3 | -30.9 to -18.4 | 21.9 | 20.5 | -1.6 to 4.4 | 68% | 28% | 706 | 18.6 | 36.9 | no |
+| start era 7 | 6 seats, prince | 40 | 18.1 | 39.9 | -27.7 to -15.5 | 21.5 | 21.7 | -1.9 to 1.5 | 64% | 30% | 774 | 18.1 | 33.7 | no |
+| start era 8 | 6 seats, prince | 40 | 20.9 | 44.6 | -31.8 to -15.4 | 20.8 | 26.3 | -7.4 to -3.6 | 77% | 7% | 683 | 20.9 | 36.6 | no |
+| teams 2 | 4 seats, prince; 6 seats, king; 6 seats, prince; 8 seats, deity; 8 seats, king; 8 seats, settler | 90 | 38.7 | 35.9 | -5.0 to 9.4 | 23.0 | 14.9 | 6.5 to 9.9 | 23% | 28% | 1356 | 38.7 | 18.2 | yes |
+| teams 3 | 6 seats, prince | 60 | 32.5 | 20.1 | 7.8 to 17.7 | 20.7 | 11.5 | 6.6 to 11.8 | 22% | 34% | 965 | 32.5 | 11.2 | yes |
 
 - **Another size of map: carried one size smaller and two larger**, at the
   stock table and at tables of four and eight majors. The forecaster has no
   clock for the winner in a third to two-thirds of readings; the table has
   one in all of them. Six majors do not fit a map two sizes smaller.
-- **A later era to begin in: carried to the Classical Era (1) and no
-  further.** A game begun in the Medieval Era (2) is read 1.3 turns further
-  out for the seat that wins (the interval is -5.6 to 2.9), so it keeps the
-  forecaster. One begun in the Renaissance (3) is read closer on both
-  measures, but an era is carried only by way of every era before it. From
-  the Medieval Era on the game is another one: Diplomacy wins 52 and 47 of
-  the 60 stock-table games, where it wins 18 of 60 from the Classical Era,
-  and a table that reads one later era worse is not trusted on the next.
+- **A later era to begin in: by this fit, carried to the Classical Era (1)
+  and no further.** A game begun in the Medieval Era (2) is read
+  0.7 turns further out for the seat that wins (the interval is
+  -5.1 to 3.5), so this fit does not speak for it. One begun in the
+  Renaissance (3) is read closer on both measures, but an era is carried only
+  by way of every era before it, and from the Industrial Era (4) on the fit
+  reads the seat that wins 3 to 25 turns further out than the forecaster
+  does. From the Medieval Era on the game is another one: Diplomacy wins 52
+  and 47 of the 60 stock-table games, where it wins 18 of 60 from the
+  Classical Era. These eras are read by the fit that reads the setup, below.
 - **A turn limit past the speed's own: carried.** The game is the stock game
   until turn 250, and nearly all of them are over by then.
 - **A turn limit short of the speed's own: not carried.** Fifty-seven of sixty
@@ -196,11 +233,9 @@ Games the engine played with one thing set by hand, by the shipped clocks:
   finished after it is no closer to anything.
 
 A kind is carried as far as every value on the way read closer on forty games
-or more, by both measures; the engine's switches (`MAP_SIZES_SMALLER`,
-`MAP_SIZES_LARGER`, `LATEST_START_ERA`, `LONGER_TURN_LIMIT`,
-`SHORTER_TURN_LIMIT`) are generated from the record and a test holds them to
-it. They apply to the engine's own games only: no mirrored game was recorded
-with any of them.
+or more, by both measures. That is this fit's reach; which fit reads a game is
+settled below, by lists generated from the record. They apply to the engine's
+own games only: no mirrored game was recorded with a setup of its own.
 
 **Several of them in one game.** The games above each had one thing of
 its own, and the fit first shipped for one at a time. 320 more games were
@@ -215,27 +250,28 @@ is carried alone, and read the same way:
 | map size smaller with longer turn limit | map size smaller 1 with longer turn limit 400 | 40 | 34.6 | 17.9 | 10.3 to 23.3 | 27.8 | 15.4 | 8.6 to 16.0 | 18% | 48% | 401 | 34.6 | 8.9 | yes |
 | map size smaller with start era | map size smaller 1 with start era 1 | 40 | 26.2 | 13.8 | 8.6 to 17.7 | 18.4 | 12.1 | 5.3 to 7.5 | 12% | 38% | 495 | 26.2 | 7.6 | yes |
 | map size smaller with start era with longer turn limit | map size smaller 1 with start era 1 with longer turn limit 400 | 40 | 23.9 | 15.5 | 4.1 to 14.0 | 19.8 | 14.0 | 4.1 to 7.5 | 17% | 36% | 569 | 23.9 | 10.0 | yes |
-| start era with longer turn limit | start era 1 with longer turn limit 400 | 40 | 17.0 | 10.6 | 4.2 to 8.6 | 18.2 | 10.2 | 6.5 to 9.4 | 23% | 33% | 814 | 17.0 | 7.1 | yes |
+| start era with longer turn limit | start era 1 with longer turn limit 400 | 45 | 16.7 | 10.7 | 3.9 to 8.2 | 18.2 | 10.9 | 5.8 to 8.8 | 21% | 32% | 929 | 16.7 | 6.9 | yes |
 
 Every pair of kinds one game can have (a map is not smaller and larger at
 once) reads closer, and so do both sets of three. The fit speaks for as many
-at once as every combination played read closer on forty games or more: three
-(`OWN_SETTINGS_TOGETHER`, generated from the record like the others). Each
-setting still has to be within what is carried alone: a Medieval start on a
-larger map keeps the forecaster.
+at once as every combination played read closer on forty games or more: three.
+Several at once are now read by the fit that reads the setup, below, which
+reads them closer and reads 3 at once.
 
 ### The setup's other rules: the Mercy Rule, teams, more than one victory needed
 
 `clock_export` gained `--mercy-rule`, `--required-victories` and `--teams`,
-and 360 games were played under them at the stock table.
+and 360 games were played under them at the stock table. The rows are the fit
+of the engine's own games; teams and two victories needed are read by the fit
+that reads the setup, below.
 
 | Rule | Games | Winner's own clock: forecaster | fitted | 95% taken off | Soonest clock: forecaster | fitted | 95% taken off | Fit shown |
 |---|---|---|---|---|---|---|---|---|
 | The Mercy Rule at 0.9, read against its stock twin | 60 | 29.2 | 12.3 | 10.9 to 25.6 | 18.1 | 12.0 | 3.0 to 9.2 | yes |
 | Three teams of two | 60 | 32.5 | 20.1 | 7.8 to 17.7 | 20.7 | 11.5 | 6.6 to 11.8 | yes |
 | Two teams of three | 60 | 40.3 | 30.9 | 1.9 to 16.9 | 21.9 | 14.1 | 5.9 to 9.9 | yes |
-| Two victory types needed | 60 | 17.4 | 27.1 | -11.6 to -7.8 | 39.7 | 53.3 | -14.7 to -12.6 | no |
-| Three victory types needed | 60 | 1.0 | 1.0 | 0.0 to 0.0 | 51.6 | 63.9 | -13.2 to -11.4 | no |
+| Two victory types needed, at 6 tables | 145 | 20.2 | 28.8 | -10.1 to -7.0 | 15.6 | 37.6 | -24.7 to -19.4 | not this fit: see below |
+| Three victory types needed, at 2 tables | 65 | 1.0 | 1.0 | 0.0 to 0.0 | 3.3 | 52.3 | -56.0 to -42.0 | no |
 
 - **The Mercy Rule: carried, with anything else that is.** The rule ends a
   game when one seat's odds pass its threshold and nothing reads it before
@@ -251,16 +287,180 @@ and 360 games were played under them at the stock table.
   two to three times further out than in a free-for-all, but closer than the
   forecaster's on both measures in both layouts. A team wins together; the
   clock scored is the seat's whose road it was.
-- **More than one victory type needed: not carried.** The game plays on past
-  the first road finished, which no fitted game did (48 of 60 ended on a
-  second road, 12 on the turn limit, turn 235 on average), and the fitted clocks
-  read it ten turns further out for the winner and fourteen on the soonest
-  clock. With three needed every game runs to its turn limit. These keep the
-  forecaster; a fit for them would be a fit of its own, on games of that
-  rule.
+- **More than one victory type needed: not carried by this fit.** The game
+  plays on past the first road finished, which no game it was made on did.
+  The rows are the games played again with the turn each road was finished
+  written out, and the soonest clock is each seat's last road needed (both
+  explained below): the fit reads the seat that wins 9 turns
+  further out than the forecaster and the end of the game 22. With
+  three needed every game runs to its turn limit. Two needed is read by the
+  fit that reads the setup; three and more keep the forecaster.
 - **A seat dealt a difficulty of its own** keeps the forecaster and was not
   played: the readings carry one difficulty for the table, so there is no
   clock of the fit's to score for it.
+
+### A fit that reads the setup
+
+The fit of the engine's own games was made on games set up as dealt and reads
+any other game as one of them. For a map a size off or a Classical start that
+is close enough. For a game begun in the Atomic Era it is not: Diplomacy wins
+37 of 40 by turn 111 on average, and that fit reads the seat that wins
+43.3 turns out where the forecaster reads 18.6.
+
+**The fit.** A third fit (`Fit::SetUp`): the same regimes and the same
+readings, and five more at the end of each: the era the game began in, the
+sizes its map is off the one its majors are dealt, the victory types a winner
+needs past one, the allies a seat has, and the roads the seat has finished.
+All five are nought in a game set up as dealt, and a game set up as dealt is
+still read by the fit of the engine's own games, byte for byte the one that
+shipped: this fit speaks only for a setup of the player's own. It is made on
+6009 games, 1967 of them with a setup of their own, and each is read
+here by a fit made without its fifth of the games.
+
+**A road finished short of winning.** Where a winner needs two victory types
+a seat finishes a road and the game goes on: in the 120 such games at the
+stock table seats finished 626 roads short of winning, 39 turns before the
+game's end on average. A road's clock is the turns until its seat finishes
+that road. A finished road is a finish the fit learns from, as a win is; once
+finished it has no clock left to fit and keeps the forecaster's. The measures
+follow: the soonest clock held against the game's real end is, for each seat,
+the last road it still needs (its second soonest where it needs two and has
+finished none), and the clocks of the roads finished short of winning are
+scored on their own, against the turn each was finished (the third figure
+of three in the tables: forecaster / the fit of the engine's own games / this
+fit).
+
+**The wait behind a seat's soonest road.** Read so, the new fit called the
+end of a two-victory game some twenty turns early (a mean miss of 23.7): it
+reads each road on its own, and a seat finishes one and then the next. So in
+a game that asks more than one victory, each road behind a seat's soonest
+fitted clock waits a number of turns for every road ahead that the seat has
+to finish first (`WAIT_BEHIND`, at the fitted speed and stretched with the
+game's). The wait is the one of nine tried with the smallest mean miss of the
+soonest clock on the 300 games that ask two (0: 23.7, 5: 20.7, 10: 18.3, 15: 16.5, 20: 15.2, 25: 14.6, 30: 14.5, 35: 15.0, 40: 16.0);
+each of those games is read with the wait chosen without its fifth of them,
+and the fifths chose 25, 30. Tried and left, on the sixty games first played: the fitted
+clock only where the forecaster has one too (the end still five turns
+further out than the forecaster's), the fitted clock only for a seat one road
+short of winning (a third of a turn closer, the finished roads untouched),
+and a floor in place of the wait (a later road no sooner than the soonest and
+so many turns: at no size were all three measures closer than the
+forecaster's).
+
+| One thing set, at the stock table | Games | Winner's own clock: forecaster | fit of the engine's own games | fit that reads the setup | 95% it takes off the forecaster | Soonest clock: forecaster | engine's own | the setup's | 95% taken off | A road finished short of winning: the three | Closer | Read by |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| longer turn limit 400 | 60 | 28.6 | 12.0 | 13.6 | +9.9 to +21.9 | 19.1 | 11.6 | 11.4 | +5.0 to +10.2 | - | yes | the engine's own |
+| map size larger 1 | 60 | 21.7 | 8.3 | 10.5 | +7.5 to +15.7 | 13.7 | 10.6 | 8.6 | +3.4 to +6.7 | - | yes | the engine's own |
+| map size larger 2 | 60 | 20.3 | 7.0 | 7.7 | +9.4 to +16.2 | 12.0 | 8.5 | 6.5 | +4.2 to +6.6 | - | yes | the setup's |
+| map size smaller 1 | 60 | 28.7 | 17.6 | 14.8 | +9.2 to +20.3 | 25.6 | 15.7 | 15.2 | +6.0 to +14.7 | - | yes | the setup's |
+| required victories 2 | 120 | 18.4 | 26.3 | 14.6 | +2.0 to +5.6 | 13.7 | 36.2 | 12.1 | +0.9 to +2.4 | 19.5 / 10.8 / 18.5 | yes | the setup's |
+| required victories 3 | 60 | 1.0 | 1.0 | 1.0 | +0.0 to +0.0 | 1.0 | 40.9 | 1.0 | -0.1 to +0.0 | 19.7 / 15.8 / 21.5 | no | the forecaster |
+| required victories 4 | 40 | 1.0 | 1.0 | 1.0 | +0.0 to +0.0 | 1.0 | 23.7 | 1.0 | +0.0 to +0.0 | 20.0 / 15.5 / 23.3 | no | the forecaster |
+| required victories 5 | 40 | 1.0 | 1.0 | 1.0 | +0.0 to +0.0 | 1.0 | 1.0 | 1.0 | +0.0 to +0.0 | 20.1 / 16.1 / 23.6 | no | the forecaster |
+| shorter turn limit 150 | 60 | 1.9 | 7.5 | 7.8 | -10.8 to +0.0 | 1.2 | 1.2 | 1.2 | -0.1 to +0.1 | - | no | the forecaster |
+| start era 1 | 60 | 21.2 | 11.6 | 12.2 | +6.2 to +12.2 | 19.8 | 12.7 | 12.7 | +5.8 to +8.3 | - | yes | the engine's own |
+| start era 2 | 60 | 21.3 | 23.8 | 14.6 | +3.9 to +9.2 | 22.7 | 20.0 | 13.9 | +7.2 to +10.3 | - | yes | the setup's |
+| start era 3 | 60 | 23.2 | 20.5 | 14.5 | +6.3 to +10.7 | 25.1 | 16.9 | 15.4 | +8.4 to +11.0 | - | yes | the setup's |
+| start era 4 | 40 | 25.1 | 23.8 | 17.6 | +3.8 to +10.4 | 28.5 | 19.6 | 19.9 | +6.8 to +10.2 | - | yes | the setup's |
+| start era 5 | 40 | 23.7 | 32.4 | 14.5 | +6.5 to +11.5 | 27.7 | 22.2 | 17.4 | +8.8 to +11.7 | - | yes | the setup's |
+| start era 6 | 40 | 18.6 | 43.3 | 12.0 | +3.5 to +9.1 | 21.9 | 20.5 | 12.0 | +8.3 to +11.6 | - | yes | the setup's |
+| start era 7 | 40 | 18.1 | 39.9 | 10.0 | +6.3 to +9.8 | 21.5 | 21.7 | 13.4 | +6.5 to +9.6 | - | yes | the setup's |
+| start era 8 | 40 | 20.9 | 44.6 | 11.9 | +7.0 to +10.8 | 20.8 | 26.3 | 12.9 | +6.1 to +9.5 | - | yes | the setup's |
+| teams 2 | 60 | 40.3 | 30.9 | 16.2 | +16.7 to +33.1 | 21.9 | 14.1 | 13.8 | +5.4 to +11.0 | - | yes | the setup's |
+| teams 3 | 60 | 32.5 | 20.1 | 17.1 | +10.9 to +20.5 | 20.7 | 11.5 | 11.5 | +6.4 to +12.1 | - | yes | the setup's |
+
+A value is closer on forty games or more that read no further than the
+forecaster on any measure and closer on one; a kind is carried as far as
+every value on the way is.
+
+- **A later era to begin in: every era.** From the Medieval Era to the
+  Future this fit takes 6.5 to 9.1 turns off the forecaster's miss for the
+  seat that wins and 7.9 to 10.3 off the soonest clock's, the whole
+  interval above zero in every era on both.
+- **Teams: read by this fit**, which has a seat's allies among its readings:
+  40.3 to 16.2 for the seat that wins with two teams of three (the fit of
+  the engine's own games: 30.9) and 32.5 to 17.1 with three of two
+  (20.1).
+- **Two victory types needed: carried, with the wait.** 18.4 to 14.6 for
+  the seat that wins (2.0 to 5.6 taken off), 13.7 to 12.1 for the end
+  of the game, 19.5 to 18.5 for the roads finished on the way. The fit of the
+  engine's own games, with no wait and no reading of the roads finished, is
+  26.3 and 36.2 out.
+- **Three and more needed: the forecaster.** All 140 games ended on the
+  turn limit, by Score. The forecaster has no sooner clock and is one turn
+  off the end; nothing can read closer than that.
+- **A turn limit short of the speed's own: the forecaster**, as before.
+- **A map a size off, a turn limit past the speed's, a Classical start:**
+  closer by either fit. One thing set alone is read by the fit of the
+  engine's own games where it carries the thing and the sum of its two means
+  is no greater than this fit's (map size larger 1, start era 1, longer turn limit), and by this fit everywhere else
+  it is carried.
+
+**Several at once.** Games with two to five things of the player's own, each
+within what is carried alone, counted together by how many: 2 at once on 325 games, 19.5 to 11.6 for the seat that wins and 19.8 to 12.1 for the end; 3 at once on 150 games, 20.6 to 13.2 for the seat that wins and 25.5 to 13.6 for the end.
+
+| Several at once, each carried alone | Games | Winner's own clock: forecaster | fit of the engine's own games | fit that reads the setup | 95% it takes off the forecaster | Soonest clock: forecaster | engine's own | the setup's | 95% taken off | A road finished short of winning: the three | Closer | Read by |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2 things | 325 | 19.5 | 14.3 | 11.6 | +6.6 to +9.1 | 19.8 | 15.2 | 12.1 | +6.7 to +8.8 | 21.6 / 13.9 / 18.7 | yes | the setup's |
+| 3 things | 150 | 20.6 | 17.5 | 13.2 | +5.2 to +9.7 | 25.5 | 18.7 | 13.6 | +9.6 to +14.4 | 22.9 / 18.0 / 20.6 | yes | the setup's |
+| 4 things | 50 | 20.7 | 32.3 | 21.7 | -5.8 to +3.9 | 40.8 | 22.9 | 17.8 | +18.0 to +28.2 | 23.9 / 28.9 / 27.2 | no | the forecaster |
+| 5 things | 45 | 27.7 | 33.9 | 20.7 | +2.4 to +11.9 | 42.0 | 24.0 | 20.2 | +19.5 to +24.0 | 23.5 / 34.5 / 24.3 | no | the forecaster |
+
+| Set together | Games | Winner's own clock: forecaster | the setup's fit | Soonest clock: forecaster | the setup's fit |
+|---|---|---|---|---|---|
+| longer turn limit with required victories | 105 | 24.1 | 18.9 | 46.5 | 18.3 |
+| longer turn limit with teams | 105 | 24.5 | 19.2 | 43.0 | 18.3 |
+| map size larger with longer turn limit | 130 | 20.8 | 12.1 | 24.9 | 11.9 |
+| map size larger with required victories | 55 | 23.4 | 21.3 | 36.6 | 15.7 |
+| map size larger with start era | 175 | 18.9 | 12.2 | 21.6 | 12.6 |
+| map size larger with teams | 55 | 21.9 | 18.9 | 31.7 | 14.9 |
+| map size smaller with longer turn limit | 125 | 27.9 | 16.4 | 32.1 | 17.1 |
+| map size smaller with required victories | 45 | 25.1 | 21.6 | 41.4 | 21.3 |
+| map size smaller with start era | 125 | 25.7 | 15.4 | 25.9 | 16.0 |
+| map size smaller with teams | 50 | 27.2 | 21.6 | 41.8 | 21.1 |
+| required victories with teams | 110 | 22.7 | 20.5 | 40.2 | 18.9 |
+| start era with longer turn limit | 240 | 20.8 | 14.3 | 26.7 | 14.7 |
+| start era with required victories | 100 | 22.5 | 19.5 | 35.0 | 17.7 |
+| start era with teams | 105 | 21.7 | 18.8 | 31.2 | 16.7 |
+
+The fit speaks for as many at once as every count up to it read closer on
+forty games or more: 3. Four and five at once (50 and 45 games) keep the
+forecaster. The fitted clocks read the end of those games some twenty turns
+closer (40.8 to 17.8 and 42.0 to 20.2), but with four they read the seat that
+wins no closer (20.7 to 21.7, the interval -5.8 to 3.9 taken off), and with
+both the roads finished short of winning further out (23.9 to 27.2 and
+23.5 to 24.3). The forecaster has no clock for the winner in 20% and 25%
+of those readings and the fit has one in nearly all: on the readings both
+have a clock for, the fit is the closer (20.7 to 16.0 with four, 27.7 to
+17.0 with five). The rule holds a far-off clock, where the forecaster shows
+none, against the fit, and the rule is kept.
+
+**At another table.** 287 games with a setup of their own at 28 other
+tables (four, six and eight majors, Online to Marathon, Settler to Deity),
+each read as the same setup is at the stock table: 30.8 to 20.7 for the
+seat that wins (3.0 to 17.5 taken off) and 34.0 to 22.2 for the soonest
+clock (8.2 to 15.9). A setup of the player's own is read at every table
+the fit of the engine's own games is published at.
+
+**Who reads a game** is `reader` in `learned_clock.rs`, from lists the fit
+writes out of the record: `PLAYED_READS` and `SET_UP_READS` (each thing and
+how far it is set), `SET_UP_TOGETHER`, `OWN_SETUPS_AT_EVERY_TABLE`,
+`MERCY_RULE` and `WAIT_BEHIND`. A test works every list again from the
+record's figures, and the engine's tests hold the gate to the lists over
+some forty setups and the wait to the record.
+
+**A build against its record.** A build of this branch with the table as it
+ships played 39 fresh games across the setups (as dealt; each kind alone; two,
+three, four and five at once; under the Mercy Rule; four, six and eight
+majors at Online, Quick and Standard speed) and wrote what it shows beside
+its readings. All 23,778 fitted clocks it shows are the record's arithmetic
+on the build's own readings to 0.005 of a turn, by the fit the record names
+for the setup, 5,902 of them with the wait behind a seat's soonest road. The
+3,483 clocks of games the record leaves to the forecaster (three victories
+needed, a shorter turn limit, four and five things at once) and the 325 of
+roads already finished are the forecaster's. None is wrong. A build of the
+table as first fitted, before the last 155 games, was checked the same way
+on 48 more games: 34,821 fitted clocks, none wrong.
 
 ### Domination and Score
 
@@ -354,10 +554,16 @@ whether it is refitted or not.
   start in the Classical Era, and a turn limit past the speed's own**, in the
   engine's own games, alone or together.
 - **The fit published under the Mercy Rule and for a game of teams.**
+- **A third fit, with the setup among its readings, for a setup of the
+  player's own:** a start in any era, teams, two victory types needed (each
+  road behind a seat's soonest waiting 30 turns), a map one size smaller or
+  up to two larger, a turn limit past the speed's own, up to 3 of them at
+  once, at every table the fit of the engine's own games is published at.
 - **Kept on the forecaster, measured:** mirrored Culture and Religion at
   Deity, mirrored duels, Immortal and Emperor mirrors (12 games), a shorter
-  turn limit, a start from the Medieval Era on, more than one victory type
-  needed, Domination, Score.
+  turn limit and three or more victory types needed (both end on the turn
+  limit, where the forecaster is a turn off), four and five things of the
+  player's own at once, Domination, Score.
 - **The played table is not refitted.** Its level cannot be moved, the day of its games does not matter at equal size, and the day's own games added to it change the day's readings by less than a tenth of a turn. A scheduled refit, or readings exported from the continuous self-play batch, would buy nothing the table does not have; both are dropped as ways to mend its age.
 - **A build replaying today's live games shows what the record says:**
   28 games of Civilization VI played today, replayed through the mirror by a build of main at `d351e7f1e9` with this change, show 9,901 fitted clocks at Prince (the played record's arithmetic on the build's own readings to 0.005 of a turn) and 1,700 at Deity (the mirror's own), none wrong. Sixteen games that build played with a setup of the player's own show the fitted clock where the record carries the setup (a Classical start, a 400-turn limit, a map one size smaller, one and two larger) and the forecaster's where it does not (a Medieval start, a 150-turn limit, a map three sizes larger). Those runs had one setting each; several at once are held to the record by the engine's test.
@@ -371,9 +577,8 @@ Open, and why:
   Prince games are recorded every hour the lane runs; a refit will hold the
   table to the same rule and drop it if it stops passing.
 - Mirrored Culture and Religion at Deity need about twenty recorded wins each.
-- A game needing more than one victory type would need a fit of its own, on
-  games of that rule; a start from the Medieval Era on would need the era
-  among the fit's readings. Neither is made here.
+- A setup of the player's own on a mirrored game keeps the forecaster: none
+  was recorded.
 
 ## The games
 
@@ -385,5 +590,15 @@ Open, and why:
   20261228100000 to 20261228107039 (several at once).
 - The setup's other rules: seeds 20261229000000 to 20261229005059, the Mercy
   Rule's games and their stock twins both on 20261229003000 to 20261229003059.
+- The fit that reads the setup: two victory types needed on 20261229002000
+  to 20261229002059 (played again, with the turn each road was finished) and
+  20261231200000 to 20261231200059; three on 20261229005000 to
+  20261229005059, four and five on 20261230000000 and 20261230001000 (forty
+  each); a start in eras 4 to 8 on 20261230014000 to 20261230018039; two or
+  three things at once on 20261230100000 to 20261230103904, four or five on
+  20261231100000 to 20261231101804; one thing at another table on
+  20261230200000 to 20261230203104. The build's check: 20261231300000 to
+  20261231301701, and 20261231000000 to 20261231001802 for the table as
+  first fitted.
 - Conquest: seeds 20261226000000 to 20261226011019.
 - The day's games: seeds 20261225900000 to 20261225900299 (stock) and 20261225950000 to 20261225951303 (fourteen other tables).
