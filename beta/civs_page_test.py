@@ -108,6 +108,9 @@ class TheOrderOfThePage(unittest.TestCase):
         why = re.sub(r"\s+", " ", PAGE[PAGE.index('<p class="civ-why">'):PAGE.index("</p>", PAGE.index('<p class="civ-why">'))])
         self.assertIn("the bonuses Civilization VI gives it", why)
         self.assertIn("how well the AI&#8217;s strategy makes use of them", why)
+        # Two rankings that disagree, and the chart of how far one tells of the other.
+        self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-carried">Does self-play predict Civilization VI?</a>', why)
+        self.assertIn('id="civ-carried"', (BETA / "random.html").read_text(encoding="utf-8"))
 
     def test_self_play_counts_the_games_its_seats_were_in(self):
         """Six seats a game, in every batch and timed hour. Until 2026-12-23
@@ -487,6 +490,11 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
         self.assertIs(civs_page.for_page(self.DATA, page), self.DATA)
         self.assertIsNone(civs_page.for_page(None, page))
         self.assertEqual(civs_page.for_page({"civs": {}}, page), {"civs": {}})
+        # What self-play carries over goes to the page that draws it.
+        self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page), {"civs": {}})
+        self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page + " data.carried"), {"civs": {}, "carried": [1]})
+        self.assertIn(".carried", (BETA / "random.html").read_text(encoding="utf-8"))
+        self.assertNotIn(".carried", PAGE)
 
     def test_the_dealt_blocks_go_only_to_a_page_that_reads_them(self):
         data = {"games": {**self.DATA["games"], "blocks": [{"name": "x", "genes": 1, "on": [0], "off": [1]}]}}

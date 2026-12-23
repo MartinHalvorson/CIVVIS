@@ -690,6 +690,15 @@
   .rnd-civs .scr-track em { position: absolute; top: 5px; left: var(--at); width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink, #93a3b5); }
   .rnd-civs .scr-cell.is-better { --ink: #7fb8f5; }
   .rnd-civs .scr-cell.is-worse { --ink: #e8906a; }
+  .rnd-civs .car-row { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr) 52px; gap: 4px 16px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+  .rnd-civs .car-row.is-head { padding: 0 0 4px; border-top: 0; }
+  .rnd-civs .car-axis { position: relative; height: 15px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .rnd-civs .car-axis span { position: absolute; left: var(--at); transform: translateX(-50%); white-space: nowrap; }
+  .rnd-civs .car-row .scr-track i.is-all { width: 0; border-left: 1px dashed var(--gold); background: none; opacity: 0.8; }
+  .rnd-civs .car-value { color: var(--text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+  .rnd-civs .car-row.is-better { --ink: #7fb8f5; }
+  .rnd-civs .car-row.is-worse { --ink: #e8906a; }
+  @media (max-width: 520px) { .rnd-civs .car-row { grid-template-columns: minmax(0, 1fr) 48px; } .rnd-civs .car-row .scr-name { grid-column: 1 / -1; } .rnd-civs .car-row.is-head > span:first-child { display: none; } }
   .rnd-civs .scr-luck, .rnd-civs .scr-few { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
   .rnd-civs .scr-few b { color: var(--text); font-weight: 600; }
   .rnd-civs .scr-all { display: none; margin: 10px 0 0; padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px/1.2 var(--sans); cursor: pointer; }
@@ -1182,6 +1191,24 @@
 
       <section class="rnd-group rnd-civs" id="rnd-civs" data-slot="civ-data" aria-labelledby="rnd-civs-from" hidden>
         <p class="rnd-from" id="rnd-civs-from">From <a href="../civ-analytics/">Civ Analytics</a></p>
+        <!-- Whether self-play can be believed about the game. An agent added
+             it on 2026-12-23: Civ Analytics stands self-play's ranking of the
+             civs beside the one against Lv 8 Deity AI, and nothing said how
+             far the first holds in the second. A row for each choice both
+             records hold, fitted at publish (`beta/carried_over.py`). Its
+             level and days are fixed, so it stands above the filters. -->
+        <section class="res-section" id="civ-carried" aria-labelledby="civ-carried-title" hidden>
+          <h3 class="rank-title" id="civ-carried-title">Does self-play predict Civilization VI?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-carried-says"></b> How much of a choice&#8217;s edge in self-play shows against Lv 8 Deity AI: 0% none, 100% all. Bar: 95% range.</p>
+          <div id="civ-carried-rows"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              A choice&#8217;s edge is its odds of winning in self-play. Each game against Lv 8 Deity AI is set beside those begun the same week with the same victories on.
+              Cities and religion read all of self-play, civs its newest week. These are what winners did, which does not prove it won them the game.
+            </p>
+          </details>
+        </section>
       <!-- From Civ Analytics, where it was the chart of decision 6 in the
            page's timeline of decisions (which victory to race for, turns
            100&#8211;250): CIVVIS's win rate by the victory a game aimed for,
@@ -2211,6 +2238,52 @@
       return node;
     };
     window.addEventListener("scroll", () => { tip.hidden = true; }, { passive: true });
+
+    // ---- How much of self-play's edges the game itself shows, a choice a
+    // row: `{name, share, margin, games}`, the share 1 for all of it, and no
+    // share where the games are too few.
+    const CARRIED = {
+      city2: ["An early second city", "an early second city"], city3: ["An early third city", "an early third"],
+      religion: ["Founding a religion", "founding a religion"], civ: ["Which civ is strongest", "which civ is strongest"],
+    };
+    const carried = (Array.isArray(data.carried) ? data.carried : []).filter((c) => CARRIED[c.name]), told = carried.filter((c) => c.margin > 0);
+    if (carried.length) {
+      const low = Math.min(-0.25, ...told.map((c) => c.share - c.margin - 0.08)), high = Math.max(1.25, ...told.map((c) => c.share + c.margin + 0.08));
+      const at = (v) => (100 * (v - low) / (high - low)) + "%";
+      const whole = (v) => (Math.round(100 * v) || 0).toString().replace("-", "\u2212") + "%";
+      const listed = (names) => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+      const holds = (c) => c.share - c.margin > 0, turns = (c) => c.share + c.margin < 0;
+      const said = [[holds, "Wins in both: "], [(c) => told.includes(c) && !holds(c) && !turns(c), "Not shown to hold in the game: "], [turns, "The other way round in the game: "], [(c) => !told.includes(c), "Too few games to say: "]]
+        .map(([is, lead]) => [lead, carried.filter(is).map((c) => CARRIED[c.name][1])]).filter(([, names]) => names.length);
+      document.getElementById("civ-carried-says").textContent = said.map(([lead, names]) => lead + listed(names) + ".").join(" ");
+      const head = el("div", "car-row is-head"), axis = el("div", "car-axis");
+      for (const [v, text] of [[0, "0%"], [1, "100%"]]) {
+        const mark = el("span", "", text);
+        mark.style.setProperty("--at", at(v));
+        axis.append(mark);
+      }
+      head.append(el("span"), axis, el("span"));
+      document.getElementById("civ-carried-rows").replaceChildren(head, ...carried.map((c) => {
+        const row = el("div", "car-row" + (holds(c) ? " is-better" : turns(c) ? " is-worse" : "")), name = el("div", "scr-name", CARRIED[c.name][0]);
+        name.append(el("small", "", plural(c.games, "game", "games")));
+        const track = el("div", "scr-track"), range = el("u"), dot = el("em"), enough = told.includes(c);
+        for (const v of [0, 1]) {
+          const line = el("i", v ? "is-all" : "");
+          line.style.left = at(v);
+          track.append(line);
+        }
+        row.append(name, track, el("span", "car-value", enough ? whole(c.share) : "\u2013"));
+        if (!enough) return row;
+        range.style.setProperty("--from", at(c.share - c.margin));
+        range.style.setProperty("--wide", (100 * 2 * c.margin / (high - low)) + "%");
+        dot.style.setProperty("--at", at(c.share));
+        track.append(range, dot);
+        tipped(track, whole(c.share) + " (" + whole(c.share - c.margin) + " to " + whole(c.share + c.margin) + ")",
+          CARRIED[c.name][0] + ": how much of its edge in self-play shows in " + plural(c.games, "game", "games") + " against Lv 8 Deity AI.");
+        return row;
+      }));
+      document.getElementById("civ-carried").hidden = false;
+    }
 
     // ---- The games the filters pick, counted.
     document.getElementById("rnd-civ-part").hidden = false;
