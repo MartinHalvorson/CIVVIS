@@ -753,7 +753,8 @@ class TheLine(unittest.TestCase):
         line = speedup_timeline.timeline(ROOT)
         self.assertTrue(line and line.get("lanes"), "the committed readings have a line in rows")
         # The two that share a row, set where they are neighbours and one is
-        # raised: a checkout without the evidence archives has them apart.
+        # raised: a checkout without the history reads its dates otherwise
+        # and has them apart.
         next(row for row in line["projected"] if row["key"] == "m5_max").update(at=0.72, side="above", far=False)
         next(row for row in line["spans"] if row["key"] == "hyperscale").update(at=0.93, side="above", far=True)
         dev = browser(self)
