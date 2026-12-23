@@ -162,7 +162,9 @@ local function counter(s, lane)
         if risk > top then best, top = key, risk end
     end
     if s.founded and s.conversionRisk then consider("holy", "DENY_FAITH", 85) end
-    if s.rivalDvp and s.rivalDvp >= s.goal - 4 and lane ~= "swing" then
+    -- One session can be worth six points and the next is 20 turns away
+    -- (Online): favor saved only from the last four points on comes too late.
+    if s.rivalDvp and s.rivalDvp >= s.goal - 8 and lane ~= "swing" then
         consider("swing", "DENY_VOTE", 80 + 3 * (4 + s.rivalDvp - s.goal))
     end
     if s.rivalSpace and not s.spyBlocked and not s.queuedSpy and (s.spies or 0) < math.min(2, s.spyCapacity or 2) then
@@ -232,6 +234,14 @@ local function response(s, lane, job, guardUntil, screen)
     return nil
 end
 
+-- How to vote on the resolution that gives or takes two Diplomatic Victory
+-- points. "Against" takes them from whoever leads, so never while leading. A
+-- seat on the diplomatic path votes for itself until somebody is nearly there.
+local function opposes(s, lane)
+    local leader = s.rivalDvp or 0
+    return leader > s.dvp and leader >= (lane == "swing" and s.goal - 6 or 0.4 * s.goal)
+end
+
 local function plan(s, old)
     local lane, opening = choose(s, old)
     local job = objective(s, lane)
@@ -258,7 +268,7 @@ local function plan(s, old)
         and (s.walkers > 0 or s.queuedSettler or wantsCity(s, lane))
     return {
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
-        settling = settling,
+        settling = settling, opposes = opposes(s, lane),
         since = lane == old.lane and old.since or s.age,
     }
 end

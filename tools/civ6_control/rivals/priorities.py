@@ -215,13 +215,17 @@ PRIORITIES = {
     # dose) it did the most: 27% more science (95% interval 5 to 54%) and 17%
     # more cities at turn 100 than the other seats of the same game.
     "WORKS": {"Yields": {"PRODUCTION": 60}},
+    # In a watched game a person's seat went from 14 points to 19 of 20 in one
+    # session. This is the list Firaxis gives one leader personality (False: the
+    # option that takes points away). The game picks the target, the leader.
+    "OPPOSE": {"Resolutions": {"DIPLOVICTORY": False}},
 }
 
 PREFIXES = {
     "Yields": "YIELD_", "PseudoYields": "PSEUDOYIELD_", "UnitPromotionClasses": "PROMOTION_CLASS_",
     "Units": "UNIT_", "Buildings": "BUILDING_", "Districts": "DISTRICT_", "Technologies": "TECH_",
     "Civics": "CIVIC_", "Projects": "PROJECT_", "AiOperationTypes": "",
-    "SettlementPreferences": "SETTLEMENT_",
+    "SettlementPreferences": "SETTLEMENT_", "Resolutions": "WC_RES_",
 }
 
 
@@ -246,7 +250,7 @@ def sql() -> str:
             rows["Strategy_Priorities"].append((strategy, name))
             values = entries if isinstance(entries, dict) else dict.fromkeys(entries, 0)
             for item, value in values.items():
-                items.append((name, PREFIXES[system] + item, value))
+                items.append((name, PREFIXES[system] + item, int(value), 0 if value is False else 1))
 
     def tuples(records):
         return ",\n".join("(" + ", ".join(map(repr, record)) + ")" for record in records)
@@ -259,11 +263,11 @@ def sql() -> str:
     }
     parts = [f"INSERT INTO {table} ({columns[table]}) VALUES\n{tuples(records)};"
              for table, records in rows.items()]
-    parts.append(f"""CREATE TEMP TABLE CivvisItems (ListType TEXT, Item TEXT, Value INTEGER);
+    parts.append(f"""CREATE TEMP TABLE CivvisItems (ListType TEXT, Item TEXT, Value INTEGER, Favored INTEGER);
 INSERT INTO CivvisItems VALUES
 {tuples(items)};
-INSERT INTO AiFavoredItems (ListType, Item, Value)
-SELECT ListType, Item, Value FROM CivvisItems
+INSERT INTO AiFavoredItems (ListType, Item, Value, Favored)
+SELECT ListType, Item, Value, Favored FROM CivvisItems
 WHERE Item IN (SELECT Type FROM Types)
    OR Item IN (SELECT Item FROM AiFavoredItems
               WHERE ListType IN ('BaseOperationsLimits', 'DefaultCitySettlement'));
@@ -277,4 +281,8 @@ UNION
 SELECT ListType, CivUniqueUnitType, Value FROM CivvisItems
 JOIN UnitReplaces ON Item = ReplacesUnitType;
 DROP TABLE CivvisItems;""")
+    # Without Gathering Storm nobody votes. Leave no list of a system the ruleset lacks.
+    parts += [f"DELETE FROM {table} WHERE ListType GLOB 'CIVVIS_*' "
+              "AND ListType NOT IN (SELECT ListType FROM AiFavoredItems);"
+              for table in ("Strategy_Priorities", "AiLists", "AiListTypes")]
     return "\n\n".join(parts) + "\n"
