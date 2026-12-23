@@ -4123,7 +4123,7 @@ function drawFlatMiniTiles(tiles, layout, visible) {
 // processor holds waits for it after every change. Chrome keeps a canvas this
 // small in memory.
 const CITY_PLATE_SCALE_STEP = 1.25, CITY_PLATE_SIDE = 1024, CITY_PLATES_KEPT = 256;
-const cityPlates = new Map();
+const cityPlates = new Map(), cityPlatesLatest = new Map();
 function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, pop, name, nameFont, toPage) {
   if (!leanEffects() || ctx.globalAlpha !== 1 || !toPage) return false;
   if (Math.abs(toPage.b) > 1e-4 || Math.abs(toPage.c) > 1e-4 || !(toPage.a > 0) || !(toPage.d > 0) || Math.abs(toPage.a - toPage.d) > 1e-3) return false;
@@ -4132,6 +4132,11 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
   if (pw > CITY_PLATE_SIDE || ph > CITY_PLATE_SIDE) return false;
   const key = `${minorPlate ? 1 : 0}|${Math.round(tw)}|${bannerColor}|${strokeColor}|${nameInk}|${pop}|${name}|${made}`;
   let pic = cityPlates.get(key);
+  if (!pic && cityInkWaits()) {
+    // The one it had, stretched; null if it has had none.
+    pic = cityPlatesLatest.get(name);
+    if (!pic) return null;
+  }
   if (!pic) {
     pic = document.createElement("canvas");
     pic.width = pw; pic.height = ph;
@@ -4152,11 +4157,30 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
     g.fillStyle = nameInk; g.font = nameFont; g.textAlign = "left";
     g.fillText(name, popWidth + 7, bannerHeight / 2 + .5);
     if (cityPlates.size >= CITY_PLATES_KEPT) cityPlates.delete(cityPlates.keys().next().value);
-    cityPlates.set(key, pic);
+    cityPlates.set(key, pic); cityPlatesLatest.set(name, pic);
+    if (cityPlatesLatest.size > 512) cityPlatesLatest.clear();
   }
-  ctx.drawImage(pic, bx - pad, by - pad, pic.width / made, pic.height / made);
+  ctx.drawImage(pic, bx - pad, by - pad, pw / made, ph / made);
   return true;
 }
+
+// ── the signs on a nameplate ─────────────────────────────────────────────────
+// A capital's star is not in the plate's font, nor a building's sign in any the
+// page names: the first of each sends the browser looking for a font that has
+// it, 79 ms for the star on a slow computer, and that came in the middle of the
+// first zoom on a city. They are looked for once the page has been up a while,
+// each in an idle moment of its own.
+const CITY_SIGN_FONT = "'Segoe UI Symbol', 'Segoe UI Emoji', sans-serif", CITY_SIGNS_AFTER_MS = 3000;
+const CITY_SIGNS = [["800 12px Georgia, serif", "★"], ["12px " + CITY_SIGN_FONT, "⬡"], ["12px " + CITY_SIGN_FONT, "🏛"], ["12px " + CITY_SIGN_FONT, "🛠"]];
+function findCitySigns() {
+  if (!CITY_SIGNS.length || typeof requestIdleCallback !== "function") return;
+  requestIdleCallback(() => {
+    const g = document.createElement("canvas").getContext("2d"), [font, sign] = CITY_SIGNS.shift();
+    g.font = font; g.measureText(sign);
+    findCitySigns();
+  });
+}
+setTimeout(findCitySigns, CITY_SIGNS_AFTER_MS);
 
 // ── a nameplate's glow ───────────────────────────────────────────────────────
 // A page that is not lean has a soft glow of the owner's colour round each
@@ -4227,6 +4251,22 @@ const CITY_TEXT_SPRITE_FONT = "system-ui, -apple-system, BlinkMacSystemFont, san
 // `cutTurn` is its turn, and the next turn's picture has every name.
 const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0, cutTurn: null };
 const CITY_TEXT_HAND_MS = 6, CITY_TEXT_CUT_MS = 16;
+// A plate stamped again is a tenth of this: here something was made for it, the
+// plate or the first of a glyph beside it, which the browser fetches by then.
+const CITY_PLATE_MADE_MS = 1;
+function cityPlateDrawn(began) {
+  const spent = performance.now() - began;
+  if (spent > CITY_PLATE_MADE_MS) cityTextSprites.spent += spent;
+}
+// Whether this picture has made as many names and plates as it may. A zoom is
+// asked for itself: on a slow computer one picture outlasts the time a hand is
+// remembered for, and the next had made all fifty again.
+function cityInkWaits() {
+  const {spent, cutTurn} = cityTextSprites, zooming = typeof cameraZoom !== "undefined" && Boolean(cameraZoom);
+  if (!(spent > CITY_TEXT_HAND_MS && (zooming || typeof handOnCamera === "function" && handOnCamera(performance.now()) ||
+      cutTurn !== null && cutTurn === state?.turn && spent > (viewChanging ? 1 : 2) * CITY_TEXT_CUT_MS))) return false;
+  return gpuNeedsSettledPaint = true;
+}
 function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle",
                              family = CITY_TEXT_SPRITE_FONT) {
   if (!text) return;
@@ -4247,9 +4287,7 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
   const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${family}|${text}`;
   const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${family}|${text}`;
   let sprite = map.get(id), shown = id, started = 0;
-  if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && (typeof handOnCamera === "function" && handOnCamera(performance.now()) ||
-      cityTextSprites.cutTurn !== null && cityTextSprites.cutTurn === state?.turn && cityTextSprites.spent > (viewChanging ? 1 : 2) * CITY_TEXT_CUT_MS)) {
-    gpuNeedsSettledPaint = true;
+  if (!sprite && cityInkWaits()) {
     sprite = map.get(shown = cityTextSprites.latest.get(kin));
     if (!sprite) return;
   }
@@ -4440,6 +4478,21 @@ function planetGpuMapSquares(size) {
     }
   }
   return squares;
+}
+// Adds a rectangle to a list of ones that do not touch: those it touches, and
+// those the joined one then does, become one with it. Answers the joined one.
+function planetGpuMapJoinRect(rects, {x0, y0, x1, y1}) {
+  for (let i = 0; i < rects.length;) {
+    const r = rects[i];
+    if (r.x1 < x0 || x1 < r.x0 || r.y1 < y0 || y1 < r.y0) { i++; continue; }
+    x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0);
+    x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1);
+    rects.splice(i, 1);
+    i = 0;
+  }
+  const joined = {x0, y0, x1, y1};
+  rects.push(joined);
+  return joined;
 }
 function planetGpuMapSquareRect({a, b, n}, size) {
   return {x0:Math.round(a * size / n), y0:Math.round(b * size / n), x1:Math.round((a + 1) * size / n), y1:Math.round((b + 1) * size / n)};
@@ -5097,13 +5150,12 @@ function planetGpuClosePut(close, square, slot) {
   if (slot < 0) { close.free.push(close.places.get(square)); close.places.delete(square); } else close.places.set(square, slot);
   close.moved = true;
 }
-// The part of a square a turn changed, or all of it, as a patch for its sheet.
+// A part of a square a turn changed, or all of it, as a patch for its sheet.
 function planetGpuClosePatch(map, close, square, box = null) {
   const x = square.a * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER, y = square.b * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER, slot = close.places.get(square);
-  const rect = {x0:Math.max(x, box ? box[0] : x), y0:Math.max(y, box ? box[1] : y),
-                x1:Math.min(x + PLANET_GPU_CLOSE_SLOT, box ? box[2] : Infinity), y1:Math.min(y + PLANET_GPU_CLOSE_SLOT, box ? box[3] : Infinity)};
-  return rect.x1 > rect.x0 && rect.y1 > rect.y0 ? {face:square.face, geometry:planetGpuMapFaceGeometry(map, close, square.face), rect,
-    at:[slot % close.columns * PLANET_GPU_CLOSE_SLOT + rect.x0 - x, Math.floor(slot / close.columns) * PLANET_GPU_CLOSE_SLOT + rect.y0 - y]} : null;
+  const rect = box || {x0:x, y0:y, x1:x + PLANET_GPU_CLOSE_SLOT, y1:y + PLANET_GPU_CLOSE_SLOT};
+  return {face:square.face, geometry:planetGpuMapFaceGeometry(map, close, square.face), rect,
+    at:[slot % close.columns * PLANET_GPU_CLOSE_SLOT + rect.x0 - x, Math.floor(slot / close.columns) * PLANET_GPU_CLOSE_SLOT + rect.y0 - y]};
 }
 function planetGpuClosePaint(gl, map, close, patches, frame) {
   if (!patches.length) return;
@@ -5135,15 +5187,18 @@ function planetGpuCloseChanges(gl, map, close, frame) {
     boxes[face] ||= [...dirty].map(index => geometry.byIndex.get(index)?.box).filter(Boolean).map(box => [
       Math.floor(half + (box[0] - pad) * k), Math.floor(half + (box[1] - pad) * k), Math.ceil(half + (box[2] + pad) * k), Math.ceil(half + (box[3] + pad) * k)]);
     const x = square.a * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER, y = square.b * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER;
-    let all = null;
+    // Each spot by itself: one box round two at opposite corners is the square.
+    const spots = [];
     for (const box of boxes[face]) {
-      if (box[2] <= x || box[3] <= y || box[0] >= x + PLANET_GPU_CLOSE_SLOT || box[1] >= y + PLANET_GPU_CLOSE_SLOT) continue;
-      all = all ? [Math.min(all[0], box[0]), Math.min(all[1], box[1]), Math.max(all[2], box[2]), Math.max(all[3], box[3])] : box;
+      const x0 = Math.max(x, box[0]), y0 = Math.max(y, box[1]), x1 = Math.min(x + PLANET_GPU_CLOSE_SLOT, box[2]), y1 = Math.min(y + PLANET_GPU_CLOSE_SLOT, box[3]);
+      if (x1 > x0 && y1 > y0) planetGpuMapJoinRect(spots, {x0, y0, x1, y1});
     }
-    if (!all) continue;
+    if (!spots.length) continue;
     if (!planetGpuCloseShows(square, frame)) { planetGpuClosePut(close, square, -1); continue; }   // painted again when it comes round
-    const patch = planetGpuClosePatch(map, close, square, all);
-    if (patch.rect.x1 - patch.rect.x0 < PLANET_GPU_CLOSE_SLOT / 2) small.push(patch); else planetGpuClosePaint(gl, map, close, [patch], frame);
+    for (const spot of spots) {
+      const patch = planetGpuClosePatch(map, close, square, spot);
+      if (spot.x1 - spot.x0 < PLANET_GPU_CLOSE_SLOT / 2) small.push(patch); else planetGpuClosePaint(gl, map, close, [patch], frame);
+    }
   }
   planetGpuClosePaint(gl, map, close, small, frame);
   close.tiles = state.map.tiles; close.turn = state.turn; close.visible = frame.visible;
@@ -5272,6 +5327,15 @@ function planetGpuMapMarkDeal(marks, wanted) {
     look.uses++; keyOf.set(item.tileKey, item.markKey); slotOf.set(item.tileKey, look.slot); moved++;
   }
   return {dirtyItems, moved};
+}
+// The marks a sheet shows in this picture: the looks it has, and up to `more`
+// new ones while there is a place. The rest wait, for the next picture of a
+// camera on its way or for a larger sheet. Out of a close-up a hundred came at
+// once, and held a slow computer for 160 ms.
+const PLANET_GPU_MAP_MARKS_MOVING = 12;
+function planetGpuMapMarkFits(marks, wanted, more) {
+  const kept = new Set(wanted.filter(item => marks.looks.has(item.markKey)).map(item => item.markKey)), most = Math.min(marks.capacity, kept.size + more);
+  return wanted.filter(({markKey}) => kept.has(markKey) || kept.size < most && kept.add(markKey));
 }
 function planetGpuMapMarkPlace(marks) {
   if (marks.next < marks.capacity) return marks.next++;

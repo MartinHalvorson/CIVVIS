@@ -13856,6 +13856,7 @@ function cityPlateAt(sx, sy) {
     sy >= box.y && sy <= box.y + box.height) || null;
 }
 function drawCityNameplate(c, x, y, S) {
+  const began = performance.now();
   cx.save();
   cx.textAlign = "center"; cx.textBaseline = "middle";
   // Major-city plates carry both jersey colours, a larger type scale and a
@@ -13888,8 +13889,10 @@ function drawCityNameplate(c, x, y, S) {
   const strokeColor = minorPlate ? bannerColor : pcol2(c.owner);
   const nameInk = cityNameInk(c.owner, minorPlate ? "#d8ddd9" : "#fff3cf");
   const plateBlur = !minorPlate && !(typeof leanEffects === "function" && leanEffects());
-  if (!(typeof stampCityNameplateShell === "function" && !plateBlur &&
-        stampCityNameplateShell(cx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, c.pop, name, nameFont, toPage))) {
+  const shell = typeof stampCityNameplateShell === "function" && !plateBlur &&
+        stampCityNameplateShell(cx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, c.pop, name, nameFont, toPage);
+  if (shell === null) { cx.restore(); return; }   // not made yet: it comes a picture or two later
+  if (!shell) {
     // The colour key: painted once and stamped, the fill's under it and the outline's over it (app_setup.js).
     const glow = plateBlur && typeof cityPlateGlow === "function" ? cityPlateGlow(tw, bannerHeight, bannerColor, toPage) : null;
     if (glow) stampCityPlateGlow(cx, glow, 0, bx, by, tw);
@@ -13995,11 +13998,12 @@ function drawCityNameplate(c, x, y, S) {
       drawWorldWonderIcon(it.wonder, mx, my + mr * .18, mr / 29);
     } else {
       cx.fillStyle = it.district ? districtColor(it.district) : "#f0ead8";
-      cx.font = `${minorPlate ? 10 : 12}px 'Segoe UI Symbol', 'Segoe UI Emoji', sans-serif`;
+      cx.font = `${minorPlate ? 10 : 12}px ${CITY_SIGN_FONT}`;
       cx.fillText(prodGlyph(it), mx, my + 0.5);
     }
   }
   cx.restore();
+  if (typeof cityPlateDrawn === "function") cityPlateDrawn(began);
 }
 
 // How wide a town of this size sprawls. Anything that has to stand clear of a
@@ -16275,21 +16279,13 @@ function planetGpuMapDirtyRects(geometry, dirty, size, k) {
     const entry = geometry.byIndex.get(index);
     if (!entry) continue;
     const box = entry.box;
-    let x0 = Math.max(0, Math.floor(size / 2 + (box[0] - pad) * k));
-    let y0 = Math.max(0, Math.floor(size / 2 + (box[1] - pad) * k));
-    let x1 = Math.min(size, Math.ceil(size / 2 + (box[2] + pad) * k));
-    let y1 = Math.min(size, Math.ceil(size / 2 + (box[3] + pad) * k));
+    const x0 = Math.max(0, Math.floor(size / 2 + (box[0] - pad) * k));
+    const y0 = Math.max(0, Math.floor(size / 2 + (box[1] - pad) * k));
+    const x1 = Math.min(size, Math.ceil(size / 2 + (box[2] + pad) * k));
+    const y1 = Math.min(size, Math.ceil(size / 2 + (box[3] + pad) * k));
     if (x1 <= x0 || y1 <= y0) continue;
-    for (let i = 0; i < rects.length;) {
-      const r = rects[i];
-      if (r.x1 < x0 || x1 < r.x0 || r.y1 < y0 || y1 < r.y0) { i++; continue; }
-      x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0);
-      x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1);
-      rects.splice(i, 1);
-      i = 0;
-    }
-    if (rects.length >= 8 || (x1 - x0) * (y1 - y0) > size * size * .35) return [null];
-    rects.push({x0, y0, x1, y1});
+    const r = planetGpuMapJoinRect(rects, {x0, y0, x1, y1});
+    if (rects.length > 8 || (r.x1 - r.x0) * (r.y1 - r.y0) > size * size * .35) return [null];
   }
   return rects;
 }
@@ -16552,7 +16548,9 @@ function planetGpuMapMarks(gl, map, frame) {
   // Zoomed in, a landmark is large and few are on the stage: a size that fits.
   const discCentre = frame.radius * map.inradiusMax / PLANET_STRATEGIC_INRADIUS;
   const texels = 2 * PLANET_GPU_MAP_MARK_HALF * discCentre * DPR;
-  let slot = map.closeOn ? Math.min(288, 16 * Math.ceil(texels / 16))
+  // The ground's squares are on, or on their way: the marks they will want.
+  const close = map.closeOn || Boolean(map.closeAhead);
+  let slot = close ? Math.min(288, 16 * Math.ceil(texels / 16))
     : Math.max(16, Math.min(128, 2 ** Math.round(Math.log2(Math.max(1, texels * PLANET_GPU_MAP_MARK_QUALITY)))));
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
                  shouldDrawResourceBadges()].join("|"), seenBy = `${about}|${frame.spectator}|${state.view_player ?? ""}`;
@@ -16584,18 +16582,21 @@ function planetGpuMapMarks(gl, map, frame) {
   const looks = wanted => new Set(wanted.map(item => item.markKey)).size;
   const fit = count => {
     const side = Math.ceil(Math.sqrt(count * 1.3 + 16));
-    for (let size = slot; size >= 16; size = map.closeOn ? size - 16 : size / 2)
+    for (let size = slot; size >= 16; size = close ? size - 16 : size / 2)
       if (side * size <= map.maxTexture) return {size, atlas:side * size, capacity:side * side};
     return null;
   };
   const lay = () => {
     const wanted = keys.wanted, plan = fit(keys.looks ??= looks(wanted));
-    if (plan && (plan.size < slot || map.closeOn && plan.atlas > 2048)) {
-      // A crowded map zoomed in asks for more than one texture holds, or for a
-      // large one. Only part of it is on the stage then: keep those marks, and a
-      // margin round them, at the size asked, instead of every mark on the globe.
+    if (plan && (plan.size < slot || close || marks?.stage && marks.signature === signature && marks.asked === slot)) {
+      // Zoomed in, only part of the globe is on the stage: paint those marks, and
+      // a margin round them, not every mark a turn changes. The sheet has room
+      // for them all while it is not a large one. A crowded map asks for more
+      // than one texture holds, or for a large one, and gets a sheet for those.
+      // A sheet begun like that stays so until another takes its place.
       const around = planetGpuMapStage(frame);
       const near = wanted.filter(item => item.center && planetGpuMapOnStage(around, item.center));
+      if (plan.size === slot && plan.atlas <= 2048) return {wanted:near, plan, stage:around};
       const nearPlan = fit(looks(near));
       if (nearPlan && (nearPlan.size - plan.size || plan.atlas - nearPlan.atlas) > 0) return {wanted:near, plan:nearPlan, stage:around};
     }
@@ -16607,15 +16608,26 @@ function planetGpuMapMarks(gl, map, frame) {
   if (ahead?.about === about && signature !== marks?.signature && planetGpuMapSettling(map)) ({signature, scale, asked:slot} = ahead);
   let {wanted, plan, stage} = lay();
   if (!plan) return "too many marks for one atlas";
-  // Another size or another detail: a sheet of its own, a few rows a frame,
-  // while the marks there are still serve (none yet, if none were shown).
-  if (marks ? marks.about === about && (marks.signature !== signature || marks.asked !== slot) : map.ahead || planetGpuMapSettling(map)) {
+  // Another size, another detail or more looks than there is room for: a sheet of
+  // its own, a few rows a frame, while the marks there are still serve (none yet,
+  // if none were shown).
+  const same = () => marks?.signature === signature && marks.asked === slot;
+  const small = () => marks.slot !== plan.size || (stage ? looks(wanted) : keys.looks) > marks.capacity;
+  const moving = planetGpuMapSettling(map);
+  let waits = false;
+  if (marks ? marks.about === about && (!same() || small()) : map.ahead || moving) {
     if (planetGpuMapMarksAhead(gl, map, {signature, scale, about, asked:slot}, {wanted, plan, stage}, context)) marks = map.marks_;
     else if (!marks) return "";
-    else { ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay()); }
+    else {
+      ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay());
+      waits = small();
+    }
   } else planetGpuMapDropMarksAhead(gl, map);
-  if (!marks || marks.signature !== signature || marks.asked !== slot ||
-      marks.slot !== plan.size || (stage ? looks(wanted) : keys.looks) > marks.capacity) {
+  if (waits || moving && same() && !small()) {
+    const now = planetGpuMapMarkFits(marks, wanted, moving ? PLANET_GPU_MAP_MARKS_MOVING : Infinity);
+    waits = now.length < wanted.length; wanted = now;
+    if (waits) gpuNeedsSettledPaint = true;
+  } else if (!same() || small()) {
     marks = map.marks_ = {signature, scale, about, asked:slot, slot:plan.size, atlas:plan.atlas,
                           capacity:plan.capacity,
                           context:map.markContext, slotOf:new Map(), keyOf:new Map(),
@@ -16660,7 +16672,7 @@ function planetGpuMapMarks(gl, map, frame) {
     gl.generateMipmap(gl.TEXTURE_2D);
     marks.fresh = false;
   }
-  marks.state = state;
+  marks.state = waits ? null : state;
   marks.visible = frame.visible;
   PLANET_GPU_MAP_STATS.markPaints += painted;
   const spent = performance.now() - started;

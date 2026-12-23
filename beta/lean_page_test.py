@@ -668,6 +668,68 @@ console.log(JSON.stringify({after1, after2, after3, kept, newestHeld, rotRejecte
         self.assertEqual((said["kept"], said["newestHeld"]), (256, True))
         self.assertEqual((said["rotRejected"], said["alphaRejected"], said["fullRejected"]), (False, False, False))
 
+    def test_a_zoom_makes_a_few_plates_a_picture_and_stretches_the_others(self):
+        said = node("""
+const window = {CIVVIS_LEAN_FX: "memory"}, shade = c => c, stamps = [];
+let made = 0, clock = 1000, cameraZoom = null, gpuNeedsSettledPaint = false, viewChanging = false, state = {turn: 1};
+const performance = {now: () => clock}, handOnCamera = () => false;   // a picture longer than a hand is remembered
+const ink = () => new Proxy({}, {get: (o, k) => k in o ? o[k] : () => {}});
+const document = {createElement: () => { made++; clock += 3; return {getContext: ink}; }};
+const page = {globalAlpha: 1, drawImage(pic, x, y, w, h) { stamps.push([pic, w]); }};
+const setTimeout = () => {};
+""" + function("app.js", "leanEffects") + cut("app_setup.js", "const CITY_PLATE_SCALE_STEP = ", "// On an orthographic globe, a circular satellite orbit") + """
+const picture = (scale, towns, pop = 5) => {
+  cityTextSprites.spent = 0; made = 0; stamps.length = 0; gpuNeedsSettledPaint = false; const drawn = [];
+  for (let i = 0; i < towns; i++) {
+    const began = clock;
+    drawn.push(stampCityNameplateShell(page, 10, 20, 80, 21, 19, false, "#d44", "#fff", "#ff0", pop, "TOWN" + i, "800 12px Georgia, serif", {a: scale, b: 0, c: 0, d: scale}));
+    cityPlateDrawn(began);
+  }
+  return {made, stamped: stamps.length, missing: drawn.filter(d => d === null).length, again: gpuNeedsSettledPaint, wide: [...new Set(stamps.map(s => Math.round(s[1])))]};
+};
+const first = picture(1, 12), again = picture(1, 12);
+cameraZoom = {}; const zoom = picture(1.6, 12), next = picture(1.6, 12), fresh = picture(1.6, 20);
+cameraZoom = null; const rest = picture(1.6, 20), still = picture(1.6, 20);
+// A plate that is only stamped again takes nothing from what a picture may make.
+cityTextSprites.spent = 0; cityPlateDrawn(clock - 1); const stamped = cityTextSprites.spent; cityPlateDrawn(clock - 9);
+console.log(JSON.stringify({first, again, zoom, next, fresh, rest, still, stamped, slow: cityTextSprites.spent}));
+""")
+        self.assertEqual((said["first"]["made"], said["first"]["stamped"], said["again"]["made"]), (12, 12, 0))
+        # Three are made, the others are there at the size asked, from the picture they had.
+        self.assertEqual((said["zoom"]["made"], said["zoom"]["stamped"], said["zoom"]["again"]), (3, 12, True))
+        self.assertLessEqual(max(said["zoom"]["wide"]) - min(said["zoom"]["wide"]), 1)
+        self.assertEqual((said["next"]["made"], said["next"]["stamped"]), (3, 12))
+        # A town that has had none waits for its turn, and is not drawn some other way meanwhile.
+        self.assertEqual((said["fresh"]["made"], said["fresh"]["missing"]), (3, 8))
+        self.assertEqual((said["rest"]["missing"], said["rest"]["stamped"], said["rest"]["again"]), (0, 20, False))
+        self.assertEqual(said["still"]["made"], 0)
+        self.assertEqual((said["stamped"], said["slow"]), (0, 9))
+        plate = function("app.js", "drawCityNameplate")
+        self.assertIn("if (shell === null) { cx.restore(); return; }", plate)
+        self.assertIn('  cx.restore();\n  if (typeof cityPlateDrawn === "function") cityPlateDrawn(began);', plate)
+
+    def test_the_signs_on_a_plate_are_looked_for_one_idle_moment_at_a_time(self):
+        signs = cut("app_setup.js", "const CITY_SIGN_FONT = ", "// ── a nameplate's glow")
+        said = node("""
+const idle = [], waits = [], looked = [];
+const setTimeout = (run, ms) => waits.push([run, ms]), requestIdleCallback = run => idle.push(run);
+const document = {createElement: () => ({getContext: () => ({measureText(sign) { looked.push([this.font, sign]); }})})};
+""" + signs + """
+const atOnce = idle.length + looked.length; waits[0][0](); const steps = [];
+while (idle.length) { idle.shift()(); steps.push(looked.length); }
+console.log(JSON.stringify({atOnce, wait: waits[0][1], steps, looked}));
+""")
+        self.assertEqual((said["atOnce"], said["wait"], said["steps"]), (0, 3000, [1, 2, 3, 4]))
+        plate = function("app.js", "drawCityNameplate")
+        self.assertIn('(c.is_capital ? "★ " : "") + c.name', plate)
+        self.assertIn("`${minorPlate ? 700 : 800} ${minorPlate ? 10 : 12}px Georgia, serif`", plate)
+        self.assertIn("px ${CITY_SIGN_FONT}`", plate)
+        glyphs = function("app.js", "prodGlyph")
+        for font, sign in said["looked"]:
+            self.assertTrue(sign == "★" and font == "800 12px Georgia, serif" or sign in glyphs and font.startswith("12px 'Segoe UI Symbol'"), (font, sign))
+        # A browser without idle moments looks when it comes to it, as before.
+        self.assertEqual(node("const waits = [], setTimeout = run => waits.push(run);" + signs + "waits[0](); console.log(CITY_SIGNS.length);"), 4)
+
 
 class RenderPaintsANewWorldOnce(unittest.TestCase):
     def test_a_refit_on_render_s_way_to_its_paint_leaves_the_paint_to_render(self):
