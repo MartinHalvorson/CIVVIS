@@ -1440,9 +1440,9 @@
     "ability": "enuma_anu_enlil",
     "agenda": "cradle_of_civilization",
     "effects": {
-      "city_science": 1
+      "science_pct": -50
     },
-    "note": "Enuma Anu Enlil: +1 science in every city",
+    "note": "Enuma Anu Enlil: a Eureka is the whole technology, and cities make 50% less Science. Ninu Ilu Sirum: the first district of each specialty brings its cheapest building, the first of any other kind an Envoy",
     "traits": [
       "science_major_civ"
     ],

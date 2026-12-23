@@ -672,9 +672,10 @@ console.log(JSON.stringify({after1, after2, after3, kept, newestHeld, rotRejecte
 class RenderPaintsANewWorldOnce(unittest.TestCase):
     def test_a_refit_on_render_s_way_to_its_paint_leaves_the_paint_to_render(self):
         refresh = function("app.js", "refreshMapArea")
-        self.assertIn("if (changed && !renderOwesMapPaint) { draw(); if (state) drawMini(); }", refresh)
+        self.assertIn("if (changed) repaintMap();", refresh)
+        self.assertIn("if (!renderOwesMapPaint) { draw(); if (state) drawMini(); }", function("app.js", "repaintMap"))
         # The viewport is still laid out, so the camera is placed for the right stage.
-        self.assertLess(refresh.index("const changed = syncMapViewport();"), refresh.index("renderOwesMapPaint"))
+        self.assertLess(refresh.index("const changed = syncMapViewport();"), refresh.index("repaintMap();"))
 
     def test_render_owes_the_paint_from_taking_the_state_to_painting_it(self):
         render = function("app.js", "render")
@@ -699,7 +700,8 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
             "function syncMapViewport() { did.push('viewport'); return changes; }\n"
             "function draw() { did.push('map'); }\n"
             "function drawMini() { did.push('chart'); }\n"
-            + function("app.js", "refreshMapArea") +
+            "let mapPaintHold = null;\n"
+            + function("app.js", "repaintMap") + function("app.js", "refreshMapArea") +
             "const out = [];\n"
             "out.push([refreshMapArea(), did.splice(0)]);\n"
             "renderOwesMapPaint = true; out.push([refreshMapArea(), did.splice(0)]);\n"
@@ -729,7 +731,8 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
             "function clampCameraY(y) { return y; }\n"
             "function draw() { did.push('map'); }\n"
             "function drawMini() { did.push('chart'); }\n"
-            + function("app.js", "reframeCurrentMapFocus") +
+            "let mapPaintHold = null; const state = {};\n"
+            + function("app.js", "repaintMap") + function("app.js", "reframeCurrentMapFocus") +
             "const out = [];\n"
             "reframeCurrentMapFocus([10, 20]); out.push([cam.x, cam.y, did.splice(0)]);\n"
             "renderOwesMapPaint = true; reframeCurrentMapFocus([30, 40]); out.push([cam.x, cam.y, did.splice(0)]);\n"

@@ -429,3 +429,72 @@ fn a_pending_alliance_proposal_does_not_block_the_renewal() {
         "nor does a pending deal without an alliance (a passage sale)"
     );
 }
+
+/// An active `city_campaign` plan bars both offering and accepting a
+/// friendship or alliance with that campaign's target, while leaving other
+/// rivals untouched.
+#[test]
+fn an_active_city_campaign_bars_friendship_offers_and_accepts() {
+    use crate::ai::advanced::city_campaign::CampaignPlan;
+    use crate::ai::advanced::{GrandStrategy, StrategicPlan};
+    use crate::game::DiplomaticDeal;
+
+    let mut game = three_majors();
+    let target_city = game.player_city_ids(2)[0];
+    let mut ai = AdvancedAi::new();
+    ai.enable_befriend_the_strongest();
+    ai.enable_city_campaign_3();
+    ai.campaign = Some(CampaignPlan {
+        target: 2,
+        cities: vec![target_city],
+        requirement: 40.0,
+        bodies: 3,
+        planned: game.turn,
+        declared: None,
+        taken: 0,
+    });
+
+    // Outgoing: strongest rival (2) is skipped in favour of rival 1.
+    ai.propose_protective_friendship(&mut game, 0);
+    assert!(
+        !game
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 2 && deal.friendship),
+        "never offer friendship to the active campaign target"
+    );
+    assert!(
+        game.pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "other rivals stay eligible"
+    );
+
+    // Incoming: refuse a friendship from the active campaign target even
+    // when the strategic plan is still Expansion.
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+    };
+    let incoming = DiplomaticDeal {
+        id: 1,
+        from: 2,
+        to: 0,
+        give_gold: 0.0,
+        request_gold: 0.0,
+        open_borders: false,
+        friendship: true,
+        peace: false,
+        alliance: None,
+        defensive_pact: false,
+        joint_war_target: None,
+        promise: None,
+        demand: false,
+        expires: game.turn + 5,
+    };
+    assert_eq!(ai.incoming_deal_value(&game, 0, &incoming, &plan), -1_000.0);
+}

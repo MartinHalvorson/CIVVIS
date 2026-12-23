@@ -2121,8 +2121,14 @@ impl Game {
             || !self
                 .map
                 .get(pos)
-                .map(|tile| self.rules.is_water(tile))
+                .map(|tile| {
+                    self.rules.is_water(tile)
+                        && tile.wonder.as_deref() != Some("golden_gate_bridge")
+                })
                 .unwrap_or(false);
+        if !can_capture {
+            return;
+        }
         // Free Cities also carry `is_barbarian`; only the true barbarian
         // seat's takings belong on the raid ledger.
         let mover_is_barbarian =
@@ -5403,9 +5409,9 @@ impl Game {
     }
 
     /// Faith price for a building unlocked by a Worship belief, Jesuit
-    /// Education, or Valletta. A host purchase menu takes precedence. On an
-    /// ordinary board, the latter two allow a different currency for a
-    /// building this city can produce. Worship has its own prerequisites.
+    /// Education, Valletta, or Mali. A host purchase menu takes precedence.
+    /// On an ordinary board, the latter three allow a different currency for
+    /// a building this city can produce. Worship has its own prerequisites.
     pub(crate) fn building_faith_purchase_cost(
         &self,
         pid: usize,
@@ -5423,6 +5429,9 @@ impl Game {
         };
         let valletta = self.grants_city_state_unique_bonus(pid, "Valletta")
             && matches!(district.as_str(), "city_center" | "encampment")
+            && self.can_produce(pid, cid, &item);
+        let mali = district == "commercial_hub"
+            && self.buys_commercial_buildings_with_faith(pid)
             && self.can_produce(pid, cid, &item);
         let religion = self.city_religion(city);
         let worship = religion.is_some_and(|religion| {
@@ -5454,7 +5463,7 @@ impl Game {
                 .requires
                 .iter()
                 .all(|required| self.city_has_building_family(city, *required));
-        if !valletta && !jesuit && !worship {
+        if !valletta && !mali && !jesuit && !worship {
             return None;
         }
         // The halved conversion existed only for the wall tiers above, which
@@ -5690,6 +5699,9 @@ impl Game {
         let u = self.own_unit_ref(pid, uid)?;
         if !self.unit_can_fortify(u) {
             return Err("only unembarked land military units can fortify".into());
+        }
+        if u.fortified {
+            return Err("unit is already fortified".into());
         }
         self.units.update_in_place(&uid, |mu| {
             mu.fortified = true;

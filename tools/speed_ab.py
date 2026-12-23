@@ -33,6 +33,9 @@ def play(job):
         if X.get("stop_at"):
             env["CIVVIS_STOP_AT"] = str(X["stop_at"])
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(5, KILL - (time.time() - T0)), env=env)
+        for l in r.stderr.splitlines():
+            if l.startswith('GIFT'):
+                say(l, cell, arm, seed)
         if r.returncode:
             say("FAILED", cell, arm, seed, (r.stdout + r.stderr)[-600:])
     except subprocess.TimeoutExpired:

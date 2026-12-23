@@ -208,3 +208,268 @@ fn the_gene_stands_aside_after_the_early_window() {
     assert_eq!(ai.score_seat_founds_early_step(&mut game, 0, uid), None);
     assert_eq!(game.player_city_ids(0).len(), 1);
 }
+
+/// Flat approach from the capital, then rich wooded hills to the east.
+fn early_sites(sites: &[Pos]) -> Game {
+    let mut game = Game::new_full(2, 30, 18, 7926, 250, 0, true);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = tile.pos.0 >= 14;
+        tile.feature = tile.hills.then(|| crate::name!("forest"));
+        tile.resource = None;
+    }
+    game.current = 0;
+    game.turn = 70;
+    game.players[0]
+        .explored
+        .extend(game.map.tiles.keys().copied());
+    game.found_city_for(0, (7, 8), None);
+    game.barb_camps.clear();
+    game.blocked_city_sites = std::sync::Arc::new(
+        game.map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|pos| !sites.contains(pos))
+            .collect(),
+    );
+    game
+}
+
+#[test]
+fn past_deadline_an_exposed_step_respects_a_barbarian_seen_last_turn() {
+    let site = (11, 8);
+    let game = early_sites(&[site]);
+    let barbarian = game.barb_pid.unwrap();
+    for (x, age, distance, live, mirror, should_avoid) in [
+        (9, 1, 3, true, true, true),
+        (9, 2, 3, true, true, false),
+        (9, 1, 4, true, true, false),
+        (9, 1, 3, false, true, false),
+        (9, 1, 3, true, false, false),
+        // Last leg: preserve the opportunity to found.
+        (10, 1, 3, true, true, false),
+    ] {
+        let mut g = game.clone();
+        let uid = g.spawn_test_unit("settler", 0, (x, 8));
+        if mirror {
+            g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+        }
+        let mut ai = seat(VictoryTarget::Science, true);
+        ai.enable_live_formationless_settler_shadow();
+        if live {
+            ai.enable_live_settler_capture_lessons();
+        }
+        set_out(
+            &mut ai,
+            &g,
+            uid,
+            AdvancedAi::settler_walk_deadline_turns(&g) + 1,
+        );
+        let step = (x + 1, 8);
+        let pos = (x + distance, 8);
+        ai.hostile_last_seen.insert(
+            91,
+            RememberedHostile {
+                pos,
+                when: g.turn - age,
+                owner: barbarian,
+                kind: crate::name!("man_at_arms"),
+            },
+        );
+        let acted = ai.score_seat_founds_early_step(&mut g, 0, uid);
+        assert!(acted.is_some());
+        assert_eq!(ai.settler_targets.get(&uid), Some(&site));
+        assert_eq!(
+            g.units[&uid].pos != step,
+            should_avoid,
+            "x={x} age={age} distance={distance} live={live} mirror={mirror}"
+        );
+        if should_avoid {
+            // The starting tile is still inside the projected reach. This
+            // board offers open ground a step back.
+            assert!(g.wdist(g.units[&uid].pos, pos) > 3);
+            // The guard must not retire a legal destination. Play the
+            // rest of the walk on this board once the danger clears.
+            ai.hostile_last_seen.clear();
+            for _ in 0..5 {
+                g.turn += 1;
+                let Some(unit) = g.units.get_mut(&uid) else {
+                    break;
+                };
+                unit.moves_left = 2.0;
+                assert_eq!(ai.score_seat_founds_early_step(&mut g, 0, uid), Some(true));
+            }
+            assert!(!g.units.contains_key(&uid));
+            assert!(g.city_at(site).is_some());
+        }
+    }
+}
+
+#[test]
+fn finish_an_accepted_early_site_only_while_it_still_passes_the_guards() {
+    let here = (12, 8);
+    let richer = (15, 8);
+    let mut game = early_sites(&[here, richer]);
+    game.host_observed = std::sync::Arc::new(game.map.tiles.keys().copied().collect());
+    let uid = game.spawn_test_unit("settler", 0, here);
+    for case in 0..6 {
+        let mut g = game.clone();
+        let mut ai = seat(VictoryTarget::Science, true);
+        ai.enable_live_settler_capture_lessons();
+        set_out(&mut ai, &g, uid, 12);
+        ai.settler_targets.insert(uid, here);
+        ai.settler_relaxed_targets.insert(uid, here);
+        assert_eq!(ai.stalled_settler_site(&g, 0, uid).unwrap().0, richer);
+        match case {
+            0 => {}
+            1 => {
+                std::sync::Arc::make_mut(&mut g.blocked_city_sites).insert(here);
+            }
+            2 => {
+                ai.settler_relaxed_targets.remove(&uid);
+            }
+            3 => ai.disable_live_settler_capture_lessons(),
+            4 => {
+                let floor = ai.settle_value(&g, 0, here) + 1.0;
+                ai.stalled_settler_floor.insert(uid, Some(floor));
+            }
+            5 => ai.enable_settler_walks_to_the_better_site(),
+            _ => unreachable!(),
+        }
+        assert_eq!(ai.score_seat_founds_early_step(&mut g, 0, uid), Some(true));
+        assert_eq!(g.city_at(here).is_some(), case == 0, "case {case}");
+    }
+}
+
+#[test]
+fn a_better_site_still_wins_when_the_settler_can_found_this_turn() {
+    let here = (12, 8);
+    let richer = (13, 8);
+    let mut game = early_sites(&[here, richer]);
+    for tile in game.map.tiles.values_mut() {
+        // Leave only the hills so the upgrade is below the margin
+        // for walking another turn to a substantially better site.
+        tile.feature = None;
+        tile.river_edges = [false; 6];
+        tile.riverside = false;
+    }
+    game.host_observed = std::sync::Arc::new(game.map.tiles.keys().copied().collect());
+    let uid = game.spawn_test_unit("settler", 0, here);
+    assert_eq!(game.step_cost_for(uid, here, richer), 1.0);
+    for moves in [1.0, 2.0] {
+        let mut g = game.clone();
+        g.units.get_mut(&uid).unwrap().moves_left = moves;
+        let mut ai = seat(VictoryTarget::Science, true);
+        ai.enable_live_settler_capture_lessons();
+        ai.enable_settler_walks_to_the_better_site();
+        set_out(&mut ai, &g, uid, 12);
+        ai.settler_targets.insert(uid, here);
+        ai.settler_relaxed_targets.insert(uid, here);
+        let (best, worth) = ai.stalled_settler_site(&g, 0, uid).unwrap();
+        assert_eq!(best, richer);
+        let now = ai.settle_value(&g, 0, here);
+        assert!(
+            worth > now && worth <= now + super::super::far_settle_site::FAR_SITE_MARGIN,
+            "here={now} best={worth}"
+        );
+        assert!(g.can_found_city(uid));
+        assert_eq!(ai.score_seat_founds_early_step(&mut g, 0, uid), Some(true));
+        if moves == 2.0 {
+            assert_eq!(g.units[&uid].pos, richer);
+            assert_eq!(ai.score_seat_founds_early_step(&mut g, 0, uid), Some(true));
+            assert!(g.city_at(richer).is_some());
+        } else {
+            assert!(g.city_at(here).is_some());
+        }
+    }
+}
+
+#[test]
+fn past_deadline_take_an_open_land_escape_before_embarking_into_a_host_hold() {
+    let here = (9, 8);
+    let coast = (10, 7);
+    let site = (11, 8);
+    let mut game = early_sites(&[site]);
+    let barbarian = game.barb_pid.unwrap();
+    game.players[0].techs.insert(crate::name!("shipbuilding"));
+    game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    game.host_observed = std::sync::Arc::new(game.map.tiles.keys().copied().collect());
+    let uid = game.spawn_test_unit("settler", 0, here);
+    let warrior = game.spawn_test_unit("warrior", barbarian, (10, 5));
+    assert_eq!(game.wdist(game.units[&warrior].pos, coast), 2);
+    assert!(game.can_move(uid, coast));
+    for urgent in [false, true] {
+        let mut g = game.clone();
+        let mut ai = seat(VictoryTarget::Science, true);
+        ai.enable_live_formationless_settler_shadow();
+        ai.enable_live_settler_capture_lessons();
+        ai.settler_targets.insert(uid, site);
+        ai.hostile_last_seen.insert(
+            91,
+            RememberedHostile {
+                pos: (12, 8),
+                when: g.turn - 1,
+                owner: barbarian,
+                kind: crate::name!("man_at_arms"),
+            },
+        );
+        let reach = ai.barbarian_reach(
+            &g,
+            0,
+            here,
+            super::super::civilian_safety::REACH_SCAN_RADIUS,
+        );
+        assert!(reach.covers_from_fog(&g, here));
+        let result = if urgent {
+            let deadline = AdvancedAi::settler_walk_deadline_turns(&g);
+            ai.score_walk_guarded_step(&mut g, 0, uid, site, deadline)
+        } else {
+            ai.civilian_flee_step(&mut g, 0, uid)
+        };
+        assert_eq!(result, Some(true));
+        let to = g.units[&uid].pos;
+        assert!(!reach.covers(&g, to));
+        assert_eq!(to == coast, !urgent, "urgent={urgent}, to={to:?}");
+        assert_eq!(ai.settler_targets.get(&uid), Some(&site));
+    }
+}
+
+#[test]
+fn the_post_deadline_escape_keeps_a_guard_it_just_summoned() {
+    let here = (9, 8);
+    let site = (11, 8);
+    let mut g = early_sites(&[site]);
+    for tile in g.map.tiles.values_mut() {
+        tile.river_edges = [false; 6];
+        tile.riverside = false;
+    }
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    let uid = g.spawn_test_unit("settler", 0, here);
+    let guard = g.spawn_test_unit("warrior", 0, (8, 8));
+    let mut ai = seat(VictoryTarget::Science, true);
+    ai.enable_live_formationless_settler_shadow();
+    ai.enable_live_settler_capture_lessons();
+    ai.settler_targets.insert(uid, site);
+    ai.hostile_last_seen.insert(
+        91,
+        RememberedHostile {
+            pos: (12, 8),
+            when: g.turn - 1,
+            owner: g.barb_pid.unwrap(),
+            kind: crate::name!("man_at_arms"),
+        },
+    );
+    let deadline = AdvancedAi::settler_walk_deadline_turns(&g);
+    assert_eq!(
+        ai.score_walk_guarded_step(&mut g, 0, uid, site, deadline),
+        Some(false)
+    );
+    assert_eq!(g.units[&uid].pos, here);
+    assert_eq!(g.units[&guard].pos, here);
+    assert_eq!(ai.summoned_guard_turn.get(&uid), Some(&g.turn));
+    assert_eq!(ai.settler_targets.get(&uid), Some(&site));
+}

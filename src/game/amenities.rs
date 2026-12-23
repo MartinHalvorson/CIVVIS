@@ -507,17 +507,22 @@ impl AmenityRuleTables {
                     .get_interned(d)
                     .and_then(|s| s.replaces)
                     .unwrap_or(d);
-                if fam == names.industrial_zone {
+                let is_iz = fam == names.industrial_zone;
+                if is_iz {
                     meta_flags |= BLDG_META_IS_IZ;
-                    mexico_bonus_range = 3;
-                } else if fam == names.entertainment_complex || fam == names.water_park {
+                }
+                // See `Game::regional_building_range`: only what already
+                // reaches out is stretched.
+                if spec.regional_range > 0
+                    && (is_iz || fam == names.entertainment_complex || fam == names.water_park)
+                {
                     mexico_bonus_range = 3;
                 }
             }
             let regional_range =
                 spec.regional_range
                     .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-            let regional_idx = if spec.regional_range > 0 || mexico_bonus_range > 0 {
+            let regional_idx = if spec.regional_range > 0 {
                 let base_y = spec.yields;
                 let mut pow_y = base_y;
                 Game::add_powered_building_yields(spec, &mut pow_y);
@@ -1392,6 +1397,10 @@ impl Game {
         slots
     }
 
+    /// How far `spec` pays. Mexico City (`EXTRA_REGIONAL_RANGE` 3) stretches
+    /// what already reaches out; it does not make a local building regional.
+    /// Three live games held it with Workshops standing: 90 city-turns within
+    /// 3 tiles of another city's Workshop and without their own, none paid.
     fn regional_building_range(
         &self,
         spec: &crate::rules::BuildingSpec,
@@ -1400,6 +1409,7 @@ impl Game {
         let names = AmenityNames::get();
         spec.regional_range
             + if mexico_city_regional_range
+                && spec.regional_range > 0
                 && spec.district.is_some_and(|district| {
                     self.district_is_family(district, names.industrial_zone)
                         || self.district_is_family(district, names.entertainment_complex)

@@ -118,14 +118,15 @@ impl Game {
         } else {
             0
         };
+        let leader_routes = contacts + self.golden_age_trade_routes(pid);
         let tree_capacity = self.tree_effect(pid, "trade_route_capacity") as i64;
         if tree_capacity <= 0 {
-            return contacts;
+            return leader_routes;
         }
         let names = TradeRouteNames::get();
         let has_carthage = self.grants_city_state_unique_bonus(pid, "Carthage");
         let mut cap = tree_capacity
-            + contacts
+            + leader_routes
             + seat_gift()
                 .filter(|_| self.is_handicap_exempt(pid))
                 .map_or(0, |gift| gift.trade);
@@ -331,6 +332,18 @@ impl Game {
     pub fn trade_route_yields(&self, owner: usize, dest: u32) -> Yields {
         let city = &self.cities[&dest];
         self.trade_route_yields_for_city(owner, city, city.owner == owner)
+    }
+
+    /// The same from a known origin, with what the origin's own land adds to
+    /// a route abroad.
+    pub(crate) fn trade_route_yields_from(&self, owner: usize, origin: u32, dest: u32) -> Yields {
+        let mut yields = self.trade_route_yields(owner, dest);
+        if self.cities[&dest].owner != owner {
+            if let Some(origin) = self.cities.get(&origin) {
+                yields.gold += self.desert_origin_route_gold(origin);
+            }
+        }
+        yields
     }
 
     pub(super) fn trade_route_yields_for_city(

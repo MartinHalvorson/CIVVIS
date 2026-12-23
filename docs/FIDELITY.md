@@ -23,6 +23,18 @@ plain read-only SQLite database with the whole ruleset in it — `LoyaltyLevels`
 `Happinesses`, `GlobalParameters`, `Units`, and 400-odd more tables. Query it
 directly before changing any number.
 
+## Vietnam's Harbors
+
+Nine Dragon River Delta reads "All land specialty districts can only be built
+on Rainforest, Marsh, or Woods" (`LOC_TRAIT_CIVILIZATION_VIETNAM_DESCRIPTION`).
+CIVVIS applied the limit to every specialty district, and no coast tile carries
+one of those features, so Vietnam could never place a Harbor or a Water Park.
+In 40,000 screen games, 1% of its 1,626 seats with every victory open ever had a
+Harbor, against 89% of the other seats, and 0.2% built the Statue of Liberty,
+against 16%. Those seats won 9.8% of their games, against 16.8%.
+`DistrictSpec::is_land_specialty` now holds the rule for the site list, the
+production menu and the Settler's scan.
+
 ## Online Congress calendar
 
 Gathering Storm sets the first World Congress in the Medieval era. Its
@@ -552,9 +564,31 @@ That gap has a cost on the record: #2049 read the compiled cache directly to
 get around this, bypassing the ruleset refusal, and shipped Vanilla belief
 values as Gathering Storm. #2050 retracted them the next day.
 
+## Babylon: a Eureka is the technology (2026-12-23)
+
+`TRAIT_CIVILIZATION_BABYLON` adjusts the technology boost by 100 and every
+city's Science by -50%. Until now `data/civs.json` paid Babylon an invented +1
+Science a city, and nothing else.
+
+A Eureka completes its technology on the spot (`Game::learn_from_eureka`), and
+it does not wait for the prerequisites. That is what the host does: over 67
+logged runs a rival Babylon gained 101 technologies, 32 of them with a
+prerequisite still unknown (Computers on turn 93, Electricity on 109, in
+`civvis-20261222T113401Z-cont1`), against 8 of 880 for every other rival.
+Inspirations stay ordinary, and Science already spent on the technology goes to
+the next one.
+
+Hammurabi's `TRAIT_LEADER_HAMMURABI` is `Game::first_district_gift`: the first
+district of each specialty brings the cheapest building it can hold now; the
+Government Plaza and every other kind bring an Envoy.
+
+Two readings are the shipped text's and not yet seen on the host: that spent
+Science carries over, and that a Eureka from a hut, a spy or a Great Scientist
+is worth the whole technology like any other.
+
 ## The Great Person roster
 
-`data/great_people.json` holds **148 of Gathering Storm's 212 individuals**
+`data/great_people.json` holds **150 of Gathering Storm's 212 individuals**
 (65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
@@ -581,7 +615,7 @@ stops offering Prophets once the map's religions are claimed.
 ### What decides whether an individual can be added
 
 ⚠ Class, era, cost and charges come from `GreatPersonIndividuals` and `Eras`
-and **are** audited — the audit reports 0 divergent fields over all 148.
+and **are** audited — the audit reports 0 divergent fields over all 150.
 Effects are **not** audited, and the rule that governs them is:
 
 > An individual is added when at least one of their shipped effects maps onto
@@ -600,21 +634,35 @@ free Tank; Ferdinand Magellan pays his 300 Gold but not the luxury under his
 feet; Alfred Nobel grants his Modern/Atomic Eureka but not his 100 Great
 Person points.
 
-Two approximations are deliberate and apply to whole groups:
+### How a Great Scientist picks Eurekas
 
-- **Eureka era windows are not modelled.** Eight Scientists carry
-  `tech_boosts: N`, which grants N random un-boosted Eurekas from anywhere in
-  the tree; the shipped action is N Eurekas drawn from a named era window
-  (Aryabhata's three are Classical–Medieval, Emilie du Chatelet's three
-  Renaissance–Industrial). The count is exact; the window is not.
-  `Game::grant_random_tech_boosts_in_eras` is the primitive that would close it
-  — only `modern_tech_boosts` (5–5) and `modern_atomic_tech_boosts` (5–6) are
-  reachable from data today, and Alfred Nobel uses the second exactly.
-- **A specific tech's Eureka becomes a random one**, and is counted in the same
-  `tech_boosts` total: Euclid's Mathematics, Mendeleev's Chemistry, Turing's
-  Computers, and all three of Zhang Heng's — whose shipped modifier also grants
-  the technology outright when its Eureka is already earned, which nothing here
-  reproduces.
+The simulator reads `boost_targets` in `data/great_people.json`. Each named
+technology uses one of the Scientist's `tech_boosts` even when the player has
+already learned or boosted that technology. The remaining draws sample
+unlearned, unboosted technologies without replacement within the inclusive
+era window. An exhausted window ends the draw. Older rulesets without
+`boost_targets` keep their unrestricted draws.
+
+The Gathering Storm actions in `GreatPersonIndividualActionModifiers` and
+`ModifierArguments` give these targets.
+
+| Scientist | Named Eurekas | Random draws |
+| --- | --- | --- |
+| Aryabhata | — | 3 Classical–Medieval |
+| Euclid | Mathematics | 1 Medieval |
+| Zhang Heng | Celestial Navigation, Engineering, Mathematics | — |
+| Abu al-Qasim al-Zahrawi | — | 1 Medieval–Renaissance |
+| Omar Khayyam | — | 2 Medieval–Renaissance and 1 Inspiration in those eras |
+| Émilie du Châtelet | — | 3 Renaissance–Industrial |
+| Dmitri Mendeleev | Chemistry | 1 Industrial |
+| James Young | — | 2 Industrial–Modern |
+| Alan Turing | Computers | 1 Modern |
+| Erwin Schrödinger | — | 3 Atomic–Information |
+
+Zhang Heng's three modifiers set `GrantTechIfBoosted`. Each previously
+boosted target completes outright, including current research. Firaxis
+chooses the actual draws in live games. The simulator models eligibility
+and counts using its own random stream.
 
 ### Two Information Era merchants grant Tourism
 
@@ -628,6 +676,19 @@ Both draw after Estée Lauder in the headless roster. Immediate retirement
 requires an active district of the corresponding family. In a mirrored game
 the host supplies the offer and its requirements. Recruiting a physical unit
 there leaves the reward for the host to apply on activation.
+
+### Three Great People increase Space Race production
+
+Robert Goddard retires at an active Industrial Zone, grants the Rocketry
+Eureka and adds 20% production toward Space Race projects. Stephanie Kwolek
+and Wernher von Braun retire at an active Spaceport and add 100% each.
+They can retire before a city starts its first project. Each charge adds
+its percentage across the empire. A second Engineer charge can add the
+production modifier again. The Rocketry Eureka can be earned only once.
+
+`Projects.SpaceRace` covers the four launches and both laser stations.
+Train Astronauts shares their district and earns none of this bonus.
+In a mirrored game the host handles activation after physical recruitment.
 
 ### ⚠ Gathering Storm deletes two individuals and then re-adds them
 
@@ -654,7 +715,7 @@ block; Trung Trac, Tupac Amaru, Hanno the Navigator, Zhou Daguan, Dimitrie
 Cantemir and Scott Joplin are among the rest. Auditing against base +
 expansions alone would misclassify people supplied by the packs.
 
-### The 64 remaining individuals
+### The 62 remaining individuals
 
 Grouped by the one thing each would need. This is the follow-up work; the
 count in each row is how many individuals that one predicate would unlock.
@@ -670,7 +731,7 @@ count in each row is how many individuals that one predicate would unlock.
 | A one-off yield that is not Gold (Faith, Science, Culture) | 3 | Colaeus (mer), Hildegard of Bingen (sci), Margaret Mead (sci) |
 | An extra district slot, or extra regional-building range | 3 | Bi Sheng (eng), Ada Lovelace (eng), Joseph Paxton (eng) |
 | City Loyalty per turn | 3 | Aethelflaed (gen), Jose de San Martin (gen), Sudirman (gen) |
-| Space-race project production | 3 | Robert Goddard (eng), Stephanie Kwolek (sci), Sergei Korolev (eng) |
+| One-time Space Race production | 1 | Sergei Korolev (eng) |
 | A Corporation product granted to a city — `resources.json` already carries Toys, Cosmetics, Jeans and Perfume as virtual luxuries, so this is the grant, not the resource | 2 | John Spilsbury (mer), Helena Rubinstein (mer) |
 | An adjacent-terrain or adjacent-feature yield paid on activation | 2 | Galileo Galilei (sci), Janaki Ammal (sci) |
 | City Appeal | 2 | Alvar Aalto (eng), Charles Correa (eng) |
@@ -714,6 +775,27 @@ Every other class keeps its opening pick: `bhasa` (writer), `confucius`
 the change — and there is no tie-break available that would preserve them
 without inventing a rule Firaxis does not ship.
 
+### What a used one leaves behind, on a live board (2026-12-22)
+
+The host's state export names the people on offer and the ones still on the
+map, so one who has been activated is in neither, and a rebuilt board had
+forgotten what they gave. Nubia used Einstein on turn 109 of
+`civvis-t11-20261222T205532Z`; on turn 177 the model was 4 Science short in
+each city with a Research Lab, before that city's percentages. Of the 65
+longest games to that day, 23 had used somebody with a lasting bonus: Hypatia
+and Omar Khayyam (Libraries), Newton and Darwin (Universities), Einstein,
+Schrodinger and Sagan (Research Labs), Leonardo (Workshops), Rockefeller (Oil
+and Trade Routes).
+
+The control mod writes a `gp` row for every activation, so
+`mirror::great_people_used` reads them from the run's log, up to the frame
+being rebuilt, and `Game::set_used_great_people` sets the same counters native
+recruitment adds to (`LASTING_EFFECTS`). One-time gifts (Eurekas, buildings,
+Gold, envoys) are not repeated: the host's own readings already hold them.
+
+Still missing: people not in `data/great_people.json`. James Watt (+2
+Production on every Factory) was used in 4 of those 65 games.
+
 ### ⚠ The recruitment choosers, and the belief-chooser shape
 
 The trap `beliefs.json` hit — an AI chooser that enumerated exactly what
@@ -730,6 +812,37 @@ Nothing enumerates *individuals* anywhere, which is why adding 82 of them is a
 data change. Adding a **class** is not: `comandante_general` would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
 `GreatPersonClasses`-derived district for its points.
+
+## Nine leaders' own city yields (2026-12-23)
+
+Rows on a leader's or civilization's trait that adjust what a city yields. None
+was modelled. `src/game/city/leader_yields.rs` holds one row a leader; a seat
+whose leader the host named gets that leader's row, any other seat the row of
+the default leader in `data/civs.json`.
+
+| Leader | Pays | Seen in the live logs |
+|---|---|---|
+| Lady Six Sky | +10% of all six yields within 6 tiles of the capital, -15% from 7; the capital neither | yes |
+| Nzinga Mbande | +10% of all six on the capital's continent, -15% off it | yes |
+| Lautaro | +5% Production and Culture in a city with a Governor, +15% if another player founded it | yes |
+| Suleiman the Magnificent | +15% Science and Culture in a Golden Age | yes |
+| Jayavarman VII | Holy Site Food equal to its Faith adjacency, cards included; a Faith a citizen with an Aqueduct | yes |
+| Menelik II | each improved resource pays a Faith for every improved copy; on Hills, 15% of the city's Faith as Science and as Culture | yes |
+| Seondeok | +3% Science and Culture for each title of the city's Governor | no, database only |
+| Yongle | a Science, a Culture and 2 Gold a citizen from 10 citizens | no, database only |
+| Theodora | Holy Site Culture equal to its Faith adjacency | no, database only |
+
+`MODIFIER_PLAYER_CITIES_ADJUST_RESOURCE_YIELD_BY_COUNT` is the surprise: its
+Amount is 1, and three improved Stone paid 9. The square of the count fits 2,118
+of 2,234 logged city-turns of Menelik's; a Faith an improved resource fits 1,678.
+Of the 116 misses, 111 are one city a constant 1 higher, unexplained.
+
+Menelik's 15% reads the city's *finished* Faith: Harar's 8, at -10% Amenities,
+paid 1.08. It joins the base of Science and of Culture, under their own
+percentages.
+
+Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
+2 from the third era and 3 from the fifth.
 
 ## The "only in Civ VI" column, and what is actually left in it
 
@@ -1519,6 +1632,45 @@ CIVVIS had the elaborate part of the condition right and dropped the negation.
 **A requirement can sit on either level of an `ATTACH_MODIFIER` pair.** Just War
 carries its unit-class exclusions on the wrapper and its yield on the inner
 modifier; a sweep that reads only the effect-bearing row sees neither.
+
+## Measured: a strategic resource under a district (2026-12-23)
+
+A district can stand on a strategic resource only where it was placed before
+the resource was revealed. The host then works that source as if it were
+improved, from the turn the district is *placed*, not finished, until it is
+pillaged. We counted a source only under an improvement or a City Center.
+
+Read from the income the live game reports for each resource, over 37 leaders'
+games at five turns each (379 readings above zero on either side):
+
+| Resource | Exact before | Exact after | Readings |
+|---|---|---|---|
+| Aluminum | 9 | 12 | 19 |
+| Coal | 22 | 31 | 38 |
+| Horses | 118 | 118 | 125 |
+| Iron | 78 | 78 | 92 |
+| Niter | 49 | 61 | 69 |
+| Oil | 11 | 14 | 25 |
+| Uranium | 4 | 7 | 11 |
+
+The clearest single case is Jayavarman's: on the turn Oil was revealed, one
+finished Holy Site and one unfinished Aerodrome stood on it, and the host paid
+6 a turn, both sources in full.
+
+Hattusa's bonus (+2 of each strategic resource its Suzerain has none improved
+of) asks a different question, and we answered it with the count above. The
+host asks whether any *improvement* stands on the resource:
+
+| On the only source | Host | Ours before |
+|---|---|---|
+| A district (Tokugawa's Niter, Victoria's Aluminum) | bonus paid | paid |
+| An improvement that does not work it (Victoria's farm on Niter) | not paid | paid |
+| A pillaged improvement (Tokugawa's Horses) | not paid | paid |
+
+Not settled by these games: whether the "+1 per improved source" policies and
+governments count such a source, since nobody used them over one. The policies
+do here, as they already did for a City Center; the governments do not. A newly
+improved source can reach the host's income one turn after ours.
 
 ## Measured: the live economy against the host, city by city (2026-08-16)
 
@@ -2737,10 +2889,10 @@ data, so CIVVIS neither offers nor executes them.
 Known simplifications not yet expressed in data: civic-gated valid terrain
 (farms on Hills at Civil Engineering, already era-exact through
 `tree_effects`' hill_farms), wonders' widening `Building_ValidFeatures`
-rows (CIVVIS is the permissive side there), theming (complete: works are
-era-and-creator pieces, museums theme on the shipped rules — three
-artists for art, three origin civilizations for artifacts — with the
-+100% bonus), the DLL-side details of barbarian camp spawn cadence and
+rows (CIVVIS is the permissive side there), theming (complete: an Art
+Museum themes on three works of one type by three artists, an Archaeological
+Museum on three artifacts of one era and three origins, each at +100%; the
+section on what an Art Museum pays has the measurement), the DLL-side details of barbarian camp spawn cadence and
 boldness (placement floors, outpost roles, and naval production are modeled),
 and WMD delivery detail
 (the `WmdStrike` action launches on the shipped ranges, radii and fallout;
@@ -3380,6 +3532,22 @@ active systems' positions (no shipped screen enumerates them), so the board's
 storm list stays its own. Nothing in `src/ai` reads `coastal_lowland` for
 siting; that is a gene to write, not a channel to open.
 
+**The Power each city has (2026-12-22).** Per own city, `power = {free,
+temporary, required, fully_powered, fully_powered_by_active_project}`. The
+engine burns fuel in its own turn (`Game::process_power` fills
+`Player::city_power`), and the board is rebuilt at a turn the host has already
+processed, so nothing filled it: `Game::city_is_powered` saw renewable Power
+alone and every city run on Coal, Oil or Uranium read as dark. Over the newest
+long game of 41 leaders the powered half of each Factory (3 Production),
+Electronics Factory (4 Production) and Research Lab (5 Science) was missing in
+every city the host called `fully_powered`. The host's totals covered it
+(`apply_observed_host_metrics` adds the difference), so it was felt where the
+model prices a change: what the next Lab or Factory is worth.
+`mirror::city_power` writes a supply that gives each city the host's verdict,
+before that correction is measured. Summed over those games, the distance
+between the model and the host fell from 464 to 307 Science a turn and from 479
+to 354 Production.
+
 **The city-state's request and every delegation (item 10).** Per minor,
 `quests = [{type, target, name}]` from
 `Game.GetQuestsManager():HasActiveQuestFromPlayer(pid, minor, questInfo.Index)`
@@ -3940,3 +4108,41 @@ Generated by `tools/live_divergence.py`; do not edit by hand. For every turn `t`
 
 No pair could be formed on any run for: `tourism`, `combat_damage`, `deal_outcome` — the export or the ledger does not carry them yet.
 <!-- live-divergence:end -->
+
+## Measured: what an Art Museum pays (2026-12-23)
+
+An Art Museum pays by artist. `Building_GreatWorks` gives it
+`NonUniquePersonYield` 1 and `NonUniquePersonTourism` 1: the first work by each
+artist pays its own 3 Culture and 2 Tourism, and every further work by the same
+artist pays 1 of each. It is themed by three works of one type
+(`ThemingSameObjectType`: sculpture, portrait, landscape or religious) by three
+artists, and then pays double. CIVVIS paid every work in full and themed on
+three works of one *era*, which is the Archaeological Museum's rule.
+
+The host's own "from GreatWorks" line, over 60 live games of 2026-12-22, for
+museums whose works had not changed that turn:
+
+| Museum | Readings | Host pays | CIVVIS paid |
+|---|---|---|---|
+| Three works, one artist | 610 | 5 | 9 |
+| Three works, two artists | 217 | 7 | 9 |
+| Three works, three artists, mixed types | 220 | 9 | 18 |
+| Three works, three artists, one type | 11 | 18 | 18 |
+| Two works, one artist | 25 | 4 | 6 |
+| Two works, two artists | 4 | 6 | 6 |
+| Three artifacts, not themed | 223 | 9 | 9 |
+
+With the rule and the works' own yields, 3,423 of 3,456 such readings of every
+city holding a work are exact, where 2,351 were. Culture misses over 37 leaders'
+games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
+
+- Seven people's works carry 4 Tourism where their kind has 2: Behzad, Tohaku
+  and Kandinsky, and the writers Valmiki, Rumi, Potter and Mistral, whose works
+  also pay 4 Culture. The Tourism side is read from `GreatWorks`; the logs carry
+  only a national Tourism total, so it has not been measured against the host.
+- On the live board the host says which building holds each work. In a simulated
+  game works move freely inside a city, so its museum takes the best three: a
+  themed trio, else one work by each artist, with repeats in the city's other
+  slots for art while there are any.
+- The live board also credited works to the wrong city when the host listed its
+  cities in another order than ours (88 logged turns with works in two or more).

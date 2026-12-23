@@ -28,7 +28,10 @@
     "Operator 2026-11-21 ~05:20Z: \"have tournament 6 be: 10 games on lv 4, 10 games on lv 5, 10 games on lv 6, 10 games on lv 7, 10 games",
     "on lv 8. 6p continents. 2 civvis agents and 4 deity ais ... start automatically once you finish the current tournament\"; whole game",
     "at that level, a game is a win when either CIVVIS agent wins. Those games are hotseat tables tagged `civvis-t6-<utc>`, so the",
-    "single-seat 50-game definition ends at \"civvis-t\" (every `civvis-2026...` tag sorts before it) and the table owns its own prefix.",
+    "single-seat 50-game definition ended at \"civvis-t\" and the table owns its own prefix. Every `civvis-2026...` tag sorts before that,",
+    "so a game of no tournament played a month later still counted: on 2026-12-23 two games against the CIVVIS AI Fix mod became",
+    "Tournament 5's fiftieth and a new \"Tournament 9\". Since then it ends when Tournament 6's first table was launched. End a definition",
+    "of untagged games (`civvis-<utc>`) at a moment, never at a prefix (`beta/tournaments_page_test.py` holds this file to it).",
     "Operator 2026-11-21 ~05:35Z: \"Between Home and CIVVIS, we want to add a Tournaments view. This is my Simulator Experiments page",
     "essentially. I have an idea I want to run. I schedule in a tournament for it. The AI models just keep working away at games.\":",
     "scheduling a tournament is adding its definition to this list. A definition none of whose games has finished is listed on the",
@@ -328,7 +331,7 @@
       "start": "civvis-20261120T045254Z",
       "series_size": 50,
       "match": {"difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua"},
-      "end": "civvis-t"
+      "end": "civvis-20261121T131243Z"
     },
     {
       "name": "Level ladder Lv 4-8, 1 CIVVIS agent + 5 AI",
