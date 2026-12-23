@@ -81,8 +81,9 @@ PRIORITIES = {
     "CONGRESS": {
         "Yields": {"CULTURE": 20, "GOLD": 15},
         "PseudoYields": {"INFLUENCE": 40, "DIPLOMATIC_FAVOR": 65, "DIPLOMATIC_VICTORY_POINT": 80},
-        "Districts": ("HARBOR",),
-        "Buildings": ("POTALA_PALACE", "MAHABODHI_TEMPLE"),
+        # The Quarter and its buildings often unlock after the ENVOYS phase.
+        "Districts": ("HARBOR", "DIPLOMATIC_QUARTER"),
+        "Buildings": ("POTALA_PALACE", "MAHABODHI_TEMPLE", "CONSULATE", "CHANCERY"),
         "Civics": ("CIVIL_ENGINEERING", "GLOBAL_WARMING_MITIGATION"),
         "Technologies": ("ASTRONOMY", "SEASTEADS"),
         "Projects": ("SEND_AID", "CARBON_RECAPTURE"),
