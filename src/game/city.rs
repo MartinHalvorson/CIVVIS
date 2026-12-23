@@ -28,6 +28,7 @@ mod district_sites;
 mod districts;
 pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
+pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 mod mining_civilizations;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
