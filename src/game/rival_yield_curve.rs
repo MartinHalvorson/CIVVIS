@@ -1,0 +1,173 @@
+//! `GameOptions::ai_yield_curve` (`gene_screen --rival-live-yields`,
+//! 2026-12-23): the handicapped rivals make, per citizen, what Civilization
+//! VI's own AI makes at this level and turn.
+//!
+//! ## Why
+//!
+//! A `firaxis-faithful` chair plays our own deployment genome, so every gene
+//! that becomes a default for us reaches the opposition the same day. A fixed
+//! handicap fitted once drifts from there. On 2026-12-23 the field fitted at
+//! the end of October held the live Deity rivals' citizens to within a few
+//! percent and made 1.5 times their Production at turn 100, and it launched
+//! at a median turn 160 where theirs did at 195. A Science seat with the
+//! Diplomatic victory off won none of 216 games against it, so nothing could
+//! be measured there.
+//!
+//! ## What it does
+//!
+//! Once a world turn the Production, Science and Culture of all such seats are
+//! summed, set against the live value for that many citizens, and the
+//! percentage they carry is moved half of the way. One factor covers the
+//! whole field: a rival that plays better than its neighbours still makes more
+//! than they do, and a rival that loses a city loses what its citizens made.
+//!
+//! The curves are read from the public statistics of every rival our seat had
+//! met in the six-player Online games against the unmodded AI of
+//! 2026-12-04 to 12-23: 24 at Deity, 8 at King and 21 at Prince, the median
+//! game. Emperor and Immortal lie between King and Deity, a third of the way
+//! each.
+use super::Game;
+use crate::rules::Yields;
+use serde::{Deserialize, Serialize};
+
+/// What the handicapped AI seats' yields are multiplied by, their rung's bonus
+/// included. Starts at one and is moved by [`Game::follow_live_yields`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RivalYieldCurve {
+    pub production: f64,
+    pub science: f64,
+    pub culture: f64,
+}
+
+impl Default for RivalYieldCurve {
+    fn default() -> Self {
+        Self {
+            production: 1.0,
+            science: 1.0,
+            culture: 1.0,
+        }
+    }
+}
+
+/// `(Online turn, Production, Science, Culture)` a citizen.
+type Marks = [(f64, [f64; 3]); 10];
+
+const DEITY: Marks = [
+    (30.0, [4.07, 1.43, 1.37]),
+    (40.0, [3.76, 2.32, 1.91]),
+    (50.0, [3.56, 2.28, 1.97]),
+    (60.0, [3.36, 2.30, 2.00]),
+    (80.0, [3.54, 2.22, 2.22]),
+    (100.0, [3.89, 2.46, 2.48]),
+    (125.0, [4.91, 2.46, 2.96]),
+    (150.0, [5.38, 2.73, 4.04]),
+    (175.0, [5.82, 3.07, 4.84]),
+    (225.0, [5.82, 3.07, 4.84]),
+];
+const KING: Marks = [
+    (30.0, [2.12, 1.02, 1.38]),
+    (40.0, [2.65, 1.35, 1.40]),
+    (50.0, [2.22, 1.59, 1.27]),
+    (60.0, [2.19, 1.77, 1.59]),
+    (80.0, [2.19, 1.84, 1.60]),
+    (100.0, [2.23, 1.75, 1.60]),
+    (125.0, [2.42, 1.80, 1.84]),
+    (150.0, [2.72, 1.94, 1.98]),
+    (175.0, [3.20, 2.08, 2.18]),
+    (225.0, [3.40, 2.42, 2.91]),
+];
+const PRINCE: Marks = [
+    (30.0, [2.30, 1.07, 0.86]),
+    (40.0, [2.37, 1.04, 1.20]),
+    (50.0, [2.20, 1.21, 1.12]),
+    (60.0, [2.08, 1.52, 1.14]),
+    (80.0, [2.16, 1.68, 1.52]),
+    (100.0, [1.98, 1.64, 1.44]),
+    (125.0, [2.03, 1.64, 1.58]),
+    (150.0, [2.20, 1.80, 1.82]),
+    (175.0, [2.47, 1.81, 2.02]),
+    (225.0, [2.97, 2.02, 2.47]),
+];
+
+/// How much of the gap one turn closes.
+const STEP: f64 = 0.5;
+/// The factor's bounds.
+const BOUNDS: (f64, f64) = (0.2, 3.0);
+
+/// `marks` at `turn`, straight between two marks. `None` before the first.
+fn at(marks: &Marks, turn: f64) -> Option<[f64; 3]> {
+    if turn < marks[0].0 {
+        return None;
+    }
+    let next = marks.iter().position(|mark| mark.0 > turn);
+    let Some(next) = next else {
+        return Some(marks[marks.len() - 1].1);
+    };
+    let ((from, low), (to, high)) = (marks[next - 1], marks[next]);
+    let share = (turn - from) / (to - from);
+    Some(std::array::from_fn(|i| low[i] + (high[i] - low[i]) * share))
+}
+
+/// The live yields a citizen at `order` on the ladder (Prince 3, Deity 7).
+fn live_yields(order: usize, turn: f64) -> Option<[f64; 3]> {
+    let (low, high, share) = match order {
+        ..=3 => (&PRINCE, &PRINCE, 0.0),
+        4 => (&KING, &KING, 0.0),
+        5 => (&KING, &DEITY, 1.0 / 3.0),
+        6 => (&KING, &DEITY, 2.0 / 3.0),
+        _ => (&DEITY, &DEITY, 0.0),
+    };
+    let (low, high) = (at(low, turn)?, at(high, turn)?);
+    Some(std::array::from_fn(|i| low[i] + (high[i] - low[i]) * share))
+}
+
+impl Game {
+    /// `pct`, the rung's bonus, with the field's factor on top.
+    pub(super) fn on_the_live_curve(&self, mut pct: Yields) -> Yields {
+        if let Some(curve) = self.ai_yield_curve {
+            let scale = |bonus: f64, factor: f64| (100.0 + bonus) * factor - 100.0;
+            pct.production = scale(pct.production, curve.production);
+            pct.science = scale(pct.science, curve.science);
+            pct.culture = scale(pct.culture, curve.culture);
+        }
+        pct
+    }
+
+    /// Move the field half of the way to the live yields a citizen. Called
+    /// once a world turn; nothing without `GameOptions::ai_yield_curve`.
+    pub(super) fn follow_live_yields(&mut self) {
+        let Some(mut curve) = self.ai_yield_curve else {
+            return;
+        };
+        let online_turn = f64::from(self.turn) * 100.0 / f64::from(self.standard_duration(150));
+        let Some(live) = live_yields(self.difficulty_spec().order, online_turn) else {
+            return;
+        };
+        let (mut citizens, mut made) = (0.0, [0.0; 3]);
+        for city in self.cities.values() {
+            if self.calibrated_rival_seat(city.owner) && self.players[city.owner].alive {
+                let yields = self.city_yields(city.id);
+                citizens += f64::from(city.pop);
+                made[0] += yields.production;
+                made[1] += yields.science;
+                made[2] += yields.culture;
+            }
+        }
+        let factors = [
+            &mut curve.production,
+            &mut curve.science,
+            &mut curve.culture,
+        ];
+        for ((factor, made), live) in factors.into_iter().zip(made).zip(live) {
+            if made > 0.0 {
+                let gap = live * citizens / made;
+                *factor = (*factor * gap.powf(STEP)).clamp(BOUNDS.0, BOUNDS.1);
+            }
+        }
+        self.ai_yield_curve = Some(curve);
+        self.board_written();
+    }
+}
+
+#[cfg(test)]
+mod tests;
