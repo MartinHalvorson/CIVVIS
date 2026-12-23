@@ -1251,6 +1251,7 @@ impl AdvancedAi {
             {
                 self.firepower_for_garrison(g, pid, city, &defence)
                     .or_else(|| Self::native_paid_capital_garrison(g, pid, city, &defence))
+                    .or_else(|| self.shooter_beside_the_holder(g, pid, city, &defence))
                     .unwrap_or(defence)
             } else {
                 defence
