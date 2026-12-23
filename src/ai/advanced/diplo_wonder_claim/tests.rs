@@ -752,6 +752,11 @@ fn a_faithful_rival_chair_leaves_the_statue_of_liberty() {
         "a seat that is not a calibrated rival chair keeps it"
     );
     seat.set_rival_leaves_the_statue();
+    // Once `GameOptions::ai_statue_opens` has passed, the chair keeps it too.
+    let mut opened = game.clone();
+    opened.ai_statue_opens = Some(opened.turn);
+    seat.rival_leaves_the_statue(&mut opened, 0);
+    assert_eq!(opened.cities[&city].queue.first(), Some(&statue));
     seat.rival_leaves_the_statue(&mut game, 0);
     let head = game.cities[&city].queue.first().cloned();
     assert!(head.is_some(), "the city is not left idle");
@@ -841,6 +846,23 @@ fn a_calibrated_rival_seat_is_offered_no_statue_site() {
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert!(restored.ai_leaves_the_statue, "the setting survives a save");
+
+    // `GameOptions::ai_statue_opens` (`gene_screen --rival-statue`): from its
+    // turn the same seat may build it, and still sends no Aid Request gift.
+    game.ai_statue_opens = Some(game.turn + 1);
+    let mut game = game.clone();
+    assert!(!offered(&game), "the turn before, it is still left alone");
+    game.turn += 1;
+    let mut game = game.clone();
+    assert!(!game.wonder_left_to_others(0, statue));
+    assert!(offered(&game));
+    assert!(game.can_produce(0, city, &item));
+    assert!(game.sends_no_aid_gift(0));
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert_eq!(restored.ai_statue_opens, game.ai_statue_opens);
+    game.ai_statue_opens = None;
+    let mut game = game.clone();
+    assert!(!offered(&game));
 
     // The measured seat is exempt from the handicap and keeps the Statue.
     game.handicap_exempt.insert(0);

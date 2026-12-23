@@ -12369,3 +12369,270 @@ fn found_religion_waits_for_en_route_prophet_and_allows_on_site_or_confirmation(
         .expect("post-activation confirmation phase must still emit religion");
     assert_eq!(confirm.kind, "religion");
 }
+
+#[test]
+fn live_fortify_translation_gates_spent_fortified_sentry_and_replan_busy_units() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 20,
+        width: 12,
+        height: 12,
+        chunk: 1,
+        plots: (0..12)
+            .flat_map(|y| {
+                (0..12).map(move |x| {
+                    serde_json::from_value(serde_json::json!({
+                        "x": x, "y": y, "t": "TERRAIN_GRASS"
+                    }))
+                    .unwrap()
+                })
+            })
+            .collect(),
+    }]);
+    let make_unit = |moves, fortified, fortify_turns, activity: Option<&str>, embarked| StateUnit {
+        id: 1001,
+        kind: "UNIT_WARRIOR".to_string(),
+        x: 4,
+        y: 4,
+        hp: 100.0,
+        moves,
+        max_moves: Some(2.0),
+        fortified,
+        fortify_turns,
+        activity: activity.map(str::to_string),
+        embarked,
+        ..StateUnit::default()
+    };
+    let mut state = StateSnapshot {
+        turn: 20,
+        frame: 0,
+        units: vec![make_unit(2.0, false, 0, Some("awake"), Some(false))],
+        ..StateSnapshot::default()
+    };
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let uid = mirror.uid_of[&1001];
+    let action = Action::Fortify { unit: uid };
+
+    assert!(
+        translate(&action, &mirror, &state).is_some(),
+        "awake unfortified land combat unit with moves > 0 must emit FORTIFY"
+    );
+
+    state.units = vec![make_unit(0.0, false, 0, Some("awake"), Some(false))];
+    assert!(
+        translate(&action, &mirror, &state).is_none(),
+        "moves == 0 cannot fortify in Civ VI"
+    );
+
+    state.units = vec![make_unit(2.0, true, 2, Some("awake"), Some(false))];
+    assert!(
+        translate(&action, &mirror, &state).is_none(),
+        "already-fortified unit must not re-emit FORTIFY"
+    );
+
+    state.units = vec![make_unit(2.0, false, 0, Some("sentry"), Some(false))];
+    assert!(
+        translate(&action, &mirror, &state).is_none(),
+        "sentry (Alert) unit is already fortified defensively and races UNITCOMMAND_WAKE"
+    );
+
+    state.units = vec![make_unit(2.0, false, 0, Some("awake"), Some(true))];
+    assert!(
+        translate(&action, &mirror, &state).is_none(),
+        "embarked land unit cannot fortify"
+    );
+
+    // Frame 0 `operation` (stale prior-turn path flag) still fortifies; frame > 0
+    // `operation` has an in-flight same-turn order and must not emit FORTIFY.
+    state.frame = 0;
+    state.units = vec![make_unit(2.0, false, 0, Some("operation"), Some(false))];
+    assert!(translate(&action, &mirror, &state).is_some());
+    state.frame = 1;
+    assert!(translate(&action, &mirror, &state).is_none());
+}
+
+#[test]
+fn filter_live_fortify_orders_drops_swapped_target_and_move_exhausted_fortifies() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 50,
+        width: 12,
+        height: 12,
+        chunk: 1,
+        plots: (0..12)
+            .flat_map(|y| {
+                (0..12).map(move |x| {
+                    serde_json::from_value(serde_json::json!({
+                        "x": x, "y": y, "t": "TERRAIN_GRASS"
+                    }))
+                    .unwrap()
+                })
+            })
+            .collect(),
+    }]);
+    let mk = |id, kind: &str, x, y, moves| StateUnit {
+        id,
+        kind: kind.to_string(),
+        x,
+        y,
+        hp: 100.0,
+        moves,
+        max_moves: Some(moves),
+        activity: Some("awake".to_string()),
+        embarked: Some(false),
+        ..StateUnit::default()
+    };
+    let state = StateSnapshot {
+        turn: 50,
+        frame: 0,
+        units: vec![
+            mk(10, "UNIT_WARRIOR", 4, 4, 2.0),  // swapped target
+            mk(11, "UNIT_WARRIOR", 5, 4, 2.0),  // swapper
+            mk(12, "UNIT_WARRIOR", 2, 2, 2.0),  // upgrades then fortifies
+            mk(13, "UNIT_HORSEMAN", 7, 7, 4.0), // moves 1 flat tile (leaves 3 moves) then fortifies
+            mk(14, "UNIT_WARRIOR", 7, 2, 1.0),  // moves 1 flat tile (leaves 0 moves) then fortifies
+        ],
+        ..StateSnapshot::default()
+    };
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let mut planned = mirror.game.clone();
+    let begin = planned.log.len();
+    let u13 = mirror.uid_of[&13];
+    let u14 = mirror.uid_of[&14];
+    let to13 = civvis::hex::offset_to_axial(8, 7);
+    let to14 = civvis::hex::offset_to_axial(8, 2);
+    planned
+        .apply(
+            0,
+            &Action::Move {
+                unit: u13,
+                to: to13,
+            },
+        )
+        .unwrap();
+    planned.apply(0, &Action::Fortify { unit: u13 }).unwrap();
+    planned
+        .apply(
+            0,
+            &Action::Move {
+                unit: u14,
+                to: to14,
+            },
+        )
+        .unwrap();
+    // Simulator `do_fortify` allows fortifying at 0 moves; live bridge must drop it.
+    planned.apply(0, &Action::Fortify { unit: u14 }).unwrap();
+
+    let mut orders = vec![
+        unit_order(11, "SWAP", Some((4, 4))),
+        unit_order(10, "FORTIFY", None),
+        unit_order(12, "UPGRADE", None),
+        unit_order(12, "FORTIFY", None),
+        unit_order(13, "MOVE_TO", Some((8, 7))),
+        unit_order(13, "FORTIFY", None),
+        unit_order(14, "MOVE_TO", Some((8, 2))),
+        unit_order(14, "FORTIFY", None),
+    ];
+    let dropped = filter_live_fortify_orders(&mut orders, &mirror, &planned, begin, &state);
+    assert_eq!(
+        dropped, 3,
+        "swapped target, upgraded unit, and 0-move post-move fortify drop"
+    );
+    let fortified_units: Vec<i64> = orders
+        .iter()
+        .filter(|o| o.verb.as_deref() == Some("FORTIFY"))
+        .filter_map(|o| o.subject)
+        .collect();
+    assert_eq!(
+        fortified_units,
+        vec![13],
+        "unit with remaining movement after its move keeps FORTIFY"
+    );
+}
+
+#[test]
+fn suppress_same_turn_replays_dedups_spread_religion_and_condemn_heretic() {
+    let mut refusals = HostMoveRefusals::default();
+    let mut ours = std::collections::BTreeMap::new();
+    let mut state = StateSnapshot {
+        turn: 49,
+        frame: 0,
+        units: vec![
+            StateUnit {
+                id: 1245192,
+                kind: "UNIT_MISSIONARY".into(),
+                x: 11,
+                y: 11,
+                moves: 4.0,
+                spread_charges: Some(3),
+                ..StateUnit::default()
+            },
+            StateUnit {
+                id: 4653091,
+                kind: "UNIT_MISSIONARY".into(),
+                x: 24,
+                y: 12,
+                moves: 4.0,
+                spread_charges: Some(3),
+                ..StateUnit::default()
+            },
+            StateUnit {
+                id: 1048585,
+                kind: "UNIT_GALLEY".into(),
+                x: 41,
+                y: 12,
+                moves: 4.0,
+                ..StateUnit::default()
+            },
+        ],
+        ..StateSnapshot::default()
+    };
+
+    // Frame 0: walk + spread (1245192 and 4653091) and walk + condemn (1048585).
+    let mut f0 = vec![
+        unit_order(1245192, "MOVE_TO", Some((12, 12))),
+        unit_order(1245192, "SPREAD_RELIGION", None),
+        unit_order(4653091, "MOVE_TO", Some((25, 12))),
+        unit_order(4653091, "SPREAD_RELIGION", None),
+        unit_order(1048585, "MOVE_TO", Some((39, 11))),
+        unit_order(1048585, "CONDEMN_HERETIC", None),
+    ];
+    assert_eq!(
+        refusals.suppress_same_turn_replays(&mut f0, &state, &mut ours),
+        0
+    );
+    assert_eq!(f0.len(), 6);
+
+    // Frame 1:
+    // - 1245192 arrived at (12, 12) before f0's SPREAD settled -> duplicate SPREAD suppressed.
+    // - 4653091's move to (25, 12) was blocked so it stays at (24, 12); replaying
+    //   MOVE_TO (25, 12) + SPREAD suppresses BOTH so SPREAD is never orphaned off-site.
+    // - 1048585 arrived at (39, 11) before f0's CONDEMN settled -> duplicate CONDEMN suppressed.
+    state.frame = 1;
+    state.units[0].x = 12;
+    state.units[0].y = 12;
+    state.units[2].x = 39;
+    state.units[2].y = 11;
+    let mut f1 = vec![
+        unit_order(1245192, "SPREAD_RELIGION", None),
+        unit_order(4653091, "MOVE_TO", Some((25, 12))),
+        unit_order(4653091, "SPREAD_RELIGION", None),
+        unit_order(1048585, "CONDEMN_HERETIC", None),
+    ];
+    assert_eq!(
+        refusals.suppress_same_turn_replays(&mut f1, &state, &mut ours),
+        4
+    );
+    assert!(f1.is_empty());
+
+    // Legitimate detour on frame 2: 4653091 routes to a DIFFERENT plot (24, 13)
+    // and spreads there -> both orders survive.
+    state.frame = 2;
+    let mut f2 = vec![
+        unit_order(4653091, "MOVE_TO", Some((24, 13))),
+        unit_order(4653091, "SPREAD_RELIGION", None),
+    ];
+    assert_eq!(
+        refusals.suppress_same_turn_replays(&mut f2, &state, &mut ours),
+        0
+    );
+    assert_eq!(f2.len(), 2);
+}

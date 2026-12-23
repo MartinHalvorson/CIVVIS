@@ -10,6 +10,11 @@
 //! The host prints whole strengths and strikes with the fractions behind them,
 //! so ours are rounded to be compared. Where both agree the damage it names is
 //! compared too (`blows`): the middle of its roll, 30, at those strengths.
+//!
+//! No `preview` is asked of a city. The mod writes the host's reading beside
+//! each blow it does strike (`strike`), so the ones at a City Center are read
+//! from there and counted apart (`cities`): orders given earlier in the frame
+//! have moved that board a little.
 
 use super::*;
 
@@ -60,13 +65,13 @@ fn model_strengths(
 
 /// A recorded log played back into a copy that stops after a chosen line, so
 /// each board is read by the live game's own readers from the bytes it had.
-struct Playback {
+pub(super) struct Playback {
     path: std::path::PathBuf,
     written: usize,
 }
 
 impl Playback {
-    fn new() -> std::io::Result<Self> {
+    pub(super) fn new() -> std::io::Result<Self> {
         let folder = std::env::temp_dir().join(format!("civvis-previews-{}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         let path = folder.join("events.jsonl");
@@ -75,7 +80,7 @@ impl Playback {
     }
 
     /// The board the live game would have built after byte `end` of `raw`.
-    fn board(
+    pub(super) fn board(
         &mut self,
         raw: &str,
         end: usize,
@@ -149,6 +154,7 @@ pub(super) fn audit_previews(
     let mut same = [0usize; 2];
     let mut gap = [0.0f64; 2];
     let mut blows = [0usize; 2];
+    let mut cities = (0usize, [0usize; 2], [0.0f64; 2]);
     let mut skipped: std::collections::BTreeMap<&str, usize> = Default::default();
     let mut end = 0;
     for line in raw.split_inclusive('\n') {
@@ -165,9 +171,11 @@ pub(super) fn audit_previews(
         let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
-        if event.get("kind").and_then(|kind| kind.as_str()) != Some("preview") {
-            continue;
-        }
+        let struck = match event.get("kind").and_then(|kind| kind.as_str()) {
+            Some("preview") => false,
+            Some("strike") => true,
+            _ => continue,
+        };
         if let (None, Some(end), Some(turn)) = (
             &board,
             state_end,
@@ -223,9 +231,16 @@ pub(super) fn audit_previews(
             ))
         };
         match read() {
+            Err(_) if struck => {}
+            Ok((_, _, _, kind, ..)) if struck && kind != "city" => {}
             Err(reason) => *skipped.entry(reason).or_default() += 1,
             Ok((host, uid, ranged, kind, (civs, hp, formation, stand), theirs, ours)) => {
-                compared += 1;
+                let (count, same, gap) = if struck {
+                    (&mut cities.0, &mut cities.1, &mut cities.2)
+                } else {
+                    (&mut compared, &mut same, &mut gap)
+                };
+                *count += 1;
                 let printed = ours.map(f64::round);
                 for side in 0..2 {
                     let off = printed[side] - theirs[side];
@@ -269,6 +284,7 @@ pub(super) fn audit_previews(
             "same": same,
             "gap": gap,
             "blows": blows,
+            "cities": {"compared": cities.0, "same": cities.1, "gap": cities.2},
             "skipped": skipped,
         })
     );

@@ -421,22 +421,36 @@ of the days their games were played, and on 2026-12-23 an agent's rating moved
 200 to 600 points in one refit. So the comparison is now of games won, one
 CIVVIS strategy against five rivals of a level, on 6P Continents at Online
 speed: `strategy_elo --one-seat`, 1,152 games with the live seat's rules on
-(`--rules`), beside the real games of the 30 days before each kind's newest.
+(`--rules`) and its votes in the World Congress, beside the real games of the
+30 days before each kind's newest.
 
 | Level | Real, every victory | Simulated | Real, Diplomatic off | Simulated |
 |---|---|---|---|---|
-| Lv 8 Deity | 60 of 160 (38%) | 4% | 35 of 313 (11%) | 2% |
-| Lv 7 Immortal | 10 of 31 (32%) | 13% | 10 of 50 (20%) | 14% |
-| Lv 6 Emperor | 25 of 31 (81%) | 65% | 23 of 52 (44%) | 63% |
-| Lv 5 King | 22 of 27 (81%) | 99% | 22 of 32 (69%) | 99% |
-| Lv 4 Prince | 27 of 27 | 98% | 33 of 33 | 99% |
+| Lv 8 Deity | 60 of 160 (38%) | 53% | 35 of 313 (11%) | 15% |
+| Lv 7 Immortal | 10 of 31 (32%) | 76% | 10 of 50 (20%) | 34% |
+| Lv 6 Emperor | 25 of 31 (81%) | 86% | 23 of 52 (44%) | 75% |
+| Lv 5 King | 22 of 27 (81%) | 100% | 22 of 32 (69%) | 98% |
+| Lv 4 Prince | 27 of 27 | 100% | 33 of 33 | 99% |
 
 The simulated rates are MoonshotMaven's and HolyRoller's, weighed by the real
-games of each. Deity is where the two part: the simulated rivals launch at a
-median turn 173 and win 374 of 384 games. Our seat never won a simulated game by
-Diplomacy, on any level, where 109 of its 144 real wins with it allowed came
-that way. Unreviewed Gen AI Charts draws it
-(`data/research/simulated_levels.json`).
+games of each. The rivals are the `stock` agent with the level's bonuses, and
+no free boosts at a new era (#8891). Before that change the simulator's Deity
+rivals launched at a median turn 176, and our seat won 45% of its games with
+every victory allowed and 2% with the Diplomatic one off. They now launch at
+188 and the real ones at 186: the simulator's Deity is no longer the harder
+under either table, and with every victory allowed it is the easier. Our seat
+wins by Diplomacy in the simulator (291 of 446 wins) as in the game (109 of
+144).
+Unreviewed Gen AI Charts draws it (`data/research/simulated_levels.json`).
+
+**The seat must vote.** An agent with a victory of its own that is not
+Diplomacy sits out every World Congress session unless
+`AdvancedAi::enable_tournament_ballots` is called. `gene_screen` calls it, and
+`--one-seat` does since 2026-12-23. The tables rated above it do not: there
+HolyRoller, MoonshotMaven, TouristTrap and SiegeTheDay never vote, where
+Civilization VI makes every player vote on every proposal. The first count of
+this table was made with such a seat, and gave Deity 4% with every victory
+allowed.
 
 **Elo over time.** Every published fit is a point in
 `data/strategy_elo_history.json` (`tools/strategy_elo_history.py`: the
@@ -921,7 +935,7 @@ HolyRoller 1578, MoonshotMaven 1604):
 ## What the Civilization VI mapping does and does not prove
 
 It measures, in our engine, what each rung's *handicap* is worth: the yield
-percentages, Combat Strength, free units, era boosts and starting buildings the
+percentages, Combat Strength, free units and starting buildings the
 real game gives its AI above Prince, and the Combat Strength and experience it
 gives a person below it. Those tables are Firaxis's own rows.
 

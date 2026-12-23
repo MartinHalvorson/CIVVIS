@@ -19,6 +19,7 @@ go quiet while work is lost.
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import subprocess
@@ -226,6 +227,40 @@ class LooseFilesAreScanned(unittest.TestCase):
                                      {str(Path(tmp / "civvis-task").resolve())})
             self.assertFalse(self.stranded(rows),
                              f"a worktree must not be reported twice, got {rows}")
+
+    def test_a_partial_clone_does_not_ask_github_about_each_file(self):
+        """One question to the remote took over 75 s in the live checkout."""
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo, home = a_repo_with(tmp, {}), a_loose_home(tmp)
+            asked = tmp / "asked"
+            server = tmp / "upload-pack"
+            server.write_text(f'#!/bin/sh\necho >> "{asked}"\nexec git-upload-pack "$@"\n')
+            server.chmod(0o755)
+            for key, value in (("remote.origin.promisor", "true"),
+                               ("remote.origin.partialclonefilter", "blob:none"),
+                               ("remote.origin.uploadpack", str(server))):
+                run("git", "-C", str(repo), "config", key, value)
+            unknown = tmp / "unknown.txt"
+            unknown.write_text("in no git object\n")
+            subprocess.run(["git", "-C", str(repo), "cat-file", "-e", "1" * 40],
+                           capture_output=True)
+            self.assertTrue(asked.exists(), "fixture: git asks by itself")
+            asked.unlink()
+
+            self.assertEqual(audit.stranded_blobs(str(repo), [str(unknown)]),
+                             [str(unknown)])
+            self.assertIn("civvis-logs", self.stranded(self.scan(repo, home)))
+            self.assertFalse(asked.exists(), "the scan asked the remote")
+
+    def test_a_slow_git_call_says_so(self):
+        with TemporaryDirectory() as raw:
+            repo = a_repo_with(Path(raw), {})
+            for limit, said in ((0, True), (3600, False)):
+                with mock.patch.object(audit, "SLOW_GIT_SECONDS", limit), \
+                     mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    audit.git("rev-parse", "HEAD", repo=str(repo))
+                self.assertEqual("SLOW: 0 s in git" in err.getvalue(), said)
 
     def test_a_batch_check_of_the_wrong_length_raises(self):
         """The second alignment guard: a short batch-check clears live files.

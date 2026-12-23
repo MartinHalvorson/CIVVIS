@@ -561,6 +561,10 @@ mod great_commanders;
 pub use great_commanders::{GreatCommander, Leads};
 /// Leaders' own Combat Strength. See `game/leader_combat.rs`.
 mod leader_combat;
+/// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
+mod leader_comforts;
+/// What leaders add toward one kind of build. See `game/leader_production.rs`.
+mod leader_production;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;
@@ -1769,7 +1773,7 @@ struct VisionFrameCache {
     /// key of what that reads (`Game::standing_sight`).
     standing: std::cell::RefCell<Vec<Option<StandingSight>>>,
     /// Per seat: branch-local memo of tiles already checked for unmet contacts
-    /// while no foreign unit or city moved (`Game::record_contacts_in_sight_bounded`).
+    /// while no foreign unit or border moved (`Game::record_contacts_in_sight_bounded`).
     contacts: std::cell::RefCell<Vec<Option<ContactsMemo>>>,
     /// Memoized content hash of the diplomatic/suzerainty/alliance fields
     /// visibility actually reads, keyed on `(players.epoch_beyond_sight, turn,
@@ -1778,17 +1782,17 @@ struct VisionFrameCache {
     diplomacy_content: std::cell::RefCell<Option<(u64, u32, u64, u64)>>,
 }
 
-/// One seat's contact-scan coverage while all unmet units and cities stay put.
+/// One seat's contact-scan coverage while all unmet units and borders stay put.
 #[derive(Default)]
 struct ContactsMemo {
     unmet_mask: u64,
     unmet_units_epoch: u64,
-    city_gen: u64,
+    land_gen: u64,
     map_len: usize,
     slot_ptr: usize,
     full_frame_stamp: Option<u64>,
     checked_sight: TileBits,
-    unmet_cities: Vec<(u8, u32)>,
+    unmet_land: Vec<(u8, u32)>,
 }
 
 /// One seat's kept standing sight: the key it was drawn under, and the bits.
@@ -10541,6 +10545,11 @@ pub struct GameOptions {
     /// leave alone, and none gets their Gold at the finish line
     /// (`Game::leaves_the_aid_request`, [`Game::sends_no_aid_gift`]).
     pub ai_leaves_the_statue: bool,
+    /// ⭐ The turn from which those seats may build the Statue of Liberty
+    /// after all, as live RHAI v5 does (`gene_screen --rival-statue`). Their
+    /// answers to Aid Requests stay as they are. `None` — the default, and
+    /// every live game — is never.
+    pub ai_statue_opens: Option<u32>,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
     /// entries. Equal non-`None` values place those seats on one team.
@@ -10691,6 +10700,7 @@ impl GameOptions {
             ai_late_science_pct: None,
             ai_space_tech_floor: None,
             ai_leaves_the_statue: false,
+            ai_statue_opens: None,
             teams: Vec::new(),
             disaster_intensity: DEFAULT_DISASTER_INTENSITY,
             game_modes: BTreeSet::new(),
@@ -11903,6 +11913,9 @@ pub struct Game {
     /// `GameOptions::ai_leaves_the_statue`. `false` in older saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_leaves_the_statue: bool,
+    /// `GameOptions::ai_statue_opens`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_statue_opens: Option<u32>,
     /// The published game whose rules this world is played by. Kept on the
     /// save alongside the rest of the setup so a restart offers what was
     /// actually played, rather than today's default.
@@ -12292,6 +12305,8 @@ struct GameSer {
     ai_space_tech_floor: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ai_leaves_the_statue: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_statue_opens: Option<u32>,
     #[serde(default)]
     events: Vec<Event>,
     #[serde(default)]
@@ -12594,6 +12609,7 @@ impl From<GameSer> for Game {
             ai_late_science_pct: s.ai_late_science_pct,
             ai_space_tech_floor: s.ai_space_tech_floor,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
+            ai_statue_opens: s.ai_statue_opens,
             mods: s.mods,
             base_ruleset: s.base_ruleset,
             start_era: s.start_era,
@@ -12903,6 +12919,7 @@ impl From<Game> for GameSer {
             ai_late_science_pct: g.ai_late_science_pct,
             ai_space_tech_floor: g.ai_space_tech_floor,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
+            ai_statue_opens: g.ai_statue_opens,
             mods: g.mods,
             events: g.chronicle.events.into(),
             base_ruleset: g.base_ruleset,
@@ -13280,6 +13297,7 @@ impl Game {
             ai_late_science_pct,
             ai_space_tech_floor,
             ai_leaves_the_statue,
+            ai_statue_opens,
             teams,
             disaster_intensity,
             game_modes,
@@ -13448,6 +13466,7 @@ impl Game {
             ai_late_science_pct,
             ai_space_tech_floor,
             ai_leaves_the_statue,
+            ai_statue_opens,
             base_ruleset,
             start_era,
             future_era,
@@ -14216,9 +14235,11 @@ impl Game {
     /// [`GameOptions::ai_leaves_the_statue`]: the Statue of Liberty, for a
     /// handicapped AI major. Such a seat is offered no site for it, so no
     /// production writer, Builder charge or Great Engineer of its own can go
-    /// into it. Always false when the option is unset.
+    /// into it. Always false when the option is unset, and from the turn
+    /// [`GameOptions::ai_statue_opens`] names.
     pub fn wonder_left_to_others(&self, pid: usize, wonder: Name) -> bool {
         self.ai_leaves_the_statue
+            && self.ai_statue_opens.is_none_or(|opens| self.turn < opens)
             && wonder == crate::name!("statue_of_liberty")
             && self.calibrated_rival_seat(pid)
     }
@@ -16796,9 +16817,12 @@ impl Game {
                 {
                     bonus += 0.15;
                 }
-                if spec.class == "military" && self.dedication_active(pid, "to_arms") {
-                    // POLICY_TO_ARMS_GA_PRODUCTION ships 25, not 15.
-                    bonus += 0.25;
+                // COMMEMORATION_MILITARY_GA_PRODUCTION: 15, support units too.
+                // (POLICY_TO_ARMS_GA_PRODUCTION's 25 is Dramatic Ages' card.)
+                if matches!(spec.class.as_str(), "military" | "support")
+                    && self.dedication_active(pid, "to_arms")
+                {
+                    bonus += 0.15;
                 }
                 if unit == "builder" {
                     bonus +=
@@ -16875,12 +16899,6 @@ impl Game {
                 }
                 if unit == "spy" {
                     bonus += self.policy_effect(pid, crate::name!("spy_production_pct")) / 100.0;
-                }
-                if spec.ranged_strength > 0.0
-                    && spec.class == "military"
-                    && self.has_ability(pid, "ta_seti")
-                {
-                    bonus += 0.5; // Nubia: Ta-Seti
                 }
                 if spec.class == "military" {
                     let early_pct =
@@ -16982,15 +17000,6 @@ impl Game {
                 }
                 let civ_pct = match family.as_str() {
                     "dam" => self.civ_effect(pid, crate::name!("dam_district_production_pct")),
-                    "encampment" => {
-                        self.civ_effect(pid, crate::name!("encampment_district_production_pct"))
-                    }
-                    "holy_site" => {
-                        self.civ_effect(pid, crate::name!("holy_site_district_production_pct"))
-                    }
-                    "theater_square" => {
-                        self.civ_effect(pid, crate::name!("theater_square_district_production_pct"))
-                    }
                     other => {
                         const SUFFIX: &str = "_district_production_pct";
                         let mut buf = [0u8; 96];
@@ -17046,6 +17055,12 @@ impl Game {
                             .policy_effect(pid, crate::name!("renaissance_wonder_production_pct"))
                             / 100.0;
                     }
+                }
+                // COMMEMORATION_INDUSTRIAL_GA_INDUSTRIALINFORMATION.
+                if self.dedication_active(pid, "heartbeat_of_steam")
+                    && (4..=7).contains(&self.wonder_era(wonder))
+                {
+                    bonus += 0.10;
                 }
                 if self.has_ability(pid, "iteru") && self.map.tiles[pos].has_river() {
                     bonus += 0.15; // Egypt: Iteru (river cities)
@@ -17162,7 +17177,10 @@ impl Game {
             }
             _ => {}
         }
-        // Civilization percentages are declared in civs.json. Mali's
+        if let Some(item) = item {
+            bonus += self.leader_production_pct(pid, city, item) / 100.0;
+        }
+        // Other civilization percentages are declared in civs.json. Mali's
         // TRAIT_LESS_BUILDING_PRODUCTION scales the rate with item bonuses.
         // Under Limes a Castle at 12 Production earned 17 progress at t140
         // of civvis-t11-20261208T215049Z (12 x 2 x 0.7, rounded).

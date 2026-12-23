@@ -69,7 +69,7 @@
       if (text != null) node.textContent = text;
       return node;
     };
-    const count = (n) => Number(n).toLocaleString("en-US");
+    const count = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     const figure = (x) => (x.bound === "upper" ? "≤" : x.bound === "lower" ? "≥" : "") + Math.round(x.elo);
     const SAYS = { continents6: "6P Continents, every victory on", continents6_no_diplo: "6P Continents, Diplomatic victory off",
       continents6_no_diplo_religion: "6P Continents, Diplomatic and Religious victories off",
@@ -86,12 +86,12 @@
     const NONE = "(none)";
     const CHEAT_STEPS = {
       0: "Plays under base Prince rules with no AI-only bonuses.",
-      1: "King (1 step): +8% Science/Culture/Faith, +20% Production/Gold, +1 Combat Strength, +10% unit XP, 1 free era boost, +1 Warrior, +1 Builder.",
-      2: "Emperor (2 steps): +16% Science/Culture/Faith, +40% Production/Gold, +2 Combat Strength, +20% unit XP, 2 free era boosts, +2 Warriors, +1 Builder, +1 Settler.",
-      3: "Immortal (3 steps): +24% Science/Culture/Faith, +60% Production/Gold, +3 Combat Strength, +30% unit XP, 3 free era boosts, +3 Warriors, +2 Builders, +1 Settler.",
-      4: "Deity (4 steps): +32% Science/Culture/Faith, +80% Production/Gold, +4 Combat Strength, +40% unit XP, 4 free era boosts, +4 Warriors, +2 Builders, +2 Settlers.",
-      5: "Lv 9 (5 steps): +40% Science/Culture/Faith, +100% Production/Gold, +5 Combat Strength, +50% unit XP, 5 free era boosts, +5 Warriors, +3 Builders, +2 Settlers.",
-      6: "Lv 10 (6 steps): +48% Science/Culture/Faith, +120% Production/Gold, +6 Combat Strength, +60% unit XP, 6 free era boosts, +6 Warriors, +3 Builders, +3 Settlers.",
+      1: "King (1 step): +8% Science/Culture/Faith, +20% Production/Gold, +1 Combat Strength, +10% unit XP, +1 Warrior, +1 Builder.",
+      2: "Emperor (2 steps): +16% Science/Culture/Faith, +40% Production/Gold, +2 Combat Strength, +20% unit XP, +2 Warriors, +1 Builder, +1 Settler.",
+      3: "Immortal (3 steps): +24% Science/Culture/Faith, +60% Production/Gold, +3 Combat Strength, +30% unit XP, +3 Warriors, +2 Builders, +1 Settler.",
+      4: "Deity (4 steps): +32% Science/Culture/Faith, +80% Production/Gold, +4 Combat Strength, +40% unit XP, +4 Warriors, +2 Builders, +2 Settlers.",
+      5: "Lv 9 (5 steps): +40% Science/Culture/Faith, +100% Production/Gold, +5 Combat Strength, +50% unit XP, +5 Warriors, +3 Builders, +2 Settlers.",
+      6: "Lv 10 (6 steps): +48% Science/Culture/Faith, +120% Production/Gold, +6 Combat Strength, +60% unit XP, +6 Warriors, +3 Builders, +3 Settlers.",
     };
     const cheatSaid = (r) => "Scale of Cheating " + r.cheat + (r.cheat > 0 ? " (" + stars(r.cheat) + ")" : " (none)")
       + "\n" + (r.cheat_note || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince."));
@@ -131,7 +131,8 @@
       const who = r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + (SAYS[key] || key) + ", CIVVIS self-play";
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
       if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
-      if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at;
+      if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
+        + bounded(x, "never beaten there", "no win there yet");
       return who + ": " + figure(x) + (floored(x) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
         + bounded(x, floored(x) ? "Lv 4 Prince won none there" : "never beaten there", "no win there yet");
     };
@@ -201,10 +202,11 @@
       const column = columnOf(state.sort), gaps = column.lead ? Object.keys(column.lead.gaps).map((id) => behind(strategy(id), state.sort)).filter(Boolean) : [];
       if (!gaps.length || !state.fair) return "";
       const clear = gaps.filter((g) => g.clear).map((g) => g.name), open = gaps.filter((g) => !g.clear).map((g) => g.name);
-      const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " leads the CIVVIS strategies, but ");
-      if (!open.length) return first + (clear.length > 2 ? "every other CIVVIS strategy" : listOf(clear)) + ".";
+      const group = state.cheat ? "no-cheat CIVVIS" : "CIVVIS";
+      const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " leads the " + group + " strategies, but ");
+      if (!open.length) return first + (clear.length > 2 ? "every other " + group + " strategy" : listOf(clear)) + ".";
       if (!clear.length) return first + (open.length > 2 ? "all " + (NUMBER[open.length] || open.length) + " others are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
-      return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " CIVVIS strategies are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
+      return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " " + group + " strategies are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
     };
     // What each mark on the table says, and whether it is on it.
     const marks = (listed) => {

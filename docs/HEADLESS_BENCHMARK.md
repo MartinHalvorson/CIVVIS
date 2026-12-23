@@ -161,7 +161,42 @@ A new record is a new run. Nothing is edited.
 
 ## The record
 
-The first runs, 2026-12-10, on an M5 Max (MacBook Pro, 18 cores, 128 GB,
+**Fastest latency: 0.32 s.** One 2P Pangaea duel, a seat at a time, won by
+religion on turn 79 (2026-12-23).
+
+**Highest throughput** is on the
+[Performance page](https://civvis.ai/charts/civvis-performance/#perf-headless),
+which reads it off the self-play benchmark hour every six hours. The two
+smaller games have not been run on every core since 2026-12-10.
+
+### Latency again, 2026-12-23
+
+On an M4 Max (MacBook Pro, 16 cores, 128 GB, mains power), build
+`e3b38c4999`, main of that day, run once and recorded whole. The fastest of
+twelve games and the middle one, with the middle one of 2026-12-10:
+
+| Game | A seat at a time, one thread | Every seat at once |
+| --- | --- | --- |
+| 6P Continents | 1.86 s, middle 3.21 s (was 28.11 s) | 1.19 s, middle 1.67 s (was 8.84 s) |
+| 4P Tennis Ball | 1.02 s, middle 1.98 s (was 14.20 s) | 0.94 s, middle 1.16 s (was 7.47 s) |
+| 2P Pangaea duel | 0.32 s, middle 0.94 s (was 5.30 s) | 0.33 s, middle 0.85 s (was 3.06 s) |
+
+- **The standard game is 8.8 times as fast, and its turn 7.2 times.** A turn
+  went from 123.5 ms to 17.2 ms. The rest is a shorter game: the same twelve
+  seeds end after 174 turns where they took 217.
+- **It was not the machine.** The chip is the older of the two.
+- **Planning at once is worth less than it was.** It was three times faster
+  for the standard game and is 1.9 times now, on six threads. It uses 6.5 s
+  of processor time a game against 3.1 s on one thread, where the two were
+  level before. For the duel it is within the luck of twelve games.
+- **Launching is no longer nothing.** It still costs about 0.12 s, which is a
+  third of the fastest duel.
+- **The machine was not quiet.** A live Civilization VI game and other
+  sessions' work had 1.9 to 4.2 cores between them, about as on 2026-12-10.
+
+### The first runs, 2026-12-10
+
+These were on an M5 Max (MacBook Pro, 18 cores, 128 GB,
 mains power), build `0d32f97250`, main of that day.
 
 **Fastest latency: 0.74 s.** One 2P Pangaea duel with both seats planning at

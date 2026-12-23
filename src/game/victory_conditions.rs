@@ -3781,8 +3781,8 @@ fn housing_uses_palace_aqueduct_lighthouse_and_exact_growth_bands() {
     let harbor = install_test_district(&mut g, cid, "harbor");
     assert_eq!(
         g.city_housing(&g.cities[&cid]),
-        6.0,
-        "a coastal Lighthouse supplies 2 total Housing, plus the Palace"
+        7.0,
+        "a coastal Lighthouse supplies 3 total Housing, plus the Palace"
     );
 
     g.cities
