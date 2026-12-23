@@ -368,6 +368,19 @@ jobs:
           echo "stable lane: $stable"
           echo "test lane:   $head"
 
+      - name: Name the compiler
+        id: compiler
+        run: echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      # What the compiler is told about a game: which code runs, and how often
+      # (tools/engine_profile.py). The newest one this compiler made, by
+      # engine-profile-auto-daily. With none, the engine is built without.
+      - name: The newest record of a game this compiler can read
+        uses: actions/cache/restore@v4
+        with:
+          path: engine-profile
+          key: engine-profile-${{ steps.compiler.outputs.key }}-
+          restore-keys: engine-profile-${{ steps.compiler.outputs.key }}-
+
       # A revision's engine is built once. The promoted lane is built from
       # one revision for hours of half-hourly runs, and compiling its engine
       # was 385 s of each of them, for the same file every time
@@ -390,7 +403,7 @@ jobs:
         run: |
           mkdir -p engines/stable
           had="$(ls engines/stable | sort)"
-          ./beta/publish.sh --commit "${{ steps.lanes.outputs.stable }}" --out "$PWD/lane-stable" --symbols-out "$PWD/wasm-symbols/stable" --engine-cache "$PWD/engines/stable"
+          ./beta/publish.sh --commit "${{ steps.lanes.outputs.stable }}" --out "$PWD/lane-stable" --symbols-out "$PWD/wasm-symbols/stable" --engine-cache "$PWD/engines/stable" --engine-profile "$PWD/engine-profile/engine.profdata"
           [ "$(ls engines/stable | sort)" = "$had" ] || echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Keep the engine the stable lane built
@@ -419,7 +432,7 @@ jobs:
             cp -R lane-stable lane-test
             cp -R wasm-symbols/stable wasm-symbols/test
           else
-            ./beta/publish.sh --commit "${{ steps.lanes.outputs.head }}" --out "$PWD/lane-test" --symbols-out "$PWD/wasm-symbols/test" --engine-cache "$PWD/engines/test"
+            ./beta/publish.sh --commit "${{ steps.lanes.outputs.head }}" --out "$PWD/lane-test" --symbols-out "$PWD/wasm-symbols/test" --engine-cache "$PWD/engines/test" --engine-profile "$PWD/engine-profile/engine.profdata"
           fi
           [ "$(ls engines/test | sort)" = "$had" ] || echo "built=true" >> "$GITHUB_OUTPUT"
 

@@ -1759,7 +1759,7 @@ class Page(unittest.TestCase):
             r'<button type="button" data-window="3" aria-pressed="false">(?:Last |<span class="res-wide">Last </span>)3 days</button>\s*)?'
             r'<button type="button" data-window="7" aria-pressed="(true|false)">(?:Last |<span class="res-wide">Last </span>)7 days</button>\s*'
             r'<button type="button" data-window="30" aria-pressed="(true|false)">(?:Last |<span class="res-wide">Last </span>)30 days</button>\s*'
-            r'<button type="button" data-window="all" aria-pressed="(true|false)">Every game</button>\s*</div>',
+            r'<button type="button" data-window="all" aria-pressed="(true|false)">(?:Every game|All)</button>\s*</div>',
             PAGE,
             re.S,
         )
@@ -1800,7 +1800,7 @@ class Page(unittest.TestCase):
 
         self.assertEqual(
             offered("self_play"),
-            [("1", "Last 1 day"), ("3", "Last 3 days"), ("7", "Last 7 days"), ("30", "Last 30 days"), ("all", "Every game")],
+            [("1", "Last 1 day"), ("3", "Last 3 days"), ("7", "Last 7 days"), ("30", "Last 30 days"), ("all", "All")],
         )
         self.assertEqual(offered("ai"), [("7", "Last 7 days"), ("30", "Last 30 days"), ("all", "Every game")])
         # The record holds what the control offers, under the same names.
@@ -1990,11 +1990,23 @@ class Page(unittest.TestCase):
         # the charts of the games against the AI keep the plain count.
         self.assertIn(
             'if (s && chart.kind === "self_play") {\n'
-            '        tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " · " + days(s.w));',
+            '        tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " sampled · " + days(s.w));',
             PAGE,
         )
         self.assertIn(".res-kind-title .res-big-count { display: inline-block;", PAGE)
         self.assertRegex(PAGE, r"\.res-kind-title \.res-big-count \{[^}]*color: #fff; font-size: 20px; font-weight: 800;")
+
+    def test_the_self_play_sample_is_not_called_every_game(self):
+        """Past the snapshot the chart holds the timed hours alone
+        (`hour_groups`), one in six, and the chart under it every batch:
+        121,387 games and 777,787 for one week. Until 2026-12-23 the page
+        said it counted every game."""
+        side = PAGE[PAGE.index('id="res-side-self_play"') : PAGE.index('id="res-side-ai"')]
+        self.assertNotIn("Every game", side)
+        note = " ".join(PAGE[PAGE.index("Games that ended in a victory, by the turn") :].split("</p>")[0].split())
+        self.assertIn("Self-play&#8217;s turns are a sample: one timed hour of games in about every six", note)
+        self.assertIn("count the batches in full", note)
+        self.assertNotIn("Every game that ended in a victory", PAGE)
 
     def test_the_benchmark_stands_over_the_graphs_as_three_tables(self):
         # Operator 2026-11-23: "at the top of win analytics, we should have a
