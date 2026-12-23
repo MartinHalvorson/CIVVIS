@@ -532,7 +532,7 @@ function fitFullWorldView(preservePresentation = false) {
   const halfWidth = S * SQ3 / 2, halfHeight = S;
   minX -= halfWidth; maxX += halfWidth;
   minY -= halfHeight; maxY += halfHeight;
-  const frame = observedFrameRect();
+  const frame = state.map.zones ? mapFocusBounds() : observedFrameRect();
   const padding = Math.min(32, (frame.right - frame.left) * .06,
                            (frame.bottom - frame.top) * .08);
   const usableWidth = Math.max(1, frame.right - frame.left - padding * 2);
@@ -759,6 +759,7 @@ function setObservedPlayersView(smooth = false) {
   // of it is being watched. A seat has seen the ground it walked and nothing
   // else, so opening on the globe put a new single-player game on a stage with
   // none of that seat's own ground anywhere on it — a blank map on turn one.
+  if (state?.map?.zones && !watched) return fitFullWorldView();
   const landmass = isPangaeaOverview(state) ? mainLandmassTiles() : [];
   if (planetMap() && !watched && !landmass.length) { fitPlanetView(); return; }
   const anchors = landmass.length ? landmass : watched
@@ -877,4 +878,93 @@ function mainLandmassAnchor() {
     const score = dx * dx + (tile.pos[1] - centerRow) ** 2;
     return !best || score < best.score ? { tile, score } : best;
   }, null).tile;
+}
+
+function portalTrailSegments(path) {
+  const segments = [];
+  let first = 0;
+  for (let i = 1; i <= path.length; i++) {
+    if (i < path.length && hexDistUI(path[i - 1], path[i]) <= 1) continue;
+    if (i - first >= 2) segments.push(path.slice(first, i));
+    first = i;
+  }
+  return segments;
+}
+
+// Gates are public geometry, like a map edge. Terrain and units still come
+// only from the player's own chart. Leave the gaps between disks empty.
+function portalCell(q, r) {
+  for (const zone of state.map.zones) {
+    const x = q - zone.center[0], y = r - zone.center[1];
+    if (Math.max(Math.abs(x), Math.abs(y), Math.abs(x+y)) > zone.radius) continue;
+    if (x*x + x*y + y*y <= (zone.radius - 1)**2) return true;
+    return zone.gates.some(gate => gate.tiles.some(([a, b]) => a === q && b === r));
+  }
+  return false;
+}
+
+// Paint the full threshold on the ground. Keep the numbers upright and
+// outside the playable tiles, even when zoomed out to the whole board.
+const portalBadges = [];
+function drawPortalZones() {
+  portalBadges.length = 0;
+  const zones = state.map.zones;
+  const pitch = cameraTiltProjection();
+  function screen(pos) {
+    const [x, y] = hexXY(...pos);
+    return [MAPW / 2 + x * cam.scale, MAPH / 2 + y * cam.scale * pitch];
+  }
+  const tileSize = S * cam.scale;
+  const badge = Math.min(14, Math.max(8, tileSize * 1.55));
+  cx.save();
+  cx.lineJoin = "round";
+  for (const zone of zones) {
+    for (const gate of zone.gates) {
+      for (const pos of gate.tiles) {
+        const [x, y] = hexXY(...pos);
+        const tile = TMAP.get(key(pos));
+        hexPath(x, y - (tile ? elev(tile) : 0), S * .92);
+        cx.fillStyle = "rgba(30,223,224,.2)"; cx.fill();
+        cx.lineWidth = Math.max(2.6 / cam.scale, S * .16);
+        cx.strokeStyle = "#082c3c"; cx.stroke();
+        cx.lineWidth = Math.max(1.2 / cam.scale, S * .085);
+        cx.strokeStyle = "#6ef9f2"; cx.stroke();
+      }
+    }
+  }
+  cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  cx.textAlign = "center"; cx.textBaseline = "middle";
+  zones.forEach((zone, index) => {
+    const [x, y] = screen(zone.center);
+    const span = zone.radius * tileSize;
+    if (x < -2*span - 40 || x > MAPW + 2*span + 40 ||
+        y < -2*span - 40 || y > MAPH + 2*span + 40) return;
+    const [q, r] = zone.center;
+    const [left, top] = screen([q - zone.radius / 2, r - zone.radius]);
+    const title = span > 54 ? "ZONE " + (index + 1) : String(index + 1);
+    cx.font = "700 " + Math.round(badge * 1.23) + "px system-ui, sans-serif";
+    const w = cx.measureText(title).width + 14;
+    cx.beginPath();
+    cx.roundRect(left - 3, top - badge, w, badge * 2, 5);
+    cx.fillStyle = "#101b28"; cx.fill();
+    cx.lineWidth = 1.3; cx.strokeStyle = "#e6ba6a"; cx.stroke();
+    cx.fillStyle = "#ffdf9e"; cx.fillText(title, left - 3 + w / 2, top);
+    for (const gate of zone.gates) {
+      const lane = Math.floor(gate.tiles.length / 2);
+      const [gx, gy] = screen(gate.tiles[lane]);
+      const dx = gx - x, dy = gy - y;
+      const out = (tileSize + badge + 3) / Math.max(1, Math.hypot(dx, dy));
+      const bx = gx + dx * out, by = gy + dy * out;
+      if (bx < -badge || bx > MAPW + badge || by < -badge || by > MAPH + badge) continue;
+      const back = zones[gate.to - 1].gates.find(g => g.to === index + 1);
+      portalBadges.push({x:bx, y:by, radius:badge, dest:back.tiles[lane]});
+      cx.beginPath(); cx.moveTo(gx, gy); cx.lineTo(bx, by);
+      cx.strokeStyle = "#70f7ee"; cx.lineWidth = 1.6; cx.stroke();
+      cx.beginPath(); cx.arc(bx, by, badge, 0, 2 * Math.PI);
+      cx.fillStyle = "#073440"; cx.fill(); cx.stroke();
+      cx.fillStyle = "#eeffff";
+      cx.fillText(String(gate.to), bx, by, badge * 1.6);
+    }
+  });
+  cx.restore();
 }

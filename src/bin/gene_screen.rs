@@ -1258,6 +1258,9 @@ fn rival_seat_on(
     // where our seats plan on the nodes the host has shown them. See
     // `AdvancedAi::set_rival_knows_the_drawn_tree`.
     ai.set_rival_knows_the_drawn_tree();
+    // ...and leaves the Fertility Rites pantheon, with its free Builder, to
+    // us. See `AdvancedAi::set_rival_leaves_fertility_rites`.
+    ai.set_rival_leaves_fertility_rites();
     if pace {
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }
@@ -12669,8 +12672,14 @@ mod tests {
     #[test]
     fn chairs_without_era_boosts_keep_the_rest_of_the_handicap() {
         let mut world = Game::new_full(2, 24, 16, 77_000_001, 250, 0, false);
+        // The shipped rungs grant none since 2026-12-23; a mod's may.
+        for rung in ["immortal", "deity"] {
+            let rules = std::sync::Arc::make_mut(&mut world.rules);
+            let spec = rules.difficulties.get_mut(rung).unwrap();
+            assert_eq!(spec.ai_era_boosts, 0, "{rung} ships none");
+            spec.ai_era_boosts = 4;
+        }
         let before = world.rules.difficulties["deity"].clone();
-        assert!(before.ai_era_boosts > 0, "the engine still grants them");
         without_era_boosts(&mut world, "deity");
         let after = &world.rules.difficulties["deity"];
         assert_eq!(after.ai_era_boosts, 0);

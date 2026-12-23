@@ -408,21 +408,38 @@ impl Game {
             && !self.strike_blocked(uid, target)
     }
 
-    /// Whether this ranged unit shares a City Center with another of its
-    /// owner's combat units. The host offers such a unit no targets: across 70
-    /// live logs (2026-11-10), 657 of 746 of those shots were refused, against
-    /// 3% for a shooter alone on its tile. It can fire once one of them leaves.
+    /// A City Center has a land and a naval combat slot. Both occupants
+    /// can fire, as in the two hits on a Frigate in the turn 83 port test.
+    /// Keep the block when either slot is overfull, even if the shooter
+    /// itself is alone in its slot. Based aircraft have their own capacity.
     pub(crate) fn shooter_stacked_in_city(&self, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
         };
-        self.city_at(unit.pos).is_some()
-            && self.unit_ids_at(unit.pos).iter().any(|other| {
-                let other_unit = &self.units[other];
-                *other != uid
-                    && other_unit.owner == unit.owner
-                    && self.rules.units[other_unit.kind].strength > 0.0
-            })
+        if self.city_at(unit.pos).is_none() {
+            return false;
+        }
+        let mut other_layer_occupied = false;
+        for &other in self.unit_ids_at(unit.pos) {
+            if other == uid {
+                continue;
+            }
+            let peer = &self.units[&other];
+            let spec = &self.rules.units[peer.kind];
+            if peer.owner != unit.owner
+                || spec.strength <= 0.0
+                || spec.domain.as_deref() == Some("air")
+            {
+                continue;
+            }
+            if other_layer_occupied
+                || self.shares_stacking_layer(&self.rules.units[unit.kind], spec)
+            {
+                return true;
+            }
+            other_layer_occupied = true;
+        }
+        false
     }
 
     /// Whether the host refused exactly this strike earlier in the current

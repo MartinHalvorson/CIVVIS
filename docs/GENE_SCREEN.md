@@ -90,7 +90,7 @@ plays the binary's defaults: `--difficulty` falls back to
 `civvis::game::default_difficulty()`, which is `prince`, and `--handicap all`
 gives the rung to every major alike. A rung reaches a major only through
 `Game::takes_handicap`: the yield percentages, Combat Strength, experience,
-bonus start units and era boosts of `data/difficulties.json`. Prince's row
+and bonus start units of `data/difficulties.json`. Prince's row
 carries none of them. In the ledger's games the difficulty therefore changes
 nothing for any major. What is left is the city-states' two starting
 Warriors (one more per rung from Emperor up), and the genes that read the
@@ -325,9 +325,18 @@ Divine Spark, so it was ours for nothing:
 On 120 fresh paired Deity maps a lane, our seat now holds 0.40 (Religion) and
 0.58 (Science) fewer cities at t40, and makes 2.3 and 3.9 less Production. Its
 wins do not move clearly (38 to 44, z 1.1, and 108 to 103, z -1.2). Rows from
-before and after are not comparable. In every simulated field the chairs also
-take Fertility Rites early, and our seat is left with God of the Sea; live, it
-gets Fertility Rites and its free Builder in 76 of 103 games.
+before and after are not comparable.
+
+**Rival chairs ask for Fertility Rites last since 2026-12-23**
+(`AdvancedAi::set_rival_leaves_fertility_rites`; `oldguard`,
+`firaxis-faithful` and the RHAI fields). RHAI weighs that pantheon at 1 to 3 in
+every strategy, and in 72 live games at Emperor and above a rival held it in 3.
+Our seat took it, with its free Builder, in 57. The chairs asked for it second
+or third, which left our seat with God of the Sea. On 120 fresh paired Deity maps
+a field, our seat now holds it at t30 in 91% (`oldguard`) and 93% (RHAI lanes),
+from 1%, and has 0.32 and 0.43 Builders at t20, from 0.15 and 0.17 (live 0.74).
+It wins 58% on `oldguard`, from 42% (z 3.1). Rows from before and after are not
+comparable.
 
 **War is what costs the seat its games here.** On Science seats with Diplomatic
 closed it wins 26% with no war pace (77 of 300), 14% at pace 100 (28 of 200), 11% at 200,
@@ -3333,8 +3342,8 @@ one rival and not another.
 `--difficulty emperor` hands the rung's bonuses to **every** major alike,
 because the screen declares no seat human — six equally boosted seats, which is
 not what the live Civilization VI seat meets: there *we* get nothing at Emperor
-and every rival AI gets +16% science/culture, +40% production/gold, the bonus
-start units and the era boosts. The recipe for that shape is
+and every rival AI gets +16% science/culture, +40% production/gold and the
+bonus start units. The recipe for that shape is
 
 ```
 gene_screen --games N --difficulty emperor --rivals firaxis-mix --handicap rivals --rival-chairs 5 --out rows.jsonl
@@ -3492,7 +3501,7 @@ Two opt-in knobs, both for `--rivals firaxis-faithful` only, and both needed:
   handicapped rival chairs play a lower rung's **yield bonus**
   (`ai_yield_pct`), named outright or `N` rungs below each game's rung.
   Every discrete grant stays on the game's rung: the bonus start units (the
-  Immortal Settler), the era boosts, combat strength and experience — the rows
+  Immortal Settler), combat strength and experience — the rows
   `DebugGameplay.sqlite` says the live AI receives. Only the percentage moves,
   because the measured difference is conversion: the live Firaxis AI turns its
   +60% Production into a rival that holds 22.9 Production a city at turn 80;
