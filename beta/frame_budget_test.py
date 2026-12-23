@@ -1020,6 +1020,80 @@ class StandingsMapHeight(unittest.TestCase):
         self.assertIn("if (!HUD_LAYOUT.players) pickPlayerHudHeight();", after)
 
 
+class OpenLogsKeepTheirRows(unittest.TestCase):
+    """The AI strategy and event logs hold up to 240 entries, and a turn adds a
+    few. Writing them all again each turn held a slow computer at 7 frames a
+    second for as long as one of the two was open."""
+
+    # A list whose entries are `<r name>` elements, and a count of what is made.
+    LIST = """
+let made = 0, whole = 0;
+class Row { constructor(html) { made++; this.html = html; this.parentNode = null; }
+  remove() { const all = this.parentNode.children; all.splice(all.indexOf(this), 1); this.parentNode = null; }
+  insertAdjacentHTML(where, html) { this.parentNode.put(this.parentNode.children.indexOf(this), html); } }
+class List { children = [];
+  get childElementCount() { return this.children.length; }
+  put(at, html) { const rows = (html.match(/<r [^>]*>/g) || []).map(row => new Row(row)); for (const row of rows) row.parentNode = this; this.children.splice(at, 0, ...rows); }
+  set innerHTML(html) { whole++; for (const row of this.children) row.parentNode = null; this.children = []; this.put(0, html); }
+  insertAdjacentHTML(where, html) { this.put(this.children.length, html); }
+  get text() { return this.children.map(row => row.html).join(""); } }
+"""
+
+    def test_a_turn_makes_only_the_entries_it_adds(self):
+        out = node(self.LIST + function("app_setup.js", "writeListRows") + """
+}
+let seed = 7; const roll = n => { seed = (seed * 48271) % 0x7fffffff; return (seed >>> 7) % n; };
+const el = new List(), log = []; let id = 0, wrong = 0, lost = 0, spare = 0, shown = [];
+for (let turn = 1; turn <= 300; turn++) {
+  // A turn's own entries read forwards and the turns backwards, 40 at most; now and then the reader filters.
+  const some = roll(6); for (let i = 0; i < some; i++) log.push({id: ++id, turn});
+  if (!roll(4) && log.length) log.push({id: ++id, turn: log.at(-1).turn});
+  const kind = roll(12) ? 0 : 2, kept = log.filter(e => !kind || e.id % kind).sort((a, b) => b.turn - a.turn || a.id - b.id).slice(0, 40);
+  const rows = kept.map(e => `<r ${e.id}>`), before = new Map(el.children.map(row => [row.html, row])), count = made;
+  writeListRows(el, rows);
+  if (el.text !== rows.join("")) wrong++;
+  if (el.children.some(row => before.has(row.html) && before.get(row.html) !== row)) lost++;
+  spare += made - count - rows.filter(html => !before.has(html)).length;
+}
+const settled = made; writeListRows(el, el.children.map(row => row.html));
+console.log(JSON.stringify({wrong, lost, spare, whole, idle: made - settled}));
+""")
+        self.assertEqual(out, {"wrong": 0, "lost": 0, "spare": 0, "whole": 1, "idle": 0})
+
+    def test_a_list_written_by_someone_else_or_in_odd_pieces_is_written_whole(self):
+        out = node(self.LIST + function("app_setup.js", "writeListRows") + """
+}
+const el = new List(), got = [], write = rows => { const count = whole; writeListRows(el, rows); got.push([el.text === rows.join(""), whole - count]); };
+write(["<r 1>"]); el.innerHTML = "<r empty>"; write(["<r 1>"]);        // the empty state took its place
+write(["<r 3>", "<r 2>"]); write(["<r 4><r 5>", "<r 3>"]);             // an entry of two elements
+write(["<r 6>", "<r 4><r 5>", "<r 3>"]); write(["<r 6>"]); write(["<r 7>", "<r 6>", "<r 1>"]);
+write(["<r 1>", "<r 7>"]);                                              // the order turned round
+write([]); write(["<r 1>"]);
+console.log(JSON.stringify(got));
+""")
+        self.assertEqual([row[0] for row in out], [True] * len(out))
+        self.assertEqual([row[1] for row in out], [1, 1, 1, 1, 1, 1, 0, 0, 1, 1])
+
+    def test_an_entry_of_the_strategy_log_is_written_out_once(self):
+        out = node(
+            "let made = 0; const reasonItemHtml = t => `${++made}:${t.id}`, reasonRowsMade = new WeakMap();\n"
+            + function("app_setup.js", "reasonRow") + """
+}
+const thought = {id: 5}, first = reasonRow(thought, "red");
+console.log(JSON.stringify([first, reasonRow(thought, "red"), reasonRow(thought, "blue"), reasonRow({...thought}, "blue")]));
+""")
+        self.assertEqual(out, ["1:5", "1:5", "2:5", "3:5"])
+
+    def test_entries_out_of_sight_are_skipped_only_while_the_list_rests_at_its_top(self):
+        # Scrolled, every entry has its real height: one added above must not move the text being read.
+        draw = function("app.js", "drawReasoning")
+        self.assertIn('el.classList.toggle("at-top", !keepViewport);', draw)
+        self.assertLess(draw.index("anchor = ["), draw.index('toggle("at-top"'))
+        self.assertLess(draw.index('toggle("at-top"'), draw.index("writeListRows("))
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn(".reason-list.at-top > .reason-item { content-visibility: auto;", page)
+
+
 class WorldSpinPace(unittest.TestCase):
     """The world's turn is owed the time a late frame took (2026-12-11).
 
@@ -2692,7 +2766,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             # 3. Open log panels: WorldPolitics, WarLog, Reasoning, Events
             "let politicsPatches = 0, politicsKeyWrites = 0, warWrites = 0, reasonWrites = 0, eventWrites = 0, dsWrites = 0;\n"
             "const makeDs = () => new Proxy({}, { set(t, k, v) { dsWrites++; t[k] = v; return true; }, deleteProperty(t, k) { delete t[k]; return true; } });\n"
-            "const makeBox = (onWrite) => ({ dataset: makeDs(), scrollTop: 0, hidden: false, textContent: '', title: '',\n"
+            "const makeBox = (onWrite) => ({ dataset: makeDs(), classList: {toggle() {}}, scrollTop: 0, hidden: false, textContent: '', title: '',\n"
             "  set innerHTML(v) { onWrite(v); }, querySelector: () => null, querySelectorAll: () => [] });\n"
             "const polList = makeBox(() => {}), polScope = makeBox(() => {}), polKey = makeBox(() => { politicsKeyWrites++; }), polCav = makeBox(() => {});\n"
             "const warEl = makeBox(() => { warWrites++; }), warScope = makeBox(() => {});\n"
@@ -2731,6 +2805,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const reasonEscape = s => s, strategyMetaHtml = (a) => a, reasonItemHtml = t => `<div data-thought-id='${t.id}'></div>`;\n"
             "const heldEv = [{id: 1, turn: 1, icon: '*', text: 'Hi', important: false, tone: ''}];\n"
             "const eventsFor = () => heldEv, eventMatchesFilters = () => true;\n"
+            "const reasonTint = () => '#fff', reasonRowsMade = new WeakMap();\n"
+            + function("app_setup.js", "reasonRow") + "\n}\n"
+            + function("app_setup.js", "writeListRows") + "\n}\n"
             + function("app.js", "drawReasoning") + "\n}\n"
             + function("app.js", "drawEvents") + "\n}\n"
             + function("app.js", "applyLogFilter") + "\n}\n"

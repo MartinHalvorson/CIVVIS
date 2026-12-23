@@ -4338,6 +4338,45 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
   return true;
 }
 
+// The markup of one entry of the AI strategy log, made once: a turn adds a few
+// and shows 240.
+const reasonRowsMade = new WeakMap();
+function reasonRow(thought, tint) {
+  const made = reasonRowsMade.get(thought);
+  if (made?.tint === tint) return made.html;
+  const html = reasonItemHtml(thought);
+  reasonRowsMade.set(thought, {tint, html});
+  return html;
+}
+
+// A long list in the side panel: `rows` is the markup of each entry, one element
+// with its own id in it. What is there already stays where it is; only entries
+// that came or went are touched. Writing all 240 of them again on every turn
+// kept a slow computer at 7 frames a second for as long as a log was open.
+function writeListRows(el, rows) {
+  const held = el._rows && el._rows.length === el.childElementCount &&
+    el._rows.every(row => row.node.parentNode === el) ? el._rows : [];
+  const place = new Map(rows.map((html, index) => [html, index])), kept = [], gone = [];
+  let last = -1;
+  for (const row of held) {
+    const index = place.get(row.html) ?? -1;
+    if (index > last) { kept.push({index, node: row.node}); last = index; } else gone.push(row.node);
+  }
+  if (!kept.length) el.innerHTML = rows.join("");
+  else {
+    for (const node of gone) node.remove();
+    let next = 0;
+    for (const {index, node} of kept) {
+      if (index > next) node.insertAdjacentHTML("beforebegin", rows.slice(next, index).join(""));
+      next = index + 1;
+    }
+    if (next < rows.length) el.insertAdjacentHTML("beforeend", rows.slice(next).join(""));
+    if (el.childElementCount !== rows.length) el.innerHTML = rows.join("");
+  }
+  el._rows = el.childElementCount === rows.length
+    ? rows.map((html, index) => ({html, node: el.children[index]})) : null;
+}
+
 // ── deferred cross-file init ─────────────────────────────────────────────────
 // app.js loads before this file, so its load-time init cannot call anything
 // defined here (readSetting, initAdvancedSettings, …) — the first such call

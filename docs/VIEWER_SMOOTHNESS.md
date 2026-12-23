@@ -1390,6 +1390,42 @@ every frame (`drawPlanetUnitMovementTails`). In the same kind of A/B its
 allocation did not move (19.0 MB against 18.5): what the tails make is the
 geometry of the cells they cross, projected for them on every frame.
 
+## An open log was built again on every turn (2026-12-22)
+
+With AI Strategy or the event log open, a slow computer watched at 9 to 11
+frames a second; with both shut the same page runs at about 38. Each keeps up
+to 240 entries in a window that shows two of them. A turn adds a few, and
+wrote all of them again: 2,000 elements, half of the page, read from text and
+laid out for nothing (65 ms of a 130 ms turn at a quarter of an M5 Max).
+
+**The change:**
+
+- `writeListRows` (`web/assets/app_setup.js`) compares the entries by their
+  markup, which holds their id. What is there stays the same element; new ones
+  go in above, old ones come off the end. An alarm in the event log also plays
+  to its end now instead of starting over with each turn.
+- `reasonRow` writes the markup of a strategy entry out once.
+- Neither log wakes the text fitter (`hudOutsideTheFitter`): none of its rules
+  reaches into them, and it searched the whole side panel each time.
+- AI Strategy does not draw the entries out of sight while the list rests at
+  its top (`content-visibility`). Once it is scrolled, all have their real
+  height, so what is being read holds still. In the event log this gained
+  nothing, so it is not there.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, three
+pairs, old and new alternating, two seconds and a half after opening:
+
+| | before | after |
+|---|---|---|
+| AI Strategy open | 9 frames a second, longest 147 ms, 8.6 turns a second | 25, 72 ms, 13.1 |
+| event log open | 11 frames a second, longest 203 ms, 6.6 turns a second | 33, 70 ms, 13.5 |
+
+The markup after 40 turns is what a full rebuild writes, and a scrolled list
+stands on the same entry at the same pixel as before.
+
+`beta/frame_budget_test.py` (`OpenLogsKeepTheirRows`) runs 300 turns of a log
+and counts what is made.
+
 ## The clock kept the panels from resting (2026-12-08)
 
 The globe still stopped for a moment between turns (operator, 2026-12-08:

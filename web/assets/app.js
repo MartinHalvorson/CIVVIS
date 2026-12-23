@@ -33489,7 +33489,9 @@ function drawReasoning() {
           `${reasoningLog.truncatedTurns === 1 ? " was" : "s were"} cut short`
         : ""}.</div>`
     : "";
-  el.innerHTML = thoughts.map(reasonItemHtml).join("") + truncated;
+  el.classList.toggle("at-top", !keepViewport);
+  const tint = reasonTint(player);
+  writeListRows(el, thoughts.map(thought => reasonRow(thought, tint)).concat(truncated || []));
   if (anchor) {
     const item = el.querySelector(`[data-thought-id="${anchor.id}"]`);
     if (item) {
@@ -33595,10 +33597,10 @@ function drawEvents() {
         : "The world is quiet—for now.")}</div>`;
     return;
   }
-  el.innerHTML = events.map(e =>
+  writeListRows(el, events.map(e =>
     `<div class="event-item${e.important ? " important" : ""}${e.tone ? " " + e.tone : ""}" data-event-id="${e.id}"><div class="event-icon">${e.icon}</div>` +
     `<div><div class="event-text">${e.text}</div><div class="event-turn">Turn ${e.turn}</div></div></div>`
-  ).join("");
+  ));
   if (keepViewport) {
     const anchor = anchors.find(({id}) => el.querySelector(`[data-event-id="${id}"]`));
     if (anchor) {
