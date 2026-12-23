@@ -89,47 +89,72 @@ if ! git -C $REPO -c gc.auto=0 -c 'remote.origin.fetch=^refs/heads/ledger' fetch
   say "FETCH FAILED -- cannot say anything about sync state"
   exit 1
 fi
-tip=$(git -C $REPO rev-parse --short origin/main)
 
 # --- 1. the checkouts that should track main ---------------------------------
-for wt in $TIP_CHECKOUTS; do
-  name=${wt:t}
-  [[ -d $wt ]] || { say "$name MISSING at $wt"; problems=$((problems+1)); continue; }
+# Moves each to the commit `tip` names, read once: another fetch can move
+# origin/main meanwhile, and a checkout that landed on the newer commit used to
+# be reported as FAILED for not being at the older one (2026-12-23T18:42Z).
+follow_main() {
+  local wt name behind ahead dirty
+  tip=$(git -C $REPO rev-parse origin/main)
+  for wt in $TIP_CHECKOUTS; do
+    name=${wt:t}
+    [[ -d $wt ]] || { say "$name MISSING at $wt"; problems=$((problems+1)); continue; }
 
-  behind=$(git -C $wt rev-list --count HEAD..origin/main 2>/dev/null)
-  ahead=$(git -C $wt rev-list --count origin/main..HEAD 2>/dev/null)
-  dirty=$(git -C $wt status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+    behind=$(git -C $wt rev-list --count HEAD..$tip 2>/dev/null)
+    ahead=$(git -C $wt rev-list --count $tip..HEAD 2>/dev/null)
+    dirty=$(git -C $wt status --porcelain 2>/dev/null | wc -l | tr -d ' ')
 
-  if [[ $ahead != 0 ]]; then
-    say "$name is $ahead COMMIT(S) AHEAD of origin/main -- not fast-forwarding, a person must look"
-    problems=$((problems+1)); continue
-  fi
-  if [[ $behind == 0 ]]; then
-    [[ $dirty != 0 ]] && { say "$name at tip but $dirty uncommitted file(s)"; problems=$((problems+1)); }
-    continue
-  fi
-  if [[ $dirty != 0 ]]; then
-    say "$name is $behind behind but has $dirty uncommitted file(s) -- left alone"
-    problems=$((problems+1)); continue
-  fi
-  if run_is_live_in $wt; then
-    say "$name is $behind behind but a live Civ 6 run is executing from it -- left alone"
-    continue
-  fi
+    if [[ $ahead != 0 ]]; then
+      say "$name is $ahead COMMIT(S) AHEAD of origin/main -- not fast-forwarding, a person must look"
+      problems=$((problems+1)); continue
+    fi
+    if [[ $behind == 0 ]]; then
+      [[ $dirty != 0 ]] && { say "$name at tip but $dirty uncommitted file(s)"; problems=$((problems+1)); }
+      continue
+    fi
+    if [[ $dirty != 0 ]]; then
+      say "$name is $behind behind but has $dirty uncommitted file(s) -- left alone"
+      problems=$((problems+1)); continue
+    fi
+    if run_is_live_in $wt; then
+      say "$name is $behind behind but a live Civ 6 run is executing from it -- left alone"
+      continue
+    fi
 
-  # The root checkout sits on `main`; spectator-src is kept detached at the tip.
-  if [[ $(git -C $wt rev-parse --abbrev-ref HEAD) == "main" ]]; then
-    git -C $wt merge --ff-only origin/main >/dev/null 2>>$LOG
-  else
-    git -C $wt checkout -q --detach origin/main 2>>$LOG
-  fi
-  if [[ $(git -C $wt rev-parse --short HEAD) == $tip ]]; then
-    say "$name fast-forwarded $behind commit(s) -> $tip"
-  else
-    say "$name FAILED to fast-forward to $tip"
-    problems=$((problems+1))
-  fi
-done
+    # The root checkout sits on `main`; spectator-src is kept detached at the tip.
+    if [[ $(git -C $wt rev-parse --abbrev-ref HEAD) == "main" ]]; then
+      git -C $wt merge --ff-only $tip >/dev/null 2>>$LOG
+    else
+      git -C $wt checkout -q --detach $tip 2>>$LOG
+    fi
+    if [[ $(git -C $wt rev-parse HEAD) == $tip ]]; then
+      say "$name fast-forwarded $behind commit(s) -> ${tip[1,10]}"
+    else
+      say "$name FAILED to fast-forward to ${tip[1,10]}"
+      problems=$((problems+1))
+    fi
+  done
+}
+follow_main
+
+# The checks below only report, and on a busy Mac they take 20 to 50 minutes.
+# launchd starts no second sweep beside a running one, so until 2026-12-23 both
+# checkouts stood still for as long. They go on following main meanwhile. Only
+# main is fetched: the checks read the other refs, and pruning them is theirs.
+{
+  trap 'kill $nap 2>/dev/null; exit 0' TERM
+  while true; do
+    sleep ${CIVVIS_SYNC_FOLLOW_SECONDS:-900} & nap=$!
+    wait $nap
+    git -C $REPO -c gc.auto=0 fetch -q --no-prune --no-tags origin \
+      '+refs/heads/main:refs/remotes/origin/main' 2>>$LOG && follow_main
+  done
+} &
+follower=$!
+# The shell takes the signal once the git command it is running has ended, so
+# the end of a sweep never leaves a checkout half made.
+trap 'kill $follower 2>/dev/null; wait $follower 2>/dev/null' EXIT
 
 # --- 2. local content GitHub does not have -----------------------------------
 # The expensive question asked cheaply: does the object store have this file's
@@ -239,6 +264,9 @@ git -C $REPO for-each-ref --format='%(refname:short)' refs/heads \
 # 2026-12-22, and 5 h 38 min of the one that began 2026-12-23T06:27Z. launchd
 # starts no second sweep beside a running one, so both checkouts above sat still
 # for it: 120 commits behind.
+#
+# `--ignore-missing`: a branch closed out since the list was made is nobody's
+# loss, and one of them stopped the question for all (2026-12-23T19:07Z).
 lost=/tmp/civvis-sync-lost.$$
 : > $lost
 reach_known=1
@@ -246,7 +274,7 @@ if grep -q '^NOREMOTE ' /tmp/civvis-sync-branches.$$; then
   git -C $REPO -c gc.auto=0 fetch -q origin '+refs/pull/*/head:refs/remotes/pr/*' 2>>$LOG
   if ! { awk '$1 == "NOREMOTE" { print "refs/heads/" $3 }' /tmp/civvis-sync-branches.$$
          print -r -- "--not"; print -r -- "--remotes" } \
-       | git -C $REPO rev-list --stdin > $lost 2>>$LOG; then
+       | git -C $REPO rev-list --ignore-missing --stdin > $lost 2>>$LOG; then
     say "could not ask which branches are on GitHub -- skipping that check rather than guessing"
     problems=$((problems+1))
     reach_known=0
@@ -362,7 +390,7 @@ if [[ -f $ladder ]]; then
 fi
 
 if [[ $problems == 0 ]]; then
-  say "in sync with GitHub at $tip"
+  say "in sync with GitHub at ${tip[1,10]}"
   exit 0
 fi
 say "$problems item(s) need a person"

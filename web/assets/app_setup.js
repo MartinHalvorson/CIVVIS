@@ -1346,7 +1346,7 @@ async function startNewSimulation(restartSource = "manual") {
   cancelFinaleCountdown();
   // A pause carries over to the world that replaces a running one. A pause
   // on a finished result was put there to hold the result, which is what
-  // Pause here on the result card asks for, so the next game opens playing.
+  // Pause on the result card asks for, so the next game opens playing.
   const wasPaused = specPaused && !gameFinished(state);
   const payload = {...newSimulationPayload(), paused: wasPaused};
   const supervised = !!(state && state.supervised) && payload.spectate;
@@ -1426,7 +1426,7 @@ let playOnBusy = false;
 async function playOnPastVictory(mode, paused) {
   if (playOnBusy) return;
   playOnBusy = true;
-  const buttons = [...document.querySelectorAll(".winner-playon")];
+  const buttons = [...document.querySelectorAll(".winner-playon, #finale-pause")];
   for (const button of buttons) button.disabled = true;
   cancelSupervisedSuccessorWatch();
   cancelFinaleCountdown();

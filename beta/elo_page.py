@@ -441,10 +441,10 @@ MOD_CHEAT_LEVELS: dict[str, dict[int, int]] = {
 #: cheat-star hover explanations (`docs/CHEAT_SCALE.md`).
 _FIRAXIS_RUNG_HINTS: dict[int, str] = {
     4: "Prince (0): no Firaxis AI bonuses",
-    5: "King (1): +8% Sci/Cul/Faith, +20% Prod/Gold, +10% XP, 1 era boost, +1 Warrior, +1 Builder",
-    6: "Emperor (2): +16% Sci/Cul/Faith, +40% Prod/Gold, +1 CS, +20% XP, 2 era boosts, +2 Warriors, +1 Builder, +1 Settler",
-    7: "Immortal (3): +24% Sci/Cul/Faith, +60% Prod/Gold, +2 CS, +30% XP, 3 era boosts, +3 Warriors, +2 Builders, +1 Settler",
-    8: "Deity (4): +32% Sci/Cul/Faith, +80% Prod/Gold, +4 CS, +40% XP, 4 era boosts, +4 Warriors, +2 Builders, +2 Settlers",
+    5: "King (1): +8% Sci/Cul/Faith, +20% Prod/Gold, +1 CS, +10% XP, +1 Warrior, +1 Builder",
+    6: "Emperor (2): +16% Sci/Cul/Faith, +40% Prod/Gold, +2 CS, +20% XP, +2 Warriors, +1 Builder, +1 Settler",
+    7: "Immortal (3): +24% Sci/Cul/Faith, +60% Prod/Gold, +3 CS, +30% XP, +3 Warriors, +2 Builders, +1 Settler",
+    8: "Deity (4): +32% Sci/Cul/Faith, +80% Prod/Gold, +4 CS, +40% XP, +4 Warriors, +2 Builders, +2 Settlers",
 }
 #: Hover explanations for every rated AI mod on the Scale of Cheating: any rules
 #: changes that alter AI performance beyond the base rules everyone plays by.
@@ -1072,10 +1072,29 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
     # Symmetric prior when no players are held: fit all reached players
     # (including `anchor`) symmetrically against a neutral ghost at BASELINE,
     # then translate so `anchor` sits at BASELINE with exact contrast SEs.
+    # When `held` players fix the scale (placing people/centaurs), center each
+    # free player's 1-win/1-loss ghost prior at the seat-weighted mean Elo of
+    # the held opponents they actually faced rather than `BASELINE` (Prince):
+    # otherwise beating Deity (1674) 1-0 gets pulled below Deity toward 1000.
     symmetric = not held and anchor in links
     free = sorted(reached if symmetric else (reached - fixed), key=lambda p: tuple(str(part) for part in p))
     at = {p: i for i, p in enumerate(free)}
-    elo = {p: held.get(p, BASELINE) for p in reached}
+    ghost_center: dict[tuple, float] = {}
+    if not symmetric and held:
+        opp_sum: dict[tuple, float] = {}
+        opp_seats: dict[tuple, int] = {}
+        for groups, *_ in kept:
+            held_sum = sum(count * held[q_] for q_, count in groups if q_ in held)
+            held_cnt = sum(count for q_, count in groups if q_ in held)
+            if held_cnt <= 0:
+                continue
+            for p_, _ in groups:
+                if p_ in at:
+                    opp_sum[p_] = opp_sum.get(p_, 0.0) + held_sum
+                    opp_seats[p_] = opp_seats.get(p_, 0) + held_cnt
+        for p_ in free:
+            ghost_center[p_] = opp_sum[p_] / opp_seats[p_] if opp_seats.get(p_) else BASELINE
+    elo = {p: held.get(p, ghost_center.get(p, BASELINE)) for p in reached}
     if not symmetric:
         elo[anchor] = BASELINE
     curve: list[list[float]] = []
@@ -1106,7 +1125,8 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
             step = [s * min(1.0, 400.0 / largest) if largest else s for s in step]
         else:
             for p_ in free:
-                q = 1 / (1 + strength(BASELINE - elo[p_]))
+                center = ghost_center.get(p_, BASELINE)
+                q = 1 / (1 + strength(center - elo[p_]))
                 slope[at[p_]] += (1 - 2 * q) * LN
                 curve[at[p_]][at[p_]] += 2 * q * (1 - q) * LN * LN
             step = solved(curve, slope)
@@ -1742,8 +1762,9 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
         for stand in played.get("simulator") or []:
             row(("level", stand["level"]), kind="level", level=stand["level"], name="Firaxis AI",
                 note=level_name(stand["level"]), cheat=stand["level"] - BASELINE_LEVEL)["self"][key] = {
-                    "elo": stand["elo"], "margin": stand["margin"], "bound": "", "games": None, "wins": None,
-                    "stand": stand["name"], **({"baseline": True} if stand["level"] == BASELINE_LEVEL else {})}
+                    "elo": stand["elo"], "margin": stand["margin"], "bound": stand.get("bound") or "",
+                    "games": None, "wins": None, "stand": stand["name"],
+                    **({"baseline": True} if stand["level"] == BASELINE_LEVEL else {})}
         for level in fit.get("levels") or []:
             row(("level", level["level"]), kind="level", level=level["level"], name="Firaxis AI",
                 note=level_name(level["level"]), cheat=level["level"] - BASELINE_LEVEL)["elo"][key] = {
@@ -1799,11 +1820,13 @@ def simulator(points: list[dict]) -> list[dict]:
     for level in LEVELS[::-1]:
         rung = ranks.CIV6_RUNGS[level - 1]
         rated = ratings.get(f"civ6:{rung}")
+        bound = (rated[2] if rated and len(rated) >= 3 else "") or ""
+        extra = {"bound": bound} if bound else {}
         if rung in ladder:
             margin = (rated or [0, 0])[1]
-            out.append({"level": level, "name": rung.title(), "elo": ladder[rung], "margin": margin})
+            out.append({"level": level, "name": rung.title(), "elo": ladder[rung], "margin": margin, **extra})
         elif rated:
-            out.append({"level": level, "name": rung.title(), "elo": rated[0], "margin": rated[1]})
+            out.append({"level": level, "name": rung.title(), "elo": rated[0], "margin": rated[1], **extra})
     return out
 
 

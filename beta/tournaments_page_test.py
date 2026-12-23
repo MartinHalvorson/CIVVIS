@@ -1856,7 +1856,11 @@ class Drawn(unittest.TestCase):
           const box = card.querySelector('.tour-hyper-box'), names = box.querySelector('dl');
           const shut = [box.open, box.offsetHeight, reel.offsetHeight];
           box.querySelector('summary').click();
-          await new Promise((done) => setTimeout(done, 200));
+          // The row's height eases to its new one over 0.2 s, and starts to a frame or two after the press.
+          for (let still = 0; still < 6;) {
+            await new Promise((done) => requestAnimationFrame(done));
+            still = reel.getAnimations().length ? 0 : still + 1;
+          }
           return {shut, open: [box.open, box.offsetHeight, reel.offsetHeight], text: names.innerText,
             last: card.querySelector('.tour-body').lastElementChild === box}; })()""")
         self.assertEqual((drawn["shut"][0], drawn["open"][0]), (False, True))
@@ -1864,7 +1868,13 @@ class Drawn(unittest.TestCase):
         grew = drawn["open"][1] - drawn["shut"][1]
         self.assertLess(drawn["shut"][1], 30)
         self.assertGreater(grew, 40)
-        self.assertLess(abs(drawn["open"][2] - drawn["shut"][2] - grew), 2)
+        # Four heights, each rounded to a whole pixel (`offsetHeight`), so the
+        # two differences may stand two pixels apart with nothing amiss. Held
+        # to under two, this failed on main (run 51411569986) and twice on a
+        # pull request that touched another page, each time "2 not less than 2",
+        # and once at three (run 51419103817): it was read 0.2 s after the press,
+        # while the row was still on its way.
+        self.assertLessEqual(abs(drawn["open"][2] - drawn["shut"][2] - grew), 2)
         self.assertIn("Lv 8 Deity", drawn["text"])
         self.assertTrue(drawn["last"])
         self.assertEqual(self.dev.console, [])
