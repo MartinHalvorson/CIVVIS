@@ -60,16 +60,19 @@ SIDES = {
 
 class Graph(unittest.TestCase):
     def setUp(self):
+        self.address = self.written({side: data for side, (data, _) in SIDES.items()})
+        self.dev = browser(self)
+
+    def written(self, view: dict) -> str:
+        """The page with these four sides on its graph: its address."""
         stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-elo-graph-"))
         self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
-        view = {side: data for side, (data, _) in SIDES.items()}
         record = {**view["4p", "on"], "people": [], "simulator": [], "strategies": None, "control": {}, "unlisted": [],
                   "off": {**view["4p", "off"], "people": [], "simulator": [], "strategies": None},
                   "setups": {"continents6": {**view["6p", "on"], "strategies": None}, "continents6_no_diplo": {**view["6p", "off"], "strategies": None}}}
         page = stage / "index.html"
         page.write_text(elo_page.fill(PAGE, record), encoding="utf-8")
-        self.address = page.as_uri()
-        self.dev = browser(self)
+        return page.as_uri()
 
     def picked(self, board: str, side: str, read: str):
         return json.loads(self.dev.evaluate(f"""(() => {{
@@ -85,6 +88,35 @@ class Graph(unittest.TestCase):
                 !document.getElementById("elo-over-time-say").hidden, document.getElementById("elo-over-time-say").textContent]""")
             self.assertEqual(sub, "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI, the last on Dec 16.", (board, side))
             self.assertEqual((shown, line), (said is not None, said or ""), (board, side))
+
+    def test_a_rating_that_is_a_floor_is_said_and_drawn_as_one(self):
+        """On 2026-12-23 Prince won no table of the six-player runs, so every
+        agent's rating there became "at least". The graph drew HolyRoller's
+        1903 falling to 1844, a floor, and said it stood "45 above" Deity."""
+        def floored(holy: float) -> dict:
+            side = reading({**OURS, "holy": ("HolyRoller", holy, 35)}, THEIRS, {"holy": (1761.7, 196, "")})
+            for agent in side["agents"]:
+                agent["series"][-1][3] = "lower"
+            return side
+        view = {side: data for side, (data, _) in SIDES.items()}
+        # One agent unbeaten in a fit Prince did win in: its own mark, no more.
+        one = reading(OURS, THEIRS, {})
+        one["agents"][0]["series"][-1][3] = "lower"
+        address = self.written({**view, ("6p", "off"): floored(1844.5), ("4p", "off"): floored(1780.0), ("4p", "on"): one})
+        opened(self.dev, address, 1280)
+        read = """(() => { const said = document.getElementById("elo-over-time-floor"), svg = document.querySelector("#elo-plot svg");
+            return [document.querySelector("#elo-over-time-say b").textContent, said.hidden ? null : said.textContent, svg.querySelectorAll(".elo-floor").length,
+                // The newest fit's level has room of its own before the edge.
+                [...svg.querySelectorAll(".elo-line:not(.is-level)")].map((line) => { const [, from, to] = line.getAttribute("d").match(/H([\\d.]+)V[\\d.]+H([\\d.]+)$/);
+                    return Math.round(to - from); })]; })()"""
+        why = "↑ The solid lines are floors (“at least”) since Dec 13: Lv 4 Prince, which sets the scale, has not won a table."
+        said, floor, arrows, room = self.picked("6p", "off", read)
+        self.assertEqual((said, floor, arrows), ("HolyRoller is at least 45 above Lv 8 Deity by self-play and 38 below it in Civilization VI itself.", why, 2))
+        self.assertGreater(min(room), 20)
+        self.assertEqual(self.picked("4p", "off", read)[:3],
+                         ["HolyRoller is at most 20 below Lv 8 Deity by self-play and 38 below it in Civilization VI itself.", why, 2])
+        self.assertEqual(self.picked("4p", "on", read)[:3], ["HolyRoller is 100 above Lv 8 Deity by self-play.", None, 1])
+        self.assertEqual(self.picked("6p", "on", read)[1:3], [None, 0])
 
     def test_every_point_is_in_the_table_and_the_table_in_the_window(self):
         for width in (360, 390, 800, 1159, 1280):

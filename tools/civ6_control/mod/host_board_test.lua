@@ -180,7 +180,10 @@ local function unitObject(u)
 		GetDamage = function() return 0 end,
 		GetGreatPerson = function() return nil end,
 		GetFortifyTurns = function() return 0 end,
-		GetFormationUnitCount = function() return 1 end,
+		GetFormationUnitCount = function()
+			if u.formation_unknown then return nil end
+			return u.formation_count or 1
+		end,
 	}
 end
 local function cityObject(c)
@@ -1052,6 +1055,63 @@ check("own city shelter: a Settler in our city keeps it", ops(62), "")
 check("own city shelter: the covered leg is still held",
 	has(lastEvent("settler_barbarian_combat_capture_hold"), '"settler":62'), true)
 check("own city shelter: no escape out of the city", lastEvent("settler_capture_escape"), nil)
+
+-- At Seoul (20261222T075415Z, turn 61) a Slinger beside an undamaged city
+-- pinned multiple defenders to an unlinked Settler with no move in the frame.
+for _, case in ipairs({
+	{ name = "half health", damage = 100, leaves = true },
+	{ name = "below half", damage = 101 },
+	{ name = "unknown health", unreadable = true },
+	{ name = "rival city", rival = true },
+	{ name = "linked Settler", formation = 2 },
+	{ name = "unknown formation", formation_unknown = true },
+}) do
+	reset()
+	ourCity(2, 2, case.damage)
+	if case.unreadable then terrainPlots[plotIndex(2, 2)].district = nil end
+	if case.rival then host.cities = {}; terrainPlots[plotIndex(2, 2)] = cityPlot(1) end
+	host.units[70] = { id = 70, kind = "UNIT_SETTLER", x = 2, y = 2, moves = 2,
+		formation_count = case.formation, formation_unknown = case.formation_unknown }
+	host.units[71] = { id = 71, kind = "UNIT_HORSEMAN", x = 2, y = 2, moves = 4 }
+	host.barbarians[114] = { id = 114, kind = "UNIT_SLINGER", x = 3, y = 1, moves = 0 }
+	host.paths["71:" .. plotIndex(1, 1)] = {
+		plots = { plotIndex(2, 2), plotIndex(1, 1) }, turns = { 0, 1 } }
+	applyOrders(player, PID, 7, { row(71, "MOVE_TO", 1, 1) })
+	check("earlier-frame defender, " .. case.name, ops(71),
+		case.leaves and "UNITOPERATION_MOVE_TO@1,1" or "")
+end
+
+-- A dangerous joint leg still stops both travellers. A third unit at the
+-- same city with a different destination remains free to move.
+reset()
+ourCity(2, 2)
+host.units[70] = { id = 70, kind = "UNIT_SETTLER", x = 2, y = 2, moves = 2 }
+host.units[71] = { id = 71, kind = "UNIT_WARRIOR", x = 2, y = 2, moves = 2 }
+host.units[72] = { id = 72, kind = "UNIT_ARCHER", x = 2, y = 2, moves = 2 }
+host.barbarians[114] = { id = 114, kind = "UNIT_SLINGER", x = 3, y = 1, moves = 0 }
+for id, x in pairs({ [70] = 3, [71] = 3, [72] = 1 }) do
+	host.paths[id .. ":" .. plotIndex(x, 2)] = {
+		plots = { plotIndex(2, 2), plotIndex(x, 2) }, turns = { 0, 1 } }
+end
+applyOrders(player, PID, 7, { row(70, "MOVE_TO", 3, 2), row(71, "MOVE_TO", 3, 2), row(72, "MOVE_TO", 1, 2) })
+check("own city shelter: unsafe departure held", ops(70), "")
+check("own city shelter: matching escort held", ops(71), "")
+check("own city shelter: unrelated defender moves", ops(72), "UNITOPERATION_MOVE_TO@1,2")
+
+-- The same rejected departure needs no rescue from an adjacent defender.
+reset()
+ourCity(2, 2)
+host.units[70] = { id = 70, kind = "UNIT_SETTLER", x = 2, y = 2, moves = 2 }
+host.units[72] = { id = 72, kind = "UNIT_ARCHER", x = 1, y = 2, moves = 2 }
+host.barbarians[114] = { id = 114, kind = "UNIT_SLINGER", x = 3, y = 1, moves = 0 }
+host.paths["70:" .. plotIndex(3, 2)] = {
+	plots = { plotIndex(2, 2), plotIndex(3, 2) }, turns = { 0, 1 } }
+host.paths["72:" .. plotIndex(2, 2)] = {
+	plots = { plotIndex(1, 2), plotIndex(2, 2) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(70, "MOVE_TO", 3, 2) })
+check("own city shelter: Settler stays inside without escort", ops(70), "")
+check("own city shelter: idle defender fortifies in place", ops(72), "UNITOPERATION_FORTIFY@nil,nil")
+check("own city shelter: no rescue event", lastEvent("settler_barbarian_combat_guard_rescue"), nil)
 
 -- The scout hold reads the same shelter.
 reset()
