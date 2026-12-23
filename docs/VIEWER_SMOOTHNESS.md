@@ -2711,3 +2711,55 @@ phone's size and not a phone: heat, battery and a phone's own GPU are unmeasured
 
 `beta/phone_page_test.py` opens the page at three phones' sizes and works it by
 touch.
+
+## A flag keeps its outline (2026-12-23)
+
+A unit's flag is stamped from a picture of it, painted once on a sheet ("Flags"
+in `web/assets/app_setup.js`): on a small computer since 2026-12-07, on every
+page since 2026-12-22. On the 4 GB laptop some of those pictures had no
+outline. The plate and the icon were right and the coloured line round them was
+missing, for as long as the picture was kept, which can be the whole visit.
+
+The page asks for the line every time. The graphics processor loses it when many
+pictures are painted on the sheet in one frame. The same 300 pictures were painted
+on a fresh sheet again and again, on a bench page, and read back. How many it
+loses differs from one load of the page to the next:
+
+| 300 pictures a sheet | sheets with a line missing | pictures without one |
+|---|---|---|
+| on the sheet, all in one frame, four loads | 87 of 112 | 87 of 33,600 |
+| the same, a fifth load and a sixth | 9 of 10, 8 of 10 | 9 and 198 of 3,000 |
+| on the sheet, 100 a frame, those two loads | 9 of 10, 10 of 10 | 9 and 236 of 3,000 |
+| on the sheet, 40 a frame, those two loads | 9 of 10, 10 of 10 | 9 and 264 of 3,000 |
+| on the sheet, 10 a frame, those two loads | 0 of 8 | 0 |
+| on a canvas the processor paints, then laid on the sheet, two loads | 0 of 56 | 0 |
+
+The page's own code did it in one load of three on that bench: 43 pictures of
+374, all made within four milliseconds. In eight cold starts and six longer runs
+it did not. Why the driver drops the line is not known, nor whether other
+graphics processors do.
+
+A picture is now painted on a small canvas asked for with `willReadFrequently`,
+which the browser has the processor paint, and laid on the sheet from there. That
+takes about a third of a millisecond of the page's time instead of a twentieth, and
+a zoom or a first frame asks for a hundred at once. So they are made as the time
+allows: three milliseconds' worth at a go, then a fifth of the time that passes.
+Until its own is made a flag is stamped from the picture it had at the last size,
+when that is within a quarter of the size it needs, or painted by the page's
+painters. A cold start had most of them after about six frames.
+
+200 units on a turning globe, 1280 by 720 at 1.25, graphics ms a frame over an
+empty page:
+
+| | before | after |
+|---|---|---|
+| ordinary page | +3.1, +5.5 | +4.3, +4.7 |
+| small computer | +2.6, +2.8, +3.2, +3.2, +3.4 | +2.8, +3.9, +4.8, +5.0, +9.6 |
+
+So a small computer pays about a millisecond for it, at 60 frames a second in all
+but one reading of the ten (35, which the four after it did not repeat). On an
+ordinary page the sheet is also whole from the start: growing to it wiped it twice
+in the first frame.
+
+`beta/lean_page_test.py` holds that no picture is painted on the sheet, that each
+is laid in its own place, how many are made in a frame, and what stands in.
