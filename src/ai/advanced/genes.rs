@@ -5108,6 +5108,10 @@ pub const GENES: &[Gene] = &[
     // held the first Campus in 39 of 44 Science games, a median 9 turns).
     // Opt-in; see `advanced/science_seat_campus_before_the_settler.rs`.
     Gene { tag: "science-seat-campus-before-the-settler", field: "science_seat_campus_before_the_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_campus_before_the_settler, disable: AdvancedAi::disable_science_seat_campus_before_the_settler },
+    // Live T12 against RHAI: the first Campus finished at t71 to t86 on
+    // Religion and Culture seats, against t47 on Science seats. Opt-in; see
+    // `advanced/every_lane_claims_its_first_campus.rs`.
+    Gene { tag: "every-lane-claims-its-first-campus", field: "every_lane_claims_its_first_campus", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_claims_its_first_campus, disable: AdvancedAi::disable_every_lane_claims_its_first_campus },
     // Live Tournament 7 2026-11-22/23: `settler-backlog-brake` counts a
     // Settler parked only after six turns on one tile, and a Settler boxed in
     // by rival Loyalty marches, refuses and retargets without standing still.

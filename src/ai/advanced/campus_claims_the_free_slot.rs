@@ -152,6 +152,7 @@ impl AdvancedAi {
             && !self.religion_seat_opens_post_holy_site_campus(g, pid, cid)
             && !self.first_campus_before_the_settler_safe(g, pid, cid, plan)
             && !self.science_campus_pause_safe(g, pid, cid, plan)
+            && !self.every_lane_opens_its_first_campus(g, pid)
             && !through_hold
         {
             return None;
@@ -249,10 +250,13 @@ impl AdvancedAi {
         let first_campus_before_settler = (self.first_campus_before_the_settler
             && self.conquest_or_score_seat(g))
             || self.science_seat_takes_the_first_campus(g);
+        // `every-lane-claims-its-first-campus`: the other lanes' first Campus.
+        // See `advanced/every_lane_claims_its_first_campus.rs`.
         if !campus_and_library
             && !religion_post_holy_site
             && !first_campus_before_settler
             && !self.science_campus_before_repeat_settler
+            && !self.every_lane_opens_its_first_campus(g, pid)
         {
             return;
         }
@@ -305,6 +309,9 @@ impl AdvancedAi {
         // Campus that gene put ahead of a held head, and the head, for the
         // journal.
         let mut held_heads_passed: Vec<(u32, String)> = Vec::new();
+        // `every-lane-claims-its-first-campus`: this claim is the empire's
+        // first Campus on a lane that has no claim of its own.
+        let every_lane = self.every_lane_opens_its_first_campus(g, pid);
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in city_ids {
             let Some((campus, turns)) =
@@ -335,6 +342,7 @@ impl AdvancedAi {
                 && !self.religion_seat_opens_post_holy_site_campus(g, pid, cid)
                 && !through_hold
                 && !campus_before_settler
+                && !every_lane
             {
                 continue;
             }
@@ -459,7 +467,9 @@ impl AdvancedAi {
                "campus-claims-the-free-slot: {turns:.1} turns, ahead of {}",
                head.map_or_else(|| "an idle queue".to_string(), |item| format!(
                    "{} (it keeps its progress)", Self::plain_item(&item))));
-        if first_campus_released.contains(&cid) {
+        if every_lane {
+            self.explain_every_lane_first_campus(g, cid, turns);
+        } else if first_campus_released.contains(&cid) {
             self.explain_first_campus_before_the_settler(g, cid, turns);
         }
         if let Some((_, passed)) = held_heads_passed.iter().find(|(city, _)| *city == cid) {

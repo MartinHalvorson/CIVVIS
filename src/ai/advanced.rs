@@ -8607,6 +8607,10 @@ pub struct AdvancedAi {
     /// `first-campus-before-the-settler`'s terms. See
     /// `advanced/science_seat_campus_before_the_settler.rs`. Off by default.
     science_seat_campus_before_the_settler: bool,
+    /// `every-lane-claims-its-first-campus`: a Religion, Culture, Diplomatic
+    /// or adaptive seat with two cities claims its first Campus. See
+    /// `advanced/every_lane_claims_its_first_campus.rs`. Off by default.
+    every_lane_claims_its_first_campus: bool,
     /// `settler-brake-counts-the-wanderer`: a Settler out of a city long
     /// without founding closes the pipeline. See
     /// `advanced/settler_brake_counts_the_wanderer.rs`. Off by default.
@@ -10372,6 +10376,9 @@ mod duel_keshig_pasture;
 
 /// `nearly-built-keeps-its-queue`: see `advanced/nearly_built_keeps_its_queue.rs`.
 mod nearly_built_keeps_its_queue;
+/// `every-lane-claims-its-first-campus`: see
+/// `advanced/every_lane_claims_its_first_campus.rs`.
+mod every_lane_claims_its_first_campus;
 /// `science-seat-campus-before-the-settler`: see
 /// `advanced/science_seat_campus_before_the_settler.rs`.
 mod science_seat_campus_before_the_settler;

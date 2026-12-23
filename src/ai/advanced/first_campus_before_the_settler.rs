@@ -72,7 +72,10 @@ impl AdvancedAi {
             && self.conquest_or_score_seat(g))
             // `science-seat-campus-before-the-settler`: a Science seat too.
             // See `advanced/science_seat_campus_before_the_settler.rs`.
-            || self.science_seat_takes_the_first_campus(g))
+            || self.science_seat_takes_the_first_campus(g)
+            // `every-lane-claims-its-first-campus`: the other lanes too. See
+            // `advanced/every_lane_claims_its_first_campus.rs`.
+            || self.every_lane_takes_the_first_campus(g, pid))
             && g.player_city_ids(pid).len() >= FIRST_CAMPUS_BEFORE_THE_SETTLER_MIN_CITIES
             && plan.threatened_city.is_none()
             && g.cities.get(&cid).is_some_and(|city| {

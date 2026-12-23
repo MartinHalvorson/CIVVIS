@@ -941,6 +941,10 @@ impl AdvancedAi {
         /// seat's first Campus goes ahead of the floor's Settler; see
         /// `advanced/science_seat_campus_before_the_settler.rs`.
         science_seat_campus_before_the_settler => enable_science_seat_campus_before_the_settler, disable_science_seat_campus_before_the_settler;
+        /// Opt-in gene `every-lane-claims-its-first-campus`: a Religion,
+        /// Culture, Diplomatic or adaptive seat claims its first Campus; see
+        /// `advanced/every_lane_claims_its_first_campus.rs`.
+        every_lane_claims_its_first_campus => enable_every_lane_claims_its_first_campus, disable_every_lane_claims_its_first_campus;
         /// Opt-in gene `settler-brake-counts-the-wanderer`: a wandering
         /// Settler closes the pipeline; see
         /// `advanced/settler_brake_counts_the_wanderer.rs`.
