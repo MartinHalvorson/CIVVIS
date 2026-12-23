@@ -914,6 +914,31 @@ fn recruitment_spends_the_locked_cost_and_can_fund_another_claim() {
 }
 
 #[test]
+fn fractional_great_person_points_do_not_pay_for_a_whole_point() {
+    let (mut g, _, _) = scientist_game(95_009);
+    let cost = g.gp_cost(0, "scientist");
+    for (short, gold, faith) in [
+        (10.00390625, 365.0, 260.0),
+        (10.0, 350.0, 250.0),
+        (0.25, 215.0, 160.0),
+    ] {
+        g.players[0].gpp.insert("scientist".into(), cost - short);
+        assert_eq!(
+            g.great_person_patronage_price(0, "scientist", "gold"),
+            Some(gold)
+        );
+        assert_eq!(
+            g.great_person_patronage_price(0, "scientist", "faith"),
+            Some(faith)
+        );
+    }
+    g.players[0].gold = 214.0;
+    assert!(g.claim_great_person(0, "scientist", Some("gold")).is_err());
+    g.players[0].gpp.insert("scientist".into(), cost);
+    assert_eq!(g.great_person_patronage_price(0, "scientist", "gold"), None);
+}
+
+#[test]
 fn patronage_spends_the_whole_points_and_leaves_the_fraction() {
     for currency in ["gold", "faith"] {
         let (mut game, _, _) = scientist_game(95_016);

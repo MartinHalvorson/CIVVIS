@@ -837,6 +837,8 @@ impl Game {
 
     /// Exact Standard-speed patronage quote for the outstanding points.
     /// The fixed fee is charged in addition to the per-point component.
+    /// Only whole points already earned lower it: 13,020 live quotes with a
+    /// fractional gap all charge the next whole point.
     pub fn great_person_patronage_price(
         &self,
         pid: usize,
@@ -886,7 +888,7 @@ impl Game {
             return None;
         }
         match currency {
-            "gold" => Some(200.0 + 15.0 * missing.floor()),
+            "gold" => Some(200.0 + 15.0 * missing.ceil()),
             "faith" => {
                 let discount = if self.cities.player_has_any_wonder(pid) {
                     self.empire_wonder_effect(
@@ -896,7 +898,7 @@ impl Game {
                 } else {
                     0.0
                 };
-                Some((150.0 + 10.0 * missing.floor()) * (1.0 - discount / 100.0))
+                Some((150.0 + 10.0 * missing.ceil()) * (1.0 - discount / 100.0))
             }
             _ => None,
         }
