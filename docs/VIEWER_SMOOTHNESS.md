@@ -2714,7 +2714,8 @@ machine's load halved half-way through them.
   before, the soft edges of lines, except at ×.35, where a fifth more do.
 - **Full effects keep the neighbours.** There the graphics process paints the canvas,
   and in a patch of 43 by 41 texels the thin light line along a border came out
-  fainter than in a large one: 400 texels round one tile at ×.85, in every run.
+  fainter than in a large one: 405 texels round one tile at ×.85, in both runs that
+  watched it.
 
 `beta/globe_patches_test.py` holds which tiles are painted, on both kinds of page.
 
