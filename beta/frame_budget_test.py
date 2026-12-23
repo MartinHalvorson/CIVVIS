@@ -3326,7 +3326,8 @@ const animationRefreshInterval = () => 1000 / 60, requestAnimationFrame = frame 
 const samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {};
 const specFetch = () => { specPending ||= {seed: 7}; };
 const render = () => { turns++; clock += 50; };
-""" + cut("app.js", "(function specFrame() {", "// Take over a replacement server process") + """
+const addEventListener = () => {};
+""" + cut("app.js", "let answerOwed = false", "// Take over a replacement server process") + """
 // A second of refreshes with a turn always ready, each picture of the camera taking 10 ms.
 const second = hand => {
   const before = turns, end = clock + 1000; let camera = 0;
