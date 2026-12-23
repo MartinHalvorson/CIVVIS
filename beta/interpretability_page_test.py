@@ -65,6 +65,60 @@ def batch(root: pathlib.Path, name: str, rows: list[dict], header: dict = HEADER
     return directory
 
 
+def made_plans() -> dict:
+    """The plans of a batch that never was, for the tests that open the page:
+    they ask what the page says of a record, and the committed one is
+    refreshed by every published batch, whatever its games did."""
+    spans, parts, marks = interpretability_page.TURNS // interpretability_page.SPAN, interpretability_page.THROUGH, len(interpretability_page.MARKS)
+    # Seats, wins, by which victory, the posture it opens on and the one it
+    # turns to, the share on the first at each end of the game, what is most
+    # often in its way, and its Culture a turn at the last full mark.
+    kinds = {
+        "civvis": (905, 216, {"science": 164, "culture": 27, "diplomatic": 25}, "expansion", "science", (0.9, 0.2), "unmet_rivals", 188),
+        "science": (897, 174, {"science": 173, "score": 1}, "expansion", "science", (0.95, 0.1), "research", 103),
+        "culture": (890, 120, {"science": 1, "culture": 119}, "expansion", "culture", (0.9, 0.1), "unmet_rivals", 274),
+        "religious": (899, 90, {"science": 18, "religious": 70, "score": 2}, "religion", "expansion", (0.8, 0.3), "religion_unavailable", 131),
+        "diplomatic": (3872, 1324, {"science": 13, "culture": 2, "diplomatic": 1308, "score": 1}, "expansion", "diplomacy", (0.9, 0.2), "congress_and_competitions", 163),
+        "domination": (885, 89, {"science": 84, "culture": 1, "score": 4}, "expansion", "conquest", (0.9, 0.3), "unmet_rivals", 121),
+        "score": (916, 46, {"science": 36, "culture": 3, "score": 7}, "expansion", "recovery", (0.9, 0.6), "score_standing", 170),
+    }
+    targets = {}
+    for aim, (seats, wins, won_by, first, then, (opens, ends), way, culture) in kinds.items():
+        def split(playing: list[int]) -> dict:
+            on = [round(count * (opens + (ends - opens) * i / (len(playing) - 1))) for i, count in enumerate(playing)]
+            return {name: on if name == first else [a - b for a, b in zip(playing, on)] if name == then else [0] * len(playing)
+                    for name in interpretability_page.POSTURES}
+        playing = [seats if i < spans * 0.6 else round(seats * (spans - i) / (spans * 0.4)) for i in range(spans)]
+        through = [seats] * (parts - 5) + [seats - 1] * 5
+        targets[aim] = {
+            "seats": seats, "forecasting": seats // 4, "wins": wins, "won_by": {**dict.fromkeys(interpretability_page.VICTORIES, 0), **won_by},
+            "playing": playing, "posture": split(playing), "through": {"playing": through, "posture": split(through)},
+            "bottleneck": {"unmet_rivals": 5000, "research": 4000, "faith_income": 10, way: 9000},
+            "named": 0, "turns": interpretability_page.SPAN * sum(playing),
+            "marks": {"cities": [3 + i + (aim == "civvis") for i in range(marks)], "science": [20 * i + 5 for i in range(marks)],
+                      "culture": [culture * (i + 1) // 8 for i in range(marks)], "military": [(120 if aim == "score" else 80) * i + 50 for i in range(marks)]},
+            "at_marks": [seats] * (marks - 2) + [40, 20],
+        }
+        targets[aim]["named"] = sum(targets[aim]["bottleneck"].values())
+    targets["diplomatic"]["marks"]["science"] = [30 * i + 5 for i in range(marks)]
+
+    def added(values: list) -> object:
+        if isinstance(values[0], dict):
+            return {key: added([value.get(key, 0) for value in values]) for key in dict.fromkeys(key for value in values for key in value)}
+        return [sum(column) for column in zip(*values)] if isinstance(values[0], list) else sum(values)
+
+    counted = {key: added([kind[key] for kind in targets.values()]) for key in targets["civvis"] if key != "marks"}
+    return {
+        "taken": "2026-12-02", "batch": "20261201T000000Z-aaaa", "began": "2026-12-01", "commit": "0123abc",
+        "games": counted["seats"] // 6, "seats": counted["seats"], "span": interpretability_page.SPAN, "through": parts,
+        "marks": interpretability_page.MARKS, "postures": interpretability_page.POSTURES, "victories": interpretability_page.VICTORIES,
+        "measures": interpretability_page.MEASURES, "targets": {"all": {**counted, "marks": targets["civvis"]["marks"]}, **targets},
+        # A month before: Culture won more, Diplomatic less, the rest as now.
+        "before": {"batch": "20261101T000000Z-bbbb", "began": "2026-11-01", "commit": "4567def", "games": 1000, "targets": {
+            aim: {"seats": 900, "wins": {"culture": 207, "diplomatic": 230}.get(aim, round(900 * kind[1] / kind[0]))} for aim, kind in kinds.items()}},
+    }
+
+
 class OneTurn(unittest.TestCase):
     def test_a_step_is_sorted_by_what_its_name_says_it_does(self):
         for name, kind in (
@@ -392,12 +446,6 @@ class ThePlans(unittest.TestCase):
             self.assertTrue(all(0 < playing <= counted["seats"] for playing in through["playing"]), name)
             for part, playing in enumerate(through["playing"]):
                 self.assertAlmostEqual(sum(through["posture"][p][part] for p in interpretability_page.POSTURES), playing, delta=0.05)
-        # Its sentence, said of the snapshot it draws: most open on Expansion
-        # and turn to the victory about halfway.
-        expanding = [part_e / playing for part_e, playing in zip(everyone["through"]["posture"]["expansion"], everyone["through"]["playing"])]
-        turned = next(part for part, share in enumerate(expanding) if share < 0.5) / interpretability_page.THROUGH
-        self.assertGreater(expanding[0], 0.5)
-        self.assertTrue(0.4 <= turned < 0.6, turned)
         # The page works its sentence out of the seats picked: written by
         # hand it stood over the Religious seats too, who open on Religion.
         self.assertNotIn("Most seats open on Expansion", PAGE)
@@ -428,14 +476,28 @@ class ThePlans(unittest.TestCase):
                 return json.loads(out.read_text(encoding="utf-8"))
 
             batch(root, "20261120T000000Z-aaaa", [seat(1, 0, "science", [point(1, "expansion")])])
-            self.assertNotIn("before", take())
+            self.assertNotIn("history", take())
             batch(root, "20261121T000000Z-bbbb", [seat(1, 0, "culture", [point(1, "culture")]), seat(2, 0, "culture", [point(1, "culture")])])
             # Taken twice from one batch it is still the batch before that is kept.
             for _ in range(2):
                 taken = take()
-                self.assertEqual((taken["batch"], taken["before"]["batch"], taken["before"]["began"]), ("20261121T000000Z-bbbb", "20261120T000000Z-aaaa", "2026-11-20"))
-                self.assertEqual([taken["before"]["targets"][name]["seats"] for name in ("all", "science", "culture")], [1, 1, 0])
-                self.assertNotIn("before", taken["before"])
+                self.assertEqual((taken["batch"], [past["batch"] for past in taken["history"]]), ("20261121T000000Z-bbbb", ["20261120T000000Z-aaaa"]))
+                self.assertEqual([taken["history"][0]["targets"][name]["seats"] for name in ("all", "science", "culture")], [1, 1, 0])
+                self.assertEqual(out.read_text(encoding="utf-8"), interpretability_page.written(taken))
+            # An older batch that lands second changes nothing.
+            held = out.read_text(encoding="utf-8")
+            shutil.rmtree(root / "20261121T000000Z-bbbb")
+            self.assertEqual(take(), json.loads(held))
+            # A batch a day: one is remembered a week or more after the last,
+            # and the page compares with the newest a week or more old.
+            for day in range(22, 31):
+                batch(root, f"202611{day}T000000Z-cccc", [seat(day, 0, "science", [point(1, "expansion")])])
+                taken = take()
+            self.assertEqual([past["began"] for past in taken["history"]], ["2026-11-20", "2026-11-27"])
+            self.assertEqual(interpretability_page.compared(taken["history"], "2026-11-30")["began"], "2026-11-20")
+            self.assertEqual(interpretability_page.compared(taken["history"], "2026-12-04")["began"], "2026-11-27")
+            self.assertEqual(interpretability_page.compared(taken["history"], "2026-11-21")["began"], "2026-11-20")
+            self.assertIsNone(interpretability_page.compared([], "2026-11-21"))
 
     def test_a_snapshot_taken_with_another_span_is_not_read(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -498,16 +560,19 @@ class ThePage(unittest.TestCase):
             self.assertRegex(SCRIPT, rf'\b{target}: "')
         for measure in interpretability_page.MEASURES:
             self.assertRegex(SCRIPT, rf'\b{measure}: "')
-        # Every bottleneck the committed snapshot names is worded for a person.
-        with contextlib.redirect_stderr(io.StringIO()):
-            named = interpretability_page.plans(ROOT)["targets"]["all"]["bottleneck"]
-        self.assertTrue(named)
+        # Every bottleneck a seat can name is worded for a person, whether or
+        # not the committed games named it: the agent's own source has them.
+        source = (ROOT / "src/ai/advanced/victory_portfolio.rs").read_text(encoding="utf-8")
+        named = set(re.findall(r'bottleneck = "(\w+)"', source)) | set(re.findall(r'VictoryEstimate::new\([^"]*?"(\w+)",?\s*\)', source))
+        for chosen in re.findall(r"bottleneck = if .*?;\n", source, re.S):
+            named |= set(re.findall(r'^\s*"(\w+)"$', chosen, re.M))
+        self.assertLessEqual({"faith_income", "foreign_access", "capture_unit", "research", "score_standing"}, named)
         for bottleneck in named:
             self.assertRegex(SCRIPT, rf'\b{bottleneck}: "')
 
 
 class Drawn(unittest.TestCase):
-    """The page in a browser, on this tree's plans and a made pool of rules:
+    """The page in a browser, on made plans and a made pool of rules:
     two hundred that read what chance would give, two that help, one that
     hurts."""
 
@@ -517,7 +582,7 @@ class Drawn(unittest.TestCase):
         cls.chrome = None
         with contextlib.redirect_stderr(io.StringIO()):
             record = interpretability_page.interpretability(ROOT)
-        cls.plans = record["plans"]
+        cls.plans = record["plans"] = made_plans()
         normal = statistics.NormalDist(0, 0.2)
         # The rules that do nothing are the wars; one in ten is not sorted yet.
         idle = [[f"idle-{i}", i % 2, round(normal.inv_cdf((i + 0.5) / 200), 2), 50.0, "", 0.2, -1 if i % 20 in (0, 19) else 1] for i in range(200)]
@@ -727,7 +792,7 @@ class Drawn(unittest.TestCase):
                 figures = dict(row[1:])
                 self.assertEqual(figures["Seats"], f"{counted['seats']:,}", width)
                 self.assertEqual(figures["Won"], f"{counted['wins']:,}", width)
-                won = {f"{by.capitalize()} wins": str(n) for by, n in counted["won_by"].items() if n}
+                won = {f"{by.capitalize()} wins": f"{n:,}" for by, n in counted["won_by"].items() if n}
                 self.assertEqual({label: n for label, n in figures.items() if label.endswith(" wins") and n != "0"}, won, width)
                 # A phone leaves out the victories nobody won by.
                 self.assertEqual(any(n == "0" for n in figures.values()), width >= 1080 and len(won) < 6, width)
