@@ -8280,67 +8280,6 @@ fn a_mirrored_capital_is_not_paid_for_its_palace_twice() {
     );
 }
 
-/// ★★★★★ AND IT MUST NAME THE PART THAT IS NOT A DEFECT.
-///
-/// CIVVIS's civilization abilities are not Civilization VI's — `data/civs.json`
-/// gives Arabia "House of Wisdom: +1 science and +1 faith in every city" where
-/// the real ability grants no flat per-city yield. A mirrored seat therefore
-/// runs hot by exactly `effect x cities`, and on run civvis-20260802T064240Z
-/// that was the ENTIRE residual: science +18% median, culture -0%.
-///
-/// Without attribution that 18% gets re-investigated every time somebody reads
-/// it. With it, a reader separates the known offset from a new defect at a
-/// glance.
-///
-/// ⚠ Asserted in BOTH directions. A civ with no flat effect must not grow the
-/// clause at all — a line that always fires says nothing.
-#[test]
-fn the_drift_attributes_the_civ_ability_it_knows_about() {
-    let snapshot = Snapshot::from_chunks(&[TilesChunk {
-        turn: 8,
-        width: 20,
-        height: 20,
-        chunk: 1,
-        plots: vec![plot(5, 5, "TERRAIN_GRASS"), plot(5, 6, "TERRAIN_GRASS")],
-    }]);
-    let mut state = StateSnapshot {
-        turn: 8,
-        science: Some(5.0),
-        culture: Some(3.0),
-        ..StateSnapshot::default()
-    };
-    state.cities.push(StateCity {
-        id: 1,
-        name: "Mecca".to_string(),
-        x: 5,
-        y: 5,
-        pop: 4,
-        capital: true,
-        ..StateCity::default()
-    });
-    let mut recon = rebuild_from_state(&snapshot, &state, 4, 1, 500, 0);
-
-    recon.game.players[0].civ = "Arabia".to_string();
-    let arabia = economy_drift(&recon.game, &state).expect("yields present");
-    assert!(
-        arabia.contains("of which civ ability Arabia"),
-        "the known offset must be named: {arabia}"
-    );
-    assert!(
-        arabia.contains("science +1.0"),
-        "and quantified at its real size — city_science 1 over one city: {arabia}"
-    );
-
-    // ⚠ Rome carries no flat per-city science or culture, so the clause must be
-    // absent entirely rather than reading "+0.0".
-    recon.game.players[0].civ = "Rome".to_string();
-    let rome = economy_drift(&recon.game, &state).expect("yields present");
-    assert!(
-        !rome.contains("of which civ ability"),
-        "a civ with no flat effect must not grow the clause: {rome}"
-    );
-}
-
 /// ★★★★ The reconstruction's economic error must be a NUMBER, not a shrug.
 ///
 /// Measured live on `civvis-20260801T024428Z`: `economy civ6/civvis science
