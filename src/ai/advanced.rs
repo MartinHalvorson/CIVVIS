@@ -9508,9 +9508,6 @@ mod tactics;
 mod units;
 /// `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
 mod walls_for_the_war_front;
-/// `war-seats-the-upgrade-card`: see
-/// `advanced/war_seats_the_upgrade_card.rs`.
-mod war_seats_the_upgrade_card;
 /// `wanted-deposit-outruns-the-near-job`: see
 /// `advanced/wanted_deposit_outruns_the_near_job.rs`.
 mod wanted_deposit_outruns_the_near_job;
@@ -9525,6 +9522,9 @@ mod war_learns_the_castle;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
 /// `advanced/war_plans.rs`.
 mod war_plans;
+/// `war-seats-the-upgrade-card`: see
+/// `advanced/war_seats_the_upgrade_card.rs`.
+mod war_seats_the_upgrade_card;
 /// `war-target-prices-the-walls`: see `advanced/war_target_walls.rs`.
 mod war_target_walls;
 /// `watched-capital-keeps-its-defender-gold`: see

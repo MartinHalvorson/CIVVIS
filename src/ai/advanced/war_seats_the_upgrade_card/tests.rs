@@ -34,12 +34,9 @@ fn at_war() -> (Game, AdvancedAi, Vec<u32>) {
 
 #[test]
 fn the_gene_is_off_by_default() {
-    opt_in_off_in_both_controllers(
-        "war-seats-the-upgrade-card",
-        |ai| ai.war_seats_the_upgrade_card,
-        AdvancedAi::enable_war_seats_the_upgrade_card,
-        AdvancedAi::disable_war_seats_the_upgrade_card,
-    );
+    opt_in_off_in_both_controllers("war-seats-the-upgrade-card", |ai| {
+        ai.war_seats_the_upgrade_card
+    });
 }
 
 #[test]
