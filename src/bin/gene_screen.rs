@@ -1092,6 +1092,9 @@ fn oldguard_settles_like_deity(kind: &str, difficulty: &str) -> bool {
 /// games that made one, never before turn 179 at Deity. Free to build it, an
 /// oldguard chair held it at the end of 69 of 200 Deity maps; leaving it, our
 /// Diplomatic seat built it in 161 of the same maps instead of 113.
+///
+/// RHAI v5 does build it: 21 of 37 live Immortal and Deity games.
+/// `--rival-statue` ([`rival_statue`]) gives the chairs its pace.
 fn rivals_leave_the_statue(faithful: bool, oldguard: bool) -> bool {
     faithful || oldguard
 }
