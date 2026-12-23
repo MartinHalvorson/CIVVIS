@@ -3476,8 +3476,8 @@ pub const GENES: &[Gene] = &[
     // The operator moved the live seat to Indonesia (Gitarja), Science only,
     // on 11-05. Great Nusantara (shipped TRAIT_CIVILIZATION_INDONESIA_NUSANTARA)
     // gives a Campus, Holy Site, Industrial Zone and Theater Square +1 yield
-    // per two adjacent Coast tiles; data/civs.json carries a flat placeholder,
-    // so every district site picker ranks the Coast at nothing. Under the gene
+    // per two adjacent Coast tiles; the engine does not model that yet, so
+    // every district site picker ranks the Coast at nothing. Under the gene
     // the seat's pickers rank by district_site_yields, which adds the Coast
     // term. Ranking only. See `advanced/nusantara_reads_the_coast.rs`.
     Gene { tag: "nusantara-reads-the-coast", field: "nusantara_reads_the_coast", kind: Kind::OptIn, enable: AdvancedAi::enable_nusantara_reads_the_coast, disable: AdvancedAi::disable_nusantara_reads_the_coast },

@@ -409,10 +409,34 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Vampire Castle builds outside borders, as its shipped row says.
     // 2026-12-23: the Government Plaza's ten buildings carry their
     // `GovernmentTierRequirement` as `government_tier`.
+    // 2026-12-23: the thirty Civilization VI civilizations that carried an
+    // invented flat yield in every city no longer do.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ad24599e8f61e691"
+        "fnv1a64:31b283e52dcb214d"
     );
+}
+
+/// No Civilization VI civilization or leader pays a flat yield in every city.
+///
+/// The shipped `TraitModifiers` rows have no `MODIFIER_PLAYER_CITIES_*` effect
+/// that adds a fixed yield to each city, and the live host paid none in the
+/// second cities of 22 affected civilizations (346 six-player games since
+/// 2026-12-11). Thirty of the fifty carried one here, so a simulated Poland or
+/// Inca made one more Production a city than the real one.
+#[test]
+fn no_civ6_civilization_pays_a_flat_yield_in_every_city() {
+    let rules = Rules::shipped();
+    for civ in crate::game::CIV6_LEADER_POOL {
+        for yields in ["food", "production", "gold", "science", "culture", "faith"] {
+            assert!(
+                !rules.civs[civ]
+                    .effects
+                    .contains_key(format!("city_{yields}").as_str()),
+                "{civ} pays a flat city_{yields}"
+            );
+        }
+    }
 }
 
 #[test]
