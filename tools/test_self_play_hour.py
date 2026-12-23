@@ -211,6 +211,32 @@ class TheChartsOfAnHour(unittest.TestCase):
         # In turn order, as a reader of the ledger expects them.
         self.assertEqual(list(got["endings"]["science"]), ["99", "201"])
 
+    def test_the_seats_are_told_apart_by_the_victories_the_games_allowed(self):
+        """An early third city is worth twice as much where the Diplomatic
+        victory is off: the sets added together are of no game played."""
+        start = self_play_hour.mark(self.state, now=1000.0)
+        marks = dict(civ=["Rome", "Inca", "Inca", "Maya", "Rome", "Gaul"], city_two_turn=[12, 14, None, 12, 20, 14],
+                     city_three_turn=[20, 25, None, 30, 41, 22], founded_religion=[True, False, False, True, False, False])
+        self.tournament.finish(BATCH, self.game(1, 180, "diplomatic", 5, **marks))
+        self.tournament.finish(BATCH, self.game(2, 201, "science", 0, victories_off=[["diplomatic"]] * 6, **marks))
+        got = self_play_hour.charts(self.state, start, self_play_hour.mark(self.state, now=4600.0))
+        self.assertEqual(list(got["seats_allowed"]), ["diplomatic", "none"])
+        self.assertEqual(got["seats_allowed"]["diplomatic"], {
+            "seats": 6, "city2": {"0": [1, 0], "12": [2, 1], "14": [2, 0], "20": [1, 0]},
+            "city3": {"0": [1, 0], "20": [1, 1], "22": [1, 0], "25": [1, 0], "30": [1, 0], "41": [1, 0]},
+            "religion": {"0": [4, 0], "1": [2, 1]}, "civs": {"Gaul": [1, 0], "Inca": [2, 0], "Maya": [1, 0], "Rome": [2, 1]}})
+        # Together they are the hour's own tallies.
+        for field in ("city2", "city3", "religion", "civs"):
+            total: dict = {}
+            for held in got["seats_allowed"].values():
+                for key, (seats, wins) in held[field].items():
+                    total[key] = [total.get(key, [0, 0])[0] + seats, total.get(key, [0, 0])[1] + wins]
+            self.assertEqual(total, got[field])
+        # An hour of games that all allow every victory has one set, its own.
+        start = self_play_hour.mark(self.state, now=4600.0)
+        self.tournament.finish(BATCH, self.game(3, 180, "science", 5, **marks))
+        self.assertNotIn("seats_allowed", self_play_hour.charts(self.state, start, self_play_hour.mark(self.state, now=8200.0)))
+
     def test_a_batch_of_another_table_and_rows_without_a_win_are_left_out(self):
         self.tournament.play(NEXT)
         self.tournament.rows(NEXT).write_text(json.dumps({"kind": "header", **self_play_hour.SETUP, "turns": 150}) + "\n", encoding="utf-8")
@@ -505,11 +531,267 @@ class TheSchedule(unittest.TestCase):
         self.assertEqual(job["ProcessType"], "Background")
         self.assertEqual(plistlib.loads(plistlib.dumps(job)), job)
 
+        # Opting into --reserved passes the flag through and remains parseable.
+        reserved_job = self_play_hour.agent(Path("/state"), [2], 60.0, Path("/repo"), "mbp-m5-max-128", reserved=True)
+        self.assertIn("--reserved", reserved_job["ProgramArguments"])
+        with mock.patch.object(self_play_hour, "run", return_value=0) as ran:
+            self.assertEqual(self_play_hour.main(reserved_job["ProgramArguments"][2:]), 0)
+        self.assertTrue(ran.call_args[0][0].reserved)
+
     def test_hours_that_are_not_hours_are_refused(self):
         with tempfile.TemporaryDirectory() as scratch, redirect_stderr(io.StringIO()):
             Tournament(Path(scratch))
             for hours in ("24", "-1", ""):
                 self.assertEqual(self_play_hour.main(["install", "--state-dir", scratch, "--hours", hours]), 2)
+
+
+class TheReservedHour(unittest.TestCase):
+    """Atomic between-game hold handshake with TTL + PID fail-safe, wait for
+    in-flight Civ VI + governor linger, and supervisor boundary integration."""
+
+    def setUp(self) -> None:
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.root = Path(self.scratch.name)
+        self.hold = self.root / "reserved.json"
+
+    def test_hold_lifecycle_is_atomic_pid_safe_and_fails_open_on_expiry_or_crash(self):
+        # Absent hold fails open.
+        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1000.0))
+        self.assertEqual(self_play_hour.hold_status(self.hold), 1)
+
+        # Acquire writes atomically and active_hold / hold-status see it.
+        payload = self_play_hour.acquire_hold(
+            self.hold, ttl_seconds=600.0, host="mbp-m5-max-128",
+            state_dir=self.root, minutes=60.0, pid=os.getpid(), now=1000.0,
+        )
+        self.assertEqual(payload["schema"], self_play_hour.HOLD_SCHEMA)
+        self.assertEqual(payload["expires_epoch"], 1600.0)
+        self.assertIsNotNone(self_play_hour.active_hold(self.hold, now=1599.0))
+        with mock.patch.object(self_play_hour.time, "time", return_value=1200.0), \
+             redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(self_play_hour.main(["hold-status", "--hold-file", str(self.hold)]), 0)
+        self.assertIn(f"pid {os.getpid()}", out.getvalue())
+
+        # Expired TTL fails open immediately so verification can never wedge.
+        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1600.0))
+        self.assertIsNone(self_play_hour.active_hold(self.hold, now=2000.0))
+
+        # Dead holder PID fails open even before expiry.
+        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1200.0, alive=lambda _p: False))
+
+        # Another live holder cannot clobber an active hold; a dead one CAN be reclaimed.
+        with self.assertRaises(RuntimeError):
+            self_play_hour.acquire_hold(
+                self.hold, ttl_seconds=600.0, pid=os.getpid() + 1, now=1200.0, alive=lambda _p: True,
+            )
+        reclaimed = self_play_hour.acquire_hold(
+            self.hold, ttl_seconds=600.0, pid=os.getpid() + 1, now=1200.0, alive=lambda _p: False,
+        )
+        self.assertEqual(reclaimed["pid"], os.getpid() + 1)
+
+        # Release refuses to delete another PID's hold, and removes only its own.
+        self.assertFalse(self_play_hour.release_hold(self.hold, pid=os.getpid()))
+        self.assertTrue(self.hold.is_file())
+        self.assertTrue(self_play_hour.release_hold(self.hold, pid=os.getpid() + 1))
+        self.assertFalse(self.hold.exists())
+
+        # Malformed JSON fails open.
+        self.hold.write_text("{corrupt", encoding="utf-8")
+        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1200.0))
+
+    def test_refresh_hold_extends_only_own_hold(self):
+        self_play_hour.acquire_hold(self.hold, ttl_seconds=300.0, pid=os.getpid(), now=1000.0)
+        self.assertIsNone(self_play_hour.refresh_hold(self.hold, ttl_seconds=900.0, pid=os.getpid() + 1, now=1100.0))
+        refreshed = self_play_hour.refresh_hold(self.hold, ttl_seconds=900.0, pid=os.getpid(), now=1100.0)
+        self.assertIsNotNone(refreshed)
+        self.assertEqual(refreshed["expires_epoch"], 2000.0)
+
+    def test_wait_for_civ6_idle_waits_for_game_and_governor_linger_without_interrupting(self):
+        state = self.root / "state"
+        tournament = Tournament(state)
+        now = [0.0]
+        civ6_polls = [True, True, False]
+        gov_polls = [True, False]
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+
+        def civ6_probe() -> bool:
+            return civ6_polls.pop(0) if civ6_polls else False
+
+        def gov_probe(_dir: Path) -> bool:
+            return gov_polls.pop(0) if gov_polls else False
+
+        waited = self_play_hour.wait_for_civ6_idle(
+            state, wait_civ6_seconds=120.0, wait_governor_seconds=120.0, poll_seconds=10.0,
+            is_civ6_running=civ6_probe, is_governor_lingering=gov_probe,
+            clock=lambda: now[0], sleep=sleep,
+        )
+        self.assertEqual(waited, {"civ6_waited_s": 20.0, "governor_waited_s": 10.0})
+
+        # Governor linger detection reads status.json's `governor.foreground`.
+        tournament.play(BATCH, foreground="Civ6_Exe_Child")
+        self.assertTrue(self_play_hour.governor_civ6_lingering(state))
+        tournament.play(BATCH, foreground="rustc")
+        self.assertFalse(self_play_hour.governor_civ6_lingering(state))
+
+        # Timeout raises cleanly without touching Civ VI.
+        now[0] = 0.0
+        with self.assertRaises(TimeoutError):
+            self_play_hour.wait_for_civ6_idle(
+                state, wait_civ6_seconds=25.0, poll_seconds=10.0,
+                is_civ6_running=lambda: True, clock=lambda: now[0], sleep=sleep,
+            )
+
+    def test_reserved_run_records_reserved_true_and_always_releases_hold(self):
+        state = self.root / "state"
+        Tournament(state)
+        seen_during_watch = []
+
+        def fake_watch(*args, **kwargs):
+            seen_during_watch.append(self_play_hour.active_hold(self.hold) is not None)
+            start = self_play_hour.mark(state, now=1000.0)
+            end = self_play_hour.mark(state, now=1060.0)
+            return start, end, [{"civ6": False, "load": 4.0, "workers": 14, "running": 12, "cores": 11.8}]
+
+        args = [
+            "run", "--state-dir", str(state), "--minutes", "1", "--sample-seconds", "1",
+            "--reserved", "--hold-file", str(self.hold), "--wait-civ6-minutes", "1",
+            "--wait-governor-minutes", "0", "--wait-poll-seconds", "0.01", "--host", "mbp-m5-max-128",
+        ]
+        with mock.patch.object(self_play_hour, "civ6_running", return_value=False), \
+             mock.patch.object(self_play_hour, "watch", side_effect=fake_watch), \
+             redirect_stdout(io.StringIO()) as out:
+            rc = self_play_hour.main(args)
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen_during_watch, [True])
+        self.assertFalse(self.hold.exists(), "hold must be released in finally:")
+        row = json.loads(out.getvalue().strip())
+        self.assertTrue(row["reserved"])
+        self.assertTrue(self_play_hour.journal(state)[-1]["reserved"])
+
+        # Timeout while Civ VI is running returns 1 and STILL releases the hold.
+        with mock.patch.object(self_play_hour, "civ6_running", return_value=True), \
+             redirect_stderr(io.StringIO()) as err:
+            rc_timeout = self_play_hour.main([
+                "run", "--state-dir", str(state), "--minutes", "1", "--sample-seconds", "1",
+                "--reserved", "--hold-file", str(self.hold), "--wait-civ6-minutes", "0",
+                "--wait-governor-minutes", "0", "--wait-poll-seconds", "0.01",
+            ])
+        self.assertEqual(rc_timeout, 1)
+        self.assertIn("reserved hour aborted", err.getvalue())
+        self.assertFalse(self.hold.exists(), "hold must be released after wait timeout")
+
+        # Unexpected exception inside watch() STILL releases the hold.
+        with mock.patch.object(self_play_hour, "civ6_running", return_value=False), \
+             mock.patch.object(self_play_hour, "watch", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self_play_hour.main(args)
+        self.assertFalse(self.hold.exists(), "hold must be released on exception")
+
+    def test_supervisor_respects_reserved_hold_between_games_and_stops_prebuild(self):
+        import shutil
+        if not shutil.which("zsh"):
+            self.skipTest("requires zsh")
+        supervisor = (Path(__file__).resolve().parent / "ops" / "civvis-game-supervisor.sh").read_text(encoding="utf-8")
+
+        def slice_block(begin: str, end: str) -> str:
+            i = supervisor.index(begin)
+            return supervisor[i:supervisor.index(end, i)]
+
+        hold_fn = slice_block("# >>> self-play reserved hold\n", "# <<< self-play reserved hold\n")
+        boundary = slice_block("  # >>> self-play reserved boundary\n", "  # <<< self-play reserved boundary\n")
+        repo = Path(__file__).resolve().parent.parent
+
+        # Active live hold: stops prebuild, waits, resets stall counter, skips launch.
+        self_play_hour.acquire_hold(self.hold, ttl_seconds=600.0, pid=os.getpid())
+        script = "\n".join([
+            "set -u",
+            f"HEAD_REPO={repo}",
+            f"CIVVIS_SELF_PLAY_RESERVED_FILE={self.hold}",
+            "CIVVIS_SELF_PLAY_HOLD_POLL_S=7",
+            "LAUNCH_REACHED=0",
+            'say() { print -r -- "say $*" }',
+            'prebuild_stop() { print "prebuild-stopped" }',
+            'sleep() { print -r -- "sleep $1" }',
+            hold_fn,
+            "for _ in 1; do",
+            boundary,
+            "print launch",
+            "done",
+            'print "launch_reached=$LAUNCH_REACHED"',
+        ])
+        done = subprocess.run(["zsh", "-c", script], capture_output=True, text=True, check=True, timeout=10)
+        lines = done.stdout.splitlines()
+        self.assertIn("prebuild-stopped", lines)
+        self.assertIn("sleep 7", lines)
+        self.assertNotIn("launch", lines)
+        self.assertIn("launch_reached=1", lines)
+
+        # Absent hold: fast-path without spawning python3, proceeds to launch.
+        self_play_hour.release_hold(self.hold)
+        done_free = subprocess.run(["zsh", "-c", script.replace(
+            "for _ in 1; do",
+            'python3() { print "unexpected-python3"; return 1 }\nfor _ in 1; do',
+        )], capture_output=True, text=True, check=True, timeout=10)
+        self.assertEqual(done_free.stdout.splitlines(), ["launch", "launch_reached=0"])
+
+        # Expired hold: fails open and proceeds to launch.
+        self_play_hour.acquire_hold(self.hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
+        done_expired = subprocess.run(["zsh", "-c", script], capture_output=True, text=True, check=True, timeout=10)
+        self.assertEqual(done_expired.stdout.splitlines(), ["launch", "launch_reached=0"])
+
+    def test_supervisor_boundary_wait_cuts_steam_poll_and_fast_stamp_mismatch(self):
+        import shutil
+        if not shutil.which("zsh"):
+            self.skipTest("requires zsh")
+        supervisor = (Path(__file__).resolve().parent / "ops" / "civvis-game-supervisor.sh").read_text(encoding="utf-8")
+
+        def slice_block(begin: str, end: str) -> str:
+            i = supervisor.index(begin)
+            return supervisor[i:supervisor.index(end, i)]
+
+        # 1. Steam ready wait finishes early once steam_osx appears instead of sleeping flat 45s.
+        steam_block = slice_block("  # >>> steam ready wait\n", "  # <<< steam ready wait\n")
+        steam_script = "\n".join([
+            "set -u",
+            "polls=0",
+            'say() { print -r -- "say $*" }',
+            'open() { print -r -- "open $*" }',
+            'sleep() { print -r -- "sleep $1" }',
+            "pgrep() { polls=$((polls + 1)); (( polls >= 4 )) && return 0; return 1 }",
+            steam_block,
+        ])
+        done = subprocess.run(["zsh", "-c", steam_script], capture_output=True, text=True, check=True, timeout=10)
+        sleeps = [line for line in done.stdout.splitlines() if line.startswith("sleep ")]
+        self.assertEqual(sleeps, ["sleep 1", "sleep 1", "sleep 5"])
+
+        # 2. build_stamp_matches short-circuits on mismatched revision without running shasum.
+        prebuild = slice_block("# >>> next-head prebuild\n", "# <<< next-head prebuild\n")
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        (bindir / "civvis_orders").write_text("orders", encoding="utf-8")
+        (bindir / "civvis").write_text("mirror", encoding="utf-8")
+        (bindir / ".civvis-built-revision").write_text(f"{'a' * 40} dead beef\n", encoding="utf-8")
+        stamp_script = "\n".join([
+            "set -u",
+            "LOGS=/tmp",
+            'say() { : }',
+            prebuild,
+            'shasum() { print "SHASUM_CALLED"; return 1 }',
+            f"build_stamp_matches {bindir} {'b' * 40} && print MATCH || print MISMATCH",
+        ])
+        done_stamp = subprocess.run(["zsh", "-c", stamp_script], capture_output=True, text=True, check=True, timeout=10)
+        self.assertEqual(done_stamp.stdout.splitlines(), ["MISMATCH"])
+        self.assertNotIn("SHASUM_CALLED", done_stamp.stdout)
+
+        # 3. finish_interrupted_prebuild records build time so slow hosts replay on the next cycle.
+        fn_start = supervisor.index("finish_interrupted_prebuild() {")
+        fn_end = supervisor.index("\n}\n", fn_start)
+        fn_body = supervisor[fn_start:fn_end]
+        self.assertIn("note_build_seconds", fn_body)
+        self.assertIn("keep_prebuilt", fn_body)
 
 
 if __name__ == "__main__":

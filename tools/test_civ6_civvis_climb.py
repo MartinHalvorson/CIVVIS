@@ -696,6 +696,9 @@ class _Harness:
         binary = root / "Civ6"
         binary.write_text("")
         climb.launcher.game_binary = lambda: binary
+        self.busy_host: str | None = None
+        self.saved_busy = climb.host_health.too_busy
+        climb.host_health.too_busy = lambda: self.busy_host
 
         # ⚠⚠ AND EVERY PRECONDITION THAT LIVES IN THE DEVELOPER'S OWN HOME.
         # Steam and the game binary are stubbed above; the durable operator
@@ -757,6 +760,7 @@ class _Harness:
         climb.time = self.saved_time
         climb.launcher.steam_running = self.saved_steam
         climb.launcher.game_binary = self.saved_binary
+        climb.host_health.too_busy = self.saved_busy
         for module, name, value in self.saved_home_state:
             setattr(module, name, value)
         self.tmp.cleanup()
@@ -1067,11 +1071,16 @@ class DeciderProvenanceTests(unittest.TestCase):
             binary = Path(tmp) / "civvis_orders"
             binary.write_bytes(b"decider image")
             line = climb.decider_provenance_line(binary)
+            expected_sha = climb.hashlib.sha256(b"decider image").hexdigest()
+            with mock.patch.object(climb, "binary_sha256",
+                                   side_effect=AssertionError("should not re-hash")):
+                cached_line = climb.decider_provenance_line(binary, digest=expected_sha)
 
         self.assertIn("revision=unknown", line)
         self.assertIn("source=unverified-binary", line)
-        self.assertIn(climb.hashlib.sha256(b"decider image").hexdigest(), line)
+        self.assertIn(expected_sha, line)
         self.assertIn(str(binary), line)
+        self.assertEqual(cached_line, line)
 
     def test_reload_keeps_the_original_decider_after_its_checkout_rebuilds(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1297,6 +1306,12 @@ class ClimbBudgetTests(_Harness, unittest.TestCase):
         self.assertEqual(code, 3, "a batch with no games played is not a loss")
         self.assertEqual(rows, [], "a game that never started is not a ledger row")
         self.assertTrue(self.woke, "it should try to bring Steam back")
+
+    def test_a_busy_host_spends_no_attempts(self):
+        self.busy_host = "this host is too busy to play: its load is 90"
+        code, rows = self.climb_with([], attempts=3)
+        self.assertEqual((code, rows), (3, []))
+        self.assertFalse(self.woke, "the game's client is not what is wrong")
 
     def test_blocked_start_never_reaches_the_game(self):
         """No run directory, no logs, no mod sync — the gate is BEFORE all of it."""
@@ -4900,3 +4915,45 @@ class FiraxisSelfPlayOnceTests(_Harness, unittest.TestCase):
         self.climb_with([{"last_turn": 190}], attempts=1, argv_extra=["--no-build"])
         self.assertEqual(self._value(self.launched[0][0], "--firaxis-self-play-observe"),
                          "none")
+
+
+class ReservedSelfPlayHoldClimbTest(unittest.TestCase):
+    """`civ6_civvis_climb.py` respects a reserved self-play benchmark hour strictly
+    between games without burning `blocked_streak` or failing the batch."""
+
+    def test_wait_returns_zero_when_absent_or_expired_and_waits_until_clear(self):
+        import io
+        from contextlib import redirect_stdout
+        import self_play_hour
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hold = Path(tmp) / "reserved.json"
+            self.assertEqual(
+                climb.wait_for_reserved_self_play_hold(hold, poll_s=0.1, sleep=lambda _s: None),
+                0,
+            )
+
+            # Expired hold fails open immediately.
+            self_play_hour.acquire_hold(hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
+            self.assertEqual(
+                climb.wait_for_reserved_self_play_hold(hold, poll_s=0.1, sleep=lambda _s: None),
+                0,
+            )
+
+            # Live hold waits until released without raising or touching Civ VI.
+            self_play_hour.acquire_hold(hold, ttl_seconds=600.0, pid=os.getpid())
+            sleeps = []
+
+            def fake_sleep(seconds: float) -> None:
+                sleeps.append(seconds)
+                if len(sleeps) >= 3:
+                    self_play_hour.release_hold(hold)
+
+            with redirect_stdout(io.StringIO()) as out:
+                waited = climb.wait_for_reserved_self_play_hold(hold, poll_s=12.0, sleep=fake_sleep)
+            self.assertEqual(waited, 3)
+            self.assertEqual(sleeps, [12.0, 12.0, 12.0])
+            self.assertIn("waiting between games while reserved benchmark hour holds the lane", out.getvalue())
+
+    def test_retire_poll_interval_is_tightened(self):
+        self.assertLessEqual(climb.RETIRE_POLL_SECONDS, 0.1)

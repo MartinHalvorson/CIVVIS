@@ -1606,6 +1606,22 @@ class Rented(unittest.TestCase):
         self.assertEqual((whole["rows"][0]["machines"], scaled["rows"][0]["machines"]), ("67", "84"))
         self.assertEqual(scaled["rows"][0]["machines_sum"], "997,600 ÷ 12,000 = 83.1, in whole machines")
 
+    def test_measured_scaling_uses_active_workers_when_fewer_than_machine_cores(self):
+        # 8 games/min on 8 workers inside a 10-core machine (one core = 60 s):
+        # per-worker scaling is 100%, not 80% for two intentionally idle cores.
+        cloud = json.loads(json.dumps(self.CLOUD))
+        cloud[0]["scaling"] = "measured"
+        gpm = {"runs": [{"taken": "2026-11-22", "games_per_minute": 8.0, "workers": 8, "machine": {"cores": 10, "chip": "Test Chip"}}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "data/performance").mkdir(parents=True)
+            (root / speedup_timeline.LEDGER).write_text(json.dumps(self.ledger(cloud=cloud)), encoding="utf-8")
+            (root / "data/performance/games_per_minute.json").write_text(json.dumps(gpm), encoding="utf-8")
+            (root / speedup_timeline.PROCESSORS).write_text(json.dumps(Processors.LISTED), encoding="utf-8")
+            scaled = speedup_timeline.worked(root)["cloud"]
+        self.assertEqual((scaled["scaling"], scaled["scaling_sum"]), ("100%", "8 games a minute ÷ (8 workers × 60 s ÷ 60 s)"))
+        self.assertAlmostEqual(done_again(scaled["scaling_sum"]), 1.0)
+
     def test_a_goal_already_reached_rents_nothing_and_an_estimate_may_have_no_spot_price(self):
         ledger = self.ledger(goals=[{"key": "near", "times": 2000}], cloud=[self.CLOUD[1]])
         cloud = self.both(ledger)[0]["cloud"]

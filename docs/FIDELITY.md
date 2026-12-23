@@ -444,7 +444,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING` | +20/rung | `ai_yield_pct` 20/40/60/80 ✅ |
 | `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native previews +1 to +4 | `ai_combat_strength` 1/2/3/4 ✅ logged |
 | `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10/rung | `ai_xp_pct` 10/20/30/40 ✅ |
-| `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | +1/rung, **two** modifiers | `ai_era_boosts` 1/2/3/4, granted as both a Eureka and an Inspiration set ✅ |
+| `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | base game only: both expansions delete the `TraitModifiers` rows (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136-137`) | none ✅ since 2026-12-23; `ai_era_boosts` was 1/2/3/4 before |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
 | `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ below Prince; −5 to −20 from King to Deity ✅ logged |
@@ -902,6 +902,47 @@ data change. Adding a **class** is not: `comandante_general` would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
 `GreatPersonClasses`-derived district for its points.
 
+## What a city puts into a build (2026-12-23)
+
+`civvis_orders --mirror <run-dir> --audit-builds` replays a log and compares
+`item_prod_mult` with two readings of each city: the work that landed in its
+build from one turn to the next, over its Production, and the turns the host's
+menu names for everything else it could build.
+
+**The menu leaves bonuses out; landed work does not.** Merchant Republic's +15%
+toward districts is in no menu row and landed in most of 618 district turns.
+Use the menu to find a gap and landed work to settle it.
+
+Over 60 logged games:
+
+| | We had | The game pays |
+|---|---|---|
+| Ottomans, Mongolia, Macedon | +15%, +15%, +20% toward every unit | nothing; the Ottomans +50% toward siege units |
+| Germany | +20% toward districts | nothing; one more district in every city |
+| Phoenicia | +50% toward Settlers | nothing; Dido +50% toward districts beside a Government Plaza in the city |
+| Hungary | +15% toward buildings | +50% toward districts across a river from the City Center, and their buildings |
+| Japan | +100% toward three districts | that is Hojo's; Tokugawa has nothing |
+| Nubia | +50% toward ranged units | +30%, land only; +20% toward districts, +40% with a Nubian Pyramid beside the City Center |
+| Norway | nothing | Hardrada +50% toward naval melee units |
+| Georgia, Netherlands | nothing | +50% toward walls; toward Flood Barriers |
+| France, Spain, Egypt | wonders on a river (Egypt) | +20% toward Medieval to Industrial wonders; +25% toward districts off the home continent; +15% toward districts on a river |
+| To Arms!, golden | +25% toward military units, +50% experience | +15%, support units too; the other numbers are the Dramatic Ages card's |
+| Heartbeat of Steam, golden | nothing | +10% toward Industrial and later wonders |
+
+The logs show the Ottoman, Mongol, Macedonian, Nubian, Norwegian, Georgian,
+German and Tokugawa rows and both Dedications. Dido, Hojo, Hungary's river,
+Spain, Egypt's districts, the Dutch barriers and Nubia's Pyramid are the shipped
+database's word (`src/game/leader_production.rs`).
+
+Landed work agrees in 17,780 of 23,334 city turns (16,902 before) and the menu
+in 658,898 of 768,750 rows (615,997 before). Of the 109,852 rows left, 26,563
+are districts that agree without Merchant Republic's 15%, and 88,715 are one
+turn off. What is left of the landed work is a point of rounding, and what the
+last build left over: 2,895 of the 3,241 turns with more than 1.5 Production to
+spare are the first of a new build, and the overflow of the one before explains
+2,282 of them. Of the 17,416 turns in the middle of a build, 333 landed that
+much more than ours, harvests among them.
+
 ## What the host's combat previews say (2026-12-23)
 
 The control mod asks the host for a preview before each strike, and the host
@@ -1043,6 +1084,32 @@ after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
 
+## Flanking and Support (2026-12-23)
+
+Both are +2 for each fighter beside the target, with Military Tradition. In the
+previews of 60 logged games:
+
+**A river does not block Flanking.** It did here. Of 401 blows of ours with
+another of our fighters beside the target, 399 count every one that is not
+embarked, on whichever bank. (The other two: one with nothing, and one doubled
+by a promotion.) Without the civic none of 659 had any. `flanking_bonus`, the
+fight model's `melee_strengths` and `adjacent_friends` had the river; +5 River
+Defense is another rule and stands.
+
+**Barbarians and city-states have Support** once half the major civilizations
+have the civic. The engine asked that of Barbarians over all majors, and a live
+board knows no civics of a player it has not met, so they hardly ever had it;
+city-states never did. Over the players whose civics are known the same half is
+the host's answer for 337 of 367 blows on Barbarians beside another, and 38 of
+45 on city-states.
+
+Replayed on the logs, 167 strengths become the host's and 3 stop being it: 6,041
+of 6,603 attackers and 5,469 defenders agree.
+
+193 of those previews were logged after their melee had landed: both sides are
+hurt more than on the board before it. They count as misses in every figure of
+this kind, and are not a wrong reading of health.
+
 ## Generals and Admirals (2026-12-23)
 
 In the host a Great General is a unit that gives +5 Combat Strength to its
@@ -1123,6 +1190,7 @@ AI choosing a destination read the same rule.
 | Pachacuti | a Food for each Mountain of the origin | |
 | Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
 | Elizabeth | | from a city-state, 3 Gold for each specialty district of the origin |
+| Peter | | a Science for every three technologies the other civilization is ahead, a Culture for every three civics, a part of three counting as three |
 
 Checked on the routes of seven logged games of 2026-12-22, by taking the plain
 rule from what the host paid:
@@ -1145,6 +1213,23 @@ modelled: Wilhelmina's Loyalty from her routes at home.
 
 Gitarja's row is with the city yields above: a City Center beside the Coast pays
 2 Faith. All 53 of her logged city readings match.
+
+## Mother Russia (2026-12-23)
+
+`src/game/city/mother_russia.rs` and Peter's row above. Read in five Deity games
+of 2026-12-23, Russia under Peter:
+
+- **Tundra.** 83 bare Tundra plots of ours pay 1 Food, 1 Production and 1 Faith,
+  14 on Hills 1, 2 and 1; the 38 nobody or somebody else owns pay neither. A City
+  Center on flat Tundra pays 2 Food, 2 Production and 1 Faith: on top of the
+  center's minimum.
+- **Land.** All 56 cities opened on eleven tiles beside the center: the first
+  ring and five of the second, or six where a neighbour held one of the first.
+  In the capitals they were the second-ring tiles border growth prices lowest.
+- **Peter's routes.** Over 5,182 changes of lead or pay from one turn to the next,
+  a part of three counted as three explains 5,154; rounding down, 1,786.
+
+Not modelled: the Blizzard rows of Gathering Storm.
 
 ## The "only in Civ VI" column, and what is actually left in it
 
@@ -4280,6 +4365,11 @@ a shot routes through the ranged pair by distance, by ledger positions and by
 verb. The `combat_damage` scoreboard row will move on the next
 `tools/live_divergence.py` run — the historical figure (MAE 11.8 hp on
 `civvis-20260826T184456Z`) was measured against the bare formula.
+
+Corrected 2026-12-23: a ranged unit beside its target with no verb joined was
+priced as a melee blow, which it does not have, and two religious units as two
+equal strengths of 0. The first is a shot now, and the second
+`theological_exchange_with_host_edge`, or no row where a faith is not known.
 
 ### Shipped: the air verbs cross (2026-09-02)
 

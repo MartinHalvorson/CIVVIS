@@ -433,9 +433,17 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-23: seven civilizations lose an invented flat Combat Strength,
     // and the AI's own is 1 at King, 2 at Emperor and 3 at Immortal, as the
     // host's combat previews name it.
+    // 2026-12-23: Russia's note says what its Tundra now pays; the rule is in
+    // `game/city/mother_russia.rs`.
+    // 2026-12-23: seven civilizations lose stand-ins for production bonuses the
+    // host does not pay, and two Dedications pay its percentages; the leaders'
+    // own are in `game/leader_production.rs`.
+    // 2026-12-23: no rung hands out free Eurekas and Inspirations at a new
+    // era: both expansions delete them (`Expansion1_Leaders.xml:136-137`).
+    // Prince had none, so its games do not move.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:e67e5876e76ef077"
+        "fnv1a64:48c054d96349197a"
     );
 }
 

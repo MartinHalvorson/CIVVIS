@@ -16,7 +16,10 @@
 // or a result is on screen, and a new world starts it over from zero. A
 // restart that comes back paused at the opening position therefore sits at
 // 0.00 until somebody presses Start — an unstarted game has no live time.
-let liveClock = {seed: undefined, ms: 0, runningSince: null};
+//
+// `whole` says the clock has run since the world's opening. A page opened on a
+// game already under way times only the part it watched.
+let liveClock = {seed: undefined, ms: 0, runningSince: null, whole: false};
 const LIVE_CLOCK_STORE = "civvis-live-time-v1";
 function liveClockMs() {
   return liveClock.ms +
@@ -45,6 +48,15 @@ function liveClockReading() {
     spoken: total < 60 ? `${total} second${total === 1 ? "" : "s"}` : text,
     hundredths: two(Math.floor(ms / 10) % 100),
   };
+}
+// The time a finished game took, for the first line of its result card
+// (operator 2026-12-23: "maybe have turn|time on top"): the clock's own reading,
+// so the card and the plate never disagree, with the unit a bare number under a
+// minute needs. Null when this page did not time the whole game.
+function liveClockResult() {
+  if (!liveClock.whole || !liveClockMs()) return null;
+  const {text, hundredths} = liveClockReading();
+  return `${text}.${hundredths}${text.includes(":") ? "" : "s"}`;
 }
 // Start or stop the accumulator against what the page is showing right now.
 // Paused covers the unstarted opening as well: a clock that has never run
@@ -77,6 +89,8 @@ function syncLiveClockRun() {
     liveClock.runningSince = null;
   }
 }
+// A page at the fastest pace may be handed turn 2 as a world's first frame.
+const opensHere = st => (st.turn ?? 0) <= 2;
 function syncLiveClock(st, newWorld) {
   if (newWorld) {
     // A page's first world may be the one it was already showing — a reload,
@@ -84,7 +98,7 @@ function syncLiveClock(st, newWorld) {
     // resumes the reading the predecessor document banked. Every later new
     // world is a restart and starts over from zero.
     if (liveClock.seed === undefined) restoreLiveClock(st);
-    else { liveClock.ms = 0; liveClock.runningSince = null; }
+    else { liveClock.ms = 0; liveClock.runningSince = null; liveClock.whole = opensHere(st); }
     liveClock.seed = st.seed ?? null;
     // The game's other clock, the gold bar up the victory tracker, starts
     // over with it.
@@ -129,13 +143,14 @@ function saveLiveClock(st, force = false) {
   try {
     sessionStorage.setItem(LIVE_CLOCK_STORE, JSON.stringify({
       seed, turn: st.turn ?? 0, wall: now,
-      ms: liveClockMs(), running,
+      ms: liveClockMs(), running, whole: liveClock.whole,
     }));
   } catch (e) {}
 }
 function restoreLiveClock(st) {
   liveClock.ms = 0;
   liveClock.runningSince = null;
+  liveClock.whole = opensHere(st);
   let stored = null;
   try { stored = JSON.parse(sessionStorage.getItem(LIVE_CLOCK_STORE)); } catch (e) {}
   // The banked reading belongs to this world only while the world is the same
@@ -143,6 +158,7 @@ function restoreLiveClock(st) {
   // and its clock must return to zero with it.
   if (!stored || stored.seed !== (st.seed ?? null) || stored.turn > (st.turn ?? 0)) return;
   liveClock.ms = Math.max(0, Number(stored.ms) || 0);
+  liveClock.whole = stored.whole === true;
   // The world kept playing while no document watched it, so the time away is
   // live time too — but only when the clock was running on both sides of the
   // gap; a pause of unknown length inside it would otherwise be counted.

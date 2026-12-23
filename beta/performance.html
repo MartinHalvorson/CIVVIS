@@ -1096,7 +1096,7 @@
       <a class="site-link" href="../../home/">Home</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
@@ -1954,11 +1954,13 @@
       }
       tip.hidden = false;
       const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
-      let x = event.pageX + pad, y = event.pageY + pad;
-      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = event.pageX - w - pad;
-      if (y + h > window.scrollY + window.innerHeight - 8) y = event.pageY - h - pad;
+      const px = event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX;
+      const py = event.pageY != null ? event.pageY : (event.clientY || 0) + window.scrollY;
+      let x = px + pad, y = py + pad;
+      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = px - w - pad;
+      if (y + h > window.scrollY + window.innerHeight - 8) y = py - h - pad;
       tip.style.left = Math.max(4, x) + "px";
-      tip.style.top = y + "px";
+      tip.style.top = Math.max(4, y) + "px";
     };
     const hideTip = () => { tip.hidden = true; };
 
@@ -2623,10 +2625,16 @@
         for (const piece of pieces) {
           piece.classList.remove("is-short");
           piece.textContent = piece.dataset.time;
+        }
+        const overflows = [];
+        for (const piece of pieces) {
           if (piece.scrollWidth > piece.clientWidth) {
-            piece.textContent = "";
-            piece.classList.add("is-short");
+            overflows.push(piece);
           }
+        }
+        for (const piece of overflows) {
+          piece.textContent = "";
+          piece.classList.add("is-short");
         }
       };
       // The narrow layout is a list, slowest first, and a stop nothing has
@@ -2719,13 +2727,18 @@
       };
       const fitIn = (track) => {
         const room = laned ? 2 : 6;
-        for (const [side, near, least, floor] of laned ? [["above", 9, 69, 10], ["below", 11, 71, 10]] : [["above", 11, 69, 16], ["below", 29, 87, 30]]) {
-          const span = (entry) => {
-            const label = entry.querySelector(".speed-label");
-            const lines = [...label.children].filter((line) => !line.hidden && !line.classList.contains("speed-what")).map((line) => line.getBoundingClientRect());
-            return { entry, left: Math.min(...lines.map((line) => line.left)), right: Math.max(...lines.map((line) => line.right)), tall: label.getBoundingClientRect().height };
-          };
-          const words = [...track.querySelectorAll(".speed-stop.is-" + side)].filter((entry) => !entry.hidden).map(span);
+        const sides = laned ? [["above", 9, 69, 10], ["below", 11, 71, 10]] : [["above", 11, 69, 16], ["below", 29, 87, 30]];
+        const span = (entry) => {
+          const label = entry.querySelector(".speed-label");
+          const lines = [...label.children].filter((line) => !line.hidden && !line.classList.contains("speed-what")).map((line) => line.getBoundingClientRect());
+          return { entry, left: Math.min(...lines.map((line) => line.left)), right: Math.max(...lines.map((line) => line.right)), tall: label.getBoundingClientRect().height };
+        };
+        // Read all bounding rects for both sides before writing any CSS custom property.
+        const measuredSides = sides.map(([side, near, least, floor]) => ({
+          side, near, least, floor,
+          words: [...track.querySelectorAll(".speed-stop.is-" + side)].filter((entry) => !entry.hidden).map(span),
+        }));
+        for (const { side, near, least, floor, words } of measuredSides) {
           const next = words.filter((own) => !own.entry.classList.contains("is-far"));
           let reach = Math.max(floor, ...next.map((own) => near + own.tall));
           for (const own of words.filter((own) => own.entry.classList.contains("is-far"))) {
@@ -3443,12 +3456,18 @@
         + ", and otherwise from the launch stamp in its tag to the stamp of its result."
         + (all.untimed ? " " + count(all.untimed) + " reloaded from an autosave before the clock have no time and are left out." : "");
 
-      // Every day as a table, the newest first.
+      // Every day as a table, the newest first (including busy-only days marked as uncounted).
       const body = document.querySelector("#perf-control-table tbody");
-      for (const d of CDAYS.slice().reverse()) {
+      const tableRows = [
+        ...CDAYS.map((d) => ({ d, busyOnly: false })),
+        ...CBUSY.filter((b) => !CDAYS.some((d) => d.day === b.day)).map((d) => ({ d, busyOnly: true })),
+      ].sort((a, b) => String(b.d.day).localeCompare(String(a.d.day)));
+      for (const { d, busyOnly } of tableRows) {
         const tr = el("tr");
+        const lv = levels(d);
+        const noteCell = busyOnly ? (lv ? lv + " · busy computer (not counted)" : "busy computer (not counted)") : (lv || "—");
         tr.append(el("td", "", String(d.day)), el("td", "", fmt(d.games)), el("td", "", span(d.p[0])), el("td", "", span(d.p[1])), el("td", "", span(d.p[2])),
-          el("td", "", d.turns ? fmt(d.turns) : "—"), el("td", "", three(d.a_turn) ? turnTime(d.a_turn[1]) : "—"), el("td", "", levels(d) || "—"));
+          el("td", "", d.turns ? fmt(d.turns) : "—"), el("td", "", three(d.a_turn) ? turnTime(d.a_turn[1]) : "—"), el("td", "", noteCell));
         body.append(tr);
       }
 
@@ -3557,8 +3576,11 @@
           trend.style.stroke = "var(--series-3)";
           root.append(trend);
         }
+        const loVal = Math.pow(10, lo), hiVal = Math.pow(10, hi);
         for (const d of busy) {
-          const ring = svg("circle", { class: "perf-busy", cx: x(d), cy: y(measure.p(d)[1]), r: 3.5, fill: "none", "stroke-width": 1.5 });
+          const mid = measure.p(d)[1];
+          const clamped = mid > hiVal || mid < loVal;
+          const ring = svg("circle", { class: "perf-busy", cx: x(d), cy: y(mid), r: 3.5, fill: "none", "stroke-width": 1.5, ...(clamped ? { "stroke-dasharray": "2 1.5" } : {}) });
           ring.style.stroke = "var(--muted)";
           root.append(ring);
         }
@@ -3587,48 +3609,75 @@
         const held = marker(last, 4.5);
         held.setAttribute("visibility", "hidden");
         root.append(cross, held);
-        const loVal = Math.pow(10, lo), hiVal = Math.pow(10, hi);
-        const clippedAny = points.some((d) => measure.p(d)[0] < loVal || measure.p(d)[2] > hiVal);
+        const clippedAny = points.some((d) => measure.p(d)[0] < loVal || measure.p(d)[2] > hiVal)
+          || busy.some((d) => measure.p(d)[1] < loVal || measure.p(d)[1] > hiVal);
         document.getElementById("perf-control-cut").hidden = !clippedAny;
+        const busyByDay = new Map(busy.map((d) => [d.day, d]));
+        const normalByDay = new Map(points.map((d) => [d.day, d]));
+        const inspectable = [...new Set([...points.map((d) => d.day), ...busy.map((d) => d.day)])].sort()
+          .map((iso) => ({ day: iso, normal: normalByDay.get(iso) || null, busy: busyByDay.get(iso) || null }));
         const hit = svg("rect", { x: m.l - 6, y: m.t, width: inner + 12, height: bottom - m.t, fill: "transparent" });
         let keyIdx = -1;
         const inspectControl = (idx, event) => {
-          const d = points[idx];
-          const p = measure.p(d), cx = Math.round(x(d)) + 0.5;
+          const entry = inspectable[idx];
+          const d = entry.normal, slowed = entry.busy, active = d || slowed;
+          const p = measure.p(active), cx = Math.round(x(active)) + 0.5;
           cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
-          held.setAttribute("cx", x(d)); held.setAttribute("cy", y(p[1])); held.setAttribute("visibility", "visible");
-          const rows = [
-            { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[2]), name: "one in ten slower" + (p[2] > hiVal ? " (clipped)" : "") },
-            { colour: "var(--series)", value: measure.words(p[1]), name: "the median" },
-            ...(lately(d) ? [{ colour: "var(--series-3)", value: measure.words(lately(d)), name: "the median of " + count(d.lately[0]) + (Number(d.lately[3]) ? ", " + fmt(Math.max(d.lately[3], counted)) + " days" : "") }] : []),
-            { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[0]), name: "one in ten faster" + (p[0] < loVal ? " (clipped)" : "") },
-          ];
-          const slowed = busy.find((other) => other.day === d.day);
-          if (slowed) rows.push({ colour: "var(--muted)", value: measure.words(measure.p(slowed)[1]), name: count(slowed.games) + " on a busy computer, not counted" });
-          if (cstate.measure === "turn") rows.push({ value: span(d.p[1]), name: "a game" });
-          else if (three(d.a_turn)) rows.push({ value: turnTime(d.a_turn[1]), name: "a turn" });
-          if (d.turns) rows.push({ value: fmt(d.turns), name: "turns in the median game" });
-          if (levels(d)) rows.push({ value: levels(d), name: Number(d.players) ? Number(d.players) + " players" : "" });
-          showTip(event, day(d.day) + " · " + count(d.games), rows);
+          held.setAttribute("cx", x(active)); held.setAttribute("cy", y(p[1]));
+          held.style.fill = d ? "var(--series)" : "var(--panel)";
+          held.style.stroke = d ? "var(--panel)" : "var(--muted)";
+          held.setAttribute("visibility", "visible");
+          if (d) {
+            const rows = [
+              { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[2]), name: "one in ten slower" + (p[2] > hiVal ? " (clipped)" : "") },
+              { colour: "var(--series)", value: measure.words(p[1]), name: "the median" },
+              ...(lately(d) ? [{ colour: "var(--series-3)", value: measure.words(lately(d)), name: "the median of " + count(d.lately[0]) + (Number(d.lately[3]) ? ", " + fmt(Math.max(d.lately[3], counted)) + " days" : "") }] : []),
+              { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[0]), name: "one in ten faster" + (p[0] < loVal ? " (clipped)" : "") },
+            ];
+            if (slowed) {
+              const sm = measure.p(slowed)[1];
+              rows.push({ colour: "var(--muted)", value: measure.words(sm), name: count(slowed.games) + " on a busy computer, not counted" + (sm > hiVal || sm < loVal ? " (clipped)" : "") });
+            }
+            if (cstate.measure === "turn") rows.push({ value: span(d.p[1]), name: "a game" });
+            else if (three(d.a_turn)) rows.push({ value: turnTime(d.a_turn[1]), name: "a turn" });
+            if (d.turns) rows.push({ value: fmt(d.turns), name: "turns in the median game" });
+            if (levels(d)) rows.push({ value: levels(d), name: Number(d.players) ? Number(d.players) + " players" : "" });
+            showTip(event, day(d.day) + " · " + count(d.games), rows);
+          } else {
+            const rows = [
+              { colour: "var(--muted)", value: measure.words(p[1]), name: "median on a busy computer, not counted" + (p[1] > hiVal || p[1] < loVal ? " (clipped)" : "") },
+              { colour: "var(--muted)", opacity: "0.42", tall: true, value: measure.words(p[0]) + "–" + measure.words(p[2]), name: "p10–p90" },
+            ];
+            if (cstate.measure === "turn") rows.push({ value: span(slowed.p[1]), name: "a game" });
+            else if (three(slowed.a_turn)) rows.push({ value: turnTime(slowed.a_turn[1]), name: "a turn" });
+            if (slowed.turns) rows.push({ value: fmt(slowed.turns), name: "turns in the median game" });
+            if (levels(slowed)) rows.push({ value: levels(slowed), name: Number(slowed.players) ? Number(slowed.players) + " players" : "" });
+            showTip(event, day(slowed.day) + " · " + count(slowed.games) + " (busy computer)", rows);
+          }
         };
         const hideControl = () => { cross.setAttribute("visibility", "hidden"); held.setAttribute("visibility", "hidden"); hideTip(); keyIdx = -1; };
         hit.addEventListener("pointermove", (event) => {
           const px = event.clientX - root.getBoundingClientRect().left;
           let bestIdx = 0;
-          for (let i = 1; i < points.length; i++) if (Math.abs(x(points[i]) - px) < Math.abs(x(points[bestIdx]) - px)) bestIdx = i;
+          for (let i = 1; i < inspectable.length; i++) {
+            const a = inspectable[i].normal || inspectable[i].busy;
+            const b = inspectable[bestIdx].normal || inspectable[bestIdx].busy;
+            if (Math.abs(x(a) - px) < Math.abs(x(b) - px)) bestIdx = i;
+          }
           inspectControl(bestIdx, event);
         });
         hit.addEventListener("pointerleave", hideControl);
         root.addEventListener("keydown", (event) => {
           if (event.key === "Escape") { hideControl(); return; }
-          if (event.key === "ArrowRight") keyIdx = keyIdx < 0 ? 0 : Math.min(points.length - 1, keyIdx + 1);
-          else if (event.key === "ArrowLeft") keyIdx = keyIdx < 0 ? points.length - 1 : Math.max(0, keyIdx - 1);
+          if (event.key === "ArrowRight") keyIdx = keyIdx < 0 ? 0 : Math.min(inspectable.length - 1, keyIdx + 1);
+          else if (event.key === "ArrowLeft") keyIdx = keyIdx < 0 ? inspectable.length - 1 : Math.max(0, keyIdx - 1);
           else if (event.key === "Home") keyIdx = 0;
-          else if (event.key === "End") keyIdx = points.length - 1;
+          else if (event.key === "End") keyIdx = inspectable.length - 1;
           else return;
           event.preventDefault();
+          const entry = inspectable[keyIdx], active = entry.normal || entry.busy;
           const box = root.getBoundingClientRect();
-          inspectControl(keyIdx, { clientX: box.left + x(points[keyIdx]), clientY: box.top + y(measure.p(points[keyIdx])[1]) });
+          inspectControl(keyIdx, { clientX: box.left + x(active), clientY: box.top + y(measure.p(active)[1]) });
         });
         root.addEventListener("blur", hideControl);
         root.append(hit);
@@ -3756,7 +3805,7 @@
     // shows and again when the window's width changes.
     const charts = [];
     if (drawControl) charts.push(drawControl);
-    if (win() && BATCHES.length) drawTiles();
+    if (win() && (HOUR || BATCHES.length)) drawTiles();
     if (drawControl) drawControl();
     if (charts.length) {
       let queued = 0, lastWidth = document.documentElement.clientWidth;

@@ -174,24 +174,24 @@ export function modeOpening(ask, again, seed, request, settings, eyes = false) {
   return { ...opening, view };
 }
 
-// One gzip file of a world's opening answers, as `shim.js` reads it.
-function packedOpening(opening) {
-  return zlib.gzipSync(Buffer.concat([
+// Raw uncompressed JSON of a world's opening answers, as `shim.js` reads it.
+function rawOpening(opening) {
+  return Buffer.concat([
     Buffer.from('{"state":'), opening.state, Buffer.from(',"rules":'), opening.rules,
     Buffer.from(',"gene_program":'), opening.gene_program, Buffer.from("}"),
-  ]), { level: 9 });
+  ]);
+}
+
+// One gzip file of a world's opening answers, as `shim.js` reads it.
+function packedOpening(opening) {
+  return zlib.gzipSync(rawOpening(opening), { level: 9 });
 }
 
 // ------------------------------------------------------- the brotli copies
 
 const brotli = promisify(zlib.brotliCompress);
 
-// The text of one of the bank's gzip files, in brotli at its slowest setting
-// and widest window, as publish.sh writes the engine's and the scripts'
-// copies. It is read back here: what the site sends in a file's place has to
-// be that file's text, byte for byte.
-export async function brotliCopy(gzipped) {
-  const said = zlib.gunzipSync(gzipped);
+async function brotliFromRaw(said) {
   const copy = await brotli(said, { params: {
     [zlib.constants.BROTLI_PARAM_QUALITY]: zlib.constants.BROTLI_MAX_QUALITY,
     [zlib.constants.BROTLI_PARAM_LGWIN]: 24,
@@ -199,6 +199,14 @@ export async function brotliCopy(gzipped) {
   } });
   if (!zlib.brotliDecompressSync(copy).equals(said)) throw new Error("a brotli copy does not read back as its file");
   return copy;
+}
+
+// The text of one of the bank's gzip files, in brotli at its slowest setting
+// and widest window, as publish.sh writes the engine's and the scripts'
+// copies. It is read back here: what the site sends in a file's place has to
+// be that file's text, byte for byte.
+export async function brotliCopy(gzipped) {
+  return brotliFromRaw(zlib.gunzipSync(gzipped));
 }
 
 // The name of a bank file's brotli copy, or `null` for a file that has none.
@@ -279,6 +287,9 @@ async function main() {
   fs.mkdirSync(folder, { recursive: true });
   const seeds = {};
   let largest = 0;
+  let sharedRules = null;
+  let sharedGeneProgram = null;
+  const brotliJobs = [];
   const began = Date.now();
   for (let index = 0; index < count; index++) {
     const seed = seedFor(index);
@@ -287,17 +298,22 @@ async function main() {
     ask("GET", "/runtime", "", seed);
     ask("POST", "/pace", JSON.stringify(settings), seed);
     ask("GET", "/machine-metrics", "", seed);
-    const geneProgram = ask("GET", "/gene-program", "", seed);
+    if (!sharedGeneProgram) sharedGeneProgram = ask("GET", "/gene-program", "", seed);
     const state = ask("GET", "/state?painted=&viewer=baked&think=0&planet=1", "", seed);
-    const rules = ask("GET", "/rules", "", seed);
-    for (const [name, bytes] of [["state", state], ["rules", rules], ["gene_program", geneProgram]]) {
+    if (!sharedRules) sharedRules = ask("GET", "/rules", "", seed);
+    const checkList = index === 0
+      ? [["state", state], ["rules", sharedRules], ["gene_program", sharedGeneProgram]]
+      : [["state", state]];
+    for (const [name, bytes] of checkList) {
       const parsed = JSON.parse(bytes.toString("utf8"));
       if (!parsed || typeof parsed !== "object" || parsed.error) {
         throw new Error(`seed ${seed}: the engine's ${name} answer is not a world (${bytes.toString("utf8").slice(0, 120)})`);
       }
     }
-    const packed = packedOpening({ state, rules, gene_program: geneProgram });
+    const raw = rawOpening({ state, rules: sharedRules, gene_program: sharedGeneProgram });
+    const packed = zlib.gzipSync(raw, { level: 9 });
     fs.writeFileSync(path.join(folder, `${seed}.json.gz`), packed);
+    brotliJobs.push({ name: `${seed}.json.br`, promise: brotliFromRaw(raw) });
     seeds[seed] = crypto.createHash("sha256").update(packed).digest("hex").slice(0, 16);
     largest = Math.max(largest, packed.length);
   }
@@ -320,6 +336,7 @@ async function main() {
   let modes = {};
   let modeBytes = 0;
   const written = {};
+  const modeBrotliJobs = [];
   try {
     const watching = modesWithEyes(shim);
     for (const [mode, request] of Object.entries(modeRequests(shim))) {
@@ -333,8 +350,10 @@ async function main() {
         const again = await engine();
         const opening = modeOpening(
           ask, again, seed, request, { between_game_countdown_ms: settings.between_game_countdown_ms }, eyes);
-        const packed = packedOpening(opening);
+        const raw = rawOpening(opening);
+        const packed = zlib.gzipSync(raw, { level: 9 });
         fs.writeFileSync(path.join(folder, `${named}-${seed}.json.gz`), packed);
+        modeBrotliJobs.push({ name: `${named}-${seed}.json.br`, promise: brotliFromRaw(raw) });
         modeBytes += packed.length;
         written[world] = {
           preset: request,
@@ -347,6 +366,8 @@ async function main() {
     }
   } catch (error) {
     console.log(`::warning::the simulator pages' own worlds could not be baked (${error.message}); they wait for the engine`);
+    for (const job of modeBrotliJobs) job.promise.catch(() => {});
+    modeBrotliJobs.length = 0;
     for (const world of Object.values(written)) {
       for (const seed of Object.keys(world.seeds)) {
         fs.rmSync(path.join(folder, `${world.at}${seed}.json.gz`), { force: true });
@@ -357,11 +378,18 @@ async function main() {
   }
 
   // What the site sends in each file's place to a browser that reads brotli.
+  // Each copy started compressing from its in-memory JSON as soon as its seed
+  // finished baking, overlapping with the remaining seeds and skipping disk
+  // read + gunzip. All-or-none: any failure removes every `.br` copy.
   let copies = null;
   const copying = Date.now();
+  const allBrotli = [...brotliJobs, ...modeBrotliJobs];
   try {
-    copies = await writeBrotliCopies(folder);
+    const built = await Promise.all(allBrotli.map((job) => job.promise));
+    allBrotli.forEach((job, at) => fs.writeFileSync(path.join(folder, job.name), built[at]));
+    copies = { files: allBrotli.length, bytes: built.reduce((sum, copy) => sum + copy.length, 0) };
   } catch (error) {
+    for (const job of allBrotli) fs.rmSync(path.join(folder, job.name), { force: true });
     console.log(`::warning::the bank has no brotli copies (${error.message}); its files go out in gzip`);
   }
 

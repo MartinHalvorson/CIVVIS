@@ -414,6 +414,12 @@ impl BasicAi {
                     pantheons.push(belief.to_string());
                 }
             }
+            if self.fertility_rites_last {
+                if let Some(at) = pantheons.iter().position(|b| b == "fertility_rites") {
+                    let last = pantheons.remove(at);
+                    pantheons.push(last);
+                }
+            }
             // The shipped order is a prior, not an answer: it still decides
             // between candidates the land is silent about, so an empire with
             // nothing to work chooses exactly what it chose before. See

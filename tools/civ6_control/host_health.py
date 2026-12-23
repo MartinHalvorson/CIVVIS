@@ -91,6 +91,20 @@ PERMISSION_WORDS = ("assistive access", "-25211", "-1743", "not authorized",
 #: 24 s. `CIVVIS_HOST_SPEED_FLOOR=0` turns the measurement off.
 SPEED_FLOOR = float(os.environ.get("CIVVIS_HOST_SPEED_FLOOR", "0.33"))
 
+#: Load per core above which no game is started, and above which one is warned
+#: about: 40 and 25 on this 18-core Mac.
+#:
+#: ⚠ THE SHARE ABOVE DOES NOT SEE THIS. Civ VI's workers wait for each other in
+#: `sched_yield`, and macOS runs a yielding thread at priority 0, at any nice
+#: level: they get a core only when nothing else wants one. An ordinary thread
+#: still read 35% to 49% on 2026-12-23 at a load of 75 to 110, so two games were
+#: launched. One was at turn 5 after nine minutes; the other never left the
+#: loading screen, in front, at nice 0. The healthy games of the day before ran
+#: at a mean load of 7 and 11 (26 at most), and on 12-12 the stalls began at 25
+#: to 38. `CIVVIS_HOST_LOAD_CEILING=0` turns this off.
+LOAD_CEILING = float(os.environ.get("CIVVIS_HOST_LOAD_CEILING", "2.23"))
+LOAD_WARNING = 1.39
+
 #: How long one measurement spins, and how many are tried before holding. The
 #: best of them is what counts: one busy instant is not a slow host.
 SPEED_PROBE_S = 0.5
@@ -192,6 +206,40 @@ def too_slow(floor: float | None = None, probes: int = SPEED_PROBES, share=core_
             f"stall limit"
             + (f". It is {drawn}" if drawn else "")
             + f". Fix: {speed_remedy(found)}. Games resume by themselves once it is fixed.")
+
+
+def load_now() -> tuple[float, int] | None:
+    """The load to judge this host by and its cores, or None where unknown.
+
+    The lower of the 1 and 5 minute averages: a load that has just begun or has
+    just ended is not a busy host.
+    """
+    try:
+        return min(os.getloadavg()[:2]), os.cpu_count() or 1
+    except (AttributeError, OSError):
+        return None
+
+
+def too_busy(ceiling: float | None = None, load=load_now) -> str | None:
+    """Why this host is too busy to start a game, or None when it is not."""
+    ceiling = LOAD_CEILING if ceiling is None else ceiling
+    found = load() if ceiling > 0 else None
+    if found is None or found[0] <= ceiling * found[1]:
+        return None
+    return (f"this host is too busy to play: its load is {found[0]:.0f} on {found[1]} "
+            f"cores, and above {ceiling * found[1]:.0f} Civ VI's worker threads get no "
+            "core (they yield, and macOS runs a yielding thread last at any nice "
+            "level). Fix: stop builds and simulations on this host (`uptime`, then "
+            "what is running). Games resume by themselves once it is fixed.")
+
+
+def busy_warning(load=load_now) -> str | None:
+    """A load a game may still be played at, but slowly, or None."""
+    found = load()
+    if found is None or found[0] <= LOAD_WARNING * found[1]:
+        return None
+    return (f"the load is {found[0]:.0f} on {found[1]} cores; games stalled at 25 to 38 "
+            f"on 18 cores, and none is started above {LOAD_CEILING * found[1]:.0f}")
 
 
 def boot_time() -> int | None:
@@ -305,19 +353,20 @@ def main(argv: list[str] | None = None) -> int:
                         help="print the recorded fault, or why the host is too slow to "
                              "play; exit 0 when there is one")
     action.add_argument("--speed", action="store_true",
-                        help="print the share of a core an ordinary thread gets and the "
-                             "power this Mac runs on; exit 0 when a game can be played")
+                        help="print the share of a core an ordinary thread gets, the "
+                             "power this Mac runs on and a load too high for a game; "
+                             "exit 0 when a game can be played")
     action.add_argument("--clear", action="store_true", help="remove the marker")
     args = parser.parse_args(argv)
     if args.hold:
-        reason = hold() or too_slow()
+        reason = hold() or too_slow() or too_busy()
         if reason is None:
             return 1
         print(reason)
         return 0
     if args.show:
         data = current()
-        reason = describe(data) if data is not None else too_slow()
+        reason = describe(data) if data is not None else too_slow() or too_busy()
         if reason is None:
             return 1
         print(reason)
@@ -327,7 +376,10 @@ def main(argv: list[str] | None = None) -> int:
         drawn = describe_power(power())
         print(f"an ordinary thread gets {best:.0%} of a core (a game needs "
               f"{SPEED_FLOOR:.0%})" + (f"; this Mac is {drawn}" if drawn else ""))
-        return 0 if SPEED_FLOOR <= 0 or best >= SPEED_FLOOR else 1
+        busy = too_busy()
+        if busy or busy_warning():
+            print(busy or busy_warning())
+        return 0 if busy is None and (SPEED_FLOOR <= 0 or best >= SPEED_FLOOR) else 1
     print("cleared" if clear() else "no marker")
     return 0
 

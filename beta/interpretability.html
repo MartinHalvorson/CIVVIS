@@ -541,16 +541,20 @@
   /* A rule's worth in two kinds of game: two dots and the way between. */
   .int-aparts { display: grid; gap: 1px; margin: 8px 0 0; }
   .int-apart, .int-aparts .int-subject-scale { display: grid; grid-template-columns: 380px minmax(0, 1fr) 128px; gap: 0 14px; align-items: center; min-height: 40px; padding: 3px 8px; border-top: 1px solid var(--border); font: 13px/1.35 var(--sans); font-variant-numeric: tabular-nums; }
+  .int-aparts.is-three .int-apart, .int-aparts.is-three .int-subject-scale { grid-template-columns: 340px minmax(0, 1fr) 186px; }
   .int-aparts .int-subject-scale { min-height: 0; }
   .int-apart code { color: #fff; font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
   .int-apart small { display: block; color: var(--muted); font-size: 11.5px; }
   .int-apart .int-subject-range { background: var(--muted); }
   .int-apart .int-subject-dot { border-color: var(--v-diplomatic); background: var(--v-diplomatic); }
+  .int-apart .int-subject-dot.is-rel { border-color: var(--v-religious); background: var(--v-religious); }
   .int-apart .int-subject-dot.is-off { border-color: var(--text); background: var(--panel); }
   .int-apart-key { flex: none; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid var(--v-diplomatic); border-radius: 50%; background: var(--v-diplomatic); }
+  .int-apart-key.is-rel { border-color: var(--v-religious); background: var(--v-religious); }
   .int-apart-key.is-off { border-color: var(--text); background: var(--panel); }
   .int-apart-figures { text-align: right; white-space: nowrap; }
   .int-apart-figures b { color: #46c598; font-weight: 700; }
+  .int-apart-figures em { color: #e2a43b; font-style: normal; font-weight: 700; }
   .int-more { min-height: 28px; margin: 8px 0 0; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px/1 var(--sans); cursor: pointer; }
   .int-more[hidden] { display: none; }
   .int-subject.is-unclear .int-subject-range { background: var(--muted); opacity: 0.4; }
@@ -566,7 +570,8 @@
     .int-subject-track { grid-column: 1 / -1; grid-row: 2; height: 17px; align-self: auto; }
     .int-subject > small, .int-subject-scale > :nth-child(1), .int-subject-scale > :nth-child(n + 3) { display: none; }
     .int-subject-scale > span:nth-child(2) { grid-column: 1 / -1; }
-    .int-apart, .int-aparts .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
+    .int-apart, .int-aparts .int-subject-scale, .int-aparts.is-three .int-apart, .int-aparts.is-three .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
+    .int-aparts.is-three .int-apart-figures { font-size: 11.5px; }
   }
   .int-margin { margin-left: 5px; color: var(--faint); font-size: 11.5px; }
   .int-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; shape-rendering: crispEdges; }
@@ -698,7 +703,7 @@
       <a class="site-link" href="../../home/">Home</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
@@ -965,7 +970,7 @@
           </div>
         </div>
         <div class="res-kind" id="int-apart-box" hidden>
-          <h3 class="res-kind-title">The rules that depend on the Diplomatic victory</h3>
+          <h3 class="res-kind-title" id="int-apart-title">The rules that depend on the Diplomatic victory</h3>
           <p class="int-genes-say" id="int-apart-say"></p>
           <p class="int-kind-sub" id="int-apart-sub"></p>
           <ul class="res-legend" id="int-apart-key" aria-label="Kinds of game"></ul>
@@ -1046,11 +1051,13 @@
       if (say) tip.append(el("p", "say", say));
       tip.hidden = false;
       const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
-      let x = event.pageX + pad, y = event.pageY + pad;
-      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = event.pageX - w - pad;
-      if (y + h > window.scrollY + window.innerHeight - 8) y = event.pageY - h - pad;
+      const px = event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX;
+      const py = event.pageY != null ? event.pageY : (event.clientY || 0) + window.scrollY;
+      let x = px + pad, y = py + pad;
+      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = px - w - pad;
+      if (y + h > window.scrollY + window.innerHeight - 8) y = py - h - pad;
       tip.style.left = Math.max(4, x) + "px";
-      tip.style.top = y + "px";
+      tip.style.top = Math.max(4, y) + "px";
     };
     const hideTip = () => { tip.hidden = true; };
     // Clean ticks from 0 to a little past `max`: steps of 1, 2, 2.5 or 5 in
@@ -1117,12 +1124,27 @@
         const cell = el("i", "int-cell k-" + step[2]);
         cell.dataset.i = i;
         strip.append(cell);
-        const item = el("li"), link = el("a", "", step[0]);
-        if (PATH.test(String(step[1]))) { link.href = REPO + "src/ai/" + step[1]; link.target = "_blank"; link.rel = "noreferrer"; }
-        item.append(el("i", "k-" + step[2]), link);
-        list.append(item);
-        stepItems.push({ item, kind: step[2], text: (step[0] + " " + step[1]).toLowerCase() });
       });
+      let stepsBuilt = false;
+      const buildStepsList = () => {
+        if (stepsBuilt) return;
+        stepsBuilt = true;
+        const frag = document.createDocumentFragment();
+        steps.forEach((step) => {
+          const item = el("li"), link = el("a", "", step[0]);
+          if (PATH.test(String(step[1]))) { link.href = REPO + "src/ai/" + step[1]; link.target = "_blank"; link.rel = "noreferrer"; }
+          item.append(el("i", "k-" + step[2]), link);
+          frag.append(item);
+          stepItems.push({ item, kind: step[2], text: (step[0] + " " + step[1]).toLowerCase() });
+        });
+        list.append(frag);
+      };
+      const stepDetails = list.closest("details");
+      if (stepDetails && !stepDetails.open) {
+        stepDetails.addEventListener("toggle", () => { if (stepDetails.open) buildStepsList(); }, { once: true });
+      } else {
+        buildStepsList();
+      }
       const stepTools = $("int-steps-tools");
       const stepSearch = el("input", "int-search");
       stepSearch.type = "search";
@@ -1130,6 +1152,7 @@
       stepSearch.setAttribute("aria-label", "Filter turn steps by name or file");
       const stepMeta = el("span", "int-tools-meta", fmt(steps.length) + " shown");
       stepSearch.addEventListener("input", () => {
+        buildStepsList();
         const q = stepSearch.value.trim().toLowerCase();
         let shown = 0;
         for (const s of stepItems) {
@@ -1344,8 +1367,9 @@
         root.append(grid);
         const hover = svg("rect", { class: "res-hover", y: m.t, height: height - m.t - m.b, width: slot, visibility: "hidden" });
         root.append(hover);
+        const drawnSet = new Set(drawn);
         cols.forEach((c, i) => {
-          if (!drawn.includes(c)) return;
+          if (!drawnSet.has(c)) return;
           const left = m.l + i * slot + gap / 2;
           let seen = 0;
           for (const p of POSTURES) {
@@ -1358,17 +1382,21 @@
             bar.style.fill = pcol(p);
             root.append(bar);
           }
-          const hit = svg("rect", { x: m.l + i * slot, y: m.t, width: slot, height: height - m.t - m.b, fill: "transparent" });
-          hit.addEventListener("pointermove", (event) => {
-            hover.setAttribute("x", m.l + i * slot);
-            hover.setAttribute("visibility", "visible");
-            const rows = POSTURES.slice().reverse().filter((p) => c.by[p] > 0)
-              .map((p) => ({ colour: pcol(p), value: pct(c.by[p] / c.playing), name: POSTURE[p][0] + ": " + POSTURE[p][1] }));
-            showTip(event, axis.name(c) + " · " + fmt(Math.round(axis.seats(c, group))) + " seats playing", rows);
-          });
-          hit.addEventListener("pointerleave", () => { hover.setAttribute("visibility", "hidden"); hideTip(); });
-          root.append(hit);
         });
+        const hit = svg("rect", { x: m.l, y: m.t, width: inner, height: height - m.t - m.b, fill: "transparent" });
+        hit.addEventListener("pointermove", (event) => {
+          const box = root.getBoundingClientRect();
+          const i = Math.floor((event.clientX - box.left - m.l) / slot);
+          const c = i >= 0 && i < cols.length ? cols[i] : null;
+          if (!c || !drawnSet.has(c)) { hover.setAttribute("visibility", "hidden"); hideTip(); return; }
+          hover.setAttribute("x", m.l + i * slot);
+          hover.setAttribute("visibility", "visible");
+          const rows = POSTURES.slice().reverse().filter((p) => c.by[p] > 0)
+            .map((p) => ({ colour: pcol(p), value: pct(c.by[p] / c.playing), name: POSTURE[p][0] + ": " + POSTURE[p][1] }));
+          showTip(event, axis.name(c) + " · " + fmt(Math.round(axis.seats(c, group))) + " seats playing", rows);
+        });
+        hit.addEventListener("pointerleave", () => { hover.setAttribute("visibility", "hidden"); hideTip(); });
+        root.append(hit);
         root.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
         const last = axis.last(spans);
         for (let at = 0; at <= last; at += axis.ticks(inner)) {
@@ -1508,9 +1536,17 @@
         const moved = then ? aims.map((a) => [a, apart(now[a].wins, now[a].seats, then.targets[a].wins, then.targets[a].seats)])
           .filter(([, z]) => Math.abs(z) > 2.69).sort(([, y], [, z]) => Math.abs(z) - Math.abs(y)).slice(0, 3) : [];
         const big = Math.abs(turned) > 1.96;
+        // Why nine games in ten end by Diplomacy: the same deals, played with
+        // the change that did it and without. Where the batch before is from
+        // before that change, what each kind of seat gained or lost since is
+        // its doing too, and the rings show it.
+        const why = plans.votes && plans.votes.still && state.rule === "none" && top === "diplomatic" ? plans.votes : null;
+        const did = why && big && past.began < why.since;
+        const cause = !why ? "" : (did ? "One change did it: since " : "Since ") + why.since + " every seat moves its World Congress votes to the winning side, as CIVVIS\u2019s one seat does in Civilization VI. Played without it, "
+          + pct(why.still[0] / why.still[1], 0) + " of the same games do. ";
         answer("int-aims-say", games(ends) > 0 && pct(ends[top] / games(ends), 0) + " of these games end in a " + VICTORY[top] + " victory"
           + (big ? ", " + (turned > 0 ? "up" : "down") + " from " + pct(then.ends[top] / games(then.ends), 0) + " in the batch of " + past.began : "") + ".",
-        beats.join(" ") + (!then ? "" : " Since " + (big ? "then" : past.began) + ", " + (moved.length
+        cause + beats.join(" ") + (!then || did ? "" : " Since " + (big ? "then" : past.began) + ", " + (moved.length
           ? "by aim: " + listed(moved.map(([a, z]) => aimed(a) + (z > 0 ? " rose from " : " fell from ") + pct(was(a)) + " to " + pct(rate(now[a])))) + "."
           : "no kind of seat has changed by more than chance.")));
       };
@@ -1557,12 +1593,13 @@
       const drawSmalls = () => {
         const kept = keptMarks();
         saySmalls(kept);
+        // Batch layout width reads before mutating any plot container.
+        const widths = kept.length >= 2 ? measures.map((k) => Math.max(200, boxes[k].clientWidth)) : [];
         for (const k of measures) boxes[k].replaceChildren();
         if (kept.length < 2) return;
-        for (const k of measures) {
+        measures.forEach((k, idx) => {
           const plot = boxes[k];
-          plot.replaceChildren();
-          const width = Math.max(200, plot.clientWidth), height = 168, m = { l: 40, r: 10, t: 8, b: 24 };
+          const width = widths[idx], height = 168, m = { l: 40, r: 10, t: 8, b: 24 };
           const inner = width - m.l - m.r;
           const top = Math.max(...aims.flatMap((a) => kept.map((i) => Number(value(a, k, i)) || 0)));
           const marks = ticks(top, 3), max = marks[marks.length - 1];
@@ -1625,7 +1662,7 @@
           hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
           root.append(cross, hit);
           plot.append(root);
-        }
+        });
       };
 
       const buttons = Array.from(seg.querySelectorAll("button"));
@@ -1719,11 +1756,6 @@
         b.type = "button";
         b.dataset.status = id;
         b.setAttribute("aria-pressed", String(gState.status === id));
-        b.addEventListener("click", () => {
-          gState.status = id;
-          for (const x of statusSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x.dataset.status === id));
-          drawGenes();
-        });
         statusSeg.append(b);
       }
       const gSearch = el("input", "int-search");
@@ -1847,43 +1879,94 @@
         box.append(scale);
         $("int-subjects-box").hidden = false;
       }
-      // The rules worth something else where a Diplomatic victory is allowed,
-      // the widest apart first. A row has its two prices only when they stand
-      // further apart than any of this many would by luck (`depending`), the
-      // same bar as a rule clear of chance.
+      // The rules worth something else across the sets of victories dealt,
+      // the widest apart first. A row carries its per-mask prices only when
+      // at least one pair stands further apart than any of this many would by
+      // luck (`depending`), the same bar as a rule clear of chance.
       const split = genes.apart;
       const sure = (worth, se) => Math.abs(worth) > BAR * se;
-      const depend = (split ? rows.filter((r) => Array.isArray(r[7])) : [])
-        .sort(([, , , , , , , p], [, , , , , , , q]) => Math.abs(q[0] - q[2]) - Math.abs(p[0] - p[2]));
+      const maskWorths = (p) => {
+        const out = [];
+        for (let i = 0; i < p.length; i += 2) out.push(p[i]);
+        return out;
+      };
+      const maskSpan = (p) => {
+        const ws = maskWorths(p);
+        return Math.max(...ws) - Math.min(...ws);
+      };
+      const depend = (split ? rows.filter((r) => Array.isArray(r[7]) && r[7].length >= 4) : [])
+        .sort(([, , , , , , , p], [, , , , , , , q]) => maskSpan(q) - maskSpan(p));
       if (depend.length) {
-        const both = depend.filter(([, , , , , , , [a, ae, b, be]]) => a * b < 0 && sure(a, ae) && sure(b, be)).length;
-        $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on whether a Diplomatic victory is allowed."),
-          both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " in one kind of game and " + (both === 1 ? "costs" : "cost") + " wins in the other." : "");
-        $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + split.from + " to " + split.to + ", each known to about " + margin(Math.max(...depend.map((r) => r[7][1]).sort((p, q) => p - q).slice(0, Math.ceil(depend.length / 2)))) + ". The charts above add both kinds of game together.";
-        for (const [cls, text] of [["", "Diplomatic allowed (" + fmt(split.games[0]) + " games)"], [" is-off", "Diplomatic off (" + fmt(split.games[1]) + " games)"]]) {
-          const item = el("li"), mark = el("i", "int-apart-key" + cls);
-          item.append(mark, text);
-          $("int-apart-key").append(item);
+        const three = Array.isArray(split.games) && split.games.length === 3 && depend.every((r) => r[7].length >= 6);
+        const both = depend.filter((r) => {
+          const p = r[7];
+          let pos = false, neg = false;
+          for (let i = 0; i < p.length; i += 2) {
+            if (p[i] > 0 && sure(p[i], p[i + 1])) pos = true;
+            if (p[i] < 0 && sure(p[i], p[i + 1])) neg = true;
+          }
+          return pos && neg;
+        }).length;
+        if (three) {
+          $("int-apart-title").textContent = "The rules that depend on which victories are on";
+          $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on which victories are allowed."),
+            both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " under one set of victories and " + (both === 1 ? "costs" : "cost") + " wins under another." : "");
+          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + split.from + " to " + split.to + ", each known to about " + margin(Math.max(...depend.map((r) => r[7][1]).sort((p, q) => p - q).slice(0, Math.ceil(depend.length / 2)))) + ". The charts above add all three kinds of game together.";
+          for (const [cls, text] of [
+            ["", "All victories (" + fmt(split.games[0]) + " games)"],
+            [" is-rel", "Diplomatic off, Religious on (" + fmt(split.games[1]) + " games)"],
+            [" is-off", "Diplomatic & Religious off (" + fmt(split.games[2]) + " games)"],
+          ]) {
+            const item = el("li"), mark = el("i", "int-apart-key" + cls);
+            item.append(mark, text);
+            $("int-apart-key").append(item);
+          }
+        } else {
+          $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on whether a Diplomatic victory is allowed."),
+            both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " in one kind of game and " + (both === 1 ? "costs" : "cost") + " wins in the other." : "");
+          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + split.from + " to " + split.to + ", each known to about " + margin(Math.max(...depend.map((r) => r[7][1]).sort((p, q) => p - q).slice(0, Math.ceil(depend.length / 2)))) + ". The charts above add both kinds of game together.";
+          for (const [cls, text] of [["", "Diplomatic allowed (" + fmt(split.games[0]) + " games)"], [" is-off", "Diplomatic off (" + fmt(split.games[1]) + " games)"]]) {
+            const item = el("li"), mark = el("i", "int-apart-key" + cls);
+            item.append(mark, text);
+            $("int-apart-key").append(item);
+          }
         }
-        const worths = depend.flatMap((r) => [r[7][0], r[7][2]]), least = Math.min(0, ...worths), most = Math.max(0, ...worths);
+        const worths = depend.flatMap((r) => maskWorths(r[7])), least = Math.min(0, ...worths), most = Math.max(0, ...worths);
         const step = [0.5, 1, 2, 5].find((s) => (most - least) / s <= 7) || 10;
         const from = Math.floor(least / step) * step, to = Math.ceil(most / step) * step;
         const at = (v) => (100 * (v - from) / (to - from)).toFixed(2) + "%";
         const box = $("int-apart"), more = $("int-apart-more"), FEW = 10;
+        if (three) box.classList.add("is-three");
         const list = (all) => {
           box.replaceChildren(...(all ? depend : depend.slice(0, FEW)).map((r) => {
-            const [a, ae, b, be] = r[7], row = el("div", "int-apart"), name = el("div"), track = el("span", "int-subject-track"), figures = el("span", "int-apart-figures");
+            const row = el("div", "int-apart"), name = el("div"), track = el("span", "int-subject-track"), figures = el("span", "int-apart-figures");
             name.append(el("code", "", r[0]));
             if (r[4]) name.append(el("small", "", r[4]));
-            const zero = el("i", "int-subject-zero"), way = el("i", "int-subject-range"), off = el("i", "int-subject-dot is-off"), allowed = el("i", "int-subject-dot");
+            const zero = el("i", "int-subject-zero"), way = el("i", "int-subject-range");
             zero.style.left = at(0);
-            way.style.left = at(Math.min(a, b));
-            way.style.right = (100 - parseFloat(at(Math.max(a, b)))).toFixed(2) + "%";
-            off.style.left = at(b);
-            allowed.style.left = at(a);
-            track.append(zero, way, off, allowed);
-            figures.append(el("b", "", points(a)), " / " + points(b));
-            row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with a Diplomatic victory allowed, " + points(b) + " " + margin(be) + " with it off. " + (r[1] ? "On" : "Off") + " in the best genome.";
+            if (three) {
+              const [a, ae, b, be, c, ce] = r[7];
+              const loW = Math.min(a, b, c), hiW = Math.max(a, b, c);
+              way.style.left = at(loW);
+              way.style.right = (100 - parseFloat(at(hiW))).toFixed(2) + "%";
+              const off = el("i", "int-subject-dot is-off"), rel = el("i", "int-subject-dot is-rel"), allowed = el("i", "int-subject-dot");
+              off.style.left = at(c);
+              rel.style.left = at(b);
+              allowed.style.left = at(a);
+              track.append(zero, way, off, rel, allowed);
+              figures.append(el("b", "", points(a)), " / ", el("em", "", points(b)), " / " + points(c));
+              row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with all victories, " + points(b) + " " + margin(be) + " with Diplomatic off (Religious on), " + points(c) + " " + margin(ce) + " with Diplomatic and Religious off. " + (r[1] ? "On" : "Off") + " in the best genome.";
+            } else {
+              const [a, ae, b, be] = r[7];
+              const off = el("i", "int-subject-dot is-off"), allowed = el("i", "int-subject-dot");
+              way.style.left = at(Math.min(a, b));
+              way.style.right = (100 - parseFloat(at(Math.max(a, b)))).toFixed(2) + "%";
+              off.style.left = at(b);
+              allowed.style.left = at(a);
+              track.append(zero, way, off, allowed);
+              figures.append(el("b", "", points(a)), " / " + points(b));
+              row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with a Diplomatic victory allowed, " + points(b) + " " + margin(be) + " with it off. " + (r[1] ? "On" : "Off") + " in the best genome.";
+            }
             row.append(name, track, figures);
             return row;
           }));
@@ -1937,14 +2020,25 @@
         const near = rows.filter((r) => !clear(r)), far = rows.filter(clear);
         const peak = (size) => Math.max(chance(0) * size / per, ...Array.from(pile(near, size).values(), (c) => c.length)) * size;
         let size = 7;
-        while (size > 2 && peak(size) > tall - 8) size -= 0.25;
+        while (size > 2 && peak(size) > tall - 20) size -= 0.25;
         const placed = [];
-        for (const [list, wide] of [[near, size], [far, Math.max(7, size)]]) {
-          for (const [i, col] of pile(list, wide)) {
-            // The best genome's rules stand at the foot of a pile.
-            col.sort((p, q) => q[1] - p[1] || q[2] - p[2]);
-            col.forEach((r, k) => placed.push({ r, hit: matchesRow(r), cx: x(0) + i * wide, cy: base - (k + 0.5) * wide, size: wide, top: base - col.length * wide }));
+        for (const [i, col] of pile(near, size)) {
+          // The best genome's rules stand at the foot of a pile.
+          col.sort((p, q) => q[1] - p[1] || q[2] - p[2]);
+          const cx = x(0) + i * size, top = base - col.length * size;
+          col.forEach((r, k) => placed.push({ r, hit: matchesRow(r), cx, cy: base - (k + 0.5) * size, size, top }));
+        }
+        const farSize = Math.max(7, size);
+        for (const [i, col] of pile(far, farSize)) {
+          col.sort((p, q) => q[1] - p[1] || q[2] - p[2]);
+          const cx = x(0) + i * farSize;
+          // Stack clear-of-chance dots above any overlapping near-zero pile so they never paint over it.
+          let floor = base;
+          for (const q of placed) {
+            if (Math.abs(q.cx - cx) < (q.size + farSize) / 2 - 0.5) floor = Math.min(floor, q.cy - q.size / 2);
           }
+          const top = floor - col.length * farSize;
+          col.forEach((r, k) => placed.push({ r, hit: matchesRow(r), cx, cy: floor - (k + 0.5) * farSize, size: farSize, top }));
         }
         const hill = (d) => base - chance(d) * (size / per) * size;
         if (errors.size) {
@@ -1974,31 +2068,67 @@
         if (lo <= 0 && hi >= 0) {
           root.append(svg("line", { class: "int-zero", x1: Math.round(x(0)) + 0.5, x2: Math.round(x(0)) + 0.5, y1: m.t - 6, y2: base }));
         }
-        // The rules worth the most are named, each on a flag over its dot.
-        // From the right: a name stands over every name that starts under
-        // it, so that no staff runs through one. What finds no room is a
-        // hover away, and the eight best are in the table.
-        const flags = [], long = (r) => 6.4 * r[0].length + 8;
-        const flag = (p, y, end) => {
-          const at = Math.round(p.cx) + 0.5;
-          root.append(svg("line", { class: "int-flag", x1: at, x2: at, y1: y - 9, y2: p.top - 1 }));
-          const name = svg("text", { class: "int-mark-name", x: at + (end ? -5 : 5), y, "text-anchor": end ? "end" : "start" });
-          name.textContent = p.r[0];
-          root.append(name);
+        // The eight rules that add the most and the one that costs the most
+        // are named, each on a staff over its dot, the largest first. A name
+        // runs right of its staff or left of it, whichever stands lower, clear
+        // of the dots and the hill under it and over every name whose staff
+        // would run through it. Where they do not all fit on one line they
+        // break at a hyphen. Until 2026-12-23 the first name hid whatever stood
+        // under it: the second-best rule on a wide screen, seven on a phone.
+        const pen = document.createElement("canvas").getContext("2d");
+        pen.font = "600 11px " + getComputedStyle(plot).fontFamily;
+        const halves = (name) => {
+          const cuts = [...name.matchAll(/-/g)].map((c) => c.index + 1).sort((c, d) => Math.abs(c - name.length / 2) - Math.abs(d - name.length / 2));
+          return cuts.length ? [name.slice(0, cuts[0]), name.slice(cuts[0])] : [name];
         };
-        for (const p of placed.filter((q) => clear(q.r) && q.r[2] > 0).sort((p, q) => q.r[2] - p.r[2]).slice(0, 8)) {
-          const w = long(p.r), end = p.cx + w > width;
-          if (flags.some((f) => f.from < p.cx && p.cx < f.to)) continue;
-          const from = end ? p.cx - w : p.cx, to = end ? p.cx : p.cx + w;
-          const level = Math.max(-1, ...flags.filter((f) => f.from <= to && f.to >= from).map((f) => f.level)) + 1, y = base - 34 - level * 17;
-          if (y < m.t + 8) break;
-          flags.push({ from, to, level });
-          flag(p, y, end);
-        }
-        const worst = placed.filter((q) => clear(q.r) && q.r[2] < 0).sort((p, q) => p.r[2] - q.r[2])[0];
-        if (worst) {
-          const w = long(worst.r), end = worst.cx - w > 0, over = placed.filter((q) => q.cx >= worst.cx && q.cx <= worst.cx + w).map((q) => q.top);
-          flag(worst, end ? base - 34 : Math.max(m.t + 10, Math.min(...over, hill(Math.min(0, (worst.cx + w - x(0)) / per))) - 10), end);
+        const roof = (from, to) => Math.min(hill(Math.max((from - x(0)) / per, Math.min(0, (to - x(0)) / per))), base - 24,
+          ...placed.filter((q) => q.cx + q.size / 2 > from && q.cx - q.size / 2 < to).map((q) => q.top)) - 10;
+        // Where each name's last line stands, or null when two staffs would
+        // each run through the other's name or the highest has no room.
+        const tallest = (f) => 12 * (f.lines.length - 1);
+        const stood = (list) => {
+          const over = (f, g) => f !== g && f.from < g.to && g.from < f.to
+            && ((f.from <= g.at && g.at <= f.to) || (!(g.from <= f.at && f.at <= g.to) && (f.roof - g.roof || list.indexOf(g) - list.indexOf(f)) < 0));
+          let ys = list.map((f) => f.roof), moved = true;
+          for (let k = 0; moved && k <= list.length; k++) {
+            const next = list.map((f) => Math.min(f.roof, ...list.map((g, j) => (over(f, g) ? ys[j] - tallest(g) - 17 : f.roof))));
+            moved = next.some((y, i) => y !== ys[i]);
+            ys = next;
+          }
+          return moved || list.some((f, i) => ys[i] - tallest(f) < m.t + 8) ? null : ys;
+        };
+        const helps = placed.filter((q) => clear(q.r) && q.r[2] > 0).sort((p, q) => q.r[2] - p.r[2]).slice(0, 8);
+        const hurts = placed.filter((q) => clear(q.r) && q.r[2] < 0).sort((p, q) => p.r[2] - q.r[2]).slice(0, 1);
+        const ranked = [...helps.slice(0, 1), ...hurts, ...helps.slice(1)];
+        const highest = (s) => Math.min(...s.ys.map((y, i) => y - tallest(s.list[i])));
+        const placing = (cuts, side) => {
+          let list = [];
+          for (const p of ranked) {
+            const tried = cuts.flatMap((cut) => {
+              const lines = cut(p.r[0]), w = Math.max(...lines.map((line) => pen.measureText(line).width)) + 9;
+              return [{ from: p.cx, to: p.cx + w }, { from: p.cx - w, to: p.cx, end: true }].filter((f) => f.from >= 0 && f.to <= width)
+                .map((f) => [...list, { ...f, p, lines, at: p.cx, roof: roof(f.from, f.to) }]);
+            }).map((next) => ({ list: next, ys: stood(next), end: !!next[next.length - 1].end })).filter((s) => s.ys);
+            const best = tried.sort((s, t) => (side === null || s.end === t.end ? highest(t) - highest(s) : s.end === side ? -1 : 1))[0];
+            if (best) list = best.list;
+          }
+          return list;
+        };
+        // The layout kept is the one that names the strongest rules.
+        const whole = (name) => [name], strength = (list) => list.reduce((sum, { p }) => sum + 2 ** -(1 + ranked.indexOf(p)), 0);
+        const named = [[whole], [whole, halves]].flatMap((cuts) => [null, false, true].map((side) => placing(cuts, side)))
+          .reduce((one, two) => (strength(two) > strength(one) ? two : one));
+        const heights = stood(named) || [];
+        for (const [i, { p, lines, end }] of named.entries()) {
+          const at = Math.round(p.cx) + 0.5, y = heights[i] - tallest({ lines });
+          root.append(svg("line", { class: "int-flag", x1: at, x2: at, y1: y - 9, y2: p.top - 1 }));
+          const name = svg("text", { class: "int-mark-name", y, "text-anchor": end ? "end" : "start" });
+          for (const [k, line] of lines.entries()) {
+            const part = svg("tspan", { x: at + (end ? -5 : 5), dy: k ? 12 : 0 });
+            part.textContent = line;
+            name.append(part);
+          }
+          root.append(name);
         }
         const ring = svg("circle", { r: 6.5, fill: "none", stroke: "#fff", "stroke-width": 2, visibility: "hidden" });
         root.append(ring);

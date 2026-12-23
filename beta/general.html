@@ -547,7 +547,7 @@
       <a class="site-link" href="../../home/">Home</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="./" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
@@ -983,8 +983,8 @@
       for (let value = 0; value <= top; value += step) ticks.push(value);
       return { top, ticks, label, wide: 10 + 6.3 * Math.max(...ticks.map(value => label(value).length)) };
     };
-    const draw = (c, left) => {
-      const width = Math.max(260, Math.floor(c.plot.clientWidth)), height = c.few ? 118 : width < 480 ? 210 : 250;
+    const draw = (c, left, width) => {
+      const height = c.few ? 118 : width < 480 ? 210 : 250;
       const days = c.daily.length, { shown, start, own } = extent(c), from = c.lead + own - start, week = summed(c);
       // A value a day of the kind's own, the first at `from` on the plot.
       const values = (week ? c.rolling : c.daily).slice(own);
@@ -1018,6 +1018,8 @@
       };
       if (shown <= 45) {
         for (let at = shown - 1; at >= 0; at -= 7) named(at, short(origin + (start + at) * DAY));
+      } else if (shown <= 90) {
+        for (let at = shown - 1; at >= 0; at -= 14) named(at, short(origin + (start + at) * DAY));
       } else {
         const every = Math.max(1, Math.ceil(46 / (plotW / (shown / 30.44))));
         let months = 0;
@@ -1146,10 +1148,12 @@
     }
 
     // Every chart leaves its figures the width the widest need, so that a
-    // day stands at one place down the page.
+    // day stands at one place down the page. Batch all clientWidth reads
+    // before mutating SVGs so rendering all six cards triggers one layout pass.
     const render = () => {
       const left = Math.max(...dated.map(c => axis(c).wide));
-      for (const c of dated) draw(c, left);
+      const widths = dated.map(c => Math.max(260, Math.floor(c.plot.clientWidth)));
+      for (let i = 0; i < dated.length; i++) draw(dated[i], left, widths[i]);
     };
     for (const [id, name] of [["gen-view", "view"], ["gen-range", "range"]]) {
       const group = document.getElementById(id);

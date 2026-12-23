@@ -2,10 +2,11 @@
 """The self-play benchmark hour: what the self-play tournament on this
 machine finishes in one hour, taken every six hours.
 
-    self_play_hour.py run --state-dir DIR [--minutes 60] [--record]
+    self_play_hour.py run --state-dir DIR [--minutes 60] [--reserved] [--record]
     self_play_hour.py publish --state-dir DIR     send readings the ledger lacks
     self_play_hour.py show                        the readings on the ledger
-    self_play_hour.py install --state-dir DIR [--hours 2,8,14,20]
+    self_play_hour.py hold-status                 active reserved-hour hold, if any
+    self_play_hour.py install --state-dir DIR [--hours 2,8,14,20] [--reserved]
     self_play_hour.py uninstall
 
 Operator, 2026-11-24: "we should be benchmarking civvis self-play tournament
@@ -60,7 +61,8 @@ one's, and both are read. A game is a seed, and its first row is the game.
   or not (`0`) and per civ (`civs`), the seats and their wins, `[seats,
   wins]`; and per victory, the games that ended on each turn (`endings`),
   the same again for each set of victories the games allowed
-  (`endings_allowed`, under the ones that were off) when a game had one off.
+  (`endings_allowed`, under the ones that were off) when a game had one off,
+  and with it the seats' tallies too (`seats_allowed`, from 2026-12-23).
   Only batches of the charts' own table (`SETUP`) count. Civ Analytics read
   its self-play seats off a snapshot rebuilt by hand on this machine, last
   on 2026-11-24, while the tournament played on: the hours keep the charts
@@ -149,6 +151,214 @@ SETUP = {"speed": "online", "turns": 250, "players": 6, "map": "continents", "al
 #: Civilization VI's processes, by the exact names the scheduler's governor
 #: looks for.
 CIV6 = ("Civ6_Exe_Child", "Civ6_Exe")
+
+#: Between-game hold file shared with `civvis-game-supervisor.sh` and
+#: `civ6_civvis_climb.py` during a `--reserved` benchmark hour. Carries PID
+#: and an explicit expiry timestamp so a crashed holder never permanently
+#: stalls live verification.
+HOLD_SCHEMA = "civvis_self_play_reserved/v1"
+HOLD_FILE_ENV = "CIVVIS_SELF_PLAY_RESERVED_FILE"
+HOLD_TTL_BUFFER_SECONDS = 300.0
+DEFAULT_WAIT_CIV6_MINUTES = 90.0
+DEFAULT_WAIT_GOVERNOR_MINUTES = 6.0
+DEFAULT_WAIT_POLL_SECONDS = 15.0
+
+
+def hold_path(override: str | Path | None = None) -> Path:
+    """Path to the atomic between-game reserved-hour hold file."""
+    if override is not None and str(override).strip():
+        return Path(override).expanduser()
+    configured = os.environ.get(HOLD_FILE_ENV, "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".civvis-self-play-reserved.json"
+
+
+def _pid_alive(pid: int) -> bool:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def read_hold(path: Path | None = None) -> dict | None:
+    """Read the raw hold payload, or `None` when absent, unreadable, or malformed."""
+    target = hold_path(path)
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    pid = data.get("pid")
+    expires = data.get("expires_epoch")
+    if (isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
+            or isinstance(expires, bool) or not isinstance(expires, (int, float))
+            or not math.isfinite(expires)):
+        return None
+    return data
+
+
+def active_hold(path: Path | None = None, *, now: float | None = None, alive=_pid_alive) -> dict | None:
+    """Return the active reserved-hour hold iff its holder is alive and unexpired.
+
+    Fails open (returns `None`) when absent, unreadable, expired, or owned by a
+    dead PID so a crashed benchmark run can never wedge the verification lane.
+    """
+    data = read_hold(path)
+    if data is None:
+        return None
+    moment = time.time() if now is None else now
+    if moment >= float(data["expires_epoch"]):
+        return None
+    if not alive(int(data["pid"])):
+        return None
+    return data
+
+
+def describe_hold(hold: dict, *, now: float | None = None) -> str:
+    moment = time.time() if now is None else now
+    expires = float(hold["expires_epoch"])
+    left_min = max(0, int(round((expires - moment) / 60.0)))
+    until = str(hold.get("expires_utc") or utc(expires))
+    reason = str(hold.get("reason") or "reserved self-play benchmark hour")
+    return f"{reason} by pid {hold['pid']} until {until} ({left_min}m left)"
+
+
+def _atomic_write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=path.parent,
+            prefix=f".{path.name}.", suffix=".tmp", delete=False,
+        ) as handle:
+            temporary = handle.name
+            json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except OSError:
+        if temporary:
+            Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def acquire_hold(
+    path: Path | None = None, *, ttl_seconds: float, host: str = "", state_dir: Path | None = None,
+    minutes: float = 60.0, pid: int | None = None, now: float | None = None, alive=_pid_alive,
+    reason: str = "reserved self-play benchmark hour",
+) -> dict:
+    """Atomically claim the between-game reserved-hour hold with a TTL fail-safe."""
+    if not real(ttl_seconds):
+        raise ValueError("ttl_seconds must be a positive finite number")
+    target = hold_path(path)
+    owner = os.getpid() if pid is None else pid
+    moment = time.time() if now is None else now
+    existing = active_hold(target, now=moment, alive=alive)
+    if existing is not None and int(existing["pid"]) != owner:
+        raise RuntimeError(f"reserved self-play hold already active ({describe_hold(existing, now=moment)})")
+    expires = moment + float(ttl_seconds)
+    payload = {
+        "schema": HOLD_SCHEMA,
+        "pid": owner,
+        "host": host,
+        "state_dir": str(state_dir) if state_dir is not None else "",
+        "minutes": round(float(minutes), 1),
+        "started_epoch": moment,
+        "started_utc": utc(moment),
+        "expires_epoch": expires,
+        "expires_utc": utc(expires),
+        "reason": reason,
+    }
+    _atomic_write_json(target, payload)
+    return payload
+
+
+def refresh_hold(
+    path: Path | None = None, *, ttl_seconds: float, pid: int | None = None, now: float | None = None,
+) -> dict | None:
+    """Extend our own hold's TTL while a reserved hour is actively running."""
+    if not real(ttl_seconds):
+        return None
+    target = hold_path(path)
+    owner = os.getpid() if pid is None else pid
+    held = read_hold(target)
+    if held is None or int(held["pid"]) != owner:
+        return None
+    moment = time.time() if now is None else now
+    expires = moment + float(ttl_seconds)
+    updated = {**held, "expires_epoch": expires, "expires_utc": utc(expires)}
+    _atomic_write_json(target, updated)
+    return updated
+
+
+def release_hold(path: Path | None = None, *, pid: int | None = None) -> bool:
+    """Release the hold only if it still belongs to `pid` (never clobber another holder)."""
+    target = hold_path(path)
+    owner = os.getpid() if pid is None else pid
+    held = read_hold(target)
+    if held is None or int(held["pid"]) != owner:
+        return False
+    try:
+        target.unlink()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def governor_civ6_lingering(state_dir: Path) -> bool:
+    """Whether the continuous batch scheduler's governor still holds a Civ VI `--beside` ceiling."""
+    governor = status(state_dir).get("governor")
+    return isinstance(governor, dict) and governor.get("foreground") in CIV6
+
+
+def wait_for_civ6_idle(
+    state_dir: Path, *, wait_civ6_seconds: float, wait_governor_seconds: float = 0.0,
+    poll_seconds: float = DEFAULT_WAIT_POLL_SECONDS, is_civ6_running=None,
+    is_governor_lingering=None, on_wait=None, clock=time.time, sleep=time.sleep,
+) -> dict:
+    """Wait cleanly for any in-flight Civilization VI game to finish without interrupting it,
+    then optionally wait for the scheduler's Civ VI `--beside-linger` cooldown to clear."""
+    probe_civ6 = civ6_running if is_civ6_running is None else is_civ6_running
+    probe_gov = governor_civ6_lingering if is_governor_lingering is None else is_governor_lingering
+    step = max(0.001, float(poll_seconds))
+
+    t0 = clock()
+    civ6_deadline = t0 + max(0.0, float(wait_civ6_seconds))
+    while probe_civ6():
+        now = clock()
+        if now >= civ6_deadline:
+            raise TimeoutError(
+                f"Civilization VI was still running after {wait_civ6_seconds / 60.0:.1f}m; "
+                "refusing to interrupt an active game"
+            )
+        if on_wait is not None:
+            on_wait(now)
+        sleep(min(step, civ6_deadline - now))
+    t_civ6_clear = clock()
+
+    gov_deadline = t_civ6_clear + max(0.0, float(wait_governor_seconds))
+    while wait_governor_seconds > 0 and probe_gov(state_dir):
+        now = clock()
+        if now >= gov_deadline:
+            break
+        if on_wait is not None:
+            on_wait(now)
+        sleep(min(step, gov_deadline - now))
+    t_ready = clock()
+    return {
+        "civ6_waited_s": round(max(0.0, t_civ6_clear - t0), 1),
+        "governor_waited_s": round(max(0.0, t_ready - t_civ6_clear), 1),
+    }
 
 
 def utc(moment: float) -> str:
@@ -289,6 +499,11 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
     # 2026-12-12 deals three sets in turn, and Diplomatic, off in two of the
     # three, ends 30% of all of them and 89% of those that allow it.
     allowed: dict[str, dict[str, dict[str, int]]] = {}
+    # And the seats: over the same 500 deals a third city by turn 40 was worth
+    # 1.4 in log odds with Diplomatic off and 0.6 with every victory allowed
+    # (2026-12-23), and a religion 0.5, 0.7 or 1.1 by the set. A seat of a
+    # batch that deals one set only is in the tallies above alone.
+    apart: dict[str, dict] = {}
     masked = False
     games: set = set()
     seats = 0
@@ -322,23 +537,25 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
                 "religion": ("1" if row["founded_religion"] else "0") if isinstance(row.get("founded_religion"), bool) else None,
                 "civs": row.get("civ") if isinstance(row.get("civ"), str) and row.get("civ") else None,
             }
+            dealt = apart.setdefault("+".join(row.get("victories_off") or []) or "none", {"seats": 0})
+            dealt["seats"] += 1
             for field, value in marks.items():
                 if value is not None:
-                    tally = tallies[field].setdefault(value, [0, 0])
-                    tally[0] += 1
-                    tally[1] += won
+                    for tally in (tallies[field].setdefault(value, [0, 0]), dealt.setdefault(field, {}).setdefault(value, [0, 0])):
+                        tally[0] += 1
+                        tally[1] += won
     if not seats and not allowed:
         return None
-    if not recorded:
-        del tallies["city2"], tallies["city3"]
-    out: dict = {"seats": seats}
-    for field, tally in tallies.items():
-        if tally:
-            out[field] = dict(sorted(tally.items(), key=lambda item: (int(item[0]), item[0]) if field in ("city2", "city3") else (0, item[0])))
+    # In turn order, and civs by name.
+    placed = lambda held: {field: dict(sorted(held[field].items(), key=lambda item: (int(item[0]), item[0]) if field in ("city2", "city3") else (0, item[0])))
+                           for field in tallies if held.get(field) and (recorded or field not in ("city2", "city3"))}
+    out: dict = {"seats": seats, **placed(tallies)}
     if allowed:
         out["endings"] = in_order(allowed.values())
     if masked:
         out["endings_allowed"] = {off: in_order([held]) for off, held in sorted(allowed.items())}
+        if apart:
+            out["seats_allowed"] = {off: {"seats": held["seats"], **placed(held)} for off, held in sorted(apart.items())}
     return out
 
 
@@ -443,7 +660,8 @@ def reading(start: dict, end: dict, games: list[dict], samples: list[dict], *, h
 
 
 def watch(
-    state_dir: Path, minutes: float, every: float, *, least_games: int = 0, longest: float | None = None, clock=time.time, sleep=time.sleep
+    state_dir: Path, minutes: float, every: float, *, least_games: int = 0, longest: float | None = None,
+    clock=time.time, sleep=time.sleep, on_sample=None,
 ) -> tuple[dict, dict, list[dict]]:
     """Watch the tournament for `minutes`: the mark as it begins, the mark
     as it ends, and a sample every `every` seconds in between. The end is a
@@ -467,6 +685,8 @@ def watch(
             left = last - now
         sleep(min(every, left))
         samples.append(sample(state_dir))
+        if on_sample is not None:
+            on_sample(clock())
     return start, mark(state_dir, clock()), samples
 
 
@@ -563,8 +783,36 @@ def default_host(repo: Path) -> str:
 def run(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir).expanduser()
     host = args.host or default_host(Path(args.repo))
-    start, end, samples = watch(state_dir, args.minutes, args.sample_seconds, least_games=args.min_games, longest=args.max_minutes)
-    row = reading(start, end, finished(state_dir, start, end), samples, host=host, asked=args.minutes,
+    reserved = bool(getattr(args, "reserved", False))
+    hold_file = hold_path(getattr(args, "hold_file", None))
+    if not reserved:
+        start, end, samples = watch(state_dir, args.minutes, args.sample_seconds, least_games=args.min_games, longest=args.max_minutes)
+    else:
+        wait_civ6_s = float(getattr(args, "wait_civ6_minutes", DEFAULT_WAIT_CIV6_MINUTES)) * 60.0
+        wait_gov_s = float(getattr(args, "wait_governor_minutes", DEFAULT_WAIT_GOVERNOR_MINUTES)) * 60.0
+        wait_poll_s = float(getattr(args, "wait_poll_seconds", DEFAULT_WAIT_POLL_SECONDS))
+        watch_cap_s = (max(args.minutes, args.max_minutes) if args.min_games > 0 else args.minutes) * 60.0
+        initial_ttl = wait_civ6_s + wait_gov_s + watch_cap_s + HOLD_TTL_BUFFER_SECONDS
+        acquire_hold(hold_file, ttl_seconds=initial_ttl, host=host, state_dir=state_dir, minutes=args.minutes)
+        try:
+            try:
+                wait_for_civ6_idle(
+                    state_dir,
+                    wait_civ6_seconds=wait_civ6_s,
+                    wait_governor_seconds=wait_gov_s,
+                    poll_seconds=wait_poll_s,
+                )
+            except TimeoutError as error:
+                print(f"reserved hour aborted: {error}", file=sys.stderr, flush=True)
+                return 1
+            refresh_hold(hold_file, ttl_seconds=watch_cap_s + HOLD_TTL_BUFFER_SECONDS)
+            start, end, samples = watch(
+                state_dir, args.minutes, args.sample_seconds,
+                least_games=args.min_games, longest=args.max_minutes,
+            )
+        finally:
+            release_hold(hold_file)
+    row = reading(start, end, finished(state_dir, start, end), samples, host=host, reserved=reserved, asked=args.minutes,
                   tallies=charts(state_dir, start, end))
     with (state_dir / JOURNAL).open("a", encoding="utf-8") as out:
         out.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
@@ -572,6 +820,15 @@ def run(args: argparse.Namespace) -> int:
     if not args.record:
         return 0
     return send(state_dir, Path(args.repo))
+
+
+def hold_status(path: Path | None = None) -> int:
+    """Print the active reserved-hour hold and exit 0, or exit 1 when inactive."""
+    held = active_hold(path)
+    if held is None:
+        return 1
+    print(describe_hold(held), flush=True)
+    return 0
 
 
 def send(state_dir: Path, repo: Path) -> int:
@@ -601,7 +858,8 @@ def show(repo: Path) -> int:
 
 
 def agent(
-    state_dir: Path, hours: list[int], minutes: float, repo: Path, host: str = "", *, least_games: int = LEAST_GAMES, longest: float = LONGEST_MINUTES
+    state_dir: Path, hours: list[int], minutes: float, repo: Path, host: str = "", *,
+    least_games: int = LEAST_GAMES, longest: float = LONGEST_MINUTES, reserved: bool = False,
 ) -> dict:
     """The launchd job: `run --record` at each of `hours`, local time, under
     the machine's fleet name when one is given (`docs/MACHINES.md`). An hour
@@ -612,6 +870,7 @@ def agent(
         "ProgramArguments": [
             "/usr/bin/python3", str(repo / "tools" / "self_play_hour.py"), "run",
             "--state-dir", str(state_dir), "--minutes", f"{minutes:g}", "--min-games", str(least_games), "--max-minutes", f"{max(minutes, longest):g}",
+            *(["--reserved"] if reserved else []),
             "--record", "--repo", str(repo),
             *(["--host", host] if host else []),
         ],
@@ -636,13 +895,17 @@ def install(args: argparse.Namespace) -> int:
     domain = f"gui/{os.getuid()}"
     subprocess.run(["launchctl", "bootout", f"{domain}/{LABEL}"], capture_output=True, check=False)
     with target.open("wb") as out:
-        plistlib.dump(agent(state_dir, hours, args.minutes, Path(args.repo).resolve(), args.host, least_games=args.min_games, longest=args.max_minutes), out)
+        plistlib.dump(agent(
+            state_dir, hours, args.minutes, Path(args.repo).resolve(), args.host,
+            least_games=args.min_games, longest=args.max_minutes, reserved=bool(getattr(args, "reserved", False)),
+        ), out)
     loaded = subprocess.run(["launchctl", "bootstrap", domain, str(target)], capture_output=True, check=False)
     if loaded.returncode != 0:
         print(f"launchctl bootstrap failed: {loaded.stderr.decode(errors='replace').strip()}", file=sys.stderr)
         return 1
+    mode = " reserved" if getattr(args, "reserved", False) else ""
     print(
-        f"{LABEL}: {args.minutes:g} minutes at {', '.join(f'{hour:02d}:00' for hour in sorted(set(hours)))} local time,"
+        f"{LABEL}:{mode} {args.minutes:g} minutes at {', '.join(f'{hour:02d}:00' for hour in sorted(set(hours)))} local time,"
         f" on to {args.min_games} games within {max(args.minutes, args.max_minutes):g} minutes ({target})"
     )
     return 0
@@ -672,16 +935,29 @@ def main(argv: list[str] | None = None) -> int:
     took.add_argument("--min-games", type=int, default=0, help="run on past the minutes until this many games have finished")
     took.add_argument("--max-minutes", type=float, default=LONGEST_MINUTES, help="the longest an hour may run on to")
     took.add_argument("--sample-seconds", type=float, default=30.0)
+    took.add_argument("--reserved", action="store_true",
+                      help="hold new verification games between games, wait for any in-flight Civ VI game to finish, and record reserved=true")
+    took.add_argument("--wait-civ6-minutes", type=float, default=DEFAULT_WAIT_CIV6_MINUTES,
+                      help="under --reserved, how long to wait for an in-flight Civ VI game to finish before aborting cleanly")
+    took.add_argument("--wait-governor-minutes", type=float, default=DEFAULT_WAIT_GOVERNOR_MINUTES,
+                      help="under --reserved, how long to wait after Civ VI exits for the scheduler's Civ VI --beside-linger to lift")
+    took.add_argument("--wait-poll-seconds", type=float, default=DEFAULT_WAIT_POLL_SECONDS,
+                      help="under --reserved, poll interval while waiting for Civ VI and the governor to clear")
+    took.add_argument("--hold-file", default=None,
+                      help="path to the atomic between-game reserved-hour hold file (default: ~/.civvis-self-play-reserved.json)")
     took.add_argument("--record", action="store_true", help="publish the journal to the ledger branch")
     took.add_argument("--host", default="", help="this machine's fleet name (default: git config civvis.machine)")
     common(commands.add_parser("publish", help="send the journal's readings the ledger lacks"))
     common(commands.add_parser("show", help="print the readings on the ledger"), state=False)
+    held = commands.add_parser("hold-status", help="print the active reserved-hour hold (exit 0) or exit 1 when inactive")
+    held.add_argument("--hold-file", default=None, help="path to the reserved-hour hold file")
     placed = commands.add_parser("install", help="schedule `run --record` with launchd")
     common(placed)
     placed.add_argument("--hours", default=",".join(str(hour) for hour in HOURS), help="local hours, comma separated")
     placed.add_argument("--minutes", type=float, default=60.0)
     placed.add_argument("--min-games", type=int, default=LEAST_GAMES, help="the games an hour waits for past its minutes")
     placed.add_argument("--max-minutes", type=float, default=LONGEST_MINUTES, help="the longest an hour may run on to")
+    placed.add_argument("--reserved", action="store_true", help="schedule reserved hours (hold verification between games)")
     placed.add_argument("--host", default="", help="this machine's fleet name, for every reading the job takes")
     commands.add_parser("uninstall", help="remove the launchd job")
     args = parser.parse_args(argv)
@@ -690,11 +966,15 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--minutes and --sample-seconds are positive")
         if args.min_games < 0 or not args.max_minutes > 0:
             parser.error("--min-games is not negative and --max-minutes is positive")
+        if args.wait_civ6_minutes < 0 or args.wait_governor_minutes < 0 or not args.wait_poll_seconds > 0:
+            parser.error("--wait-civ6-minutes and --wait-governor-minutes are not negative and --wait-poll-seconds is positive")
         return run(args)
     if args.command == "publish":
         return send(Path(args.state_dir).expanduser(), Path(args.repo))
     if args.command == "show":
         return show(Path(args.repo))
+    if args.command == "hold-status":
+        return hold_status(args.hold_file)
     if args.command == "install":
         if not args.minutes > 0 or args.min_games < 0 or not args.max_minutes > 0:
             parser.error("--minutes and --max-minutes are positive and --min-games is not negative")

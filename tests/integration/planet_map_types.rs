@@ -93,6 +93,15 @@ fn every_world_type_generates_a_playable_world_on_either_shape_and_climate() {
                 };
 
                 match shape_built {
+                    MapTopology::Flat if spec.script == MapScript::Portals => {
+                        assert!(
+                            matches!(world.topology, Topology::Portals { zones, .. } if usize::from(zones) == majors),
+                            "{case}"
+                        );
+                        assert!(!world.wraps_east_west());
+                        assert!(world.tiles.len() < (world.width * world.height) as usize);
+                        assert_eq!(world.tiles.len() % majors, 0);
+                    }
                     MapTopology::Flat => {
                         // A world's flat map is a cylinder: its east and west
                         // edges are the same edge. An arena's is a bounded
@@ -327,7 +336,12 @@ fn every_world_type_starts_a_game_on_either_shape() {
                 // globe so its cities can face each other around the world.
                 // A mirror world is one too: it is a reflection of the
                 // globe's own lattice.
-                if spec.script.fixed_topology() == Some(MapTopology::Tetrahedron) {
+                if spec.script == MapScript::Portals {
+                    Topology::Portals {
+                        zones: majors as u16,
+                        radius: ((width * height) as usize / (3 * majors)).isqrt() as u16,
+                    }
+                } else if spec.script.fixed_topology() == Some(MapTopology::Tetrahedron) {
                     Topology::Solid(
                         Solid::Tetrahedron,
                         size.dimensions(MapTopology::Tetrahedron).0 / 2,
