@@ -36,7 +36,7 @@ from collections.abc import Iterable
 FAST_PREFIXES = ("docs/", "tools/", "beta/")
 
 # The two files of ``beta/`` that Rust still reads: the shim, which stands in
-# for the server in the browser, and the router. `tools/test_ci_scope.py`
+# for the server in the browser, and the router. `tools/test_ci_scope_site.py`
 # reads every Rust source and fails unless this is exactly that list.
 SITE_FILES_RUST_READS = frozenset(("beta/_worker.js", "beta/shim.js"))
 
