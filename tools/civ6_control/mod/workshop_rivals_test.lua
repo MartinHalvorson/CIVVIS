@@ -903,7 +903,8 @@ local function reportUI(row)
         return {CalculateSize=function() end}
     end
     function ctx:SetInputHandler(fn) self.input=fn end
-    local events={LocalPlayerChanged=signal(),LocalPlayerTurnEnd=signal(),LoadGameViewStateDone=signal()}
+    local events={LocalPlayerChanged=signal(),LocalPlayerTurnEnd=signal(),LoadGameViewStateDone=signal(),
+        GovernmentPolicyChanged=signal(),GovernmentChanged=signal()}
     local lua={PartialScreenHooks_OpenReportsList=signal(),PartialScreenHooks_CloseAllExcept=signal(),
         PartialScreenHooks_CloseReportsList=signal()}
     local ui=setmetatable({ContextPtr=ctx,Controls=controls,Events=events,LuaEvents=lua,Mouse={eLClick=1},
@@ -919,6 +920,18 @@ local function screen()
     local buttons,controls,chart,ctx,events,lua=reportUI(row)
     row.players[0].met[1]=true
     row.players[2].GetProperty=function() error("unmet rival's private report") end
+    -- A change of cards wakes the mod for a rival, never for the human player.
+    -- The rules themselves are in workshop_cards_test.lua.
+    local looked={}
+    for _,id in ipairs({0,1}) do
+        local culture={RequestPolicyChanges=function() error("no change is free") end, CanPolicyBeSlotted=constant(true),
+            IsPolicyBanned=constant(false), GetSlotType=constant(1)}
+        function culture.GetCostToUnlockPolicies() looked[id]=(looked[id] or 0)+1 return 15 end
+        row.players[id].culture=culture
+        events.GovernmentPolicyChanged(id)
+        events.GovernmentChanged(id)
+    end
+    assert(looked[1]==2 and not looked[0])
     row:start(1)
     buttons.RivalsButton()
     assert(not ctx.hidden and not controls.Report.hidden, "report and add-in context must both be visible")
