@@ -15,11 +15,16 @@
 
 use super::*;
 
+mod duel;
+
 impl AdvancedAi {
     /// Called after releasing any assignment the lobby disabled, before the
     /// first reader of the target. Also serves a controller restarted in the
     /// opening. Never redirect an enabled assignment or a counter-campaign.
     pub(super) fn choose_early_victory(&mut self, g: &Game, pid: usize) {
+        if self.opened_religion_duel {
+            self.reconsider_religion_duel(g, pid);
+        }
         if !self.adaptive_early_victory
             || !self.victory_planning
             || self.victory_target.is_some()
@@ -83,6 +88,7 @@ impl AdvancedAi {
             "Opening on {}", target.as_str();
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
+        self.opened_religion_duel = majors == 2 && target == VictoryTarget::Religion;
     }
 }
 
