@@ -234,14 +234,6 @@ local function response(s, lane, job, guardUntil, screen)
     return nil
 end
 
--- How to vote on the resolution that gives or takes two Diplomatic Victory
--- points. "Against" takes them from whoever leads, so never while leading. A
--- seat on the diplomatic path votes for itself until somebody is nearly there.
-local function opposes(s, lane)
-    local leader = s.rivalDvp or 0
-    return leader > s.dvp and leader >= (lane == "swing" and s.goal - 6 or 0.4 * s.goal)
-end
-
 local function plan(s, old)
     local lane, opening = choose(s, old)
     local job = objective(s, lane)
@@ -271,7 +263,7 @@ local function plan(s, old)
         or ((s.cities > 1 or s.canSettle) and wantsCity(s, lane)))
     return {
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
-        settling = settling, opposes = opposes(s, lane),
+        settling = settling,
         since = lane == old.lane and old.since or s.age,
     }
 end
