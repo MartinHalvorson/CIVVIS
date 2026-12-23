@@ -416,7 +416,7 @@
       "date": "2026-12-15",
       "category": "performance",
       "title": "A self-play game in under ten seconds",
-      "detail": "The middle game of the benchmark's hour takes 9.5 s, over 4,099 games of six players. In October it took 630 s.",
+      "detail": "The median game of the benchmark's hour takes 9.5 s, over 4,099 games of six players. In October it took 630 s.",
       "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
     },
     {
@@ -446,7 +446,7 @@
       "date": "2026-12-20",
       "category": "performance",
       "title": "Ten thousand games an hour",
-      "detail": "The benchmark's hour from 10:00 UTC finishes 10,381 games on one M5 Max, 2.9 a second. The middle game takes 5.3 s.",
+      "detail": "The benchmark's hour from 10:00 UTC finishes 10,381 games on one M5 Max, 2.9 a second. The median game takes 5.3 s.",
       "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
     }
   ]
