@@ -23,6 +23,18 @@ plain read-only SQLite database with the whole ruleset in it — `LoyaltyLevels`
 `Happinesses`, `GlobalParameters`, `Units`, and 400-odd more tables. Query it
 directly before changing any number.
 
+## Vietnam's Harbors
+
+Nine Dragon River Delta reads "All land specialty districts can only be built
+on Rainforest, Marsh, or Woods" (`LOC_TRAIT_CIVILIZATION_VIETNAM_DESCRIPTION`).
+CIVVIS applied the limit to every specialty district, and no coast tile carries
+one of those features, so Vietnam could never place a Harbor or a Water Park.
+In 40,000 screen games, 1% of its 1,626 seats with every victory open ever had a
+Harbor, against 89% of the other seats, and 0.2% built the Statue of Liberty,
+against 16%. Those seats won 9.8% of their games, against 16.8%.
+`DistrictSpec::is_land_specialty` now holds the rule for the site list, the
+production menu and the Settler's scan.
+
 ## Online Congress calendar
 
 Gathering Storm sets the first World Congress in the Medieval era. Its
