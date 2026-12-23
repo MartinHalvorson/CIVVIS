@@ -66,16 +66,33 @@ def measure(corpus, clocks, samples=None, detail=None):
     all_miss = np.concatenate(all_miss) if all_miss else np.array([])
     if detail is not None:
         detail["winner"] = (np.concatenate(all_games), all_miss)
+    # 1b. where a winner needs more than one victory type, a road its seat finished short of
+    # winning: the road's clock against the turn it was finished
+    ahead = live[:, None] & (corpus.done >= 0) & (s["turn"][:, None] < corpus.done)
+    if ahead.any():
+        clock = clocks[ahead]
+        priced = np.isfinite(clock)
+        miss = np.abs(clock[priced] - (corpus.done - s["turn"][:, None])[ahead][priced])
+        out["banked"] = {"n": int(ahead.sum()), "unpriced": float(1 - priced.mean()),
+                         "mean": float(miss.mean()) if miss.size else float("nan")}
     out["winner_mean"] = float(all_miss.mean()) if all_miss.size else float("nan")
     out["winner_median"] = float(np.median(all_miss)) if all_miss.size else float("nan")
     out["winner_unpriced"] = float(1 - sum(v["n"] * (1 - v["unpriced"]) for v in out["roads"].values())
                                    / max(1, sum(v["n"] for v in out["roads"].values())))
-    # 2. the table's soonest clock against the real end, one reading a game and turn
+    # 2. the table's soonest clock against the real end, one reading a game and turn. A seat
+    # wins on the last road it needs: where a winner needs more than one victory type, that
+    # is as many of its roads from the soonest as it still has to finish, the roads it has
+    # finished already apart. With one needed it is the soonest road, as everywhere else.
     capped = np.where(np.isfinite(clocks), clocks, np.inf)
     capped = np.where(corpus.enabled, capped, np.inf)
     capped[~live] = np.inf
-    soonest_road = capped.argmin(axis=1)
-    soonest = capped.min(axis=1)
+    finished = (corpus.done >= 0) & (corpus.done < s["turn"][:, None])
+    capped[finished] = np.inf
+    still = np.clip(corpus.need[s["game"]] - finished.sum(axis=1), 1, capped.shape[1])
+    ranked = np.argsort(capped, axis=1, kind="stable")
+    at = np.arange(len(capped))
+    soonest_road = ranked[at, still - 1]
+    soonest = capped[at, soonest_road]
     key = s["game"].astype(np.int64) * 100_000 + s["turn"]
     order = np.lexsort((soonest, key))
     first = np.ones(len(order), dtype=bool)
@@ -100,7 +117,7 @@ def measure(corpus, clocks, samples=None, detail=None):
     # 3. everybody else: a clock that had already run out when the game really ended
     for road in ROADS:
         r = ROAD[road]
-        rows = live & ~(s["won"] & (victory == r)) & np.isfinite(clocks[:, r])
+        rows = live & ~(s["won"] & (victory == r)) & np.isfinite(clocks[:, r]) & (corpus.done[:, r] < 0)
         if not rows.any():
             continue
         short = left[rows] - clocks[rows, r]

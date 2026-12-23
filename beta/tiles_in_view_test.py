@@ -7,6 +7,9 @@ on each frame (`planetGpuMapNearCells`). It worked out six corners for each of s
 ("Yields asked every tile for its corners" in docs/VIEWER_SMOOTHNESS.md). These hold
 the list to what the canvas's own globe gives (`planetCells`), and hold what is asked
 of it to the few tiles that need it.
+
+Without yields it goes over fewer: the edge of what is in sight, the wonders, and what
+a selection, a search or a missile asks for (`planetGpuMapOverlayCells`).
 """
 import shutil
 import subprocess
@@ -34,6 +37,18 @@ const wonderKeys = new Set(tiles.filter(tile => tile.feature).map(tile => key(ti
 const map = {cells: [...PLANET.cells.values()], cellKeys: [...PLANET.cells.keys()]};
 let worked = 0; { const corners = planetCellCornerPoints; planetCellCornerPoints = (...a) => { worked++; return corners(...a); }; }
 const near = frame => planetGpuMapNearCells(map, camera, 1, frame.centerX, frame.centerY);
+"""])
+
+FEW = "\n".join([
+    *(function("app.js", name) for name in ("planetGpuMapOverlayKeys", "planetGpuMapOverlayStanding", "planetGpuMapOverlayCells")),
+    r"""
+const PLANET_GPU = {map}, SKY_MARKERS = 40, anim = {blasts: []}; let sel = null, matches = new Set(); const mapSearchMatches = () => matches;
+let looked = 0; { const get = TMAP.get.bind(TMAP); TMAP.get = name => { looked++; return get(name); }; }
+const few = (frame, visible, spectator = false) => planetGpuMapOverlayCells(camera, 1, frame.centerX, frame.centerY, frame.radius, visible, spectator);
+const around = (name, steps) => { const seen = new Set([name]); for (let i = 0; i < steps; i++) for (const at of [...seen]) for (const next of PLANET.cells.get(at).nbrs) if (next) seen.add(next); return seen; };
+// What the canvas's own way of placing a tile gives for the same names.
+const placed = (frame, names) => [...names].map(name => planetCellEntry(TMAP.get(name), camera, 1, frame.centerX, frame.centerY, planetEdge(camera, 1, frame.centerX, frame.centerY))).filter(Boolean);
+const names = cells => cells.map(cell => key(cell.tile.pos)).sort().join(" ");
 """])
 
 
@@ -122,6 +137,72 @@ one.add("4,4"); assert.equal(line(cells, one).length, 6); assert.deepEqual(segme
 assert.equal(line(cells, sees([])).length, 0);
 // Where a map ends there is nothing across a side, and the line runs there too.
 const edge = PLANET.cells.get("4,4"); edge.nbrs[edge.nbrs.indexOf("3,4")] = null; assert.equal(line(cells, sees(["3,4", "4,4"])).length, 7);
+""")
+
+    def test_without_yields_it_is_the_edge_of_sight_on_the_stage_and_every_wonder(self):
+        self.check_js(FEW + r"""
+let kept = 0, left = 0, off = 0;
+for (let i = 0; i < 60; i++) {
+  const frame = look(120 + chance() * 1500, false), slack = Math.max(48, frame.radius * 4 / PLANET.frequency);
+  const visible = around(map.cellKeys[Math.floor(chance() * map.cells.length)], 2 + i % 5), mine = few(frame, visible);
+  const edge = [...visible].filter(name => PLANET.cells.get(name).nbrs.some(next => !next || !visible.has(next)));
+  const all = placed(frame, new Set([...wonderKeys, ...edge])), theirs = all.filter(({tile, center: {x, y}}) => {
+    const there = x >= -slack && x <= MAPW + slack && y >= -slack && y <= MAPH + slack; if (!there && tile.feature) off++; return there || tile.feature; });
+  kept += mine.length; left += all.length - theirs.length;
+  assert.equal(names(mine), names(theirs));
+  mine.forEach((cell, at) => {
+    const want = theirs.find(other => other.tile === cell.tile);
+    assert.ok(!at || mine[at - 1].center.z <= cell.center.z); assert.equal(cell.cell, want.cell);
+    for (const k of "xyz") assert.ok(Math.abs(cell.center[k] - want.center[k]) < 1e-9);
+    assert.ok(Math.abs(planetCellInradius(cell) - planetCellInradius({points: want.points, center: want.center})) < 1e-6);
+    assert.deepEqual(cell.points, want.points);
+  });
+  assert.equal(names(few(frame, visible, true)), names(placed(frame, wonderKeys)));   // nobody's sight: the wonders alone
+}
+assert.ok(kept > 200 && left > 100 && off > 5, `${kept} ${left} ${off}`);
+""")
+
+    def test_what_is_asked_for_is_there_wherever_it_is(self):
+        self.check_js(FEW + r"""
+camera = {longitude: 0, latitude: 0, roll: 0, radius: 3000, chart: false, solid: null};
+const frame = {centerX: MAPW / 2, centerY: MAPH / 2, radius: 3000}, nobody = new Set();
+const facing = map.cellKeys.filter(name => PLANET.cells.get(name).center[0] > .1), away = map.cellKeys.find(name => PLANET.cells.get(name).center[0] < -.2);
+const [on] = [...facing].sort((a, b) => PLANET.cells.get(b).center[0] - PLANET.cells.get(a).center[0]), wide = facing.filter(name => PLANET.cells.get(name).center[0] < .8 && !wonderKeys.has(name));
+const at = name => name.split(",").map(Number), before = names(few(frame, nobody)), [unit, reach, shot, from, hit, found, other] = wide;
+const has = () => names(few(frame, nobody)).split(" ").filter(name => !before.split(" ").includes(name)).sort();
+assert.deepEqual(has(), []);
+sel = {id: 9, pos: at(unit), reachable: [at(reach), at(on), at(away)]};
+state.legal_actions = [{unit: 9, type: "ranged", target: at(shot)}, {unit: 8, type: "ranged", target: at(other)}, {unit: 9, type: "move", target: at(other)}];
+assert.deepEqual(has(), [unit, reach, on, shot].sort());
+sel = null; anim.blasts = [{pos: at(hit), from: at(from)}]; assert.deepEqual(has(), [hit, from].sort());
+anim.blasts = []; matches = new Set([found]); assert.deepEqual(has(), [found]);
+// Asked for twice, or on the edge of sight too, it is there once; and nothing asked for stays behind.
+const sight = new Set([on, found]); matches = new Set([found, on]); sel = {id: 9, pos: at(on)};
+const cells = names(few(frame, sight)).split(" "); assert.equal(new Set(cells).size, cells.length); assert.ok(cells.includes(on) && cells.includes(found));
+matches = new Set(); sel = null; assert.deepEqual(names(few(frame, sight)).split(" ").filter(name => sight.has(name)), [on]);
+""")
+
+    def test_without_yields_a_chart_is_the_canvas_s_own(self):
+        self.check_js(FEW + r"""
+const visible = around("4,4", 4), edge = [...visible].filter(name => PLANET.cells.get(name).nbrs.some(next => !next || !visible.has(next)));
+assert.ok(!wonderKeys.has("12,5") && !visible.has("12,5")); let kept = 0, asked = 0;
+for (let i = 0; i < 40; i++) {
+  const frame = look(300 + i * 12, true); matches = new Set(i % 2 ? ["12,5", edge[0]] : []);
+  const mine = few(frame, visible), theirs = placed(frame, new Set([...wonderKeys, ...edge, ...matches]));
+  kept += mine.length; asked += mine.some(cell => key(cell.tile.pos) === "12,5"); assert.deepEqual(mine, theirs.sort((a, b) => a.center.z - b.center.z));
+}
+assert.ok(kept > 50 && asked > 1, `${kept} ${asked}`);
+""")
+
+    def test_its_tiles_are_looked_up_once_until_something_changes(self):
+        self.check_js(FEW + r"""
+const frame = look(400, false), visible = around("4,4", 3); few(frame, visible); assert.ok(looked > 10);
+looked = 0; camera = {...camera, longitude: camera.longitude + .1}; few(frame, visible); assert.equal(looked, 0);
+const other = around("30,7", 2); few(frame, other); assert.ok(looked > 5);
+// A new state brings new tiles.
+camera = {longitude: 0, latitude: 0, roll: 0, radius: 260, chart: false, solid: null}; const at = {centerX: MAPW / 2, centerY: MAPH / 2, radius: 260};
+few(at, visible); state = {...state}; const fresh = {...TMAP.get("3,4"), fresh: true}; TMAP.set("3,4", fresh);
+assert.equal(few(at, visible).find(cell => key(cell.tile.pos) === "3,4").tile, fresh);
 """)
 
 
