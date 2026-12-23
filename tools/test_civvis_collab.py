@@ -309,7 +309,8 @@ class ShipResumeTests(unittest.TestCase):
                  rerun_ok=False, timeout_seconds=3600,
                  server_omits_local_gate=False, gate_name="cargo-test",
                  registry_turns=None, armed_auto_merge=False, disable_result=None,
-                 keepable=None, merge_main=False, changed="", poll_seconds=20):
+                 keepable=None, merge_main=False, changed="", poll_seconds=20,
+                 failed_before=False):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -367,6 +368,7 @@ class ShipResumeTests(unittest.TestCase):
                 side_effect=([ready] if gate_state or rollups is not None else
                              [ready, merged] if conflict or stale else [merged])),
             "ref_contains": mock.Mock(return_value=False),
+            "failed_on_older_main": mock.Mock(return_value=failed_before),
             "gh_api_write": mock.Mock(return_value=None),
             "rerun_required_check": mock.Mock(return_value=rerun_ok),
             "merge_pr_or_observe_auto_merge": mock.Mock(return_value="merged-head"),
@@ -512,6 +514,25 @@ class ShipResumeTests(unittest.TestCase):
         calls["merge_current_main"].assert_not_called()
         calls["required_check_state"].assert_called_once()
 
+    def test_a_failure_on_an_older_main_is_run_again_on_the_new_one(self):
+        """#8682, 2026-12-23: the fix was on `main` and no retry ever took it."""
+        calls = self.run_ship(gate_state="pending", failed_before=True)
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+        self.assertEqual(self.marked_ready(calls), [])
+
+    def test_only_a_failure_that_main_has_moved_past_is_run_again(self):
+        def rows(conclusion):
+            return {"statusCheckRollup": self.policy_rows(conclusion)}
+        for contains, conclusion, expected in (
+                (False, "FAILURE", True), (True, "FAILURE", False),
+                (False, "SUCCESS", False), (False, "CANCELLED", False)):
+            with self.subTest(contains=contains, conclusion=conclusion), \
+                    mock.patch.object(collab, "ref_contains", return_value=contains) as asked:
+                self.assertIs(collab.failed_on_older_main(Path("/repo"), rows(conclusion)),
+                              expected)
+                asked.assert_called_once_with(Path("/repo"), "origin/main")
+
     def test_draft_still_integrates_main_before_shipping(self):
         calls = self.run_ship(draft=True)
         calls["merge_current_main"].assert_called_once()
@@ -549,6 +570,11 @@ class ShipResumeTests(unittest.TestCase):
         calls = self.run_ship(draft=True, gate_state="pending", keepable=self.KEPT,
                               merge_main=True)
         calls["keepable_gate"].assert_not_called()
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+
+    def test_merge_main_takes_main_into_a_ready_head_too(self):
+        calls = self.run_ship(gate_state="pending", merge_main=True)
         calls["merge_current_main"].assert_called_once()
         self.assertEqual(len(self.pushes(calls)), 1)
 
