@@ -24,22 +24,12 @@ local function toMars()
 end
 
 -- The Future Era's prerequisites are drawn for each game and hidden until a
--- player uncovers them. Only the interface knows which this rival can see, so
--- the report's context answers (ExposedMembers.CivvisRivalsBeyond). Without it
--- the last two launches wait until the game offers their own technology.
-local beyondMars = {"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}
-local function pastMars(id, techs)
-    local found = {}
-    local shown = ExposedMembers and ExposedMembers.CivvisRivalsBeyond
-    local ok, list = pcall(shown or error, id)
-    if ok and list then
-        for _, index in ipairs(list) do found[index] = GameInfo.Technologies[index] end
-        return found
-    end
-    for _, name in ipairs(beyondMars) do
-        local info = GameInfo.Technologies[name]
-        if info and not techs:HasTech(info.Index) then found[info.Index] = info return found end
-    end
+-- player uncovers them. Only the interface knows what this rival can see, so
+-- the report's context answers (ExposedMembers.CivvisRivalsBeyond), and without
+-- its answer nothing is ordered.
+local function pastMars(id)
+    local found, shown = {}, ExposedMembers and ExposedMembers.CivvisRivalsBeyond
+    for _, index in ipairs(shown and shown(id) or {}) do found[index] = GameInfo.Technologies[index] end
     return found
 end
 
@@ -50,7 +40,7 @@ local function researchOrder(id, techs)
     for index in pairs(needed) do
         if not techs:HasTech(index) then missing = true break end
     end
-    if not missing then needed = pastMars(id, techs) end
+    if not missing then needed = pastMars(id) end
     local now = techs:GetResearchingTech()
     local current = now and now >= 0 and GameInfo.Technologies[now]
     if current and (needed[now] or current.Cost < expensiveTech) then return nil end
@@ -59,11 +49,14 @@ local function researchOrder(id, techs)
         if not techs:HasTech(index) and techs:CanResearch(index) and (not best or info.Cost < best.Cost
             or info.Cost == best.Cost and index < best.Index) then best = info end
     end
-    return best and best.Cost >= expensiveTech and best.Index or nil
+    return best and (best.Cost >= expensiveTech or not missing) and best.Index or nil
 end
 
 local function directResearch(player, choice, enabled)
     if not enabled.moonshot or choice.lane == "siege" then return end
+    -- The Tech and Civic Shuffle mode draws a tree of its own, partly hidden.
+    local shuffled = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER")
+    if shuffled and tonumber(shuffled) ~= 0 then return end
     local techs = player:GetTechs()
     if not (techs and techs.CanResearch and techs.GetResearchingTech and techs.SetResearchingTech
         and GameInfo.TechnologyPrereqs) then return end

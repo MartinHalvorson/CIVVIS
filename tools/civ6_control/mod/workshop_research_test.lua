@@ -8,31 +8,36 @@ file:close()
 local world, constant, report = assert(loadstring(setup .. "\nreturn world, constant, report"))()
 
 -- Mining, Flight, Rocketry, Satellites and Nanotechnology lead to Mars. Astrology
--- and Lasers do not. Flight and Satellites open together, and Flight is cheaper. The static tree says nothing about the Future Era: in this game
--- Seasteads leads to Smart Materials, and Cybernetics to nothing.
-local names = {"MINING", "ASTROLOGY", "FLIGHT", "ROCKETRY", "LASERS", "NANOTECHNOLOGY", "SEASTEADS",
-    "SMART_MATERIALS", "CYBERNETICS", "OFFWORLD_MISSION", "SATELLITES"}
-local costs = {50, 50, 1200, 1480, 1850, 1900, 2200, 2200, 2200, 2500, 1850}
-local MINING, ASTROLOGY, FLIGHT, ROCKETRY, LASERS, NANO, SEASTEADS, SMART, CYBER, OFFWORLD, SATELLITES = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
-local before = {[FLIGHT]=MINING, [ROCKETRY]=FLIGHT, [LASERS]=MINING, [NANO]=ROCKETRY, [SEASTEADS]=NANO,
-    [SMART]=SEASTEADS, [CYBER]=NANO, [OFFWORLD]=SMART, [SATELLITES]=MINING}
+-- and Lasers do not. Flight and Satellites open together, and Flight is cheaper.
+-- The static tree says nothing about the Future Era: in this game Smart Materials
+-- needs Lasers and Seasteads, Seasteads needs Stealth, and each shows once one of
+-- its own is done. Robotics and Cybernetics lead nowhere.
+local names = {"MINING", "ASTROLOGY", "FLIGHT", "ROCKETRY", "LASERS", "NANOTECHNOLOGY", "SATELLITES",
+    "ROBOTICS", "STEALTH_TECHNOLOGY", "SEASTEADS", "SMART_MATERIALS", "CYBERNETICS", "OFFWORLD_MISSION"}
+local costs = {50, 50, 1200, 1480, 1850, 1900, 1850, 1875, 1900, 2300, 2200, 2200, 2500}
+local MINING, ASTROLOGY, FLIGHT, ROCKETRY, LASERS, NANO, SATELLITES = 1, 2, 3, 4, 5, 6, 7
+local ROBOTICS, STEALTH, SEASTEADS, SMART, CYBER, OFFWORLD = 8, 9, 10, 11, 12, 13
+local before = {[FLIGHT]={MINING}, [ROCKETRY]={FLIGHT}, [LASERS]={MINING}, [NANO]={ROCKETRY}, [SATELLITES]={MINING},
+    [ROBOTICS]={MINING}, [STEALTH]={MINING}, [SEASTEADS]={STEALTH}, [SMART]={SEASTEADS, LASERS}, [CYBER]={NANO}, [OFFWORLD]={SMART}}
 local function tree(info)
     local rows, prereqs, nodes = {}, {}, {}
     for index, name in ipairs(names) do
-        local row = {Index=index, TechnologyType="TECH_" .. name, Cost=costs[index]}
+        local row = {Index=index, TechnologyType="TECH_" .. name, Cost=costs[index],
+            EraType=index >= SEASTEADS and "ERA_FUTURE" or index >= LASERS and "ERA_INFORMATION" or "ERA_ATOMIC"}
         rows[index], rows[row.TechnologyType] = row, row
-        nodes[index] = {TechType=index, PrereqTechTypes={before[index]}}
-        if before[index] and (index < SEASTEADS or index == SATELLITES) then
-            prereqs[#prereqs+1] = {Technology=row.TechnologyType, PrereqTech="TECH_" .. names[before[index]]}
+        nodes[index] = {TechType=index, PrereqTechTypes=before[index] or {}}
+        for _, prereq in ipairs(index < SEASTEADS and before[index] or {}) do
+            prereqs[#prereqs+1] = {Technology=row.TechnologyType, PrereqTech="TECH_" .. names[prereq]}
         end
     end
-    info.Technologies = rows
-    info.TechnologyPrereqs = function() local i = 0 return function() i = i + 1 return prereqs[i] end end
+    local function each(list) return function() local i = 0 return function() i = i + 1 return list[i] end end end
+    info.Technologies = setmetatable({}, {__index=rows, __call=each(rows)})
+    info.TechnologyPrereqs = each(prereqs)
     return nodes
 end
-local function upTo(last)
+local function upTo(last, lasers)
     local has = {}
-    for i = 1, last do has[i] = i ~= LASERS end
+    for i = 1, last do has[i] = i ~= LASERS or lasers == true end
     has[SATELLITES] = last >= NANO
     return has
 end
@@ -43,11 +48,21 @@ local function turn(now, has, options)
     options = options or {}
     local h = world(options.mode or "moonshot")
     if options.off then h.off[options.off] = true end
+    if options.shuffled ~= nil then
+        local get = h.env.GameConfiguration.GetValue
+        h.env.GameConfiguration.GetValue = function(key)
+            if key == "GAMEMODE_TREE_RANDOMIZER" then return options.shuffled end
+            return get(key)
+        end
+    end
     local nodes = tree(h.info)
     local techs = {now=now, has=has, orders=0}
     function techs:HasTech(i) return self.has[i] == true end
     function techs:GetResearchingTech() return self.now end
-    function techs:CanResearch(i) return not self.has[i] and (not before[i] or self.has[before[i]] == true) end
+    function techs:CanResearch(i)
+        for _, prereq in ipairs(before[i] or {}) do if not self.has[prereq] then return false end end
+        return not self.has[i]
+    end
     function techs:SetResearchingTech(i)
         assert(self:CanResearch(i), "an order the game would not allow: " .. names[i])
         self.now, self.orders = i, self.orders + 1
@@ -57,13 +72,16 @@ local function turn(now, has, options)
     h.players[seat].tech = techs
     if options.interface then
         -- The report's own context: the same player with the interface's calls.
-        local seen = setmetatable({IsTechRevealed=function(_, i) return i < SEASTEADS or i == SATELLITES or not options.hidden end}, {__index=techs})
+        local seen = setmetatable({IsTechRevealed=function(_, i)
+            for _, prereq in ipairs(before[i]) do if techs.has[prereq] then return true end end
+            return i < SEASTEADS
+        end}, {__index=techs})
         local env = setmetatable({Players={[seat]={GetTechs=constant(seen)}},
-            Game={GetTechs=constant({GetActiveTechNodes=constant(nodes)})}}, {__index=h.env})
+            GameInfo=h.info, Game={GetTechs=constant({GetActiveTechNodes=constant(nodes)})}}, {__index=h.env})
         local text = assert(report:match("(local function beyond%(id%).-\nend\n)"))
         local run = assert(loadstring(text .. "return beyond"))
         setfenv(run, env)
-        h.env.ExposedMembers.CivvisRivalsBeyond = run()
+        h.env.ExposedMembers.CivvisRivalsBeyond = options.interface == true and run() or options.interface
     end
     h:load()
     h:start(seat)
@@ -91,13 +109,32 @@ for _, call in ipairs({"CanResearch", "GetResearchingTech", "SetResearchingTech"
     assert(turn(LASERS, {true}, {missing=call}).orders == 0, "without " .. call .. " nothing is ordered")
 end
 
+for _, on in ipairs({true, 1, "1", "true"}) do
+    assert(turn(LASERS, {true}, {shuffled=on}).orders == 0, "a shuffled tree is left to the AI")
+end
+for _, off in ipairs({false, 0, "0"}) do assert(turn(LASERS, {true}, {shuffled=off}).orders == 1, "the ordinary tree") end
+
 -- Past Mars.
-assert(turn(CYBER, upTo(NANO), {interface=true}).now == SEASTEADS, "this game's own tree, one it can research")
-assert(turn(CYBER, upTo(NANO), {interface=true, hidden=true}).orders == 0, "what is hidden from the rival is not used")
-assert(turn(CYBER, upTo(NANO)).orders == 0, "without the interface it waits for the game's offer")
-assert(turn(CYBER, upTo(SEASTEADS)).now == SMART, "and takes it")
-assert(turn(CYBER, upTo(SMART), {interface=true}).now == OFFWORLD, "then the laser stations")
-local all = upTo(SMART)
-all[OFFWORLD] = true
-assert(turn(CYBER, all, {interface=true}).orders == 0, "past the last launch it is left alone")
+techs, h = turn(CYBER, upTo(NANO), {interface=true})
+assert(techs.now == LASERS, "Smart Materials is hidden: finish what can uncover it")
+techs.has[LASERS], techs.now, h.turn = true, CYBER, h.turn + 1
+h:start(1)
+assert(techs.now == ROBOTICS, "uncovered, but Seasteads is still hidden: that it leads through Stealth is not known")
+techs.has[ROBOTICS], techs.now, h.turn = true, CYBER, h.turn + 1
+h:start(1)
+assert(techs.now == STEALTH, "the last that can uncover it")
+techs.has[STEALTH], techs.now, h.turn = true, CYBER, h.turn + 1
+h:start(1)
+assert(techs.now == SEASTEADS, "this game's own way there, not the cheaper one that is not open yet")
+techs.has[SEASTEADS], techs.now, h.turn = true, CYBER, h.turn + 1
+h:start(1)
+assert(techs.now == SMART, "the exoplanet expedition")
+techs.has[SMART], techs.now, h.turn = true, CYBER, h.turn + 1
+h:start(1)
+assert(techs.now == OFFWORLD, "then the laser stations")
+techs.has[OFFWORLD], techs.now, h.turn = true, CYBER, h.turn + 1
+h:start(1)
+assert(techs.now == CYBER, "past the last launch it is left alone")
+assert(turn(CYBER, upTo(SEASTEADS, true)).orders == 0, "without the interface nothing past Mars is ordered")
+assert(turn(CYBER, upTo(SEASTEADS, true), {interface=function() return {} end}).orders == 0, "nor when it has no answer")
 print("AI fix research orders passed")

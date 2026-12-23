@@ -9,20 +9,27 @@ if not civvisGame then
 end
 
 -- The technologies a rival still needs past Mars, as far as the tree shows them
--- to that rival (TechTree.lua:1248, :1423). Plain indexes only.
+-- to that rival (TechTree.lua:1248, :1423). While something on the way is still
+-- hidden, everything up to the Information Era counts too: finishing those is
+-- what uncovers it. Plain indexes only.
 local function beyond(id)
-    local techs, needs, list, seen = Players[id]:GetTechs(), {}, {}, {}
+    local techs, needs, list, seen, hidden = Players[id]:GetTechs(), {}, {}, {}, false
     for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do needs[node.TechType] = node.PrereqTechTypes end
     local function need(index)
-        if seen[index] or techs:HasTech(index) or not techs:IsTechRevealed(index) then return end
+        if seen[index] or techs:HasTech(index) then return end
         seen[index] = true
+        if not techs:IsTechRevealed(index) then hidden = true return end
         list[#list+1] = index
         for _, prereq in ipairs(needs[index] or {}) do need(prereq) end
     end
     for _, name in ipairs({"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}) do
         local info = GameInfo.Technologies[name]
-        if info then need(info.Index) end
-        if #list > 0 then break end
+        if info and not techs:HasTech(info.Index) then need(info.Index) break end
+    end
+    if hidden then
+        for row in GameInfo.Technologies() do
+            if row.EraType == "ERA_INFORMATION" then need(row.Index) end
+        end
     end
     return list
 end
