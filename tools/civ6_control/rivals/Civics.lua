@@ -155,10 +155,13 @@ end
 -- Some player reads are only available in the UI. Reject a stale view of
 -- the current civic. No game objects or commands cross this boundary.
 local function civicView(id, culture, choices, temple)
-    if culture.HasCivic and culture.CanProgress and culture.GetProgressingCivic
-        and (not temple or culture.GetTurnsLeft) then return culture end
+    local native = culture.HasCivic and culture.CanProgress and culture.GetProgressingCivic
+    if native and (not temple or culture.GetTurnsLeft) then return culture end
     local state = choices and choices(id)
-    if not state or (culture.GetProgressingCivic and culture:GetProgressingCivic() ~= state.now) then return end
+    -- Only interrupting another civic for Theology needs a timer. A missing
+    -- timer must not disable ordinary native choices or leave an idle slot.
+    if not state then return native and culture or nil end
+    if culture.GetProgressingCivic and culture:GetProgressingCivic() ~= state.now then return end
     return {
         GetProgressingCivic = function() return state.now end,
         GetTurnsLeft = function() return state.turns end,

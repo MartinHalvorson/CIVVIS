@@ -80,6 +80,10 @@ local function civicChoices(id)
     if not (culture and culture.HasCivic and culture.GetProgressingCivic and culture.CanProgress) then return end
     local now = culture:GetProgressingCivic()
     if type(now) ~= "number" or now < -1 then return end
+    -- Only a founder waiting for a Temple needs the extra UI query.
+    -- Leave other civic choices on the path available to gameplay.
+    local pp, theology = GameInfo.Civics.CIVIC_POLITICAL_PHILOSOPHY, GameInfo.Civics.CIVIC_THEOLOGY
+    if not pp or not theology or not culture:HasCivic(pp.Index) or culture:HasCivic(theology.Index) then return end
     local state = {now = now, turns = now >= 0 and culture.GetTurnsLeft and culture:GetTurnsLeft()}
     for civic in GameInfo.Civics() do
         local i = civic.Index

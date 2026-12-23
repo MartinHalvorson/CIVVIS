@@ -463,9 +463,35 @@ assert(founder({ui=true, missing="CanProgress", hidden=true}).orders == 0, "hidd
 assert(founder({ui=true, missing="CanProgress", invalid=true}).orders == 0, "missing a true permission")
 assert(founder({ui=true, missing="GetProgressingCivic", denied=true}).orders == 0, "gameplay veto")
 assert(founder({turns=false}, ID.RECORDED_HISTORY).orders == 0, "unknown finish time")
+local afterTheology = closure({ID.POLITICAL_PHILOSOPHY, ID.THEOLOGY, ID.DEFENSIVE_TACTICS})
+for _, ui in ipairs({false, true}) do
+    local noTimer = {ui=ui, missing="GetTurnsLeft"}
+    assert(founder(noTimer, ID.GAMES_RECREATION, hasAncient).now == ID.POLITICAL_PHILOSOPHY,
+        "no timer needed for the first government")
+    assert(founder(noTimer, ID.NAVAL_TRADITION, afterTheology).now == ID.FEUDALISM,
+        "use the normal path after Theology")
+    assert(founder(noTimer, -1).now == ID.THEOLOGY, "an idle slot needs no timer")
+    assert(founder(noTimer).orders == (ui and 1 or 0), "only switch if the UI knows the time left")
+end
 assert(founder({ui=true, missing="SetProgressingCivic"}).orders == 0, "the UI cannot write")
-assert(turn(ID.NAVAL_TRADITION, hasAncient, {ui=true, missing="CanProgress"}).now == ID.POLITICAL_PHILOSOPHY,
-    "the same fallback can reach a first government on the science path")
+-- The UI bridge is for this detour only. Platforms with the native
+-- eligibility check keep the existing planner for all other choices.
+local viaUI = {ui=true, missing="CanProgress"}
+assert(turn(ID.NAVAL_TRADITION, hasAncient, viaUI).orders == 0, "no general UI steering")
+assert(founder(viaUI, ID.NAVAL_TRADITION, hasAncient).orders == 0, "before the first government")
+assert(founder(viaUI, ID.NAVAL_TRADITION, closure({ID.POLITICAL_PHILOSOPHY, ID.THEOLOGY})).orders == 0,
+    "the UI stops after Theology")
+assert(turn(ID.NAVAL_TRADITION, hasAncient, {ui=true}).now == ID.POLITICAL_PHILOSOPHY, "native path")
+assert(founder({ui=true, missing="CanProgress", mode="moonshot", science=true},
+    ID.NAVAL_TRADITION).orders == 0, "no Temple request on the science path")
+assert(founder({ui=true, missing="CanProgress", mode="moonshot", science=true,
+    converted=true}).now == ID.THEOLOGY, "Temple needed to defend against conversion")
+assert(founder({ui=true, missing="CanProgress", temple=true},
+    ID.NAVAL_TRADITION).orders == 0, "founder already has a Temple")
+assert(founder({ui=true, missing="CanProgress", noSite=true},
+    ID.NAVAL_TRADITION).orders == 0, "no Holy Site")
+assert(founder({ui=true, missing="CanProgress", attacked=true},
+    ID.NAVAL_TRADITION).orders == 0, "defending the city")
 
 -- A founder may need to defend a religion while pursuing a different win.
 local other, defender = founder({mode="moonshot", science=true, converted=true})
