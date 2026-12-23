@@ -48,7 +48,7 @@ impl BasicAi {
             }
         };
         let offers = g.host_district_plots.get(&cid);
-        let top = g.district_site_yields(district, best).science;
+        let top = g.district_yields(district, best).science;
         let worked = |pos| {
             g.observed_city_worked_tiles
                 .values()
@@ -86,7 +86,7 @@ impl BasicAi {
             {
                 continue;
             }
-            let science = g.district_site_yields(district, pos).science;
+            let science = g.district_yields(district, pos).science;
             // Never give up the +4 adjacency threshold for Rationalism.
             // Trading one point also has to leave productive ground free.
             if science + 1.0 < top || (science < 4.0 && top >= 4.0) {

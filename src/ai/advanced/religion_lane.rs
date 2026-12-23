@@ -70,7 +70,7 @@ impl AdvancedAi {
         let best_site = city_ids
             .iter()
             .flat_map(|cid| g.district_sites(*cid, crate::name!("holy_site")))
-            .map(|pos| g.district_site_yields(crate::name!("holy_site"), pos).faith)
+            .map(|pos| g.district_yields(crate::name!("holy_site"), pos).faith)
             .max_by(f64::total_cmp);
         if !has_holy_site && !holy_site_planned && best_site.is_none() {
             return None;
@@ -318,7 +318,7 @@ impl AdvancedAi {
                     if district != "holy_site" {
                         continue;
                     }
-                    let faith = g.district_site_yields(crate::name!("holy_site"), pos).faith;
+                    let faith = g.district_yields(crate::name!("holy_site"), pos).faith;
                     if best
                         .map(|old| {
                             faith > old.0 || (faith == old.0 && (*cid, pos) > (old.1, old.2))

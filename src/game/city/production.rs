@@ -6534,10 +6534,7 @@ impl Game {
                     .map(|site| {
                         (
                             self.map.tiles[&site].district_foundation.is_some(),
-                            // `nusantara-reads-the-coast`: the menu keeps the two
-                            // best fresh sites, so the planner's Coast term must
-                            // rank here too. Equal to `district_yields` otherwise.
-                            self.district_site_yields(name, site).total(),
+                            self.district_yields(name, site).total(),
                             site,
                         )
                     })
@@ -6885,7 +6882,7 @@ mod fast_menu_parity_tests {
                 .map(|site| {
                     (
                         g.map.tiles[&site].district_foundation.is_some(),
-                        g.district_site_yields(name, site).total(),
+                        g.district_yields(name, site).total(),
                         site,
                     )
                 })

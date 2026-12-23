@@ -3473,14 +3473,6 @@ pub const GENES: &[Gene] = &[
     // carries). The ransom of our captured Spies pays in Diplomatic Favor
     // beside Gold. See `advanced/captives_come_home.rs`.
     Gene { tag: "captives-come-home-2", field: "captives_come_home_2", kind: Kind::OptIn, enable: AdvancedAi::enable_captives_come_home_2, disable: AdvancedAi::disable_captives_come_home_2 },
-    // The operator moved the live seat to Indonesia (Gitarja), Science only,
-    // on 11-05. Great Nusantara (shipped TRAIT_CIVILIZATION_INDONESIA_NUSANTARA)
-    // gives a Campus, Holy Site, Industrial Zone and Theater Square +1 yield
-    // per two adjacent Coast tiles; data/civs.json carries a flat placeholder,
-    // so every district site picker ranks the Coast at nothing. Under the gene
-    // the seat's pickers rank by district_site_yields, which adds the Coast
-    // term. Ranking only. See `advanced/nusantara_reads_the_coast.rs`.
-    Gene { tag: "nusantara-reads-the-coast", field: "nusantara_reads_the_coast", kind: Kind::OptIn, enable: AdvancedAi::enable_nusantara_reads_the_coast, disable: AdvancedAi::disable_nusantara_reads_the_coast },
     // `tribute-buys-the-friendship`: the live bridge gifts Gold to the
     // strongest neighbour at peace while it reads Unfriendly or Neutral, up
     // to the opinion a Friendly rival holds, so the friendship ask (sent only
@@ -6548,7 +6540,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("never-an-empty-queue-2", [Some(-2), Some(-3), Some(5)]),
     ("no-city-limit", [Some(-10), Some(-11), Some(1)]),
     ("nuclear-goal-needs-a-launcher", [Some(11), Some(6), Some(12)]),
-    ("nusantara-reads-the-coast", [Some(10), Some(13), Some(-2)]),
     ("nusantara-settles-the-shore", [Some(-4), Some(2), Some(-1)]),
     ("objective-board", [Some(-10), Some(-19), Some(-2)]),
     ("one-launch-pad", [Some(2), Some(-18), Some(-5)]),

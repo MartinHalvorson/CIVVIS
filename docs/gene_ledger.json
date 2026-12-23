@@ -3251,11 +3251,6 @@
         6,
         12
       ],
-      "nusantara-reads-the-coast": [
-        10,
-        13,
-        -2
-      ],
       "nusantara-settles-the-shore": [
         -4,
         2,
@@ -5449,7 +5444,6 @@
       "never-an-empty-queue-2": "off",
       "no-city-limit": "off",
       "nuclear-goal-needs-a-launcher": "on",
-      "nusantara-reads-the-coast": "off",
       "nusantara-settles-the-shore": "off",
       "objective-board": "off",
       "one-launch-pad": "off",
@@ -6969,7 +6963,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261222T181116Z-2e6f continuous result was built from clean 16d05002735f924c543a20e1ac762ca59817f6c4. #8755 removed nusantara-reads-the-coast, which it prices: the engine now pays Indonesia's Coast adjacency itself, so the gene would have counted it twice. Its row is history."
     },
     {
       "path": "docs/gene_screens/2026-12-23-standard-continuous-60000-total-seats-20261222T171909Z-9a2f.json",
@@ -7016,7 +7011,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261222T171909Z-9a2f continuous result was built from clean 524ed267d32f4d4cd9aab1d28ef6e118175336dd. #8755 removed nusantara-reads-the-coast, which it prices: the engine now pays Indonesia's Coast adjacency itself, so the gene would have counted it twice. Its row is history."
     },
     {
       "path": "docs/gene_screens/2026-12-23-standard-continuous-60000-total-seats-20261222T162620Z-1222.json",
@@ -7063,7 +7059,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261222T162620Z-1222 continuous result was built from clean 60eb43fecac4dbe4e5825d3f082108d702adbd3a. #8755 removed nusantara-reads-the-coast, which it prices: the engine now pays Indonesia's Coast adjacency itself, so the gene would have counted it twice. Its row is history."
     }
   ],
   "counts": {
