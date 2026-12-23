@@ -3220,15 +3220,14 @@ def deal_counter_refuse_mode(requested: bool | None, environ=None,
 def luxury_quote_proposals_mode(requested: bool | None, environ=None,
                                 path: Path | None = None) -> bool:
     """Whether a luxury ask the rival refuses with its own price inside our
-    ceiling is proposed back once (`civ6_play.py --luxury-quote-proposals`,
-    `CivvisTrade.luxuryQuote`).
+    ceiling waits for the quote behind the refusal and takes it
+    (`civ6_play.py --luxury-quote-proposals`, `CivvisTrade.luxuryQuote`).
 
     `--luxury-quote-proposals` / `--no-luxury-quote-proposals`, else
     `CIVVIS_LUXURY_QUOTE_PROPOSALS` (see `policy_switch`). Opt-in: 58 Lv 8
-    games on 2026-11-19 walked away from 140 such answers; whether the
-    re-proposal closes them as it closes Great Work and Open Borders quotes
-    is what turning it on measures (ledger: `deal_reproposed` then
-    `deal_closed` with a `RESOURCES:` want; `loaded.luxury_quote_proposals`).
+    games on 2026-11-19 walked away from 140 such answers (ledger:
+    `deal_quote_wait` then `deal_closed` with a `RESOURCES:` want;
+    `loaded.luxury_quote_proposals`).
     """
     return policy_switch("CIVVIS_LUXURY_QUOTE_PROPOSALS", requested, environ, path)
 
