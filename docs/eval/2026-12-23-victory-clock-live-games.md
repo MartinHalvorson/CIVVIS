@@ -200,8 +200,7 @@ or more, by both measures; the engine's switches (`MAP_SIZES_SMALLER`,
 `MAP_SIZES_LARGER`, `LATEST_START_ERA`, `LONGER_TURN_LIMIT`,
 `SHORTER_TURN_LIMIT`) are generated from the record and a test holds them to
 it. They apply to the engine's own games only: no mirrored game was recorded
-with any of them. Two victories needed to win, a Mercy Rule, teams and a seat
-dealt its own difficulty still keep the forecaster: none was played.
+with any of them.
 
 **Several of them in one game.** The games above each had one thing of
 its own, and the fit first shipped for one at a time. 320 more games were
@@ -224,6 +223,44 @@ at once as every combination played read closer on forty games or more: three
 (`OWN_SETTINGS_TOGETHER`, generated from the record like the others). Each
 setting still has to be within what is carried alone: a Medieval start on a
 larger map keeps the forecaster.
+
+### The setup's other rules: the Mercy Rule, teams, more than one victory needed
+
+`clock_export` gained `--mercy-rule`, `--required-victories` and `--teams`,
+and 360 games were played under them at the stock table.
+
+| Rule | Games | Winner's own clock: forecaster | fitted | 95% taken off | Soonest clock: forecaster | fitted | 95% taken off | Fit shown |
+|---|---|---|---|---|---|---|---|---|
+| The Mercy Rule at 0.9, read against its stock twin | 60 | 29.2 | 12.3 | 10.9 to 25.6 | 18.1 | 12.0 | 3.0 to 9.2 | yes |
+| Three teams of two | 60 | 32.5 | 20.1 | 7.8 to 17.7 | 20.7 | 11.5 | 6.6 to 11.8 | yes |
+| Two teams of three | 60 | 40.3 | 30.9 | 1.9 to 16.9 | 21.9 | 14.1 | 5.9 to 9.9 | yes |
+| Two victory types needed | 60 | 17.4 | 27.1 | -11.6 to -7.8 | 39.7 | 53.3 | -14.7 to -12.6 | no |
+| Three victory types needed | 60 | 1.0 | 1.0 | 0.0 to 0.0 | 51.6 | 63.9 | -13.2 to -11.4 | no |
+
+- **The Mercy Rule: carried, with anything else that is.** The rule ends a
+  game when one seat's odds pass its threshold and nothing reads it before
+  then (a test holds that no agent's source names it), so a game under it is
+  the same game without it, cut short. Sixty games were played both ways on
+  the same seeds: all sixty have their twin's readings turn for turn, and 34
+  were ended by the rule, 13 turns before the twin on average. The twin says
+  when each road really finished, which the game under the rule cannot: on
+  the readings up to the rule's turn the fit is 12.3 turns out for the seat
+  that wins where the forecaster is 29.2.
+- **Teams: carried, on a board set up as recorded.** Allies finish later and
+  less predictably than seats on their own, and the fitted winner's clock is
+  two to three times further out than in a free-for-all, but closer than the
+  forecaster's on both measures in both layouts. A team wins together; the
+  clock scored is the seat's whose road it was.
+- **More than one victory type needed: not carried.** The game plays on past
+  the first road finished, which no fitted game did (48 of 60 ended on a
+  second road, 12 on the turn limit, turn 235 on average), and the fitted clocks
+  read it ten turns further out for the winner and fourteen on the soonest
+  clock. With three needed every game runs to its turn limit. These keep the
+  forecaster; a fit for them would be a fit of its own, on games of that
+  rule.
+- **A seat dealt a difficulty of its own** keeps the forecaster and was not
+  played: the readings carry one difficulty for the table, so there is no
+  clock of the fit's to score for it.
 
 ### Domination and Score
 
@@ -316,9 +353,11 @@ whether it is refitted or not.
 - **The fit published for a map one size smaller or up to two larger, a
   start in the Classical Era, and a turn limit past the speed's own**, in the
   engine's own games, alone or together.
+- **The fit published under the Mercy Rule and for a game of teams.**
 - **Kept on the forecaster, measured:** mirrored Culture and Religion at
   Deity, mirrored duels, Immortal and Emperor mirrors (12 games), a shorter
-  turn limit, Domination, Score.
+  turn limit, a start from the Medieval Era on, more than one victory type
+  needed, Domination, Score.
 - **The played table is not refitted.** Its level cannot be moved, the day of its games does not matter at equal size, and the day's own games added to it change the day's readings by less than a tenth of a turn. A scheduled refit, or readings exported from the continuous self-play batch, would buy nothing the table does not have; both are dropped as ways to mend its age.
 - **A build replaying today's live games shows what the record says:**
   28 games of Civilization VI played today, replayed through the mirror by a build of main at `d351e7f1e9` with this change, show 9,901 fitted clocks at Prince (the played record's arithmetic on the build's own readings to 0.005 of a turn) and 1,700 at Deity (the mirror's own), none wrong. Sixteen games that build played with a setup of the player's own show the fitted clock where the record carries the setup (a Classical start, a 400-turn limit, a map one size smaller, one and two larger) and the forecaster's where it does not (a Medieval start, a 150-turn limit, a map three sizes larger). Those runs had one setting each; several at once are held to the record by the engine's test.
@@ -332,7 +371,9 @@ Open, and why:
   Prince games are recorded every hour the lane runs; a refit will hold the
   table to the same rule and drop it if it stops passing.
 - Mirrored Culture and Religion at Deity need about twenty recorded wins each.
-- A setup with two victories needed, a Mercy Rule or teams was not played.
+- A game needing more than one victory type would need a fit of its own, on
+  games of that rule; a start from the Medieval Era on would need the era
+  among the fit's readings. Neither is made here.
 
 ## The games
 
@@ -342,5 +383,7 @@ Open, and why:
 - Setups: seeds 20261227000000 to 20261227007059 (sixty games a setup at the
   stock table), 20261227100000 to 20261227106023 (other tables) and
   20261228100000 to 20261228107039 (several at once).
+- The setup's other rules: seeds 20261229000000 to 20261229005059, the Mercy
+  Rule's games and their stock twins both on 20261229003000 to 20261229003059.
 - Conquest: seeds 20261226000000 to 20261226011019.
 - The day's games: seeds 20261225900000 to 20261225900299 (stock) and 20261225950000 to 20261225951303 (fourteen other tables).
