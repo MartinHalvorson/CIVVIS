@@ -1,6 +1,9 @@
 # Victory clocks fitted at every table, and for mirrored games
 
-_2026-12-23 · follows `docs/eval/2026-12-22-victory-clock-self-play-fit.md`_
+_2026-12-23 · follows `docs/eval/2026-12-22-victory-clock-self-play-fit.md` ·
+followed by `docs/eval/2026-12-23-victory-clock-refit-later-games.md`, which
+refits the table on more games and carries Settler; the figures here are of
+the fit as it first shipped_
 
 ## What was asked
 
