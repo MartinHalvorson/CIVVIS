@@ -81,6 +81,21 @@ impl AdvancedAi {
                     })
             })
         });
+        let immediate = immediate.or_else(|| {
+            native_menu
+                .then(|| self.native_unguarded_frontier(g, pid, &visible))
+                .flatten()
+        });
+        if g.turn == 52 {
+            eprintln!("GUARD {pid} {threatened_city:?} {immediate:?} {native_menu:?} {} {}", self.threatened_city_buys_its_defender_2,g.host_observed.len());
+            for u in g.units.values().filter(|u|u.owner!=pid && g.is_at_war(pid,u.owner)) {
+                eprintln!("FOE {} {:?} {:?} {} {} {} {} {} {}",u.owner,u.kind,u.pos,g.host_observed.contains(&u.pos),visible.contains(&u.pos),g.unit_visible_to(u.id,pid),Self::capital_watch_suspect(g,pid,u.owner),g.is_embarked(u),g.rules.units[u.kind].is_melee_capable());
+            }
+            for id in g.player_city_ids(pid) {
+                let c=&g.cities[&id];
+                eprintln!("HOME {id} {:?} {:?} {} {} {} {} {} {}",c.name,c.pos,c.original_owner,g.host_purchasable.contains_key(&id),self.defender_purchase_on_cooldown(g,id),Self::capital_garrison(g,pid,id),Self::best_land_defender_power(g,pid,id),g.unit_purchase_cost(pid,id,"archer","gold").unwrap_or(-1.0));
+            }
+        }
         let prewar = immediate.is_none();
         let budget = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);
         let Some(cid) = immediate.or_else(|| {
@@ -177,6 +192,79 @@ impl AdvancedAi {
             .is_some_and(|bought| {
                 g.turn.saturating_sub(*bought) < g.standard_duration(THREATENED_PURCHASE_COOLDOWN)
             })
+    }
+
+    /// While the plan watched Aigai, a Warrior was already beside
+    /// Alexandroupoli with two more Ethiopians close. Both cities and the
+    /// capital offered an Archer for 120 Gold. Pella bought it five tiles
+    /// away. Only fill an unclaimed emergency slot, using the usual local
+    /// price, strength, reserve and cooldown checks above.
+    fn native_unguarded_frontier(
+        &self,
+        g: &Game,
+        pid: usize,
+        visible: &BTreeSet<Pos>,
+    ) -> Option<u32> {
+        if !g.players.iter().any(|p| {
+            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
+        }) {
+            return None;
+        }
+        let capital = Self::capital_watch_city(g, pid)?;
+        let center = g.cities[&capital].pos;
+        let reach = THREATENED_PURCHASE_REACH;
+        let mut invading = Vec::new();
+        for u in g.units.values() {
+            if u.owner == pid
+                || !g.is_at_war(pid, u.owner)
+                || !g.host_observed.contains(&u.pos)
+                || !visible.contains(&u.pos)
+                || !Self::defender_is_land_military(&g.rules.units[u.kind])
+                || !g.unit_visible_to(u.id, pid)
+            {
+                continue;
+            }
+            if g.wdist_capped(center, u.pos, reach) <= reach {
+                return None;
+            }
+            if !g.is_embarked(u) && Self::capital_watch_suspect(g, pid, u.owner) {
+                invading.push(u);
+            }
+        }
+        if invading.len() < 2 {
+            return None;
+        }
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                let city = &g.cities[&cid];
+                if city.is_capital
+                    || city.original_owner != pid
+                    || !g.host_purchasable.contains_key(&cid)
+                    || self.defender_purchase_on_cooldown(g, cid)
+                    || Self::capital_garrison(g, pid, cid) != 0
+                {
+                    return None;
+                }
+                let mut groups = BTreeMap::<usize, (u32, u32)>::new();
+                for u in &invading {
+                    let distance = g.wdist_capped(city.pos, u.pos, reach);
+                    if distance <= reach {
+                        let (adjacent, total) = groups.entry(u.owner).or_default();
+                        let spec = &g.rules.units[u.kind];
+                        *adjacent +=
+                            u32::from(distance == 1 && !spec.siege && spec.is_melee_capable());
+                        *total += 1;
+                    }
+                }
+                let pressure = groups
+                    .into_values()
+                    .filter(|&(adjacent, total)| adjacent > 0 && total >= 2)
+                    .max()?;
+                Some((pressure, std::cmp::Reverse(cid)))
+            })
+            .max()
+            .map(|(_, std::cmp::Reverse(cid))| cid)
     }
 
     /// Read actual native contact, plot visibility and purchase quotes. A
