@@ -2921,3 +2921,19 @@ The engine before this change measures **18,044 decisions /
 `0x61e8_0d74_61ad_017b`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v75 (2026-12-23) — a blow is the host's
+
+A rules correction in the shared combat code (`src/game.rs`: `blow_scale`,
+`damage`, `wounded_penalty`, `settle_melee`), measured on the same logs
+(`docs/FIDELITY.md`, "The host's blow"). A blow is a whole number from 24 to 35
+times 1.04 for each point of strength between the two, not 30 times e^0.04 with
+an even spread of a fifth; a wound takes a tenth of a point per hit point; a
+melee that would kill both sides kills one. Every controller fights by it, the
+anchor's `AdvancedAi::legacy()` included.
+
+The engine before this change measures **17,749 decisions /
+`0x61e8_0d74_61ad_017b`**. The corrected engine measures **17,793 decisions /
+`0x11ab_e0bc_d4e8_d9f5`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

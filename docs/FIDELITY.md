@@ -934,7 +934,8 @@ What was wrong:
   others with `PLAYER_IS_ATTACKER_REQUIREMENTS` do not. Charge does not either,
   for a unit that strikes has left its works.
 - **Garrison needs a district that is not pillaged** (10 of 10).
-- **Wounds round halves down**: 0 at 95 hit points, 1 at 94 and at 85.
+- **Wounds print rounded, halves down**: 0 at 95 hit points, 1 at 94 and at 85.
+  The blow is struck with the fraction (next section).
 - **Diplomatic Visibility is between major civilizations**: named in none of
   2,292 strikes on barbarians, Free Cities and city-states.
 - **An Emergency takes strength from its target** (2, or 3 for a Betrayal) and
@@ -968,6 +969,46 @@ What still differs, largest first: a rival's Oligarchy and Wars of Religion
 Generals' +5 (the engine has no aura for them), Support and Flanking counted on
 units a turn-start board no longer has in place, Comandante Generals, and
 rivals short of Oil or Coal.
+
+## The host's blow (2026-12-23)
+
+Damage was `30·e^(Δ/25)·U(0.8, 1.2)` here, with a unit's wounds taken off its
+strength in whole points. The host's is
+
+```
+(24 + one of 0..11) · 1.04^Δ, rounded, from 1 to the target's health
+```
+
+with a tenth of a point of strength off for each hit point lost. Two readings
+of the same 60 logs say so.
+
+**The previews** name the middle of the roll as 30, at whole strengths. Share
+of 2,120 unit-on-unit previews whose damage each formula gives to the point:
+
+| | Whole wounds | A tenth a hit point |
+|---|---:|---:|
+| `e^(Δ/25)` | 64% | 71% |
+| `1.04^Δ` | 83% | 93% |
+
+Almost all of the rest sit on a rounding edge. For melee's return damage the
+same four are 60, 69, 72 and 90%.
+
+**The damage then dealt** gives the roll. Of 1,154 blows brought to even
+strengths, each whole number from 24 to 35 came up 77 to 106 times; 36 came up
+5 times, no oftener than the strays below 24. The mean blow is therefore 29.5,
+not 30, and the best is 17% over the preview, not 20%.
+
+`game::blow_scale`, `game::blow_centre` and `BLOW_LOW`/`BLOW_FACES` are the one
+statement of it. Sixteen controllers and solvers had their own copy.
+`--audit-previews` now compares the damage too, wherever both strengths agree
+(`blows` in its summary line): 4,580 of 4,834 to
+the point (95%), where the old formula had 3,244 (67%).
+
+**A melee that would kill both sides kills one.** The side carried further past
+its last hit point dies and the other stands on 1. All 12 such previews say so;
+after a live melee kill the other side stood on exactly 1 in 24 fights and on
+2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
+(`game::settle_melee`). A tie, never seen, goes to the defender here.
 
 ## Nine leaders' own city yields (2026-12-23)
 
@@ -2920,7 +2961,7 @@ audited — 22 tables at zero unwaived divergences. The finds this wave:
 | Embarked strength was flat 10 | It climbs the shipped era ladder (10/15/15/30/35/50/55/55) via `data/eras.json` |
 | Border growth used a homebrew curve | Borders now grow on the city's Culture against the shipped cost curve, 10 + 6 × plots^1.3 (was 15 + 8 × plots fed by 1 + Culture/2) |
 | Great Person costs | Recruit costs follow the shipped per-era ladder (30…1320); two prophets carried invented prices |
-| Constants verified | Growth curve/thresholds, housing bands, fresh-water housing, amenity demand (GS zeroes the free Amenity), city spacing, corps/army bonuses, amphibious/river combat modifiers, barbarian XP caps — and the damage roll: CIVVIS' 30·e^(Δ/25)·U(0.8, 1.2) is the same distribution as the shipped 24 base with its 1.0–1.5 spread |
+| Constants verified | Growth curve/thresholds, housing bands, fresh-water housing, amenity demand (GS zeroes the free Amenity), city spacing, corps/army bonuses, amphibious/river combat modifiers, barbarian XP caps — and the damage roll: a whole number from 24 to 35 times 1.04^Δ ("The host's blow") |
 
 **Fifth wave (the unit lifecycle):** `UnitUpgrades` and the `Units` column
 `MandatoryObsoleteTech` are now projected alongside every other unit field,
