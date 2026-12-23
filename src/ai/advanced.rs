@@ -8645,7 +8645,7 @@ pub struct AdvancedAi {
     /// See `advanced/culture_monuments.rs`. Off by default.
     science_seat_monuments: bool,
     /// `stacked-shooter-steps-out`: a City Center of ours where a shooter
-    /// shares the tile with another of our soldiers, with an enemy soldier in
+    /// is blocked by stacking, with an enemy soldier in
     /// sight nearby, keeps one shooter and steps the rest beside it, so the
     /// shooters can fire. See `advanced/stacked_shooter_steps_out.rs`. Off by
     /// default.
@@ -9611,12 +9611,18 @@ mod phantom_capture;
 /// `holdout-keeps-the-faith-war`: see `advanced/holdout_faith_war.rs`.
 mod holdout_faith_war;
 
+/// A Builder cleans a contaminated City Center. See
+/// `advanced/clean_the_city_center.rs`.
+mod clean_the_city_center;
 mod last_civ_standing;
 /// Which step last ordered each military unit that died. Observes only; see
 /// `advanced/last_orders.rs`.
 mod last_orders;
 /// `launched-racer-yields-the-capital`: see `advanced/launched_racer.rs`.
 mod launched_racer;
+/// Nobody stays on contaminated ground who can walk off it. See
+/// `advanced/leave_the_fallout.rs`.
+mod leave_the_fallout;
 
 mod city_memory;
 /// `faith-strike-wipes-the-spreaders`: see `advanced/faith_strike.rs`.
@@ -11404,13 +11410,15 @@ impl AdvancedAi {
     /// 2026-12-11..22 had to settle for another. The anchor asks for Divine
     /// Spark first, so against it our seat took Religious Settlements, and
     /// its free Settler, in 57 of 60 simulated games. Against this chair it
-    /// does in 5 of 60.
+    /// does in 5 of 60. Like every simulated rival it leaves Fertility Rites
+    /// to us: [`Self::set_rival_leaves_fertility_rites`].
     ///
     /// [`Self::legacy`] itself is untouched: it is the Elo anchor
     /// (`advanced_v1_plays_the_same_game_it_always_did`).
     pub fn oldguard_rival_chair() -> AdvancedAi {
         let mut ai = Self::legacy();
         ai.enable_expansion_pantheon();
+        ai.set_rival_leaves_fertility_rites();
         ai.base.barbarian_tactics = true;
         ai.base.adjacent_camp_clear = true;
         ai.base.precise_evacuation = true;
@@ -11743,6 +11751,15 @@ impl AdvancedAi {
         self.rival_city_pace
     }
 
+    /// `gene_screen`'s rival chairs ask for the Fertility Rites pantheon last.
+    /// RHAI weighs it at 1 to 3 in every strategy and Religious Settlements at
+    /// 3 to 4 (`RH_Weights_and_Setup.sql`), and in 72 live games at Emperor
+    /// and above a rival held it in 3 while our seat took it, with its free
+    /// Builder, in 57. The chairs asked for it second or third.
+    pub fn set_rival_leaves_fertility_rites(&mut self) {
+        self.base.fertility_rites_last = true;
+    }
+
     /// `gene_screen --rivals firaxis-faithful`: this calibrated rival chair
     /// leaves the Statue of Liberty to others, as the live Deity field does.
     /// See `advanced/diplo_wonder_claim.rs`.
@@ -11962,6 +11979,27 @@ impl AdvancedAi {
             self.active_victory_target(g),
             Some(VictoryTarget::Domination | VictoryTarget::Score)
         )
+    }
+
+    /// The seats that run the rules written for a Domination seat's army and
+    /// treasury: a Domination target, and the Score target of a two-player
+    /// game that only Conquest and the tally can end.
+    /// `stalled-conquest-takes-science` moves a quiet duel from the first to
+    /// the second at a quarter of a normal game. The rival, the war it may
+    /// still declare and the unit bill are the same on both sides of that
+    /// turn, so a rule that answers those must not ask for Domination alone.
+    /// A rule that picks a target, declares a war or presses a siege should.
+    /// Narrower than [`Self::conquest_or_score_seat`], which opens the economy
+    /// rules to a Score seat in any lobby.
+    fn conquest_or_duel_tally_seat(&self, g: &Game, pid: usize) -> bool {
+        match self.active_victory_target(g) {
+            Some(VictoryTarget::Domination) => true,
+            Some(VictoryTarget::Score) => {
+                Self::conquest_or_tally_only(g)
+                    && duel_lead_keeps_the_offensive::two_major_world(g, pid)
+            }
+            _ => false,
+        }
     }
 
     fn victory_strategy_enabled(g: &Game, strategy: GrandStrategy) -> bool {
@@ -17263,6 +17301,9 @@ impl AdvancedAi {
             return;
         };
         let current = g.cities.get(city).and_then(|city| city.queue.first());
+        if current.is_some_and(|item| Self::repairs_the_city_center(g, *city, item)) {
+            return;
+        }
         let fortification = !matches!(defence, Item::Unit { .. } | Item::Formation { .. })
             && Self::active_queue_answers_siege(g, defence);
         if current == Some(defence)
@@ -21140,7 +21181,10 @@ impl AdvancedAi {
                 self.district_production_value(&frame, district, pos)
             }
             Item::Repair { repair, .. } => {
-                if repair == "district" {
+                if Self::repairs_the_city_center(g, cid, item) {
+                    // Nothing else the city could build outlives its fall.
+                    15_000.0
+                } else if repair == "district" {
                     1_500.0 + if threatened { 300.0 } else { 0.0 }
                 } else {
                     1_050.0 + if threatened { 180.0 } else { 0.0 }
@@ -24746,6 +24790,9 @@ impl AdvancedAi {
         // released with its reason. Exact no-op while the gene is off. See
         // `advanced/commitments.rs`.
         self.commitment_owners_act(g, pid);
+        // Nobody stays on contaminated ground who can walk off it. See
+        // `advanced/leave_the_fallout.rs`.
+        self.leave_the_fallout(g, pid);
         // Observes only: see `advanced/last_orders.rs`.
         self.close_unit_orders(g, pid);
         // ★★ THE PLANNING BOARD TOOK A CITY THE HOST DID NOT. Domination pair

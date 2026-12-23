@@ -599,7 +599,7 @@ fi
 if [ -f "$random_page" ]; then
   mkdir -p "$out/$random_at"
   cp "$random_page" "$out/$random_at/index.html"
-  for filler in insights_page.py civs_page.py research_page.py elo_page.py performance_page.py; do
+  for filler in insights_page.py civs_page.py research_page.py performance_page.py; do
     fill "$filler" "$out/$random_at/index.html"
   done
   pages+=("$random_at")
@@ -675,6 +675,11 @@ engine_br_pid=""
 if command -v brotli >/dev/null; then
   brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm" > "$scratch/engine-br.log" 2>&1 &
   engine_br_pid=$!
+fi
+engine_gz_pid=""
+if command -v gzip >/dev/null; then
+  gzip -9 -n -c "$out/civvis.wasm" > "$scratch/civvis.wasm.gz" 2>"$scratch/engine-gz.log" &
+  engine_gz_pid=$!
 fi
 
 # The gate travels *inside* the deployed directory. See beta/_worker.js for
@@ -1154,15 +1159,21 @@ if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
   rm -f "$out/shim.js.before-deltas"
 fi
 
-# Strip comments and whitespace from shim.js and worker.js right before
-# cache_bust.py carries worker.js into shim.js and versions both. Both files
-# are ~40-47% comments in source, and shim.js is the first render-blocking
-# <head> script every visitor waits on. Done after bake_openings.mjs and
-# engine_delta.mjs so their source markers remain intact when they run.
+# Strip comments, whitespace and redundant syntax from shim.js, and fully
+# minify worker.js right before cache_bust.py carries worker.js into shim.js
+# and versions both. shim.js keeps its identifier names intact so cache_bust.py
+# and verify.py can still locate WASM_URL, WORKER_URL, WORKER_SOURCE,
+# OPENING_BANK and ENGINE_DELTAS; worker.js exposes no named symbols to either
+# tool and rides inside shim.js as WORKER_SOURCE, so full minification shrinks
+# both files directly on the render-blocking <head> path. Done after
+# bake_openings.mjs and engine_delta.mjs so their source markers remain intact
+# when they run.
 if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null; then
   shim_min="$(mktemp -d)"
   shim_before=$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')
-  npx --yes "$ESBUILD" "$out/shim.js" "$out/worker.js" --minify-whitespace --charset=utf8 \
+  npx --yes "$ESBUILD" "$out/shim.js" --minify-whitespace --minify-syntax --charset=utf8 \
+    --legal-comments=none --log-level=warning --outdir="$shim_min"
+  npx --yes "$ESBUILD" "$out/worker.js" --minify --charset=utf8 \
     --legal-comments=none --log-level=warning --outdir="$shim_min"
   for script in shim.js worker.js; do
     [ -s "$shim_min/$script" ] \
@@ -1170,7 +1181,7 @@ if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null; then
     mv "$shim_min/$script" "$out/$script"
   done
   rmdir "$shim_min"
-  echo "   shim + worker $(printf "%'d" "$shim_before") -> $(printf "%'d" "$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')") bytes without comments"
+  echo "   shim + worker $(printf "%'d" "$shim_before") -> $(printf "%'d" "$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')") bytes minified"
 fi
 
 # Browser caches cannot be purged by a deployment. Give every JS, WASM, and
@@ -1209,30 +1220,51 @@ viewer_files() {
       -o -type f ! -name '*.br' -print 2>/dev/null || true; } | sort
 }
 page_files() {
-  local page
+  local page sidecar
   printf '%s\n' "$out/index.html"
   for page in ${pages[@]+"${pages[@]}"}; do
     [ ! -f "$out/$page/index.html" ] || printf '%s\n' "$out/$page/index.html"
+    for sidecar in "$out/$page"/*.json; do
+      [ ! -f "$sidecar" ] || printf '%s\n' "$sidecar"
+    done
   done
 }
 page_copies=false
 if command -v brotli >/dev/null; then
   jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
   [ "$jobs" -gt 8 ] && jobs=8
-  br_pids=()
+  # Queue largest files first with a sliding worker window (`wait -n "${pids[@]}"`
+  # on bash 5.1+, batched `wait "${pids[@]}"` on older bash) so heavy chart pages
+  # and sidecar JSONs never sit behind tiny scripts, while leaving the background
+  # engine brotli/gzip PIDs untouched until their explicit waits.
+  pids=()
   while IFS= read -r file; do
-    [ "$file" != "$out/civvis.wasm" ] || continue
+    [ "$file" = "$out/civvis.wasm" ] && continue
     case "$file" in *.wasm|*.js|*.json|*.css|*.html) ;; *) continue ;; esac
     brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &
-    br_pids+=($!)
-    if [ "${#br_pids[@]}" -ge "$jobs" ]; then
-      for pid in "${br_pids[@]}"; do wait "$pid"; done
-      br_pids=()
+    pids+=($!)
+    if [ "${#pids[@]}" -ge "$jobs" ]; then
+      if [ "${BASH_VERSINFO[0]:-0}" -gt 5 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 5 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 1 ]; }; then
+        done_pid=""
+        wait -n -p done_pid "${pids[@]}"
+        alive=()
+        for pid in "${pids[@]}"; do
+          [ "$pid" = "$done_pid" ] || alive+=("$pid")
+        done
+        pids=("${alive[@]+"${alive[@]}"}")
+      else
+        wait "${pids[@]}"
+        pids=()
+      fi
     fi
-  done < <({ viewer_files; page_files; } | sort -u)
-  # The list is empty when the last batch was a full one, and the bash a Mac
-  # comes with (3.2) then stopped the script here, with 0 for its status.
-  for pid in ${br_pids[@]+"${br_pids[@]}"}; do wait "$pid"; done
+  done < <({ viewer_files; page_files; } | sort -u | python3 -c '
+import os, sys
+paths = [line.rstrip("\n") for line in sys.stdin if line.strip()]
+paths.sort(key=lambda path: os.path.getsize(path) if os.path.exists(path) else 0, reverse=True)
+for path in paths:
+    print(path)
+')
+  [ "${#pids[@]}" -gt 0 ] && wait "${pids[@]}"
   page_copies=true
   wait "$engine_br_pid" || { cat "$scratch/engine-br.log" >&2; echo "the engine's brotli copy could not be written" >&2; exit 1; }
   mv "$scratch/civvis.wasm.br" "$out/civvis.wasm.br"
@@ -1247,7 +1279,10 @@ fi
 # where the engine was 17.9 MB and its brotli copy 3.8 MB. `-n`: no name and
 # no time in it, so the same engine is the same copy.
 # --- the engine's gzip copy: tools/test_bundle_budget.py runs from here ---
-if command -v gzip >/dev/null; then
+if [ -n "${engine_gz_pid:-}" ]; then
+  wait "$engine_gz_pid" || { cat "$scratch/engine-gz.log" >&2; echo "the engine's gzip copy could not be written" >&2; exit 1; }
+  mv "$scratch/civvis.wasm.gz" "$out/civvis.wasm.gz"
+elif command -v gzip >/dev/null; then
   gzip -9 -n -c "$out/civvis.wasm" > "$out/civvis.wasm.gz"
 fi
 # --- the engine's gzip copy: to here ---

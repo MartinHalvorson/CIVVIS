@@ -1202,7 +1202,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const screen = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
+            stand_in + cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+            cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const a = drawPlanetCityStamp(screen, 100, 80, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const b = drawPlanetCityStamp(screen, 140, 90, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const cs = drawPlanetCityStamp(screen, 200, 120, 3.8, '#8844aa', '#10151d', true, false);\n"
@@ -1305,7 +1306,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const mx = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
+            stand_in + cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+            cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const ok1 = drawPlanetMiniCityStamp(mx, 40, 50, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const ok2 = drawPlanetMiniCityStamp(mx, 60, 70, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const keys = [...cityBadgeSheet.places.keys()];\n"
@@ -1559,7 +1561,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const makeCtx = () => ({drawImage(){}, fillRect(){}, clearRect(){}, setTransform(){},\n"
             "  strokeText(){}, fillText(){}, measureText: s => ({width: s.length * 8}),\n"
             "  getImageData: (x, y, w, h) => ({data: new Uint8Array(w * h * 4).fill(255)})});\n"
-            "const document = {createElement() { const c = {width: 0, height: 0, getContext: makeCtx}; created.push(c); return c; }};\n"
+            "const document = {createElement() { const c = {width: 0, height: 0, getContext(kind, asked) { c.asked = asked; return makeCtx(); }}; created.push(c); return c; }};\n"
             "const CIV6_UNIT_ICON_ATLAS = {naturalWidth: 128, naturalHeight: 128}, CIV6_UNIT_ICON_ATLAS_READY = true;\n"
             "const CIV6_UNIT_ICON_COLUMNS = 2, CIV6_UNIT_ICON_CELL = 64, CIV6_UNIT_ICON_ALPHA_FLOOR = 16;\n"
             "const CIV6_UNIT_ICON_INDEX = new Map([['warrior', 0], ['archer', 1]]);\n"
@@ -1586,6 +1588,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const firstIconEvictedZeroed = firstIcon.width === 0 && firstIcon.height === 0;\n"
             "const keepFlag = civ6UnitFlagPlate('base', '#keep');\n"
             "const evictFlag = civ6UnitFlagPlate('base', '#evict');\n"
+            "const inMemory = [firstIcon, keepFlag].map(c => !!c.asked?.willReadFrequently);\n"
             "civ6UnitFlagPlate('base', '#keep');\n"
             "for (let i = 0; i < 47; i++) civ6UnitFlagPlate('base', '#f' + i);\n"
             "const flagSizeLean = CIV6_FLAG_PLATE_TINTS.size;\n"
@@ -1607,7 +1610,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const wonderEvictedZeroed = w1.width === 0 && w1.height === 0 && w2.width === 100 && w3.width === 100;\n"
             "console.log(JSON.stringify({unitSheetZeroed, flagSheetZeroed, iconSizeLean, firstIconEvictedZeroed,\n"
             "  flagSizeLean, keepFlagLive, evictFlagZeroed, labelSizeLean, firstLabelZeroed, dprClearedAll,\n"
-            "  ssLean, ssFull, tempCanvasesZeroed, wonderEvictedZeroed}));\n"
+            "  ssLean, ssFull, tempCanvasesZeroed, wonderEvictedZeroed, inMemory}));\n"
         )
         self.assertTrue(out["unitSheetZeroed"])
         self.assertTrue(out["flagSheetZeroed"])
@@ -1623,6 +1626,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["ssFull"], 3)
         self.assertTrue(out["tempCanvasesZeroed"])
         self.assertTrue(out["wonderEvictedZeroed"])
+        # A flag's picture is painted on a canvas in memory. From one that is not, each
+        # icon and plate was fetched back from the graphics processor for it: 5 ms a flag.
+        self.assertEqual(out["inMemory"], [True, True])
         # No canvas of the whole mark atlas (38-67 MB) to upload squares of.
         self.assertNotIn("UNPACK_SKIP_PIXELS", function("app.js", "planetGpuMapMarks"))
 
@@ -2513,7 +2519,11 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const syncMiniCanvas = () => ({width: 120, height: 80}), miniViewportScreenCorners = () => [[0,0],[10,0],[10,10],[0,10]];\n"
             "const screenToWorld = (x, y) => [x, y], paintMiniViewportFootprint = () => {};\n"
             + mobius_src + "\n"
-            "mobiusSync(state);\n"
+            "const mapLens = null, mapSearchMatches = () => new Set(), tacks = [], SHOW_GRID = false, SHOW_YIELDS = false;\n"
+            "state.camps = []; const districtBuildingsByTile = () => new Map();\n"
+            "const cx = mx2; cx.translate = cx.scale = () => {};\n"
+            "const drawPlanetStrategicMark = () => {}, drawStrategicTerrainMark = () => {};\n"
+            "mobiusSync(state); MOBIUS_MAIN_STRIP = false; // exercise the swapped minimap clock\n"
             "const c1 = mobiusStripCells(state.map.tiles);\n"
             "const keysAfter1 = keyCalls;\n"
             "const nextTiles = [{pos:[0,0], v:2}, {pos:[1,0], v:2}, {pos:[2,0], v:2}];\n"

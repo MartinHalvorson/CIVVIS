@@ -203,7 +203,7 @@ impl Game {
                 if city.owner != pid || city.wonders.is_empty() {
                     continue;
                 }
-                for wonder in city.wonders.keys() {
+                for (wonder, _) in city.working_wonders() {
                     let effects = &self.rules.wonders[wonder].effects;
                     if let Some(v) = effects.get_name(names.military_policy_slots) {
                         mil += v;

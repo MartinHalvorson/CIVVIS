@@ -4369,7 +4369,8 @@ impl AdvancedAi {
             if !Self::assault_pays(volley, city) {
                 return None;
             }
-            let next = march_step(g, uid, city.pos, 1).filter(|pos| g.can_move(uid, *pos))?;
+            let next = march_step(g, uid, city.pos, 1)
+                .filter(|pos| g.can_move(uid, *pos) && !self.step_is_lethal(g, pid, uid, *pos))?;
             if !self.base.tactical_apply_move(g, pid, uid, next) {
                 return None;
             }
@@ -4411,17 +4412,16 @@ impl AdvancedAi {
         } else {
             ASSAULT_SURVIVOR_HP
         };
+        let captured_in_after = after.cities.get(&city.id).is_some_and(|c| c.owner == pid);
         // `elimination-waits-on-the-clock`: see `elimination_holds_city`.
-        if after.cities.get(&city.id).is_some_and(|c| c.owner == pid)
-            && self.elimination_holds_city(g, pid, city.id)
-        {
+        if captured_in_after && self.elimination_holds_city(g, pid, city.id) {
             return None;
         }
-        if after
-            .units
-            .get(&uid)
-            .is_none_or(|survivor| survivor.hp < floor)
-        {
+        let survivor = after.units.get(&uid)?;
+        if survivor.hp < floor {
+            return None;
+        }
+        if !captured_in_after && self.breach_reply_is_lethal(&after, pid, uid, survivor, taker) {
             return None;
         }
         // `phantom-capture-keeps-the-siege`: see `capture_is_contingent`.
@@ -4452,6 +4452,44 @@ impl AdvancedAi {
             city.hp, city.wall_hp, left;
             city.pos);
         Some(true)
+    }
+
+    /// Whether next-turn enemy fire at `survivor.pos` is predicted to kill a
+    /// melee attacker that just struck a city without capturing it (or leave a
+    /// reserved taker below [`ASSAULT_SURVIVOR_HP`]). Cheaply short-circuits
+    /// when no visible hostile military unit or walled city can reach the post.
+    fn breach_reply_is_lethal(
+        &self,
+        after: &Game,
+        pid: usize,
+        uid: u32,
+        survivor: &crate::game::Unit,
+        taker: bool,
+    ) -> bool {
+        let tile = survivor.pos;
+        let threat_near = after.units.values().any(|other| {
+            other.owner != pid
+                && other.hp > 0
+                && after.is_at_war(pid, other.owner)
+                && after.rules.units[other.kind].class == "military"
+                && after.unit_visible_to(other.id, pid)
+                && after.wdist(other.pos, tile) <= 6
+        }) || after.cities.values().any(|city| {
+            city.owner != pid
+                && after.is_at_war(pid, city.owner)
+                && city.wall_hp > 0
+                && after.wdist(city.pos, tile) <= CITY_STRIKE_RANGE + 3
+        });
+        if !threat_near {
+            return false;
+        }
+        let reply = self.approach_danger(after, pid, tile, uid);
+        let min_left = if taker {
+            f64::from(ASSAULT_SURVIVOR_HP)
+        } else {
+            0.0
+        };
+        f64::from(survivor.hp) - reply <= min_left
     }
 
     /// `breach-assault`: whether the force's blows a turn (`assault_volley`)

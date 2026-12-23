@@ -82,6 +82,23 @@
 //!   --add-games 240 --jobs 6
 //! ```
 //!
+//! `--one-seat <agent>` rates nobody: it seats that agent alone against one
+//! level's rival in every other seat, the table Civilization VI deals our
+//! seat, so its games won there can stand beside those won in the real game.
+//! `--games` is the tables to reach at each level (`--rungs`, Prince
+//! included; every level without it). `--rules` names the files of rules the
+//! live seat plays on top of the strategy: without them it is another player
+//! that sits down. The seat votes in the World Congress as the live seat does,
+//! and the table plays its scored competitions (`OneSeat::join_as_live`). It
+//! wants its own `--log`, which no fit reads and
+//! `beta/research_page.py --simulated-levels` counts:
+//!
+//! ```text
+//! strategy_elo --one-seat moonshot --setup continents6 --games 48 \
+//!   --rules deploy/live-force-on.txt,deploy/lane-force-on/science.txt \
+//!   --rungs prince,deity --log /tmp/moonshot.jsonl --jobs 6
+//! ```
+//!
 //! `continents6-no-diplo-religion` has the Diplomatic and the Religious
 //! victory both off, the third kind of 6P Continents game the tournaments
 //! play (T11's "no diplo or religion") and the third of Home's non-cheating
@@ -258,6 +275,61 @@ struct Options {
     /// The named setup this run plays (`--setup`), or none: the stock tables,
     /// on the default map, with `diplomatic` the one switch.
     setup: Option<&'static Setup>,
+    /// The agent that meets a level's rival in every other seat
+    /// (`--one-seat`), or none: a run that rates.
+    one_seat: Option<OneSeat>,
+}
+
+/// The agent `--one-seat` seats: a roster agent and the rules switched on
+/// over its own (`--rules`).
+struct OneSeat {
+    id: String,
+    rules: Vec<&'static str>,
+}
+
+impl OneSeat {
+    fn build(&self) -> Box<dyn Ai + Send> {
+        let mut name = self.id.clone();
+        for tag in &self.rules {
+            name.push('+');
+            name.push_str(tag);
+        }
+        let (mut seat, _) =
+            strategies::planner_named(&name).expect("a planner of the roster and registered rules");
+        // With a victory of its own to win, an agent sits out the World
+        // Congress unless told otherwise. The live seat votes in all of it.
+        seat.enable_tournament_ballots();
+        Box::new(seat)
+    }
+
+    /// What Civilization VI gives the live seat's game and the simulator
+    /// leaves off: the host's own moves with its ballots, once the rivals
+    /// have cast theirs (`Game::congress_host_joiners`), and the World
+    /// Congress's scored competitions.
+    fn join_as_live(game: &mut Game, plan: &Plan) {
+        game.congress_host_joiners
+            .extend(plan.challengers.iter().copied());
+        game.native_competitions = true;
+    }
+}
+
+/// The rules a list names, one a word, `#` to the line's end a note: the form
+/// of `deploy/live-force-on.txt` and `deploy/lane-force-on/`. A host-only rule
+/// reads what only Civilization VI has, and is left out.
+fn listed_rules(text: &str) -> Result<Vec<&'static str>, String> {
+    let mut rules = Vec::new();
+    for word in text
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or(""))
+        .flat_map(|line| line.split(|c: char| c == ',' || c.is_whitespace()))
+        .filter(|word| !word.is_empty())
+    {
+        let gene = civvis::ai::gene(word).ok_or_else(|| format!("no rule named {word}"))?;
+        if !gene.host_only() && !rules.contains(&gene.tag) {
+            rules.push(gene.tag);
+        }
+    }
+    Ok(rules)
 }
 
 fn text(args: &[String], key: &str) -> Option<String> {
@@ -297,6 +369,13 @@ const RUNG_KIND: &str = "lone";
 /// challenger against the rung in every other seat. Not fitted, and not
 /// counted when a series looks for where its indices end.
 const RETIRED_RUNG_KIND: &str = "rung";
+/// What `--one-seat` logs a table as: one agent, and the level's rival in
+/// every other seat. No fit reads it.
+const ONE_SEAT_KIND: &str = "one-seat";
+/// How the one seat's World Congress was played: as the live seat's
+/// (`OneSeat::join_as_live`). A table logged before 2026-12-23 19:00Z does not
+/// say so: its seat never voted, and won nothing by Diplomacy.
+const LIVE_CONGRESS: &str = "live";
 /// What keeps a rung's deals and world seeds clear of the retired series at
 /// the same rung. Far past any index a series reaches.
 const LONE_SERIES: u64 = 500_000;
@@ -347,6 +426,39 @@ fn rung_plan(options: &Options, rung_order: usize, rung: &str, index: usize) -> 
     }
 }
 
+/// The `index`th table of `--one-seat`: the agent on a person's terms, its
+/// seat moving round the table, and the level's rival in every other. Two
+/// agents meet the same worlds.
+fn one_seat_plan(
+    options: &Options,
+    rung_order: usize,
+    rung: &str,
+    agent: &str,
+    index: usize,
+) -> Plan {
+    let own = index % options.players;
+    let series = options
+        .seed
+        .wrapping_add(1_000_000 * (rung_order as u64 + 1))
+        .wrapping_add(LONE_SERIES);
+    Plan {
+        kind: ONE_SEAT_KIND,
+        rung: rung.to_string(),
+        index,
+        seed: series.wrapping_add(index as u64),
+        seats: (0..options.players)
+            .map(|seat| {
+                if seat == own {
+                    agent.to_string()
+                } else {
+                    strategies::rung_key(rung)
+                }
+            })
+            .collect(),
+        challengers: vec![own],
+    }
+}
+
 /// Whether this run plays tables at `rung`: never at the pin, which the pool
 /// measures, and only at the rungs `--rungs` names when it is given.
 fn plays(options: &Options, rung: &str) -> bool {
@@ -358,6 +470,9 @@ fn plays(options: &Options, rung: &str) -> bool {
 }
 
 fn agent_for(options: &Options, key: &str) -> Box<dyn Ai + Send> {
+    if let Some(seat) = options.one_seat.as_ref().filter(|seat| seat.id == key) {
+        return seat.build();
+    }
     let id = if key.starts_with("civ6:") {
         options.reference.as_str()
     } else {
@@ -422,6 +537,9 @@ fn seated(options: &Options, plan: &Plan, game: &Game) -> Vec<Box<dyn Ai + Send>
 
 fn play(options: &Options, plan: &Plan) -> Value {
     let mut game = Game::new_with(table_setup(options, plan));
+    if options.one_seat.is_some() {
+        OneSeat::join_as_live(&mut game, plan);
+    }
     let majors: Vec<usize> = game
         .players
         .iter()
@@ -758,6 +876,24 @@ fn main() {
         reference: text(&args, "--reference").unwrap_or_else(|| CIV6_REFERENCE.to_string()),
         diplomatic,
         setup,
+        one_seat: text(&args, "--one-seat").map(|id| OneSeat {
+            id,
+            rules: text(&args, "--rules").map_or_else(Vec::new, |files| {
+                let text: String = files
+                    .split(',')
+                    .map(|file| {
+                        std::fs::read_to_string(file).unwrap_or_else(|error| {
+                            eprintln!("--rules cannot read {file}: {error}");
+                            std::process::exit(2);
+                        }) + "\n"
+                    })
+                    .collect();
+                listed_rules(&text).unwrap_or_else(|error| {
+                    eprintln!("--rules: {error}");
+                    std::process::exit(2);
+                })
+            }),
+        }),
     };
     if strategies::find(&options.reference).map(|row| row.id) != Some(options.reference.as_str()) {
         eprintln!("--reference wants a roster id, not {:?}", options.reference);
@@ -765,10 +901,26 @@ fn main() {
     }
 
     for rung in options.rungs.iter().flatten() {
-        if rung == PRINCE || !CIV6_RUNGS.iter().any(|(id, _)| id == rung) {
+        // The pool measures Prince, so a run that rates plays no table there.
+        if (rung == PRINCE && options.one_seat.is_none())
+            || !CIV6_RUNGS.iter().any(|(id, _)| id == rung)
+        {
             eprintln!("--rungs wants rungs other than {PRINCE} by id, not {rung:?}");
             std::process::exit(2);
         }
+    }
+
+    if let Some(seat) = &options.one_seat {
+        if strategies::find(&seat.id).map(|row| row.id) != Some(seat.id.as_str()) {
+            eprintln!("--one-seat wants a roster id, not {:?}", seat.id);
+            std::process::exit(2);
+        }
+        if text(&args, "--log").is_none() {
+            eprintln!("--one-seat wants its own --log: its tables rate nobody");
+            std::process::exit(2);
+        }
+        play_one_seat(&options, seat);
+        return;
     }
 
     let adding = options.add_games > 0 || options.add_rung_games > 0;
@@ -842,49 +994,88 @@ fn main() {
                     .collect(),
             );
         }
-        // Every series advances through its own share together, so a run that
-        // is cut short has measured a little of everything instead of all of
-        // one thing. A table's index cannot order them: each series counts on
-        // from wherever its own log ends.
-        let counts: Vec<usize> = series.iter().map(Vec::len).collect();
-        let plans: Vec<Plan> = strategies::interleaved(&counts)
-            .into_iter()
-            .map(|(series_at, place)| series[series_at][place].clone())
-            .collect();
-        println!(
-            "{} tables to play ({} already logged), {} jobs",
-            plans.len(),
-            logged.len(),
-            options.jobs
-        );
-        let mut log = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&options.log)
-            .expect("the game log is writable");
-        let started = std::time::Instant::now();
-        let mut done = 0;
-        for batch in plans.chunks(options.jobs * 2) {
-            let results = parallel::map(batch.len(), options.jobs, |at| play(&options, &batch[at]));
-            for mut line in results {
-                if let Some(run) = &options.run {
-                    line["run"] = json!(run);
-                }
-                writeln!(log, "{line}").expect("the game log is writable");
-            }
-            log.flush().expect("the game log is writable");
-            done += batch.len();
-            println!(
-                "  {done}/{} tables, {:.0}s",
-                plans.len(),
-                started.elapsed().as_secs_f64()
-            );
-        }
+        play_series(&options, &series, logged.len());
     }
     if options.keep_runs > 0 {
         keep_window(&options);
     }
     publish(&options);
+}
+
+/// Fill `--one-seat`'s log to `--games` tables at each level asked for.
+fn play_one_seat(options: &Options, seat: &OneSeat) {
+    let logged = read_log(options);
+    let series: Vec<Vec<Plan>> = CIV6_RUNGS
+        .iter()
+        .enumerate()
+        .filter(|(_, (rung, _))| {
+            options
+                .rungs
+                .as_ref()
+                .is_none_or(|rungs| rungs.iter().any(|named| named == rung))
+        })
+        .map(|(order, (rung, _))| {
+            (0..options.games)
+                .map(|index| one_seat_plan(options, order, rung, &seat.id, index))
+                .filter(|plan| {
+                    !logged.iter().any(|line| {
+                        line["kind"] == ONE_SEAT_KIND
+                            && line["rung"] == plan.rung.as_str()
+                            && line["index"] == plan.index
+                            && line["seats"] == json!(plan.seats)
+                            && line["rules"] == seat.rules.len()
+                            && line["congress"] == LIVE_CONGRESS
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    play_series(options, &series, logged.len());
+}
+
+/// Play every plan and append each finished table to the log.
+fn play_series(options: &Options, series: &[Vec<Plan>], logged: usize) {
+    // Every series advances through its own share together, so a run that
+    // is cut short has measured a little of everything instead of all of
+    // one thing. A table's index cannot order them: each series counts on
+    // from wherever its own log ends.
+    let counts: Vec<usize> = series.iter().map(Vec::len).collect();
+    let plans: Vec<Plan> = strategies::interleaved(&counts)
+        .into_iter()
+        .map(|(series_at, place)| series[series_at][place].clone())
+        .collect();
+    println!(
+        "{} tables to play ({logged} already logged), {} jobs",
+        plans.len(),
+        options.jobs
+    );
+    let mut log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&options.log)
+        .expect("the game log is writable");
+    let started = std::time::Instant::now();
+    let mut done = 0;
+    for batch in plans.chunks(options.jobs * 2) {
+        let results = parallel::map(batch.len(), options.jobs, |at| play(options, &batch[at]));
+        for mut line in results {
+            if let Some(run) = &options.run {
+                line["run"] = json!(run);
+            }
+            if let Some(seat) = &options.one_seat {
+                line["rules"] = json!(seat.rules.len());
+                line["congress"] = json!(LIVE_CONGRESS);
+            }
+            writeln!(log, "{line}").expect("the game log is writable");
+        }
+        log.flush().expect("the game log is writable");
+        done += batch.len();
+        println!(
+            "  {done}/{} tables, {:.0}s",
+            plans.len(),
+            started.elapsed().as_secs_f64()
+        );
+    }
 }
 
 /// Rewrite the log with only the newest `--keep-runs` runs' tables.
@@ -942,6 +1133,7 @@ mod tests {
             reference: CIV6_REFERENCE.to_string(),
             diplomatic: true,
             setup,
+            one_seat: None,
         }
     }
 
@@ -1013,5 +1205,100 @@ mod tests {
             !seats_plan_through_fog(&game, &fleet),
             "one seat that reads the board and the table says so"
         );
+    }
+
+    #[test]
+    fn one_seat_meets_the_level_in_every_other_seat() {
+        let options = options(Some(&SETUPS[0]));
+        for (order, (rung, _)) in CIV6_RUNGS.iter().enumerate() {
+            for index in 0..2 * options.players {
+                let plan = one_seat_plan(&options, order, rung, "moonshot", index);
+                let own = index % options.players;
+                for (seat, key) in plan.seats.iter().enumerate() {
+                    if seat == own {
+                        assert_eq!(key, "moonshot");
+                    } else {
+                        assert_eq!(*key, strategies::rung_key(rung));
+                    }
+                }
+                // The agent alone plays on a person's terms, at the level.
+                assert_eq!(plan.challengers, [own]);
+                let setup = table_setup(&options, &plan);
+                assert_eq!(setup.difficulty, *rung);
+                assert!(setup.human_seats.iter().copied().eq([own]));
+                // Another agent meets the same world, and no fit reads either.
+                let other = one_seat_plan(&options, order, rung, "holy", index);
+                assert_eq!(other.seed, plan.seed);
+                assert!(![RUNG_KIND, RETIRED_RUNG_KIND, "pool"].contains(&plan.kind));
+            }
+        }
+    }
+
+    /// Until 2026-12-23 19:00Z the seat sat out every session: an agent with a
+    /// victory of its own votes only when told to, and nothing told it.
+    #[test]
+    fn the_one_seat_votes_in_the_world_congress_as_the_live_seat_does() {
+        let mut options = options(Some(&SETUPS[0]));
+        options.one_seat = Some(OneSeat {
+            id: "moonshot".to_string(),
+            rules: Vec::new(),
+        });
+        let plan = one_seat_plan(&options, 0, "king", "moonshot", 2);
+        let mut game = Game::new_with(table_setup(&options, &plan));
+        assert!(game.congress_host_joiners.is_empty() && !game.native_competitions);
+        OneSeat::join_as_live(&mut game, &plan);
+        assert!(game.congress_host_joiners.iter().copied().eq([2]));
+        assert!(game.native_competitions);
+        game.congress = Some(civvis::game::CongressSession {
+            convened: game.turn,
+            closes: game.turn + 5,
+            resolutions: vec![civvis::game::CongressResolution {
+                id: "world_leader".into(),
+                title: "World Leader".into(),
+                choices: vec!["A:2".into(), "B:2".into()],
+                ballots: Default::default(),
+            }],
+        });
+        // The agent as the roster builds it says nothing; the one seat votes.
+        for (mut seat, votes) in [
+            (strategies::find("moonshot").unwrap().build(), false),
+            (options.one_seat.as_ref().unwrap().build(), true),
+        ] {
+            let mut board = game.clone();
+            board.current = 2;
+            seat.take_turn(&mut board, 2);
+            let session = board.congress.as_ref().unwrap();
+            assert_eq!(session.resolutions[0].ballots.contains_key(&2), votes);
+        }
+    }
+
+    #[test]
+    fn the_one_seat_plays_the_live_seat_s_rules() {
+        let live = listed_rules(include_str!("../../deploy/live-force-on.txt")).unwrap();
+        assert!(live.len() > 100, "{} rules", live.len());
+        // Every lane's list is in the same form, and builds over the live one.
+        for (id, lane) in [
+            (
+                "moonshot",
+                include_str!("../../deploy/lane-force-on/science.txt"),
+            ),
+            (
+                "holy",
+                include_str!("../../deploy/lane-force-on/religious.txt"),
+            ),
+        ] {
+            let mut rules = live.clone();
+            rules.extend(listed_rules(lane).unwrap());
+            let seat = OneSeat {
+                id: id.to_string(),
+                rules,
+            };
+            assert!(seat.build().uses_player_observation());
+        }
+        assert_eq!(
+            listed_rules("anvil, anvil # breach-assault\n"),
+            Ok(vec!["anvil"])
+        );
+        assert!(listed_rules("no-such-rule").is_err());
     }
 }

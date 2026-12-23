@@ -82,7 +82,7 @@ class TheDeckUsesIt(unittest.TestCase):
         draw = function("drawPlayerHud")
         self.assertIn("if (!fitted) refitMapAreaToChrome();", draw)
         self.assertIn("const trackFocus = !fitted &&", draw)
-        self.assertLess(draw.index("syncPlayerHudShedColumns();"), draw.index("patchHudMarkup(victoryHud"))
+        self.assertLess(draw.index("syncPlayerHudShedColumns();"), draw.index("drawVictoryTracker();"))
 
     def test_the_ground_is_not_painted_again_inside_the_click(self):
         self.assertIn("PLANET_GPU.map.cameraMovedAt = performance.now();",

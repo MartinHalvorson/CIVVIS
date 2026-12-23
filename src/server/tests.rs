@@ -3651,8 +3651,10 @@ fn the_result_screen_offers_the_between_game_interval() {
             .matches("${finaleCountdownChoiceMarkup()}")
             .count(),
         3,
-        "all three endings — victory, a last city lost, a Tactics draw — offer the interval"
+        "a watched result, a last city lost and a played draw offer the interval"
     );
+    // A watched result has it beside its Pause; a played victory at its foot.
+    assert!(EMBEDDED_INDEX.contains("${SPEC ? \"\" : finaleCountdownChoiceMarkup()}"));
     let shim = include_str!("../../beta/shim.js");
     assert!(shim.contains(
         "if (changed && finaleEndsAt !== null) { finaleEndsAt = performance.now() + betweenGameCountdownMs; finaleHold += 1; }"
@@ -12201,24 +12203,34 @@ fn browser_tile_yields_are_compact_electric_and_centered_at_sixty_three_percent(
     assert!(cluster.contains("const label = summary ? fmtYield(Number(amount)) : \"\";"));
     assert!(cluster.contains("const edge = sign => sign.r * (1 + YIELD_PLATE_PAD);"));
 
+    // Where the signs go, which the painter and the sheet of stamps both read.
+    let plan = EMBEDDED_INDEX
+        .split("function tileYieldPlan")
+        .nth(1)
+        .and_then(|tail| tail.split("function tileYieldRadius").next())
+        .expect("tile-yield plan");
+    assert!(plan.contains("const rows = yieldPipLayout(yields, r);"));
+    assert!(plan.contains("const visualRows = rows.slice().reverse();"));
+    assert!(plan.contains("const height = visualRows.reduce"));
+    assert!(plan.contains("const middle = strategicYieldCenterY(0);"));
+    assert!(plan.contains("width:Math.max(...visualRows.map(row => row.width))"));
+    assert!(plan.contains("let top = middle - height / 2;"));
+
     let renderer = EMBEDDED_INDEX
-        .split("function drawTileYields")
+        .split("function drawYieldCluster")
         .nth(1)
         .and_then(|tail| tail.split("function tri(").next())
         .expect("tile-yield renderer");
-    assert!(renderer.contains("const rows = yieldPipLayout(full, r);"));
     // The plate is painted once per cluster, under that cluster's signs.
-    assert!(renderer.contains("drawYieldPlate(cluster.signs, clusterX, cy);"));
-    assert!(renderer.contains("const visualRows = rows.slice().reverse();"));
+    assert!(renderer.contains("drawYieldPlate(signs, x, y, shadow);"));
     assert!(renderer.contains(
-        "drawYieldPip(sign.kind, clusterX + sign.x, cy + sign.y,\n          sign.r, sign.portion, sign.label);"
+        "drawYieldPip(sign.kind, x + sign.x, y + sign.y, sign.r, sign.portion, sign.label);"
     ));
-    assert!(renderer.contains("const totalHeight = visualRows.reduce"));
-    assert!(renderer.contains("const centerY = strategicYieldCenterY(y);"));
-    assert!(renderer.contains("const widestRow = Math.max(...visualRows.map(row => row.width));"));
-    assert!(renderer.contains("let top = centerY - totalHeight / 2;"));
-    assert!(renderer
-        .contains("if (worked) drawWorkedYieldRing(x, centerY, widestRow, totalHeight, r);"));
+    assert!(renderer.contains("plan = tileYieldPlan(tileYieldFull(t), r);"));
+    assert!(renderer.contains(
+        "if (worked) drawWorkedYieldRing(x, y + plan.middle, plan.width, plan.height, r);"
+    ));
+    assert!(renderer.contains("drawYieldCluster(cluster.signs, x + cluster.x, y + cluster.y);"));
     assert!(EMBEDDED_INDEX.contains("function drawYieldPipGlyph(kind, x, y, r)"));
     let placement = EMBEDDED_INDEX
         .split("function strategicYieldCenterY")
@@ -14592,10 +14604,10 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
         EMBEDDED_INDEX.contains("class=\"primary winner-again\" onclick=\"startNewSimulation()\"")
     );
     assert!(EMBEDDED_INDEX.contains("id=\"respawn\" role=\"timer\""));
-    // A simulation victory has its plain answers in one row, New Game,
-    // Pause here, One more turn and Charts, while a person at the keyboard
-    // retains the fuller three-way continuation. A draw has no
-    // victor/result to play on past and offers the next battle.
+    // A simulation victory has its count and Pause over the table and its
+    // plain answers, Charts and One more turn, in one row under it, while a
+    // person at the keyboard retains the fuller three-way continuation. A
+    // draw has no victor/result to play on past and offers the next battle.
     assert!(EMBEDDED_INDEX.contains("const winnerActions = SPEC"));
     assert!(EMBEDDED_INDEX.contains("winner-actions-sim"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-one-more-turn\""));
@@ -14608,31 +14620,28 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     assert!(!EMBEDDED_INDEX.contains("(play until only one Civ remains)"));
     // A result that already left one civilization has nothing to play on to.
     assert!(EMBEDDED_INDEX.contains("const oneMoreTurn = st.last_civ_standing === null"));
-    // Pause here is the simulation's own pause, which already holds a
-    // result and its countdown, and it follows New Game.
+    // Pause is the simulation's own pause, which already holds a result and
+    // its countdown. It is the card's gold button and stands with the count
+    // (operator 2026-12-23: "we can drop "new game" and have pause / unpause
+    // be the gold box").
     assert!(EMBEDDED_INDEX.contains(
-        "id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n            title=\"Keep this result on screen. The next game waits until you unpause.\">Pause here</button>"
+        "class=\"primary winner-again\" id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n      title=\"Keep this result on screen. The next game waits until you unpause.\">Pause</button>"
     ));
-    let row = &EMBEDDED_INDEX[EMBEDDED_INDEX.find("const winnerActions = SPEC").unwrap()..];
-    let new_game = row.find("id=\"finale-new-game\"").unwrap();
-    let pause_here = row.find("id=\"finale-pause\"").unwrap();
-    let one_more_turn = row.find("${oneMoreTurn}${gameStatsButton(st)}`").unwrap();
-    assert!(new_game < pause_here && pause_here < one_more_turn);
+    assert!(EMBEDDED_INDEX.contains("? `${gameStatsButton(st)}${oneMoreTurn}`"));
     // The button reads Unpause while the hold is on, from the one place
     // every pause control is labelled.
     assert!(EMBEDDED_INDEX
-        .contains("if (held) held.textContent = specPaused ? \"Unpause\" : \"Pause here\";"));
-    // The row takes as many answers as are on offer, two or three.
+        .contains("if (held) held.textContent = specPaused ? \"Unpause\" : \"Pause\";"));
+    // The row takes as many answers as are on offer, one or two.
     assert!(EMBEDDED_INDEX.contains(
-        "grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);"
+        "grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 260px);"
     ));
     // The mirror beside a live Civilization VI game has its own pause.
     assert!(EMBEDDED_INDEX.contains("body.live-pause-available #finale-pause,"));
     // A hold on a result is not a wish for the next world to open
-    // stopped: New Game from a paused result starts a game that plays.
+    // stopped: a restart from a paused result starts a game that plays.
     assert!(EMBEDDED_INDEX.contains("const wasPaused = specPaused && !gameFinished(state);"));
-    assert!(EMBEDDED_INDEX.contains("id=\"finale-new-game\""));
-    assert!(EMBEDDED_INDEX.contains(">New Game</button>"));
+    assert!(!EMBEDDED_INDEX.contains("finale-new-game"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-look-around\""));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-next-victory\""));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-indefinite\""));

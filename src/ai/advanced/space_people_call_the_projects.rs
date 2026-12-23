@@ -291,60 +291,325 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let Some(call) = self.space_person_called(g, pid, plan) else {
-            return;
+        if let Some(call) = self.space_person_called(g, pid, plan) {
+            let item = Item::Project {
+                project: Name::new(call.project),
+            };
+            let cities = g.player_city_ids(pid);
+            let running = cities
+                .iter()
+                .filter(|cid| g.cities[cid].queue.first() == Some(&item))
+                .count();
+            let wanted = ((call.missing / SPACE_PERSON_PROJECT_POINTS).ceil() as usize)
+                .min(SPACE_PERSON_CITIES);
+            if running < wanted {
+                let mut open: Vec<(f64, u32)> = cities
+                    .into_iter()
+                    .filter(|cid| {
+                        let head = g.cities[cid].queue.first();
+                        head != Some(&item)
+                            && head.is_none_or(|head| Self::queue_claim_may_displace(g, head))
+                            && self.queue_claim_open(g, SPACE_PERSON_CLAIM, *cid)
+                            && Self::space_person_city_is_clear(g, pid, plan, *cid, &item)
+                    })
+                    .map(|cid| (g.city_yields(cid).production, cid))
+                    .collect();
+                open.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                for (_, city) in open.into_iter().take(wanted - running) {
+                    let displaced = g.cities[&city]
+                        .queue
+                        .first()
+                        .map(Self::plain_item)
+                        .unwrap_or_else(|| "nothing".to_string());
+                    if g.apply(
+                        pid,
+                        &Action::Produce {
+                            city,
+                            item: item.clone(),
+                        },
+                    )
+                    .is_ok()
+                    {
+                        self.note_queue_claim(g, SPACE_PERSON_CLAIM, city);
+                        *g.players[pid]
+                            .counters
+                            .entry("space_person_project_claims".to_string())
+                            .or_insert(0) += 1;
+                        think!(self.journal(), Economy, Decision,
+                               "{} runs {} for {}", g.cities[&city].name,
+                               Self::plain_item(&item), crate::reasoning::plain(call.individual);
+                               "space-people-call-the-projects: it goes ahead of {displaced}; {:.0} points \
+                                short, and a rival who takes this person doubles their own launches",
+                               call.missing);
+                    }
+                }
+            }
+        }
+        self.claim_mature_science_idle_queues(g, pid, plan);
+    }
+
+    /// Best legal Campus site in `cid` within `BasicAi::FIRST_CAMPUS_MAX_TURNS`,
+    /// preferring plots that clear Rationalism's `>= 4` raw Science threshold.
+    fn science_drive_idle_campus_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        let city = g.cities.get(&cid)?;
+        if city.pop < 3 || g.city_has_district_family(city, crate::name!("campus")) {
+            return None;
+        }
+        let campus = BasicAi::civ_district(g, pid, "campus");
+        let sites = g.district_sites(cid, campus);
+        if sites.is_empty() {
+            return None;
+        }
+        let best_pos = sites
+            .into_iter()
+            .filter(|&pos| {
+                g.can_produce(
+                    pid,
+                    cid,
+                    &Item::District {
+                        district: campus,
+                        pos,
+                    },
+                )
+            })
+            .map(|pos| {
+                let raw_sci: f64 = g
+                    .district_adjacency_sources(campus, pos)
+                    .into_iter()
+                    .filter(|src| src.source != "adjacency_bonus")
+                    .map(|src| src.yields.science)
+                    .sum();
+                let adj = g.district_yields(campus, pos);
+                let clears_rat = u8::from(raw_sci >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD);
+                (pos, clears_rat, adj.science, adj.total())
+            })
+            .max_by(|a, b| {
+                a.1.cmp(&b.1)
+                    .then_with(|| a.2.total_cmp(&b.2))
+                    .then_with(|| a.3.total_cmp(&b.3))
+                    .then_with(|| b.0.cmp(&a.0))
+            })
+            .map(|(pos, ..)| pos)?;
+        let item = Item::District {
+            district: campus,
+            pos: best_pos,
         };
-        let item = Item::Project {
-            project: Name::new(call.project),
-        };
-        let cities = g.player_city_ids(pid);
-        let running = cities
-            .iter()
-            .filter(|cid| g.cities[cid].queue.first() == Some(&item))
-            .count();
-        let wanted =
-            ((call.missing / SPACE_PERSON_PROJECT_POINTS).ceil() as usize).min(SPACE_PERSON_CITIES);
-        if running >= wanted {
+        let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+            let rem =
+                g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
+            rem.max(0.0) / g.city_yields(cid).production.max(0.5)
+        });
+        (turns <= BasicAi::FIRST_CAMPUS_MAX_TURNS).then_some(item)
+    }
+
+    /// On an assigned driving Science seat, claim still-idle calm queues right
+    /// before `delegated_cities` (`BasicAi::pick_item`) fills them with low-value
+    /// or Coal-draining filler:
+    /// 1. a missing Campus (preferring Rationalism `>= 4` plots) in pop >= 3
+    ///    cities once initial expansion is settled (not ahead of early Settlers);
+    /// 2. a non-redundant Factory or fuelled Power Plant when dark Research
+    ///    Labs or Factories stand in reach;
+    /// 3. Industrial Zone Logistics in a city with a dark Research Lab and no
+    ///    fuelled plant option (powers the Lab for 0 Coal + Engineer points);
+    /// 4. Campus Research Grants in mature (>= 22 prod/t) Campus cities past
+    ///    Industrialization whose local research & core industrial chain are done.
+    fn claim_mature_science_idle_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if !self.science_drive_active()
+            || self.victory_target != Some(VictoryTarget::Science)
+            || plan.strategy == GrandStrategy::Recovery
+            || self.base.minor
+            || self.base.barb
+        {
             return;
         }
-        let mut open: Vec<(f64, u32)> = cities
-            .into_iter()
-            .filter(|cid| {
-                let head = g.cities[cid].queue.first();
-                head != Some(&item)
-                    && head.is_none_or(|head| Self::queue_claim_may_displace(g, head))
-                    && self.queue_claim_open(g, SPACE_PERSON_CLAIM, *cid)
-                    && Self::space_person_city_is_clear(g, pid, plan, *cid, &item)
+        let cities = g.player_city_ids(pid);
+        let n_cities = cities.len();
+        if n_cities < 3 {
+            return;
+        }
+        let recovery_reserve = 100.0 + 25.0 * n_cities as f64;
+        if g.players[pid].gold_per_turn < -0.5 && g.players[pid].gold < recovery_reserve {
+            return;
+        }
+        let at_major_war = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && !other.is_minor
+                && !other.is_barbarian
+                && g.is_at_war(pid, other.id)
+        });
+        let settlers = self.counts(g, pid).settlers;
+        let expansion_settled = n_cities >= 4
+            && (n_cities + settlers >= self.settlement_target(plan)
+                || g.turn >= g.standard_duration(100));
+        let launch_city = self.science_drive_launch_city(g, pid);
+        let has_industrialization = g.players[pid]
+            .techs
+            .contains(&crate::name!("industrialization"));
+        let has_rocketry = g.players[pid].techs.contains(&crate::name!("rocketry"));
+        let crg_open = has_industrialization || g.turn >= g.standard_duration(165);
+        let coal_available = g.strategic_resource_rate(pid, "coal") > 0.0
+            || g.strategic_stockpile(pid, crate::name!("coal")) >= 4.0;
+        let oil_available = g.strategic_resource_rate(pid, "oil") > 0.0
+            || g.strategic_stockpile(pid, crate::name!("oil")) >= 4.0;
+        let uranium_available = g.strategic_resource_rate(pid, "uranium") > 0.0
+            || g.strategic_stockpile(pid, crate::name!("uranium")) >= 4.0;
+        let empire_izs = cities
+            .iter()
+            .filter(|&&other| {
+                g.city_has_district_family(&g.cities[&other], crate::name!("industrial_zone"))
             })
-            .map(|cid| (g.city_yields(cid).production, cid))
-            .collect();
-        open.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        for (_, city) in open.into_iter().take(wanted - running) {
-            let displaced = g.cities[&city]
-                .queue
-                .first()
-                .map(Self::plain_item)
-                .unwrap_or_else(|| "nothing".to_string());
-            if g.apply(
-                pid,
-                &Action::Produce {
-                    city,
-                    item: item.clone(),
-                },
-            )
-            .is_ok()
+            .count();
+        let crg_item = Item::Project {
+            project: crate::name!("campus_research_grants"),
+        };
+        let iz_logistics = Item::Project {
+            project: crate::name!("industrial_zone_logistics"),
+        };
+        for cid in cities {
+            let city = &g.cities[&cid];
+            if !city.queue.is_empty()
+                || plan.threatened_city == Some(cid)
+                || (city.last_attacked > 0
+                    && g.turn.saturating_sub(city.last_attacked) <= SPACE_PERSON_ATTACK_MEMORY)
+                || self.base.settler_due(g, pid, cid, n_cities, settlers)
             {
-                self.note_queue_claim(g, SPACE_PERSON_CLAIM, city);
-                *g.players[pid]
-                    .counters
-                    .entry("space_person_project_claims".to_string())
-                    .or_insert(0) += 1;
-                think!(self.journal(), Economy, Decision,
-                       "{} runs {} for {}", g.cities[&city].name,
-                       Self::plain_item(&item), crate::reasoning::plain(call.individual);
-                       "space-people-call-the-projects: it goes ahead of {displaced}; {:.0} points \
-                        short, and a rival who takes this person doubles their own launches",
-                       call.missing);
+                continue;
+            }
+            if at_major_war && self.hint_city_in_reach_of_war(g, pid, cid) {
+                continue;
+            }
+            // Leave housing-bound cities with a buildable Granary to the Granary.
+            if (city.pop as f64) + 1.0 >= g.city_housing(city)
+                && BasicAi::civ_building(g, pid, cid, "granary").is_some()
+            {
+                continue;
+            }
+            // 1. Missing Campus in pop >= 3 city once initial expansion is settled.
+            if expansion_settled {
+                if let Some(campus) = Self::science_drive_idle_campus_item(g, pid, cid) {
+                    if g.apply(
+                        pid,
+                        &Action::Produce {
+                            city: cid,
+                            item: campus,
+                        },
+                    )
+                    .is_ok()
+                    {
+                        continue;
+                    }
+                }
+            }
+            // 2. Non-redundant Factory (or launch city's Factory) & fuelled
+            // Power Plant so mid-game Production and Research Lab Power stay
+            // ahead of projects.
+            if let Some(factory) = BasicAi::civ_building(g, pid, cid, "factory") {
+                if (launch_city == Some(cid) || Self::factory_new_reach(g, pid, cid) > 0)
+                    && g.apply(
+                        pid,
+                        &Action::Produce {
+                            city: cid,
+                            item: factory,
+                        },
+                    )
+                    .is_ok()
+                {
+                    continue;
+                }
+            }
+            let iz_adj_high = g.cities[&cid]
+                .districts
+                .iter()
+                .find(|(d, _)| g.district_family(**d) == "industrial_zone")
+                .is_some_and(|(&d, &pos)| g.district_yields(d, pos).production >= 2.0);
+            if Self::plant_new_power(g, pid, cid) > 0 || (coal_available && iz_adj_high) {
+                let plant = [
+                    (coal_available, "coal_power_plant"),
+                    (oil_available, "oil_power_plant"),
+                    (uranium_available, "nuclear_power_plant"),
+                ]
+                .into_iter()
+                .find_map(|(has_fuel, building)| {
+                    (has_fuel && !self.diplomatic_lane_refuses_fossil_power(building))
+                        .then(|| BasicAi::civ_building(g, pid, cid, building))
+                        .flatten()
+                });
+                if let Some(plant) = plant {
+                    if g.apply(
+                        pid,
+                        &Action::Produce {
+                            city: cid,
+                            item: plant,
+                        },
+                    )
+                    .is_ok()
+                    {
+                        continue;
+                    }
+                }
+            }
+            // Do not convert queues to projects during an active major war,
+            // when a Campus building or Workshop is buildable, or in a launch
+            // city that still needs its Spaceport/Factory/Plant.
+            if at_major_war
+                || !crg_open
+                || BasicAi::campus_building_item(g, pid, cid).is_some()
+                || BasicAi::civ_building(g, pid, cid, "workshop").is_some()
+            {
+                continue;
+            }
+            let city = &g.cities[&cid];
+            if launch_city == Some(cid)
+                && has_rocketry
+                && !g.city_has_district_family(city, crate::name!("spaceport"))
+            {
+                continue;
+            }
+            // Keep cities that still need a core Industrial Zone (first 3 IZs)
+            // building Production before projects.
+            if empire_izs < 3
+                && !g.city_has_district_family(city, crate::name!("industrial_zone"))
+                && BasicAi::producer_zone_item(g, pid, cid, n_cities, plan.threatened_city)
+                    .is_some()
+            {
+                continue;
+            }
+            // 3. If this city has an unpowered Research Lab and an active IZ,
+            // Industrial Zone Logistics powers the Lab immediately for 0 Coal.
+            let has_dark_lab = !g.city_is_powered(city)
+                && city
+                    .buildings
+                    .iter()
+                    .any(|b| g.building_is_family(*b, crate::name!("research_lab")));
+            let has_campus = g.city_has_district_family(city, crate::name!("campus"));
+            if has_dark_lab
+                && g.can_produce(pid, cid, &iz_logistics)
+                && g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: cid,
+                        item: iz_logistics.clone(),
+                    },
+                )
+                .is_ok()
+            {
+                continue;
+            }
+            // 4. Mature Campus city (>= 22 prod/t) runs Campus Research Grants
+            // instead of falling through to delegated_cities' Stock Exchanges,
+            // redundant Factories, Banks, Chanceries and Bread & Circuses.
+            if has_campus
+                && g.city_yields(cid).production >= 22.0
+                && g.can_produce(pid, cid, &crg_item)
+            {
+                let _ = g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: cid,
+                        item: crg_item.clone(),
+                    },
+                );
             }
         }
     }

@@ -326,7 +326,8 @@ pub(super) fn apply_encampment_health(game: &mut crate::game::Game, state: &Stat
 /// (yields, housing, amenities, great-work slots all test it), so this is the
 /// import matching a rule that was there; only the export was missing. An
 /// older export (`None`) leaves the city's own set alone rather than clearing
-/// it — unknown is not "nothing pillaged".
+/// it — unknown is not "nothing pillaged". The Palace and Wonders, which only a
+/// nuclear strike pillages, go to `City::ruined`.
 pub(super) fn apply_pillaged_buildings(
     rules: &crate::rules::Rules,
     city: &mut crate::game::City,
@@ -336,15 +337,19 @@ pub(super) fn apply_pillaged_buildings(
         return;
     };
     city.pillaged_buildings.clear();
+    city.ruined.clear();
     for civ6 in pillaged {
         if let Some(name) = civvis_node_name(&rules.buildings, civ6, "BUILDING_") {
             if name == "palace" {
+                city.ruined.insert(crate::name!("palace"));
                 continue;
             }
             let named = crate::name::Name::new(&name);
             if city.buildings.contains(&named) {
                 city.pillaged_buildings.insert(named);
             }
+        } else if let Some(name) = civvis_node_name(&rules.wonders, civ6, "BUILDING_") {
+            city.ruined.insert(crate::name::Name::new(&name));
         }
     }
 }
@@ -491,6 +496,10 @@ pub(super) fn apply_observed_city_infrastructure(
     }
 
     if let Some(city) = game.cities.get_mut(&cid) {
+        // The one district this board keeps on the city and not on its tile.
+        city.center_pillaged = state.districts.iter().any(|district| {
+            district.pillaged && district.kind.eq_ignore_ascii_case("DISTRICT_CITY_CENTER")
+        });
         city.districts.clear();
         city.wonders.clear();
         for (name, pos, _) in &completed {
@@ -534,6 +543,22 @@ pub(super) fn apply_observed_city_infrastructure(
         tile.district_foundation = None;
         tile.wonder = Some(name);
         tile.pillaged = false;
+    }
+}
+
+/// A city at work on its own City Center is repairing it: no city builds a
+/// second one.
+pub(super) fn center_work_is_a_repair(item: crate::game::Item) -> crate::game::Item {
+    match item {
+        crate::game::Item::District { district, pos }
+            if district == crate::name!("city_center") =>
+        {
+            crate::game::Item::Repair {
+                repair: crate::name!("district"),
+                pos,
+            }
+        }
+        item => item,
     }
 }
 
@@ -1105,4 +1130,39 @@ pub(super) fn apply_city_capture(
         .filter(|player| *player >= 0)
         .and_then(|player| seat_of.get(&player).copied())
         .filter(|seat| *seat != live.owner);
+}
+
+#[cfg(test)]
+mod ruined_tests {
+    use super::*;
+
+    #[test]
+    fn a_ruined_palace_and_wonder_cross_and_a_repair_clears_them() {
+        let mut game = crate::game::Game::new_full(1, 30, 20, 880_146, 120, 0, false);
+        let at = game.units.values().next().unwrap().pos;
+        game.found_city_for(0, at, None);
+        let id = game.player_city_ids(0)[0];
+        let mut read = |pillaged: Option<Vec<&str>>| {
+            let state = StateCity {
+                pillaged_buildings: pillaged
+                    .map(|names| names.into_iter().map(str::to_string).collect()),
+                ..Default::default()
+            };
+            let rules = game.rules.clone();
+            let city = game.cities.get_mut(&id).unwrap();
+            apply_pillaged_buildings(&rules, city, &state);
+            assert!(city.pillaged_buildings.is_empty());
+            city.ruined
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>()
+        };
+        let struck = vec!["BUILDING_PALACE", "BUILDING_MACHU_PICCHU"];
+        let mut ruined = read(Some(struck));
+        ruined.sort();
+        assert_eq!(ruined, ["machu_picchu", "palace"]);
+        // An export without the list leaves what the board knew.
+        assert_eq!(read(None).len(), 2);
+        assert!(read(Some(vec![])).is_empty());
+    }
 }
