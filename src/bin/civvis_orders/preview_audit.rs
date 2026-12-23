@@ -60,13 +60,13 @@ fn model_strengths(
 
 /// A recorded log played back into a copy that stops after a chosen line, so
 /// each board is read by the live game's own readers from the bytes it had.
-struct Playback {
+pub(super) struct Playback {
     path: std::path::PathBuf,
     written: usize,
 }
 
 impl Playback {
-    fn new() -> std::io::Result<Self> {
+    pub(super) fn new() -> std::io::Result<Self> {
         let folder = std::env::temp_dir().join(format!("civvis-previews-{}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         let path = folder.join("events.jsonl");
@@ -75,7 +75,7 @@ impl Playback {
     }
 
     /// The board the live game would have built after byte `end` of `raw`.
-    fn board(
+    pub(super) fn board(
         &mut self,
         raw: &str,
         end: usize,

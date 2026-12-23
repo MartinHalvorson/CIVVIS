@@ -3059,7 +3059,18 @@
   .minimap-swap:focus-visible { outline: 2px solid #e1c56e; outline-offset: 2px; }
   .minimap-swap[hidden] { display: none; }
   /* Flip sits over Swap maps on a Möbius strip, out of the way of the hint. */
-  .minimap-flip { bottom: calc(9px + 2.2em); touch-action: none; user-select: none; }
+  .minimap-frame:has(#mobiusflip:not([hidden])) .minimap-swap {
+    padding: 4px 7px; min-height: 24px; color: #e0e9e2;
+    border: 1px solid #55675f; background: #08110fee;
+  }
+  .minimap-flip { bottom: 37px; touch-action: none; user-select: none; }
+  /* The flat map keeps its own bearing while the front turns over. */
+  #map-controls-dock:has(~ .minimap-frame > #swapmaps[aria-pressed="true"] + #mobiusflip:not([hidden])) #compass-needle {
+    transform: rotate(0deg) !important;
+  }
+  #map-controls-dock:has(~ .minimap-frame > #swapmaps[aria-pressed="true"] + #mobiusflip:not([hidden])[aria-pressed="true"]) #compass-needle {
+    transform: rotate(180deg) !important;
+  }
   .minimap-flip[aria-pressed="true"] { color: #f3dfae; }
   .minimap-tetra-net .minimap-swap {
     min-height: 24px; padding: 4px 8px; font-size: clamp(8px, 5.5cqi, 10px);
@@ -7023,6 +7034,7 @@
   html.phone-stage body:not(.playing-solo) #maparea .widget-drag-handle::before,
   html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud) .hud-fold { display: none; }
   html.phone-stage body:not(.playing-solo) #maparea .minimap-swap { min-height: 44px; padding: 0 12px; font-size: var(--type-small); }
+  html.phone-stage body:not(.playing-solo) #maparea .minimap-flip { bottom: 57px; }
   /* The strip says the turn, and the deck holds the speed and the setup, so
      the standings have the width the turn box takes elsewhere. Their rows are
      a finger tall. */
