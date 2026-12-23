@@ -115,9 +115,8 @@ class TheOrderOfThePage(unittest.TestCase):
     def test_self_play_counts_the_games_its_seats_were_in(self):
         """Six seats a game, in every batch and timed hour. Until 2026-12-23
         it said "in 21 batches", a week of timed hours counted as one."""
-        for page, lines in ((PAGE, 2), ((BETA / "random.html").read_text(encoding="utf-8"), 1)):
-            self.assertNotIn('"batch", "batches"', page)
-            self.assertEqual(len(re.findall(r'plural\(Math\.round\((?:c\.games|selfCivs\.seats) / 6\), "game", "games"\) \+ " sampled"', page)), lines)
+        self.assertNotIn('"batch", "batches"', PAGE)
+        self.assertEqual(len(re.findall(r'plural\(Math\.round\((?:c\.games|selfCivs\.seats) / 6\), "game", "games"\) \+ " sampled"', PAGE)), 2)
         snapshot = json.loads((BETA.parent / "data/research/self_play_seats.json").read_text(encoding="utf-8"))
         self.assertEqual([batch["seats"] % 6 for batch in snapshot["batches"] if batch["seats"] % 6], [])
 
@@ -495,6 +494,22 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
         self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page + " data.carried"), {"civs": {}, "carried": [1]})
         self.assertIn(".carried", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertNotIn(".carried", PAGE)
+
+    def test_the_unreviewed_charts_get_self_plays_newest_day_and_none_of_its_seats(self):
+        """Until 2026-12-23 the page carried 38 KB of self-play's seats for a
+        pick that emptied its charts; it reads the newest day alone."""
+        page = (BETA / "random.html").read_text(encoding="utf-8")
+        batches = [{"from": "2026-12-14", "to": "2026-12-21", "seats": 600}, {"from": "2026-12-21", "to": "2026-12-23", "seats": 60},
+                   {"from": "2026-12-01", "to": "2026-12-14", "seats": 60}]
+        sent = civs_page.for_page({**self.DATA, "self_play": {"batches": batches}, "carried": [1]}, page)
+        self.assertEqual({key: value for key, value in sent.items() if key != "games"}, {"newest": "2026-12-23", "carried": [1]})
+        self.assertIn("isoDay(data.newest)", page)
+        script = page[page.index("const unpackRows = "):page.index("</script>", page.index("const unpackRows = "))]
+        self.assertNotIn("self_play", script)
+        for held in (None, {}, {"batches": []}):
+            self.assertNotIn("newest", civs_page.for_page({**self.DATA, "self_play": held}, page))
+        # Civ Analytics draws the seats and keeps them.
+        self.assertEqual(civs_page.for_page({**self.DATA, "self_play": {"batches": batches}}, PAGE)["self_play"], {"batches": batches})
 
     def test_the_dealt_blocks_go_only_to_a_page_that_reads_them(self):
         data = {"games": {**self.DATA["games"], "blocks": [{"name": "x", "genes": 1, "on": [0], "off": [1]}]}}
