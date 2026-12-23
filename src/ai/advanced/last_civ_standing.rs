@@ -4,14 +4,17 @@
 //! that is already decided: each aims at the nearest rival city, and every
 //! idle city trains a soldier while the treasury carries the army.
 //!
-//! **Open.** What still stalls a final war is walls: 56 of 80 siege readings
-//! taken in stalled worlds read "nothing to open the walls", one of them a
-//! 69-unit train of 5,800 strength held outside a city billed at 552. A rule
-//! that trained a siege gun or bomber for every four soldiers took more
-//! cities by the same turn in two of four worlds and fewer in the other two,
-//! at 1.4 to 1.9 times the time per turn, so it is not here. Sieges that
-//! commit without the bill or a breaker measured no better than leaving the
-//! doctrine alone.
+//! Walls are what stalled those wars. Every late city stands behind 400 of
+//! them at strength 120 to 140, and a siege read 0% for a 107-unit army for
+//! 117 turns. The bomb is the answer the rules offer, so the war economy
+//! builds it (`last_civ_standing/arsenal.rs`), the launch orders spend it
+//! where a soldier can follow (`last_civ_standing/strikes.rs`), and the
+//! nearest soldiers walk into whatever stands open
+//! (`last_civ_standing/takers.rs`). Twelve site worlds played 300 turns past
+//! their first result, before and after: worlds that reached a last
+//! civilization 0 and 12 (157 turns on, on average), cities taken 20 and 63 a
+//! world, nuclear strikes 0 and 244. An earlier build with no soldiers sent
+//! into open cities ended 6 of the 12.
 
 use super::*;
 

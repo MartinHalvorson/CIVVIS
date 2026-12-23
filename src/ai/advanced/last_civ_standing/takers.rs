@@ -7,10 +7,30 @@ use super::*;
 /// Soldiers sent to one opened city.
 const TAKERS_PER_CITY: usize = 2;
 
+/// Tiles from an open city at which a soldier takes the shortest way in,
+/// fallout or not: the thermonuclear blast radius and a tile to start from.
+const FALLOUT_CROSSING: i32 = 3;
+
 /// Turns of marching past which a soldier is left to the campaign. Ground
 /// zero stays poisoned, and a City Center under fallout does not heal, for
 /// ten turns at least.
 const TAKER_TURNS: i32 = 8;
+
+/// Tiles from every rival city past which a soldier is out of the war and is
+/// marched back into it. Nearer, the campaign's own groups have it: marching
+/// everybody past [`MARCH_STAGE`] fed the front one soldier at a time, and
+/// three worlds of twelve did not end in 300 turns where all twelve do
+/// without.
+const MARCH_FROM: i32 = 14;
+
+/// Tiles from a rival city a marching soldier stops at.
+const MARCH_STAGE: i32 = 5;
+
+/// Tiles from a rival city a launcher stops at, inside a device's range.
+const LAUNCHER_STAGE: i32 = 9;
+
+/// Tiles within which a visible enemy keeps a soldier for the fight at hand.
+const MARCH_CONTACT: i32 = 4;
 
 impl AdvancedAi {
     /// Rival cities standing open: no walls, and no health left worth a blow.
@@ -31,15 +51,18 @@ impl AdvancedAi {
             .collect()
     }
 
-    /// Whether `uid` is a soldier fit to walk into a city.
-    fn final_war_can_take(g: &Game, pid: usize, uid: u32) -> bool {
+    /// Whether `uid` is a soldier fit to walk into a city `gap` tiles away. A
+    /// City Center's zone of control stops it beside the city for a turn, in
+    /// the fallout: it sets out with the health for that, and one already
+    /// there goes in on whatever it has left.
+    fn final_war_can_take(g: &Game, pid: usize, uid: u32, gap: i32) -> bool {
         let unit = &g.units[&uid];
         let spec = &g.rules.units[unit.kind];
         unit.owner == pid
             && spec.class == "military"
             && spec.is_melee_capable()
             && unit.moves_left > 0.0
-            && (unit.hp > 50 || g.fallout_damage(unit) == 0)
+            && (gap <= 1 || unit.hp > g.fallout_damage(unit))
     }
 
     /// Send the nearest soldiers into every open city. Returns the units that
@@ -51,7 +74,7 @@ impl AdvancedAi {
         claimed: &BTreeSet<u32>,
     ) -> BTreeSet<u32> {
         let mut ordered = BTreeSet::new();
-        if !fights_the_final_war(g, pid) || std::env::var("FW_OFF").is_ok_and(|v| v.contains("takers")) {
+        if !fights_the_final_war(g, pid) {
             return ordered;
         }
         let open = Self::final_war_open_cities(g, pid);
@@ -60,7 +83,7 @@ impl AdvancedAi {
         }
         let mut pairs: Vec<(i32, i32, u32, u32, Pos)> = Vec::new();
         for uid in g.player_unit_ids(pid) {
-            if claimed.contains(&uid) || !Self::final_war_can_take(g, pid, uid) {
+            if claimed.contains(&uid) {
                 continue;
             }
             let unit = &g.units[&uid];
@@ -69,7 +92,7 @@ impl AdvancedAi {
             for (cid, pos) in &open {
                 let gap = g.wdist(unit.pos, *pos);
                 let turns = (gap + pace - 1) / pace;
-                if turns <= TAKER_TURNS {
+                if turns <= TAKER_TURNS && Self::final_war_can_take(g, pid, uid, gap) {
                     pairs.push((turns, gap, uid, *cid, *pos));
                 }
             }
@@ -99,6 +122,122 @@ impl AdvancedAi {
         ordered
     }
 
+    /// March every soldier the war has left behind to the edge of the nearest
+    /// rival city: outside the reach of its guns and of our own next strike on
+    /// it, and close enough to walk in behind one. The force groups otherwise
+    /// muster where they stand: 94 soldiers of the last great power waited 12
+    /// to 26 tiles from the two cities left to take for 54 turns (seed 22).
+    /// Launchers sail until a rival city is inside a device's range.
+    pub(in crate::ai::advanced) fn final_war_march(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        claimed: &BTreeSet<u32>,
+    ) -> BTreeSet<u32> {
+        let mut ordered = BTreeSet::new();
+        if !fights_the_final_war(g, pid) {
+            return ordered;
+        }
+        let cities: Vec<(Pos, bool)> = g
+            .cities
+            .values()
+            .filter(|city| {
+                final_war_enemy(g, pid, city.owner) && g.players[pid].explored.contains(&city.pos)
+            })
+            .map(|city| {
+                let coastal = g
+                    .nbrs(city.pos)
+                    .into_iter()
+                    .any(|pos| g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)));
+                (city.pos, coastal)
+            })
+            .collect();
+        let frame = g.player_vision_frame(pid);
+        let hostiles: Vec<Pos> = g
+            .units
+            .values()
+            .filter(|unit| {
+                unit.owner != pid
+                    && g.is_at_war(pid, unit.owner)
+                    && g.rules.units[unit.kind].class == "military"
+                    && g.sees(&frame, unit.pos)
+            })
+            .map(|unit| unit.pos)
+            .collect();
+        let objective = self
+            .plan
+            .as_ref()
+            .and_then(|plan| plan.target_city)
+            .and_then(|cid| g.cities.get(&cid))
+            .map(|city| city.pos);
+        for uid in g.player_unit_ids(pid) {
+            if claimed.contains(&uid) {
+                continue;
+            }
+            let unit = &g.units[&uid];
+            let spec = &g.rules.units[unit.kind];
+            let sea = spec.domain.as_deref() == Some("sea");
+            if spec.class != "military"
+                || spec.domain.as_deref() == Some("air")
+                || unit.moves_left <= 0.0
+                || unit.hp < 60
+                || hostiles
+                    .iter()
+                    .any(|pos| g.wdist(*pos, unit.pos) <= MARCH_CONTACT)
+            {
+                continue;
+            }
+            let stage = if spec.wmd_capable {
+                LAUNCHER_STAGE
+            } else {
+                MARCH_STAGE
+            };
+            let here = unit.pos;
+            let Some((gap, target)) = cities
+                .iter()
+                .filter(|(_, coastal)| !sea || spec.wmd_capable || *coastal)
+                .map(|(pos, _)| {
+                    let gap = g.wdist(here, *pos);
+                    // The campaign's own objective counts as a little nearer.
+                    let lean = if Some(*pos) == objective {
+                        FINAL_WAR_OBJECTIVE_SLACK
+                    } else {
+                        0
+                    };
+                    (gap - lean, gap, *pos)
+                })
+                .min()
+                .map(|(_, gap, pos)| (gap, pos))
+            else {
+                continue;
+            };
+            if gap <= if spec.wmd_capable { stage } else { MARCH_FROM } {
+                continue;
+            }
+            let mut moved = false;
+            for _ in 0..12 {
+                let Some(unit) = g.units.get(&uid) else { break };
+                if unit.moves_left <= 0.0
+                    || g.wdist(unit.pos, target) <= stage
+                    || !self.base.step_toward_range(g, pid, uid, target, stage)
+                {
+                    break;
+                }
+                moved = true;
+            }
+            if moved {
+                ordered.insert(uid);
+            }
+        }
+        if !ordered.is_empty() {
+            self.force_groups_dirty = true;
+            think!(self.journal(), Military, Decision,
+                "{} units march on the nearest rival cities", ordered.len();
+                "nothing at home can end this war; they stage {MARCH_STAGE} tiles out, clear of our own next strike");
+        }
+        ordered
+    }
+
     /// One soldier's turn toward an open city: in, if it can get there, and
     /// otherwise as near as it can stand without dying of the fallout.
     fn final_war_march_in(
@@ -120,7 +259,14 @@ impl AdvancedAi {
             let here = unit.pos;
             if g.wdist(here, target) <= 1 {
                 let entered = g.can_move(uid, target)
-                    && g.apply(pid, &Action::Move { unit: uid, to: target }).is_ok()
+                    && g.apply(
+                        pid,
+                        &Action::Move {
+                            unit: uid,
+                            to: target,
+                        },
+                    )
+                    .is_ok()
                     || g.units.get(&uid).is_some_and(|unit| unit.attacks_left > 0)
                         && g.apply(pid, &Action::Attack { unit: uid, target }).is_ok();
                 acted |= entered;
@@ -136,16 +282,24 @@ impl AdvancedAi {
             let hurt = g.fallout_damage(unit);
             if hurt > 0
                 && !g.fallout_at(here)
-                && g.nbrs(here).into_iter().any(|pos| {
-                    g.fallout_at(pos) && g.wdist(pos, target) < g.wdist(here, target)
-                })
+                && g.nbrs(here)
+                    .into_iter()
+                    .any(|pos| g.fallout_at(pos) && g.wdist(pos, target) < g.wdist(here, target))
                 && g.wdist(here, target) > left
                 && unit.hp <= 2 * hurt
                 && left < unit_pace(g, uid)
             {
                 break;
             }
-            if !self.base.step_toward(g, pid, uid, target) {
+            // The ordinary step will not enter fallout at all. The last tiles
+            // to an empty city are worth the half of a soldier they cost. No
+            // path leads onto a rival's city, so the route ends beside it.
+            let close = g.wdist(here, target) <= FALLOUT_CROSSING;
+            let stepped = close
+                && g.route_step(uid, target, 1)
+                    .is_some_and(|to| g.apply(pid, &Action::Move { unit: uid, to }).is_ok())
+                || self.base.step_toward_range(g, pid, uid, target, 1);
+            if !stepped {
                 break;
             }
             acted = true;

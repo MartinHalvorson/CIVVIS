@@ -20,7 +20,8 @@ const BLAST_UNIT_DAMAGE: i32 = 100;
 impl Game {
     /// Damage a detonation deals `unit`.
     pub(crate) fn blast_damage(&self, unit: &Unit) -> i32 {
-        (BLAST_UNIT_DAMAGE - self.unit_resistance(unit, crate::name!("wmd_blast_resistance"))).max(0)
+        (BLAST_UNIT_DAMAGE - self.unit_resistance(unit, crate::name!("wmd_blast_resistance")))
+            .max(0)
     }
 
     /// Damage `unit` takes for beginning its turn in fallout.

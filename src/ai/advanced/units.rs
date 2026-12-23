@@ -2806,6 +2806,10 @@ impl AdvancedAi {
                 ai.final_war_walk_in(g, pid, &air_assault_units)
             });
             air_assault_units.extend(walking_in);
+            let marching = self.owned_pass(g, OrderStep::Reinforcement, |ai, g| {
+                ai.final_war_march(g, pid, &air_assault_units)
+            });
+            air_assault_units.extend(marching);
         }
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See

@@ -10,7 +10,7 @@ use super::*;
 /// ones still being built left out of the count, three of six empires stood
 /// at 0 Gold with no army and up to 12 devices nobody could fire (seed 14,
 /// 100 turns in).
-const FINAL_WAR_STOCKPILE: i64 = 3;
+pub(super) const FINAL_WAR_STOCKPILE: i64 = 3;
 
 /// Launchers a seat wants once it can build a device.
 const FINAL_WAR_CARRIERS: usize = 3;
@@ -24,10 +24,6 @@ pub(super) struct Arsenal {
     carriers: usize,
     silos: usize,
     engineers: usize,
-}
-
-fn off(tag: &str) -> bool {
-    std::env::var("FW_OFF").is_ok_and(|v| v.split(',').any(|t| t == tag))
 }
 
 impl AdvancedAi {
@@ -64,7 +60,12 @@ impl AdvancedAi {
                 .count()
                 + queued
                     .iter()
-                    .filter(|name| g.rules.units.get_interned(**name).is_some_and(|u| u.wmd_capable))
+                    .filter(|name| {
+                        g.rules
+                            .units
+                            .get_interned(**name)
+                            .is_some_and(|u| u.wmd_capable)
+                    })
                     .count(),
             engineers: units
                 .iter()
@@ -84,13 +85,9 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
-        cid: u32,
         arsenal: &Arsenal,
         offered: &[Item],
     ) -> Option<Item> {
-        if off("nukes") {
-            return None;
-        }
         let project = |name: &str| {
             offered
                 .iter()
@@ -114,7 +111,12 @@ impl AdvancedAi {
                 return Some(boat);
             }
         }
-        if arsenal.engineers == 0 && !off("silos") && self.final_war_silo_site(g, pid, None).is_some() {
+        // A silo fires for free and as often as there are devices, but it
+        // stands still: it is for an empire its ports do not arm. With both,
+        // twelve worlds ended no sooner than with submarines alone.
+        if arsenal.carriers + arsenal.silos + arsenal.engineers == 0
+            && self.final_war_silo_site(g, pid, None).is_some()
+        {
             if let Some(engineer) = unit("military_engineer") {
                 return Some(engineer);
             }
@@ -122,7 +124,13 @@ impl AdvancedAi {
         if arsenal.carriers + arsenal.silos == 0 {
             return None;
         }
-        if !arsenal.ivy && !building("operation_ivy") && arsenal.queued.iter().any(|q| q.as_str() == "build_nuclear_device") {
+        if !arsenal.ivy
+            && !building("operation_ivy")
+            && arsenal
+                .queued
+                .iter()
+                .any(|q| q.as_str() == "build_nuclear_device")
+        {
             if let Some(ivy) = project("operation_ivy") {
                 return Some(ivy);
             }
@@ -130,7 +138,6 @@ impl AdvancedAi {
         if !Self::final_war_builds_devices(g, pid, arsenal) {
             return None;
         }
-        let _ = cid;
         let thermo = arsenal
             .queued
             .iter()
@@ -147,6 +154,29 @@ impl AdvancedAi {
             }
         }
         project("build_nuclear_device")
+    }
+
+    /// Research in a final war: the bomb, then what launches it, then the
+    /// thermonuclear bomb and the machine that walks through its fallout.
+    pub(in crate::ai::advanced) fn final_war_tech_bonus(
+        &self,
+        g: &Game,
+        pid: usize,
+        tech: &str,
+    ) -> f64 {
+        if !fights_the_final_war(g, pid) {
+            return 0.0;
+        }
+        [
+            "nuclear_fission",
+            "telecommunications",
+            "robotics",
+            "nuclear_fusion",
+        ]
+        .into_iter()
+        .find(|goal| !g.players[pid].techs.contains(&Name::new(goal)))
+        .filter(|goal| self.tech_leads_to(g, tech, goal))
+        .map_or(0.0, |_| 2_000.0)
     }
 
     /// Whether another device is worth starting: something can launch it, the
@@ -194,9 +224,7 @@ impl AdvancedAi {
             }
             Item::Project { project } => !matches!(
                 project.as_str(),
-                "manhattan_project"
-                    | "operation_ivy"
-                    | "repair_outer_defenses"
+                "manhattan_project" | "operation_ivy" | "repair_outer_defenses"
             ),
             Item::Unit { unit } => {
                 let spec = &g.rules.units[*unit];
@@ -217,12 +245,15 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         last_word: bool,
     ) {
-        if !fights_the_final_war(g, pid) || (last_word && off("evict")) {
+        if !fights_the_final_war(g, pid) {
             return;
         }
         let mut cities = g.player_city_ids(pid);
         cities.sort_by_cached_key(|cid| {
-            (std::cmp::Reverse(g.city_yields(*cid).production.round() as i64), *cid)
+            (
+                std::cmp::Reverse(g.city_yields(*cid).production.round() as i64),
+                *cid,
+            )
         });
         let mut pending: f64 = cities
             .iter()
@@ -236,8 +267,7 @@ impl AdvancedAi {
             match g.cities[&cid].queue.first() {
                 None => {}
                 Some(head)
-                    if last_word
-                        && Self::final_war_head_is_idle_work(g, pid, &arsenal, head) => {}
+                    if last_word && Self::final_war_head_is_idle_work(g, pid, &arsenal, head) => {}
                 // The Manhattan Project does not wait for the best city to
                 // finish what it is doing.
                 Some(Item::Building { .. } | Item::Project { .. } | Item::Wonder { .. })
@@ -246,15 +276,13 @@ impl AdvancedAi {
             }
             let busy = !g.cities[&cid].queue.is_empty();
             let offered = g.producible_items(pid, cid);
-            let program = self.final_war_program_item(g, pid, cid, &arsenal, &offered);
+            let program = self.final_war_program_item(g, pid, &arsenal, &offered);
             if program.is_none()
                 && busy
                 && g.cities[&cid]
                     .queue
                     .first()
-                    .is_some_and(|head| {
-                        !Self::final_war_head_is_idle_work(g, pid, &arsenal, head)
-                    })
+                    .is_some_and(|head| !Self::final_war_head_is_idle_work(g, pid, &arsenal, head))
             {
                 continue;
             }
@@ -301,12 +329,19 @@ impl AdvancedAi {
     /// The best tile for a Missile Silo: legal ground of ours nearest a rival
     /// city, inside a device's range of it, out of every silo's reach today.
     /// `from` ranks tiles an Engineer standing there reaches sooner first.
-    pub(super) fn final_war_silo_site(&self, g: &Game, pid: usize, from: Option<Pos>) -> Option<Pos> {
+    pub(super) fn final_war_silo_site(
+        &self,
+        g: &Game,
+        pid: usize,
+        from: Option<Pos>,
+    ) -> Option<Pos> {
         let range = g.rules.wmds["nuclear_device"].icbm_strike_range;
         let targets: Vec<Pos> = g
             .cities
             .values()
-            .filter(|city| final_war_enemy(g, pid, city.owner))
+            .filter(|city| {
+                final_war_enemy(g, pid, city.owner) && g.players[pid].explored.contains(&city.pos)
+            })
             .map(|city| city.pos)
             .collect();
         let silo = crate::name!("missile_silo");
@@ -314,7 +349,9 @@ impl AdvancedAi {
         let mut open = Vec::new();
         for cid in g.player_city_ids(pid) {
             for pos in &g.cities[&cid].owned_tiles {
-                let Some(tile) = g.map.get(*pos) else { continue };
+                let Some(tile) = g.map.get(*pos) else {
+                    continue;
+                };
                 if tile.improvement == Some(silo) {
                     silos.push(*pos);
                 } else if tile.improvement.is_none() && tile.district.is_none() {
@@ -356,7 +393,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !fights_the_final_war(g, pid) || off("silos") {
+        if !fights_the_final_war(g, pid) {
             return None;
         }
         let here = g.units[&uid].pos;

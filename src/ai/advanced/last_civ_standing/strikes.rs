@@ -14,9 +14,10 @@ impl AdvancedAi {
     /// Turns until a soldier of ours that can take a city stands in `city`,
     /// read as the crow flies.
     fn final_war_taker_turns(g: &Game, pid: usize, target: Pos) -> Option<i32> {
-        let coastal = g.nbrs(target).into_iter().any(|pos| {
-            g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile))
-        });
+        let coastal = g
+            .nbrs(target)
+            .into_iter()
+            .any(|pos| g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)));
         g.units
             .values()
             .filter(|unit| unit.owner == pid && unit.hp > 50)
@@ -51,8 +52,10 @@ impl AdvancedAi {
             "nuclear_device"
         }]
         .blast_radius;
+        let frame = g.player_vision_frame(pid);
         let mut value = 0.0;
         for pos in g.wdisk(target, radius) {
+            let seen = g.sees(&frame, pos);
             if let Some(city) = g.city_at(pos).map(|cid| &g.cities[&cid]) {
                 if city.owner == pid
                     || !g.is_at_war(pid, city.owner) && !g.players[city.owner].is_barbarian
@@ -89,6 +92,9 @@ impl AdvancedAi {
             }
             for uid in g.unit_ids_at(pos) {
                 let unit = &g.units[&uid];
+                if unit.owner != pid && !seen {
+                    continue;
+                }
                 let cost = g.rules.units[unit.kind].cost
                     * f64::from(g.blast_damage(unit).min(unit.hp).max(0))
                     / 100.0;
@@ -142,11 +148,17 @@ impl AdvancedAi {
             let Some((value, target, action)) = best else {
                 break;
             };
-            // A device the treasury cannot carry is better spent than kept.
-            let floor = if Self::final_war_treasury_carries(g, pid, 0.0) {
-                FINAL_WAR_STRIKE_FLOOR
+            // A device the treasury cannot carry is better spent than kept,
+            // and so is one more than the stockpile holds.
+            let stock = Self::final_war_devices(g, pid);
+            let floor = if !Self::final_war_treasury_carries(g, pid, 0.0)
+                || stock > arsenal::FINAL_WAR_STOCKPILE
+            {
+                FINAL_WAR_STRIKE_FLOOR * 0.1
+            } else if stock == arsenal::FINAL_WAR_STOCKPILE {
+                FINAL_WAR_STRIKE_FLOOR * 0.5
             } else {
-                0.0
+                FINAL_WAR_STRIKE_FLOOR
             };
             if value < floor || g.apply(pid, &action).is_err() {
                 break;
