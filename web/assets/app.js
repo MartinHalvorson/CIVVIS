@@ -25326,8 +25326,10 @@ function drawPlanetMap() {
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
     const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(tileKey)) : null;
-    const doClip = Boolean(commandTokenClip && clipCell?.points);
-    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || isNaturalWonder(cell.tile.feature));
+    const wonder = isNaturalWonder(cell.tile.feature);
+    const cut = gpuOverlay && !wonder && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
+    const doClip = Boolean(commandTokenClip && clipCell?.points) && !cut;
+    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || wonder);
     if (pauseOverlay) planetGpuOverlayPause(true);
     if (unitAlpha !== 1 || doClip) {
       cx.save();
@@ -25338,6 +25340,7 @@ function drawPlanetMap() {
     if (unitHasHealth(unit))
       drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
     if (unitAlpha !== 1 || doClip) cx.restore();
+    if (cut) planetGpuOverlayCutTo(null);
     if (pauseOverlay) planetGpuOverlayPause(false);
   }
   drawPlanetCombatEffects(cellByKey, onSheet, now);

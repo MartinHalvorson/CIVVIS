@@ -13622,6 +13622,18 @@ fn state_identifies_the_running_server_instance() {
     assert!(state["me"]["resources"].is_array());
 }
 
+/// The game a first visit to the site opens on is one the fitted victory
+/// clocks were recorded at, so its Closest victory column reads them. A
+/// change to the opening world that takes it off the recorded tables puts
+/// the column back on the forecaster, and should be seen here first.
+#[test]
+fn a_first_visits_game_reads_the_fitted_victory_clocks() {
+    let session = Session::new(stock_opening_params(20_261_223));
+    assert!(crate::ai::AdvancedAi::victory_clocks_are_fitted(
+        &session.game
+    ));
+}
+
 /// The standings' Closest victory column reads `victory_eta`: every road to a
 /// win the victory planner can put a clock on, as `[victory, turns]` pairs,
 /// soonest first. The spectator is owed every major's; a seated player is
