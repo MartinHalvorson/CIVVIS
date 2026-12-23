@@ -25860,6 +25860,7 @@ CivvisWcJoinCast = function(q)
 	local rtype, pid = tostring(q.rtype), tonumber(q.pid);
 	local dv = rtype == "WC_RES_DIPLOVICTORY";
 	if (dv and q.dv ~= true) or pid == nil then return nil, nil, nil, nil; end
+	if dv and q.diplomaticOff then return nil, nil, nil, nil; end
 	local targets = type(q.targets) == "table" and q.targets or {};
 	local option, selection = tonumber(q.option) or 1, tonumber(q.selection) or 1;
 	local votes = math.max(1, tonumber(q.votes) or 1);
@@ -26186,6 +26187,9 @@ CivvisWcJoinCast = function(q)
 		return nil, nil, nil, rec;
 	end
 	if keepOption == option and keepTarget == mine then return trim("already"); end
+	-- The extra route, wildcard and military edge above change the result
+	-- for the seat. Joining a different winner below is for the point alone.
+	if q.diplomaticOff then return trim("points_disabled"); end
 	-- ★★★ OPT-IN (`WcCarryOffered`, off unless set): A RESULT WE WOULD MISS IS
 	-- OUTBID WITH THE FEWEST VOTES THE BALLOT OFFERS. What is left after the
 	-- join, the carry and the settle below: the rivals carry a target the
@@ -35088,6 +35092,22 @@ local function tick()
 			local costs = wc:GetVotesandFavorCost(pid);
 			if type(resolutions) ~= "table" then return 0, 0, "no_resolutions"; end
 			if type(costs) ~= "table" then costs = {}; end
+			-- The core keeps awarding points even with the victory off. Poland
+			-- reached 19 in civvis-t12-20261222T103440Z. Only an explicit false
+			-- overrides this ballot, never the seat's configuration.
+			local function disabled(victory)
+				local ok, enabled = pcall(Game.IsVictoryEnabled, victory);
+				return ok and enabled == false;
+			end
+			local diplomaticOff = disabled("VICTORY_DIPLOMATIC");
+			local cultureOff = disabled("VICTORY_CULTURE");
+			local cfg = cfg;
+			if diplomaticOff then
+				local ballot = {};
+				for k, v in pairs(cfg) do ballot[k] = v; end
+				ballot.DiploRacer, ballot.ParticipationDenial = false, false;
+				cfg = ballot;
+			end
 			-- ★★★★★ NINE HUNDRED AND SIXTY-ONE RESOLUTIONS, ONE VOTE EVERY TIME.
 			--
 			-- The ballot below has reported `spent 264-924` on every session
@@ -35186,6 +35206,7 @@ local function tick()
 			end
 			-- Equal DVP totals use score rather than arbitrary PlayerManager order.
 			local leader, leaderPoints, leaderScore = CivvisSelectCongressLeader(candidates);
+			local reservePoints = diplomaticOff and 0 or leaderPoints;
 			-- ★★★ AND WHO THE PENALTY BALLOTS SHOULD PUNISH. The culture race is
 			-- a rival's visiting tourists over the highest domestic count it has
 			-- to clear, which is the engine's own formula and reads off the same
@@ -35214,8 +35235,8 @@ local function tick()
 					local tourists = tonumber(try(function()
 						return Players[c.id]:GetCulture():GetTouristsTo();
 					end, 0)) or 0;
-					local culture = (against > 0) and (100 * tourists / against) or 0;
-					local diplo = 100 * (tonumber(c.points) or 0) / 20;
+					local culture = not cultureOff and against > 0 and (100 * tourists / against) or 0;
+					local diplo = diplomaticOff and 0 or 100 * (tonumber(c.points) or 0) / 20;
 					c.culture = culture;
 					c.progress = (culture > diplo) and culture or diplo;
 					if c.progress > 100 then c.progress = 100; end
@@ -35271,7 +35292,11 @@ local function tick()
 					-- would otherwise flip its B into an A on the racer's project.
 					local racerSlowed = false;
 					local targets = r.PossibleTargets or {};
-					if rtype == "WC_RES_DIPLOVICTORY" then
+					if rtype == "WC_RES_DIPLOVICTORY" and diplomaticOff then
+						-- Still submit the mandatory free vote if the host offers it.
+						envoyTally.dv_prediction = nil;
+						mode = "free";
+					elseif rtype == "WC_RES_DIPLOVICTORY" then
 						-- See `CivvisCongressDenialTarget`: never the default, us.
 						option, selection = CivvisCongressDenialTarget(targets, leader,
 							candidates, pid, 2, selection);
@@ -35547,7 +35572,7 @@ local function tick()
 						-- `RacerJoinsTheField = false`.
 						if counter and CivvisCongressRacer(cfg) and cfg.RacerJoinsTheField ~= false
 								and CivvisCultureEmbargoVotes(rtype, threat, candidates, favor, costs,
-									leaderPoints, envoyTally.wc_last_a, cfg) < 2 then
+									reservePoints, envoyTally.wc_last_a, cfg) < 2 then
 							counter = false;
 						end
 						if counter then
@@ -35644,7 +35669,7 @@ local function tick()
 					elseif option == 2 and tonumber(targets[selection]) == threat then
 						-- See `CivvisCultureEmbargoVotes`.
 						local want, price = CivvisCultureEmbargoVotes(rtype, threat, candidates,
-							favor, costs, leaderPoints, envoyTally.wc_last_a, cfg);
+							favor, costs, reservePoints, envoyTally.wc_last_a, cfg);
 						if want > 1 then
 							votes = want;
 							favor = favor - price;
@@ -35700,6 +35725,7 @@ local function tick()
 					envoyTally.wc_cast_join = nil;
 					do
 						local castOK, co, cs, cn, castRecord = pcall(CivvisWcJoinCast, {
+							diplomaticOff = diplomaticOff,
 							rtype = rtype, review = try(function() return wc:GetReview(pid); end, nil),
 							targets = targets, pid = pid, option = option, selection = selection,
 							votes = votes, config = cfg, dv = rtype == "WC_RES_DIPLOVICTORY",
