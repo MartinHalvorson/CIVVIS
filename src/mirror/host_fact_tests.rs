@@ -32,6 +32,7 @@ fn host_grass(x: i32, y: i32) -> Plot {
         vis: false,
         flooded: None,
         submerged: None,
+        fo: None,
     }
 }
 

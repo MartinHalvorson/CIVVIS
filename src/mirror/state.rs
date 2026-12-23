@@ -204,7 +204,8 @@ pub struct StateEnvoyCount {
 }
 
 /// The host's climate, as `GameClimate` answers the shipped ClimateScreen.
-/// `level` is `GetClimateChangeLevel` (0–7), -1 when it could not be read;
+/// `level` is `GetClimateChangeLevel` (0 up, past 30 in a long game), -1 when
+/// it could not be read; CO2 is in the host's points (`Game::CO2_PER_POINT`);
 /// every other field is `None` where its accessor was missing.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateClimate {

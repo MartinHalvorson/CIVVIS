@@ -57,6 +57,7 @@ next publish and nothing here is committed as a copy.
 
 from __future__ import annotations
 
+import bisect
 import collections
 import datetime
 import json
@@ -106,6 +107,15 @@ WINDOW_GAMES = 50
 #: How far back it reaches for them: games from before a long stop are not how
 #: fast the lane plays now.
 REACH_DAYS = 28
+
+#: A week was slower than what came after it when its median is slower by more
+#: than this part of it, and by more than luck gives (`STILL_Z`, the normal
+#: score of a rank-sum test). Both, because five hundred games of a week tell
+#: two parts in a hundred apart and eight games cannot tell ten.
+STILL_PART, STILL_Z = 0.05, 2.5
+
+#: The days a time has to have stood still before the page says it has.
+STILL_DAYS = 21
 
 #: How a game that counts ended: in a victory, ours or a rival's.
 COMPLETE = {"win", "rival_victory"}
@@ -300,6 +310,53 @@ def reading(games: list[dict], day: str) -> list[dict]:
     return [game for game in held if game["day"] >= since]
 
 
+def _slower(week: list[float], later: list[float]) -> bool:
+    """Whether a week's times are slower than those that came after it
+    (`STILL_PART`, `STILL_Z`)."""
+    if percentile(sorted(week), 50) <= (1 + STILL_PART) * percentile(sorted(later), 50):
+        return False
+    ordered, n, m = sorted(later), len(week), len(later)
+    over = sum((bisect.bisect_left(ordered, one) + bisect.bisect_right(ordered, one)) / 2 for one in week)
+    return over - n * m / 2 > STILL_Z * math.sqrt(n * m * (n + m + 1) / 12)
+
+
+def still(times: list[tuple[str, float]]) -> dict | None:
+    """How long a time has stood still: from when no week has been slower than
+    the weeks after it, back from the newest reading. `times` are days and
+    seconds, in any order.
+
+    `since` is the first day of that stretch, and `low` and `high` the fastest
+    and the slowest of its weeks, at their medians. A week under `MIN_GAMES`
+    readings neither ends it nor counts. `None` where it is under `STILL_DAYS`
+    long, or is the whole record, which then never got faster.
+
+    A pace from the first week to the last says nothing of this: on 2026-12-23
+    a computer control game read "2.9x faster in 20 weeks, halving every 13
+    weeks", and none of it had come in the last six."""
+    if not times:
+        return None
+    newest = datetime.date.fromisoformat(max(day for day, _ in times))
+    weeks: dict[int, list[tuple[str, float]]] = collections.defaultdict(list)
+    for day, seconds in times:
+        weeks[(newest - datetime.date.fromisoformat(day)).days // 7].append((day, seconds))
+    later: list[float] = []
+    middles: list[float] = []
+    since, ended = newest.isoformat(), False
+    for back in sorted(weeks):
+        held = [seconds for _, seconds in weeks[back]]
+        if len(held) < MIN_GAMES:
+            continue
+        if later and _slower(held, later):
+            ended = True
+            break
+        later += held
+        middles.append(percentile(sorted(held), 50))
+        since = min(day for day, _ in weeks[back])
+    if not ended or (newest - datetime.date.fromisoformat(since)).days + 1 < STILL_DAYS:
+        return None
+    return {"since": since, "low": round(min(middles), 3), "high": round(max(middles), 3)}
+
+
 def by_hand(source: pathlib.Path) -> float | None:
     """The seconds of one game played by hand: the newest reading of the
     speed timeline's first stop, the one every multiplier is measured
@@ -326,8 +383,10 @@ def record(
     day (`lately`: how many games it holds, the middle one's seconds and the
     middle one's seconds a turn, and the days it spans; see `reading`). `week`
     is that reading now, and `first` the summary of the first `WINDOW_DAYS`
-    days of the record, each with the days it spans (`from`, `to`). `all` counts every game, and the games left
-    out for having no time (`untimed`). `by_hand` is the seconds of a game
+    days of the record, each with the days it spans (`from`, `to`). `still` is
+    since when neither has got faster (`still`): a `game`, and a `turn` of it.
+    `all` counts every game, and the games left out for having no time
+    (`untimed`). `by_hand` is the seconds of a game
     played by hand, for the multiplier. The games on a busy computer are in
     none of these: `busy` is the days that had any, each a `summary` of them.
     """
@@ -372,6 +431,10 @@ def record(
         "busy": [{"day": day, **summary(played)} for day, played in sorted(daily([game for game in timed if game["busy"]]).items())],
         "week": window(reading(games, newest)),
         "first": window([game for game in games if game["day"] <= until]),
+        "still": {
+            "game": still([(game["day"], game["seconds"]) for game in games]),
+            "turn": still([(game["day"], game["seconds"] / game["turns"]) for game in games if game.get("turns")]),
+        },
         "all": {"games": len(games), "from": oldest, "to": newest, "untimed": untimed, "clocked": sum(1 for game in games if game["clocked"])},
     }
 

@@ -4,7 +4,7 @@ if not civvisGame then
     if ExposedMembers then
         ExposedMembers.CivvisRivalsObserve = nil
         ExposedMembers.CivvisRivalsBeyond = nil
-        ExposedMembers.CivvisRivalsBeyondCivics = nil
+        ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = nil, nil
         ExposedMembers.CivvisRivalsWars = nil
         ExposedMembers.CivvisRivalsCards = nil
         ExposedMembers.CivvisRivalsCities = nil
@@ -47,37 +47,14 @@ local function beyond(id)
     end
     return list
 end
--- The Future Era civic a diplomatic rival still needs (`CIVIC_GLOBAL_WARMING_MITIGATION`),
--- as far as the live tree shows it to that rival (CivicsTree.lua:1423-1424, :1619-1623;
--- CivilopediaPage_Civic.lua:16). While something on the way is still hidden,
--- Information Era civics count too: finishing those is what uncovers it.
-local function beyondCivics(id)
-    local gameCulture = Game.GetCulture and Game.GetCulture()
-    local culture = Players[id] and Players[id]:GetCulture()
-    if not (gameCulture and gameCulture.GetActiveCivicNodes and culture) then return {} end
-    local needs, list, seen, hidden = {}, {}, {}, false
-    for _, node in ipairs(gameCulture:GetActiveCivicNodes() or {}) do
-        local info = GameInfo.Civics[node.CivicType]
-        if info then needs[info.Index] = node.PrereqCivicTypes end
-    end
-    local function need(index)
-        if seen[index] or culture:HasCivic(index) then return end
-        seen[index] = true
-        if culture.IsCivicRevealed and not culture:IsCivicRevealed(index) then hidden = true return end
-        list[#list+1] = index
-        for _, prereq in ipairs(needs[index] or {}) do
-            local info = GameInfo.Civics[prereq]
-            if info then need(info.Index) end
-        end
-    end
-    local goal = GameInfo.Civics.CIVIC_GLOBAL_WARMING_MITIGATION
-    if goal and not culture:HasCivic(goal.Index) then need(goal.Index) end
-    if hidden then
-        for row in GameInfo.Civics() do
-            if row.EraType == "ERA_INFORMATION" then need(row.Index) end
-        end
-    end
-    return list
+-- Whether the civic chooser offers a civic to this rival now (CivicsChooser.lua:68).
+local function civicOpen(id, index)
+    return Players[id]:GetCulture():CanProgress(index)
+end
+-- Whether its present government is one of the last two tiers.
+local function modern(id)
+    local row = GameInfo.Governments[Players[id]:GetCulture():GetCurrentGovernment()]
+    return row ~= nil and (row.Tier == "Tier3" or row.Tier == "Tier4")
 end
 -- The war one rival may declare on another player now, by the check behind the
 -- buttons of the diplomacy screen (DiplomacyStatementSupport.lua:167). The ones
@@ -94,7 +71,7 @@ if ExposedMembers then
     ExposedMembers.CivvisRivalsWars = wars
     ExposedMembers.CivvisRivalsObserve = observe
     ExposedMembers.CivvisRivalsBeyond = beyond
-    ExposedMembers.CivvisRivalsBeyondCivics = beyondCivics
+    ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = civicOpen, modern
     ExposedMembers.CivvisRivalsCards = chooseCards
     ExposedMembers.CivvisRivalsCities = directCities
 end

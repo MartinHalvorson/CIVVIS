@@ -75,11 +75,33 @@ fn keep_ties_and_ignore_isolated_units_civilians_and_casualties() {
 }
 
 #[test]
+fn keep_each_rivals_limit_on_the_offer_that_moved() {
+    // Fukushima (30/30), Hattin (13/0) and Tenochtitlan (0/10).
+    for (gold, first, next) in [(120, 30, 30), (55, 13, 0), (41, 0, 10), (5000, 0, 300)] {
+        let mut state = board(&[&[3], &[13, 14]]);
+        state.gold = gold;
+        let mut batch = [offer(4), offer(5)];
+        batch[0].pos = Some((first, 0));
+        batch[1].pos = Some((next, 0));
+        assert_eq!(prioritize(&state, &mut batch, distance), Some(5));
+        assert_eq!((batch[0].subject, batch[0].pos), (Some(5), Some((next, 0))));
+        assert_eq!(
+            (batch[1].subject, batch[1].pos),
+            (Some(4), Some((first, 0)))
+        );
+    }
+}
+
+#[test]
 fn do_not_cross_other_orders_or_reprice_a_deal() {
-    let state = board(&[&[], &[3, 4]]);
+    let mut state = board(&[&[], &[3, 4]]);
+    state.gold = 120;
     for (kind, pos, rival) in [
         ("buy", None, 4),
         ("peace", Some((20, 0)), 4),
+        ("peace", Some((31, 0)), 4),
+        ("peace", Some((-1, 0)), 4),
+        ("peace", Some((30, 1)), 4),
         ("peace", Some((0, 1)), 4),
         ("peace", None, 33),
     ] {

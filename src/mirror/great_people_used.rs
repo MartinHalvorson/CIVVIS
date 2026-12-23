@@ -18,7 +18,7 @@
 //! them all: Ethiopia's Libraries read 1 Science short from the resume on,
 //! which is Hypatia. So the earlier runs of the same game are read too.
 
-use super::{line_ranges_containing, lines_through, HostStepCtx};
+use super::{line_ranges_containing, lines_through, HostStepCtx, StateSnapshot};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -36,7 +36,7 @@ struct Row {
 
 /// One row that says somebody was used. The name is CIVVIS's own.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Used {
+struct Used {
     turn: Option<u32>,
     name: String,
     at: Option<(i32, i32)>,
@@ -62,9 +62,10 @@ fn used(line: &str) -> Option<Used> {
 
 /// The activations in this log before the state row that starts at
 /// `state_start`, after those of the runs this one goes on from.
-pub(super) fn through(path: &Path, raw: &str, state_start: usize) -> Vec<Used> {
-    let mut all = earlier_runs(path, raw);
-    all.extend(lines_through(raw, "\"gp\"", state_start).filter_map(used));
+pub(super) fn through(path: &Path, raw: &str, state_start: usize) -> UsedGreatPeople {
+    let mut all = UsedGreatPeople::before(path, raw);
+    all.0
+        .extend(lines_through(raw, "\"gp\"", state_start).filter_map(used));
     all
 }
 
@@ -72,13 +73,13 @@ pub(super) fn through(path: &Path, raw: &str, state_start: usize) -> Vec<Used> {
 /// (`activated_by_civvis`) and by the mod's own driver (`activated`), and
 /// nobody with a lasting bonus for the empire can be used a second time: a set
 /// is the count.
-pub(super) fn names(all: &[Used]) -> BTreeSet<String> {
+fn names(all: &[Used]) -> BTreeSet<String> {
     all.iter().map(|used| used.name.clone()).collect()
 }
 
 /// Where each was activated, AXIAL. Roebling has two charges, one for each of
 /// two cities or both for one, so an activation counts once for its turn.
-pub(super) fn places(all: &[Used]) -> Vec<(String, crate::Pos)> {
+fn places(all: &[Used]) -> Vec<(String, crate::Pos)> {
     let once: BTreeSet<&Used> = all
         .iter()
         .filter(|used| used.turn.is_some() && used.at.is_some())
@@ -89,6 +90,29 @@ pub(super) fn places(all: &[Used]) -> Vec<(String, crate::Pos)> {
             Some((used.name.clone(), crate::hex::offset_to_axial(x, y)))
         })
         .collect()
+}
+
+/// The same record for a reader that goes through a log row by row, which is
+/// how `live_divergence` compares every turn of a game.
+#[derive(Default)]
+pub struct UsedGreatPeople(Vec<Used>);
+
+impl UsedGreatPeople {
+    /// Those of the runs the log at `path` goes on from.
+    pub fn before(path: &Path, raw: &str) -> Self {
+        Self(earlier_runs(path, raw))
+    }
+
+    /// A row of this log. Any but an activation changes nothing.
+    pub fn observe(&mut self, line: &str) {
+        self.0.extend(used(line));
+    }
+
+    /// Put everyone used so far on `state`.
+    pub fn record_on(&self, state: &mut StateSnapshot) {
+        state.great_people_used = names(&self.0);
+        state.great_people_used_at = places(&self.0);
+    }
 }
 
 /// `<runs>/<game>-cont2/events.jsonl` goes on from `<game>-cont1`, and that

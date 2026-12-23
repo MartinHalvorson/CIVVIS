@@ -1090,7 +1090,7 @@ impl Game {
         let (need_city_heal, need_encampment_heal, need_fort_heal) = {
             let city = &self.cities[&cid];
             (
-                city.hp < 200,
+                city.hp < 200 && !city.center_pillaged,
                 !city.encampment_pillaged && city.encampment_hp < 100,
                 city.defending_districts
                     .iter()

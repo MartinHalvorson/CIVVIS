@@ -7596,6 +7596,11 @@ pub struct City {
     pub encampment_last_attacked: u32,
     #[serde(default)]
     pub encampment_pillaged: bool,
+    /// The City Center itself lies in ruins: it heals nothing, and its
+    /// buildings stay broken, until the district is repaired. A nuclear strike
+    /// does this on the host (`docs/FIDELITY.md`, "A ruined City Center").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub center_pillaged: bool,
     /// Independent state for defending districts outside the Encampment family.
     #[serde(default)]
     pub defending_districts: Vec<DefendingDistrict>,
@@ -9941,6 +9946,10 @@ pub enum Action {
     RepairImprovement {
         unit: u32,
     },
+    /// Spend one build charge to end the fallout on the unit's own tile.
+    ClearContamination {
+        unit: u32,
+    },
     CoastalRaid {
         unit: u32,
         target: Pos,
@@ -10513,7 +10522,8 @@ pub struct GameOptions {
     pub ai_yield_rung: Option<String>,
     /// ⭐ The percentage every handicapped AI seat pays for the four space
     /// projects (Earth Satellite, Moon Landing, Mars Colony, Exoplanet
-    /// Expedition), over their ordinary cost. `None` — the default, and every
+    /// Expedition) and, since 2026-12-23, the laser stations, over their
+    /// ordinary cost. `None` — the default, and every
     /// live game — is 100. A calibration knob for `gene_screen
     /// --rival-victory-pace`: the native rival converts its science into a
     /// launch faster than the live Firaxis AI does. See
@@ -10525,6 +10535,13 @@ pub struct GameOptions {
     /// is 100. A calibration knob for `gene_screen --rival-late-science`: the
     /// native rival out-researches the live Firaxis AI from about turn 100.
     pub ai_late_science_pct: Option<u32>,
+    /// ⭐ The handicapped AI majors make the Production, Science and Culture a
+    /// citizen that Civilization VI's own AI makes at this level and turn,
+    /// whatever genome they play. `None` — the default, and every live game —
+    /// leaves them the rung's percentage. `Some(Default::default())` turns it
+    /// on; the engine then moves the factors once a turn. A calibration knob
+    /// for `gene_screen --rival-live-yields`; see `rival_yield_curve`.
+    pub ai_yield_curve: Option<RivalYieldCurve>,
     /// ⭐ The techs a handicapped AI major must know before it may start one
     /// of the four space projects. `None` — the default, and every live game —
     /// is no floor. A calibration knob for `gene_screen --rival-space-floor`:
@@ -10698,6 +10715,7 @@ impl GameOptions {
             ai_yield_rung: None,
             ai_space_project_cost_pct: None,
             ai_late_science_pct: None,
+            ai_yield_curve: None,
             ai_space_tech_floor: None,
             ai_leaves_the_statue: false,
             ai_statue_opens: None,
@@ -11671,7 +11689,8 @@ pub struct HostMirror {
     /// `CalculateOriginYield…` sum, exported while a route slot is open.
     /// Distinct from [`Game::observed_route_yields`], which is for ACTIVE
     /// routes and stands in for the model inside `city_yields`; this one is
-    /// read by the trader-destination chooser. Empty on a native game.
+    /// read by the trader-destination chooser. A native game leaves it empty
+    /// and fills it on each seat's decision view (`player_view/route_quotes.rs`).
     pub observed_route_options: Arc<BTreeMap<(u32, u32), crate::rules::Yields>>,
     /// The host's climate readings beyond the phase itself: the world's CO2,
     /// the temperature, the sea-level and disaster forecasts
@@ -11851,6 +11870,12 @@ pub struct Game {
     /// saw when the board was taken. See `rival_unit_sight`.
     #[serde(skip)]
     observed_by: Option<usize>,
+    /// On a seat's decision view, what a concert at each revealed rival
+    /// district would play for: the best concert building standing there.
+    /// The view's rival cities carry no buildings. Empty on the committed
+    /// board. See `player_view/concert_halls.rs`.
+    #[serde(skip)]
+    concert_halls: BTreeMap<Pos, f64>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.
@@ -11906,6 +11931,10 @@ pub struct Game {
     /// `GameOptions::ai_late_science_pct`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_late_science_pct: Option<u32>,
+    /// Where the handicapped AI seats' yields stand on the live curve. See
+    /// `GameOptions::ai_yield_curve`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_yield_curve: Option<RivalYieldCurve>,
     /// The techs a handicapped AI major needs before a space project. See
     /// `GameOptions::ai_space_tech_floor`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12302,6 +12331,8 @@ struct GameSer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_late_science_pct: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_yield_curve: Option<RivalYieldCurve>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_space_tech_floor: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ai_leaves_the_statue: bool,
@@ -12594,6 +12625,7 @@ impl From<GameSer> for Game {
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
             observed_by: None,
+            concert_halls: BTreeMap::new(),
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng: s.rng,
@@ -12607,6 +12639,7 @@ impl From<GameSer> for Game {
             ai_yield_rung: s.ai_yield_rung,
             ai_space_project_cost_pct: s.ai_space_project_cost_pct,
             ai_late_science_pct: s.ai_late_science_pct,
+            ai_yield_curve: s.ai_yield_curve,
             ai_space_tech_floor: s.ai_space_tech_floor,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
             ai_statue_opens: s.ai_statue_opens,
@@ -12917,6 +12950,7 @@ impl From<Game> for GameSer {
             ai_yield_rung: g.ai_yield_rung,
             ai_space_project_cost_pct: g.ai_space_project_cost_pct,
             ai_late_science_pct: g.ai_late_science_pct,
+            ai_yield_curve: g.ai_yield_curve,
             ai_space_tech_floor: g.ai_space_tech_floor,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
             ai_statue_opens: g.ai_statue_opens,
@@ -13295,6 +13329,7 @@ impl Game {
             ai_yield_rung,
             ai_space_project_cost_pct,
             ai_late_science_pct,
+            ai_yield_curve,
             ai_space_tech_floor,
             ai_leaves_the_statue,
             ai_statue_opens,
@@ -13451,6 +13486,7 @@ impl Game {
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
             observed_by: None,
+            concert_halls: BTreeMap::new(),
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng,
@@ -13464,6 +13500,7 @@ impl Game {
             ai_yield_rung,
             ai_space_project_cost_pct,
             ai_late_science_pct,
+            ai_yield_curve,
             ai_space_tech_floor,
             ai_leaves_the_statue,
             ai_statue_opens,
@@ -14254,12 +14291,14 @@ impl Game {
     }
 
     /// The factor on `project`'s cost for `pid`: `ai_space_project_cost_pct`
-    /// over 100 for one of the four space projects built by a handicapped AI
-    /// major, else 1. Always 1 when the option is unset, which every live game
+    /// over 100 for a space race project (the four launches and the laser
+    /// stations) built by a handicapped AI major, else 1. Always 1 when the option is unset, which every live game
     /// and every save written before it is.
     pub fn space_project_cost_scale(&self, pid: usize, project: &str) -> f64 {
         match self.ai_space_project_cost_pct {
-            Some(pct) if Self::is_space_project(project) && self.calibrated_rival_seat(pid) => {
+            Some(pct)
+                if Self::is_space_race_project(project) && self.calibrated_rival_seat(pid) =>
+            {
                 f64::from(pct) / 100.0
             }
             _ => 1.0,
@@ -14464,7 +14503,7 @@ impl Game {
                 pct.science = (100.0 + pct.science) * f64::from(keep) / 100.0 - 100.0;
             }
         }
-        pct
+        self.on_the_live_curve(pct)
     }
 
     /// Everything bought with a stockpiled yield scales by the game speed:
@@ -19497,6 +19536,7 @@ impl Game {
                 return;
             }
             self.turn += 1;
+            self.follow_live_yields();
             self.process_climate();
             self.process_disasters();
             self.process_meteors();
@@ -19779,6 +19819,8 @@ mod government_deck;
 
 #[cfg(test)]
 mod district_mechanics;
+mod rival_yield_curve;
+pub use rival_yield_curve::RivalYieldCurve;
 
 #[cfg(test)]
 mod diplomatic_relations_tests;
