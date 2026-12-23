@@ -25,7 +25,60 @@ pub(crate) fn terrestrial_laser_key(city: u32) -> String {
     format!("terrestrial_laser:{city}")
 }
 
+/// One plant that burns fuel, on the turn its owner's cities are powered.
+struct FuelPlant {
+    /// Its row of the fuels.
+    fuel: usize,
+    at: Pos,
+    /// Power from one unit of fuel here, its Governor's share included.
+    power: f64,
+    /// Cities within its reach that lack Power.
+    reaches: usize,
+    /// Power made here this turn that no city has taken.
+    spare: f64,
+}
+
 impl Game {
+    /// Every plant of `pid`'s that can burn one of `fuels`, city by city.
+    fn fuel_plants(
+        &self,
+        pid: usize,
+        cities: &[u32],
+        fuels: &[(&str, &str, f64, f64, i32)],
+    ) -> Vec<FuelPlant> {
+        let mut plants = Vec::new();
+        for id in cities {
+            let source = &self.cities[id];
+            for (fuel, (_, plant, power, _, _)) in fuels.iter().enumerate() {
+                if !self.city_has_active_building_family(source, Name::new(plant)) {
+                    continue;
+                }
+                let Some(at) = self
+                    .city_active_district_family_position(source, crate::name!("industrial_zone"))
+                else {
+                    continue;
+                };
+                let bonus =
+                    self.governor_effect(pid, *id, crate::name!("power_per_resource_bonus"));
+                plants.push(FuelPlant {
+                    fuel,
+                    at,
+                    power: power + bonus,
+                    reaches: 0,
+                    spare: 0.0,
+                });
+            }
+        }
+        plants
+    }
+
+    /// What a unit of fuel emits beside Standard speed. Online, where a build
+    /// costs half, counts double: one coal reads 6.56 points on the host's
+    /// climate screen, twice 4 Power at 820.
+    pub(super) fn emissions_factor(&self) -> f64 {
+        100.0 / f64::from(self.game_speed.cost_percent())
+    }
+
     pub fn city_power_demand(&self, city: &City) -> f64 {
         city.buildings
             .iter()
@@ -225,15 +278,13 @@ impl Game {
     /// fuel. Equal-efficiency fuels follow the Civilopedia tie breakers:
     /// largest stockpile, highest income, then most advanced resource.
     ///
-    /// Each city draws the fraction of a unit its shortfall needs, and the
-    /// empire burns each fuel once a turn, rounded up to whole units. The
-    /// host does the same. In civvis-t12-20261215T123133Z six cities drew 25
-    /// to 31 Power from coal at t151-t158, and the stockpile fell by income
-    /// minus 7 or 8 a turn (ceil(25/4) = 7, ceil(31/4) = 8). Rounding each
-    /// city up would have burned 10 to 12. Over 173 turn pairs of 25 live
-    /// coal-only Deity games, the pooled burn exceeded the observed burn in
-    /// 5. The per-city burn exceeded it in 52, which other coal draws (unit
-    /// upkeep) cannot explain.
+    /// Fuel burns in whole units at one plant, and the Power a unit makes over
+    /// what its city lacks goes to any other city that plant reaches. Two
+    /// cities lacking 2 Power each burn 1 coal beside one plant and 2 beside
+    /// two plants six tiles from everything else (civvis-t12-20261222T180605Z
+    /// t145). Over 313 logged pairs of turns that gave the host's burn on 261,
+    /// rounding once for the whole empire on 253, and city by city on 60.
+    /// `docs/FIDELITY.md`, "What burning fuel emits", has the rest.
     pub(super) fn process_power(&mut self, pid: usize) {
         self.players[pid].city_power.clear();
         self.players[pid].power_fuel_consumed.clear();
@@ -241,7 +292,6 @@ impl Game {
             return;
         }
 
-        let city_ids = self.player_city_ids(pid);
         let fuel_specs: Vec<(&str, &str, f64, f64, i32)> = ["uranium", "oil", "coal"]
             .into_iter()
             .filter_map(|resource| {
@@ -249,100 +299,115 @@ impl Game {
                     .map(|(plant, power, co2, priority)| (resource, plant, power, co2, priority))
             })
             .collect();
-        // Units of each fuel the empire's cities have drawn this turn.
-        let mut drawn: BTreeMap<&str, f64> = BTreeMap::new();
+        let city_ids = self.player_city_ids(pid);
+        let mut plants = self.fuel_plants(pid, &city_ids, &fuel_specs);
 
+        // What every city still lacks, and the plants that reach it.
+        let mut short: Vec<(u32, f64, Vec<usize>)> = Vec::new();
         for city_id in city_ids {
             let city = &self.cities[&city_id];
             let demand = self.city_power_demand(city);
-            let mut supply = self.city_renewable_power(city);
-            let project_fully_powers = self.city_project_fully_powers(city);
-            if project_fully_powers {
+            let supply = self.city_renewable_power(city);
+            if self.city_project_fully_powers(city) {
                 self.players[pid]
                     .city_power
                     .insert(city_id, supply.max(demand));
                 continue;
             }
-            let mut remaining = (demand - supply).max(0.0);
-            let mut candidates: Vec<(&str, f64, f64, i32)> = fuel_specs
-                .iter()
-                .filter_map(|(resource, plant, power, co2, advanced)| {
-                    let bonus = self
-                        .cities
-                        .values()
-                        .filter_map(|source| {
-                            if source.owner != pid
-                                || !self.city_has_active_building_family(source, Name::new(plant))
-                            {
-                                return None;
-                            }
-                            self.city_active_district_family_position(
-                                source,
-                                crate::name!("industrial_zone"),
-                            )
-                            .filter(|position| self.wdist(*position, city.pos) <= 6)
-                            .map(|_| {
-                                self.governor_effect(
-                                    pid,
-                                    source.id,
-                                    crate::name!("power_per_resource_bonus"),
-                                )
-                            })
-                        })
-                        .fold(None::<f64>, |best, candidate| {
-                            Some(best.map_or(candidate, |current| current.max(candidate)))
-                        })?;
-                    Some((*resource, *power + bonus, *co2, *advanced))
-                })
-                .collect();
-            candidates.sort_by_shared(|a, b| {
-                b.1.partial_cmp(&a.1)
-                    .unwrap()
-                    .then_with(|| {
-                        self.strategic_stockpile(pid, Name::new(b.0))
-                            .partial_cmp(&self.strategic_stockpile(pid, Name::new(a.0)))
-                            .unwrap()
-                    })
-                    .then_with(|| {
-                        self.strategic_resource_rate(pid, b.0)
-                            .partial_cmp(&self.strategic_resource_rate(pid, a.0))
-                            .unwrap()
-                    })
-                    .then_with(|| b.3.cmp(&a.3))
-            });
-
-            for (resource, power_per_unit, _, _) in candidates {
-                if remaining <= f64::EPSILON {
-                    break;
+            let lacking = (demand - supply).max(0.0);
+            if lacking > f64::EPSILON {
+                let reach: Vec<usize> = (0..plants.len())
+                    .filter(|&plant| self.wdist_capped(plants[plant].at, city.pos, 6) <= 6)
+                    .collect();
+                if !reach.is_empty() {
+                    for &plant in &reach {
+                        plants[plant].reaches += 1;
+                    }
+                    short.push((city_id, lacking, reach));
                 }
-                let stock = self.strategic_stockpile(pid, Name::new(resource));
-                let already = drawn.get(resource).copied().unwrap_or(0.0);
-                let available = stock.floor() - already;
-                if available <= f64::EPSILON {
-                    continue;
-                }
-                let units = (remaining / power_per_unit).min(available);
-                *drawn.entry(resource).or_insert(0.0) += units;
-                let generated = units * power_per_unit;
-                supply += generated;
-                remaining = (remaining - generated).max(0.0);
             }
             self.players[pid].city_power.insert(city_id, supply);
         }
+        // A city with one plant in reach has no choice, so it goes first and
+        // the others find what it leaves over.
+        short.sort_by_key(|(_, _, reach)| reach.len());
 
+        // Units of each fuel burnt this turn, beside `fuel_specs`.
+        let mut burnt = vec![0.0; fuel_specs.len()];
+        for (city_id, lacking, reach) in short {
+            let mut remaining = lacking;
+            let mut by_spare = reach.clone();
+            by_spare.sort_by_shared(|&a, &b| plants[a].spare.total_cmp(&plants[b].spare));
+            for plant in by_spare {
+                let taken = plants[plant].spare.min(remaining);
+                plants[plant].spare -= taken;
+                remaining -= taken;
+            }
+            // The plant each fuel would burn in: the most Power from a unit,
+            // then the one that reaches the most cities.
+            let mut candidates: Vec<usize> = (0..fuel_specs.len())
+                .filter_map(|fuel| {
+                    reach
+                        .iter()
+                        .copied()
+                        .filter(|&plant| plants[plant].fuel == fuel)
+                        .reduce(|best, plant| {
+                            let (one, other) = (&plants[best], &plants[plant]);
+                            let better = other
+                                .power
+                                .total_cmp(&one.power)
+                                .then(other.reaches.cmp(&one.reaches));
+                            if better.is_gt() {
+                                plant
+                            } else {
+                                best
+                            }
+                        })
+                })
+                .collect();
+            candidates.sort_by_shared(|&a, &b| {
+                let (one, other) = (&fuel_specs[plants[a].fuel], &fuel_specs[plants[b].fuel]);
+                plants[b]
+                    .power
+                    .total_cmp(&plants[a].power)
+                    .then_with(|| {
+                        self.strategic_stockpile(pid, Name::new(other.0))
+                            .total_cmp(&self.strategic_stockpile(pid, Name::new(one.0)))
+                    })
+                    .then_with(|| {
+                        self.strategic_resource_rate(pid, other.0)
+                            .total_cmp(&self.strategic_resource_rate(pid, one.0))
+                    })
+                    .then_with(|| other.4.cmp(&one.4))
+            });
+            for plant in candidates {
+                if remaining <= f64::EPSILON {
+                    break;
+                }
+                let FuelPlant { fuel, power, .. } = plants[plant];
+                let stock = self.strategic_stockpile(pid, Name::new(fuel_specs[fuel].0));
+                // 1e-9 keeps a float sum from asking for one unit more.
+                let units = (remaining / power - 1e-9)
+                    .ceil()
+                    .min(stock.floor() - burnt[fuel])
+                    .max(0.0);
+                burnt[fuel] += units;
+                let generated = units * power;
+                let taken = generated.min(remaining);
+                plants[plant].spare += generated - taken;
+                remaining -= taken;
+            }
+            *self.players[pid].city_power.entry(city_id).or_insert(0.0) += lacking - remaining;
+        }
+
+        let emissions = self.emissions_factor();
         let mut emitted = 0.0;
         let mut total_consumed = 0.0;
-        for (resource, _, power, co2_per_power, _) in &fuel_specs {
-            let Some(units) = drawn.get(resource) else {
-                continue;
-            };
-            let stock = self.strategic_stockpile(pid, Name::new(resource));
-            // A drawn fraction burns a whole unit. 1e-9 keeps a float sum such
-            // as 0.25 * 4 from rounding up to a second unit.
-            let consumed = (units - 1e-9).ceil().clamp(0.0, stock.floor());
+        for (&consumed, (resource, _, power, co2_per_power, _)) in burnt.iter().zip(&fuel_specs) {
             if consumed <= 0.0 {
                 continue;
             }
+            let stock = self.strategic_stockpile(pid, Name::new(resource));
             self.players[pid]
                 .strategic_resources
                 .insert(Name::new(resource), stock - consumed);
@@ -351,7 +416,7 @@ impl Game {
                 .entry(resource.to_string())
                 .or_insert(0.0) += consumed;
             total_consumed += consumed;
-            emitted += consumed * power * co2_per_power;
+            emitted += consumed * power * co2_per_power * emissions;
         }
 
         self.players[pid].co2_emissions += emitted;

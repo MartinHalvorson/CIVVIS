@@ -48,6 +48,8 @@ mod capital_identity;
 mod cities;
 use cities::*;
 mod city_power;
+mod climate_history;
+pub use climate_history::note_rivals_since;
 mod dedication_history;
 mod great_people;
 use great_people::*;
@@ -3716,6 +3718,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     if state.dedication_choices.is_some_and(|choices| choices > 0) {
         state.observed_dedication_activity = dedication_history::through(&raw, state.turn);
     }
+    climate_history::note_rivals(&raw, best_start, &mut state);
     state.refused_sites = refused_sites_of_kind_through(path, "found_refused", turn);
     (state.refused_improves, state.refused_improvement_names) =
         refused_improvements_through(path, turn);

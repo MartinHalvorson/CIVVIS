@@ -1029,7 +1029,10 @@ impl Game {
     /// fallen as emitting nothing. Of 69 logged turns where ours were the
     /// world's only emissions the live host charged exactly this on 54, and 1
     /// more on 15 where the log rounds what we emitted.
-    pub(in crate::game) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
+    ///
+    /// A mirrored rival burns nothing on our board, so there the rivals' share
+    /// is what the host's world total grew by without us.
+    pub(crate) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
         let majors = self
             .players
             .iter()
@@ -1043,6 +1046,13 @@ impl Game {
         }
         if civilizations == 0 {
             return 0.0;
+        }
+        if let Some(rivals) = self
+            .observed_climate
+            .as_ref()
+            .and_then(|climate| climate.co2_rivals_per_turn)
+        {
+            emitted = self.players[0].co2_this_turn + rivals;
         }
         let average = emitted / civilizations as f64;
         let pollution_points_above_average =
