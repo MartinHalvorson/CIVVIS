@@ -1305,6 +1305,7 @@
   "ancestral_hall": {
     "cost": 150,
     "district": "government_plaza",
+    "government_tier": 1,
     "excludes": [
       "audience_chamber",
       "warlords_throne"
@@ -1318,6 +1319,7 @@
   "audience_chamber": {
     "cost": 150,
     "district": "government_plaza",
+    "government_tier": 1,
     "excludes": [
       "ancestral_hall",
       "warlords_throne"
@@ -1332,6 +1334,7 @@
   "warlords_throne": {
     "cost": 150,
     "district": "government_plaza",
+    "government_tier": 1,
     "excludes": [
       "ancestral_hall",
       "audience_chamber"
@@ -1345,6 +1348,7 @@
   "foreign_ministry": {
     "cost": 290,
     "district": "government_plaza",
+    "government_tier": 2,
     "requires_any": [
       "ancestral_hall",
       "audience_chamber",
@@ -1365,6 +1369,7 @@
   "intelligence_agency": {
     "cost": 290,
     "district": "government_plaza",
+    "government_tier": 2,
     "requires_any": [
       "ancestral_hall",
       "audience_chamber",
@@ -1384,6 +1389,7 @@
   "grand_masters_chapel": {
     "cost": 290,
     "district": "government_plaza",
+    "government_tier": 2,
     "requires_any": [
       "ancestral_hall",
       "audience_chamber",
@@ -1407,6 +1413,7 @@
   "queens_bibliotheque": {
     "cost": 217,
     "district": "government_plaza",
+    "government_tier": 2,
     "unique_to": "Sweden",
     "requires_any": [
       "ancestral_hall",
@@ -1433,6 +1440,7 @@
   "national_history_museum": {
     "cost": 440,
     "district": "government_plaza",
+    "government_tier": 3,
     "requires_any": [
       "foreign_ministry",
       "intelligence_agency",
@@ -1451,6 +1459,7 @@
   "royal_society": {
     "cost": 440,
     "district": "government_plaza",
+    "government_tier": 3,
     "requires_any": [
       "foreign_ministry",
       "intelligence_agency",
@@ -1469,6 +1478,7 @@
   "war_department": {
     "cost": 440,
     "district": "government_plaza",
+    "government_tier": 3,
     "requires_any": [
       "foreign_ministry",
       "intelligence_agency",

@@ -13,6 +13,10 @@ fn plaza_city(head: Item) -> (Game, u32) {
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
+    // Its buildings wait for a government of their tier.
+    g.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     let site = g.cities[&city]
         .owned_tiles
         .iter()
@@ -416,4 +420,79 @@ fn plaza_tier_buildings_do_not_thrash_with_claimed_campus_buildings_or_aqueducts
         !AdvancedAi::capped_aqueduct_may_defer(&g, 0, city, &hall, false),
         "Government Plaza tier building should not be deferred by routine housing/campus claims"
     );
+}
+
+/// Live Deity `civvis-t11-20261222T211604Z`: the Plaza stood on the menu from
+/// t24 to the win at t132 and a Diplomatic seat never built it.
+#[test]
+fn a_diplomatic_seat_builds_the_plaza_the_hall_and_the_foreign_ministry() {
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let ai = scientist(VictoryTarget::Diplomacy);
+    assert!(ai.plaza_serves_the_diplomat_on());
+    assert!(!ai.plaza_serves_science_on(), "its tiers are its own");
+
+    // The district, once the capital's Campus stands. Off: nothing.
+    let (mut g, city) = capital_without_a_plaza(builder.clone(), true);
+    AdvancedAi::targeting(VictoryTarget::Diplomacy).claim_queue_for_the_plaza_district(
+        &mut g,
+        0,
+        &plan(),
+    );
+    assert_eq!(head_district(&g, city).as_deref(), Some("builder"));
+    ai.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
+    assert_eq!(head_district(&g, city).as_deref(), Some("government_plaza"));
+
+    // The tiers: the Hall, then the Ministry, never the Agency.
+    let (mut g, city) = plaza_city(builder.clone());
+    ai.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(head(&g, city).as_deref(), Some("ancestral_hall"));
+    let standing = g.cities.get_mut(&city).unwrap();
+    standing.buildings.push(crate::name!("ancestral_hall"));
+    standing.queue = vec![builder.clone()];
+    let science = scientist(VictoryTarget::Science);
+    let mut control = g.clone();
+    science.claim_queue_for_the_plaza_tier(&mut control, 0, &plan());
+    assert_eq!(
+        head(&control, city).as_deref(),
+        Some("intelligence_agency"),
+        "a Science seat keeps its own second tier"
+    );
+    ai.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(head(&g, city).as_deref(), Some("foreign_ministry"));
+
+    // A wonder at the head (the Statue of Liberty) is never displaced.
+    let wonder = Item::Wonder {
+        wonder: crate::name!("statue_of_liberty"),
+        pos: g.cities[&city].pos,
+    };
+    g.cities.get_mut(&city).unwrap().queue = vec![wonder.clone()];
+    ai.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(g.cities[&city].queue.first(), Some(&wonder));
+}
+
+/// Sweden's own Plaza claim ends in the Queen's Bibliotheque, which excludes
+/// the Ministry: on a Diplomatic aim it leaves the slot to the claim above.
+#[test]
+fn kristinas_claim_leaves_a_diplomatic_plaza_alone() {
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let (mut g, city) = plaza_city(builder);
+    g.players[0].civ = "Sweden".to_string();
+    let kristina = |target| {
+        let mut ai = scientist(target);
+        ai.enable_kristina_builds_the_bibliotheque();
+        ai
+    };
+    let mut control = g.clone();
+    kristina(VictoryTarget::Culture).claim_queue_for_kristinas_plaza(&mut control, 0, &plan());
+    assert_eq!(
+        head(&control, city).as_deref(),
+        Some("ancestral_hall"),
+        "fixture: her claim runs on a Culture aim"
+    );
+    kristina(VictoryTarget::Diplomacy).claim_queue_for_kristinas_plaza(&mut g, 0, &plan());
+    assert_eq!(head(&g, city).as_deref(), Some("builder"));
 }

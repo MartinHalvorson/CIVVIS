@@ -7799,8 +7799,9 @@ pub struct AdvancedAi {
     retainers_garrison_the_short_cities: bool,
     /// `plaza-serves-the-scientist-3`: version 3, carrying 1 and 2. The
     /// Science seat's Government Plaza district claims the capital's queue
-    /// once its Campus stands. See `advanced/plaza_serves_the_scientist_2.rs`.
-    /// Off by default.
+    /// once its Campus stands; a Diplomatic seat's too, with the Foreign
+    /// Ministry as its second tier. See
+    /// `advanced/plaza_serves_the_scientist_2.rs`. Off by default.
     plaza_serves_the_scientist_3: bool,
     /// The turn each queue claim last took each city, by city and claim. Live
     /// across frames, so a claim can stand off from a city that took its item
@@ -23716,7 +23717,7 @@ impl AdvancedAi {
         // `prophet_race_open_for` is false by then.
         // `found-against-a-rival-faith` keeps the prize once its race won a
         // religion. See `advanced/faith_veto.rs`.
-        let prophet_race_enabled = self.prophet_race_enabled_for(active_victory_target)
+        let prophet_race_enabled = self.prophet_race_enabled_for(g, active_victory_target)
             || (self.found_against_a_rival_faith
                 && active_victory_target == Some(VictoryTarget::Domination));
         let prophet_race_open = self.prophet_race_enterable_for(g, pid, active_victory_target);

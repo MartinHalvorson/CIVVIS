@@ -2647,7 +2647,8 @@ function playerHudSortValue(player, key, stats, rankById) {
 function playerClosestVictory(player) {
   const [victory, turns] = player?.victory_eta?.[0] || [];
   const count = Number(turns);
-  return victory && turns !== null && Number.isFinite(count) ? {victory, turns:count} : null;
+  return victory && turns !== null && Number.isFinite(count)
+    ? {victory:victory.replaceAll("_", " "), turns:count} : null;
 }
 
 function closestVictoryTurnsLabel(turns) {
@@ -2663,6 +2664,10 @@ const CLOSEST_VICTORY_PLAN_CLASS = {
 };
 
 function closestVictoryTitle(player) {
+  // The winner has no estimate left to explain: the server heads its list
+  // with the victory it won, at 0 turns.
+  if (gameFinished() && (state.winners || [state.winner]).includes(player.id))
+    return `Won: ${victoryVerdict(state.victory_type, state.victory_label)} on turn ${reportedTurn()}`;
   if (!Array.isArray(player.victory_eta)) return "Closest victory unavailable";
   const etas = player.victory_eta.filter(([victory, turns]) =>
     victory && turns !== null && Number.isFinite(Number(turns)));
@@ -25299,8 +25304,10 @@ function drawPlanetMap() {
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
     const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(tileKey)) : null;
-    const doClip = Boolean(commandTokenClip && clipCell?.points);
-    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || isNaturalWonder(cell.tile.feature));
+    const wonder = isNaturalWonder(cell.tile.feature);
+    const cut = gpuOverlay && !wonder && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
+    const doClip = Boolean(commandTokenClip && clipCell?.points) && !cut;
+    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || wonder);
     if (pauseOverlay) planetGpuOverlayPause(true);
     if (unitAlpha !== 1 || doClip) {
       cx.save();
@@ -25311,6 +25318,7 @@ function drawPlanetMap() {
     if (unitHasHealth(unit))
       drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
     if (unitAlpha !== 1 || doClip) cx.restore();
+    if (cut) planetGpuOverlayCutTo(null);
     if (pauseOverlay) planetGpuOverlayPause(false);
   }
   drawPlanetCombatEffects(cellByKey, onSheet, now);

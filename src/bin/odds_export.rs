@@ -88,6 +88,7 @@ fn snapshot(game: &Game, clock_growth: &[f64]) -> Value {
                     .into_iter()
                     .map(|forecast| json!([forecast.target.as_str(), forecast.finish_turn]))
                     .collect::<Vec<_>>(),
+                "probe": AdvancedAi::victory_clock_probe(game, *pid),
             })
         })
         .collect();
@@ -156,6 +157,8 @@ fn replay(path: &str, every: u32, clock_growth: &[f64]) {
             "seed": summary["seat"]["game_seed"], "players": players,
             "max_turns": turns, "speed": summary["speed"], "difficulty": summary["difficulty"],
             "winners": [winner], "end_turn": end_turn, "victory": summary["outcome"]["victory_type"],
+            "victories": summary["seat"]["victories"],
+            "reading_names": AdvancedAi::victory_clock_reading_names(),
             "samples": samples,
         })
     );

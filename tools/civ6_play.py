@@ -61,6 +61,7 @@ from civ6_control import create_game_stall  # noqa: E402
 from civ6_ladder import UNREADABLE, with_diagnostic  # noqa: E402
 from civ6_control import game_speed  # noqa: E402
 import lane_force  # noqa: E402
+import live_screen  # noqa: E402
 
 RUN_ROOT = Path.home() / "civvis-civ6-runs" / "control"
 
@@ -8246,10 +8247,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         # The assigned lane's genes `apply_lane_force` added beside `forced`.
         "lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])
                          if getattr(args, "civvis_decides", False) else None),
-        "screen_gene": (getattr(args, "screen_gene", None)
-                         if getattr(args, "civvis_decides", False) else None),
-        "screen_arm": (getattr(args, "screen_arm", None)
-                        if getattr(args, "civvis_decides", False) else None),
+        **screen_record(args),
         "mod_arms": {
             "PeaceDeterrence": getattr(args, "peace_deterrence", None),
             "PeacetimeWarFloors": getattr(args, "peacetime_war_floors", None),
@@ -9876,11 +9874,10 @@ def _play(args: argparse.Namespace) -> int:
         # ★★★ THE DEALT ARM OF A LIVE SCREEN. `withheld`/`forced` above say
         # what words reached the decider; they cannot say that an unarmed run
         # was the default arm of a screened gene rather than an ordinary
-        # deployment row. `screen_gene` names the gene and `screen_arm` the
-        # arm the tag dealt (`civ6_civvis_climb.screen_arm`), so the ledger
-        # can split a screen's games without a rota to consult.
-        "screen_gene": args.screen_gene if args.civvis_decides else None,
-        "screen_arm": args.screen_arm if args.civvis_decides else None,
+        # deployment row. `screen_arms` names every gene and the arm the tag
+        # dealt it (`civ6_civvis_climb.screen_arm`), so the ledger can split a
+        # screen's games without a rota to consult.
+        **screen_record(args),
         # And the MOD side of the same question. The fallback ladder decides a
         # real share of production, so an arm is only fully described when both
         # halves are recorded. Add a switch here when it becomes A/B-able —
@@ -10335,8 +10332,8 @@ def apply_shipped_mod_genes(args, run=None) -> list[str]:
         return []
     own = set(getattr(args, "civvis_with", None) or [])
     withheld = set(getattr(args, "civvis_without", None) or [])
-    screen = getattr(args, "screen_gene", None)
-    ask = [tag for tag in MOD_KEY_GENES if tag not in own and tag not in withheld and tag != screen]
+    screened = live_screen.split(getattr(args, "screen_gene", None))
+    ask = [tag for tag in MOD_KEY_GENES if tag not in own and tag not in withheld and tag not in screened]
     if not ask:
         return []
     binary = (Path(args.civvis_bin).expanduser() if getattr(args, "civvis_bin", None)
@@ -10363,6 +10360,24 @@ def mod_gene_on(args, tag: str) -> bool:
         return False
     return (tag in (getattr(args, "civvis_with", None) or [])
             or tag in (getattr(args, "civvis_shipped_with", None) or []))
+
+
+def screen_record(args) -> dict:
+    """What the summary says of the live screen: `screen_arms`, every rule this
+    game was dealt with its arm; `screen_idle`, each rule in the slot that was
+    dealt to no game and why; and the first rule alone in `screen_gene` and
+    `screen_arm`, the fields a one-rule screen has always written."""
+    record = {"screen_gene": None, "screen_arm": None, "screen_arms": None, "screen_idle": None}
+    if not getattr(args, "civvis_decides", False):
+        return record
+    arms = live_screen.arms_of(getattr(args, "screen_gene", None), getattr(args, "screen_arm", None))
+    if arms:
+        first = next(iter(arms))
+        record.update(screen_gene=first, screen_arm=arms[first], screen_arms=arms)
+    idle = dict(word.split("=", 1) for word in getattr(args, "screen_idle", None) or [])
+    if idle:
+        record["screen_idle"] = idle
+    return record
 
 
 def run_forced(args) -> list[str]:
@@ -10392,6 +10407,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(raw_argv)
     apply_tree_mod_arms(args)
+    try:
+        live_screen.arms_of(args.screen_gene, args.screen_arm)
+    except ValueError as exc:
+        ap.error(str(exc))
     if getattr(args, "ai_fix_seats", None) and not firaxis_self_play(args):
         ap.error("--ai-fix-seats is for a --firaxis-self-play game")
     if getattr(args, "ai_fix_lineup", None) and not getattr(args, "ai_fix_seats", None):
@@ -10740,14 +10759,17 @@ def build_parser() -> argparse.ArgumentParser:
                          "verification arm, repeatable; the decision worker "
                          "validates the name and keeps deployment unchanged by default")
     ap.add_argument("--screen-gene", default=None, metavar="TAG",
-                    help="the gene a live screen deals this run an arm of; "
-                         "recorded beside --screen-arm so the ledger can split "
-                         "the screen's games (docs/LIVE_SCREEN.md)")
-    ap.add_argument("--screen-arm", default=None, choices=("on", "off"),
-                    help="the dealt arm of --screen-gene: `on` or `off`, as "
-                         "realised by the --civvis-with/--civvis-without word "
-                         "the climb passed beside it, or by no word when the "
-                         "arm is the gene's live default")
+                    help="the genes a live screen deals this run an arm of, "
+                         "separated by commas; recorded with --screen-arm so the "
+                         "ledger can split the screen's games (docs/LIVE_SCREEN.md)")
+    ap.add_argument("--screen-arm", default=None, metavar="on|off",
+                    help="the dealt arm of each --screen-gene, in the same order: "
+                         "`on` or `off`, as realised by the --civvis-with/"
+                         "--civvis-without word the climb passed beside it, or by "
+                         "no word when the arm is the gene's live default")
+    ap.add_argument("--screen-idle", action="append", default=[], metavar="TAG=REASON",
+                    help="a gene in this host's screen slot that no game is dealt, "
+                         "and why; recorded so the ledger shows an idle slot")
     ap.add_argument("--civvis-refresh-seconds", type=float, default=None,
                     help="forwarded to the decision worker as "
                          "--github-refresh-seconds; 0 freezes the decider on its "

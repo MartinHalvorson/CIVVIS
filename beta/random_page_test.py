@@ -1079,13 +1079,13 @@ class Drawn(InChrome):
             const table = document.getElementById("res-summary"), box = table.closest(".res-scroll");
             for (let at = box; at; at = at.parentElement) at.hidden = false;
             const row = table.tBodies[0].insertRow();
-            for (const text of ["Science", "634", "73.5%", "619", "15", "186", "191\u2013195", "\u2014", "55.0%", "210", "\u2014"]) row.insertCell().textContent = text;
+            for (const text of ["Science", "634", "73.5%", "619", "186", "15", "190", "\u2014", "55.0%", "210", "\u2014"]) row.insertCell().textContent = text;
             {self.SETTLED}
             return JSON.stringify(({self.TABLE})(box)); }})()"""))
         self.assertLessEqual(hidden, 1)
         self.assertTrue(stacked)
         self.assertEqual([[group, name] for group, name, _ in rows[0]], [
-            ["", ""], ["CIVVIS vs Lv 8 Deity AI", "Games"], ["", "Share"], ["", "Deity AI won"], ["", "CIVVIS won"], ["", "Median turn"], ["", "Busiest span"],
+            ["", ""], ["CIVVIS vs Lv 8 Deity AI", "Games"], ["", "Share"], ["", "Deity AI won"], ["", "Median turn"], ["", "CIVVIS won"], ["", "Median turn"],
             # Its own first figure is one there is nothing to say of.
             ["CIVVIS self-play", "Share"], ["", "Median turn"]])
 
@@ -1214,6 +1214,188 @@ class CitiesSaid(InChrome):
             time.sleep(0.1)
         self.assertEqual(said, ["With 8 or more cities at turn 100, the Science seat won 25% and the Religious seat won 25%;"
                                 " with under six, 5% and 5%.", "is-bare"])
+
+
+class GameTimes(InChrome):
+    """The games by how long they took and game time build by build: both
+    stopped on 2026-11-21, at 92.6 s, for a month in which the simulator
+    became some eighteen times faster."""
+
+    @classmethod
+    def record(cls) -> dict:
+        return {"games": None, "self_play": None}
+
+    @staticmethod
+    def times(spread: bool) -> dict:
+        def batch(began: str, middle: float) -> dict:
+            return {"batch": began.replace("-", "") + "T184151Z-b41a", "began": began, "ended": began, "commit": "39c314e77", "games": 1044,
+                    "p": [middle / 4, middle / 2, middle, middle * 2, middle * 4], "fastest": {"secs": middle / 5, "turn": 150, "victory": "science"},
+                    "slowest": middle * 5, "turns": 200, "a_turn": middle / 200}
+
+        batches = [batch("2026-11-15", 138.7), batch("2026-11-20", 138.2), batch("2026-11-21", 92.6)]
+        window = lambda held: {"games": 1000 * len(held), "from": held[0]["began"], "to": held[-1]["ended"], "batches": [b["batch"] for b in held],
+                               "p": held[-1]["p"], "spans": {"37": 400, "39": 600 * len(held)}, "slowest": 400.0}
+        day = lambda taken, middle, workers: {"taken": taken, "games": 9000, "p": [middle - 1, middle, middle + 2], "turns": 200, "workers": workers, "build": "60eb43fec"}
+        return {"batches": batches, "windows": {"latest": window(batches[-1:]), "7": window(batches[1:]), "all": window(batches)}, "taken": "2026-11-22",
+                "spans_per_tenfold": 20, "path": None,
+                "days": [day("2026-11-20T10:00", 40.0, 14), day("2026-12-09T22:07", 33.9, 14), day("2026-12-22T16:00", 5.0, 16)],
+                "hour": {"taken": "2026-12-22", "games": 11105, "p": [3.8, 5.0, 6.4], "turns": 201, "workers": 16, "build": "60eb43fec",
+                         # Four games an hour ran far past the hundredth-slowest.
+                         **({"spans": {"23": 1105, "27": 9000, "32": 996, "90": 4}, "per_tenfold": 40} if spread else {})}}
+
+    LOOK = """(() => { const at = (id) => document.getElementById(id), words = (box) => [...box.querySelectorAll("text")].map((t) => t.textContent);
+      const plot = at("perf-batches-plot").firstChild, spans = at("perf-spans-plot").firstChild;
+      return document.readyState !== "complete" || !location.href.endsWith("%s") || !plot || !spans ? null : {
+        says: at("perf-batches-say").textContent, now: at("rnd-spans-now").textContent, counted: at("rnd-perf-counted").textContent,
+        buttons: [...document.querySelectorAll("#rnd-perf-window button")].filter((b) => b.offsetWidth).map((b) => [b.textContent, b.getAttribute("aria-pressed")]),
+        dots: plot.querySelectorAll("circle").length, runs: [...plot.querySelectorAll("path")].filter((p) => p.getAttribute("fill") === "none").length,
+        words: words(plot), washes: plot.querySelectorAll("rect.res-hover").length,
+        spans: words(spans), aria: spans.getAttribute("aria-label"), tail: at("perf-tail").hidden ? "" : at("perf-tail").textContent,
+        rows: [...document.querySelectorAll("#perf-batches-table tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent)),
+        wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth] }; })()"""
+
+    def look(self, spread: bool, width: int) -> dict:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        import performance_page
+        name = f"times-{int(spread)}-{width}.html"
+        (self.stage / name).write_text(performance_page.fill(PAGE, self.times(spread)), encoding="utf-8")
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        self.dev.call("Page.navigate", {"url": (self.stage / name).as_uri()})
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(self.LOOK % name)
+                if seen:
+                    return seen
+            time.sleep(0.05)
+        self.fail(f"the page never drew its game times ({self.dev.console[-5:]})")
+
+    def test_the_chart_runs_on_from_the_last_batch(self):
+        # 305 is what a scrollbar that takes room leaves of 320.
+        for width in (1440, 320, 305):
+            seen = self.look(False, width)
+            self.assertEqual(seen["says"], "The median game took 92.6 s on Nov 21 and 5.0 s on Dec 22.")
+            # Three batches and the two hours after the last of them, two lines:
+            # none joins a batch to an hour, played under another load.
+            self.assertEqual((seen["dots"], seen["runs"]), (5, 2))
+            self.assertIn("Batches, 7 at once", seen["words"])
+            self.assertIn(("" if width < 400 else "Benchmark hours, ") + "14\u201316 at once", seen["words"])
+            self.assertEqual([row[0] for row in seen["rows"]],
+                             ["2026-12-22 16:00", "2026-12-09 22:07", "2026-11-21 18:41", "2026-11-20 18:41", "2026-11-15 18:41"])
+            self.assertEqual(seen["rows"][0][1:], ["60eb43fec", "9,000", "\u2014", "4.0 s", "5.0 s", "7.0 s", "\u2014", "\u2014", "200 turns", "0.025 s"])
+            self.assertLessEqual(seen["wide"][0], seen["wide"][1])
+
+    def test_a_batch_is_never_called_the_latest_games(self):
+        # No hour says how its games were spread: the newest batch, and what a
+        # game takes now.
+        seen = self.look(False, 1440)
+        self.assertEqual(seen["buttons"], [["Newest batch", "true"], ["7 days of batches", "false"], ["Every batch", "false"]])
+        self.assertEqual(seen["now"], "The newest batch is from Nov 21; a game now takes 5.0 s (Dec 22).")
+        self.assertEqual(seen["washes"], 1)
+
+    def test_it_opens_on_the_newest_hour_once_one_says_its_spread(self):
+        for width in (1440, 320, 305):
+            seen = self.look(True, width)
+            self.assertEqual(seen["buttons"][0], ["Newest hour", "true"])
+            self.assertEqual(len(seen["buttons"]), 4)
+            self.assertEqual((seen["now"], seen["washes"]), ("", 0))
+            self.assertEqual(seen["counted"], "11,105 games \u00b7 the benchmark hour of Dec 22 \u00b7 build 60eb43fec")
+            # Three percentiles, those an hour keeps, and an axis held to its games.
+            self.assertIn("p10 3.8 s, p50 5.0 s, p90 6.4 s.", seen["aria"])
+            self.assertNotIn("p99", seen["spans"])
+            # Forty spans to a tenfold, 32 the last with one game in a hundred,
+            # and twice as long as that the end of the axis: 10^(45 / 40) s.
+            self.assertIn("ran longer than 13.3 s", seen["tail"])
+            self.assertTrue({"5 s", "10 s"} <= set(seen["spans"]), seen["spans"])
+            self.assertEqual(seen["tail"].split(" ran ")[0], "4 games (<0.1%)")
+            self.assertLessEqual(seen["wide"][0], seen["wide"][1])
+
+
+class VictoryTiming(InChrome):
+    """When each side's victories land. Until 2026-12-23 one line held
+    CIVVIS's wins against the AI and the AI's own: at Deity 434 of its 442
+    Science victories were the AI's, and 58 of its 59 Diplomatic ones ours."""
+
+    @classmethod
+    def record(cls) -> dict:
+        return {"games": None, "self_play": None}
+
+    @staticmethod
+    def endings() -> dict:
+        import research_page
+        ai = {"day": "2026-12-20", "games": 100,
+              "turns": {"science": {180: 30, 190: 28, 195: 2}, "diplomatic": {150: 10, 171: 20}, "culture": {120: 1, 168: 1}, "religious": {160: 8}},
+              "won": {"science": {195: 2}, "diplomatic": {150: 10, 171: 20}, "religious": {160: 5}}}
+        # Four Science wins in a thousand of self-play's come at turn 40: too
+        # few to open every panel there.
+        own = {"day": "2026-12-20", "games": 1000, "turns": {"science": {40: 4, 210: 996}}}
+        return {"turns": 250, "victories": research_page.VICTORIES, "level": 8, "self_play_taken": "2026-12-20",
+                "self_play": {"windows": {"7": research_page.window([own], 7)}},
+                "levels": {"8": {"windows": {"30": research_page.window([ai], 30), "all": research_page.window([ai], None)}}}}
+
+    LOOK = """(() => { const panels = [...document.querySelectorAll("#res-timing .res-panel")];
+      return document.readyState !== "complete" || !location.href.endsWith("timing.html?%d") || panels.length < 6 ? null : {
+        says: document.getElementById("res-each-says").textContent,
+        panels: Object.fromEntries(panels.map((panel) => [panel.querySelector("h3").textContent, {
+          facts: [...panel.querySelectorAll("dd")].map((line) => line.textContent),
+          lines: [...panel.querySelectorAll('path[fill="none"]')].map((line) => Boolean(line.getAttribute("stroke-dasharray"))),
+          marks: panel.querySelectorAll(".res-game").length, turns: [...panel.querySelectorAll("text")].map((label) => label.textContent).filter((said) => !said.endsWith("%%")) }])),
+        table: [...document.querySelectorAll("#res-summary tbody tr")].map((row) => [...row.cells].slice(0, 7).map((cell) => cell.textContent)),
+        wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth] }; })()"""
+
+    def look(self, width: int) -> dict:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        import research_page
+        page = self.stage / "timing.html"
+        page.write_text(research_page.fill(PAGE, self.endings()), encoding="utf-8")
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        self.dev.call("Page.navigate", {"url": page.as_uri() + f"?{width}"})
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(self.LOOK % width)
+                if seen:
+                    return seen
+            time.sleep(0.05)
+        self.fail(f"the page never drew its victories ({self.dev.console[-5:]})")
+
+    def test_each_side_s_wins_are_its_own_line(self):
+        for width in (1440, 320):
+            seen = self.look(width)
+            self.assertEqual(seen["says"], "Median turn of a win: CIVVIS Diplomatic 171; Deity AI Science 180.", width)
+            science, diplomatic = seen["panels"]["Science"], seen["panels"]["Diplomatic"]
+            self.assertEqual(science["facts"], ["CIVVIS won: 2 (2.0%) \u00b7 median turn 195", "Deity AI won: 58 (58%) \u00b7 median turn 180",
+                                                "Self-play: 1,000 (100%) \u00b7 median turn 210"], width)
+            # Self-play's line and the AI's, dashed; our two wins are two marks.
+            self.assertEqual((science["lines"], science["marks"]), ([False, True], 2), width)
+            self.assertEqual(diplomatic["facts"], ["CIVVIS won: 30 (30%) \u00b7 median turn 171", "Deity AI won: none in 100 games",
+                                                   "Self-play: none in 1,000 games"], width)
+            self.assertEqual((diplomatic["lines"], diplomatic["marks"]), ([False], 0), width)
+            self.assertEqual(seen["panels"]["Score"]["facts"][0], "CIVVIS won: none in 100 games", width)
+            self.assertLessEqual(seen["wide"][0], seen["wide"][1], width)
+
+    def test_a_side_with_few_games_is_never_a_line(self):
+        religious = self.look(1440)["panels"]["Religious"]
+        # Five of ours and three of theirs, all on turn 160: four marks of a
+        # turn's games at most, then the count in words.
+        self.assertEqual((religious["lines"], religious["marks"]), ([], 7))
+        self.assertEqual(religious["facts"][:2], ["CIVVIS won: 5 (5.0%) \u00b7 median turn 160", "Deity AI won: 3 (3.0%) \u00b7 median turn 160"])
+
+    def test_the_panels_share_an_axis_that_opens_where_games_end(self):
+        # The first marked game ended on turn 120; four games of self-play's
+        # thousand on turn 40 do not empty half of every panel.
+        panels = self.look(1440)["panels"]
+        for name in ("Science", "Diplomatic", "Culture", "Religious"):
+            self.assertEqual([turn for turn in panels[name]["turns"] if turn != "0"][0], "100", name)
+            self.assertEqual(panels[name]["turns"][-1], "250", name)
+
+    def test_the_table_s_medians_stand_by_the_side_they_are_of(self):
+        rows = {row[0]: row[1:] for row in self.look(1440)["table"]}
+        self.assertEqual(rows["Science"], ["60", "60.0%", "58", "180", "2", "195"])
+        self.assertEqual(rows["Diplomatic"], ["30", "30.0%", "0", "\u2014", "30", "171"])
+        self.assertEqual(rows["Domination"], ["0", "0.0%", "\u2014", "\u2014", "\u2014", "\u2014"])
 
 
 class ScreensDrawn(InChrome):

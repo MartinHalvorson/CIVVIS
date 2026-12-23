@@ -2366,6 +2366,9 @@ const planetGpuOverlayState = {
   // The units' flags and their health bars, in the order they are painted: a
   // unit that stands over another covers its bar as well.
   unit: {data: new Float32Array(512 * 12), count: 0},
+  // The tile each of those is cut to, twelve numbers beside its own twelve
+  // (nothing is, until `cuts`), and the tile the next ones will be.
+  cut: {data: new Float32Array(512 * 12), count: 0}, cuts: false, cutTo: null,
   tail: {data: new Float32Array(256 * 11), count: 0},
 };
 function planetGpuOverlayGrow(batch, stride, extra = 1) {
@@ -2380,7 +2383,7 @@ function planetGpuOverlayGrow(batch, stride, extra = 1) {
 function planetGpuOverlayBegin(gpu, spectator) {
   const s = planetGpuOverlayState;
   s.active = false; s.paused = false; s.gpu = null; s.overlay = null;
-  s.city.count = 0; s.unit.count = 0; s.tail.count = 0;
+  s.city.count = 0; s.unit.count = 0; s.tail.count = 0; s.cuts = false; s.cutTo = null;
   s.wonder.count = 0; s.wonderEdge.count = 0; s.wonderOnPage = false;
   s.citySheet = null; s.unitSheet = null; s.wonderSheet = null; s.rim = null;
   if (!leanEffects() || !spectator || !gpu || gpu.lost || !(gpu.width > 0 && gpu.height > 0)) return false;
@@ -2398,6 +2401,34 @@ function planetGpuOverlayActive() {
 }
 function planetGpuOverlayPause(pause) {
   planetGpuOverlayState.paused = !!pause;
+}
+// A unit alone on its tile is cut to the tile where that is narrower than its
+// flag, as tiles are toward the globe's edge: a fifth of the flags in view. The
+// flag and its health bar can be cut here if both are drawn here, which a big
+// flag's figures are not. Answers whether they will be, until told `null`.
+function planetGpuOverlayCutTo(points, r = 0) {
+  const s = planetGpuOverlayState, bar = r * .4;           // `drawStrategicUnitHealth`'s own
+  s.cutTo = points && planetGpuOverlayActive() && points.length > 2 && points.length < 7 &&
+    bar <= 4 && bar * .76 * DPR < HEALTH_FIGURE_MIN_DEVICE_PX ? points : null;
+  return s.cutTo !== null;
+}
+// Beside the one just added to the units' batch.
+function planetGpuOverlayCutLast() {
+  const s = planetGpuOverlayState, points = s.cutTo;
+  if (!points && !s.cuts) return;
+  const at = (s.cut.count = s.unit.count - 1) * 12, data = planetGpuOverlayGrow(s.cut, 12, 1);
+  if (!s.cuts) { s.cuts = true; data.fill(0, 0, at); }   // none before it was cut
+  if (!points) { data.fill(0, at, at + 12); return; }
+  // Clockwise as the page counts, so that inside is the same side of each.
+  let area = 0;
+  for (let i = 0, n = points.length; i < n; i++) {
+    const a = points[i], b = points[(i + 1) % n];
+    area += a.x * b.y - a.y * b.x;
+  }
+  for (let i = 0; i < 6; i++) {
+    const j = Math.min(i, points.length - 1), point = points[area < 0 ? points.length - 1 - j : j];
+    data[at + i * 2] = point.x; data[at + i * 2 + 1] = point.y;
+  }
 }
 function planetGpuOverlayQueueSprite(batch, sheet, picture, x, y, w, h, alpha) {
   const side = sheet.side || sheet.canvas?.width || 1;
@@ -2420,6 +2451,7 @@ function planetGpuOverlayQueueUnitFlag(sheet, picture, x, y, w, h) {
   if (!planetGpuOverlayActive() || !sheet.canvas) return false;
   planetGpuOverlayState.unitSheet = sheet;
   planetGpuOverlayQueueSprite(planetGpuOverlayState.unit, sheet, picture, x, y, w, h, 1);
+  planetGpuOverlayCutLast();
   PLANET_GPU_OVERLAY_STATS.units++;
   return true;
 }
@@ -2456,6 +2488,7 @@ function planetGpuOverlayPushRect(x, y, w, h, rgba, alphaScale = 1) {
   data[at + 4] = 0; data[at + 5] = 0; data[at + 6] = -1; data[at + 7] = 0;
   data[at + 8] = rgba[0]; data[at + 9] = rgba[1]; data[at + 10] = rgba[2]; data[at + 11] = rgba[3] * alphaScale;
   batch.count++;
+  planetGpuOverlayCutLast();
   PLANET_GPU_OVERLAY_STATS.health++;
 }
 function planetGpuOverlayQueueHealth(x, by, bw, bh, frame, frac, color, pulseAlpha) {
@@ -2538,16 +2571,20 @@ function planetGpuOverlaySyncSheet(gl, ov, texState, sheet) {
   texState.serial = sheet.serial; texState.wiped = sheet.wiped; texState.side = side; texState.ready = true;
   return true;
 }
-function planetGpuOverlayDrawQuads(gl, ov, gpu, batch, tex) {
+function planetGpuOverlayDrawQuads(gl, ov, gpu, batch, tex, cut = null) {
   if (!batch.count) return;
   gl.useProgram(ov.quad.program);
-  gl.bindVertexArray(ov.quadVao);
+  gl.bindVertexArray(cut ? ov.cutVao : ov.quadVao);
   gl.uniform2f(ov.quad.at.uViewport, gpu.width, gpu.height);
   gl.uniform1f(ov.quad.at.uMapH, MAPH);
   gl.uniform1f(ov.quad.at.uDpr, DPR);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.uniform1i(ov.quad.at.uSheet, 0);
+  if (cut) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, ov.cutBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, cut.data.subarray(0, batch.count * 12), gl.STREAM_DRAW);
+  }
   gl.bindBuffer(gl.ARRAY_BUFFER, ov.quadBuf);
   gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.count * 12), gl.STREAM_DRAW);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
@@ -2584,7 +2621,7 @@ function planetGpuOverlayFlush() {
   planetGpuOverlayDrawLines(gl, ov, gpu, s.tail);
   // Bars alone, with every flag on the page's own canvas, need no sheet.
   if (s.unit.count && (!s.unitSheet || planetGpuOverlaySyncSheet(gl, ov, ov.unitTex, s.unitSheet)))
-    planetGpuOverlayDrawQuads(gl, ov, gpu, s.unit, ov.unitTex.tex);
+    planetGpuOverlayDrawQuads(gl, ov, gpu, s.unit, ov.unitTex.tex, s.cuts ? s.cut : null);
   if (s.rim) {
     const pad = s.rim.radius * 1.05 + 2;
     const x0 = Math.max(0, s.rim.centerX - pad), y0 = Math.max(0, s.rim.centerY - pad);
@@ -2730,13 +2767,34 @@ function leanFxWatcher() {
 // with no room left is wiped and begun again. A flag drawn through (the
 // settler lens) is left to the painters: a stamp would fade as one piece
 // where they fade four, and so is one too large for the sheet.
+//
+// Since 2026-12-22 a page that is not lean does the same, from finer pictures.
+// A lean page's are up to a quarter larger than the flag, and stamped off the
+// pixel grid they lose some of the outline. Made `UNIT_FLAG_FULL_FINE` times
+// finer, on a ladder of closer steps and with the outline as wide as the
+// middle of a step wants, they come out nearer to what the flag should look
+// like than painting it does: the icon is no longer brought down from its 64
+// pixels to ten in one go. ("Every page stamps its flags" in
+// docs/VIEWER_SMOOTHNESS.md has the cost and the look of each.) They take some
+// six times the room, so a lean page keeps its own. A flag whose picture would
+// pass `UNIT_FLAG_FULL_BOX` is painted: that is a globe seen close, with few
+// flags on it. `?fx=full` paints them all, to be compared with.
 const UNIT_FLAG_PICTURE_STEP = 1.25;
 const UNIT_FLAG_SHEET_START = 512;
 const UNIT_FLAG_SHEET_SIDE = 2048;
+const UNIT_FLAG_FULL_FINE = 1.8;
+const UNIT_FLAG_FULL_STEP = 1.118;
+const UNIT_FLAG_FULL_BOX = 128;
 const unitFlagSheet = {canvas: null, context: null, side: UNIT_FLAG_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
-function unitFlagPictureRadius(r, dpr) {
-  const step = Math.ceil(Math.log(Math.max(1, r * dpr)) / Math.log(UNIT_FLAG_PICTURE_STEP) - 1e-9);
-  return UNIT_FLAG_PICTURE_STEP ** step / dpr;
+function unitFlagPictureRadius(r, dpr, ladder = UNIT_FLAG_PICTURE_STEP) {
+  const step = Math.ceil(Math.log(Math.max(1, r * dpr)) / Math.log(ladder) - 1e-9);
+  return ladder ** step / dpr;
+}
+// How many of a picture's pixels stand for one of the page's along each side;
+// none when the page paints its flags.
+function unitFlagFineness() {
+  if (leanEffects()) return 1;
+  return window.CIVVIS_LEAN_FX === "full" ? 0 : UNIT_FLAG_FULL_FINE;
 }
 // A square of `side` device pixels on the sheet: the next along the shelf of
 // that size, or the first of a new shelf under the others; null when the
@@ -2774,12 +2832,13 @@ function wipeUnitFlagSheet() {
   // garbage" in docs/VIEWER_SMOOTHNESS.md).
   const keys = new WeakMap();
   drawPlanetUnitFlag = function (unit, x, y, r, outline) {
-    if (!leanEffects() || !(r > 0) || cx.globalAlpha !== 1) return paint(unit, x, y, r, outline);
-    const sheet = unitFlagSheet;
+    const fine = unitFlagFineness();
+    if (!fine || !(r > 0) || cx.globalAlpha !== 1) return paint(unit, x, y, r, outline);
+    const sheet = unitFlagSheet, scale = DPR * fine, finer = fine > 1;
     const style = civ6UnitFlagStyle(unit);
     const fill = pcol(unit.owner), tokenInk = unitTokenInk(unit.owner);
     const ink = sel?.id === unit.id ? "#fff2a8" : tokenInk;
-    const made = unitFlagPictureRadius(r, DPR);
+    const made = unitFlagPictureRadius(r, DPR, finer ? UNIT_FLAG_FULL_STEP : UNIT_FLAG_PICTURE_STEP);
     const shaped = !!civ6FlagPlateShape(style);
     const plated = typeof CIV6_FLAG_PLATE_SHAPES !== "undefined" ? shaped : !!civ6UnitFlagPlate(style, fill);
     const iconed = typeof CIV6_UNIT_ICON_ATLAS_READY !== "undefined" && typeof CIV6_UNIT_ICON_INDEX !== "undefined"
@@ -2789,11 +2848,11 @@ function wipeUnitFlagSheet() {
     if (!held || held.style !== style || held.fill !== fill || held.ink !== ink ||
         held.tokenInk !== tokenInk || held.outline !== outline || held.type !== unit.type ||
         held.made !== made || held.dpr !== DPR || held.reach !== CIV6_FLAG_PLATE_REACH ||
-        held.shaped !== shaped || held.plated !== plated || held.iconed !== iconed) {
+        held.shaped !== shaped || held.plated !== plated || held.iconed !== iconed || held.fine !== fine) {
       held = {style, fill, ink, tokenInk, outline, type: unit.type, made, dpr: DPR,
-              reach: CIV6_FLAG_PLATE_REACH, shaped, plated, iconed,
+              reach: CIV6_FLAG_PLATE_REACH, shaped, plated, iconed, fine,
               key: [style, fill, ink, tokenInk, outline, unit.type, made, DPR, CIV6_FLAG_PLATE_REACH,
-                    shaped, plated, iconed].join("|"),
+                    shaped, plated, iconed, fine].join("|"),
               picture: null, wiped: -1};
       keys.set(unit, held);
     }
@@ -2803,9 +2862,10 @@ function wipeUnitFlagSheet() {
       picture = sheet.places.get(key);
       if (!picture) {
         // The plate's art reaches furthest: its box is the radius over the reach.
-        const half = Math.ceil((Math.max(1, 1 / CIV6_FLAG_PLATE_REACH) * made + outline + 1) * DPR);
+        const line = finer ? outline * Math.sqrt(UNIT_FLAG_FULL_STEP) : outline;
+        const half = Math.ceil((Math.max(1, 1 / CIV6_FLAG_PLATE_REACH) * made + line + 1) * scale);
         const box = half * 2;
-        if (box > UNIT_FLAG_SHEET_SIDE) return paint(unit, x, y, r, outline);
+        if (box > (finer ? UNIT_FLAG_FULL_BOX : UNIT_FLAG_SHEET_SIDE)) return paint(unit, x, y, r, outline);
         if (!sheet.canvas) {
           sheet.side = box <= UNIT_FLAG_SHEET_START / 2 ? UNIT_FLAG_SHEET_START : UNIT_FLAG_SHEET_SIDE;
           sheet.canvas = document.createElement("canvas");
@@ -2829,10 +2889,10 @@ function wipeUnitFlagSheet() {
         g.save();
         g.setTransform(1, 0, 0, 1, 0, 0);
         g.beginPath(); g.rect(place.x, place.y, half * 2, half * 2); g.clip();
-        g.setTransform(DPR, 0, 0, DPR, place.x + half, place.y + half);
+        g.setTransform(scale, 0, 0, scale, place.x + half, place.y + half);
         cx = g;
-        try { paint(unit, 0, 0, made, outline); } finally { cx = page; g.restore(); }
-        picture = {x: place.x, y: place.y, side: half * 2, half: half / DPR, made};
+        try { paint(unit, 0, 0, made, line); } finally { cx = page; g.restore(); }
+        picture = {x: place.x, y: place.y, side: half * 2, half: half / scale, made};
         sheet.places.set(key, picture);
         sheet.serial++;
         if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: half * 2, h: half * 2});
@@ -4342,8 +4402,39 @@ function planetGpuMapChangedPatches(map, bake, face, dirty, frame) {
   }
   return patches;
 }
+// Ground past the horizon keeps what it has until the globe brings it round:
+// what several turns changed there is painted once, and on the home page a third
+// of what a turn changes is there. How far a tile faces the viewer is the cosine
+// of its angle: 1 in the middle of the stage, 0 on the horizon. A tile is due
+// three of its own radii before the horizon, for its size and for what is drawn
+// over its edges, and every painting takes with it what is nearly due.
+const PLANET_GPU_MAP_NEARLY_DUE = .12;
+function planetGpuMapFacing(map, index, out) {
+  const [x, y, z] = map.cells[index].center;
+  return x * out[0] + y * out[1] + z * out[2];
+}
+function planetGpuMapDueAt(map) { return -6 / Math.sqrt(map.cells.length); }
+function planetGpuMapOwedDue(map, bake, frame) {
+  if (!bake.owed?.size) return false;
+  const out = frame.basis.out, due = planetGpuMapDueAt(map);
+  for (const index of bake.owed) if (planetGpuMapFacing(map, index, out) > due) return true;
+  return false;
+}
+// Leave out of `dirty` the tiles that can wait, and add the ones that no longer can.
+function planetGpuMapOwe(map, bake, frame, dirty) {
+  const out = frame.basis?.out, away = planetGpuMapDueAt(map) - PLANET_GPU_MAP_NEARLY_DUE;
+  if (!out || away <= -1) return;
+  const owed = bake.owed ||= new Set();
+  for (const index of owed) dirty.add(index);
+  owed.clear();
+  for (const index of dirty) if (planetGpuMapFacing(map, index, out) < away) { owed.add(index); dirty.delete(index); }
+}
+function planetGpuMapIsCurrent(bake, frame) {
+  return bake.tiles === state.map.tiles && bake.turn === state.turn && (frame.spectator || bake.visible === frame.visible);
+}
 function planetGpuMapPaintChanges(gl, map, bake, frame, bakeFrame) {
-  const dirty = planetGpuMapDirtyCells(map, bake, frame), size = bake.faceSize;
+  const dirty = planetGpuMapIsCurrent(bake, frame) ? new Set() : planetGpuMapDirtyCells(map, bake, frame), size = bake.faceSize;
+  planetGpuMapOwe(map, bake, frame, dirty);
   let painted = 0; const patches = [];
   if (dirty.size) for (let face = 0; face < 6; face++) {
     const changed = planetGpuMapChangedPatches(map, bake, face, dirty, frame);
@@ -4387,7 +4478,7 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
     if (painted && performance.now() - started > PLANET_GPU_MAP_AHEAD_MS * (settling ? 1 : 3)) return false;
     planetGpuMapPaintSquare(gl, map, ahead, square, painter); painted++;
   }
-  if (ahead.tiles !== state.map.tiles || ahead.turn !== state.turn || (!frame.spectator && ahead.visible !== frame.visible))
+  if (!planetGpuMapIsCurrent(ahead, frame))
     planetGpuMapPaintChanges(gl, map, ahead, frame, painter);
   gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
   gl.deleteTexture(map.lines);
@@ -4440,7 +4531,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
       bake = map.bake = {ground, signature, radius:frame.radius, faceSize, madeAt:started, pending:new Set()};
     }
     const waiting = whole ? [] : [...bake.pending].filter(square => planetGpuMapSquareShows(square, frame));
-    const sameState = !whole && bake.tiles === state.map.tiles && bake.turn === state.turn && (frame.spectator || bake.visible === frame.visible);
+    const sameState = !whole && planetGpuMapIsCurrent(bake, frame) && !planetGpuMapOwedDue(map, bake, frame);
     if (sameState && !waiting.length) return "";
     const painter = planetGpuMapPainterFrame(bake, frame);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines);

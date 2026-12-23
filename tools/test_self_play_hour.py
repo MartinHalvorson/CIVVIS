@@ -248,6 +248,8 @@ class TheReading(unittest.TestCase):
             "taken": self_play_hour.utc(1795546800.0), "minutes": 60.0, "games": 10, "games_an_hour": 10.0,
             # Nearest rank on the ten games: the 1st, the 5th and the 9th.
             "p": [60.0, 100.0, 140.0],
+            # Forty spans to a tenfold: 60 s is in span 71, 150 s in span 87.
+            "spans": {"71": 1, "73": 1, "76": 1, "78": 1, "80": 1, "81": 1, "83": 1, "84": 1, "85": 1, "87": 1},
             "cpu_a_turn": round(44.0 / 188, 4), "cpu_a_game": 44.0, "turns": 188,
             "workers": 14, "running": 3.0, "cores": 2.9, "host_busy": 50.0, "load": 12.0, "civ6": 0.67, "battery": 0.0,
             "reserved": False, "build": "abcdef012", "batch": NEXT, "host": "mbp-m5-max-128", "machine": "Apple M5 Max", "machine_cores": 18,
@@ -255,6 +257,21 @@ class TheReading(unittest.TestCase):
         self.assertRegex(row["taken"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         # It is one line of JSON and comes back the same.
         self.assertEqual(json.loads(json.dumps(row)), row)
+
+    def test_the_spread_is_the_chart_s_own_and_holds_every_game(self):
+        beta = str(Path(__file__).resolve().parents[1] / "beta")
+        sys.path.insert(0, beta)
+        self.addCleanup(sys.path.remove, beta)
+        import performance_page
+        self.assertEqual(self_play_hour.SPANS_PER_TENFOLD, performance_page.HOUR_SPANS_PER_TENFOLD)
+        secs = [0.8, 1.0, 3.8, 5.0, 5.01, 6.4, 60.0, 99.9, 100.0, 4321.0]
+        held = self_play_hour.spread(secs)
+        self.assertEqual(sum(held.values()), len(secs))
+        for value in secs:
+            self.assertIn(str(performance_page.span(value, performance_page.HOUR_SPANS_PER_TENFOLD)), held)
+        # An hour in which nothing finished has no spread to write.
+        start = {"at": 1795546800.0, "batch": BATCH, "offset": 0, "commit": COMMIT}
+        self.assertNotIn("spans", self_play_hour.reading(start, {**start, "at": start["at"] + 3600}, [], []))
 
     def test_a_shorter_or_longer_hour_is_scaled_to_an_hour(self):
         start = {"at": 0.0, "batch": BATCH, "offset": 0, "commit": COMMIT}
