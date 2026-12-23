@@ -104,7 +104,16 @@ def lessons(games: dict, batches: list[dict], civs: dict[str, dict], seats: list
 
     `games` is `civs_page.game_rows`' record and `batches` its self-play
     tallies; `civs` is each civ's games against Lv 8 Deity AI by cohort
-    (`home_rankings.civs`) and `seats` self-play's `[civ, seats, wins]`."""
+    (`home_rankings.civs`) and `seats` self-play's `[civ, seats, wins]`.
+
+    Self-play's edges are read over every set of victories together. Its
+    games of each set give an early third city another edge (1.4 in log odds
+    by turn 40 with Diplomatic off, 0.6 with every victory allowed), but on
+    2026-12-23 a real game read against its own set's edges, off 500 games
+    of each, was foretold no better: log likelihood -335.4 for a third city
+    against -333.1 for the edges together, and the same within 0.7 for a
+    second city and a religion. The hours keep the sets apart from that day
+    (`seats_allowed`, `tools/self_play_hour.py`), to try again on more."""
     at = {field: i for i, field in enumerate(games["fields"])}
     first = datetime.date.fromisoformat(games["first"])
     rows = []

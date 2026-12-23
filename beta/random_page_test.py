@@ -669,7 +669,7 @@ class TheLiveScreens(unittest.TestCase):
         # A block the host dealt unnamed (`civs_page.dealt_blocks`) is read
         # as a screen after the named ones, a copy of each game it dealt
         # standing in its arm, and is never judged as a seat's gene.
-        self.assertIn("const names = GAMES ? [...GAMES.screens, ...blocks.map((b) => b.name)] : [];", script)
+        self.assertIn("const names = [...GAMES.screens, ...blocks.map((b) => b.name)];", script)
         self.assertIn("for (const [on, places] of [[1, block.on], [0, block.off]])", script)
         self.assertIn("dealt[SCREEN] = GAMES.screens.length + 1 + b;", script)
         self.assertIn("dealt[ARM] = on;", script)
@@ -1536,6 +1536,14 @@ class Answered(InChrome):
         self.assertEqual(says["research"], "CIVVIS keeps up: 30 technologies at turn 100 to the best met rival\u2019s 30, and 60 to 60 at turn 150.")
         self.assertEqual(self.said(5)["says"]["research"], "CIVVIS is behind: 30 technologies at turn 100 to the best met rival\u2019s 30, and 42 to 60 at turn 150.")
         self.assertEqual(says["volume"], "Enough games to read, ten a week: Religious (20 in the last two weeks). Too few: Science (12).")
+
+    def test_no_pick_empties_every_chart(self):
+        """Self-play was a pick until 2026-12-23, and sixteen charts then said
+        its seats record none of their marks."""
+        self.said(8)
+        picks = "[...document.querySelectorAll('#rnd-civ-f-games button')].map((b) => b.textContent)"
+        self.assertTrue(all(name.startswith("Lv ") for name in self.dev.evaluate(picks)), self.dev.evaluate(picks))
+        self.assertNotIn("self-play seat records", PAGE)
 
     def test_a_level_not_played_of_late_is_not_called_the_last_days(self):
         # On December 23 "the last 28 days" of Lv 4 ended on the 13th.
