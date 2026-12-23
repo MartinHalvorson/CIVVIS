@@ -257,3 +257,52 @@ fn mexico_city_stretches_a_factory_and_leaves_a_workshop_and_an_arena_at_home() 
         assert_eq!(reached(&game), expected, "{building}");
     }
 }
+
+#[test]
+fn england_draws_four_more_from_every_yield_power_adds() {
+    let (mut game, source, district, targets) = board();
+    let city = game.cities.get_mut(&source).unwrap();
+    city.buildings = vec![crate::name!("factory")];
+    city.districts.clear();
+    city.districts
+        .insert(crate::name!("industrial_zone"), district);
+    let factory = |game: &Game, target: u32| {
+        let city = &game.cities[&target];
+        let paid = game.regional_building_effects_uncached(city).0;
+        assert_eq!(game.regional_building_effects(city).0, paid);
+        paid
+    };
+    for (civ, power, expected) in [
+        ("Rome", 0.0, 3.0),
+        ("Rome", 1000.0, 6.0),
+        ("England", 0.0, 3.0),
+        ("England", 1000.0, 10.0),
+    ] {
+        game.players[0].civ = civ.to_string();
+        game.players[0].city_power.insert(source, power);
+        for target in [source, targets[1]] {
+            let paid = factory(&game, target);
+            assert_eq!(paid.production, expected, "{civ} at {power} Power");
+            assert_eq!(paid.total(), expected, "Power adds Production alone");
+        }
+    }
+
+    // A building of one city: the Laboratory's Power adds Science.
+    let city = game.cities.get_mut(&source).unwrap();
+    city.buildings = vec![crate::name!("research_lab")];
+    city.districts.clear();
+    city.districts.insert(crate::name!("campus"), district);
+    game.map.tiles.get_mut(&district).unwrap().district = Some(crate::name!("campus"));
+    let science = |game: &mut Game, civ: &str, power: f64| {
+        game.players[0].civ = civ.to_string();
+        game.players[0].city_power.insert(source, power);
+        game.city_yields(source).science
+    };
+    let rome = science(&mut game, "Rome", 1000.0) - science(&mut game, "Rome", 0.0);
+    let england = science(&mut game, "England", 1000.0) - science(&mut game, "England", 0.0);
+    assert!(rome > 0.0);
+    assert!(
+        (england / rome - 9.0 / 5.0).abs() < 1e-9,
+        "{england} {rome}"
+    );
+}

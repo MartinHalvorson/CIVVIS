@@ -189,8 +189,8 @@ def edge(game: dict, turn: int, metric: str) -> float | None:
     The difference of the two sides' mean logarithms: swapping the sides flips
     its sign exactly, so equal sides average zero over a pair of games. A seat
     below a tenth of the table's median (out of the game, or none of it yet)
-    counts as that tenth. None when the game was over by then, a seat could not
-    be read, or the median seat has none.
+    counts as that tenth. None when the game was over by then, either side is
+    empty, a seat could not be read, or the median seat has none.
     """
     majors = game["turns"].get(turn)
     if majors is None:
@@ -201,6 +201,8 @@ def edge(game: dict, turn: int, metric: str) -> float | None:
         if value is None:
             return None
         sides[0 if seat in game["seats"] else 1].append(value)
+    if not all(sides):
+        return None
     least = statistics.median(sides[0] + sides[1]) / 10
     if least <= 0:
         return None
@@ -234,10 +236,30 @@ def wins(games: list[dict]) -> dict:
             "z": (won - sum(share)) / spread if spread else None}
 
 
+def comparison_problem(game: dict) -> str | None:
+    """A timing run can give every seat to one build. A strength test needs two sides."""
+    seats = set(COMPUTER_SEATS)
+    mod = set(game["seats"])
+    if not mod or mod == seats:
+        return "a comparison needs computer seats on both sides"
+    if not mod.issubset(seats) or len(mod) != len(game["seats"]):
+        return "the mod needs distinct computer seats"
+    remaining = seats - mod
+    rest = game["rest"]
+    if rest and (set(rest) != remaining or len(rest) != len(remaining)):
+        return "the published build must play exactly the remaining computer seats"
+    return None
+
+
 def report(games: list[dict]) -> dict:
-    good = [g for g in games if not g["problem"]]
-    out: dict = {"counted": len(good), "left_out": {g["tag"]: g["problem"] for g in games if g["problem"]},
-                 "builds": {}}
+    good, left_out = [], {}
+    for game in games:
+        problem = game["problem"] or comparison_problem(game)
+        if problem:
+            left_out[game["tag"]] = problem
+        else:
+            good.append(game)
+    out: dict = {"counted": len(good), "left_out": left_out, "builds": {}}
     for key in sorted({(g["build"], g["lineup"], g["versus"]) for g in good}):
         group = [g for g in good if (g["build"], g["lineup"], g["versus"]) == key]
         marks: dict = {}

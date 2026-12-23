@@ -129,6 +129,43 @@ class Games(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(why, self.read(lines, tag=name)["problem"])
 
+    def test_all_five_can_play_one_build_but_cannot_measure_a_head_to_head_edge(self) -> None:
+        rows = game(seats=bench.COMPUTER_SEATS, ai_fix_trial=True)
+        ended = [*rows[:-1], {"kind": "autoplay_end", "turn": 60}]
+        victory = self.read(rows, tag="victory")
+        stopped = self.read(ended, tag="autoplay")
+        comparison = self.read(game(seats=(1, 3, 5)), tag="mixed")
+        result = bench.report([victory, stopped, comparison])
+        self.assertEqual(result["counted"], 1)
+        self.assertEqual(result["builds"], bench.report([comparison])["builds"])
+        self.assertEqual(set(result["left_out"]), {"victory", "autoplay"})
+        for trial in (victory, stopped):
+            self.assertIsNone(trial["problem"], "the timing report can still use a one-build game")
+            self.assertIn("both sides", result["left_out"][trial["tag"]])
+            self.assertIsNone(bench.edge(trial, 50, "science"))
+        self.assertIn("left out victory:", bench.show(result))
+        self.assertEqual(bench.report([victory])["builds"], {})
+
+    def test_a_deal_cannot_count_a_seat_twice_or_give_the_observer_a_vote(self) -> None:
+        games = [self.read(game(seats=seats), tag=tag) for tag, seats in (
+            ("twice", (1, 1, 2)), ("observer", (0, 2)), ("valid", (2, 3, 4, 5)))]
+        result = bench.report(games)
+        self.assertEqual(set(result["left_out"]), {"twice", "observer"})
+        self.assertEqual(result["builds"]["abc123abc123 mixed"]["wins"]["expected"], 0.8)
+
+    def test_a_published_comparison_must_cover_the_other_seats_exactly(self) -> None:
+        def read(other):
+            def add_rest(turn, majors):
+                return [{**m, "fix_rest": "holy|holy|0|0"} if m["player"] in other else m for m in majors]
+
+            return self.read(game(edit=add_rest, ai_fix_trial=True, ai_fix_rest=",".join(map(str, other)),
+                                  ai_fix_rest_build="def456"), tag=str(other))
+
+        wrong = [read(rest) for rest in ((4,), (3, 4, 5), (4, 5, 4))]
+        result = bench.report([*wrong, read((5, 4))])
+        self.assertEqual(set(result["left_out"]), {g["tag"] for g in wrong})
+        self.assertEqual(result["counted"], 1)
+
     def test_the_report_takes_the_game_as_the_unit(self) -> None:
         games = [self.read(game(winner=winner), tag=f"g{index}") for index, winner in enumerate((1, 2, 4, 0))]
         games.append(self.read(game(ending=False), tag="stopped"))
