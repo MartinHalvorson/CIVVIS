@@ -3358,8 +3358,9 @@ console.log(JSON.stringify({still, held, after, edge, passing}));
 
     def test_a_turn_never_waits_longer_than_the_cap(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
-        self.assertIn("turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, "
-                      "HAND_TURN_WAIT * (performance.now() - began));", app)
+        # Whether the turn was drawn in one picture or in two.
+        self.assertEqual(app.count("turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, "
+                                   "HAND_TURN_WAIT * turnCost);"), 2)
         self.assertIn("const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;", app)
 
     def test_a_drag_is_painted_once_a_refresh_however_many_moves_it_sent(self):

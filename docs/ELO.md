@@ -467,23 +467,9 @@ everything above) and for games with the Diplomatic victory switched off.
   history, and `check` fails a revision whose diplo-off history does not end at
   its published fit, as it does for the stock one.
 
-ELO Rankings shows both, and every other rating, in the one ELO Rankings
-table Tournaments shows too (and Home until 2026-12-10, when its scoreboard
-became its one table) (operator 2026-11-28: "merge the home elo
-ranking and the elo chart together into the same elo ranking table and replace
-both copies with this new merged results. fill out as completely as
-possible"). It is one table, a row a player (later that day: "it should be
-all one table. have civ 6 computer control be just over the 2 columns it
-represents, not the first col with the player strategies"): after the player
-and the scale of cheating, under the name Civilization VI · computer control
-and over those two columns alone, what Civilization VI measured, the Firaxis
-levels, the agents whose lanes played the benchmark and people, at 6P
-Continents Online with Diplo off and on; then CIVVIS self-play, a column for
-each setup's fit, the four-player fits above (4P Pangaea, Diplo off and on)
-among them, a level's figure there the simulator's stand-in for it. Any
-column sorts the table, and the table opens on Diplo off (2026-11-26: "player
-strategies should default diplo off"). The graph has a switch between the two
-readings.
+The graph on ELO Rankings has a switch between the two readings, and the one
+Elo table, on every page that shows it, a column for each (below, "One table
+on every page").
 
 **Only the strategies Civilization VI can test.** Every Elo table on the site
 lists the same CIVVIS AI strategies: the ones an official game can rate
@@ -496,11 +482,11 @@ HolyRoller, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
 JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other five,
 ForwardSettle, ProdMaxxer, ByTheBook, OldGuard and TrainingWheels, are genomes
 of the simulator alone: no game in Civilization VI seats one, so no game against the
-Firaxis AI can test its Elo, and it has no row on the scoreboard of Home and
-Tournaments, none in the one table of ELO Rankings, and no line on the graph,
-in Firaxis play or in self-play. The record leaves them out of every reading
-(`elo_page.listed`, `agents`, `scoreboard`) and names them under `unlisted`;
-the table says who they are under "How it is counted". Nothing else changes:
+Firaxis AI can test its Elo, and it has no row in the Elo table and no line on
+the graph, in Firaxis play or in self-play. The record leaves them out of
+every reading (`elo_page.listed`, `agents`, `scoreboard`) and names them under
+`unlisted`; the table says in self-play that only the strategies Civilization
+VI can test are listed. Nothing else changes:
 `strategy_elo` rates all eleven in the simulator, the published files carry
 each one from its first rating run on, and the game's own lists of agents (below) are the whole
 roster. A strategy joins the tables the day a seat in Civilization VI is
@@ -513,18 +499,15 @@ of Cheating. ELO (Diplo Off). ELO (Diplo On)", and under it "Prince 0, King
 1, Emperor 2, Immortal 3, Deity 4", then "Mods"). The scale says how far the
 game helps a player. Civilization VI hands its own AI its bonuses by level,
 in steps over Prince, where it hands it none (`data/difficulties.json`: at
-each step more yield, experience and free units, and from Emperor Combat
-Strength), and the scale is the count of those steps, which
-`beta/elo_table_test.py` holds to that file. Since 2026-12-08 the scale runs
+each step more yield, Combat Strength, experience and free units), and the
+scale is the count of those steps. What the table says each step gives is held
+to that file by `beta/elo_table_test.py`. Since 2026-12-08 the scale runs
 two steps past Deity (operator: "add a lv 5 and lv 6 on the cheat scale (so
 what a lv 9 ai and a lv 10 ai would cheat at)"): Lv 9 at 5 and Lv 10 at 6
-each keep a row above Mods, unrated until games are played against them
-([CHEAT_SCALE.md](CHEAT_SCALE.md)). An agent is rated unhandicapped
-and a person plays as people do, so both stand at 0; that is what makes the
-column worth reading beside the Elo, a Deity AI at 4 against an agent at 0.
-There a level rated keeps its row whether or not the window holds a game of
-it, and the last row is kept for mods of the game's AI: none is rated yet,
-and the table says so.
+([CHEAT_SCALE.md](CHEAT_SCALE.md)), which only a mod has been rated at. An
+agent is rated unhandicapped and a person plays as people do, so both stand at
+0; that is what makes the column worth reading beside the Elo, a Deity AI at 4
+against an agent at 0.
 
 **The first reading** (2026-11-24; the agents from one run of 1,800 diplo-off
 tables, `2026-11-24-d27f49f`, so their margins are about ±60 against the
@@ -611,24 +594,30 @@ here against a player at 1000. A category with no game against Prince in the
 window has no figures, because nothing in it can be measured from Prince:
 6P Continents with the Diplomatic and the Religious victory off had never met
 Prince on 2026-12-07. Home's scoreboard, below, is read from it.
-ELO Rankings keeps the whole table. Home carried a copy of it too, limited to
-this reading's columns, until 2026-12-10 (operator: "drop the second elo
-table from home/"), and Tournaments carried the whole table until 2026-12-13,
-when it took a copy of Home's scoreboard in its place (operator: "change the
-elo table in tournaments to be a copy of the elo table on home/"). That copy
-is the same block of rules, markup and script on both pages, byte for byte
-(`fair-elo: begin` to `fair-elo: end`; `beta/elo_table_test.py` holds the two
-to one another), so a change to Home's table is a change to Tournaments'.
+
+**One table on every page.** Home, Tournaments and ELO Rankings show the same
+table, from one source (operator 2026-12-23: "we should use the format of the
+elo table on home rather than the elo table under elo rankings. please replace
+the later table and sync/link the 2 so there is no drift"). Its rules, markup
+and script are the three files of `beta/scoreboard/`; each page names where
+they go and carries none of them, and `elo_page.with_scoreboard` puts them in
+when the site is built. A page that names only some of them is not published.
+Until then ELO Rankings had a table of its own, seventeen columns with every
+self-play setup among them, and Home and Tournaments a copy each of this one.
+The self-play setups with no column here (one victory alone, 4P Pangaea, 2P
+Pangaea with the Religious victory on) are still fitted and published in
+`data/strategy_elo_<name>.json`.
+
 Tournaments gives the table a narrower column than Home's page does (690px
 on a 1280px laptop), so in a card narrower than the table's one line a
 column's name takes more lines and the cells a little less padding: the four
 kinds of game stand side by side with nothing to scroll in any card of 680px
-or more, on either page. A narrower card, a phone's, puts each margin under
+or more, on every page. A narrower card, a phone's, puts each margin under
 its figure and each player's stars after its note, and still shows all four.
 Until 2026-12-22 a phone showed the names alone, and the ratings were
 scrolled to. Under the table are the marks that are on it and what they say.
 
-On every Elo table, a margin of error over 200 is white, as its figure is,
+In the Elo table, a margin of error over 200 is white, as its figure is,
 and one of 200 or under stays grey: the white ones mark the figures that are
 still uncertain (operator 2026-12-10: "we should highlight elo margins of
 error over 200 games in white too"). Until 2026-12-13 the rule was read the
@@ -638,7 +627,7 @@ uncertainty when under the limit, we should highlight the over").
 
 ### The scoreboard: non-cheating first, cheating on a check
 
-Home's one Elo table is its scoreboard (operator 2026-12-08: "we should
+The Elo table is the scoreboard (operator 2026-12-08: "we should
 have a noncheating elo section on home as teh default and user can check
 cheating to include the cheating as well (they can uncheck noncheating if
 they want).. lv 4 prince is 1000 for all elo scales. 4 cols: 6P continenst
@@ -649,8 +638,7 @@ the reading above, and three checks that say which rows are listed. A row's
 place on the Scale of Cheating is the steps of the AI bonuses its player is
 given: 0 for none, 1 at King's to 4 at Deity's. The page writes it in stars,
 a star a step and none no star (operator 2026-12-10: "lets use stars to
-denote cheat level"), here, on Tournaments' copy and in the table of ELO
-Rankings alike; a cell says its number to a reader who is read the page. A row at 0
+denote cheat level"); a cell says its number to a reader who is read the page. A row at 0
 says "(none)" there, a little faint (operator 2026-12-13: "add a somewhat
 faint (none) to the scale of cheating col for strategies that don't cheat").
 **Non-cheating**, checked when the page opens, lists the rows at 0;
@@ -1022,13 +1010,10 @@ on our stand-in for Civilization VI's AI, not on that AI.
   has rated yet follows the rated ones under its handle alone.
 - `/rules` publishes `strategies`, `civ6_ladder` and `rival_strategy`; `/new`
   accepts `rival_strategy` by id or handle and refuses a name nobody registered.
-- **ELO Rankings** on the site (Charts/, `beta/elo.html`) lists the agents
-  Civilization VI can test (above, "Only the strategies Civilization VI can
-  test") by Elo with the Firaxis levels the
-  benchmark measures among them, each level's two readings side by side and
-  beside them each agent's own rating from the benchmark games its lane
-  played, and the Elo of those agents and of Lv 4 to Lv 8 over time, every
-  figure with the Diplomatic victory on and with it off.
+- **ELO Rankings** on the site (Charts/, `beta/elo.html`) shows the Elo table
+  Home shows (above, "One table on every page") and under it the Elo over time
+  of the agents Civilization VI can test and of Lv 4 to Lv 8, with the
+  Diplomatic victory on and with it off.
   A person who has played the agents in Civilization VI stands in the same
   list under their name (`## People on the scale`).
 

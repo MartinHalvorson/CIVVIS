@@ -1043,6 +1043,32 @@ after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
 
+## Flanking and Support (2026-12-23)
+
+Both are +2 for each fighter beside the target, with Military Tradition. In the
+previews of 60 logged games:
+
+**A river does not block Flanking.** It did here. Of 401 blows of ours with
+another of our fighters beside the target, 399 count every one that is not
+embarked, on whichever bank. (The other two: one with nothing, and one doubled
+by a promotion.) Without the civic none of 659 had any. `flanking_bonus`, the
+fight model's `melee_strengths` and `adjacent_friends` had the river; +5 River
+Defense is another rule and stands.
+
+**Barbarians and city-states have Support** once half the major civilizations
+have the civic. The engine asked that of Barbarians over all majors, and a live
+board knows no civics of a player it has not met, so they hardly ever had it;
+city-states never did. Over the players whose civics are known the same half is
+the host's answer for 337 of 367 blows on Barbarians beside another, and 38 of
+45 on city-states.
+
+Replayed on the logs, 167 strengths become the host's and 3 stop being it: 6,041
+of 6,603 attackers and 5,469 defenders agree.
+
+193 of those previews were logged after their melee had landed: both sides are
+hurt more than on the board before it. They count as misses in every figure of
+this kind, and are not a wrong reading of health.
+
 ## Generals and Admirals (2026-12-23)
 
 In the host a Great General is a unit that gives +5 Combat Strength to its
@@ -1123,6 +1149,7 @@ AI choosing a destination read the same rule.
 | Pachacuti | a Food for each Mountain of the origin | |
 | Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
 | Elizabeth | | from a city-state, 3 Gold for each specialty district of the origin |
+| Peter | | a Science for every three technologies the other civilization is ahead, a Culture for every three civics, a part of three counting as three |
 
 Checked on the routes of seven logged games of 2026-12-22, by taking the plain
 rule from what the host paid:
@@ -1145,6 +1172,23 @@ modelled: Wilhelmina's Loyalty from her routes at home.
 
 Gitarja's row is with the city yields above: a City Center beside the Coast pays
 2 Faith. All 53 of her logged city readings match.
+
+## Mother Russia (2026-12-23)
+
+`src/game/city/mother_russia.rs` and Peter's row above. Read in five Deity games
+of 2026-12-23, Russia under Peter:
+
+- **Tundra.** 83 bare Tundra plots of ours pay 1 Food, 1 Production and 1 Faith,
+  14 on Hills 1, 2 and 1; the 38 nobody or somebody else owns pay neither. A City
+  Center on flat Tundra pays 2 Food, 2 Production and 1 Faith: on top of the
+  center's minimum.
+- **Land.** All 56 cities opened on eleven tiles beside the center: the first
+  ring and five of the second, or six where a neighbour held one of the first.
+  In the capitals they were the second-ring tiles border growth prices lowest.
+- **Peter's routes.** Over 5,182 changes of lead or pay from one turn to the next,
+  a part of three counted as three explains 5,154; rounding down, 1,786.
+
+Not modelled: the Blizzard rows of Gathering Storm.
 
 ## The "only in Civ VI" column, and what is actually left in it
 

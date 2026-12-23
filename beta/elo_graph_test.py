@@ -5,7 +5,9 @@ The graph sets the agents' self-play ratings beside the Firaxis AI's, which
 are measured in Civilization VI. Until 2026-12-22 nothing said so, nor that
 the best agent's lead over Lv 8 Deity by self-play (456 points with the
 Diplomatic victory on) is 82 ±228 where the two have met; and on a phone 630
-px of the table under the graph stood off the edge.
+px of the table under the graph stood off the edge. Until the 23rd it led with
+the gap by self-play, "at least 45 above", which is 23 below when the same
+games are read at that day's ratings.
 
     python3 beta/elo_graph_test.py
 """
@@ -49,11 +51,11 @@ SIDES = {
     # A gap inside the margin, one outside it, an agent never met, and a
     # hardest level that is only a bound: nothing to be above.
     ("6p", "off"): (reading(OURS, THEIRS, {"holy": (1761.7, 196, ""), "moonshot": (1900.0, 90, "")}),
-                    "HolyRoller is 100 above Lv 8 Deity by self-play and 38 below it in Civilization VI itself. Its margin there is ±196, so either could be the stronger."),
+                    "HolyRoller, our best by self-play, is 38 below Lv 8 Deity in Civilization VI itself. Its margin there is ±196, so either could be the stronger."),
     ("6p", "on"): (reading(OURS, THEIRS, {"holy": (2150.0, 196, "")}),
-                   "HolyRoller is 100 above Lv 8 Deity by self-play and 350 above it in Civilization VI itself. That is clear of its ±196 margin."),
+                   "HolyRoller, our best by self-play, is 350 above Lv 8 Deity in Civilization VI itself. That is clear of its ±196 margin."),
     ("4p", "off"): (reading(OURS, THEIRS, {"holy": (1200.0, 400, "upper")}),
-                    "HolyRoller is 100 above Lv 8 Deity by self-play. It has too few games in Civilization VI to be placed there."),
+                    "HolyRoller, our best by self-play, has too few games in Civilization VI to be set against Lv 8 Deity."),
     ("4p", "on"): (reading(OURS, {8: ("Deity", 2400.0, 400, "lower"), 4: THEIRS[4]}, {}), None),
 }
 
@@ -86,7 +88,8 @@ class Graph(unittest.TestCase):
         for (board, side), (_, said) in SIDES.items():
             sub, shown, line = self.picked(board, side, """[document.getElementById("elo-over-time-sub").textContent,
                 !document.getElementById("elo-over-time-say").hidden, document.getElementById("elo-over-time-say").textContent]""")
-            self.assertEqual(sub, "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI, the last on Dec 16.", (board, side))
+            self.assertEqual(sub, "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI, the last on Dec 16. "
+                                  "Compare solid with solid, dashed with dashed; the table above has a scale of its own, Lv 4 Prince at 1000.", (board, side))
             self.assertEqual((shown, line), (said is not None, said or ""), (board, side))
 
     def test_a_rating_that_is_a_floor_is_said_and_drawn_as_one(self):
@@ -109,14 +112,22 @@ class Graph(unittest.TestCase):
                 // The newest fit's level has room of its own before the edge.
                 [...svg.querySelectorAll(".elo-line:not(.is-level)")].map((line) => { const [, from, to] = line.getAttribute("d").match(/H([\\d.]+)V[\\d.]+H([\\d.]+)$/);
                     return Math.round(to - from); })]; })()"""
-        why = "↑ The solid lines are floors (“at least”) since Dec 13: Lv 4 Prince, which sets the scale, has not won a table."
+        met = "HolyRoller, our best by self-play, is 38 below Lv 8 Deity in Civilization VI itself."
+        most = "↓ Lv 4 Prince is a ceiling (“at most”): no win over us."
+        why = "↑ The solid lines are floors (“at least”) since Dec 13: the simulator’s Lv 4 Prince, which sets the scale, won no table. " + most
         said, floor, arrows, room = self.picked("6p", "off", read)
-        self.assertEqual((said, floor, arrows), ("HolyRoller is at least 45 above Lv 8 Deity by self-play and 38 below it in Civilization VI itself.", why, 2))
+        self.assertEqual((said, floor, arrows), (met, why, 2))
         self.assertGreater(min(room), 20)
-        self.assertEqual(self.picked("4p", "off", read)[:3],
-                         ["HolyRoller is at most 20 below Lv 8 Deity by self-play and 38 below it in Civilization VI itself.", why, 2])
-        self.assertEqual(self.picked("4p", "on", read)[:3], ["HolyRoller is 100 above Lv 8 Deity by self-play.", None, 1])
-        self.assertEqual(self.picked("6p", "on", read)[1:3], [None, 0])
+        self.assertEqual(self.picked("4p", "off", read)[:3], [met, why, 2])
+        self.assertEqual(self.picked("4p", "on", read)[1:3], [most, 1])
+        self.assertEqual(self.picked("6p", "on", read)[1:3], [most, 0])
+        # A level with no win over us is rated "at most": Prince's line fell
+        # from 823 to 503 as those games added up, with nothing to say why.
+        self.assertEqual(self.picked("6p", "off", "document.querySelectorAll('#elo-plot .elo-ceiling').length"), 1)
+        # Every margin inside its bounds: nothing to say, and no line for it.
+        level = {side: reading(OURS, {8: THEIRS[8]}, {}) for side in SIDES}
+        opened(self.dev, self.written(level), 1280)
+        self.assertEqual(self.picked("6p", "off", read)[1:3], [None, 0])
 
     def test_a_fit_from_new_games_only_is_marked_where_every_line_steps(self):
         """On 2026-12-23 every agent was rated from one new run, after fits

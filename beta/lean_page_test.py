@@ -685,9 +685,13 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
         self.assertLess(taken, owed)
         self.assertLess(owed, render.index("  updateBuildMarker(st);"))  # the refit that painted the second globe
         self.assertLess(owed, cleared)
-        # Nothing may leave `render` in between, or the refits after it would never paint. A `return` in a
-        # callback written there later is harmless: teach this test to tell the two apart then.
-        self.assertIsNone(re.search(r"\breturn\b", render[owed:cleared]))
+        # Nothing may leave `render` in between, or the refits after it would never paint, but a turn drawn in
+        # two pictures, whose first is that paint. A `return` in a callback written there later is harmless:
+        # teach this test to tell the two apart then.
+        between = render[owed:cleared]
+        self.assertEqual(between.count("{ paintTurnMapFirst(st); return; }"), 1)
+        self.assertIsNone(re.search(r"\breturn\b", between.replace("{ paintTurnMapFirst(st); return; }", "")))
+        self.assertIn("{\n  renderOwesMapPaint = false;\n  draw(); drawMini();\n", function("app.js", "paintTurnMapFirst"))
         # A render that threw on the way leaves nothing owed to the next one.
         opening = render[:render.index("if (!acceptingSupervisedSuccessor")]
         self.assertIn("renderOwesMapPaint = false;", opening)

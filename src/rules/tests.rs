@@ -433,9 +433,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-23: seven civilizations lose an invented flat Combat Strength,
     // and the AI's own is 1 at King, 2 at Emperor and 3 at Immortal, as the
     // host's combat previews name it.
+    // 2026-12-23: Russia's note says what its Tundra now pays; the rule is in
+    // `game/city/mother_russia.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:e67e5876e76ef077"
+        "fnv1a64:ebc41c0795c9cd6d"
     );
 }
 

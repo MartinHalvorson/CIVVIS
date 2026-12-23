@@ -7439,9 +7439,10 @@ function updateSpecPauseButtons() {
   collapsed.setAttribute("aria-label", `${action} simulation`);
   collapsed.setAttribute("aria-pressed", String(specPaused));
   collapsed.hidden = !SPEC;
-  // The result card's Pause here is this same pause, so it says the same.
+  // The result card's Pause here is this same pause, and it reads Unpause
+  // while it holds (operator 2026-12-23).
   const held = document.getElementById("finale-pause");
-  if (held) held.textContent = specPaused ? "Resume" : "Pause here";
+  if (held) held.textContent = specPaused ? "Unpause" : "Pause here";
   held?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
@@ -8112,13 +8113,41 @@ for (const kind of ["pointerdown", "click", "keydown", "change"])
 // A panel's edge, a seam or a slider under a pressed pointer is a hand like the
 // camera's: turns take a third of the time at most until it rests.
 addEventListener("pointermove", event => { if (event.buttons) handDragAt = performance.now(); }, {capture:true, passive:true});
-(function specFrame() {
+// A turn is drawn in two pictures, its map in one and its panels in the next,
+// and the globe turns in both. In one picture it held the page for as long as
+// both take, and on a slow computer the globe moved only when a turn did
+// (docs/VIEWER_SMOOTHNESS.md, "A turn in two pictures"). The second is the
+// turn's complete picture: the turn is acknowledged, and the next asked for,
+// after it. One picture does when the turn is light, and where another moving
+// picture would cost a third of a turn: on a canvas, without a graphics
+// processor. The other pages that watch a world draw on what `render` leaves.
+const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
+let mapFirst = false, panelsOwed = null, turnCost = 0;
+function turnTakesTwoPictures() {
+  return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
+    (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+}
+function completeTurn() {
+  const st = panelsOwed, began = performance.now();
+  panelsOwed = null;
+  try {
+    // A world let go of in between has nothing to complete.
+    if (st === state) paintTurnPanels(st);
+  } catch (e) { tileStore = null; }
+  // `animTick`, next in this same picture, moves the globe whatever its clock says.
+  lastIdleDraw = -Infinity;
+  turnCost += performance.now() - began;
+  turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
+  specFetch(); // acknowledge this complete frame, then ask for the next turn
+}
+(function specFrame(now) {
   requestAnimationFrame(specFrame);
   lastSpecFrameAt = Date.now();
   const st = specPending, answer = answerOwed;
   answerOwed = false;
-  if (st && answer && !turnStoodAside) { turnStoodAside = true; return; }
+  if ((st || panelsOwed) && answer && !turnStoodAside) { turnStoodAside = true; return; }
   turnStoodAside = false;
+  if (panelsOwed) { completeTurn(); return; }
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   const began = performance.now();
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
@@ -8130,8 +8159,14 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
     lastSeed2 = st.seed;
     adoptTiles(st);
-    render(st);
-    turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * (performance.now() - began));
+    mapFirst = turnTakesTwoPictures();
+    try { render(st); } finally { mapFirst = false; }
+    turnCost = performance.now() - began;
+    if (panelsOwed) return;
+    // The globe's clock starts at this picture's start, as `animTick` reads it, and
+    // not when the painting ended: from there the next picture is always too soon.
+    if (turnCost > 3 * drawCost) lastIdleDraw = now;
+    turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
     if (fresh) { sel = null; selCity = null; } // new game
     specFetch(); // acknowledge this complete frame, then ask for the next turn
   } catch (e) {
@@ -8888,8 +8923,9 @@ function chronicle(prev, next) {
 }
 
 function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false) {
-  // A render that threw on its way to its paint owes nothing to this one.
-  renderOwesMapPaint = false;
+  // A render that threw on its way to its paint owes nothing to this one, and
+  // this one has whatever panels the last left for its second picture.
+  renderOwesMapPaint = false; panelsOwed = null;
   // The between-game supervisor may replace the server with a freshly built
   // binary. Reload once so this tab also picks up the new HTML/JavaScript.
   if (!acceptingSupervisedSuccessor && serverInstance !== null && st.server_instance !== undefined &&
@@ -9263,16 +9299,18 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? `<button class="winner-again winner-playon" id="play-on-one-more-turn"
             onclick="playOnPastVictory('last_civ_standing', false)"
-            title="Keep this world playing until only one civilization remains.">One more turn</button>`
+            title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>`
         : ``;
       // Pause here is the simulation's own pause, asked for where the count
-      // is: a paused result stays up, and its count starts again on Resume.
+      // is: a paused result stays up, and its count starts again on Unpause.
+      // The order is the operator's (2026-12-23): "new game on the left, then
+      // unpause, then one more turn, then charts".
       const winnerActions = SPEC
-        ? `${oneMoreTurn}
+        ? `<button class="primary winner-again" id="finale-new-game" onclick="startNewSimulation()"
+            title="Start a new game now.">New Game</button>
           <button class="winner-again winner-playon" id="finale-pause" onclick="toggleSpecPause()"
-            title="Keep this result on screen. The next game waits until you resume.">Pause here</button>${gameStatsButton(st)}
-          <button class="primary winner-again" id="finale-new-game" onclick="startNewSimulation()"
-            title="Start a new game now.">New Game</button>`
+            title="Keep this result on screen. The next game waits until you unpause.">Pause here</button>
+          ${oneMoreTurn}${gameStatsButton(st)}`
         : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
             title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
           <button class="winner-again winner-playon" id="play-on-look-around"
@@ -9284,7 +9322,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
             title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}`;
-      // A watched result is the count, then one line (turn, star, player and civ, star, how), then the
+      // A watched result is the count, then two lines (player and civ, star, how; turn and time), then the
       // final standings: watchedResultHeadline() and finalStandingsMarkup(), app_standings.js.
       const headline = SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>
         ${watchedResultHeadline(st, winnerIds, verdict)}`
@@ -9334,6 +9372,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // so clearing it here keeps the reload dedup and frees the replay.
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
+  // A watched turn may take two pictures: this one has its map, and the next,
+  // which is the complete one, has the rest (`specFrame`).
+  if (mapFirst && SPEC && !newWorld && !viewChanged && !gameFinished(st)) { paintTurnMapFirst(st); return; }
   drawSoloHud();
   // The deck and the standings are laid first: the standings fit the map area
   // to the rows they hold, and a refit after the map was painted wiped the
@@ -9348,6 +9389,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // every turn costs the map twice. The chart's clock was missed (PR #6124).
   lastMiniDraw = lastIdleDraw = performance.now();
   dragOwesPaint = false;
+  finishTurnPicture(st, newWorld);
+}
+// What is left of a turn once its map and its panels are painted.
+function finishTurnPicture(st, newWorld) {
   drawLaunchBar(); drawEmpire(); refreshOpenTree();
   drawCityScreen();
   if (newWorld) {
@@ -9366,6 +9411,20 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
                     finished:gameFinished(st),
                     sequence:stateFrameSequence(st)};
   finishWorldTransition(st);
+}
+function paintTurnMapFirst(st) {
+  renderOwesMapPaint = false;
+  draw(); drawMini();
+  lastMiniDraw = lastIdleDraw = performance.now();
+  dragOwesPaint = false;
+  panelsOwed = st;
+}
+// The turn's complete picture: its panels beside the map it already has.
+function paintTurnPanels(st) {
+  drawSoloHud(); drawSide(false); drawPlayerHud();
+  drawUbar(); drawQuickDeals(); drawCaptureChoice();
+  refreshTileTip();
+  finishTurnPicture(st, false);
 }
 
 function drawCaptureChoice() {
@@ -39702,7 +39761,9 @@ if (new URL(location.href).searchParams.get("setup") === "1") {
 // stepped even when the frame had plenty of time left.  Presentation now reads
 // the browser's actual refresh rhythm, capped at the requested 240 Hz rather
 // than assuming that every panel is a 60 Hz one.
-let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, gpuNeedsSettledPaint = false;
+let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, drawCosts = 0, gpuNeedsSettledPaint = false;
+// What a moving picture costs: 8 ms is a guess, and the first one timed takes its place.
+function noteDrawCost(ms) { drawCost += (ms - drawCost) * Math.max(.15, 1 / ++drawCosts); }
 // The corner chart redraws the whole world, so following the turning globe at
 // the map's own frame rate cost a tenth of the page's time for a picture that
 // drifts a fraction of a degree between frames. It follows on its own cadence
@@ -39817,7 +39878,7 @@ function animTick(now) {
       // This complete overlay paint also submits the current GPU orientation,
       // so it replaces rather than doubles the direct terrain draw below.
       draw();
-      drawCost = drawCost * .85 + (performance.now() - t0) * .15;
+      noteDrawCost(performance.now() - t0);
       paintMiniWithCamera(now, userCameraMoving);
     } else drawPlanetGpuAnimationFrame();
     return;
@@ -39827,7 +39888,7 @@ function animTick(now) {
     lastIdleDraw = now;
     const t0 = performance.now();
     draw();
-    drawCost = drawCost * .85 + (performance.now() - t0) * .15;
+    noteDrawCost(performance.now() - t0);
     drawMini(); lastMiniDraw = now;
     return;
   }
@@ -39841,7 +39902,7 @@ function animTick(now) {
     gpuNeedsSettledPaint = false;
     const t0 = performance.now();
     drawAnimationFrame(cameraMoving);
-    drawCost = drawCost * 0.85 + (performance.now() - t0) * 0.15;
+    noteDrawCost(performance.now() - t0);
     // A detonation animates on the minimap too, and unlike a camera move it can
     // happen while the camera sits perfectly still — so it has to ask for the
     // repaint itself or the world map would show nothing at all.
