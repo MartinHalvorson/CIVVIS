@@ -566,6 +566,34 @@ Priced the same day and left alone, each within the noise of an empty page:
 badge), +0.3 ms a frame, and 40 city names stamped from canvases of their own,
 +0.35 ms. A small convex clip is not the expensive kind.
 
+### The trails: a fade that costs nothing, and a batch that cost more (2026-12-22)
+
+A full page strokes each trail along a gradient, faint at its oldest point and
+full at its newest, so which way the unit walked can be read. A lean page drew
+one flat tone, to make fewer strokes. The overlay's line program now takes how
+full a step is at each end, so a lean page has the full page's fade back.
+
+A lean page paints its trails on the canvas when the overlay is off (a unit
+selected, a search) and on the flat map. It joined every trail of one owner
+and age into one path. That is fewer strokes, but such a path's bounds are the
+whole globe, and this graphics chip paints a path like that as a mask the size
+of its bounds. It is a path a trail now. 150 trails on a turning globe of
+340 px, each arm run twice:
+
+| arm | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| lean canvas, a path an owner and age | +15.3 and +20.3 (two sessions) | 42 / 48, 39 / 38 | 1.0 |
+| lean canvas, a path a trail | +1.3 | 60 / 60 | 1.0 |
+| overlay, with the fade | none measured | 60 / 60 | 1.2 |
+
+Against the full page's own painter, of the pixels 144 trails ink, 305 are
+more than 16 levels away in the overlay and 6,979 in the flat tone. What is
+left is which of two crossing trails is on top. A trail that ends where it
+began is drawn here in one tone, as before; on a full page it is not drawn at
+all, because a gradient from a point to itself paints nothing.
+
+The rule, for the next batch: join what is close together, not what is alike.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not

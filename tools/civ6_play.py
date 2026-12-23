@@ -217,8 +217,14 @@ def firaxis_self_play_note(reading: dict, event: dict) -> None:
         reading["autoplay"] = {key: event.get(key) for key in (
             "started", "turn", "turns", "seat", "observe", "manager", "error", "scale",
             "ai_fix_seats", "ai_fix_build", "ai_fix_trial", "ai_fix_rest",
-            "ai_fix_rest_build") if key in event or not key.startswith("ai_fix")}
+            "ai_fix_rest_build", "ai_fix_lineup") if key in event or not key.startswith("ai_fix")}
         reading["autoplay"]["utc"] = event.get("utc")
+        if wanted := reading.get("requested_lineup"):
+            handover = reading["autoplay"]
+            handover["requested_lineup"] = wanted
+            seen = event.get("ai_fix_lineup")
+            if wanted != seen:
+                handover["lineup_error"] = f"Choose AI requested {wanted}, game reported {seen!r}"
         if event.get("majors"):
             reading["majors"] = event["majors"]
     elif kind == "autoplay_start":
@@ -8386,6 +8392,8 @@ def _play(args: argparse.Namespace) -> int:
     # A Firaxis self-play run (`FIRAXIS_SELF_PLAY_PREFIX`): its own folder, and
     # what its summary is built from. `None` for every game of ours.
     self_play = {"load_start": host_load()} if firaxis_self_play(args) else None
+    if self_play is not None and getattr(args, "ai_fix_lineup", None):
+        self_play["requested_lineup"] = args.ai_fix_lineup
     run_dir = run_root(args) / args.tag
     run_dir.mkdir(parents=True, exist_ok=True)
     # Bound the corpus before adding to it. See `prune_old_run_screenshots`.
@@ -9091,6 +9099,7 @@ def _play(args: argparse.Namespace) -> int:
             # the run ends when the game does, or on a game that is not the
             # one asked for.
             return (firaxis_self_play_over(event)
+                    or bool((self_play.get("autoplay") or {}).get("lineup_error"))
                     or (kind == "seat" and not state["configured"]))
         if is_terminal_result(event):
             return True
@@ -9367,6 +9376,8 @@ def _play(args: argparse.Namespace) -> int:
             and (self_play.get("autoplay") or {}).get("started") is False):
         print("the autoplay manager did not take the seat; ending the run "
               f"({(self_play.get('autoplay') or {}).get('error')})", flush=True)
+        refused_at_seat = True
+    if self_play is not None and (self_play.get("autoplay") or {}).get("lineup_error"):
         refused_at_seat = True
 
     # Unattended upkeep is optional on a shared desktop. Keep processing
@@ -10034,6 +10045,9 @@ def _play(args: argparse.Namespace) -> int:
         # Not a result of ours: no ladder row and no ledger publish. The run's
         # folder is the whole record.
         reading = summary["firaxis_self_play"]
+        if error := (reading.get("autoplay") or {}).get("lineup_error"):
+            print(error, file=sys.stderr, flush=True)
+            return 1
         print(f"[self-play] {reading['outcome'] or 'no outcome'} at turn "
               f"{reading['final_turn']}: {reading['play_seconds']} s from the first "
               f"turn, {reading['run_seconds']} s the whole run; "
@@ -10928,7 +10942,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "with CIVVIS AI fix, our Workshop mod, against the stock "
                          "AI in the others (tools/civ6_ai_fix_bench.py deals them)")
     ap.add_argument("--ai-fix-lineup", dest="ai_fix_lineup", default=None,
-                    choices=("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege"),
+                    choices=modinstall.AI_FIX_LINEUPS,
                     help="with --ai-fix-seats: the mod's lineup (its setup option); "
                          "without this the game's default")
     ap.add_argument("--ai-fix-trial", dest="ai_fix_trial", action="store_true",
