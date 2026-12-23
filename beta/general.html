@@ -693,7 +693,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Games of the <a href="../tournaments/#self-play">self-play tournaments</a>, each tournament counted when it ended. <span class="gen-undated"></span></p>
+        <p class="gen-note">A <a href="../tournaments/#self-play">self-play tournament</a>&#8217;s games all count on the day it ended. <span class="gen-undated"></span></p>
       </section>
 
       <!-- 1b. Firaxis self-play: Civilization VI itself with Firaxis's own AI
@@ -720,7 +720,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Finished games with Firaxis&#8217;s own AI in every seat on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a> (the lines of <code>hotseat_testing.jsonl</code> with no CIVVIS seat). <a href="../civvis-performance/">CIVVIS Performance</a> shows how long one takes and how much faster CIVVIS self-play is.</p>
+        <p class="gen-note">Finished games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a>. <a href="../civvis-performance/">CIVVIS Performance</a> shows how much faster CIVVIS self-play is.</p>
       </section>
 
       <!-- 2. Firaxis Single Player Benchmarking: single-seat verification games in Civ VI. -->
@@ -746,7 +746,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Finished single-seat games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a>, each counted once when it ended. Their series are on <a href="../tournaments/">Tournaments</a>.</p>
+        <p class="gen-note">Finished games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a>, on the day each ended. Their series are on <a href="../tournaments/">Tournaments</a>.</p>
       </section>
 
       <!-- 3. Firaxis Hotseat Testing: automated Hot Seat games. -->
@@ -772,7 +772,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Finished unattended Hot Seat tables on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a> (<code>hotseat_testing.jsonl</code> and multi-seat tables in <code>results.jsonl</code>), each counted once.</p>
+        <p class="gen-note">Finished games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a>. A table is one game, however many seats it has.</p>
       </section>
 
       <!-- 4. Dev Playtesting: human & centaur games by dev (20+ turns). -->
@@ -798,7 +798,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Games by <code>dev</code> on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">people ledger</a> (<code>people.jsonl</code>) where dev played at least 20 turns, counting each standing and centaur continuation once.</p>
+        <p class="gen-note">Games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">people ledger</a>. One that an AI agent finished is still one game.</p>
       </section>
 
       <!-- 4b. Centaur Games: dev opens (20+ turns) and hands off to CIVVIS AI to close out. -->
@@ -824,7 +824,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Subset of Dev Playtesting on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">people ledger</a> (<code>people.jsonl</code>) closed out by a CIVVIS AI agent.</p>
+        <p class="gen-note">Games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">people ledger</a>, counted in Dev Playtesting too.</p>
       </section>
 
       <p class="gen-note" id="gen-read"></p>
@@ -923,15 +923,22 @@
       if (moved) {
         more.append(el("span", moved > 0 ? "gen-up" : "gen-down", moved > 0 ? "▲" : "▼"), `${fmt(Math.abs(moved))} ${moved > 0 ? "more" : "fewer"} than the ${span} days before`);
         if (c.prior > 0) {
-          const pct = `${moved > 0 ? "+" : ""}${Math.round((100 * moved) / c.prior)}%`;
+          const pct = `${moved > 0 ? "+" : "\u2212"}${fmt(Math.round((100 * Math.abs(moved)) / c.prior))}%`;
           more.dataset.pct = `(${pct})`;
           more.title = `${pct} vs the prior ${span} days (${fmt(c.week)} vs ${fmt(c.prior)})`;
         }
-      } else more.textContent = c.week ? `the same as the ${span} days before` : `none in the ${span} days before either`;
-      put("is-prior", `The ${span} days before`, c.prior);
+      } else more.textContent = c.week ? `the same as the ${span} days before` : "";
       const newest = c.daily.reduce((last, games, at) => (games ? at : last), -1);
+      // A kind with no game in either week says when its last one was: beside
+      // a 0, a second 0 told a reader nothing.
+      const quiet = !c.week && !c.prior && newest >= 0;
+      if (quiet) {
+        const ago = c.daily.length - 1 - newest, last = put("is-prior", "Last game", 0);
+        last.previousElementSibling.textContent = short(c.first + newest * DAY);
+        last.textContent = `${fmt(ago)} days ago`;
+      } else put("is-prior", `The ${span} days before`, c.prior);
       put("is-total", "All time", c.total).textContent = c.first === null ? "no dated games yet"
-        : `since ${long(c.first)}${!c.week && newest > 0 ? `, last ${short(c.first + newest * DAY)}` : ""}`;
+        : `since ${long(c.first)}${!c.week && !quiet && newest > 0 ? `, last ${short(c.first + newest * DAY)}` : ""}`;
       // What the week is to be read against, where there are weeks to compare.
       if (!c.few && c.rolling.length > span) {
         const most = Math.max(...c.rolling), at = c.rolling.lastIndexOf(most), peak = el("li", "gen-tile is-peak");
@@ -941,7 +948,7 @@
       }
       if (c.few && c.daily.length) c.card.querySelector(".gen-note").prepend("A bar is one day\u2019s games. ");
       const undated = c.card.querySelector(".gen-undated");
-      if (undated && c.undated) undated.textContent = `${fmt(c.undated)} games of tournaments that say no day are in the total and on no day.`;
+      if (undated && c.undated) undated.textContent = `${fmt(c.undated)} games with no recorded day are in the total only.`;
       for (const th of c.card.querySelectorAll(".gen-table th:last-child")) th.textContent = `Games in the ${span} days to it`;
     }
 
