@@ -84,9 +84,11 @@ they drew from, which only grew through those days, then by name.
 **Milestones** are the changes to the format itself. The ones a report can
 date are dated by the first report that shows them (the first standard
 shape, the first random genomes, the first draw around the default genome,
-the first continuous batch). The three a report cannot date are written
-here with the day `docs/GENE_SCREEN.md` and `docs/closed/LEAGUE.md` give,
-and `beta/self_play_page_test.py` holds each to its sentence there.
+the first continuous batch, the first dealt three sets of victories). The
+five a report cannot date are written here with the day `docs/GENE_SCREEN.md` and
+`docs/closed/LEAGUE.md` give, and `beta/self_play_page_test.py` holds each to
+its sentence there. The page numbers the newest four on the chart and folds
+the others away.
 
 Like the other pages' scripts this runs inside the script that publishes the
 whole site. So what it cannot read costs the page this section, said on
@@ -133,6 +135,12 @@ SIZE = re.compile(r"-(?:\d+-(?:total-)?(?:pairs|games|seats)|\d+p|allseats)(?=-|
 LEAGUE_RETIRED = "2026-08-23"
 BATCH_RULE = "2026-08-25"
 HYSTERESIS = "2026-09-09"
+THE_CUT = "2026-12-17"
+EVIDENCE_RULE = "2026-12-22"
+#: The games the evidence rule reads (`tools/evidence_floor.py`, WINDOW_GAMES).
+EVIDENCE_GAMES = 200_000
+#: The victories a game of a batch closes, in turn, since 2026-12-11.
+VICTORY_SETS = "cycle:none,diplomatic,diplomatic+religious"
 
 
 #: The per-gene tables of a report, nearly all of its 3.6 MB, which no page
@@ -417,6 +425,18 @@ def bred(champion: dict) -> str:
     return f", {len(weights)} weights at generation {generation},"
 
 
+def cut(rows: list[tuple[dict, dict]]) -> str | None:
+    """What the cut of 2026-12-17 and 18 took from the pool: the genes of the
+    last screen begun before a tenth of them went, and of the last one begun
+    by the end of the next day. `None` where the reports show none."""
+    until = (datetime.date.fromisoformat(THE_CUT) + datetime.timedelta(days=1)).isoformat()
+    chain = [row for row, _ in rows if row["genome"] and row["started"] and row["started"][:10] <= until]
+    for before, row in zip(chain, chain[1:]):
+        if row["started"][:10] >= THE_CUT and row["genes"] <= 0.9 * before["genes"]:
+            return f"The pool goes from {before['genes']:,} genes to {chain[-1]['genes']:,}. The ones that go gained no wins, or no seat played them."
+    return None
+
+
 def milestones(rows: list[tuple[dict, dict]], ledger: dict, champion: dict) -> list[dict]:
     """The changes to the format, oldest first: `{date, title, note}`."""
     dated = [(row, report) for row, report in rows if row["date"]]
@@ -427,6 +447,7 @@ def milestones(rows: list[tuple[dict, dict]], ledger: dict, champion: dict) -> l
     screen = ledger.get("screen") if isinstance(ledger.get("screen"), dict) else {}
     rules = ledger.get("rules") if isinstance(ledger.get("rules"), dict) else {}
     newest = next((report["profile"] for row, report in reversed(dated) if row["genome"]), {})
+    cut_note = cut(rows)
     listed = [
         (first(lambda row, report: True), "Paired games",
          "Every game is played twice, the second time with the mirror genome on the same map."),
@@ -444,9 +465,15 @@ def milestones(rows: list[tuple[dict, dict]], ledger: dict, champion: dict) -> l
          "One batch follows another, and each is published as it ends."),
         (BATCH_RULE, "The batch rule",
          f"The last {rules.get('batch_rule_window')} batches decide every default."),
-        (HYSTERESIS, "Hysteresis",
+        (HYSTERESIS, "A margin to change",
          f"A gene turns on only above +{rules.get('retained_selection_min_average')} wins per 10,000 seats, "
          f"and off only below −{abs(rules.get('retained_selection_off_below') or 0)}."),
+        (first(lambda row, report: report["profile"].get("victory_mask") == VICTORY_SETS), "Three sets of victories",
+         "Games take turns: every victory, Diplomatic off, Diplomatic and Religious off."),
+        (THE_CUT if cut_note else None, "The big cut", cut_note),
+        (EVIDENCE_RULE, "The evidence rule",
+         f"The last {rules.get('batch_rule_window')} batches now only propose a change. It is made when the newest {EVIDENCE_GAMES:,} games "
+         "show it helps, beyond a 95% margin."),
     ]
     found = [{"date": date, "title": name, "note": note} for date, name, note in listed if date]
     return sorted(found, key=lambda entry: entry["date"])
@@ -496,7 +523,7 @@ def record(found: list[tuple[str, dict]], ledger: dict, champion: dict | None = 
             "genes": newest["genes"] if newest else None,
         },
         "now": now,
-        "lanes": ({"title": dealt["title"], "file": dealt["file"], "games": dealt["games"],
+        "lanes": ({"title": dealt["title"], "file": dealt["file"], "started": dealt["started"], "games": dealt["games"],
                    "all": dealt["lanes"], "masks": dealt["lane_masks"]} if dealt else None),
         "milestones": milestones(pairs, ledger, champion or {}),
         "tournaments": listed,

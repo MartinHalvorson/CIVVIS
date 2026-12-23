@@ -627,10 +627,13 @@ pub use power::TERRESTRIAL_LASER_POWER;
 mod religion;
 pub(crate) use religion::BeliefEffectTable;
 pub use religion::ObservedCityFaith;
+/// What a Great Work pays beyond its kind's flat rate: Art Museum repeats and
+/// theming, and the works worth more than others. See `game/art_museum.rs`.
+mod art_museum;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
-/// Tourism and Great Works: tourism, tourists, slots and theming. See
+/// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
 pub(crate) use tourism::TourismRuleTables;
@@ -1238,6 +1241,17 @@ pub struct GreatWorkPiece {
     pub era: usize,
     /// The creating Great Person, or a source tag for relics and artifacts.
     pub creator: String,
+    /// What a work of art is: a sculpture, portrait, landscape or religious
+    /// piece. An Art Museum is themed by three of one type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<Name>,
+    /// Whether the host keeps this work in an Art Museum. `None` where the
+    /// model decides which slot it takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_art_museum: Option<bool>,
+    /// Works by a few people carry twice the Tourism of their kind.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub doubles_tourism: bool,
 }
 
 /// The Great Person a kill by this unit feeds under Wolin, by the class lists
@@ -1464,6 +1478,22 @@ impl Game {
 
     pub fn standard_duration(&self, turns: u32) -> u32 {
         self.game_speed.scale_turns(turns)
+    }
+
+    /// Turns a Governor whose Standard-speed clock is `establish_turns` spends
+    /// settling in.
+    ///
+    /// Governor travel has its own clock. Online keeps the five turns of
+    /// `GOVERNOR_BASE_TURNS_TO_ESTABLISH`, and Victor (`TransitionStrength`
+    /// 150) still takes three: in `civvis-t11-20261212T012206Z` the host's
+    /// `GetTurnsToEstablish()` reads 3 from t117 through t120, and
+    /// `IsEstablished()` first turns true at t120. The speed's general
+    /// two-thirds would seat him at t119.
+    pub fn governor_establishment_turns(&self, establish_turns: u32) -> u32 {
+        match (self.game_speed, establish_turns) {
+            (GameSpeed::Online, 3) => 3,
+            (_, turns) => self.standard_duration(turns),
+        }
     }
 
     /// Distance along the world's own shape: wrapped hex distance on the
@@ -9600,6 +9630,11 @@ pub struct Player {
     /// for, keyed by the city-state's seat. Per pair, not per city-state.
     #[serde(default)]
     pub quests: BTreeMap<usize, crate::game::quests::CityStateQuest>,
+    /// On a city-state: the Suzerain now paying for its army, and the turn
+    /// that contract ends. It runs its full term even when every hired unit
+    /// has died, and no second one starts before then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub levy_contract: Option<(usize, u32)>,
     #[serde(default)]
     pub boosted_techs: BTreeSet<Name>,
     /// Science already awarded on technologies still waiting to be
@@ -9725,6 +9760,7 @@ impl Player {
             counters: Counters::default(),
             great_work_pieces: Vec::new(),
             quests: BTreeMap::new(),
+            levy_contract: None,
             boosted_techs: BTreeSet::new(),
             banked_eurekas: CowMap::new(),
             boosted_civics: BTreeSet::new(),
@@ -11277,6 +11313,10 @@ pub struct HostMirror {
     /// their own rules. Contact, a living minor and an available envoy remain
     /// mandatory even when the host permits placement.
     pub host_envoy_permissions: Arc<BTreeMap<(usize, usize), (u32, bool)>>,
+    /// What the host answers for a levy by (actor, city-state), with the
+    /// observed turn: its price, or `None` when it refuses one. Only that turn
+    /// uses the answer.
+    pub host_levy_quotes: Arc<BTreeMap<(usize, usize), ObservedLevyQuote>>,
     /// ★★★ THE HOST'S OWN PRICE OF A STRIKE, asked for this turn and answered
     /// without fighting it. Keyed `(attacker, target, ranged)` in CIVVIS unit
     /// ids and axial tiles; the value is Civilization VI's
@@ -12008,6 +12048,9 @@ pub struct Storm {
     pub ends: u32,
 }
 
+/// The turn a host answered on, and its levy price: `None` is a refusal.
+pub type ObservedLevyQuote = (u32, Option<f64>);
+
 /// One target's current native declaration observations. Unknown types are not
 /// permissions; a snapshot without this record retains legacy model semantics.
 #[derive(Clone, Debug, Default)]
@@ -12591,6 +12634,7 @@ impl From<GameSer> for Game {
                 host_war_blocks: Arc::new(BTreeSet::new()),
                 host_war_type_permissions: Arc::new(BTreeMap::new()),
                 host_envoy_permissions: Arc::new(BTreeMap::new()),
+                host_levy_quotes: Arc::new(BTreeMap::new()),
                 host_previews: Arc::new(BTreeMap::new()),
                 blocked_trade_routes: Arc::new(BTreeSet::new()),
                 blocked_policies: Arc::new(BTreeSet::new()),
@@ -13421,6 +13465,7 @@ impl Game {
                 host_war_blocks: Arc::new(BTreeSet::new()),
                 host_war_type_permissions: Arc::new(BTreeMap::new()),
                 host_envoy_permissions: Arc::new(BTreeMap::new()),
+                host_levy_quotes: Arc::new(BTreeMap::new()),
                 host_previews: Arc::new(BTreeMap::new()),
                 blocked_trade_routes: Arc::new(BTreeSet::new()),
                 blocked_policies: Arc::new(BTreeSet::new()),
@@ -16071,7 +16116,6 @@ impl Game {
         if spread <= 0.0 || u.charges <= 0 || u.moves_left <= 0.0 {
             return Err("religious unit has no spread charges".into());
         }
-        let kind = u.kind;
         let religion = u
             .religion
             .clone()
@@ -16082,32 +16126,19 @@ impl Game {
             .ok_or_else(|| "no city in range".to_string())?;
         let previous_religion = self.city_religion(&self.cities[&cid]).map(str::to_string);
         let target_owner = self.cities[&cid].owner;
-        let foreign = target_owner != pid;
         let pressure_ignored = self.city_ignores_foreign_religion(&self.cities[&cid], &religion);
-        let mut eviction: f64 = match kind.as_str() {
-            "apostle" => 0.25,
-            "missionary" => 0.10,
-            _ => 0.0,
-        };
-        eviction = eviction
-            .max(self.promotion_effect(&u, crate::name!("rival_pressure_removed_pct")) / 100.0);
-        let foreign_multiplier = if foreign {
-            1.0 + self.promotion_effect(&u, crate::name!("foreign_spread_pct")) / 100.0
-        } else {
-            1.0
-        };
         // Host majority/warning markers are not accumulated pressure. The
         // next snapshot can report a conversion; arithmetic on 100/60/50
         // markers cannot predict how many native charges it takes.
         if !pressure_ignored && !self.observed_city_religion_markers.contains(&cid) {
+            let (added, eviction) = self.religious_spread_effect(&u, target_owner != pid);
             let city = self.cities.get_mut(&cid).unwrap();
             for (faith, pressure) in city.pressure.iter_mut() {
                 if *faith != religion {
                     *pressure *= 1.0 - eviction;
                 }
             }
-            *city.pressure.entry(religion.clone()).or_insert(0.0) +=
-                spread * foreign_multiplier * u.hp.clamp(0, 100) as f64 / 100.0;
+            *city.pressure.entry(religion.clone()).or_insert(0.0) += added;
         }
         let converted = previous_religion.as_deref() != Some(religion.as_str())
             && self.city_religion(&self.cities[&cid]) == Some(religion.as_str());
@@ -16148,6 +16179,7 @@ impl Game {
             .as_deref()
             .is_some_and(|religion| self.congress_effect_active("world_religion", "B", religion));
         if self.rules.units[unit.kind].class != "military"
+            || self.is_embarked(&unit)
             || self.rules.units[target.kind].class != "religious"
             || (!self.is_at_war(pid, target.owner) && !congress_condemnation)
             || unit.pos != target.pos
@@ -16797,45 +16829,6 @@ impl Game {
                     bonus += self.policy_effect(pid, crate::name!("military_port_production_pct"))
                         / 100.0;
                 }
-                // Several Governor promotions speed the buildings of one
-                // district family alongside their headline effect.
-                if player
-                    .governor_roster
-                    .values()
-                    .any(|state| state.city == Some(cid))
-                {
-                    let gov_pct = match district.as_str() {
-                        "industrial_zone" => self.governor_effect(
-                            pid,
-                            cid,
-                            crate::name!("industrial_zone_building_production_pct"),
-                        ),
-                        "holy_site" => self.governor_effect(
-                            pid,
-                            cid,
-                            crate::name!("holy_site_building_production_pct"),
-                        ),
-                        "theater_square" => self.governor_effect(
-                            pid,
-                            cid,
-                            crate::name!("theater_square_building_production_pct"),
-                        ),
-                        other => {
-                            const SUFFIX: &str = "_building_production_pct";
-                            let mut buf = [0u8; 96];
-                            let total = other.len() + SUFFIX.len();
-                            if total <= buf.len() {
-                                buf[..other.len()].copy_from_slice(other.as_bytes());
-                                buf[other.len()..total].copy_from_slice(SUFFIX.as_bytes());
-                                let key = std::str::from_utf8(&buf[..total]).unwrap();
-                                self.governor_effect(pid, cid, key)
-                            } else {
-                                self.governor_effect(pid, cid, &format!("{other}{SUFFIX}"))
-                            }
-                        }
-                    };
-                    bonus += gov_pct / 100.0;
-                }
             }
             Some(Item::District { district, .. }) => {
                 let family = self.district_family(*district);
@@ -16937,11 +16930,18 @@ impl Game {
                 }
             }
             Some(Item::Project { project }) => {
+                // ISS_TOP_TIER_SPACE_RACE_PRODUCTION and its bottom tier
+                // check Projects.SpaceRace. Train Astronauts can earn a
+                // Station medal, but it never receives this bonus.
+                let race_project = Self::is_space_race_project(project.as_str());
+                if race_project {
+                    bonus += self.station_production_bonus(pid);
+                }
                 // Online already prices the project at its speed-scaled cost.
                 // A Spaceport alone grants no production multiplier. Retain
                 // the older late-game production estimate at other speeds.
                 let space_race = if self.game_speed == GameSpeed::Online {
-                    Self::is_space_race_project(project.as_str())
+                    race_project
                 } else {
                     let spaceport =
                         self.rules.projects[project].district == Some(crate::name!("spaceport"));
@@ -16986,6 +16986,16 @@ impl Game {
                     } else if self.congress_effect_active("public_works_program", "B", project) {
                         bonus -= 0.5;
                     }
+                }
+                // The Great People rows test `Projects.SpaceRace`, even at the
+                // speeds where the older estimate above reads the district.
+                if !player.counters.is_empty() && Self::is_space_race_project(project.as_str()) {
+                    bonus += player
+                        .counters
+                        .get("great_person:space_race_production_pct")
+                        .copied()
+                        .unwrap_or(0) as f64
+                        / 100.0;
                 }
                 if space_race {
                     if !player.governor_roster.is_empty() {
@@ -17188,9 +17198,24 @@ impl Game {
         let spec = &self.rules.units[u.kind];
         // Air units are military too, but their in-place operations are not
         // land fortification (native Bomber 9306133, T9 t170 and t171).
+        // Two friendly land combat units stacked on one tile also cannot
+        // fortify in Civ VI until the stack separates (`cannot_FORTIFY` on
+        // stacked garrisons/fronts across 40 Deity games, 2026-12).
         spec.class == "military"
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
             && !self.is_embarked(u)
+            && !self.unit_ids_at(u.pos).iter().any(|&other| {
+                if other == u.id {
+                    return false;
+                }
+                let other_unit = &self.units[&other];
+                if other_unit.owner != u.owner {
+                    return false;
+                }
+                let other_spec = &self.rules.units[other_unit.kind];
+                other_spec.class == "military"
+                    && !matches!(other_spec.domain.as_deref(), Some("sea" | "air"))
+            })
             && !(u.owner == 0
                 && !u.moved
                 && !u.acted
@@ -18131,7 +18156,8 @@ impl Game {
             return None;
         }
         let spec = self.rules.governors.get_interned(governor)?;
-        if self.turn < state.assigned_turn + self.standard_duration(spec.establish_turns) {
+        if self.turn < state.assigned_turn + self.governor_establishment_turns(spec.establish_turns)
+        {
             return None;
         }
         let city_owner = self.cities.get(&city_id)?.owner;
@@ -18222,7 +18248,8 @@ impl Game {
             else {
                 continue;
             };
-            if self.turn < state.assigned_turn + self.standard_duration(establish_turns) {
+            if self.turn < state.assigned_turn + self.governor_establishment_turns(establish_turns)
+            {
                 continue;
             }
             let Some(city_owner) = self.cities.owner_of(cid) else {
@@ -19597,6 +19624,8 @@ mod district_mechanics;
 
 #[cfg(test)]
 mod diplomatic_relations_tests;
+#[cfg(test)]
+mod favor_income_tests;
 
 #[cfg(test)]
 mod world_lap_tests;

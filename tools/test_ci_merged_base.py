@@ -348,10 +348,10 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
 
         cost = script_of(COST_SCOPE, "base")
         self.assertIn('baseline="$(python3 tools/ci_merged_base.py', cost)
-        self.assertIn('git fetch --no-tags --depth=1 origin "$baseline"', cost)
+        self.assertIn('git fetch --no-tags --depth=1 --filter=blob:none origin "$baseline"', cost)
         self.assertIn('echo "sha=$baseline" >> "$GITHUB_OUTPUT"', cost)
         measure = script_of(COST_SCOPE, "scope")
-        self.assertIn('git diff --name-only "$BASELINE" HEAD', measure)
+        self.assertIn('git diff --name-only --no-renames "$BASELINE" HEAD', measure)
         self.assertNotIn("CIVVIS_BASE_SHA", measure)
         self.assertIn("BASELINE: ${{ steps.base.outputs.sha }}",
                       COST_SCOPE.read_text(encoding="utf-8"))
@@ -388,9 +388,10 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
     def test_every_caller_passes_both_commits_of_the_event(self):
         for workflow, action in ((TESTS, "rust-gate-scope"),
                                  (SPEED, "paired-cost-scope")):
+            asking = 4 if workflow == TESTS else 2
             text = workflow.read_text(encoding="utf-8")
             calls = text.split(f"uses: ./.github/actions/{action}\n")[1:]
-            self.assertEqual(len(calls), 2, workflow.name)
+            self.assertEqual(len(calls), asking, workflow.name)
             for call in calls:
                 call = call.split("\n\n", 1)[0].split("\n      - ", 1)[0]
                 self.assertIn(
@@ -404,7 +405,7 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
         sparse = sparse.split("sparse-checkout-cone-mode", 1)[0]
         self.assertEqual(
             sorted(line.strip() for line in sparse.splitlines() if line.strip()),
-            [".github/actions", "tools/ci_merged_base.py", "tools/ci_scope.py"])
+            ["tools/ci_merged_base.py"])
 
     def test_the_baseline_is_built_from_the_scope_steps_commit(self):
         text = SPEED.read_text(encoding="utf-8")

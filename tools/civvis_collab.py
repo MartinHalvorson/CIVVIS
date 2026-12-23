@@ -295,6 +295,12 @@ ADVISORY_CHECKS = {
         "self-test runs only when the comparator changes; record a passing "
         "full-game self-test before shipping those changes. A timing result "
         "alone never substitutes for source CI or exact-state parity.",
+    "engine-profile":
+        "Makes the record of a game the browser's engine is compiled from, "
+        "once a day, and on a PR only when what makes it changes. No engine "
+        "waits for one: when it fails, engines are built from the last "
+        "record, or without. A PR that changes it records its passing run "
+        "before shipping.",
 }
 # Terminal check conclusions that say nothing about the code. A run that was
 # superseded by its own concurrency group, killed by the runner clock, or
@@ -1961,6 +1967,50 @@ def required_check_state(
     return "success", []
 
 
+#: The longest `ship` watches one pull request, whatever GitHub says of it. A
+#: check can read "queued" for ever: on 2026-12-23 the API still listed a run
+#: queued since 2026-07-24.
+SHIP_WATCH_LIMIT_SECONDS = 6 * 3600.0
+
+
+#: `ship` looks again after a tenth of the time it has already waited for the
+#: same checks, from `--poll-seconds` (10) up to this. It looked every ten
+#: seconds whatever it waited for, two reads a look: about 720 an hour of the
+#: 5,000 GitHub allows the account the computers here share, so seven waiting
+#: `ship`s would spend them all. On 2026-12-23 at 08:11Z they were spent, and
+#: `ship`, then waiting for a runner, stopped with that as its last word. A
+#: wait of 45 minutes takes 64 looks now and took 270; its end is seen a
+#: minute late at most.
+SHIP_SLOWEST_LOOK_SECONDS = 60.0
+
+
+def next_look(poll_seconds: float, waited: float) -> float:
+    """How long to leave the checks `ship` has waited `waited` seconds for."""
+    return max(0.1, poll_seconds, min(SHIP_SLOWEST_LOOK_SECONDS, waited / 10))
+
+
+#: GitHub's words for a request it refused because the hour's are used up.
+#: `gh_json` does not ask again (`WIRE_FAILURE` says why); `ship` has hours to
+#: spend and does, this long after each refusal.
+LIMIT_REACHED = re.compile(
+    r"rate limit (?:already )?exceeded|exceeded a secondary rate limit", re.IGNORECASE)
+LIMIT_WAIT_SECONDS = 300.0
+
+
+def checks_at_work(rows: Sequence[Dict[str, Any]]) -> bool:
+    """Whether GitHub still has a check of this head queued or running.
+
+    `ship` spends `--timeout-seconds` only while the answer is no. The budget
+    was twenty minutes of anything, and a wait for a runner used it up: in the
+    hour from 2026-12-23T06Z, with 140 runs queued, 10 of the 17 pull requests
+    `cargo-test` passed took longer than that (median 25 minutes, 38 at most).
+    `ship` arms auto-merge once the checks pass, so each was left green, open
+    and unwatched.
+    """
+    return any(str(row.get("status") or "completed").lower() != "completed"
+               for row in rows)
+
+
 def doomed_checks(rows: Sequence[Dict[str, Any]]) -> List[str]:
     """Required checks that can no longer pass, each with the job that says so.
 
@@ -2163,6 +2213,11 @@ def rerun_required_check(
 
     Returns whether a re-run was actually requested, so the caller can report
     an un-retryable check rather than silently looping on it.
+
+    Only the jobs of that run without a verdict start again, where GitHub
+    allows it: the gate's other seven had passed when `cargo-test` alone was
+    cancelled on 2026-12-23, and starting them all again is half an hour of
+    runners for nothing.
     """
     if name not in tuple(required):
         return False
@@ -2178,14 +2233,37 @@ def rerun_required_check(
         key=lambda row: str(row.get("startedAt") or row.get("started_at") or ""),
     )
     run_id = check_run_id(latest)
-    return (
+    return any(
         gh_api_write(
             "POST",
-            f"repos/{REPOSITORY}/actions/runs/{run_id}/rerun",
+            f"repos/{REPOSITORY}/actions/runs/{run_id}/{again}",
             {},
             check=False,
         )
         is not None
+        for again in ("rerun-failed-jobs", "rerun")
+    )
+
+
+def run_at_work(rows: Sequence[Dict[str, Any]], name: str) -> bool:
+    """Whether the newest run behind check ``name`` has a job still to finish.
+
+    GitHub starts nothing of a run again before all of it has ended, so a
+    check cancelled beside jobs still at work can only be waited for. At
+    2026-12-23T08:17Z `cargo-test` reached its 45 minutes while two jobs it
+    reads had only just been given a runner, and `ship` gave up a minute
+    later, refused the re-run it asked for.
+    """
+    runs = [
+        (str(row.get("startedAt") or row.get("started_at") or ""), run_id)
+        for row in rows
+        if str(row.get("name") or row.get("context") or "") == name
+        and (run_id := check_run_id(row))
+    ]
+    return bool(runs) and any(
+        check_run_id(row) == max(runs)[1]
+        and str(row.get("status") or "completed").lower() != "completed"
+        for row in rows
     )
 
 
@@ -3093,6 +3171,21 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
     )
 
 
+def failed_on_older_main(repo: Path, pr: Dict[str, Any]) -> bool:
+    """Whether a required check failed on this head and `main` has moved since.
+
+    A ready pull request is resumed on the head it has, and a check that has
+    failed there stays failed: a re-run tests the merge commit it first tested.
+    So when the fault was `main`'s and `main` has mended it, shipping again only
+    read the old failure. Publication #8682 did that from 07:50Z to 10:49Z on
+    2026-12-23, over a test that #8773 had to fix, with two finished batches
+    waiting behind it. With nothing new on `main` the failure stands.
+    """
+    if ref_contains(repo, "origin/main"):
+        return False
+    return required_check_state(pr.get("statusCheckRollup") or [])[0] == "failed"
+
+
 def merge_current_main(repo: Path) -> bool:
     """Integrate a newly advanced main and type-check the merged result.
 
@@ -3542,13 +3635,42 @@ def ship_task(args: argparse.Namespace) -> int:
     if errors:
         raise CommandError("; ".join(errors))
 
-    deadline = time.monotonic() + max(1.0, args.timeout_seconds)
+    budget = max(1.0, args.timeout_seconds)
+    deadline = time.monotonic() + budget
+    last_deadline = time.monotonic() + max(budget, SHIP_WATCH_LIMIT_SECONDS)
     ready_thresholds: Dict[str, str] = {}
     auto_merge_armed = False
     rerun_attempts: Dict[str, int] = {name: 0 for name in REQUIRED_CHECKS}
     resume_ready_head = True
     retryable_since: Dict[Tuple[str, str], float] = {}
     registry_turn_cache: Dict[str, Any] = {}
+    waiting_on: List[str] = []
+    waiting_since = time.monotonic()
+
+    def look() -> Dict[str, Any]:
+        """The pull request now, or once GitHub answers requests again."""
+        nonlocal deadline
+        while True:
+            try:
+                return current_pr(root)
+            except CommandError as error:
+                if (not LIMIT_REACHED.search(str(error))
+                        or time.monotonic() + LIMIT_WAIT_SECONDS >= last_deadline):
+                    raise
+            print("GitHub's hourly limit of requests is used up; asking again in "
+                  f"{LIMIT_WAIT_SECONDS / 60:.0f} minutes", flush=True)
+            time.sleep(LIMIT_WAIT_SECONDS)
+            # Time in which nothing could be seen is not time the checks took.
+            deadline = min(last_deadline, deadline + LIMIT_WAIT_SECONDS)
+
+    def rest(names: List[str]) -> None:
+        """Leave the checks being waited for alone until the next look."""
+        nonlocal waiting_on, waiting_since
+        if names != waiting_on:
+            waiting_on, waiting_since = names, time.monotonic()
+        # Never so long that the budget runs out between two looks.
+        time.sleep(min(next_look(args.poll_seconds, time.monotonic() - waiting_since),
+                       max(0.1, args.poll_seconds, budget / 2)))
 
     def finish_merged(pr: Dict[str, Any]) -> Optional[int]:
         merged_sha = pr_merge_sha(pr)
@@ -3572,14 +3694,19 @@ def ship_task(args: argparse.Namespace) -> int:
         # before comparing commit ancestry: a squash commit deliberately does
         # not contain the task branch's commits, so ancestry cannot identify
         # this successful terminal state.
-        pr = current_pr(root)
+        pr = look()
         if (finished := finish_merged(pr)) is not None:
             return finished
 
         local_head = git(root, "rev-parse", "HEAD")
         first_pass = resume_ready_head
         resume = (resume_ready_head and pr.get("isDraft") is False
-                  and str(pr.get("headRefOid") or "") == local_head)
+                  and str(pr.get("headRefOid") or "") == local_head
+                  and not getattr(args, "merge_main", False))
+        if resume and failed_on_older_main(root, pr):
+            resume = False
+            print(f"a required check failed on PR #{pr['number']}'s head and main has "
+                  "moved since: taking main in for a new run")
         # A fresh invocation after a network failure must rejoin the ready
         # head's gate, just as the inner loop does when main advances. Merging
         # here cancels that head's CI and starts its full gate again. Consume
@@ -3633,7 +3760,7 @@ def ship_task(args: argparse.Namespace) -> int:
                 # An observation timeout is not evidence that a replacement
                 # run is absent. Re-read the verdict, but do not dispatch a
                 # retry merely because this observer's budget expired.
-                pr = current_pr(root)
+                pr = look()
                 if (finished := finish_merged(pr)) is not None:
                     return finished
                 rollup = pr.get("statusCheckRollup") or []
@@ -3660,7 +3787,7 @@ def ship_task(args: argparse.Namespace) -> int:
                         else "; auto-merge is NOT armed, so this PR needs a look"
                     )
                 )
-            pr = current_pr(root)
+            pr = look()
             if (finished := finish_merged(pr)) is not None:
                 return finished
             if str(pr.get("state") or "").upper() != "OPEN":
@@ -3673,7 +3800,7 @@ def ship_task(args: argparse.Namespace) -> int:
             fetch_main(root)
             # Auto-merge can fire during the fetch itself. Re-read the PR
             # before trying to update a branch GitHub may just have deleted.
-            pr = current_pr(root)
+            pr = look()
             if (finished := finish_merged(pr)) is not None:
                 return finished
             if str(pr.get("state") or "").upper() != "OPEN":
@@ -3766,6 +3893,12 @@ def ship_task(args: argparse.Namespace) -> int:
                 for name in names:
                     key = (local_head, name)
                     since = retryable_since.setdefault(key, now)
+                    if run_at_work(rollup, name):
+                        retryable_since[key] = now
+                        deadline = min(last_deadline, now + budget)
+                        print(f"required check {name} was cancelled; its run has jobs "
+                              "still at work, and it is re-run when they end")
+                        continue
                     if now - since < CHECK_REPLACEMENT_GRACE_SECONDS:
                         print(f"waiting for a replacement of required check {name}")
                         continue
@@ -3787,7 +3920,7 @@ def ship_task(args: argparse.Namespace) -> int:
                         + ", ".join(stuck)
                         + " — automatic recovery could not produce a verdict"
                     )
-                time.sleep(max(0.1, args.poll_seconds))
+                rest(names)
                 continue
             if state == "success":
                 if registry_blocker:
@@ -3838,8 +3971,10 @@ def ship_task(args: argparse.Namespace) -> int:
                     poll_seconds=args.poll_seconds,
                 )
 
+            if checks_at_work(rollup):
+                deadline = min(last_deadline, time.monotonic() + budget)
             print("waiting on: " + ", ".join(names))
-            time.sleep(max(0.1, args.poll_seconds))
+            rest(names)
 
 
 def existing_pr_claims(repo: Path) -> List[Dict[str, Any]]:
@@ -7591,7 +7726,10 @@ def build_parser() -> argparse.ArgumentParser:
         "ship",
         help="push a finished task, wait for green CI, merge it, and verify live",
     )
-    ship.add_argument("--timeout-seconds", type=float, default=1200.0)
+    ship.add_argument(
+        "--timeout-seconds", type=float, default=1200.0,
+        help="give up after this long with no check of the head queued or "
+             "running on GitHub (default %(default)g)")
     ship.add_argument("--poll-seconds", type=float, default=10.0)
     ship.add_argument(
         "--live-timeout-seconds",
