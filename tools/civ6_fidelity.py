@@ -156,6 +156,7 @@ TABLE_KEYS = {
     "GoodyHuts": "GoodyHutType",
     "GoodyHutSubTypes": "SubTypeGoodyHut",
     "ModifierArguments": ("ModifierId", "Name"),
+    "TraitModifiers": ("TraitType", "ModifierId"),
     "Eras": "EraType",
     "GreatPersonIndividuals": "GreatPersonIndividualType",
     "GlobalParameters": "Name",
@@ -2569,6 +2570,7 @@ def unaccounted_unit_columns(rows: list[dict]) -> list[str]:
 # projects all of it onto the flat fields `data/difficulties.json` carries.
 
 DEFAULT_HANDICAP = "DIFFICULTY_PRINCE"
+MAJOR_CIV_TRAIT = "TRAIT_LEADER_MAJOR_CIV"
 HANDICAP_AT_OR_ABOVE = "REQUIREMENT_PLAYER_HANDICAP_AT_OR_ABOVE"
 
 # Shipped modifier id -> CIVVIS field. The seat side (AI or human) is fixed by
@@ -2702,9 +2704,19 @@ def project_difficulties(database: Database) -> dict[str, dict]:
         slug(rung, "DIFFICULTY_"): {"order": index, "starting_buildings": set()}
         for index, rung in enumerate(ladder)
     }
+    # A definition is not a grant. Both expansions keep the rows of the two
+    # free boost modifiers and delete the `TraitModifiers` rows that attach
+    # them, so they reach no player. Until 2026-12-23 this read the
+    # definitions alone and passed boosts Gathering Storm does not give.
+    attached = {row["ModifierId"] for row in database.rows("TraitModifiers")
+                if row.get("TraitType") == MAJOR_CIV_TRAIT}
     for modifier_id, field in HANDICAP_MODIFIERS.items():
         amount = amounts.get(modifier_id)
         if amount is None:
+            continue
+        if modifier_id not in attached:
+            for entry in projected.values():
+                entry[field] = 0
             continue
         owner = modifiers.get(modifier_id, {})
         requirement_set = owner.get("OwnerRequirementSetId") or owner.get("SubjectRequirementSetId")

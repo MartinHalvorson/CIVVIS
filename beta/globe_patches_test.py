@@ -1078,9 +1078,9 @@ clock += 9000; draw(frameAt(600)); state = {...state, view_player: 3}; assert.eq
             "// ---- A page that cannot hold its frame rate",
         )
         self.check_js(overlay_src + """
-let lean = true, sel = null, mapSearchQuery = "", mapSearchCivId = null, sitePick = null, mapLens = null, lensWrites = false;
-const HEALTH_FIGURE_MIN_DEVICE_PX = 6;
-const leanEffects = () => lean, planetLensWrites = () => lensWrites;
+let fine = 1, sel = null, mapSearchQuery = "", mapSearchCivId = null, sitePick = null, mapLens = null, lensWrites = false;
+const HEALTH_FIGURE_MIN_DEVICE_PX = 6, unitFlagFineness = () => fine;
+const planetLensWrites = () => lensWrites;
 const unitIntelLayers = () => [];
 const routePreviewNow = () => null;
 const anim = { blasts: [] };
@@ -1171,9 +1171,9 @@ assert.equal(planetGpuOverlayActive(), false);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 190, 150, 20, 20), false);
 planetGpuOverlayPause(false);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 210, 150, 20, 20), true);
-// 1 normal HP bar (2 rects) + 1 low-HP pulsing bar (2 rects + 4 border strips) = 8 solid rects.
+// 1 normal HP bar (2 rects) + 1 low-HP pulsing bar (2 rects + its outline) = 5 solid rects.
 planetGpuOverlayQueueHealth(150, 160, 16, 3, 1, 0.65, "#4fd45c", 0);
-planetGpuOverlayQueueHealth(180, 160, 16, 3, 1, 0.20, "#f04f3f", 0.5);
+planetGpuOverlayQueueHealth(180, 160, 16, 3, 1, 0.05, "#f04f3f", 0.5);
 assert.equal(planetGpuOverlayQueueRim(500, 350, 280), true);
 
 sent.length = 0;
@@ -1188,11 +1188,13 @@ const ends = sent[1].filter((_, i) => i % 11 > 8), full = sent[1][7];
   assert.ok(Math.abs(full * ends[i] - .5 * want / 255) < 1e-6, `${full * ends[i]}`));
 // Flags and bars go in the order they were painted: textured (0) flags, then solid (-1) bars.
 assert.deepEqual(sent[2].filter((_, i) => i % 12 === 6).map(u => u < 0 ? "bar" : "flag"),
-  ["flag", "flag", "flag", "bar", "bar", "bar", "bar", "bar", "bar", "bar", "bar"]);
+  ["flag", "flag", "flag", "bar", "bar", "bar", "bar", "bar"]);
+// Each with the painter's round corners, or as round as so short a bar can be, and the last a line alone.
+near(sent[2].filter((_, i) => i >= 36 && (i % 12 === 4 || i % 12 === 5)), [1.65, 0, 1.35, 0, 1.65, 0, .4, 0, 2.15, 1]);
 assert.deepEqual(draws.splice(0), [
   ["inst", 4, 2], // 2 city badges
   ["inst", 4, 4], // 2 tail segs x (trim + fill)
-  ["inst", 4, 11], // 3 unit flags and 8 health bar rects, in one ordered batch
+  ["inst", 4, 8], // 3 unit flags and 5 health bar rects, in one ordered batch
   ["arr", 4],     // 1 atmosphere rim quad
 ]);
 assert.deepEqual(uploads.splice(0), [["full", 512, 512], ["full", 512, 512]]);
@@ -1288,7 +1290,8 @@ sent.length = 0;
 planetGpuOverlayFlush();
 assert.deepEqual(sent.map(a => [a[0], a[1]]), [[40, 50], [1, 2], [100, 100], [10, 20], [150, 150]]);
 assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 6], ["inst", 4, 1], ["inst", 4, 2], ["inst", 4, 1]]);
-assert.deepEqual(sent[1].filter((_, i) => i % 11 === 8), [3, 3, 6, 2, 2, 4]);
+// A step that starts where another of its lane ends leaves their shared end to that one.
+assert.deepEqual(sent[1].filter((_, i) => i % 11 === 8), [3, -3, 6, 2, -2, 4]);
 near(sent[1].filter((_, i) => i % 11 === 7), [.5, .5, .5, 1, 1, 1]);
 assert.ok(sent[1].filter((_, i) => i % 11 > 8).every(fade => fade === 1)); // and an outline does not fade
 assert.deepEqual(uploads.splice(0), [["full", 512, 512]]);
@@ -1302,10 +1305,22 @@ assert.equal(planetGpuOverlayBegin(gpu, true), true);
 assert.equal(planetGpuOverlayState.wonderOnPage, false);
 planetGpuOverlayFlush();
 
-// 5. Interactive/non-spectator/non-lean gates cleanly decline overlay.
+// What the page's canvas has of names and plates on this frame, a unit there is over.
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+planetGpuOverlayInked(100, 50, 60, 12); planetGpuOverlayInked(300, 50, 10, 10);
+for (const [x, y, r, on] of [[130, 56, 1, true], [130, 80, 9, false], [130, 70, 9, true], [130, 45, 6, true], [130, 40, 9, false],
+                             [92, 56, 9, true], [90, 56, 9, false], [168, 56, 9, true], [170, 56, 9, false], [305, 55, 1, true]])
+  assert.equal(planetGpuOverlayOnInk(x, y, r), on, `${x} ${y} ${r}`);
+planetGpuOverlayPause(true); planetGpuOverlayInked(500, 500, 9, 9); planetGpuOverlayPause(false);
+assert.equal(planetGpuOverlayOnInk(505, 505, 1), false);
+planetGpuOverlayFlush(); planetGpuOverlayInked(500, 500, 9, 9);                 // no overlay: nobody asks
+assert.equal(planetGpuOverlayBegin(gpu, true), true); assert.equal(planetGpuOverlayOnInk(130, 56, 1), false); planetGpuOverlayFlush();
+
+// 5. A page that is not lean has it as well; one that plays, or was asked to paint, has not.
+fine = 1.8; assert.equal(planetGpuOverlayBegin(gpu, true), true); planetGpuOverlayFlush();
 assert.equal(planetGpuOverlayBegin(gpu, false), false);
 sel = { id: 1 }; assert.equal(planetGpuOverlayBegin(gpu, true), false); sel = null;
-lean = false; assert.equal(planetGpuOverlayBegin(gpu, true), false);
+fine = 0; assert.equal(planetGpuOverlayBegin(gpu, true), false);
 // Color parser handles 8-digit hex alpha accurately.
 const c = planetGpuOverlayColor("#10151dd8");
 assert.ok(Math.abs(c[0] - 16 / 255) < 1e-6 && Math.abs(c[3] - 216 / 255) < 1e-6);
@@ -1452,7 +1467,8 @@ lean=false; assert.equal(planetMarkStamper(cells, VISIBLE, true), null);
         sheet = between(setup, "const CITY_BADGE_SHEET_SIDE", "function cityBadgeStamp(")
         pictures = between(setup, "const WONDER_PICTURE_STEP", "// ---- Active movement tails resolve their planet cells once per turn")
         self.check_js("""
-const S = 36, DPR = 1.25; let LITF = 1, active = true, mapLens = null;
+const S = 36, DPR = 1.25, UNIT_FLAG_FULL_STEP = 1.118; let LITF = 1, active = true, mapLens = null, fine = 1;
+const unitFlagFineness = () => fine;
 const NATURAL_WONDER_ART = {peak: {}, reef: {}};
 const page = {name: "page"}; let cx = page;
 const context = () => new Proxy({}, {get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => (t[k] = v, true)});
@@ -1496,6 +1512,23 @@ assert.deepEqual([onPage.splice(0), queued.length, planetGpuOverlayState.wonderO
 planetGpuOverlayState.wonderOnPage = false;
 drawPlanetNaturalWonders(world(40));
 assert.deepEqual([onPage.splice(0), queued.length, planetGpuOverlayState.wonderOnPage], [[2], 0, true]);
+// More than the sheet holds at once: tried once, then painted on the page until something else is asked for.
+planetGpuOverlayState.wonderOnPage = false;
+const many = scale => Array.from({length: 9}, (_, i) => ({feature: i % 2 ? "peak" : "reef", entries: Array(i + 1).fill(at(100, 200, scale))}));
+painted.length = 0; drawPlanetNaturalWonders(many(2.4)); const tried = painted.length, wiped = wonderPictureSheet.wiped; assert.ok(tried > 0);
+for (let i = 0; i < 20; i++) drawPlanetNaturalWonders(many(2.4));
+assert.deepEqual([painted.length, wonderPictureSheet.wiped, onPage.splice(0), queued.length], [tried, wiped, Array(21).fill([...many(1)].length), 0]);
+drawPlanetNaturalWonders(world(.3)); assert.deepEqual([queued.length, onPage.length], [2, 0]);
+// A page that is not lean: finer by as much as its flags, on closer steps, and a larger sheet of its own.
+Object.assign(wonderPictureSheet, {canvas: null, context: null, below: 0}); wonderPictureSheet.places.clear(); wonderPictureSheet.shelves.clear();
+fine = 1.8;
+for (let scale = .22; scale < 1.4; scale *= 1.03) {
+  const {side, half} = wonderPicture("peak", [0], scale), stretch = (side / 2 / half) / (scale * DPR);
+  assert.ok(stretch >= 1.8 * .999 && stretch <= 1.8 * 1.118 * 1.001, `${scale}: ${stretch}`);
+}
+assert.deepEqual([wonderPictureSheet.side, wonderPictureSheet.canvas.width, wonderPictureSheet.canvas.height], [1024, 1024, 1024]);
+// One found slow while it runs goes on with the sheet it has.
+fine = 1; assert.ok(wonderPicture("reef", [0], .3)); assert.equal(wonderPictureSheet.side, 1024);
 """)
 
     def test_no_wonders_art_reaches_past_its_picture(self):

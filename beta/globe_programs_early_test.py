@@ -294,7 +294,8 @@ class TheFirstScriptMakesThemReady(unittest.TestCase):
         self.assertIn('canvas.getContext("webgl2", planetGpuContextOptions(antialias))', function("createPlanetGpu"))
 
     def test_linked_and_drawn_with_once_without_waiting_and_the_globe_takes_the_surface(self):
-        for lean in ("", "full"):
+        # Asked to paint, it has these two alone; every other page goes on to the overlay's (below).
+        for lean in ("full",):
             page("""
 assert.equal(contexts.length, 1); assert.equal(links().length, 2); assert.equal(contexts[0].options.antialias, !leanEffects());
 pass(400); assert.equal(draws().length, 0); assert.deepEqual(waited, []);
@@ -317,11 +318,12 @@ assert.equal(ground.layout, JSON.stringify(map.groundVao.layout)); assert.equal(
 world(); pass(200000); assert.equal(contexts[0].lost, false); assert.equal(links().length, 3); assert.equal(draws().length, 2);
 """, lean=lean)
 
-    def test_a_lean_page_then_makes_the_overlays_three_one_at_a_time(self):
-        page("""
+    def test_a_page_then_makes_the_overlays_three_one_at_a_time(self):
+        for lean in ("memory", ""):
+            page("""
 linked = true; pass(1000);
 // The globe's two, then flags and badges alone until the graphics process is done with them.
-assert.equal(contexts[0].options.antialias, false); assert.equal(links().length, 5); assert.equal(draws().length, 3); assert.deepEqual(waited, []);
+assert.equal(contexts[0].options.antialias, !leanEffects()); assert.equal(links().length, 5); assert.equal(draws().length, 3); assert.deepEqual(waited, []);
 caught = true; pass(1000); assert.equal(draws().length, 5); assert.deepEqual(timers.map(timer => timer.at), [120000], "still asking");
 const [quad, tail, rim] = draws().slice(2), overlay = PLANET_GPU_EARLY.overlay;
 assert.deepEqual([quad, tail, rim].map(entry => entry.program), ["quad", "tail", "rim"].map(name => overlay[name].program.program));
@@ -333,10 +335,10 @@ assert.deepEqual([quad, tail, rim].map(entry => entry.layout), [overlay.quadVao,
 // The globe has them from its first frame, and nothing is made twice.
 const [gpu, map] = world(); assert.ok(map); assert.equal(gpu.overlay, overlay); assert.equal(planetGpuOverlayResources(gpu), overlay);
 assert.equal(links().length, 6); assert.equal(draws().length, 5); assert.deepEqual(waited, []);
-""", lean="memory")
+""", lean=lean)
 
-    def test_a_page_that_is_not_lean_never_makes_them(self):
-        page("""caught = linked = true; pass(100000); assert.equal(links().length, 2); assert.equal(PLANET_GPU_EARLY.overlay, null); assert.equal(world()[0].overlay, null);""")
+    def test_a_page_asked_to_paint_never_makes_them(self):
+        page("""caught = linked = true; pass(100000); assert.equal(links().length, 2); assert.equal(PLANET_GPU_EARLY.overlay, null); assert.equal(world()[0].overlay, null);""", lean="full")
 
     def test_a_globe_that_comes_meanwhile_sees_to_the_rest(self):
         page("""
@@ -383,7 +385,7 @@ const [gpu] = world(); assert.equal(gpu.gl, PLANET_GPU_EARLY.gl); assert.equal(d
         page("""
 linked = true; pass(100); window.CIVVIS_LEAN_FX = "measured"; const [gpu, map] = world();
 assert.equal(contexts.length, 2); assert.equal(contexts[0].lost, true); assert.equal(contexts[1].options.antialias, false); assert.equal(gpu.gl.name, 2);
-assert.equal(map.ground.program.on, 2); assert.deepEqual(draws().map(entry => entry.on), [1, 1, 2, 2]);
+assert.equal(map.ground.program.on, 2); assert.deepEqual(draws().map(entry => entry.on), [1, 1, 1, 2, 2]);
 """)
 
     def test_a_surface_the_browser_took_back_is_not_used(self):
@@ -401,7 +403,7 @@ linked = true; pass(119000); assert.equal(contexts[0].lost, false); pass(2000); 
 // The first globe after that has its programs linked by the deck, as before.
 state = {map: {}}; drawSide(true); assert.equal(contexts.length, 2); assert.equal(links().length, 5); assert.equal(log.at(-1).deck, true);
 const [gpu, map] = world(); assert.equal(links().length, 5); assert.equal(gpu.gl.name, 2); assert.equal(draws().length, 4);
-""")
+""", lean="full")
 
     def test_where_there_is_to_be_no_surface_the_script_runs_on(self):
         for kind in ({"hidden": True}, {"webgl2": False}, {"search": "?map=canvas"}, {"refused": True}, {"throws": True}, {"document": False}):

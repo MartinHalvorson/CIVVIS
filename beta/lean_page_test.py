@@ -558,6 +558,29 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
         self.assertEqual(said["cleared"], [["clear", 0, 0, 2048, 2048]])
         self.assertEqual([said["stamped"], said["canvases"]], [6, 2])  # every flag was still drawn, from the same sheet
 
+    def test_a_full_sheet_the_overlay_is_to_stamp_from_is_wiped_with_the_next_frame(self):
+        # Four of these fill the sheet, and the overlay stamps them when the frame's ink is done: wiped before that,
+        # they would show what took their places.
+        said = self.flags(
+            "let held = false; function planetGpuOverlayHolds(sheet) { return held && sheet === unitFlagSheet; }"
+            "const flag = owner => { const n = painted.length, unit = {id: 9, type: 'warrior', owner}; drawPlanetUnitFlag(unit, 0, 0, 250, 1.2);"
+            " return [painted[n]?.[0] ?? 'stamped', unitFlagSheet.places.size, unitFlagSheet.wiped]; };"
+            "const first = []; for (let owner = 0; owner < 6; owner++) { first.push(flag(owner)); held = true; }"
+            "held = false; const second = []; for (const owner of [0, 4, 5]) { second.push(flag(owner)); held = true; }"
+            "console.log(JSON.stringify({first, second, full: unitFlagSheet.full}));")
+        self.assertEqual(said["first"], [["making", 1, 0], ["making", 2, 0], ["making", 3, 0], ["making", 4, 0], ["map", 4, 0], ["map", 4, 0]])
+        self.assertEqual(said["second"], [["making", 1, 1], ["making", 2, 1], ["making", 3, 1]])   # wiped once, before any
+        self.assertFalse(said["full"])
+
+    def test_a_small_sheet_the_overlay_is_to_stamp_from_grows_with_the_next_frame(self):
+        said = self.flags(
+            "let held = false; function planetGpuOverlayHolds(sheet) { return held && sheet === unitFlagSheet; }"
+            "drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); held = true; drawPlanetUnitFlag(theirs, 0, 0, 180, 1.2);"
+            "const then = [canvases[0].width, unitFlagSheet.wiped]; held = false; drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2);"
+            "console.log(JSON.stringify({then, now: [canvases[0].width, unitFlagSheet.wiped], painted: painted.map(p => p[0])}));")
+        self.assertEqual([said["then"], said["now"]], [[512, 0], [1024, 1]])
+        self.assertEqual(said["painted"], ["making", "map", "making"])
+
     def test_sheet_starts_small_and_grows_on_demand_up_to_cap(self):
         said = self.flags(
             "drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2);"

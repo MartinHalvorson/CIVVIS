@@ -2968,8 +2968,11 @@ impl BasicAi {
                 .map
                 .sphere()
                 .and_then(|sphere| sphere.outward_ring_search(origin));
-            let use_flat_ring =
-                globe_rings.is_none() && g.map.topology != crate::world::Topology::Mobius;
+            let use_flat_ring = globe_rings.is_none()
+                && matches!(
+                    g.map.topology,
+                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+                );
             let dense_ring = use_flat_ring
                 && g.map.tiles.is_complete_dense()
                 && g.map.width > 0
