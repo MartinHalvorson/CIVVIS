@@ -1,0 +1,386 @@
+{
+ "schema": 1,
+ "observed_utc": "2026-12-23",
+ "ruleset": "RULESET_EXPANSION_2",
+ "what": "Every \"Combat Strength bonus due to difficulty\" the native combat preview named for a computer player, over the runs listed.",
+ "rungs": {
+  "DIFFICULTY_PRINCE": {
+   "readings": {
+    "+0": 581
+   },
+   "runs": [
+    "civvis-t12-20261222T121758Z",
+    "civvis-t12-20261222T134952Z",
+    "civvis-t12-20261222T161709Z",
+    "civvis-t12-20261222T161709Z-cont1"
+   ],
+   "samples": [
+    {
+     "run": "civvis-t12-20261222T121758Z",
+     "turn": 59,
+     "side": "defender",
+     "preview": {
+      "attacker_strength": 28,
+      "attacker_strength_modifier": 0,
+      "attacker_total_strength": 28,
+      "damage_to_attacker": 18,
+      "damage_to_defender": 50,
+      "defender_modifier_text": {
+       "PREVIEW_TEXT_MODIFIER": [
+        "+0 [ICON_Strength] Combat Strength bonus due to difficulty."
+       ]
+      },
+      "defender_strength": 15,
+      "defender_strength_modifier": 0,
+      "defender_total_strength": 15,
+      "defender_wall_damage": 0
+     }
+    },
+    {
+     "run": "civvis-t12-20261222T121758Z",
+     "turn": 60,
+     "side": "defender",
+     "preview": {
+      "attacker_modifier_text": {
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-2[ENDCOLOR] Damaged unit"
+       ]
+      },
+      "attacker_strength": 28,
+      "attacker_strength_modifier": -2,
+      "attacker_total_strength": 26,
+      "damage_to_attacker": 17,
+      "damage_to_defender": 54,
+      "defender_modifier_text": {
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-4[ENDCOLOR] Damaged unit"
+       ],
+       "PREVIEW_TEXT_MODIFIER": [
+        "+0 [ICON_Strength] Combat Strength bonus due to difficulty."
+       ]
+      },
+      "defender_strength": 15,
+      "defender_strength_modifier": -4,
+      "defender_total_strength": 11,
+      "defender_wall_damage": 0
+     }
+    }
+   ]
+  },
+  "DIFFICULTY_KING": {
+   "readings": {
+    "+1": 791
+   },
+   "runs": [
+    "civvis-t12-20261222T123730Z",
+    "civvis-t12-20261222T123730Z-cont1",
+    "civvis-t12-20261222T152134Z",
+    "civvis-t12-20261222T183345Z",
+    "civvis-t12-20261222T202908Z"
+   ],
+   "samples": [
+    {
+     "run": "civvis-t12-20261222T123730Z-cont1",
+     "turn": 121,
+     "side": "defender",
+     "preview": {
+      "attacker_modifier_text": {
+       "PREVIEW_TEXT_ASSIST": [
+        "+2 Flanking Bonus"
+       ],
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-1[ENDCOLOR] Damaged unit"
+       ],
+       "PREVIEW_TEXT_MODIFIER": [
+        "+3 Intel on opponent's movements"
+       ]
+      },
+      "attacker_strength": 55,
+      "attacker_strength_modifier": 4,
+      "attacker_total_strength": 59,
+      "damage_to_attacker": 10,
+      "damage_to_defender": 89,
+      "defender_modifier_text": {
+       "PREVIEW_TEXT_MODIFIER": [
+        "+1 [ICON_Strength] Combat Strength bonus due to difficulty."
+       ]
+      },
+      "defender_strength": 30,
+      "defender_strength_modifier": 1,
+      "defender_total_strength": 31,
+      "defender_wall_damage": 0
+     }
+    },
+    {
+     "run": "civvis-t12-20261222T123730Z-cont1",
+     "turn": 123,
+     "side": "defender",
+     "preview": {
+      "attacker_modifier_text": {
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-2[ENDCOLOR] Damaged unit"
+       ],
+       "PREVIEW_TEXT_MODIFIER": [
+        "+3 Intel on opponent's movements"
+       ],
+       "PREVIEW_TEXT_TERRAIN": [
+        "-10 Amphibious attack penalty."
+       ]
+      },
+      "attacker_strength": 55,
+      "attacker_strength_modifier": -9,
+      "attacker_total_strength": 46,
+      "damage_to_attacker": 12,
+      "damage_to_defender": 78,
+      "defender_modifier_text": {
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-9[ENDCOLOR] Damaged unit"
+       ],
+       "PREVIEW_TEXT_MODIFIER": [
+        "+1 [ICON_Strength] Combat Strength bonus due to difficulty."
+       ]
+      },
+      "defender_strength": 30,
+      "defender_strength_modifier": -8,
+      "defender_total_strength": 22,
+      "defender_wall_damage": 0
+     }
+    }
+   ]
+  },
+  "DIFFICULTY_EMPEROR": {
+   "readings": {
+    "+2": 887
+   },
+   "runs": [
+    "civvis-t12-20261222T100618Z",
+    "civvis-t12-20261222T105623Z",
+    "civvis-t12-20261222T115503Z",
+    "civvis-t12-20261222T130815Z",
+    "civvis-t12-20261222T142711Z",
+    "civvis-t12-20261222T165539Z",
+    "civvis-t12-20261222T165539Z-cont1",
+    "civvis-t12-20261222T174916Z",
+    "civvis-t12-20261222T190129Z",
+    "civvis-t12-20261222T194005Z",
+    "civvis-t12-20261222T194005Z-cont1",
+    "civvis-t12-20261222T200205Z"
+   ],
+   "samples": [
+    {
+     "run": "civvis-t12-20261222T100618Z",
+     "turn": 76,
+     "side": "defender",
+     "preview": {
+      "attacker_strength": 36,
+      "attacker_strength_modifier": 0,
+      "attacker_total_strength": 36,
+      "damage_to_attacker": 33,
+      "damage_to_defender": 27,
+      "defender_modifier_text": {
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-7[ENDCOLOR] Damaged unit"
+       ],
+       "PREVIEW_TEXT_MODIFIER": [
+        "+3 Intel on opponent's movements",
+        "+2 [ICON_Strength] Combat Strength bonus due to difficulty."
+       ]
+      },
+      "defender_strength": 40,
+      "defender_strength_modifier": -2,
+      "defender_total_strength": 38,
+      "defender_wall_damage": 0
+     }
+    },
+    {
+     "run": "civvis-t12-20261222T100618Z",
+     "turn": 89,
+     "side": "defender",
+     "preview": {
+      "attacker_modifier_text": {
+       "PREVIEW_TEXT_MODIFIER": [
+        "+10 Garrison (Promotion)"
+       ]
+      },
+      "attacker_strength": 25,
+      "attacker_strength_modifier": 10,
+      "attacker_total_strength": 35,
+      "damage_to_attacker": 0,
+      "damage_to_defender": 19,
+      "defender_modifier_text": {
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-9[ENDCOLOR] Damaged unit"
+       ],
+       "PREVIEW_TEXT_MODIFIER": [
+        "+3 Intel on opponent's movements",
+        "+2 [ICON_Strength] Combat Strength bonus due to difficulty."
+       ]
+      },
+      "defender_strength": 50,
+      "defender_strength_modifier": -4,
+      "defender_total_strength": 46,
+      "defender_wall_damage": 0
+     }
+    }
+   ]
+  },
+  "DIFFICULTY_IMMORTAL": {
+   "readings": {
+    "+3": 704
+   },
+   "runs": [
+    "civvis-t12-20261222T095224Z",
+    "civvis-t12-20261222T101856Z",
+    "civvis-t12-20261222T111250Z",
+    "civvis-t12-20261222T120844Z",
+    "civvis-t12-20261222T132436Z",
+    "civvis-t12-20261222T134403Z",
+    "civvis-t12-20261222T142035Z",
+    "civvis-t12-20261222T145845Z",
+    "civvis-t12-20261222T171728Z",
+    "civvis-t12-20261222T173518Z",
+    "civvis-t12-20261222T175524Z",
+    "civvis-t12-20261222T201122Z",
+    "civvis-t12-20261222T201927Z"
+   ],
+   "samples": [
+    {
+     "run": "civvis-t12-20261222T095224Z",
+     "turn": 73,
+     "side": "defender",
+     "preview": {
+      "attacker_modifier_text": {
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-4[ENDCOLOR] Damaged unit"
+       ],
+       "PREVIEW_TEXT_OPPONENT": [
+        "-17 Less effective vs naval units"
+       ]
+      },
+      "attacker_strength": 25,
+      "attacker_strength_modifier": -21,
+      "attacker_total_strength": 4,
+      "damage_to_attacker": 0,
+      "damage_to_defender": 13,
+      "defender_modifier_text": {
+       "PREVIEW_TEXT_MODIFIER": [
+        "+3 Intel on opponent's movements",
+        "+3 [ICON_Strength] Combat Strength bonus due to difficulty."
+       ]
+      },
+      "defender_strength": 20,
+      "defender_strength_modifier": 6,
+      "defender_total_strength": 26,
+      "defender_wall_damage": 0
+     }
+    },
+    {
+     "run": "civvis-t12-20261222T095224Z",
+     "turn": 74,
+     "side": "defender",
+     "preview": {
+      "attacker_modifier_text": {
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-4[ENDCOLOR] Damaged unit"
+       ],
+       "PREVIEW_TEXT_OPPONENT": [
+        "-17 Less effective vs naval units"
+       ]
+      },
+      "attacker_strength": 25,
+      "attacker_strength_modifier": -21,
+      "attacker_total_strength": 4,
+      "damage_to_attacker": 0,
+      "damage_to_defender": 15,
+      "defender_modifier_text": {
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-3[ENDCOLOR] Damaged unit"
+       ],
+       "PREVIEW_TEXT_MODIFIER": [
+        "+3 Intel on opponent's movements",
+        "+3 [ICON_Strength] Combat Strength bonus due to difficulty."
+       ]
+      },
+      "defender_strength": 20,
+      "defender_strength_modifier": 3,
+      "defender_total_strength": 23,
+      "defender_wall_damage": 0
+     }
+    }
+   ]
+  },
+  "DIFFICULTY_DEITY": {
+   "readings": {
+    "+4": 724
+   },
+   "runs": [
+    "civvis-t11-20261222T204318Z",
+    "civvis-t12-20261222T100111Z",
+    "civvis-t12-20261222T103440Z",
+    "civvis-t12-20261222T113401Z",
+    "civvis-t12-20261222T113401Z-cont1",
+    "civvis-t12-20261222T121224Z",
+    "civvis-t12-20261222T130308Z",
+    "civvis-t12-20261222T133547Z",
+    "civvis-t12-20261222T141223Z",
+    "civvis-t12-20261222T144400Z",
+    "civvis-t12-20261222T154244Z",
+    "civvis-t12-20261222T171453Z",
+    "civvis-t12-20261222T174434Z",
+    "civvis-t12-20261222T180112Z",
+    "civvis-t12-20261222T183011Z",
+    "civvis-t12-20261222T192525Z",
+    "civvis-t12-20261222T200754Z"
+   ],
+   "samples": [
+    {
+     "run": "civvis-t11-20261222T204318Z",
+     "turn": 67,
+     "side": "defender",
+     "preview": {
+      "attacker_strength": 25,
+      "attacker_strength_modifier": 0,
+      "attacker_total_strength": 25,
+      "damage_to_attacker": 0,
+      "damage_to_defender": 28,
+      "defender_modifier_text": {
+       "PREVIEW_TEXT_MODIFIER": [
+        "+3 Intel on opponent's movements",
+        "+4 [ICON_Strength] Combat Strength bonus due to difficulty."
+       ]
+      },
+      "defender_strength": 20,
+      "defender_strength_modifier": 7,
+      "defender_total_strength": 27,
+      "defender_wall_damage": 0
+     }
+    },
+    {
+     "run": "civvis-t11-20261222T204318Z",
+     "turn": 68,
+     "side": "defender",
+     "preview": {
+      "attacker_strength": 25,
+      "attacker_strength_modifier": 0,
+      "attacker_total_strength": 25,
+      "damage_to_attacker": 0,
+      "damage_to_defender": 30,
+      "defender_modifier_text": {
+       "PREVIEW_TEXT_HEALTH": [
+        "[COLOR_RED]-2[ENDCOLOR] Damaged unit"
+       ],
+       "PREVIEW_TEXT_MODIFIER": [
+        "+3 Intel on opponent's movements",
+        "+4 [ICON_Strength] Combat Strength bonus due to difficulty."
+       ]
+      },
+      "defender_strength": 20,
+      "defender_strength_modifier": 5,
+      "defender_total_strength": 25,
+      "defender_wall_damage": 0
+     }
+    }
+   ]
+  }
+ }
+}
