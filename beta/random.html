@@ -597,8 +597,8 @@
   .rnd-civs .civ-none { margin: 8px 0 0; color: var(--faint); font-size: 12.5px; }
 
   /* A win rate per victory aimed for: a row each, best win rate first, its
-     name, a bar of its rate with the 95% range over it, and the rate with
-     its games. One measure, so one colour: the site's blue stepped down to the
+     name, a bar of its rate with the 95% range over it and a gold tick at its
+     par, and the rate with its games over that par. One measure, so one colour: the site's blue stepped down to the
      dark chart band (#3b97d6), its own light blue on hover. A row over
      fewer than ten games is faint. */
   .rnd-civs .civ-row { display: grid; grid-template-columns: minmax(0, 92px) minmax(0, 1fr) 84px; gap: 10px; align-items: center; padding: 4px 0; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.35; outline: none; }
@@ -610,6 +610,8 @@
   .rnd-civs .civ-row-fill { display: block; height: 100%; border-radius: 0 3px 3px 0; background: #3b97d6; }
   .rnd-civs .civ-row-value { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
   .rnd-civs .civ-row-value small { margin-left: 3px; color: var(--faint); font-size: 11px; font-weight: 400; }
+  .rnd-civs .civ-row-par { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; background: var(--gold); }
+  .rnd-civs .civ-row-value .civ-row-par-value { display: block; margin: 0; line-height: 1.3; }
   .rnd-civs .civ-row.is-few .civ-row-fill { opacity: 0.4; }
   .rnd-civs .civ-row.is-few .civ-row-value { color: var(--muted); font-weight: 600; }
 
@@ -632,6 +634,8 @@
   .rnd-civs .civ-gap-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 2px; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .civ-gap-key span::before { content: ""; display: inline-block; width: 10px; height: 2px; margin: 0 5px 3px 0; vertical-align: middle; background: var(--key); }
   .rnd-civs .civ-gap-key.is-plain span::before { content: none; }
+  .rnd-civs .civ-gap-key .is-par { --key: var(--gold); }
+  .rnd-civs .civ-gap-key.is-plain .is-par::before { content: ""; }
   /* A figure's first full week and its last, beside its name. */
   .rnd-civs .civ-gap-key b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .rnd-civs .civ-gap-key b.is-luck { color: var(--faint); }
@@ -643,6 +647,7 @@
   .rnd-civs .civ-gap-panel .tick { fill: var(--faint); font-size: 10px; font-variant-numeric: tabular-nums; }
   .rnd-civs .civ-gap-panel .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   .rnd-civs .civ-gap-panel .range { stroke-width: 1.5; stroke-linecap: round; opacity: 0.45; }
+  .rnd-civs .civ-gap-panel .bar-par { stroke: var(--gold); stroke-width: 1.5; }
   .rnd-civs .civ-gap-panel .bar-range { stroke: var(--text); stroke-width: 1.25; stroke-linecap: round; }
   /* Fewer than two points of ten games: the readings, in words. */
   .rnd-civs .civ-gap-thin { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; font-variant-numeric: tabular-nums; }
@@ -1205,7 +1210,7 @@
         <div class="civ-pair">
           <section class="res-section" id="civ-victories" aria-labelledby="civ-victories-title">
             <h3 class="rank-title" id="civ-victories-title">Victory aimed for</h3>
-            <p class="rank-sub">Win rate (games). A win of any kind counts.</p>
+            <p class="rank-sub"><b class="civ-gap-says" id="civ-victories-says"></b> Win rate (games), by a win of any kind. Gold tick: par, the win rate of the same weeks&#8217; games with the same victories on.</p>
             <div data-list></div>
           </section>
         </div>
@@ -1240,10 +1245,11 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              A week of under ten games is counted with the week before it; what is still under ten is a faint dot, off the line. A change is grey when it is inside its own 95% margin, made of the two points&#8217; ranges; of the others, expect about one for every twenty lines on the page by luck alone; a count of games, or a share of cities or people pooled over the week, has no range, and its change is in plain type. The weeks differ in the victories switched on as well as in CIVVIS: pick Diplomatic victory on or off to compare like with like. Days does not apply.
+              A week of under ten games is counted with the week before it; what is still under ten is a faint dot, off the line. A change is grey when it is inside its own 95% margin, made of the two points&#8217; ranges; of the others, expect about one for every twenty lines on the page by luck alone; a count of games, or a share of cities or people pooled over the week, has no range, and its change is in plain type. The weeks differ in the victories switched on as well as in CIVVIS, so CIVVIS&#8217;s wins are drawn apart for games with the Diplomatic victory on, with it off, and with the Religious victory off too; pick a Diplomatic setting to read every chart so. Days does not apply.
               Cities at turn 50 and science at turn 100 are read on the first board of that turn, in the first of a game&#8217;s runs whose summary holds it; the rival is the most cities any rival we had met held, and the best science of any. A week&#8217;s figure counts only its games that hold that reading.
               Invaded is the first turn another civilization&#8217;s unit fought us on our own ground: an attack on a city or district of ours, or on a unit of ours where it or its attacker stood on our land; a barbarian or city-state is not another civilization.
               A city that cannot grow freely is housing-capped (the game slows its growth: one under its housing or more) or short of Amenities (fewer than it needs), each a share of our cities at turn 100, recorded from December 7, 2026.
+              A bar of games won, here and in the charts below, has a gold line at its par: what the games begun the same weeks with the same victories on won, none under ten games.
               The lead at turn 50 is our cities less the most any rival we had met held, over every week&#8217;s games that hold both; its table splits the wins by the victory each game aimed for.
             </p>
             <div class="civ-gap-wide" id="civ-gap-figures"></div>
@@ -1299,7 +1305,7 @@
         </section>
         <section class="res-section" id="civ-space" aria-labelledby="civ-space-title">
           <h3 class="rank-title" id="civ-space-title">The space race, week by week</h3>
-          <p class="rank-sub" id="civ-space-sub">Does CIVVIS launch before a rival does? Games aiming at a Science victory, by the week each began.</p>
+          <p class="rank-sub" id="civ-space-sub"><b class="civ-gap-says" id="civ-space-says"></b> Games aiming at a Science victory, by the week each began.</p>
           <div class="civ-gap-grid" id="civ-space-grid"></div>
           <p class="civ-none" id="civ-space-none" hidden></p>
           <details class="fine">
@@ -1665,7 +1671,7 @@
         <h2 class="rank-title" id="perf-batches-title">Game time, batch by batch</h2>
         <p class="rank-sub">One batch is one build&#8217;s self-play games, oldest on the left. <span id="perf-batches-counted"></span></p>
         <ul class="res-legend" aria-label="What is drawn">
-          <li><span class="res-linekey"></span>p50, the middle game</li>
+          <li><span class="res-linekey"></span>p50, the median</li>
           <li><span class="res-swatch" style="opacity: 0.42"></span>p10 to p90</li>
           <li><span class="res-swatch" style="opacity: 0.2"></span>p1 to p99</li>
         </ul>
@@ -1676,7 +1682,7 @@
               <tr>
                 <th scope="col">Batch began</th><th scope="col">Build</th><th scope="col">Games</th>
                 <th scope="col">p1</th><th scope="col">p10</th><th scope="col">p50</th><th scope="col">p90</th><th scope="col">p99</th>
-                <th scope="col">Fastest</th><th scope="col">Middle game</th><th scope="col">A turn</th>
+                <th scope="col">Fastest</th><th scope="col">Median</th><th scope="col">A turn</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -2188,7 +2194,11 @@
     const F = (name) => GAMES ? GAMES.fields.indexOf(name) : -1;
     // The victory a game aimed for: -1 is a field the record lacks, and 0
     // no target.
-    const [LEVEL, DIPLO, WON, DAY, VICTORY] = ["level", "diplo", "won", "day", "victory"].map(F);
+    const [LEVEL, DIPLO, WON, DAY, VICTORY, RULES] = ["level", "diplo", "won", "day", "victory", "victories_on"].map(F);
+    // `victories_on` is 3 with the Religious victory off as well as the
+    // Diplomatic, which `diplo` calls 0 like the games with one of them off
+    // (`research_page.RATE_TABLES`): Deity won 5 of 308 of those.
+    const bothOff = (r) => r[RULES] === 3;
     const levels = GAMES ? [...new Set(GAMES.rows.map((r) => r[LEVEL]))].sort((a, b) => b - a) : [];
     const pick = {
       games: levels.includes(Number(GAMES && GAMES.level)) ? String(GAMES.level) : levels.length ? String(levels[0]) : "self",
@@ -2216,8 +2226,28 @@
       t[0] += games;
       t[1] += won;
     };
+    // The games one is fairly read against: those of its level begun the same
+    // week (its Monday) with the same victories on, as Civ Analytics'
+    // cards are (`research_page.cohort`).
+    const cohort = (r) => {
+      const d = isoDay(GAMES.first) + r[DAY];
+      return r[LEVEL] + "/" + r[DIPLO] + "/" + r[RULES] + "/" + (d - ((d + 3) % 7));
+    };
+    let cohorts = null;
+    const parOf = (r) => {
+      if (!cohorts) {
+        cohorts = {};
+        for (const row of GAMES.rows) add(cohorts, cohort(row), row[WON]);
+      }
+      const [games, wins] = cohorts[cohort(r)];
+      return wins / games;
+    };
+    // The games `rs` won, in percent, over how many, with their par: null for
+    // no game.
+    const wonShare = (rs) => (rs.length ? Object.assign([100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
+      { par: 100 * rs.reduce((a, r) => a + parOf(r), 0) / rs.length }) : null);
     const counted = () => {
-      const out = { victory: {}, games: 0, wins: 0, beliefs: !!GAMES, from: null, to: null };
+      const out = { victory: {}, par: {}, games: 0, wins: 0, beliefs: !!GAMES, from: null, to: null };
       if (pick.games === "self") {
         out.beliefs = false;
         const batches = SELF.batches;
@@ -2238,7 +2268,10 @@
         const won = r[WON];
         out.games += 1;
         out.wins += won;
-        if (VICTORY >= 0 && r[VICTORY] > 0) add(out.victory, r[VICTORY], won);
+        if (VICTORY >= 0 && r[VICTORY] > 0) {
+          add(out.victory, r[VICTORY], won);
+          out.par[r[VICTORY]] = (out.par[r[VICTORY]] || 0) + parOf(r);
+        }
       }
       if (rows.length) {
         const first = isoDay(GAMES.first);
@@ -2250,7 +2283,8 @@
     };
 
     const what = () => (pick.games === "self" ? ["seat", "seats"] : ["game", "games"]);
-    // A list of win rates, best first: [name, games, wins] rows.
+    // A list of win rates, best first: [name, games, wins, par] rows, the par
+    // the wins its games would have had at the rate of their own weeks.
     const list = (box, rows, none) => {
       const host = box.querySelector("[data-list]");
       if (!rows.length) {
@@ -2259,9 +2293,9 @@
       }
       const [one, many] = what();
       rows.sort((a, b) => b[2] / b[1] - a[2] / a[1] || b[1] - a[1] || a[0].localeCompare(b[0]));
-      const top = shareTop(rows.map(([, games, wins]) => [100 * wins / games, games]));
+      const top = shareTop(rows.flatMap(([, games, wins, par]) => [[100 * wins / games, games], [100 * par / games, 0]]));
       const ol = el("ol", "rank-list");
-      for (const [name, games, wins] of rows) {
+      for (const [name, games, wins, par] of rows) {
         const li = el("li", "civ-row" + (games < FEW ? " is-few" : ""));
         const track = el("span", "civ-row-track");
         const fill = el("span", "civ-row-fill");
@@ -2274,16 +2308,37 @@
           range.style.width = (100 * (hi - lo) / top).toFixed(1) + "%";
           track.append(range);
         }
+        const tick = el("span", "civ-row-par");
+        tick.style.left = (100 * (100 * par / games) / top).toFixed(1) + "%";
+        track.append(tick);
         const value = el("span", "civ-row-value", pct(wins / games));
-        value.append(el("small", "", "(" + fmt(games) + ")"));
+        value.append(el("small", "", "(" + fmt(games) + ")"), el("small", "civ-row-par-value", "par " + pct(par / games)));
         li.append(el("span", "civ-row-name", name), track, value);
-        tipped(li, pct(wins / games), name + ": CIVVIS won " + fmt(wins) + " of " + plural(games, one, many) + ", " + ranging(100 * wins / games, games) + ".");
+        tipped(li, pct(wins / games), name + ": CIVVIS won " + fmt(wins) + " of " + plural(games, one, many) + ", " + ranging(100 * wins / games, games) + ". Par " + pct(par / games) + ".");
         ol.append(li);
       }
       host.replaceChildren(ol);
     };
-    const targeted = (tally) => Object.entries(tally).map(([at, [g, w]]) => [
-      String((GAMES.targets || [])[Number(at) - 1] ?? "?"), g, w]);
+    const targeted = (tally, par) => Object.entries(tally).map(([at, [g, w]]) => [
+      String((GAMES.targets || [])[Number(at) - 1] ?? "?"), g, w, par[at] || 0]);
+    // The answer, said first: which victories win more than their par, and
+    // which less, where the 95% range leaves the par out; and those whose
+    // weeks won too little to tell (less than one win at par, and none had).
+    const named = (names) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
+    const against = (rows) => {
+      const more = [], less = [], blank = [];
+      for (const [name, games, wins, par] of rows) {
+        if (games < FEW) continue;
+        const [lo, hi] = rangeOf(100 * wins / games, games), at = 100 * par / games;
+        if (!wins && par < 1) blank.push(name);
+        else if (lo > at) more.push(name);
+        else if (hi < at) less.push(name);
+      }
+      const said = more.length || less.length
+        ? [more.length ? "Above par: " + named(more) : "", less.length ? (more.length ? "below: " : "Below par: ") + named(less) : ""].filter(Boolean).join("; ") + "."
+        : "No victory is above or below par beyond luck.";
+      return said + (blank.length ? " " + named(blank) + " cannot be judged: almost nothing was won in " + (blank.length > 1 ? "their" : "its") + " weeks." : "");
+    };
 
     // ---- The early gap, week by week: the games at the level and switch
     // picked, every day, put in the week (Monday, UTC) each began. A mark a
@@ -2292,7 +2347,7 @@
     const [CITIES, RIVAL, SCIENCE, INVADED, CAPPED, SHORT] = ["cities50", "rival_cities50", "science100", "invaded", "capped100", "short100"].map(F);
     // Our cities at turn 50 less the most a met rival held: every game once.
     const LEAD_BANDS = [["≥2 behind", -Infinity, -1], ["1 behind", -1, 0], ["Level", 0, 1], ["Ahead", 1, Infinity]];
-    const CIVVIS_INK = "#3987e5", RIVAL_INK = "#d95926", AMENITY_INK = "#199e70";
+    const CIVVIS_INK = "#3987e5", RIVAL_INK = "#d95926", AMENITY_INK = "#199e70", NEITHER_INK = "#a9b4c2";
     const svg = (tag, attrs) => {
       const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
       for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
@@ -2320,6 +2375,20 @@
     // A share of things counted over a week's games together, cities or
     // people, with the games that hold the reading.
     const pooled = (part, all, n) => (all ? Object.assign([100 * part / all, n], { of: [part, all] }) : null);
+    // A week's wins as a share of its games, and of its games with the
+    // Diplomatic victory on, with it off, and with the Religious off too:
+    // `won`, `won1`, `won0` and `wonNeither`.
+    const winning = (rs) => ({ won: wonShare(rs), won1: wonShare(rs.filter((r) => r[DIPLO] === 1)),
+      won0: wonShare(rs.filter((r) => r[DIPLO] === 0 && !bothOff(r))), wonNeither: wonShare(rs.filter(bothOff)) });
+    // CIVVIS's wins as a panel's lines: one for each set of victories the
+    // games picked hold ten of, and one for them all when that is one set.
+    // Together they read "1% → 40%" on 2026-12-22, over weeks that ran from
+    // every game with all on to most with some off.
+    const winLines = (weeks) => {
+      const held = [["won1", "Diplomatic on", CIVVIS_INK], ["won0", "Diplomatic off", AMENITY_INK], ["wonNeither", "Religious off too", NEITHER_INK]]
+        .filter(([key]) => weeks.reduce((n, w) => n + (w[key] ? w[key][1] : 0), 0) >= FEW);
+      return held.length > 1 ? held.map(([key, name, ink]) => [name, ink, key]) : [["Share of the games", CIVVIS_INK, "won"]];
+    };
     const weekly = () => {
       const lv = Number(pick.games);
       let rows = GAMES.rows.filter((r) => r[LEVEL] === lv);
@@ -2351,7 +2420,7 @@
           rival: average(rival),
           science: middle(science),
           invaded: invaded.length ? [100 * invaded.filter((t) => t > 0 && t < 50).length / invaded.length, invaded.length] : null,
-          won: [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
+          ...winning(rs),
           capped: average(capped),
           short: average(short),
         };
@@ -2552,8 +2621,7 @@
       const read = GAMES.rows.filter((r) => r[LEVEL] === lv && (pick.diplo === "any" || r[DIPLO] === (pick.diplo === "on" ? 1 : 0))
         && r[CITIES] >= 0 && r[RIVAL] >= 0);
       const leading = (rs, lo, hi) => rs.filter((r) => r[CITIES] - r[RIVAL] >= lo && r[CITIES] - r[RIVAL] < hi);
-      const wonOf = (rs) => (rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null);
-      const leads = LEAD_BANDS.map(([label, lo, hi]) => ({ label, share: wonOf(leading(read, lo, hi)) }));
+      const leads = LEAD_BANDS.map(([label, lo, hi]) => ({ label, share: wonShare(leading(read, lo, hi)) }));
       const half = (t, unit) => [0, Math.round(t / 2 / unit) * unit, t];
       const one = (v) => v.toFixed(1);
       const whole = (v) => Math.round(v) + "%";
@@ -2563,7 +2631,7 @@
         panel("Science at turn 100, share of the best rival’s", weeks, [["CIVVIS, the median", CIVVIS_INK, "science"]],
           scienceTop, half(scienceTop, 10), whole, "%"),
         shares("Invaded before turn 50", weeks, [["Share of the games", CIVVIS_INK, "invaded"]], whole),
-        shares("CIVVIS won", weeks, [["Share of the games", CIVVIS_INK, "won"]], whole),
+        shares("CIVVIS won", weeks, winLines(weeks), whole),
         // Recorded from 2026-12-07: an earlier week holds no reading.
         panel("Our cities at turn 100 that cannot grow freely", weeks,
           [["Housing-capped, the mean share", CIVVIS_INK, "capped"], ["Short of Amenities, the mean share", AMENITY_INK, "short"]],
@@ -2617,7 +2685,7 @@
       for (const [label, lo, hi] of LEAD_BANDS) {
         const rs = leading(read, lo, hi);
         const tr = el("tr");
-        for (const text of [label, fmt(rs.length), of(wonOf(rs)), ...aims.map(([, lane]) => of(wonOf(rs.filter((r) => r[VICTORY] === lane))))]) {
+        for (const text of [label, fmt(rs.length), of(wonShare(rs)), ...aims.map(([, lane]) => of(wonShare(rs.filter((r) => r[VICTORY] === lane))))]) {
           tr.append(el("td", "", text));
         }
         leadBody.append(tr);
@@ -2694,7 +2762,7 @@
       const raced = rows.filter((r) => r[DVP150] >= 0 && r[RIVAL_DVP150] >= 0);
       const lead = (r) => r[DVP150] - r[RIVAL_DVP150];
       const bySeat = (rs) => [rs.filter((r) => r[VICTORY] === SCIENCE_SEAT), rs.filter((r) => r[VICTORY] !== SCIENCE_SEAT)]
-        .map((g) => (g.length ? [100 * g.reduce((a, r) => a + r[WON], 0) / g.length, g.length] : null));
+        .map(wonShare);
       const raceBands = RACE_BANDS.map(([label, lo, hi], i) => ({ label, words: RACE_WORDS[i], rs: raced.filter((r) => lead(r) >= lo && lead(r) < hi) }));
       const favorBands = FAVOR_BANDS.map(([label, lo, hi]) => ({ label, words: label.replace("–", " to ").replace(/^≥(\d+)/, "$1 or more").toLowerCase() + " Favor a turn",
         rs: rows.filter((r) => r[FAVOR150] >= lo && r[FAVOR150] < hi) }));
@@ -2823,7 +2891,7 @@
       // Every week of the pick together, by the turn our religion was founded.
       const founding = RELIGION_TURN < 0 ? [] : FOUNDING_BANDS.map(([label, lo, hi]) => {
         const g = rows.filter((r) => r[RELIGION_TURN] >= lo && r[RELIGION_TURN] < hi);
-        return { label, share: g.length ? [100 * g.reduce((a, r) => a + r[WON], 0) / g.length, g.length] : null };
+        return { label, share: wonShare(g) };
       });
       if (!weeks.length) {
         grid.hidden = true;
@@ -2894,7 +2962,13 @@
     // class when each came on offer (`civ6_ladder.space_person_marks`).
     const [SPACE_OFFERED, SPACE_OURS, SPACE_SHARE] = ["space_offered", "space_ours", "space_share"].map(F);
     const SPACE_LANE = 1;
+    // A game we won with a Science victory. Most of the Science seat's wins
+    // are Diplomatic ones (68 of 86 at Deity on 2026-12-22): set against a
+    // rival's Science victories they made a race of 18% to 62% out of 3% to 62%.
+    const byScience = (r) => r[WON] === 1 && r[ENDED] === SPACE_LANE;
     const space = () => {
+      const says = document.getElementById("civ-space-says");
+      says.textContent = "";
       const grid = document.getElementById("civ-space-grid");
       const none = document.getElementById("civ-space-none");
       const figures = document.getElementById("civ-space-figures");
@@ -2923,12 +2997,13 @@
           monday,
           label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
           games: rs.length,
-          won: [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
+          ...winning(rs),
           built: read.length ? [100 * read.filter((r) => r[SPACEPORT] > 0).length / read.length, read.length] : null,
           builtAt: middle(read.filter((r) => r[SPACEPORT] > 0).map((r) => r[SPACEPORT])),
           stages: average(stages),
           lostAt: middle(rs.filter((r) => r[SPACE_LOST] > 0).map((r) => r[SPACE_LOST])),
           lost: [100 * rs.filter((r) => r[SPACE_LOST] > 0).length / rs.length, rs.length],
+          ours: ENDED < 0 ? null : [100 * rs.filter(byScience).length / rs.length, rs.length],
           launchedAt: middle(reads(EXOPLANET).filter((r) => r[EXOPLANET] > 0).map((r) => r[EXOPLANET])),
           offworld: knew.length ? [100 * knew.filter((r) => r[OFFWORLD] > 0).length / knew.length, knew.length] : null,
           offworldAt: middle(knew.filter((r) => r[OFFWORLD] > 0).map((r) => r[OFFWORLD])),
@@ -2950,21 +3025,33 @@
       grid.hidden = false;
       none.hidden = true;
       const whole = (v) => Math.round(v) + "%";
+      // The answer first, over every week: who won the race, and how far ours
+      // got. The panels under it are medians of the games that got there.
+      const got = (hit) => rows.filter(hit).length;
+      const steps = [["Spaceport", SPACEPORT, (r) => r[SPACEPORT] > 0, "finished a Spaceport in ", "we finished a Spaceport"],
+        ["Launched", EXOPLANET, (r) => r[EXOPLANET] > 0, "launched the last stage in ", "we launched the Exoplanet Expedition"],
+        ["We won", ENDED, byScience, "", "we won with a Science victory"],
+        ["A rival won", SPACE_LOST, (r) => r[SPACE_LOST] > 0, "", "a rival won with a Science victory"]].filter(([, field]) => field >= 0);
+      const far = steps.filter(([, , , did]) => did).map(([, , hit, did]) => did + fmt(got(hit)));
+      says.textContent = "A rival won the space race " + plural(got((r) => r[SPACE_LOST] > 0), "time", "times") + (ENDED < 0 ? "" : ", CIVVIS " + fmt(got(byScience)))
+        + ". Of " + plural(rows.length, "game", "games") + ", CIVVIS " + far.join(" and ") + ".";
       grid.replaceChildren(
+        bars("How far the space race got", "Share of the games, every week",
+          steps.map(([label, , hit, , words]) => ({ label, words, share: [100 * got(hit) / rows.length, rows.length], ink: label === "A rival won" ? RIVAL_INK : CIVVIS_INK })),
+          CIVVIS_INK, (v) => whole(v) + " of the games", (b) => b.words),
         shares("Our Spaceport by the game’s end", weeks, [["Share of the games", CIVVIS_INK, "built"]], whole),
         panel("Our Spaceport against a rival’s Science victory", weeks,
-          [["Our Spaceport, the median turn", CIVVIS_INK, "builtAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]],
+          [["Our Spaceport, the median where we built one", CIVVIS_INK, "builtAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]],
           250, [0, 125, 250], (v) => "turn " + Math.round(v)),
         panel("Stages of the space race done by the game’s end", weeks, [["The mean, of four", CIVVIS_INK, "stages"]],
           4, [0, 2, 4], (v) => v.toFixed(1) + " of 4"),
-        shares("How the games ended", weeks,
-          [["We won", CIVVIS_INK, "won"], ["A rival won with a Science victory", RIVAL_INK, "lost"]], whole),
+        shares("Won with a Science victory", weeks, [["By us", CIVVIS_INK, "ours"], ["By a rival", RIVAL_INK, "lost"]], whole),
         panel("Our Exoplanet launch against a rival’s Science victory", weeks,
-          [["Our launch, the median turn", CIVVIS_INK, "launchedAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]],
+          [["Our launch, the median where we made one", CIVVIS_INK, "launchedAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]],
           250, [150, 200, 250], (v) => "turn " + Math.round(v), "", 150),
         panel("How fast the Exoplanet Expedition flew", weeks,
           [["Ours at its fastest, the median", CIVVIS_INK, "flight"], ["The fastest rival’s, the median", RIVAL_INK, "rivalFlight"]],
-          12, [0, 6, 12], (v) => (Number.isInteger(v) ? v : v.toFixed(1)) + " light years a turn"),
+          12, [0, 6, 12], (v) => (Number.isInteger(v) ? v : v.toFixed(1)) + (v === 1 ? " light year a turn" : " light years a turn")),
         // Drawn once a week holds the reading (recorded from December 9, 2026).
         ...(weeks.some((w) => w.peopleOurs) ? [panel("The space race’s Great People we took", weeks,
           [["Ours, of those offered", CIVVIS_INK, "peopleOurs"]], 100, [0, 50, 100], whole, "%")] : []),
@@ -3141,7 +3228,7 @@
       const techs = (v) => Math.round(v) + " technologies";
       const bands = TECH_BANDS.map(([label, lo, hi]) => {
         const rs = rows.filter((r) => r[RIVAL_TECHS100] - r[TECHS100] >= lo && r[RIVAL_TECHS100] - r[TECHS100] <= hi);
-        return { label, share: rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null };
+        return { label, share: wonShare(rs) };
       });
       grid.replaceChildren(
         panel("Technologies at turn 100", weeks, [["Ours, the median", CIVVIS_INK, "ours100"], ["The best met rival’s, the median", RIVAL_INK, "rival100"]],
@@ -3202,8 +3289,11 @@
     // scale that fits them (`shareTop`; `least` holds two charts to one),
     // each with its 95% range and, under it, the games it is over; a band of
     // no games draws no bar. With `ink` a list, each band holds a bar per
-    // series side by side (`b.shares`, one per ink), and
-    // `words` is the series' names, keyed with their swatches.
+    // series side by side (`b.shares`, one per ink; a band of one bar may
+    // have its own, `b.ink`), and
+    // `words` is the series' names, keyed with their swatches. A figure with
+    // a `par` (`wonShare`) and games enough has it as a gold line across its
+    // bar.
     const bars = (name, words, bands, ink, say, about = (b) => "our army " + b.label.toLowerCase() + " of the strongest rival's at turn 50", least = 0) => {
       const fig = el("figure", "civ-gap-panel");
       const inks = Array.isArray(ink) ? ink : [ink];
@@ -3215,10 +3305,13 @@
           key.append(s);
         }
       }
+      const drawn = bands.flatMap((b) => (inks.length > 1 ? b.shares || [] : [b.share])).filter(Boolean);
+      const barred = drawn.filter(([, n]) => n >= FEW).filter(({ par }) => par !== undefined);
+      if (barred.length) key.append(el("span", "is-par", "Par"));
       fig.append(el("p", "civ-gap-name", name), key);
       const W = 320, H = 140, L = 34, R = 4, T = 14, B = 32;
       const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": name });
-      const most = Math.max(least, shareTop(bands.flatMap((b) => (inks.length > 1 ? b.shares || [] : [b.share]))));
+      const most = Math.max(least, shareTop([...drawn, ...barred.map(({ par }) => [par, 0])]));
       const y = (v) => T + (H - T - B) * (1 - Math.min(v, most) / most);
       const under = svg("text", { class: "tick", x: L - 5, y: H - 4, "text-anchor": "end" });
       under.textContent = "Games";
@@ -3240,17 +3333,22 @@
         const shares = inks.length > 1 ? b.shares || [] : [b.share];
         for (const [j, fig] of shares.entries()) {
           if (!fig) continue;
-          const [value, n] = fig;
+          const [value, n] = fig, { par } = fig;
           const at = mid + (j - (inks.length - 1) / 2) * (width + gap);
           const top = y(value), base = y(0), left = at - width / 2, right = at + width / 2;
           const r = Math.min(4, base - top, width / 2);
-          root.append(svg("path", { class: "bar" + (n < FEW ? " is-few" : ""), fill: inks[j],
+          root.append(svg("path", { class: "bar" + (n < FEW ? " is-few" : ""), fill: b.ink || inks[j],
             d: `M${left} ${base}V${top + r}Q${left} ${top} ${left + r} ${top}H${right - r}Q${right} ${top} ${right} ${top + r}V${base}Z` }));
           // A band under ten games is faint, and its range, most of the
           // scale, is in the tooltip.
           const [lo, hi] = rangeOf(value, n);
           if (n >= FEW) root.append(svg("line", { class: "bar-range", x1: at, x2: at, y1: y(lo), y2: y(hi) }));
-          const shown = svg("text", { class: "bar-value" + (n < FEW ? " is-few" : ""), x: at, y: (n < FEW ? top : y(hi)) - 4, "text-anchor": "middle" });
+          // The figure stands over the bar and its range, and clear of the par.
+          const reach = n < FEW ? top : y(hi);
+          const lined = barred.includes(fig);
+          const clear = !lined || y(par) > reach || y(par) < reach - 15 ? reach : y(par);
+          if (lined) root.append(svg("line", { class: "bar-par", x1: at - width / 2 - 4, x2: at + width / 2 + 4, y1: y(par), y2: y(par) }));
+          const shown = svg("text", { class: "bar-value" + (n < FEW ? " is-few" : ""), x: at, y: clear - 4, "text-anchor": "middle" });
           shown.textContent = Math.round(value) + "%";
           root.append(shown);
           const over = svg("text", { class: "tick", x: at, y: H - 4, "text-anchor": "middle" });
@@ -3258,7 +3356,8 @@
           root.append(over);
           const wide = slot / inks.length;
           const hit = svg("rect", { class: "hit", x: mid - slot / 2 + wide * j + 1, y: T, width: wide - 2, height: base - T });
-          tipped(hit, say(value), name + ": " + about(b, j) + ", over " + plural(n, "game", "games") + ", " + ranging(value, n) + ".");
+          tipped(hit, say(value), name + ": " + about(b, j) + ", over " + plural(n, "game", "games") + ", " + ranging(value, n) + "."
+            + (par === undefined ? "" : " Par " + pct(par / 100) + ", what the same weeks’ games with the same victories on won."));
           root.append(hit);
         }
       }
@@ -3308,7 +3407,6 @@
       const share = (v) => Math.round(v) + "%";
       const opened = SETTLER_ARMY < 0 ? [] : rows.filter((r) => r[SETTLER_ARMY] >= 0);
       const settled = (lo, hi) => opened.filter((r) => r[SETTLER_ARMY] >= lo && r[SETTLER_ARMY] < hi);
-      const wonShare = (rs) => (rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null);
       const settlerBands = SETTLER_BANDS.map(([label, lo, hi]) => ({ label, share: wonShare(settled(lo, hi)) }));
       grid.replaceChildren(
         panel("Our army at turn 50", weeks, [["The median share of the strongest rival's", CIVVIS_INK, "army50"]],
@@ -3433,7 +3531,6 @@
       none.hidden = true;
       const share = (v) => Math.round(v) + "%";
       const count = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
-      const wonShare = (rs) => (rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null);
       const read = SEEN100 < 0 || PUBLIC100 < 0 ? [] : rows.filter((r) => r[SEEN100] >= 0 && r[PUBLIC100] > 0);
       const seenOf = (r) => 100 * Math.min(r[SEEN100], r[PUBLIC100]) / r[PUBLIC100];
       const banded = (lo, hi) => read.filter((r) => seenOf(r) >= lo && seenOf(r) < hi);
@@ -3689,7 +3786,7 @@
         const rs = rows.filter((r) => r[VICTORY] === lane);
         return { seat, lane, rs, bands: CITY_BANDS.map(([label, lo, hi]) => {
           const held = rs.filter((r) => r[CITIES100] >= lo && r[CITIES100] < hi);
-          return { label, held, share: share(held, (r) => r[WON]) };
+          return { label, held, share: wonShare(held) };
         }) };
       }).filter((s) => s.rs.length);
       if (!seats.length) {
@@ -3739,7 +3836,7 @@
         return { label, open, held, hit, shares: [share(held, reached), share(hit, reached)] };
       });
       // The two seats' bars stand on one scale, so they can be compared.
-      const top = shareTop(seats.flatMap((s) => s.bands.map((b) => b.share)));
+      const top = shareTop(seats.flatMap((s) => s.bands.flatMap(({ share }) => (share ? [share, [share[1] < FEW ? 0 : share.par, 0]] : []))));
       grid.replaceChildren(
         ...seats.map((s) => bars("The " + s.seat + " seat's wins, by our cities at turn 100", "Every week", s.bands, inks[s.seat],
           (v) => pct(v) + " won", (b) => b.label.toLowerCase() + " cities at turn 100", top)),
@@ -3862,7 +3959,7 @@
       // takes its spread off (k + 1) / (n + 2): a lane none of whose games
       // either arm won has no spread of its own, and Wald's interval on it
       // would read a certain 0 where it knows nothing. A lane is a victory
-      // aimed for under one Diplomatic setting: the Science seat wins about
+      // aimed for under one set of victories on: the Science seat wins about
       // half its Deity games with the Diplomatic victory on and a tenth with
       // it off, and a dealt block's arms need not draw the two alike (on
       // 2026-12-09 the 44-gene block's Deity Science games were 37 off and
@@ -3873,7 +3970,7 @@
         for (const r of rs) {
           const v = read(r);
           if (v === null) continue;
-          const lane = r[VICTORY] * 3 + r[DIPLO];
+          const lane = r[VICTORY] + "/" + r[DIPLO] + "/" + r[RULES];
           if (!lanes.has(lane)) lanes.set(lane, [[], []]);
           lanes.get(lane)[r[ARM]].push(v);
         }
@@ -4108,7 +4205,9 @@
         : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span
           + (pick.diplo === "any" ? "" : " · Diplomatic victory " + pick.diplo)
           + " · CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
-      list(document.getElementById("civ-victories"), c.beliefs ? targeted(c.victory) : [],
+      const aimed = c.beliefs ? targeted(c.victory, c.par) : [];
+      document.getElementById("civ-victories-says").textContent = aimed.length ? against(aimed) : "";
+      list(document.getElementById("civ-victories"), aimed,
         c.beliefs ? "No game here has the victory it aimed for on record." : "A self-play seat records no victory it aimed for.");
       // Only `#civ-victories` above depends on `pick.days`; the twelve weekly
       // and screen sections below ignore `days`, so skip rebuilding ~55 SVGs
@@ -4931,7 +5030,7 @@
       const y = (s) => m.t + (1 - (Math.log10(s) - lo) / (hi - lo)) * (height - m.t - m.b);
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
       const first = BATCHES[0], last = BATCHES[n - 1];
-      root.setAttribute("aria-label", "The middle self-play game's time, batch by batch: " + secs(first.p[2]) + " in the batch begun "
+      root.setAttribute("aria-label", "The median self-play game's time, batch by batch: " + secs(first.p[2]) + " in the batch begun "
         + day(first.began) + ", " + secs(last.p[2]) + " in the batch begun " + day(last.began) + ". Every figure is in the table below.");
       // The batches the games control counts stand on a wash.
       const counted = BATCHES.map((b, i) => (w.batches.includes(b.batch) ? i : -1)).filter((i) => i >= 0);

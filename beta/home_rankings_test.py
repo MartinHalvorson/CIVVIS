@@ -118,7 +118,7 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(margins["jack"], 78)
         self.assertEqual(margins["holy"], 50.0)
         self.assertEqual((ranking["runs"], ranking["latest_run"]), (2, "2026-11-23"))
-        self.assertIn('" ± is the 95% margin of error, white where it is over " + UNSURE + ", a figure still uncertain."', ELO)
+        self.assertIn('["±", "The 95% margin of error, white where it is over " + UNSURE + ": a figure still uncertain."]', ELO)
 
     def test_the_agents_are_ranked_by_published_elo_under_their_handles(self):
         published = json.loads((ROOT / "data" / "strategy_elo.json").read_text(encoding="utf-8"))
@@ -291,6 +291,29 @@ class HomeRankings(unittest.TestCase):
             'if (civs.since) sub.append(el("span", "rank-day", civs.since));',
         ):
             self.assertIn(line, CIVS)
+
+    def test_a_civ_s_par_is_the_games_its_own_were_played_among(self):
+        rows, tables = [], {}
+        def played(day, table, civ, wins, losses):
+            for n in range(wins + losses):
+                tag = f"civvis-202611{day}T{len(rows):06}Z"
+                rows.append(run(tag, "win" if n < wins else "defeat", civ, victory="VICTORY_SCORE", utc=f"2026-11-{day}T23:00:00Z"))
+                tables[tag] = table
+        # One week, 1 of 20 won with the Religious victory off and 10 of 20
+        # with it on. Rome's games were mostly the first kind and Greece's the
+        # second, and each won what its games did.
+        played(17, "religion_off", "ROME", 1, 15)
+        played(17, "religion_off", "GREECE", 0, 4)
+        played(17, "off", "ROME", 2, 2)
+        played(17, "off", "GREECE", 8, 8)
+        ranking = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables)
+        self.assertEqual({row["name"]: (row["wins"], row["losses"], row["par"]) for row in ranking["rows"]},
+                         {"Greece": (8, 12, round((4 * 0.05 + 16 * 0.5) / 20, 4)), "Rome": (3, 17, round((16 * 0.05 + 4 * 0.5) / 20, 4))})
+        self.assertEqual((ranking["spread"]["tested"], ranking["spread"]["clear"]), (0, []))
+        # Without the runs' victories there is no par, and nothing says so.
+        bare = home_rankings.civ_ranking(rows, ["Rome", "Greece"])
+        self.assertNotIn("spread", bare)
+        self.assertNotIn("par", bare["rows"][0])
 
     def test_the_civ_table_shows_the_winners_and_stops_at_its_length(self):
         rows = [run(f"w{n}", "win", f"CIV_{n:02}", victory="VICTORY_SCORE") for n in range(home_rankings.TOP_CIVS + 3)]

@@ -535,8 +535,8 @@ pixels, 1,011 are then more than 16 levels from the canvas's, and none more
 than 64.
 
 What is drawn on the page's own canvas is above the overlay. So the wash of
-land changing hands now passes over a unit it used to pass under. A lens never
-meets it: the GPU globe declines one.
+land changing hands now passes over a unit it used to pass under. (No lens
+met it then; Political and Government do since they are on the GPU globe.)
 
 ### The natural wonders are in the overlay too (2026-12-22)
 
@@ -565,6 +565,214 @@ Priced the same day and left alone, each within the noise of an empty page:
 40 flags each clipped to a hex of its own (a unit moved aside for a resource
 badge), +0.3 ms a frame, and 40 city names stamped from canvases of their own,
 +0.35 ms. A small convex clip is not the expensive kind.
+
+### The trails: a fade that costs nothing, and a batch that cost more (2026-12-22)
+
+A full page strokes each trail along a gradient, faint at its oldest point and
+full at its newest, so which way the unit walked can be read. A lean page drew
+one flat tone, to make fewer strokes. The overlay's line program now takes how
+full a step is at each end, so a lean page has the full page's fade back.
+
+A lean page paints its trails on the canvas when the overlay is off (a unit
+selected, a search) and on the flat map. It joined every trail of one owner
+and age into one path. That is fewer strokes, but such a path's bounds are the
+whole globe, and this graphics chip paints a path like that as a mask the size
+of its bounds. It is a path a trail now. 150 trails on a turning globe of
+340 px, each arm run twice:
+
+| arm | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| lean canvas, a path an owner and age | +15.3 and +20.3 (two sessions) | 42 / 48, 39 / 38 | 1.0 |
+| lean canvas, a path a trail | +1.3 | 60 / 60 | 1.0 |
+| overlay, with the fade | none measured | 60 / 60 | 1.2 |
+
+Against the full page's own painter, of the pixels 144 trails ink, 305 are
+more than 16 levels away in the overlay and 6,979 in the flat tone. What is
+left is which of two crossing trails is on top. A trail that ends where it
+began is drawn here in one tone, as before; on a full page it is not drawn at
+all, because a gradient from a point to itself paints nothing.
+
+The rule, for the next batch: join what is close together, not what is alike.
+
+### Zoomed in, the landmarks were painted again on every frame (2026-12-22)
+
+The ground's bake stops at faces of 2048 pixels. Past that (on a lean page a
+globe of about 870 CSS pixels' radius at this laptop's pixel ratio of 1.25, and
+nearer 360 on a phone at 3) `planetGpuMapBakeLines` answers "zoomed past the
+bake", and the canvas inks every tile on the stage on every frame. Each layer,
+priced by itself on a stage of land with the page's own painters, over an
+empty page:
+
+| layer | graphics ms a frame |
+|---|---|
+| survey grid | +1.0 |
+| coasts | +2.0 |
+| ground wash | +2.3 |
+| borders | +8.9 |
+| landmarks | +104 |
+
+A landmark is a hill, woods, a mine, a district or a deposit with its name: some
+sixty canvas calls each, text among them, inside a clip of its own hex.
+
+**The change** (`web/assets/app_setup.js`, `planetMarkStamper`; lean pages
+only): a tile's landmark is painted once onto a sheet and stamped inside the
+same clip. The pictures are painted again when the key of the GPU globe's own
+marks changes, so a turn paints the few tiles it touched.
+
+| 388 landmarks on a turning stage | graphics ms a frame | frames a second | script ms |
+|---|---|---|---|
+| painted | 109 | 9 | 34 |
+| stamped | 9.8 | 60 | 6.2 |
+
+An empty page is 3 to 6 ms on the same scale. These are the second of two runs
+of each arm: in the first, compiling the shaders and painting the pictures
+are counted too (466 and 17 ms).
+
+- The sheet is a grid of equal squares. The first version had a shelf for every
+  size, as the flags have. Tiles shrink towards the edge of the world, so the
+  sizes cut it up, 289 of the landmarks fitted, and the rest were still painted
+  on the page: 37 ms a frame.
+- When the stage holds more landmarks than the sheet has squares, all of them
+  are made a step smaller. A softer mark costs nothing; one painted by hand on
+  every frame costs a quarter of a millisecond.
+- Under a moving zoom the pictures are stretched or shrunk up to twofold, and
+  made sharp in one frame when it stops. That frame costs what every frame did.
+- Eight seconds after the last zoomed-in frame the sheet's 16 MB go back.
+
+On the crop compared, a stamped landmark is a little softer, most visibly in the
+name of a deposit: 2% of the stage's pixels are more than 16 levels of 255 away,
+0.1% more than 64.
+
+This is a bench page with the real painters and made-up tiles, all of them land.
+A stage with sea on it has fewer landmarks and gains less. Not measured in a
+whole game yet. Next here are the borders; cutting their paths into
+neighbourhoods of 256 pixels did not make them cheaper.
+
+### Every landmark's shadow was read back from the graphics processor (2026-12-22)
+
+On a lean page the globe's landmarks are painted onto a canvas kept in memory
+(`willReadFrequently`), because they are handed to the graphics processor from
+there. A pasture, camp, mine or quarry stands on a soft shadow
+(`contactAO`), and the shadow is a sprite 64 pixels wide that was painted once
+on a canvas of the ordinary kind, which lives on the graphics processor. Drawn
+onto a canvas in memory, it is fetched back every time.
+
+One sheet of 474 landmarks (3,328 pixels square) made on the 4 GB Snapdragon
+laptop, on a bench page with the page's own painters: how long the graphics
+process was busy afterwards.
+
+| what is painted | before | after |
+|---|---|---|
+| pastures alone, the first time | 620 ms | 6 ms |
+| pastures alone, again | 55 ms | 6 ms |
+| farms alone (no shadow) | 7 ms | 13 ms |
+| the whole sheet, the first time | 427 to 1,450 ms | 11 ms |
+| the whole sheet, again | 176 to 187 ms | 12 ms |
+
+The sheet is made when a world opens and again at each size a zoom stops at.
+**The change:** the sprite is kept in memory too (`radialSprite`).
+
+A built wonder's sprite has the same trouble and was left: twelve of them cost
+50 ms a sheet, and painting them in memory instead takes the page itself 1.4 s
+the first time, for the outline is made of dozens of copies.
+
+The rule: what is drawn onto a canvas in memory must be in memory.
+
+### Zoomed in, the ground stays on the graphics processor (2026-12-22)
+
+The globe's ground is painted once onto six faces and the graphics processor
+draws it from there. The faces have 2,048 texels a side at most, which is
+enough up to a radius of about 870 CSS pixels at 1.25 pixels to one. Nearer
+than that the canvas painted every tile, coast, border, road and landmark again
+on every frame. The camera that follows a unit stands nearer than that, so this
+is how most of a game is played.
+
+**The change:** past the faces' limit the page keeps only the squares of the
+ground that are on the stage, 512 texels each, at the sharpness the zoom asks
+for (`planetGpuClose` and what follows it in `app_setup.js`). They are painted
+by the painters that paint the faces. A small table tells the ground's shader
+where on the sheet each square is.
+
+- A turning globe brings new squares; they take the places of those that left.
+  One that is about to come round is painted ahead, one a frame.
+- A turn repaints the changed tiles' own patches, and nothing if none changed.
+- During a zoom the squares there are serve, stretched. Those of the new size
+  are painted beside them, a few a frame, once the camera stops. If there is
+  nothing else to show, they are painted at once.
+- A stage is given 96 squares at most (48 on a lean page), a megabyte each. A
+  screen of 1,080 lines asks for 30 to 40. One that would need more gets
+  coarser squares.
+- A lean page changes over at faces of 1,024 texels, since six faces of 2,048
+  take 100 MB.
+- Eight seconds after the last frame that used them, their memory goes back.
+
+A bench page on the 4 GB Snapdragon laptop, with the page's own painters and a
+made-up world of 4,000 tiles, at the zoom that follows a unit, in a window of
+900 by 700 (each arm run forwards and backwards):
+
+| | the canvas | squares | the bare globe |
+|---|---|---|---|
+| frames a second | 13 and 16 | 60 and 60 | 60 and 60 |
+| graphics process, ms a frame | 78 and 59 | 6.7 and 5.5 | 5.1 and 7.1 |
+| the page's script, ms a frame | 35 and 27 | 1.2 and 1.1 | 0.5 and 0.6 |
+| graphics process, memory after 4 s | 260 MB | 230 MB | 87 MB |
+
+In a window of 1,536 by 864, squares only (the canvas arm runs this laptop out of
+memory there): 60 frames a second standing still, 57 and 60 with a dozen tiles
+changing hands every second, 56 and 60 with the globe dragged round, against 60
+for the bare globe. Zooming in and out without a stop, in the smaller window: 55
+and 60, with no frame left to the canvas.
+
+The picture, compared at three zooms: 0.1 to 0.2% of the stage's pixels are more
+than 128 levels of 255 away, 3 to 5% more than 16. Side by side the two cannot
+be told apart by eye.
+
+**What it costs.** A world that opens zoomed in paints its squares and its
+landmarks before the first frame: 1.2 s of the page here, most of it the
+landmarks. Memory dips while they are uploaded, to 150 MB free once on this
+laptop in a window of 1,536 by 864. Not measured in a whole game yet.
+
+### Landmarks that look alike share a picture (2026-12-22)
+
+The globe's landmarks (hills, woods, peaks, works, deposits, districts) are
+painted onto a sheet that the graphics processor stamps from. Each tile had a
+picture of its own. A new world of the site's own has 1,100 tiles with
+something on them, and only 72 of those pictures differ.
+
+**The change:** the sheet holds one picture for each mark key, and tiles with
+the same key are stamped from the same one (`planetGpuMapMarkDeal`). For that
+the key had to lose what no painter shows: where the tile lies, whose it is, its
+terrain other than a peak, the turn its fallout ends. A picture that no tile
+shows any more is kept until its place is wanted, since fog comes and goes over
+the same tiles.
+
+- A worked deposit's name is in its owner's colour, so there the owner is in the
+  key.
+- A field's size, tilt and crops came off its position without a step. They are
+  one of sixteen now.
+- When the sheet for the whole world would be over 2,048 pixels a side and only
+  the squares on the stage are kept, the sheet holds what is near the stage.
+
+One of the site's own opening worlds on the 4 GB Snapdragon laptop, the sheet
+made alone on a bench page with the page's own painters, two or three runs:
+
+| | before | after |
+|---|---|---|
+| pictures painted when the world opens | 1,100 | 72 |
+| the page, for that sheet | 316 to 436 ms | 150 to 371 ms |
+| the sheet, zoomed out | 1,248 pixels square | 352 |
+| the sheet, zoomed in on a made-up world (900 by 700) | 2,176 pixels square | 1,280 |
+
+Zoomed out much of what is left is the first use of each painter. A late world
+has more kinds than a new one: with works, twelve owners, pillage and fog dealt
+out at random over the same tiles, 430 pictures served 1,311.
+
+Of those 1,311 every landmark that shares a picture was also painted by itself
+and compared: all 881 are the same to the last bit, at 64 and at 128 pixels.
+
+**For whoever adds a painter:** a tile's field that is in
+`PLANET_GPU_MARK_UNREAD` must not be read by one, or tiles will show each
+other's picture. `beta/globe_patches_test.py` looks for that.
 
 ### Measuring on Windows
 
@@ -989,6 +1197,246 @@ Tried the same day and left out:
 - WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
   the same worlds. Not worth a browser requirement.
 
+## Watching one civilization repainted the ground it could see (2026-12-22)
+
+"Watch as" a civilization ran a slow computer at 9 frames a second. Of a turn
+of 110 ms, 46 went to the painted ground: 300 cells a turn against 30 in the
+global view, most of them on turns that changed no land at all. Whenever a cell
+came into sight or left it, it was painted again with its six neighbours.
+
+The terrain is not in that picture; the graphics processor dims it. In it are
+the inks above the terrain, and seven of them fade out of sight: roads, coasts,
+cliffs, rivers, ice, volcanic soil and fallout. Each is drawn by one cell with
+that cell's own sight.
+
+**The change** (`planetGpuMapDirtyCells`, `web/assets/app.js`):
+
+- Sight repaints a cell only if it carries such an ink
+  (`planetGpuMapSightShows`), without its neighbours. A cliff takes the water
+  it stands in along (its foot is .3 of a cell out).
+- A tile that is found repaints a neighbour only if that one's ink looks across
+  to it (`planetGpuMapFoundShows`).
+- Two old flaws of a pixel or thirty, seen while comparing: a patch asks .35 of
+  a cell round it for ink, not .25, because of that cliff foot; and groups of
+  roads, cliffs and rivers are laid in one fixed order, since a patch met them
+  in another order than a whole face and put the other cliff on top.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, three
+pairs alternating, five seconds after pressing "Watch as":
+
+| | before | after |
+|---|---|---|
+| cells painted a turn, and the time for it | 305, 46 ms | 62, 21 ms |
+| frames a second | 8.8 | 12.2 |
+| turns a second | 8.7 | 10.8 |
+
+After 25 turns and more of moving sight the globe differs from a fresh painting
+as little as before: edges, 2 of 255 on average.
+
+`beta/globe_patches_test.py` holds which cell each ink takes along, and fails
+when an ink that fades is added without telling `planetGpuMapSightShows`.
+
+## Every tile found sent the whole map again (2026-12-22)
+
+"Watch as" was still the slowest view. A turn is sent as the tiles that changed,
+but only between two lists of one length, and a civilization finds land on three
+turns in four. Each of those sent every tile it knew: 1,400 to 1,900 of them, a
+megabyte of the 1.3, for the hundred that had changed. Every tile object was new
+to the page then, so all it keeps by tile was worked out again.
+
+**The changes:**
+
+- The engine keeps where each tile of a seat's list stands. When the list before
+  is this one with some missing, it sends `tiles_added` (where the new ones go)
+  and `tiles_changed` (the new and the changed), and `tiles_known`, how many the
+  page must hold (`tiles_added` in `src/obs.rs`, `deliver_browser_tiles` in
+  `src/wasm.rs`). The native server still sends such a list whole.
+- `adoptTiles` puts the new tiles in their places and keeps the list before with
+  gaps there (`tilesBefore`), so whatever compares a tile with the one at its
+  index works for a grown list too: painted ground, marks, wonders, minimap,
+  the globe's colours, borders.
+- What came into sight or left it is worked out once a turn (`sightMoved`) and is
+  all the minimap and the globe's colours look at again.
+- A mark's fade out of sight is the graphics processor's now. It was painted into
+  the mark, so each tile that sight moved over had its mark painted and sent
+  again, and the whole sheet made smaller for the distance again. Where the
+  canvas stamps the marks (`planetMarkStamper`), it fades them as it stamps.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, four
+pairs alternating, after pressing "Watch as":
+
+| | before | after |
+|---|---|---|
+| tiles sent on a turn that finds land | 1,427 to 1,934 | 60 to 380 |
+| frames a second | 11.9 | 14.9 |
+| turns a second | 9.8 | 11.4 |
+| drawing a turn (profile) | 63 ms | 45 ms |
+
+The global view costs what it did.
+
+**Two things look different.** Marks out of sight are all equally faint: some
+(lumber camps, mines, stone) stayed bright, because the shadow under them
+(`contactAO`) set the canvas back to full strength. And a sheet of marks is of
+one zoom: it is kept while the camera moves, and a mark painted on it meanwhile
+took the words and plates of the camera's own zoom. A camera that follows an
+empire crosses such a step and comes back, and a few marks were left with the
+wrong ones (`marks.scale`).
+
+After 60 turns of patches the page's tiles are the whole list's, and the settled
+globe differs from a fresh painting as little as before (edges, 2 of 255 on
+average, some twenty comparisons). Compare at one ground radius. Ink is kept while the zoom drifts by 2%, so a fresh
+painting has lines of another width and looks like a fault.
+
+## A lens put the globe back on the page's canvas (2026-12-22)
+
+Every map lens stood the whole-globe path down (`planetGpuMapDeclines` said
+"lens"), so the page painted each tile's ground, grid, coast, road and landmark
+by hand again, on every frame, to lay one flat colour over it. A lens does not
+change the ground. Two of the eight numbers a cell sends the graphics processor
+were unused (`iMark.zw`): they now carry the lens's colour, packed into one, and
+how strongly it is laid, and the ground's shader mixes it in last, over the ink
+and the landmarks, where the page laid it. A turn sends only the cells whose
+tint is not what it was (`planetLensTints`), and that has to be asked of every
+cell: a city that changes faith changes its tiles' colour, and none of the tiles
+is a new object.
+
+What a lens writes stays on the page's canvas: a number on a tile, a ring or a
+bar at a city, a continent's name. Units and city badges have to come out over
+it and the batched overlay's lie under that canvas, so a lens that writes has
+them painted by the page (`planetLensWrites`); Political and Government write
+nothing and keep the overlay. A natural wonder is on the page's canvas, so its
+tint is too. The Settler lens is only outlines, drawn over the same ground. The
+Empire lens repaints the ground in two materials and still takes the old path.
+
+Two smaller things went with it. The Power and Loyalty labels were stroked as
+text on every frame and are now pictures from the city names' store. The Settler
+lens measured every free tile against every city on every turn; the answers are
+kept for as long as the cities stand where they do (`settleTooNearCity`).
+
+Lean page at a quarter of this Mac's speed, a game running, frames a second,
+two runs each way in alternating order on a busy machine:
+
+| lens | before | after |
+|---|---|---|
+| Power | 11 | 31 |
+| Loyalty | 12 | 30 |
+| Tourism | 19 | 36 |
+| Appeal | 19 | 31 |
+| Religion | 20 | 30 |
+| Continent | 22 | 31 |
+| Political | 22 | 33 |
+| Government | 23 | 31 |
+| Settler | 12 | 19 |
+| Empire (unchanged) | 16 | 16 |
+| no lens | 36 | 39 |
+
+Dragging the globe under the Political lens: 22 to 45. Zooming: 10 to 23.
+
+Checked by drawing the same frame both ways in one script turn, every lens, at
+four zooms, lean and full, over the world and as one civilization. The two differ
+by less than the plain map drawn both ways does (edges of lines, which the
+bake softens). That check caught the one mistake: the first version wrote
+Appeal's numbers on the sea, which has an appeal but is not coloured by it.
+
+One thing looks different on purpose. Tourism's colours are measured against the
+strongest tile in the world; they were measured against the strongest one on the
+side in view, so they shifted as the globe turned.
+
+## In a zoom the globe only moved when a turn did (2026-12-22)
+
+A frame counter counts refreshes, not pictures. On a slow computer at Max speed
+a zoom read 16 to 25 frames a second, and every picture of the globe in it was
+a turn's: a ready turn was painted on the very next frame, whatever a hand was
+doing, and the camera's own pictures were held to half of the time that was
+left, which another turn had always taken by then. The zoom moved about ten
+times a second. A fast computer was held to every other refresh by the same
+half.
+
+**The change** (`web/assets/app.js`, `handOnCamera`):
+
+- While a hand is on the camera (a drag, a wheel, a pinch, a throw still
+  gliding, and .15 s after), the camera may paint on every refresh, and a turn
+  that is ready waits in `specFrame` until the last one has been paid for twice
+  over, .4 s at most. Turns so take a third of the time. Nobody touching the
+  globe, nothing changes; automatic camera moves do not count as a hand.
+- A drag asks for its picture and gets one a refresh. It painted on every move
+  of the mouse, a third of them never seen, and the minimap with each; the
+  minimap now keeps the pace it has in a zoom.
+- City names are made again at every whole size. In a zoom that was fifty at
+  once, up to 180 ms. A picture now spends about 6 ms on them; the others wear
+  the size they have, and a name that has none yet comes a picture or two later.
+- The painted ground is not renewed while zooming out (it only gets smaller),
+  nor the terrain marks at each new detail: both wait for the camera to stop.
+
+Measured on `/test/?game=132624161` served from disk, counting only refreshes
+that show a new picture, old (the section below) and new alternating:
+
+| | before | after |
+|---|---|---|
+| lean, quarter of an M5 Max: a zoom (3 pairs) | 11 a second, longest gap 244 ms | 25 a second, 105 ms |
+| the same: a drag | 32 a second | 45 a second |
+| turns a second in the zoom, in the drag | 11, 11 | 6, 10 |
+| full effects, full speed: a zoom (2 pairs) | 33 a second | 58 a second |
+| turns a second in that zoom | 13 | 12 |
+
+Once the hand is off, the picture on the stage is pixel for pixel a fresh one,
+names included (five cameras, lean).
+
+`beta/frame_budget_test.py` (`HandOnTheCamera`) runs the turn loop, the drag and
+the names on a clock of its own; `beta/globe_patches_test.py` holds what waits.
+
+## A zoom painted the whole globe in one frame (2026-12-22)
+
+The coasts, borders, roads and rivers are painted once into the six faces of a
+cube and the graphics processor turns them. A zoom needs them sharper, so about
+once a second while the camera moved every face on the stage was painted again
+in one frame: 150 to 460 ms on a slow computer. The terrain marks had the same
+habit whenever their size changed (60 to 350 ms). And when a zoom outran the
+painting, or came back out, the ground was inked cell by cell at twice a
+frame's cost.
+
+**The change** (`web/assets/app_setup.js`, `planetGpuMapBakeLines`):
+
+- A face is painted and kept in squares of at most 512 pixels a side. Squares
+  that are not on the stage wait until the camera brings them round.
+- A sharper ground is made beside the one on show, about 8 ms of squares a
+  frame, and takes its place once every square on the stage is painted and the
+  turns that passed meanwhile are in it. The marks' sheet is made the same way,
+  a row at a time. A sheet begun during a zoom is finished at the size it was
+  begun: started again at every size on the way, the first marks of a zoom from
+  afar were missing for two seconds.
+- While the camera moves the new ground is half as sharp, a quarter of the
+  painting. The full one is made as soon as it stops, also on a paused game,
+  which used to keep the soft one.
+- The ground on show is stretched up to four times and shrunk up to eight
+  before the cells are inked one by one (it was two either way).
+
+Zooming in and out twice on `/test/?game=132624161&fx=lean` served from disk,
+page thread held to a quarter of an M5 Max, three runs each in the order new,
+old, old, new, new, old:
+
+| zooming, playing | before | after |
+|---|---|---|
+| longest frame (mean of 6 zooms) | 481 ms | 169 ms |
+| slowest 5% of frames | 228 ms | 117 ms |
+| frames a second | 18 | 25 |
+| turns a second | 6.5 | 7.7 |
+| page held up, whole run | 9.6 s | 6.9 s |
+
+What is left in the longest frames is a turn landing in the middle of a zoom.
+Dragging the globe straight after a zoom stays at 60 frames a second with
+squares still waiting.
+
+The picture once the camera has settled is the one a fresh painting gives. Late
+in a game, on six cameras: with full effects fewer than one pixel in a thousand
+differs, by at most 27 levels of 255; on a lean page about 1% do, by at most 66
+and 1 to 3 on average, all of it edge softness along borders.
+
+`beta/globe_patches_test.py` holds it: the squares cover the globe and every
+point on the stage is in one that shows, a zoom spends its few milliseconds a
+frame, a turn that passes meanwhile is in the new ground, and nothing is left
+behind on the graphics processor.
+
 ## The page waited for the graphics process to answer (2026-12-08)
 
 Same 4 GB Windows on ARM laptop, Edge, www.civvis.ai through the caching
@@ -1266,6 +1714,42 @@ Tried and not kept: keying each walked route's tiles once instead of on
 every frame (`drawPlanetUnitMovementTails`). In the same kind of A/B its
 allocation did not move (19.0 MB against 18.5): what the tails make is the
 geometry of the cells they cross, projected for them on every frame.
+
+## An open log was built again on every turn (2026-12-22)
+
+With AI Strategy or the event log open, a slow computer watched at 9 to 11
+frames a second; with both shut the same page runs at about 38. Each keeps up
+to 240 entries in a window that shows two of them. A turn adds a few, and
+wrote all of them again: 2,000 elements, half of the page, read from text and
+laid out for nothing (65 ms of a 130 ms turn at a quarter of an M5 Max).
+
+**The change:**
+
+- `writeListRows` (`web/assets/app_setup.js`) compares the entries by their
+  markup, which holds their id. What is there stays the same element; new ones
+  go in above, old ones come off the end. An alarm in the event log also plays
+  to its end now instead of starting over with each turn.
+- `reasonRow` writes the markup of a strategy entry out once.
+- Neither log wakes the text fitter (`hudOutsideTheFitter`): none of its rules
+  reaches into them, and it searched the whole side panel each time.
+- AI Strategy does not draw the entries out of sight while the list rests at
+  its top (`content-visibility`). Once it is scrolled, all have their real
+  height, so what is being read holds still. In the event log this gained
+  nothing, so it is not there.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, three
+pairs, old and new alternating, two seconds and a half after opening:
+
+| | before | after |
+|---|---|---|
+| AI Strategy open | 9 frames a second, longest 147 ms, 8.6 turns a second | 25, 72 ms, 13.1 |
+| event log open | 11 frames a second, longest 203 ms, 6.6 turns a second | 33, 70 ms, 13.5 |
+
+The markup after 40 turns is what a full rebuild writes, and a scrolled list
+stands on the same entry at the same pixel as before.
+
+`beta/frame_budget_test.py` (`OpenLogsKeepTheirRows`) runs 300 turns of a log
+and counts what is made.
 
 ## The clock kept the panels from resting (2026-12-08)
 

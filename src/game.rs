@@ -1346,7 +1346,7 @@ impl Game {
         }
         // AdvancedAi routes research through this compiled transitive index,
         // not the direct lists alone. Keep every descendant's index coherent.
-        observed.tech_ancestors = crate::rules::ancestry(&observed.techs);
+        observed.index_tech_ancestors();
         // The ancestry walk follows each node at most once, including in a
         // cycle. A node in its own ancestry is exactly a cycle member.
         let cyclic = |rules: &Rules| {
@@ -1370,7 +1370,7 @@ impl Game {
                         && observed.tech_ancestors[parent].contains(node.as_str()))
                 });
             }
-            observed.tech_ancestors = crate::rules::ancestry(&observed.techs);
+            observed.index_tech_ancestors();
             if cyclic(&observed) {
                 return Err("cyclic prerequisites".into());
             }

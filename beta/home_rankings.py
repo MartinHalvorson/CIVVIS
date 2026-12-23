@@ -332,6 +332,7 @@ def civ_ranking(
     since: str | None = CIVS_SINCE,
     *,
     modded_tags: frozenset[str] = frozenset(),
+    tables: dict[str, str | None] | None = None,
 ) -> dict | None:
     """Wins and losses per civ over the recorded games, best win rate first.
 
@@ -342,6 +343,11 @@ def civ_ranking(
     a game the harness conceded early), or nothing: a game somebody stopped
     has no result. Ties in win rate go to the civ with more wins, which is the
     same rate over more games.
+
+    With `tables`, each run's victories (`research_page.rate_table`) under its
+    tag, a civ has its `par`, the win rate of the games its own were begun
+    among (`research_page.cohort`), and the ranking its `spread`: whether the
+    civs differ by more than luck.
     """
     games: dict[str, list[dict]] = {}
     for row in rows:
@@ -354,6 +360,10 @@ def civ_ranking(
     civs: dict[str, dict] = {}
     total = {"wins": 0, "losses": 0, "unfinished": 0, "unattributed_wins": 0}
     through = ""
+    held: dict[tuple, list[int]] = {}
+    owns: dict[str, dict] = {}
+    if tables is not None:
+        import research_page  # it reads this module
     for key, runs in games.items():
         if since and began(key, runs) < since:
             continue
@@ -377,6 +387,13 @@ def civ_ranking(
         through = max(through, max(str(row.get("utc") or "")[:10] for row in runs))
         total["wins" if outcome == "win" else "losses"] += 1
         civ = next((row["civ"] for row in runs if row.get("civ")), None)
+        if tables is not None:
+            table = next((tables[row["tag"]] for row in runs if tables.get(row.get("tag"))), None)
+            among = research_page.cohort(table, began(key, runs))
+            for tallies in (held, owns.setdefault(civ, {})) if civ else (held,):
+                tally = tallies.setdefault(among, [0, 0])
+                tally[0] += 1
+                tally[1] += outcome == "win"
         if civ is None:
             total["unattributed_wins"] += outcome == "win"
             continue
@@ -408,6 +425,10 @@ def civ_ranking(
                 "won": won,
             }
         )
+        if tables is not None:
+            own = owns[civ]
+            expected = sum(n * held[among][1] / held[among][0] for among, (n, _) in own.items())
+            ranked[-1]["par"] = round(expected / sum(n for n, _ in own.values()), 4)
     ranked.sort(key=lambda row: (-row["wins"] / (row["wins"] + row["losses"]), -row["wins"], row["name"]))
     winners = [row for row in ranked if row["wins"]]
     return {
@@ -421,6 +442,7 @@ def civ_ranking(
         "winners": len(winners),
         "through": through or None,
         "rows": winners[:TOP_CIVS],
+        **({"spread": research_page.spread({civ_name(civ, names): own for civ, own in owns.items()}, held)} if tables is not None else {}),
     }
 
 
@@ -545,7 +567,10 @@ def civs(source: pathlib.Path) -> dict | None:
             }
         )
         modded_tags = _modded_run_tags(source, candidate_tags)
-        return civ_ranking(rows, names, modded_tags=modded_tags)
+        import research_page  # it reads this module
+
+        tables = research_page.summaries(source, candidate_tags, research_page.rate_table)
+        return civ_ranking(rows, names, modded_tags=modded_tags, tables=tables)
     except Exception as error:  # noqa: BLE001 - see above
         print(f"home_rankings: the ledger's results could not be ranked ({error!r}); no civ table", file=sys.stderr)
         return None

@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from civ6_control import install
-from . import priorities
+from . import levers, priorities  # noqa: F401 (levers: read as rivals.levers)
 
 SOURCE = Path(__file__).resolve().parent
 DATA = SOURCE.parents[2] / "data"
@@ -105,7 +105,7 @@ def files() -> dict[str, str]:
         pace,
         "local ratings = " + install.lua_value(ratings()),
         "local conditions = " + install.lua_value(list(priorities.PRIORITIES)),
-        source("Plan.lua"), source("Observe.lua"), source("CivvisRivals.lua"),
+        source("Plan.lua"), source("Observe.lua"), source("Research.lua"), source("CivvisRivals.lua"),
     ])
     payload = {
         MANIFEST: source(MANIFEST),

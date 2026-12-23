@@ -12738,6 +12738,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			if greatPeople == nil then return nil; end
 			local timeline = greatPeople:GetTimeline();
 			if timeline == nil then return nil; end
+			local excluded = CivvisLedger.greatPersonExclusions(pid);
 			local out, costs = {}, {};
 			local any = false;
 			for _, entry in ipairs(timeline) do
@@ -12745,7 +12746,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 						and entry.Cost ~= nil then
 					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
 					local class = info ~= nil and info.GreatPersonClassType or nil;
-					if class ~= nil then
+					if class ~= nil and not excluded[class] then
 						local prior = costs[class];
 						if prior == nil or entry.Cost < prior then
 							costs[class] = entry.Cost;
@@ -16573,8 +16574,8 @@ CivvisTrade.seatAdd = function(deal, from, to, spec)
 	return "deal_item_unsupported:" .. tostring(name);
 end;
 -- Our outgoing working deal to `other`, cleared and built from the order's
--- two sides. Returns the deal and its id, or nil and the refusal (the
--- working deal is then cleared again: nothing half-built is left behind).
+-- two sides. Return the deal, its id and the items that gave it that id.
+-- On refusal clear the working deal and return nil and the reason.
 CivvisTrade.seatBuild = function(pid, other, give, get)
 	local ran, deal, why = pcall(function()
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other);
@@ -16597,12 +16598,12 @@ CivvisTrade.seatBuild = function(pid, other, give, get)
 		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
 		return nil, why;
 	end
-	local _, _, id, count = CivvisTrade.seatSides(deal, pid);
+	local sentGive, sentGet, id, count = CivvisTrade.seatSides(deal, pid);
 	if count == 0 then
 		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
 		return nil, "deal_empty";
 	end
-	return deal, id;
+	return deal, id, sentGive, sentGet;
 end;
 -- ★★ AN ACCEPT SENDS THE DEAL IT ACCEPTS (live trade-live-2c, 2026-11-28).
 -- In hotseat a deal one seat proposes never reaches the other seat's
@@ -16729,7 +16730,11 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	end
 	if action == "PROPOSE" or action == "COUNTER" then
 		if #give + #get == 0 then return false, "deal_empty"; end
-		local built, builtId = CivvisTrade.seatBuild(pid, other, give, get);
+		-- Keep the validated items for the outcome and any refusal. The host
+		-- can cap amounts and set durations. The parsed order also lacks the
+		-- item type BoardItem::from_json needs to remember a refused price.
+		local built, builtId;
+		built, builtId, give, get = CivvisTrade.seatBuild(pid, other, give, get);
 		if built == nil then return false, builtId; end
 		if kind == "person" and seat.refused[builtId] ~= nil then
 			pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
@@ -18218,6 +18223,34 @@ CivvisLedger.greatPersonAvailable = function(greatPeople, pid, entry)
 	return try(function()
 		return greatPeople:CanRecruitPerson(pid, entry.Individual);
 	end, false) == true;
+end;
+
+-- The global timeline includes people whose class this seat cannot
+-- recruit, even after it banks enough points. Match the acting player's
+-- two trait lists as in Base/Assets/UI/Scripts/GameCapabilities.lua:16.
+-- This affects offers only. The class still has a price and is not exhausted.
+CivvisLedger.greatPersonExclusions = function(pid)
+	local traits, excluded = {}, {};
+	try(function()
+		local civ = PlayerConfigurations[pid]:GetCivilizationTypeName();
+		if civ == nil then return; end
+		for row in GameInfo.CivilizationTraits() do
+			if row.CivilizationType == civ then traits[row.TraitType] = true; end
+		end
+	end);
+	try(function()
+		local leader = PlayerConfigurations[pid]:GetLeaderTypeName();
+		if leader == nil then return; end
+		for row in GameInfo.LeaderTraits() do
+			if row.LeaderType == leader then traits[row.TraitType] = true; end
+		end
+	end);
+	try(function()
+		for row in GameInfo.ExcludedGreatPersonClasses() do
+			if traits[row.TraitType] then excluded[row.GreatPersonClassType] = true; end
+		end
+	end);
+	return excluded;
 end;
 
 -- The seat's own historic moments so far, by type: `MomentType` to
@@ -29069,6 +29102,39 @@ CivvisPace.routes = function(row)
 	end
 	return true;
 end;
+-- A battle or a formation is a barrier to changing the order, but the
+-- camera can still show both sides of that barrier together. Walk the
+-- finished order from left to right. Each actor in a shot refers to the
+-- same center, adjusted as we include the next pair of endpoints.
+CivvisPace.frameActions = function(order, boxes, dx, width)
+	local centers, center, origin, left, right, low, high = {};
+	for _, id in ipairs(order) do
+		local box = boxes[id];
+		if box == nil then
+			center = nil;
+		elseif box then -- false is a quiet action. The camera never follows it.
+			if center then
+				local shift = dx(box.x, origin);
+				local l, r = math.min(left, shift + box.left), math.max(right, shift + box.right);
+				local b, t = math.min(low, box.low), math.max(high, box.high);
+				if r - l <= 10 and t - b <= 6 then
+					left, right, low, high = l, r, b, t;
+				else
+					center = nil;
+				end
+			end
+			if not center then
+				center, origin = {}, box.x;
+				left, right, low, high = box.left, box.right, box.low, box.high;
+			end
+			center.x = (origin + math.floor((left + right) / 2)) % width;
+			center.y = math.floor((low + high) / 2);
+			centers[id] = center;
+		end
+	end
+	return centers;
+end;
+
 -- Film a front at a time on all-AI tables. Work on a copy of the visitation
 -- order, once after a batch. The drain still owns every row and readiness
 -- check. Only single, ordinary walks can pass one another. A strike, escort,
@@ -29086,20 +29152,49 @@ CivvisPace.groupWalks = function(pid, queue)
 	local function valid(x, y)
 		return x and y and x >= 0 and y >= 0 and x < width and y < height;
 	end
-	local function walk(id)
+	local function bounds(id, unit, rows)
+		if not unit then return; end
+		local x, y = unit:GetX(), unit:GetY();
+		if not valid(x, y) then return; end
+		local left, right, low, high, show = 0, 0, y, y, false;
+		-- The follow-ups stay attached. One center must fit the unit's
+		-- starting plot and every visible endpoint (e.g. move, then attack).
+		for _, row in ipairs(rows) do
+			if row._civvis_escort_shadow then return; end
+			if not CivvisPace.QUIET[row.verb] then
+				show = true;
+				local tx, ty = tonumber(row.x), tonumber(row.y);
+				if not tx or not ty or tx < 0 or ty < 0 then
+					if row.verb == "MOVE_TO" then return; end
+				else
+					if not valid(tx, ty) then return; end
+					local step = dx(tx, x);
+					left, right = math.min(left, step), math.max(right, step);
+					low, high = math.min(low, ty), math.max(high, ty);
+					if right - left > 10 or high - low > 6 then return; end
+				end
+			end
+		end
+		if not show then return false; end
+		return { id = id, x = x, left = left, right = right, low = low, high = high };
+	end
+	local function shot(id)
 		local entry = queue.pending[id];
-		if not entry or not entry.paced_first or entry.next ~= 1 or #entry.rows ~= 1
+		if not entry or not entry.paced_first or entry.next ~= 1 or #entry.rows == 0
 				or entry.departure_wait or entry.reciprocal or entry.expect then return; end
 		local row = entry.rows[1];
-		if row.verb ~= "MOVE_TO" or row._civvis_escort_shadow then return; end
-		local unit = liveUnit(pid, id);
-		if not unit or unit:GetFormationUnitCount() > 1 then return; end
-		local x, y, tx, ty = unit:GetX(), unit:GetY(), tonumber(row.x), tonumber(row.y);
-		if not valid(x, y) or not valid(tx, ty) then return; end
-		local step = dx(tx, x);
-		if math.abs(step) > 10 or math.abs(ty - y) > 6 then return; end
-		return { id = id, x = x, left = math.min(0, step), right = math.max(0, step),
-			low = math.min(y, ty), high = math.max(y, ty) };
+		if row._civvis_escort_shadow then return; end
+		if #entry.rows == 1 and CivvisPace.QUIET[row.verb] then return false; end
+		-- Only a single unlinked walk can pass another walk. Guard any
+		-- extra board read so a camera failure cannot affect that order.
+		if #entry.rows == 1 and row.verb == "MOVE_TO" then
+			local unit = liveUnit(pid, id);
+			if not unit then return; end
+			if unit:GetFormationUnitCount() <= 1 then
+				return bounds(id, unit, entry.rows), true;
+			end
+		end
+		return try(function() return bounds(id, liveUnit(pid, id), entry.rows); end, nil);
 	end
 	-- Preserve relative order where the walks' bounding boxes touch or
 	-- overlap. This includes entering a plot someone vacates.
@@ -29127,7 +29222,7 @@ CivvisPace.groupWalks = function(pid, queue)
 		end
 		return pos;
 	end
-	local order, centers, run = {}, {}, {};
+	local order, boxes, run = {}, {}, {};
 	local function flush()
 		if #run == 0 then return; end
 		local groups = {};
@@ -29149,7 +29244,6 @@ CivvisPace.groupWalks = function(pid, queue)
 				if fits then
 					left, right, low, high = l, r, b, t;
 					ids[#ids + 1] = item.id;
-					centers[item.id] = center;
 				else
 					later[#later + 1] = item;
 				end
@@ -29168,12 +29262,13 @@ CivvisPace.groupWalks = function(pid, queue)
 		end
 	end
 	for _, id in ipairs(queue.order) do
-		local item = walk(id);
-		if item then run[#run + 1] = item;
+		local item, movable = shot(id);
+		boxes[id] = item;
+		if item and movable then run[#run + 1] = item;
 		else flush(); order[#order + 1] = id; end
 	end
 	flush();
-	queue.order, CivvisPace.centers = order, centers;
+	queue.order, CivvisPace.centers = order, CivvisPace.frameActions(order, boxes, dx, width);
 end;
 
 -- A frame's orders before and after they are applied: the watch context reads
@@ -37344,6 +37439,27 @@ CivvisSelfPlay.EVENTS = {
 if type(cfg.AiFixSeats) == "string" and ExposedMembers ~= nil then
 	ExposedMembers.CivvisAiFixOnly = "," .. (cfg.AiFixTrial and (cfg.AiFixRest or "") or cfg.AiFixSeats) .. ",";
 	ExposedMembers.CivvisAiFixTrialOnly = cfg.AiFixTrial and "," .. cfg.AiFixSeats .. "," or nil;
+	-- A lever screen (tools/civ6_ai_fix_screen.py, rivals/levers.py): which
+	-- levers of the game's own AI each computer seat holds, ";1=ac;2=;".
+	ExposedMembers.CivvisAiFixLevers = cfg.AiFixLevers;
+	if cfg.AiFixLevers then
+		-- What the game lets a seat research, and shows it, is asked here: a
+		-- gameplay script has neither call (seen in the game, 2026-12-22).
+		-- Plain values only cross between the two contexts.
+		ExposedMembers.CivvisTech = function(id, index)
+			local techs = Players[id]:GetTechs();
+			local shown = techs:IsTechRevealed(index) == true;
+			return shown, shown and techs:CanResearch(index) == true;
+		end
+		ExposedMembers.CivvisTechNeeds = function()
+			local needs = {};
+			for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do
+				needs[node.TechType] = {};
+				for _, before in ipairs(node.PrereqTechTypes) do table.insert(needs[node.TechType], before); end
+			end
+			return needs;
+		end
+	end
 end
 function CivvisSelfPlay.flush(after)
 	emit("self_play_flush", { after = after,
@@ -37361,7 +37477,7 @@ function CivvisSelfPlay.majors()
 			leader = try(function() return PlayerConfigurations[id]:GetLeaderTypeName(); end, "?"),
 			score = try(function() return Players[id]:GetScore(); end, -1),
 		};
-		if (cfg.AiFixSeats or "") ~= "" then
+		if (cfg.AiFixSeats or "") ~= "" or cfg.AiFixLevers then
 			CivvisSelfPlay.measure(out[#out], Players[id]);
 		end
 	end
@@ -37386,6 +37502,13 @@ function CivvisSelfPlay.measure(row, player)
 		return player:GetProperty(cfg.AiFixTrial and "CivvisTrialRivalsHistory1"
 			or "CivvisRivalsHistory1"):match("^%d+:([^,]+)");
 	end, nil);
+	if cfg.AiFixLevers then
+		row.levers = try(function() return player:GetProperty("CivvisTrialLevers"); end, nil);
+		-- How many of the technologies on the way to Mars it has, and what became
+		-- of the research orders of lever m.
+		row.path = try(function() return player:GetProperty("CivvisTrialPath"); end, nil);
+		row.orders = try(function() return player:GetProperty("CivvisTrialOrders"); end, nil);
+	end
 	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
 	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);
 	row.culture = try(function() return player:GetCulture():GetCultureYield(); end, nil);
@@ -37396,6 +37519,13 @@ function CivvisSelfPlay.measure(row, player)
 	row.military = try(function() return player:GetStats():GetMilitaryStrength(); end, nil);
 	row.tourism = try(function() return player:GetStats():GetTourism(); end, nil);
 	row.points = try(function() return player:GetStats():GetDiplomaticVictoryPoints(); end, nil);
+	-- An orbital laser takes aluminum, and aircraft use it up every turn:
+	-- stock, income, what units use, reserved, cap (TopPanel_Expansion2.lua).
+	row.aluminum = try(function()
+		local r, kind = player:GetResources(), "RESOURCE_ALUMINUM";
+		return table.concat({ r:GetResourceAmount(kind), r:GetResourceAccumulationPerTurn(kind),
+			r:GetUnitResourceDemandPerTurn(kind), r:GetReservedResourceAmount(kind), r:GetResourceStockpileCap(kind) }, "/");
+	end, nil);
 end
 -- One `turn` row a game turn. `score` is the seat we handed over, as a lane
 -- game's is its own seat's.
@@ -37445,6 +37575,10 @@ function CivvisSelfPlay.begin()
 			return ExposedMembers[cfg.AiFixTrial and "CivvisAiFixTrialBuild" or "CivvisAiFixBuild"];
 		end, nil),
 		ai_fix_trial = cfg.AiFixTrial or nil,
+		ai_fix_levers = cfg.AiFixLevers,
+		ai_fix_levers_build = cfg.AiFixLevers and try(function()
+			return ExposedMembers.CivvisAiFixLeversBuild;
+		end, nil) or nil,
 		ai_fix_rest = cfg.AiFixRest,
 		ai_fix_rest_build = cfg.AiFixRest and try(function() return ExposedMembers.CivvisAiFixBuild; end, nil) or nil,
 		ai_fix_lineup = cfg.AiFixSeats ~= "" and try(function()

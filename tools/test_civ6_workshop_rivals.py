@@ -62,7 +62,16 @@ class RivalsBuild(unittest.TestCase):
                 ET.parse(path)
         gameplay = (self.content / "CivvisRivals.lua").read_text(encoding="utf-8")
         changes = re.findall(r"[:.]((?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*)\(", gameplay)
-        self.assertEqual(set(changes), {"SetProperty"})
+        # Choosing what to research is a move every player has. It is the one
+        # order the script gives, in one place, and only for a technology the
+        # game says this rival can research now. Everything else that changes a
+        # game (yields, units, technologies, boosts) stays out.
+        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech"})
+        self.assertEqual(changes.count("SetResearchingTech"), 1)
+        self.assertRegex(gameplay, r"local order = researchOrder\(player:GetID\(\), techs\)\n"
+                                   r"    if order then techs:SetResearchingTech\(order\) end")
+        chosen = re.search(r"local function researchOrder\(.*?\nend\n", gameplay, re.S).group()
+        self.assertIn("and techs:CanResearch(index) and", chosen)
 
     def test_players_see_one_name_everywhere(self):
         # Operator 2026-12-22: "lets call the mod "CIVVIS AI fix"". Only the
@@ -494,6 +503,18 @@ class NativeLists(unittest.TestCase):
                 WHERE StringValue='CivvisRivalsActive' AND ConditionFunction='Call Lua Function'
             """))
             self.assertEqual(plans, {i: "CIVVIS_" + key for i, key in enumerate(priorities.PRIORITIES, 1)})
+            # Mathematics and Diplomatic Service can arrive after ENVOYS
+            # gives way to CONGRESS. Keep the Quarter and both buildings.
+            for stage in ("ENVOYS", "CONGRESS"):
+                with self.subTest(stage=stage):
+                    targets = set(db.execute("""
+                        SELECT System, Item FROM Strategy_Priorities
+                        JOIN AiLists USING(ListType) JOIN AiFavoredItems USING(ListType)
+                        WHERE StrategyType = ?
+                    """, ("CIVVIS_" + stage,)))
+                    self.assertIn(("Districts", "DISTRICT_DIPLOMATIC_QUARTER"), targets)
+                    self.assertIn(("Buildings", "BUILDING_CONSULATE"), targets)
+                    self.assertIn(("Buildings", "BUILDING_CHANCERY"), targets)
 
 
 if __name__ == "__main__":

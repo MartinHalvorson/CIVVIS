@@ -3427,6 +3427,10 @@
   /* AI decision factors — the selected civilization's live decision history. */
   .reason-list { flex: 1 1 auto; min-height: 132px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; }
   .reason-list > * { flex: 0 0 auto; }
+  /* Two of the 240 entries show. The rest are not drawn while the list rests at
+     its top; scrolled, all have their real height, so that new entries above
+     cannot move what is being read. */
+  .reason-list.at-top > .reason-item { content-visibility: auto; contain-intrinsic-size: auto 62px; }
   /* One recorded decision. The selected civilization's own jersey colour runs
      down its edge, while a gold ground marks strategy-level assessments. */
   .reason-item {

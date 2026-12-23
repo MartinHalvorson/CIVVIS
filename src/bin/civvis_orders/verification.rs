@@ -210,23 +210,17 @@ fn verify_order_with_context(
             let cities = (
                 own_city(before, source_id),
                 own_city(before, i64::from(destination_id)),
-                own_city(after, source_id),
                 own_city(after, i64::from(destination_id)),
             );
-            let (Some(source), Some(destination), Some(source_after), Some(destination_after)) =
-                cities
-            else {
+            let (Some(source_city), Some(destination), Some(destination_after)) = cities else {
                 return failed("museum_not_ours".to_string());
             };
             let inventories = (
-                source.great_works.as_deref(),
+                source_city.great_works.as_deref(),
                 destination.great_works.as_deref(),
-                source_after.great_works.as_deref(),
                 destination_after.great_works.as_deref(),
             );
-            let (Some(source), Some(destination), Some(source_after), Some(destination_after)) =
-                inventories
-            else {
+            let (Some(source), Some(destination), Some(destination_after)) = inventories else {
                 return failed("museum_inventory_unknown".to_string());
             };
             let Some(original) = source
@@ -242,13 +236,31 @@ fn verify_order_with_context(
             if evacuating && (other.is_some() || original.object != "GREATWORKOBJECT_WRITING") {
                 return failed("writing_evacuation_order_invalid".to_string());
             }
+            let arrival = destination_after
+                .iter()
+                .find(|work| work.building == building && work.slot == destination_slot);
+            let Some(still_ours) = own_city(after, source_id) else {
+                // Kerma fell between turns 191 and 192. Its writing reached
+                // the empty slot in Dangeil, but the old inventory was gone.
+                // Require a new owner at the old site as well as the arrival.
+                let site = (source_city.x, source_city.y);
+                if evacuating
+                    && after.turn == turn.saturating_add(1)
+                    && own_city_at(after, site).is_none()
+                    && foreign_city_at(after, site).is_some()
+                    && arrival
+                        .is_some_and(|work| work.kind == verb && work.object == original.object)
+                {
+                    return Verdict::Verified;
+                }
+                return failed("museum_not_ours".to_string());
+            };
+            let Some(source_after) = still_ours.great_works.as_deref() else {
+                return failed("museum_inventory_unknown".to_string());
+            };
             let source_now = source_after
                 .iter()
                 .find(|work| work.building == building && work.slot == original.slot)
-                .map(|work| work.kind.as_str());
-            let destination_now = destination_after
-                .iter()
-                .find(|work| work.building == building && work.slot == destination_slot)
                 .map(|work| work.kind.as_str());
             // The slot the work left holds what the destination slot held. A
             // move into an EMPTY slot leaves it empty, unless a Great Person
@@ -263,7 +275,7 @@ fn verify_order_with_context(
                 None => source_now.is_none_or(|kind| !source.iter().any(|work| work.kind == kind)),
             };
             if vacated
-                && destination_now == Some(verb)
+                && arrival.is_some_and(|work| work.kind == verb)
                 && !source_after.iter().any(|work| work.kind == verb)
             {
                 Verdict::Verified
@@ -836,9 +848,14 @@ pub(super) fn settle_pending_orders_with_moves(
         .iter()
         .flat_map(|frame| &frame.orders)
         .any(|order| order.kind == "levy");
-    let (evidence, states, arrivals) =
-        ledger_evidence_and_states(events, &turns, verifying_builder_repairs, verifying_levies);
+    let needs = ReceiptNeeds {
+        repairs: verifying_builder_repairs,
+        levies: verifying_levies,
+        detours: native_settler_detour::needs_quotes(&answered, after),
+    };
+    let (evidence, states, arrivals) = ledger_evidence_and_states(events, &turns, needs);
     let mut rows = Vec::new();
+    refusals.settler_detour.observe(&answered, after, &evidence);
     let mut move_readbacks = host_move_refusal::Readbacks::new();
     let mut same_turn_orders: std::collections::BTreeMap<u32, Vec<IssuedOrder>> =
         Default::default();

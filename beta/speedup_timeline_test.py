@@ -814,6 +814,27 @@ class TheHour(unittest.TestCase):
         self.assertEqual((worked["answer"]["one"], worked["answer"]["all"], worked["answer"]["theory"], worked["answer"]["reaches"]), ("3,600x", "30,000x", "36,000x", "83%"))
         self.assertEqual(worked["machine"], {"cores": 10, "chip": "Apple M5 Max"})
 
+    def test_the_run_says_how_many_games_it_played_at_once(self):
+        # It leaves some cores to the rest of the machine, and the page said
+        # it was on every one of them.
+        self.assertEqual(self.shown(speedup_timeline.worked)["answer"]["workers"], 16)
+        # A run of a game a core is on every core, and is not counted out.
+        self.hours = []
+        self.assertNotIn("workers", self.shown(speedup_timeline.worked)["answer"])
+
+    def test_a_game_timed_next_to_another_keeps_up_with_it(self):
+        # Of 2026-11-24, the quicker of the two stood at five times the other.
+        deity = self.ledger["stops"][2]
+        deity["beside"] = {"of": "self_play", "ratio": 0.8, "taken": "2026-11-30", "from": "Timed on one build."}
+        row = {row["key"]: row for row in self.shown(speedup_timeline.worked)["games"]}["deity_sim"]
+        self.assertEqual((row["time"], row["times"], row["was"], row["taken"], row["worked"], row["sum"]),
+                         ("4 s", "4,500x", "600x on 11-22", "2026-12-04", True, "18,000 s ÷ 4 s"))
+        self.assertIn("0.8 times a self-play game's 5 s, its newest reading. Timed on one build.", row["from"])
+        # One timed since is what it is.
+        deity["readings"].append({"taken": "2026-12-09", "seconds": 3, "from": "twelve games on one core"})
+        row = {row["key"]: row for row in self.shown(speedup_timeline.worked)["games"]}["deity_sim"]
+        self.assertEqual((row["time"], row["taken"], row.get("worked")), ("3 s", "2026-12-09", None))
+
     def test_a_goal_that_was_met_says_the_day_it_first_was(self):
         stops = {stop["key"]: stop for stop in self.shown(speedup_timeline.timeline)["stops"]}
         # Not the day of the record: the first full hour under the goal.
@@ -1428,8 +1449,8 @@ class Processors(unittest.TestCase):
                 self.assertEqual(every["a_minute"], speedup_timeline.rate(every["games_a_minute"]))
                 self.assertAlmostEqual(row["multiplier"], every["games_a_minute"] * base / 60, delta=0.001 * row["multiplier"])
                 for cell in [every] + row["games"]:
-                    self.assertEqual("sum" in cell, cell["kind"] == "theory", row["key"])
-                    if cell["kind"] == "theory":
+                    self.assertEqual("sum" in cell, cell["kind"] in ("theory", "worked"), row["key"])
+                    if "sum" in cell:
                         worked_out += 1
                         figure = cell.get("games_a_minute") or cell["seconds"]
                         self.assertAlmostEqual(done_again(cell["sum"]), figure, delta=0.002 * figure, msg=cell["sum"])
@@ -1680,6 +1701,10 @@ class History(unittest.TestCase):
         self.assertEqual((pace["halves"], pace["first"], pace["last"]), ("2 weeks", "6.7 min", "1.7 min"))
         self.assertNotIn("steady", pace)
         self.assertNotIn("slower", pace)
+
+    def test_a_pace_is_said_to_the_figures_it_bears(self):
+        self.assertEqual([speedup_timeline._fold(factor) for factor in (1.03, 1.664, 1.996, 2.84, 6.81, 9.96, 11.42, 1234.5)],
+                         ["1.03x", "1.66x", "2x", "2.8x", "6.8x", "10x", "11x", "1,234x"])
 
     def test_a_short_span_has_no_halving_time_and_one_reading_no_pace(self):
         pace = speedup_timeline.pace([{"taken": "2026-11-22", "seconds": 57.1}, {"taken": "2026-11-24", "seconds": 34.5}])

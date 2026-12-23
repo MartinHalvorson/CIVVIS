@@ -61,24 +61,28 @@ local function getSettings()
     return settings
 end
 
--- A Prophet can be taken turns before the corresponding religion is
--- founded. Only drop the race on a readable, populated recruitment list.
+-- A Prophet can be taken turns before the religion is founded. The
+-- ability to recruit now only matters when an offer has a real claimant.
 local function prophetAvailable(id)
     local people = Game.GetGreatPeople and Game.GetGreatPeople()
     local timeline = read(people, "GetTimeline")
     if not timeline or not GameInfo.GreatPersonIndividuals then return true end
-    local known = false
+    local known, reserved = false, false
     for _, entry in ipairs(timeline) do
         local person = entry.Individual and GameInfo.GreatPersonIndividuals[entry.Individual]
         if person then
             known = true
-            if person.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET"
-                and (entry.Claimant == nil or read(people, "CanRecruitPerson", true, id, entry.Individual)) then
-                return true
+            if person.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET" then
+                if entry.Claimant == nil or entry.Claimant == -1
+                    or read(people, "CanRecruitPerson", true, id, entry.Individual) then return true end
+                reserved = true
             end
         end
     end
-    return not known
+    -- A partial list during setup can already show other classes. Don't
+    -- permanently drop the opening on that evidence alone. On subsequent
+    -- turns a populated list with no Prophet closes the race as usual.
+    return not known or (not reserved and Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn())
 end
 
 local function founding(id, config)
@@ -176,7 +180,10 @@ if civvisGame then
     GameEvents.CivvisRivalsActive.Add(active)
     GameEvents.PlayerTurnStartComplete.Add(function(id)
         local choice = current(id)
-        if choice then remember(Players[id], Game.GetCurrentGameTurn(), choice) end
+        if not choice then return end
+        remember(Players[id], Game.GetCurrentGameTurn(), choice)
+        local ok, why = pcall(directResearch, Players[id], choice, getSettings().enabled)
+        if not ok then print("CIVVIS AI fix could not direct research", id, tostring(why)) end
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.

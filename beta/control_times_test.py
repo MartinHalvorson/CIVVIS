@@ -211,7 +211,7 @@ class TheRecord(unittest.TestCase):
         self.assertIn("drawn = Number(week.split_games) || 0", block)
         self.assertIn("const lead = drawn && drawn < Number(week.games)\n", block)
         self.assertIn('? "Where a game’s time goes, in the " + count(drawn) + " timed part by part so far: "', block)
-        self.assertIn(': "Where the middle game’s time goes: ";', block)
+        self.assertIn(': "Where a typical game’s time goes: ";', block)
         # The reader rounds the parts to whole seconds, so no tenth is shown.
         self.assertIn('const part = (x) => (x < 99.5 ? Math.round(x) + " s" : span(x));', block)
         self.assertEqual(block.count("part(parts["), 3)
@@ -232,18 +232,37 @@ class TheRecord(unittest.TestCase):
         self.assertEqual([day["day"] for day in record["days"]], ["2026-08-01", "2026-08-09", "2026-11-17", "2026-11-18", "2026-11-24"])
         self.assertEqual(record["days"][-1]["p"], [660, 720, 960])
         week, first = record["week"], record["first"]
-        self.assertEqual((week["from"], week["to"], week["games"], week["p"][1]), ("2026-11-18", "2026-11-24", 7, 780))
-        # Each day has the same reading as it stood then: the seven days to
-        # it, every game once, the days too thin to draw among them. The
-        # newest day's is the reading now.
-        self.assertEqual([day["lately"][:2] for day in record["days"]], [[3, 2460], [5, 3000], [3, 1260], [6, 900], [7, 780]])
-        self.assertEqual(record["days"][-1]["lately"], [week["games"], week["p"][1], week["a_turn"][1]])
+        # Seven games are few for a reading, so it reaches past the seven days.
+        self.assertEqual((week["from"], week["to"], week["games"], week["p"][1]), ("2026-11-17", "2026-11-24", 10, 840))
+        # Each day has the same reading as it stood then, every game once,
+        # the days too thin to draw among them, and none from before the long
+        # stop. The newest day's is the reading now.
+        self.assertEqual([[*day["lately"][:2], day["lately"][3]] for day in record["days"]],
+                         [[3, 2460, 1], [8, 2520, 9], [3, 1260, 1], [6, 900, 2], [10, 840, 8]])
+        self.assertEqual(record["days"][-1]["lately"], [week["games"], week["p"][1], week["a_turn"][1], 8])
         # The first seven days hold the day that was too thin to draw.
         self.assertEqual((first["from"], first["to"], first["games"], first["p"][1], first["levels"]), ("2026-08-01", "2026-08-03", 5, 2460, [1, 1]))
         self.assertEqual(record["all"], {"games": 18, "from": "2026-08-01", "to": "2026-11-24", "untimed": 0, "clocked": 0})
-        self.assertEqual((record["by_hand"], record["percentiles"], record["min_games"], record["window_days"]), (18000.0, [10, 50, 90], 3, 7))
+        self.assertEqual((record["by_hand"], record["percentiles"], record["min_games"], record["window_days"], record["window_games"]), (18000.0, [10, 50, 90], 3, 7, 50))
         # It goes into the page's slot as JSON and comes back the same.
         self.assertEqual(json.loads(json.dumps(record)), record)
+
+    def test_one_slow_day_in_a_thin_week_is_not_the_reading(self):
+        # 2026-12-22: twenty games in seven days, seventeen of them of one day
+        # at a third of the usual speed, and the reading doubled overnight.
+        def reading(*days):
+            rows = [row for day, minutes in days for row in played(day, minutes)]
+            week = control_times.record(rows, 18000.0)["week"]
+            return week["from"], week["games"], week["p"][1]
+        usual, slow, newest = [13] * 20, [32] * 17, ("2026-12-22", [12, 12, 12])
+        # The fiftieth game is one of the 11th, which is in it whole, so sixty.
+        before = [("2026-12-10", usual), ("2026-12-11", usual), ("2026-12-12", usual)]
+        self.assertEqual(reading(*before, ("2026-12-16", slow), newest), ("2026-12-11", 60, 780))
+        # A week with enough games is the seven days and no more, slow or not.
+        self.assertEqual(reading(*before, ("2026-12-16", slow), ("2026-12-17", slow), ("2026-12-18", slow), newest), ("2026-12-16", 54, 1920))
+        # And it never reaches back more than four weeks, over a long stop.
+        self.assertEqual(reading(("2026-11-24", usual), newest), ("2026-12-22", 3, 720))
+        self.assertEqual(reading(("2026-11-25", usual), newest), ("2026-11-25", 23, 780))
 
     def test_without_a_timed_game_there_is_no_record(self):
         self.assertIsNone(control_times.record([]))
@@ -349,7 +368,8 @@ class ThePage(unittest.TestCase):
         look = """(() => { const box = document.getElementById("perf-control");
           return { lines: [...box.querySelectorAll("path.perf-lately")].map((path) => path.getAttribute("d").split("L").length),
             ends: [...box.querySelectorAll("text.perf-now")].map((text) => text.textContent), named: !document.getElementById("perf-control-lately").hidden,
-            tiles: [...box.querySelectorAll(".perf-tile-value")].map((value) => value.textContent) }; })()"""
+            tiles: [...box.querySelectorAll(".perf-tile-value")].map((value) => value.textContent),
+            labels: [...box.querySelectorAll(".perf-tile-label")].map((label) => label.textContent) }; })()"""
         seen = dev.evaluate(look)
         self.assertEqual(seen["lines"], [3, 3])  # two stretches of three days, and nothing drawn between them
         self.assertTrue(seen["named"])
@@ -357,9 +377,27 @@ class ThePage(unittest.TestCase):
         # and not a middle of the three days' middles (14.0).
         self.assertEqual(seen["ends"], ["32.0 min", "15.0 min"])
         self.assertEqual(seen["tiles"][0], "15.0 min")
+        self.assertEqual(seen["labels"][:2], ["A game, last 7 days", "A turn, last 7 days"])
         dev.evaluate("""document.querySelector('#perf-control-measure [data-measure="turn"]').click()""")
         turn = dev.evaluate(look)
         self.assertEqual((turn["lines"], turn["ends"][1]), ([3, 3], turn["tiles"][1]))
+
+    def test_a_reading_of_more_than_seven_days_says_how_many(self):
+        # The first games ran 250 turns in 39 minutes, the last 180 in 13: three
+        # times faster a game and 2.2 times a turn.
+        days = [("2026-12-12", [13] * 24), ("2026-12-22", [12, 12, 12])]
+        rows = played("2026-08-01", [39, 39, 39], turns=250) + [row for day, minutes in days for row in played(day, minutes)]
+        record = control_times.record(rows, 18000.0)
+        page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-control-")) / "index.html"
+        self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+        page.write_text(performance_page.fill(PAGE, {"control": record}), encoding="utf-8")
+        dev = pages_draw_test.browser(self)
+        pages_draw_test.opened(dev, page.as_uri(), 1280)
+        labels, says, note, began = dev.evaluate("""(() => { const box = document.getElementById("perf-control"), of = (name) => [...box.querySelectorAll(name)].map((node) => node.textContent);
+          return [of(".perf-tile-label"), of(".perf-tile-say"), document.getElementById("perf-control-note").textContent, of(".perf-tile-clock").pop()]; })()""")
+        self.assertEqual((labels[:2], says[0]), (["A game, last 11 days", "A turn, last 11 days"], "27 games · Dec 12–22"))
+        self.assertEqual(began, "now 3.0x faster a game, 2.2x a turn")
+        self.assertIn("or of the days it takes to hold 50 games, four weeks at most", note)
 
     def test_no_figure_is_written_into_the_page_and_none_of_it_is_markup(self):
         text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", SECTION, flags=re.S)))

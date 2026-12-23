@@ -1,0 +1,89 @@
+{
+ "clocks": {
+  "no_lifetime": {
+   "right": 0.4770111747373103,
+   "roads": {
+    "culture": 12.41765014938571,
+    "diplomatic": 7.8733555456771125,
+    "religious": 12.45668137978418,
+    "science": 5.630952443168136
+   },
+   "soonest_mean": 11.119094671773844,
+   "winner_mean": 10.483844091932296
+  },
+  "recent": {
+   "right": 0.4780118974815144,
+   "roads": {
+    "culture": 12.698191082020832,
+    "diplomatic": 7.69287226472089,
+    "religious": 12.399119424519995,
+    "science": 5.669499798524409
+   },
+   "soonest_mean": 11.131099141117113,
+   "winner_mean": 10.485386415120772
+  },
+  "shipped": {
+   "right": 0.4784010674375938,
+   "roads": {
+    "culture": 12.52030317692217,
+    "diplomatic": 7.8733555456771125,
+    "religious": 12.45668137978418,
+    "science": 5.653513526774469
+   },
+   "soonest_mean": 11.113544943583873,
+   "winner_mean": 10.506402931965836
+  }
+ },
+ "fields": [
+  "site"
+ ],
+ "fitted_games": 1263,
+ "games": 1800,
+ "held_out_games": 537,
+ "persistence": {
+  "culture": {
+   "correlation": -0.1181017302169646,
+   "future": 2.0491542457667786,
+   "lifetime_correlation": -0.12787463106601493,
+   "past": 1.9850164761455158,
+   "rows": 114246,
+   "turn_only": 0.012819597841441599,
+   "with_level": 0.020349286886852114,
+   "with_lifetime": 0.03557342236847283,
+   "with_past": 0.02667226075677298
+  },
+  "production": {
+   "correlation": -0.12103165618556445,
+   "future": 1.946305317906379,
+   "lifetime_correlation": -0.10904013790717552,
+   "past": 1.7996147783153207,
+   "rows": 114241,
+   "turn_only": 0.1145545032175862,
+   "with_level": 0.1296330884821595,
+   "with_lifetime": 0.14337062325491468,
+   "with_past": 0.13860946544966202
+  },
+  "science": {
+   "correlation": -0.03142203337815893,
+   "future": 2.3922443972321537,
+   "lifetime_correlation": -0.09164352285118209,
+   "past": 2.0917625591967535,
+   "rows": 114243,
+   "turn_only": 0.025854408249735394,
+   "with_level": 0.05935660776756535,
+   "with_lifetime": 0.04011709881924541,
+   "with_past": 0.028748041403940272
+  },
+  "tourism": {
+   "correlation": 0.34943786360919493,
+   "future": 3.2191372302174956,
+   "lifetime_correlation": 0.44234035685391715,
+   "past": 2.52967391934615,
+   "rows": 42344,
+   "turn_only": 0.250861757822763,
+   "with_level": 0.25186519804169016,
+   "with_lifetime": 0.3194096494677263,
+   "with_past": 0.2784819809368526
+  }
+ }
+}

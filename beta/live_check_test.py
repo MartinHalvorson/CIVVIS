@@ -1059,6 +1059,78 @@ class EveryFileAPageAsksForByItsVersion(Checked):
         self.assertEqual(self.file_requests(), [])
         self.assertIn("files=True", inspect.getsource(live_check.main))
 
+    def pack_pages(self, at: str, says=True):
+        """The lane's pages packed ahead, as a publish leaves them."""
+        lane = self.site.lane(at)
+        for page in ("home", "charts/general"):
+            (lane / page).mkdir(parents=True)
+            (lane / page / "index.html").write_text(f"<!doctype html> {page} of {at or 'stable'}", encoding="utf-8")
+        pages = {}
+        for name in ("", "home/", "charts/general/"):
+            page = (lane / name / "index.html").read_bytes()
+            (lane / name / "index.html.br").write_bytes(brotli_of(page))
+            pages[f"{at}/{name}"] = page
+        stamp = json.loads((lane / "build.json").read_text(encoding="utf-8"))
+        stamp.update(pages=["home", "charts/general"], page_copies=says)
+        (lane / "build.json").write_text(json.dumps(stamp), encoding="utf-8")
+        return pages
+
+    def serving(self, pages, sends=brotli_of):
+        """The site, answering at each page's address with what `sends` makes
+        of the page, and the requests it was sent there."""
+        asked_for = []
+
+        def fetcher(url, accepts):
+            address = url[len(BASE):]
+            if address not in pages:
+                return self.site.fetch(url, accepts)
+            asked_for.append((address, accepts))
+            return 200, {"content-type": "text/html; charset=utf-8", "content-encoding": "br"}, sends(pages[address])
+        return fetcher, asked_for
+
+    def test_each_page_packed_ahead_is_asked_for_and_held_to_its_copy(self):
+        pages = {**self.pack_pages(""), **self.pack_pages("/test")}
+        fetcher, asked_for = self.serving(pages)
+        right, unlearned, wrong = self.check(fetcher=fetcher)
+        self.assertEqual((unlearned, wrong), ([], []))
+        self.assertEqual(asked_for, [(address, "br") for address in pages])
+        size = len(brotli_of(pages["/test/charts/general/"]))
+        self.assertIn(f"/test/charts/general/ asked for br: the page, as it was packed ({size:,} bytes sent)", right)
+        # They are no part of what the last line counts, the files by version.
+        self.assertEqual(len([line for line in right if isinstance(line, live_check.Said)]), 10)
+
+    def test_a_page_packed_again_on_its_way_is_a_warning_that_says_by_how_much(self):
+        pages = self.pack_pages("/test")
+        fetcher, asked_for = self.serving(pages, lambda page: b"BR:looser" + page[::-1])
+        _, unlearned, wrong = self.check(
+            fetcher=fetcher, decode_brotli=lambda data: unbrotli(data.replace(b"BR:looser", b"BR:", 1)))
+        self.assertEqual((len(unlearned), wrong, len(asked_for)), (3, [], 3))
+        self.assertEqual({line.under for line in unlearned}, {live_check.PACKED_AGAIN})
+        size = len(brotli_of(pages["/test/home/"]))
+        self.assertIn(f"/test/home/ asked for br: {size + 6:,} bytes sent, where the copy uploaded is {size:,}", unlearned)
+
+    def test_a_page_that_is_not_the_one_uploaded_is_asked_for_again_and_then_a_warning(self):
+        pages = self.pack_pages("/test")
+        slept = []
+        fetcher, asked_for = self.serving(pages, lambda page: brotli_of(b"the build before's"))
+        _, unlearned, wrong = self.check(fetcher=fetcher, confirm=7, sleep=slept.append)
+        self.assertEqual((len(unlearned), wrong, len(asked_for), slept), (3, [], 6, [7]))
+        self.assertEqual({line.under for line in unlearned}, {live_check.NOT_THE_PAGE})
+        before = [2]  # the first answers are the deployment before's
+
+        def settles(page):
+            before[0] -= 1
+            return brotli_of(page if before[0] < 0 else b"the build before's")
+        fetcher, asked_for = self.serving(pages, settles)
+        _, unlearned, wrong = self.check(fetcher=fetcher)
+        self.assertEqual((unlearned, wrong, len(asked_for)), ([], [], 5))
+
+    def test_a_lane_that_does_not_say_its_pages_are_packed_is_not_asked_for_them(self):
+        pages = self.pack_pages("/test", says=False)
+        fetcher, asked_for = self.serving(pages)
+        _, unlearned, wrong = self.check(fetcher=fetcher)
+        self.assertEqual((unlearned, wrong, asked_for), ([], [], []))
+
     def test_a_lane_that_does_not_say_what_it_holds_is_asked_for_its_engine_alone(self):
         (self.site.root / "versions.json").unlink()
         right, unlearned, wrong = self.check()

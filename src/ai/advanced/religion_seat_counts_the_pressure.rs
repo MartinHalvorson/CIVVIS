@@ -51,6 +51,11 @@
 //!
 //! A city with no rows, a city-state, our own cities, another faith's spreader
 //! and a seat aiming elsewhere keep the shipped score. Off, nothing changes.
+//!
+//! A simulated game has no banner rows, so until 2026-12-22 the gene did
+//! nothing there: self-play priced a rule that never ran, and a simulated
+//! Religion seat chose its cities by population. It now reads the city's own
+//! pressure ([`FlipRows::read`]), the number the host's rows show.
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -146,6 +151,36 @@ impl FlipRows {
             }
         }
         Some(flip)
+    }
+
+    /// The rows of a city whose own pressure is exact: every simulated game.
+    pub(super) fn native(city: &crate::game::City, religion: &str) -> Self {
+        FlipRows {
+            pop: city.pop.max(0),
+            own: city.pressure.get(religion).copied().unwrap_or(0.0),
+            others: city
+                .pressure
+                .iter()
+                .filter(|(faith, pressure)| faith.as_str() != religion && **pressure > 0.0)
+                .map(|(_, pressure)| *pressure)
+                .collect(),
+            none: city.atheist_pressure.max(0.0),
+        }
+    }
+
+    /// Whether `g` is a simulated game. A live board always carries what the
+    /// host showed; a city without rows there is unknown, not free of faith.
+    pub(super) fn simulated(g: &Game) -> bool {
+        g.host_observed.is_empty() && g.observed_city_faiths.is_empty()
+    }
+
+    /// The rows a spreader may price `city` by: the host's on a live board,
+    /// the city's own pressure in a simulated game.
+    pub(super) fn read(g: &Game, city: &crate::game::City, religion: &str) -> Option<Self> {
+        if Self::simulated(g) {
+            return Some(Self::native(city, religion));
+        }
+        Self::observed(g, city, religion)
     }
 
     /// Citizens seated for our faith and for the religionless row by the
@@ -550,7 +585,7 @@ impl AdvancedAi {
     }
 
     /// The adjustment to the spreader's target score for each rival major's
-    /// city that carries the host's rows, by city. Empty with the gene off,
+    /// city whose rows can be read, by city. Empty with the gene off,
     /// on another target, or for another faith's spreader. See the module.
     pub(super) fn religion_seat_pressure_plan(
         &self,
@@ -563,7 +598,7 @@ impl AdvancedAi {
         if !self.religion_seat_counts_the_pressure
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || g.players[pid].religion.as_deref() != Some(religion)
-            || g.observed_city_faiths.is_empty()
+            || (g.observed_city_faiths.is_empty() && !FlipRows::simulated(g))
         {
             return plan;
         }
@@ -605,7 +640,7 @@ impl AdvancedAi {
                 .iter()
                 .filter(|city| g.city_religion(city) != Some(religion))
                 .filter_map(|city| {
-                    let rows = FlipRows::observed(g, city, religion)?;
+                    let rows = FlipRows::read(g, city, religion)?;
                     Some((
                         rows.charges(REFERENCE_SPREAD, REFERENCE_EVICTION),
                         city.id,
@@ -693,7 +728,7 @@ impl AdvancedAi {
         charges_left: u32,
         allow_war: bool,
     ) -> i32 {
-        if g.host_observed.is_empty()
+        if (g.host_observed.is_empty() && !FlipRows::simulated(g))
             || (!allow_war && g.is_at_war(pid, city.owner))
             || g.civ_follows_religion(city.owner, religion)
         {

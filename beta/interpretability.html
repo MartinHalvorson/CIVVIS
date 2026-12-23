@@ -593,6 +593,9 @@
   .int-range-key { width: 14px; height: 0; border-top: 2px solid #fff; flex: none; }
   .int-aim-track i:last-of-type { border-radius: 0 4px 4px 0; }
   .int-aim-even { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 1px dashed var(--muted); }
+  /* Its win rate in the batch before: a ring under the bar's end. */
+  .int-aim-was { position: absolute; bottom: -5px; width: 8px; height: 8px; margin-left: -4px; box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%; background: var(--panel); }
+  .int-was-key { width: 8px; height: 8px; box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%; flex: none; }
   .int-aim-figure { color: var(--muted); white-space: nowrap; }
   .int-aim-figure b { color: #fff; font-weight: 700; }
   .int-even-key { width: 0; height: 12px; border-left: 1px dashed var(--muted); flex: none; }
@@ -846,13 +849,14 @@
         <div class="int-pair">
           <div class="res-kind">
             <h3 class="res-kind-title">What the turn is for</h3>
-            <p class="int-kind-sub" id="int-posture-say"></p>
+            <p class="int-genes-say" id="int-posture-say"></p>
             <ul class="res-legend" id="int-posture-key" aria-label="Postures"></ul>
             <div class="res-plot" id="int-posture-plot"></div>
             <p class="int-thin" id="int-posture-thin" hidden></p>
           </div>
           <div class="res-kind">
             <h3 class="res-kind-title">What it says is in its way</h3>
+            <p class="int-genes-say" id="int-bottleneck-most"></p>
             <p class="int-kind-sub" id="int-bottleneck-say"></p>
             <ul class="int-bars" id="int-bottleneck"></ul>
             <p class="int-bars-none" id="int-bottleneck-none" hidden>These seats named nothing.</p>
@@ -860,13 +864,15 @@
         </div>
         <div class="res-kind" id="int-through" hidden>
           <h3 class="res-kind-title">What the turn is for, by how far through the game</h3>
-          <p class="int-kind-sub">Every game stretched to one length, 0% its first turn and 100% its last. <span id="int-through-say"></span></p>
+          <p class="int-genes-say" id="int-through-say"></p>
+          <p class="int-kind-sub">Every game stretched to one length, 0% its first turn and 100% its last.</p>
           <ul class="res-legend" id="int-through-key" aria-label="Postures"></ul>
           <div class="res-plot" id="int-through-plot"></div>
         </div>
         <div class="res-kind">
           <h3 class="res-kind-title">What it aims for, and what it wins by</h3>
-          <p class="int-kind-sub">The share of those seats that won, cut by the victory they won with. Press a row to count only its seats.</p>
+          <p class="int-genes-say" id="int-aims-say"></p>
+          <p class="int-kind-sub">The share of each row&#8217;s seats that won, by the victory they won with. Press a row to count only its seats.</p>
           <ul class="res-legend" id="int-aims-key" aria-label="Victories"></ul>
           <div class="int-aims" id="int-aims"></div>
           <details class="res-details">
@@ -881,6 +887,7 @@
         </div>
         <div class="res-kind">
           <h3 class="res-kind-title">The empire it builds, at every 25th turn</h3>
+          <p class="int-genes-say" id="int-smalls-say"></p>
           <p class="int-kind-sub">The middle seat of each kind, among those still playing.</p>
           <ul class="res-legend" id="int-smalls-key" aria-label="What the seat aims for"></ul>
           <div class="int-smalls" id="int-smalls"></div>
@@ -1154,7 +1161,7 @@
       tourism_multipliers: "Tourism multipliers", tourism_sources: "Sources of tourism", launch_production: "Production in the launch city",
       launch_site: "No city to launch from", capital_access: "Reaching the rival capitals", expedition_speed: "Speed of the expedition in flight",
       religion_unavailable: "No religion left to found", religion_foundation: "Founding a religion",
-      religious_purchase_capacity: "Faith to buy its missionaries", capital_capture_and_hold: "Taking and holding the capitals",
+      religious_purchase_capacity: "Faith to buy its missionaries", faith_income: "No Faith coming in", foreign_access: "No rival left to reach", capital_capture_and_hold: "Taking and holding the capitals",
       military_advantage: "Military advantage", capture_unit: "A unit that can take the city", wall_damage: "Breaking the walls",
     };
     const MEASURE = { cities: "Cities", science: "Science a turn", culture: "Culture a turn", military: "Military strength" };
@@ -1166,6 +1173,13 @@
       const aims = AIMS.filter((a) => T[a] && T[a].seats > 0);
       const target = () => T[state.target] || T.all;
       const rate = (t) => t.wins / t.seats;
+      // An answer over a chart: what it shows in bold, then the rest.
+      const answer = (id, first, rest = "") => $(id).replaceChildren(...(first ? [el("b", "", first), rest && " " + rest] : []));
+      // A label inside a sentence: "World Congress" keeps its capitals.
+      const inside = (label) => (/^\S+ [A-Z]/.test(label) ? label : label[0].toLowerCase() + label.slice(1));
+      const listed = (words) => (words.length > 1 ? words.slice(0, -1).join(", ") + " and " + words[words.length - 1] : words.join(""));
+      const aimed = (a) => (a === "civvis" ? inside(AIM[a]) : AIM[a]);
+      const seatOf = (a) => (a === "civvis" ? "a seat of " + inside(AIM[a]) : "a " + AIM[a] + " seat");
 
       const seg = $("int-target");
       for (const a of ["all", ...aims]) {
@@ -1192,6 +1206,14 @@
       const ranged = el("li");
       ranged.append(el("i", "int-range-key"), "95% range");
       $("int-aims-key").append(even, ranged);
+      // What each kind of seat won in the batch the snapshot held before.
+      const before = plans.before && aims.every((a) => ((plans.before.targets || {})[a] || {}).seats > 0) ? plans.before : null;
+      const was = (a) => before.targets[a].wins / before.targets[a].seats;
+      if (before) {
+        const item = el("li");
+        item.append(el("i", "int-was-key"), "The batch of " + before.began);
+        $("int-aims-key").append(item);
+      }
       for (const a of aims) {
         const item = el("li");
         item.append(key("linekey", vcol(a)), AIM[a]);
@@ -1250,7 +1272,7 @@
         if (!plot) return;
         plot.replaceChildren();
         if (!counted || !Array.isArray(counted.playing)) return;
-        $(axis.say).textContent = opening(counted, axis);
+        answer(axis.say, opening(counted, axis));
         const spans = counted.playing.length;
         const width = Math.max(260, plot.clientWidth), height = 252, m = { l: 38, r: 6, t: 8, b: 36 };
         const inner = width - m.l - m.r;
@@ -1343,10 +1365,11 @@
         const t = target(), list = $("int-bottleneck");
         list.replaceChildren();
         $("int-bottleneck-say").textContent = fmt(t.forecasting) + " of these " + fmt(t.seats)
-          + " seats name the one thing holding their victory back. Bars: the share of the turns it was named.";
+          + " seats name the one thing holding their victory back. Bars: the share of the turns one was named.";
         const named = Object.entries(t.bottleneck || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
         const total = named.reduce((sum, [, n]) => sum + n, 0);
         $("int-bottleneck-none").hidden = total > 0;
+        answer("int-bottleneck-most", total && "Most often: " + inside(BOTTLENECK[named[0][0]] || named[0][0].replace(/_/g, " ")) + ".");
         if (!total) return;
         const shown = named.slice(0, 6), rest = named.slice(6).reduce((sum, [, n]) => sum + n, 0);
         if (rest) shown.push(["", rest]);
@@ -1366,7 +1389,7 @@
         const half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n);
         return [Math.max(0, mid - half), Math.min(1, mid + half)];
       };
-      const scale = Math.max(0.05, Math.ceil(Math.max(...aims.map((a) => range(T[a].wins, T[a].seats)[1])) * 20) / 20);
+      const scale = Math.max(0.05, Math.ceil(Math.max(...aims.map((a) => Math.max(range(T[a].wins, T[a].seats)[1], before ? was(a) : 0))) * 20) / 20);
       const aimRows = {};
       for (const a of aims) {
         const t = T[a], row = el("button", "int-aim");
@@ -1386,6 +1409,11 @@
         whisker.style.left = (100 * least / scale).toFixed(2) + "%";
         whisker.style.width = (100 * (most - least) / scale).toFixed(2) + "%";
         track.append(mark, whisker);
+        if (before) {
+          const ring = el("span", "int-aim-was");
+          ring.style.left = (100 * was(a) / scale).toFixed(2) + "%";
+          track.append(ring);
+        }
         const between = pct(least) + " to " + pct(most);
         const figure = el("span", "int-aim-figure");
         figure.append(el("b", "", pct(rate(t))), " · " + fmt(t.wins) + " of " + fmt(t.seats));
@@ -1394,7 +1422,8 @@
         row.addEventListener("pointermove", (event) => {
           const rows = VICTORIES.filter((v) => (t.won_by || {})[v] > 0)
             .map((v) => ({ colour: vcol(v), value: pct(t.won_by[v] / t.seats), name: "won by " + VICTORY[v], n: fmt(t.won_by[v]) }));
-          showTip(event, AIM[a] + " · " + fmt(t.seats) + " seats", rows, pct(rate(t)) + " won, 95% range " + between + ". An even share is " + pct(1 / 6) + ".");
+          showTip(event, AIM[a] + " · " + fmt(t.seats) + " seats", rows, pct(rate(t)) + " won, 95% range " + between + ". An even share is " + pct(1 / 6) + "."
+            + (before ? " In the batch of " + before.began + " it was " + pct(was(a)) + "." : ""));
         });
         row.addEventListener("pointerleave", hideTip);
         aimRows[a] = row;
@@ -1403,6 +1432,26 @@
         tr.append(el("td", "", AIM[a]), el("td", "", fmt(t.seats)), el("td", "", fmt(t.wins)), el("td", "", pct(rate(t))), el("td", "", between));
         $("int-aims-table").querySelector("tbody").append(tr);
       }
+      // Who beats an even share and who falls short of it, clear of the 95%
+      // range; then the kind of seat whose wins come least by its own aim.
+      const byRate = aims.slice().sort((a, b) => rate(T[b]) - rate(T[a]));
+      const over = byRate.filter((a) => range(T[a].wins, T[a].seats)[0] > 1 / 6), under = byRate.filter((a) => range(T[a].wins, T[a].seats)[1] < 1 / 6);
+      const own = (a) => (Number((T[a].won_by || {})[a]) || 0) / T[a].wins;
+      const stray = aims.filter((a) => a !== "civvis" && T[a].wins >= 10 && own(a) < 0.5).sort((a, b) => own(a) - own(b))[0];
+      const by = stray && VICTORIES.reduce((best, v) => ((T[stray].won_by[v] || 0) > (T[stray].won_by[best] || 0) ? v : best), VICTORIES[0]);
+      const share = " an even share, one seat in six: ";
+      const beats = [over.length && "Above" + share + listed(over.map(aimed)) + ".", under.length && "Below" + (over.length ? ": " : share) + listed(under.map(aimed)) + "."].filter(Boolean);
+      // What moved since the batch before, clear of chance for seven looks
+      // at once (z 2.69), the most first.
+      const moved = before ? aims.map((a) => {
+        const now = T[a], then = before.targets[a], all = (now.wins + then.wins) / (now.seats + then.seats);
+        return [a, (rate(now) - was(a)) / Math.sqrt(all * (1 - all) * (1 / now.seats + 1 / then.seats))];
+      }).filter(([, z]) => Math.abs(z) > 2.69).sort(([, y], [, z]) => Math.abs(z) - Math.abs(y)) : [];
+      const since = !before ? "" : "Since " + before.began + ", " + (moved.length
+        ? listed(moved.map(([a, z]) => aimed(a) + (z > 0 ? " rose from " : " fell from ") + pct(was(a)) + " to " + pct(rate(T[a])))) + "."
+        : "none has changed by more than chance.") + " ";
+      answer("int-aims-say", beats.join(" "), since + (stray ? "Of the " + fmt(T[stray].wins) + " wins by seats aiming for " + AIM[stray] + ", "
+        + fmt(T[stray].won_by[by]) + " came by " + VICTORY[by] + " and " + (T[stray].won_by[stray] ? fmt(T[stray].won_by[stray]) : "none") + " by " + VICTORY[stray] + "." : ""));
       // The table names every victory once, as columns after the win rate.
       const headRow = $("int-aims-table").querySelector("thead tr");
       for (const v of VICTORIES) {
@@ -1425,6 +1474,18 @@
       // playing, and a seat kind's line while thirty of its seats are.
       const kept = MARKS.map((_, i) => i).filter((i) => (T.all.at_marks || [])[i] >= 0.05 * T.all.seats);
       const value = (a, k, i) => ((T[a].at_marks || [])[i] >= 30 ? (T[a].marks[k] || [])[i] : null);
+      // The measure the kinds of seat differ most in and the one they differ
+      // least in, at the last mark a hundred seats of every kind still play.
+      const at = kept.filter((i) => aims.every((a) => (T[a].at_marks || [])[i] >= 100)).pop();
+      const spreads = at == null || aims.length < 2 ? [] : measures.map((k) => {
+        const by = aims.map((a) => [a, Number(value(a, k, at))]).sort((a, b) => b[1] - a[1]);
+        return { k, high: by[0], low: by[by.length - 1], ratio: by[0][1] / by[by.length - 1][1] };
+      }).filter((s) => Number.isFinite(s.ratio)).sort((a, b) => b.ratio - a.ratio);
+      if (spreads.length > 1) {
+        const [most, least] = [spreads[0], spreads[spreads.length - 1]], named = (k) => (k === "cities" || k === "military" ? inside(MEASURE[k]) : MEASURE[k]);
+        answer("int-smalls-say", "At turn " + MARKS[at] + " they differ most in " + named(most.k) + ": " + fmt(Math.round(most.high[1])) + " for " + seatOf(most.high[0]) + ", "
+          + fmt(Math.round(most.low[1])) + " for " + seatOf(most.low[0]) + ".", "They differ least in " + named(least.k) + ", " + fmt(Math.round(least.low[1])) + " to " + fmt(Math.round(least.high[1])) + ".");
+      }
       const smalls = $("int-smalls"), boxes = {};
       for (const k of measures) {
         const box = el("div", "int-small"), plot = el("div", "res-plot");
@@ -1519,7 +1580,9 @@
       }
       note.append(". A seat holds a posture from the turn it writes it down until it writes the next, and is counted until its game ends or it is out of it."
         + " By how far through the game, a game that ended on turn 110 and one that ended on turn 250 are both cut into 50 parts, and a seat counts once in each part it played through."
-        + " In a tournament each seat also plays its own draw of genes, so these are the plans of many slightly different agents, not of one.");
+        + " In a tournament each seat also plays its own draw of genes, so these are the plans of many slightly different agents, not of one."
+        + (before ? " In the batch of " + before.began + ", " + fmt(before.games) + " games of build " + before.commit + ", the win rates were "
+          + listed(aims.map((a) => aimed(a) + " " + pct(was(a)))) + "; a change is told when it is clear of chance among all " + aims.length + "." : ""));
       $("int-plans").hidden = false;
       drawPlans = () => { drawPostures(); drawSmalls(); };
       pick("all");

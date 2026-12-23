@@ -131,6 +131,15 @@ PUBLICATION_GENERATED_FILES = (
 # for 223 waived genes; every scheduler check passed, and CI's ratchet then
 # failed the publication on "223 waivers have outlived their reason".
 PUBLICATION_PRUNED_FILES = ("tools/gene_fire_waivers.json",)
+# What the batch's seats said they were doing, turn by turn, which the site's
+# Civ AI Interpretability page draws (``refresh_plans``). The rows are only on
+# the machine that played them, so nobody else can refresh it: from 2026-11-21
+# to 2026-12-22 the page told of one build's 1,044 games while 150 later
+# batches were published.
+PUBLICATION_PLANS_FILE = "data/interpretability/self_play_plans.json"
+# Everything a publication may change besides its report.
+PUBLICATION_WRITTEN_FILES = (
+    *PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES, PUBLICATION_PLANS_FILE)
 STANDARD_PLAYERS = 6
 DEFAULT_GOAL_GAMES = 5_000
 DEFAULT_POLL_SECONDS = 300.0
@@ -195,6 +204,15 @@ PREBUILD_LEAD_SECONDS = 3600.0
 PREBUILD_LEAD_NAME = "prebuild-lead.json"
 PREBUILD_LEAD_MAX_SECONDS = 3 * 3600.0
 PREBUILD_LIFTED_SPEEDUP = 3.0
+# A prebuild still running this close to its boundary leaves the background
+# while the games play on. Lifted, a whole build takes about 16 minutes on an
+# idle machine, and most of it is one compiler thread; the rest of the time is
+# for a machine the games keep busy. One core for those minutes costs the games
+# far less than all of them standing still at the boundary: on mbp-m5-pro-64
+# four of five boundaries of 2026-12-22 waited 12 to 16 minutes, about 9% of
+# the time between them.
+PREBUILD_LIFT_SECONDS = 1500.0
+PREBUILD_LIFT_POLL_SECONDS = 30.0
 PREBUILD_READY_MARGIN_SECONDS = 900.0
 # Off macOS, where there is no darwin-background, the prebuild is niced.
 PREBUILD_NICENESS = 10
@@ -2301,7 +2319,11 @@ def learn_prebuild_lead(state_root: Path, *, waited: float, ready_for: float) ->
 
 
 class Prebuilder:
-    """Start one background ``prebuild`` a batch, once its boundary is near."""
+    """Start one background ``prebuild`` a batch, once its boundary is near.
+
+    One still running within ``PREBUILD_LIFT_SECONDS`` of the boundary is lifted
+    out of the background, so that the games do not stop to wait for it.
+    """
 
     def __init__(self, *, repo: Path, build_jobs: int | None, spawn: Any = None,
                  lead_seconds: float = PREBUILD_LEAD_SECONDS) -> None:
@@ -2310,6 +2332,8 @@ class Prebuilder:
         self.spawn = spawn or self._spawn
         self.lead_seconds = lead_seconds
         self.started_for: str | None = None
+        self.lifted_for: str | None = None
+        self.lift_due = 0.0
 
     def _spawn(self, command: list[str], log: Path) -> None:
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -2317,14 +2341,29 @@ class Prebuilder:
             subprocess.Popen(command, cwd=self.repo, stdout=output,
                              stderr=subprocess.STDOUT, start_new_session=True)
 
+    def lift_when_late(self, state_root: Path, batch_id: str, eta: float | None) -> None:
+        """Lift a prebuild the boundary would otherwise find unfinished."""
+        if eta is None or eta > PREBUILD_LIFT_SECONDS or time.monotonic() < self.lift_due:
+            return
+        self.lift_due = time.monotonic() + PREBUILD_LIFT_POLL_SECONDS
+        lock_path = state_root / PREBUILD_LOCK_NAME
+        if not lock_is_held(lock_path) or not lift_prebuild_from_background(lock_path):
+            return
+        # Lifted again on later polls, for a compiler that started in between.
+        if self.lifted_for != batch_id:
+            self.lifted_for = batch_id
+            print(f"{utc_now()} lifted the prebuild out of the background "
+                  f"(boundary in about {eta / 60:.0f} min)", flush=True)
+
     def poll(self, state_root: Path, state: dict[str, Any]) -> str | None:
         batch = state["current"]
-        if self.started_for == batch["id"]:
-            return None
         key = pace_key(batch)
         recent = _PACE.games_per_hour(key) if key is not None else None
         eta = ((int(batch["goal_completed_games"]) - int(batch.get("complete_games") or 0))
                * 3600.0 / recent if recent is not None else boundary_eta_seconds(batch))
+        self.lift_when_late(state_root, batch["id"], eta)
+        if self.started_for == batch["id"]:
+            return None
         if eta is None or eta > learned_prebuild_lead(state_root, self.lead_seconds):
             return None
         if lock_is_held(state_root / PREBUILD_LOCK_NAME):
@@ -3281,7 +3320,7 @@ def with_colliding_prs(coordinated: str, worktree: Path, number: int) -> str:
         ).stdout)
     except (SchedulerError, json.JSONDecodeError):
         return coordinated
-    generated = {*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES}
+    generated = set(PUBLICATION_WRITTEN_FILES)
     named = re.findall(r"#(\d+)", coordinated)
     added = sorted(
         pull["number"] for pull in found
@@ -3315,8 +3354,7 @@ def publication_body(batch: dict[str, Any], report: str, *, machine: str, agent:
         f"- Agent/session ID: `{agent}`",
         f"- Task: publish validated {batch['complete_games']:,}-completed-game continuous batch `{batch['id']}`",
         "- Claimed paths: `" + report + "`, "
-        + ", ".join(f"`{path}`" for path in (*PUBLICATION_GENERATED_FILES,
-                                              *PUBLICATION_PRUNED_FILES))
+        + ", ".join(f"`{path}`" for path in PUBLICATION_WRITTEN_FILES)
         + ", `tools/test_genes.py`",
         f"- Coordinated with: {coordinated or 'none'}",
         "- Related issue/request: operator-directed automatic completed-game rotation",
@@ -3551,7 +3589,31 @@ def write_publication_tables(worktree: Path, report: str, batch: dict[str, Any])
                 description="delete the fire waivers the report proves")
 
 
-def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any]) -> bool:
+def refresh_plans(worktree: Path, batches: Path) -> None:
+    """Count the plans of the batch under ``batches`` for the site's page.
+
+    A page's figures never hold up a publication: whatever goes wrong here, or
+    a count the page's own tests refuse, leaves main's file and one log line.
+    The page's script keeps a newer batch's plans when an older one lands
+    second.
+    """
+    path = worktree / PUBLICATION_PLANS_FILE
+    held = path.read_bytes() if path.is_file() else None
+    try:
+        run_checked([sys.executable, "beta/interpretability_page.py", "--self-play", str(batches),
+                     PUBLICATION_PLANS_FILE], cwd=worktree, description="count the batch's plans")
+        run_checked([sys.executable, "beta/interpretability_page_test.py", "ThePlans"], cwd=worktree,
+                    description="check the batch's plans")
+    except (SchedulerError, OSError) as error:
+        if held is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(held)
+        print(f"{utc_now()} the batch's plans were not refreshed: {error}", flush=True)
+
+
+def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any],
+                       batches: Path | None = None) -> bool:
     """Redo a publication on the main that another publication just moved.
 
     Two machines publish into the same generated files, so whichever lands
@@ -3564,12 +3626,14 @@ def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any]) -> bo
     """
     unmerged = set(run_checked(["git", "diff", "--name-only", "--diff-filter=U"], cwd=worktree,
                                description="list unmerged paths").stdout.split())
-    generated = [*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES]
+    generated = list(PUBLICATION_WRITTEN_FILES)
     if not unmerged or unmerged - set(generated):
         return False
     run_checked(["git", "checkout", "MERGE_HEAD", "--", *generated], cwd=worktree,
                 description="take main's generated files")
     write_publication_tables(worktree, report, batch)
+    if batches is not None:
+        refresh_plans(worktree, batches)
     for description, command in (
             ("verify generated ranking", [sys.executable, "tools/genes.py", "check"]),
             ("run generated-ranking regressions", [sys.executable, "tools/test_genes.py"])):
@@ -3619,8 +3683,7 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
             sys.executable, str(repo / "tools" / "civvis_collab.py"), "start",
             "publish-continuous-batch", "--machine", machine, "--agent", agent,
             "--path", report,
-            *(item for path in (*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES)
-              for item in ("--path", path)),
+            *(item for path in PUBLICATION_WRITTEN_FILES for item in ("--path", path)),
             "--path", "tools/test_genes.py",
             "--title", title,
         ]
@@ -3680,12 +3743,13 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
     if stage == "claimed":
         target = worktree / report
         target.parent.mkdir(parents=True, exist_ok=True)
-        generated = [*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES]
+        generated = list(PUBLICATION_WRITTEN_FILES)
         # A restart at this stage writes the same bytes again; keeping their
         # mtimes spares cargo a full rebuild of the crate before the tests.
         unchanged = file_snapshots(worktree, [report, *generated])
         write_reporting_artifact(analysis_path(state_root, batch), target, batch)
         write_publication_tables(worktree, report, batch)
+        refresh_plans(worktree, batch_directory(state_root, batch).parent)
         restore_unchanged_mtimes(worktree, unchanged)
         changed = set(
             run_checked(["git", "status", "--porcelain"], cwd=worktree,
@@ -3705,7 +3769,7 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
     if stage == "prepared":
         computer = computer_name()
         run_checked(
-            ["git", "add", "--", report, *PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES],
+            ["git", "add", "--", report, *PUBLICATION_WRITTEN_FILES],
             cwd=worktree,
             description="stage publication",
         )
@@ -3759,7 +3823,8 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
                     batch, publication, worktree=worktree, number=number):
                 atomic_json(state_pathname, state)
                 return
-            if not regenerate_on_main(worktree, report, batch):
+            if not regenerate_on_main(worktree, report, batch,
+                                      batch_directory(state_root, batch).parent):
                 raise
             publication["regenerations"] = int(publication.get("regenerations") or 0) + 1
             publication["stage"] = "committed"

@@ -1690,6 +1690,62 @@ do
 	check("C3 a sequence stays in order", three(30, 29, nil, row(20, "FORTIFY")), "10,20,11")
 	check("C3 the follow-up stays attached", queue.pending[20].rows[2].verb, "FORTIFY")
 
+	-- Different instructions can share a shot while keeping their exact
+	-- positions in the drain. A quiet row takes no camera time.
+	do
+		reset()
+		warrior(10, 15, 12)
+		warrior(11, 21, 13)
+		warrior(12, 45, 26)
+		warrior(13, 24, 16)
+		applyOrders(player, PID, 7, { row(10, "MOVE_TO", 16, 12), row(11, "ATTACK", 22, 13),
+			row(12, "FORTIFY"), row(13, "MOVE_TO", 25, 16) })
+		check("C3b combat and quiet actions keep their order", table.concat(queue.order, ","), "10,11,12,13")
+		for _, id in ipairs({ 10, 11, 13 }) do
+			local center = pace.centers and pace.centers[id]
+			check("C3b shared shot for " .. id, center and (center.x .. "," .. center.y), "20,14")
+		end
+		local shared = loadWatch(SELF_PLAY, peopleWorld())
+		shared.env.Map = Map
+		local shots = 0
+		shared.env.UI.LookAtPlot = function() shots = shots + 1 end
+		for _, id in ipairs(queue.order) do
+			local u, item, c = host.units[id], queue.pending[id].rows[1], pace.centers[id]
+			shared.W.onUnit(PID, id, item.verb, u.x, u.y, item.x or -1, item.y or -1,
+				"unit", 1, 4, c and c.x, c and c.y)
+		end
+		check("C3b one camera move covers the fight and both walks", shots, 1)
+		check("C3b all four rows remain on the action log", #records(shared.logs, "watch_action"), 4)
+		-- The unit's actual plot at dispatch can differ from the forecast.
+		shared.W.onUnit(PID, 13, "MOVE_TO", 40, 16, 41, 16, "unit", 1, 1, 20, 14)
+		check("C3b the fresh position overrides the plan", shots, 2)
+		check("C3b actual origin and destination fit", shared.W.view.x, 40)
+
+		reset()
+		warrior(10, 71, 12)
+		warrior(11, 6, 17)
+		host.units[11].formation = 2
+		applyOrders(player, PID, 7, { row(10, "MOVE_TO", 72, 12), row(10, "MOVE_TO", 73, 12),
+			row(11, "MOVE_TO", 7, 18) })
+		check("C3b linked and sequenced units stay in order", table.concat(queue.order, ","), "10,11")
+		check("C3b follow-up leg stays on its unit", queue.pending[10].rows[2].x, 73)
+		local aim = pace.centers[10]
+		check("C3b both legs fit with the linked unit across the seam", aim and aim.x, 2)
+		check("C3b both legs share the height", aim and aim.y, 15)
+		check("C3b both use the same view", pace.centers[11] == aim, true)
+
+		-- A shot must fit even the last leg. A long journey falls back
+		-- to following the live unit, including its destination.
+		queue.pending[10].rows[2].x = 13
+		pace.groupWalks(PID, queue)
+		check("C3b no promise for an overlong chain", pace.centers[10], nil)
+		check("C3b the next actor starts afresh", pace.centers[11].x, 6)
+		queue.pending[10].rows[2].x = 73
+		queue.pending[10].departure_wait = true
+		pace.groupWalks(PID, queue)
+		check("C3b an uncertain departure has no camera prediction", pace.centers[10], nil)
+	end
+
 	-- Three areas. Stay on the first, visit the nearby pair as one group,
 	-- then cross to the distant walk. The seam counts as a short crossing.
 	local function areas(ax, bx, cx, dx)
@@ -1752,6 +1808,7 @@ do
 	Map.GetGridSize = function() return 74, 46 end
 	WATCH.HotseatHumanSeats = { 1 }
 	check("C3 a person at the table keeps the old queue", three(30, 29), "10,20,11")
+	check("C3b no planned camera moves with a human player", pace.centers, nil)
 	WATCH.HotseatHumanSeats, Map.GetGridSize = nil, nil
 end
 
