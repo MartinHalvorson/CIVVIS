@@ -1890,7 +1890,17 @@ impl Game {
             Some(_) => return Err("patronage currency must be gold or faith".into()),
             None => {}
         }
-        self.players[pid].gpp.insert(kind.to_string(), 0.0);
+        // Recruiting takes the price and leaves the rest, and patronage buys
+        // whole points. In twenty live games no recruitment emptied the bank:
+        // `civvis-t12-20261222T090359Z` went 1700.91 + 25 to 1065.91 across a
+        // 660-point Scientist, and `civvis-t12-20261222T101856Z` patronized a
+        // Merchant at 447.86 of 480, bought 33 and kept the .86.
+        let left = if patronage.is_some() {
+            missing.ceil() - missing
+        } else {
+            points - cost
+        };
+        self.players[pid].gpp.insert(kind.to_string(), left);
         if let Some(offers) = self.players[pid].live_great_person_offers.as_mut() {
             // Native recruitment creates a physical unit. Its separate
             // activation (and any recruitment bonuses) must come from the
