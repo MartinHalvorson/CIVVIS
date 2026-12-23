@@ -69,6 +69,15 @@ thread_local! {
     /// route leaves a placeholder in the document and [`civvis_request`] puts
     /// the text in its place.
     static WHOLE_MAP: Cell<Option<crate::obs::WholeMapText>> = const { Cell::new(None) };
+    /// How many lists of tiles the page has been sent. A played world's page
+    /// says which of them it holds by this number ([`state_for_page`]): one
+    /// turn's many answers share a frame.
+    static TILES_DELIVERED: Cell<u64> = const { Cell::new(0) };
+    /// The save the answer being made is, already written out behind room for
+    /// its length.
+    static SAVED_GAME: Cell<Option<Vec<u8>>> = const { Cell::new(None) };
+    /// How long the last of those was. The next is about as long.
+    static LAST_SAVE_LEN: Cell<usize> = const { Cell::new(2 * 1024 * 1024) };
     /// The seed the opening world is rolled from.
     ///
     /// A module has no clock and no entropy of its own, and this one imports
@@ -244,6 +253,38 @@ fn browser_civ6_status() -> Value {
     })
 }
 
+/// Read a played world's state for the page that gave an order (`parsed`), with
+/// only the tiles it is missing.
+///
+/// Every order is answered with the whole state, and nearly all of that is
+/// tiles: 890 of 1,081 KB on turn 126, for the few an order touches. The page
+/// names the list it holds (`tiles_held`), by the number it came with, and is
+/// sent the difference when that list is the last one this engine sent. Any
+/// other page, and one that names none, is sent every tile.
+fn state_for_page(session: &Session, parsed: &Value) -> Value {
+    let held = TILES_DELIVERED.with(Cell::get);
+    let cached = BROWSER_TILE_MARKS
+        .with(|cached| cached.borrow_mut().take())
+        .filter(|(frame, _)| {
+            frame.seed == session.game.seed && parsed["tiles_held"].as_u64() == Some(held)
+        });
+    let (have, marks) = cached.unzip();
+    let places = BROWSER_TILE_PLACES.take();
+    let (mut state, marked) =
+        crate::obs::with_whole_map_as_text(marks, places, false, || session.state());
+    deliver_browser_tiles(current_frame(session), have, &mut state, marked);
+    if let Some(Value::Object(map)) = state.get_mut("map") {
+        map.insert(
+            "tiles_delivered".to_string(),
+            json!(TILES_DELIVERED.with(Cell::get)),
+        );
+        if map.contains_key("tiles_changed") {
+            map.insert("tiles_onto".to_string(), json!(held));
+        }
+    }
+    state
+}
+
 /// Replace a browser state map with the tile delta from the exact frame the
 /// page says it holds.
 ///
@@ -258,6 +299,7 @@ fn deliver_browser_tiles(
     state: &mut Value,
     marked: Option<crate::obs::FrameTileMarks>,
 ) {
+    TILES_DELIVERED.with(|count| count.set(count.get() + 1));
     // Fast path for the browser `/state` observation: `obs_impl` already
     // marked every tile and returned the prior `held` marks by move, so we
     // compare slices and move `marked.marks` into `BROWSER_TILE_MARKS`
@@ -517,8 +559,17 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         // A save is handed straight to the page, which owns the storage this
         // build has: there is no disk here, so `/saves` and the named half of
         // `/save` live in the shim's `localStorage` and only ever reach the
-        // engine as an uploaded game on `/load`.
-        ("GET", "/save") => with_session(|session| crate::routes::save(session)),
+        // engine as an uploaded game on `/load`. It is written straight out
+        // and [`civvis_request`] sends that text as the answer.
+        ("GET", "/save") => with_session(|session| {
+            let mut text = Vec::with_capacity(LAST_SAVE_LEN.with(Cell::get));
+            text.extend_from_slice(&[0u8; 4]);
+            if crate::protocol::write_save(&session.game, &mut text).is_ok() {
+                LAST_SAVE_LEN.with(|held| held.set(text.len() + (text.len() >> 5)));
+                SAVED_GAME.with(|held| held.set(Some(text)));
+            }
+            Value::Null
+        }),
 
         ("POST", "/pace") => {
             if let Some(ms) = parsed["ms"].as_u64() {
@@ -543,7 +594,9 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         ("POST", "/action") => with_session(|session| {
             let spectating = session.params.spectate;
             let turn = session.game.turn;
-            let outcome = crate::routes::action(session, &parsed);
+            let outcome = crate::routes::action_read_by(session, &parsed, |session| {
+                state_for_page(session, &parsed)
+            });
             let autosave = outcome.autosave_due(spectating);
             let mut out = outcome.out;
             // The native build autosaves to disk at the top of every turn. The
@@ -584,7 +637,8 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         }),
 
         ("POST", "/autoplay") => with_session(|session| {
-            let outcome = match crate::routes::autoplay(session, &parsed, None) {
+            let read = |session: &Session| state_for_page(session, &parsed);
+            let outcome = match crate::routes::autoplay_read_by(session, &parsed, None, read) {
                 Ok(outcome) => outcome,
                 Err(error) => return error,
             };
@@ -890,6 +944,11 @@ pub unsafe extern "C" fn civvis_request(ptr: *mut u8, len: usize) -> *mut u8 {
     };
     let answer = route(method, target, body);
     drop(parsed);
+    if let Some(mut text) = SAVED_GAME.with(Cell::take) {
+        let len = (text.len() - 4) as u32;
+        text[..4].copy_from_slice(&len.to_le_bytes());
+        return leak(text);
+    }
     let whole_map = WHOLE_MAP.with(Cell::take);
     sized_json(&answer, whole_map.as_ref(), hint, is_state)
 }

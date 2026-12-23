@@ -224,6 +224,8 @@
   if (worker && ENGINE_FROM) worker.postMessage({ engineFrom: ENGINE_FROM });
   const pending = new Map();
   let nextId = 1;
+  // When the page last asked its engine for anything (`autosaveWhenQuiet`).
+  let lastAsked = 0;
 
   const answered = (event) => {
     // How the engine's download goes (`worker.js`, "seen through"): only the
@@ -479,6 +481,7 @@
   }
 
   function ask(method, path, body, raw = false) {
+    lastAsked = Date.now();
     return new Promise((resolve, reject) => {
       const id = nextId++;
       pending.set(id, { resolve, reject, path, raw });
@@ -1542,6 +1545,47 @@
     return { error: null, name, turn: seenWorld.turn };
   }
 
+  // Civ 6 autosaves at the top of every turn, and so does this. The engine
+  // writes the whole game out for it, on the one thread that answers the page:
+  // 277 ms on a slow laptop on turn 126, and it was asked the moment the turn
+  // came back, so the first thing a player did with the new turn waited behind
+  // it. It waits now until nothing has been asked for `AUTOSAVE_REST_MS`, which
+  // is a player reading the turn, or for `AUTOSAVE_WAIT_MS` at the most. There
+  // is one autosave and each turn writes over it, so turns ended faster than
+  // that share one.
+  //
+  // It goes at once where waiting could lose it or save another world: when the
+  // page is hidden or left, and before anything that reads the saves or puts
+  // another world in this one's place.
+  const AUTOSAVE_REST_MS = 700;
+  const AUTOSAVE_WAIT_MS = 8000;
+  const AUTOSAVE_GOES_FIRST = new Set(["/saves", "/load", "/new", "/next-game", "/debug"]);
+  let autosaveOwed = null;
+
+  function oweAutosave() {
+    if (autosaveOwed === null) autosaveOwed = { since: Date.now(), timer: 0 };
+    autosaveWhenQuiet();
+  }
+
+  function autosaveWhenQuiet() {
+    if (autosaveOwed === null) return;
+    const now = Date.now();
+    const at = Math.min(lastAsked + AUTOSAVE_REST_MS, autosaveOwed.since + AUTOSAVE_WAIT_MS);
+    if (now >= at) { autosaveNow(); return; }
+    clearTimeout(autosaveOwed.timer);
+    autosaveOwed.timer = setTimeout(autosaveWhenQuiet, at - now);
+  }
+
+  // Resolves when the save that was owed is kept, or at once when none was.
+  function autosaveNow() {
+    if (autosaveOwed === null) return Promise.resolve();
+    clearTimeout(autosaveOwed.timer);
+    autosaveOwed = null;
+    return writeSave(AUTOSAVE_NAME).catch(() => {});
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) autosaveNow(); });
+  window.addEventListener("pagehide", () => { autosaveNow(); });
+
   // --------------------------------------------------------------- dispatch
 
   // An engine answer, as the `Response` the page's `fetch` expects.
@@ -1567,6 +1611,11 @@
     const path = target.split("?")[0];
     const parsed = body ? safeParse(body) : {};
     if (!keepsReadAhead(method, path, parsed)) { dropAhead(false); endPausedHolds(); }
+    if (AUTOSAVE_GOES_FIRST.has(path)) {
+      const kept = autosaveNow();
+      // These two read what it writes.
+      if (path === "/saves" || path === "/load") await kept;
+    }
 
     // The routes that need storage the engine cannot reach.
     if (method === "GET" && path === "/saves") {
@@ -1686,7 +1735,7 @@
     if (answer && answer.autosave_due !== undefined && answer.autosave_due !== null) {
       const turn = answer.autosave_due;
       delete answer.autosave_due;
-      writeSave(AUTOSAVE_NAME).catch(() => {});
+      oweAutosave();
       // The page reads `autosaved` — the field the desktop build sets once the
       // write succeeded. The write here is deliberately not awaited: a turn is
       // not held up by storage.

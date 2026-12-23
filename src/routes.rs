@@ -465,6 +465,17 @@ pub fn autoplay(
     parsed: &Value,
     server_instance: Option<u32>,
 ) -> Result<AutoplayOutcome, Value> {
+    autoplay_read_by(session, parsed, server_instance, |session| session.state())
+}
+
+/// [`autoplay`], for a caller that reads the resulting state in its own way,
+/// as [`action_read_by`] is.
+pub fn autoplay_read_by(
+    session: &mut Session,
+    parsed: &Value,
+    server_instance: Option<u32>,
+    state: impl FnOnce(&Session) -> Value,
+) -> Result<AutoplayOutcome, Value> {
     if session.params.spectate {
         return Err(json!({"error": "a spectated game is already playing itself"}));
     }
@@ -484,7 +495,7 @@ pub fn autoplay(
         .filter(|id| !id.is_empty() && id.len() <= 128);
     if let Some(request_id) = request_id {
         if let Some(played) = session.completed_autoplay(request_id) {
-            let mut out = session.state();
+            let mut out = state(session);
             out["autoplayed"] = json!(played);
             out["autoplay_strategy"] = json!(session.seated_strategy_name(0));
             return Ok(AutoplayOutcome {
@@ -510,7 +521,7 @@ pub fn autoplay(
     if let Some(request_id) = request_id {
         session.remember_autoplay(request_id.to_string(), played);
     }
-    let mut out = session.state();
+    let mut out = state(session);
     out["autoplayed"] = json!(played);
     out["autoplay_strategy"] = json!(session.seated_strategy_name(0));
     Ok(AutoplayOutcome {
@@ -968,6 +979,20 @@ impl ActionOutcome {
 /// zone of control or an ambush, and the client draws the path it really took,
 /// not the one it asked for.
 pub fn action(session: &mut Session, parsed: &Value) -> ActionOutcome {
+    action_read_by(session, parsed, |session| session.state())
+}
+
+/// [`action`], for a caller that reads the resulting state in its own way.
+///
+/// `state` is called once, when the action and every rival's turn it set off
+/// are over. A caller that has the tiles of an observation marked
+/// (`obs::FrameTileMarks`) must mark this one's, not whatever a rival
+/// looked at on the way.
+pub fn action_read_by(
+    session: &mut Session,
+    parsed: &Value,
+    state: impl FnOnce(&Session) -> Value,
+) -> ActionOutcome {
     let ending_turn = parsed["action"]["type"].as_str() == Some("end_turn");
     let movement_path = serde_json::from_value::<crate::game::Action>(parsed["action"].clone())
         .ok()
@@ -981,7 +1006,7 @@ pub fn action(session: &mut Session, parsed: &Value) -> ActionOutcome {
             _ => None,
         });
     let err = session.act(&parsed["action"]);
-    let mut out = session.state();
+    let mut out = state(session);
     if err.is_none() {
         if let Some((unit, mut path)) = movement_path {
             if let Some(actual) = session.game.units.get(&unit).map(|unit| unit.pos) {

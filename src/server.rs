@@ -3795,8 +3795,8 @@ fn write_save(game: &Game, path: &std::path::Path) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let temporary = path.with_extension("writing");
-    let save = crate::protocol::save_value(game).map_err(std::io::Error::other)?;
-    let bytes = serde_json::to_vec(&save).map_err(std::io::Error::other)?;
+    let mut bytes = Vec::new();
+    crate::protocol::write_save(game, &mut bytes).map_err(std::io::Error::other)?;
     std::fs::write(&temporary, bytes)?;
     std::fs::rename(&temporary, path)
 }
