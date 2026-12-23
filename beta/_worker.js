@@ -303,6 +303,11 @@ const DELTA = /^((?:\/test)?\/assets\/engine-deltas\/[^/]+\.bin)\.gz$/;
 // no file at with the file an earlier one had there (the note at `ENGINE`),
 // and a lane built with no brotli would be sent that build's pages.
 const PAGE_COPY = /^(\/test)?\/(?:[a-z][a-z0-9-]*\/){0,2}$/;
+// A chart or lane page's JSON sidecar (e.g. `/charts/civ-analytics/tables.json`):
+// precompressed at brotli quality 11 alongside the page's `index.html.br` and
+// gated on `page_copies` for the same retention reason as `PAGE_COPY`.
+const PAGE_SIDECAR =
+  /^(\/test)?\/(?!assets\/)(?:[a-z][a-z0-9-]*\/){1,2}[a-z0-9][a-z0-9._-]*\.json$/;
 const PAGE_CACHE = "public, max-age=0, must-revalidate";
 
 /// The file whose brotli copy answers a request, if publish.sh may have
@@ -374,13 +379,16 @@ async function deployedFile(env, url, pathname) {
 /// copies.
 async function precompressedCopy(request, env, url) {
   const page = PAGE_COPY.exec(url.pathname);
-  const path = page ? `${url.pathname}index.html` : precompressedPath(url.pathname);
+  const direct = page ? null : precompressedPath(url.pathname);
+  const sidecar = !page && !direct ? PAGE_SIDECAR.exec(url.pathname) : null;
+  const path = page ? `${url.pathname}index.html` : (direct || (sidecar ? url.pathname : null));
   if (request.method !== "GET" || !path) return null;
   const accepted = request.cf?.clientAcceptEncoding ?? request.headers.get("Accept-Encoding") ?? "";
   if (!/\bbr\b/.test(accepted)) return null;
-  if (page && (await laneBuild(env, url, page[1] || ""))?.page_copies !== true) return null;
+  const gatedLane = page ? (page[1] || "") : (sidecar ? (sidecar[1] || "") : null);
+  if (gatedLane !== null && (await laneBuild(env, url, gatedLane))?.page_copies !== true) return null;
   const copy = await deployedFile(env, url, `${path}.br`);
-  return copy ? { copy, encoding: "br", page: Boolean(page) } : null;
+  return copy ? { copy, encoding: "br", page: Boolean(page), sidecar: Boolean(sidecar) } : null;
 }
 
 /// The engine for a request its brotli copy did not answer: the gzip copy,
@@ -957,6 +965,10 @@ async function asset(request, env, gated) {
     if (served.endsWith(".json")) headers.set("Content-Type", "application/json");
     if (served.endsWith(".css")) headers.set("Content-Type", "text/css; charset=utf-8");
     if (served.endsWith(".bin")) headers.set("Content-Type", "application/octet-stream");
+    if (encoded.sidecar) {
+      headers.set("Content-Type", "application/json");
+      headers.set("Cache-Control", `${PAGE_CACHE}, no-transform`);
+    }
     if (encoded.page) {
       headers.set("Content-Type", "text/html; charset=utf-8");
       headers.set("Cache-Control", `${PAGE_CACHE}, no-transform`);

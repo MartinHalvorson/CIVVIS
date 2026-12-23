@@ -13,8 +13,10 @@
 //!   never, and none of those seats won.
 //!
 //! With the gene on, once the standard clock passes
-//! [`STALLED_CONQUEST_STANDARD`] (live turn 120 at Online speed, about a
-//! hundred turns before our Science wins of t207-249) and no city of ours is
+//! [`STALLED_CONQUEST_STANDARD`] (live turn 119/120 at Online speed) **and**
+//! `phase_specialization_active` has opened (aligning Emperor–Deity, where
+//! `domination-specializes-earlier` does not apply and specialization opens at
+//! halfway turn 125 instead of King's turn 100), if no city of ours is
 //! a rival major's original capital, the seat retargets to Science (else
 //! Culture). A duel with only Conquest and Score has an earlier decision:
 //! after a quarter of a normal game, if we are at peace with no foothold
@@ -103,6 +105,7 @@ impl AdvancedAi {
             return;
         }
         if g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD)
+            || !self.phase_specialization_active(g)
             || Self::holds_a_rival_capital(g, pid)
         {
             return;
