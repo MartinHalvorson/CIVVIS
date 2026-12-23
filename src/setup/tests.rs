@@ -284,6 +284,7 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::MirrorContinents,
             MapScript::Tetrahedron,
             MapScript::MobiusStrip,
+            MapScript::Portals,
             MapScript::Battlefield,
             MapScript::TacticsPlanet,
             MapScript::TacticsOcean,

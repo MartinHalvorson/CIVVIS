@@ -538,8 +538,11 @@ impl AdvancedAi {
         }
         let flat_dist = super::settlement_value::FlatDist::of(&g.map);
         let tables = g.movement_tables();
-        let can_use_geometric_base =
-            g.map.sphere().is_none() && g.map.topology != crate::world::Topology::Mobius;
+        let can_use_geometric_base = g.map.sphere().is_none()
+            && matches!(
+                g.map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            );
         let mut memo_guard = None;
         let mut visible_cache: Option<Arc<crate::world::TileBits>> = None;
         with_raider_unit_meta(&g.rules, |unit_meta| {

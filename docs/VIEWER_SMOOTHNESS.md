@@ -887,6 +887,62 @@ and compared: all 881 are the same to the last bit, at 64 and at 128 pixels.
 `PLANET_GPU_MARK_UNREAD` must not be read by one, or tiles will show each
 other's picture. `beta/globe_patches_test.py` looks for that.
 
+### Every page's globe is drawn by the graphics processor (2026-12-23)
+
+The overlay ("WebGL 2 batched globe overlays", app_setup.js) draws the globe's
+wonders, badges, trails, flags, health bars and rim in a few calls, under the
+page's own canvas. It ran on lean pages only, and any other page painted all of
+that. It runs on every page now, once its programs are made (the first script
+makes them, as on a lean page), except where a unit is selected, a search or a
+lens writes on the map, somebody plays, or `?fx=full` asks for the painters.
+
+All of it by the page's own code and art on a turning globe (200 units, 55 cities,
+150 trails, 7 wonders), 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a
+bench page, the arms in both orders, three runs of two readings each:
+
+| page that is not lean | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| painted (flags and badges stamped on the canvas) | +24.3, +26.1, +26.6 | 26 to 46 | 6.0 to 12.3 |
+| **the overlay** | +5.0, +5.5, +6.4 | 60 | 3.0 to 4.8 |
+| the overlay, every major city's name showing | +7.2, +7.7 | 60 | 5.0 to 6.2 |
+
+What is left is the flags', most of it painting a new size of one on about every
+frame of a turn (a flag's picture is one of a ladder of sizes).
+
+The painters' look was the measure. Mean difference (of 255) from the same thing
+painted at three or four times the resolution and averaged down:
+
+| | 1 pixel to one | 1.25 | 2 |
+|---|---|---|---|
+| wonders, painted / overlay | 8.2 / 7.1 | 6.6 / 5.6 | 4.6 / 4.0 |
+| trails | 3.0 / 1.9 | 2.7 / 1.7 | 2.2 / 1.5 |
+| health bars | 3.7 / 1.8 | 3.2 / 1.4 | 2.6 / 0.9 |
+| badges, flags, rim | the same | the same | the same |
+
+Five things had to be put right for that, and a lean page has them too:
+
+- A small health bar was a plain rectangle; it has the painter's round corners.
+- A line's edge was a pixel and a half of ramp, and a line thinner than a pixel
+  was inked as if it were one: the light along a wonder's outline. Each pixel now
+  has the share of ink the line covers.
+- Lines that meet inked their shared end twice, or left a faint seam there.
+- **A unit was under the names.** The page's canvas lies over the overlay, so a
+  flag left to the overlay came out beneath any city's name or plate it stood on;
+  the painters lay the unit over it. Names and plates now say where they are
+  (`planetGpuOverlayInked`), and a unit on one is stamped on the page's canvas, with
+  the whole of its stack. So is a stack whose bars carry figures.
+- **A full sheet was wiped in the middle of a frame.** The overlay stamps when the
+  frame's ink is done, so flags queued before the wipe would show, for that frame,
+  whatever had taken their places. A sheet the overlay is to stamp from is now
+  wiped with the next frame (`planetGpuOverlayHolds`), and a flag or a badge with no
+  room is painted meanwhile.
+
+The corners of a wonder's outline are a little brighter than they should be, on a
+pixel each (1 to 4% of the outline's pixels are more than 32 of 255 off).
+
+It costs graphics memory: a second copy of each sheet, 24 MB at most on a page that
+is not lean. Not measured: a whole game on the site.
+
 ### Every page stamps its cities (2026-12-23)
 
 A city on the globe is a glow, a disc, a skyline, a gate, a pennant and a ring.
@@ -2522,6 +2578,41 @@ under a moving camera the ground differs from one painted from nothing in at mos
 
 `beta/globe_chart_test.py` holds each question to the canvas's own projection.
 
+## The chart pages wrote every number through a formatter (2026-12-23)
+
+A sweep of the site's other pages at quarter speed, each loaded in a fresh browser and
+then scrolled to its end and pressed all over. Nearly all of them showed themselves
+within 0.4 s and scrolled at 60 pictures a second. The slowest was Civ Analytics, and
+two thirds of its script was one line:
+
+```js
+const fmt = (n) => Number(n).toLocaleString("en-US");
+```
+
+In the browser that is about 0.05 ms a number at quarter speed, and the first one of a
+visit 20 to 35 ms while the language data loads. The page writes 4,384 numbers before it
+shows anything. A whole number's digits are grouped by a pattern now, which takes 1 to
+3 ms for all of them and writes the same text; anything else still goes to the browser.
+
+| quarter speed, medians of 5 loads | main content shown | longest freeze | numbers |
+|---|---|---|---|
+| Civ Analytics | 520 → 200 ms | 341 → 69 ms | 4,384 |
+| Tournaments | 604 → 280 ms | 168 → 87 ms | 1,747 |
+| General | 148 → 64 ms | 107 → under 50 ms | 1,330 |
+| Unreviewed charts | 248 → 228 ms | 142 → 117 ms | 1,907 |
+
+Of about 150 buttons, headings and folds pressed on five pages, five took over 50 ms to
+answer and one still does: a level on Unreviewed charts' Civs, 126 → 93 ms.
+
+- **Node does not show it.** There the same call takes 0.5 µs against 0.4 for a shared
+  `Intl.NumberFormat`. Measure in the browser.
+- **The simulator is clear of it.** Over 40 turns of a game nothing there called
+  `toLocaleString`.
+- Interpretability and Performance write 204 and 248 numbers, 8 to 14 ms, and are left
+  as they are.
+
+`beta/pages_draw_test.py` compares the text with the browser's own.
+
 ## Without a graphics processor (2026-12-23)
 
 A browser without graphics acceleration (a virtual machine, a remote desktop, a
@@ -2677,6 +2768,61 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
   the globe still in the picture after a press gained nothing and was dropped.
 
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
+
+## A zoom stalled once, and zoomed in a turn repainted too much (2026-12-23)
+
+A sweep of the views at quarter speed put the zoomed-in ones last, and every zoom had
+one picture that took 200 to 450 ms. The stalls had five causes, each a pile of small
+work that came due in one picture. `drawPlanetMap` and the uploads were timed by
+function for the longest pictures of four zooms (in ×3, out, in ×2, in ×2):
+
+| what the picture was busy with | before | now |
+|---|---|---|
+| every city's name again at a new size: a picture outlasted the 150 ms a hand is remembered for, so the budget for names was off | 153 ms | 6 ms a picture, the camera itself is asked |
+| the first capital's star, district hexagon and building sign: the browser looks for a font that has them | 79 + 25 + 10 ms | looked for 3 s into the visit, each in an idle moment |
+| the plates of the cities (lean pages) | up to 100 ms | they share the names' budget; the others are stretched |
+| the marks' sheet outgrown by two looks: a new one, all 326 looks at once | 248 ms | a few rows a picture beside the old one, as for a new size |
+| out of a close-up, the marks that were not near the stage | 160 ms | the sheet stays one of near marks; a moving camera adds 12 looks a picture |
+
+| longest picture of a zoom, quarter speed, medians of 4 | lean | full effects |
+|---|---|---|
+| in ×3, from the whole globe | 108 → 116 ms (worst 278 → 145) | 154 → 158 ms |
+| out | 155 → 178 ms | 92 → 91 ms |
+| in ×2 | 209 → 100 ms | 213 → 97 ms |
+| in ×2 again, onto the plates | 217 → 96 ms | 186 → 82 ms |
+
+Pictures a second during a zoom did not change (28 to 29). Zooming out is no better:
+its longest picture is the ground of the faces, which waited while the squares were up.
+After ten seconds close up a thousand tiles are behind, and it takes 200 to 300 ms.
+
+**Standing zoomed in**, a turn painted far more than it changed:
+
+- Two changed spots at opposite corners of a 512-pixel square were one box, which was
+  the square. Each spot is a patch of its own now, joined only with those it touches.
+- The marks of the whole globe were kept up to date, on or off the stage. Only those
+  near the stage are painted once the squares are on, or on their way.
+- The marks' sheet was begun at the size for the faces and then again for the squares.
+
+| standing at ×3, quarter speed, lean, medians of 4 | before | now |
+|---|---|---|
+| map moves, a second | 31.9 | 36.8 |
+| 9 in 10 waits under | 54 ms | 45 ms |
+| longest wait | 128 ms | 97 ms |
+| turns a second | 11.1 | 12.4 |
+
+At ×6, and at ×4 with full effects at 1080p, nothing changed.
+
+- **A paused game is left complete.** Nothing draws it again by itself, so what waits
+  asks for another picture (`gpuNeedsSettledPaint`). After eight zooms of a paused game
+  on the globe and the flat map, no name, plate or mark was still waiting.
+- **Single runs mislead here.** The first zoom looked a fifth slower in two series of 4
+  and 5 pairs and was equal (28.6 and 28.4 a second) in 6 more. Compare the totals.
+- **Tried and dropped:** one canvas for all of a turn's marks (16.2 → 14.6 ms, noise).
+  Bringing the faces up to date 6 to 80 tiles a picture on the way out of a long
+  close-up: 247 → 214 ms in 5 pairs that overlap, and nothing with full effects.
+
+`beta/globe_patches_test.py` covers the spots and the sheets, `beta/lean_page_test.py`
+the plates and the signs.
 
 ## A phone opens on the map (2026-12-22)
 

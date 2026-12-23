@@ -256,6 +256,36 @@ local function pastOpening(player)
     return turn * 50 >= 45 * (speed and speed.CostMultiplier or 100)
 end
 
+-- One city launches, and it makes about a fifth of its rival's Production. Great
+-- People carry the rest over: Stephanie Kwolek and Wernher von Braun double the pace
+-- of every launch, Carl Sagan and Sergei Korolev bring most of one. A player earns
+-- them with city projects, and a Campus project also turns 15% of its city's
+-- Production into Science, for which the next launch often waits.
+local spaceEngineers = {GREAT_PERSON_INDIVIDUAL_ROBERT_GODDARD = true, GREAT_PERSON_INDIVIDUAL_SERGEI_KOROLEV = true,
+    GREAT_PERSON_INDIVIDUAL_WERNHER_VON_BRAUN = true}
+local function peopleForSpace()
+    local people = Game.GetGreatPeople and Game.GetGreatPeople()
+    local scientist, engineer = false, false
+    for _, entry in ipairs(people and read(people, "GetTimeline", {}) or {}) do
+        local person = entry.Individual and GameInfo.GreatPersonIndividuals[entry.Individual]
+        if person and (entry.Claimant == nil or entry.Claimant == -1) then
+            -- From the Atomic Era on the Scientists who help a launch are next in line.
+            if person.GreatPersonClassType == "GREAT_PERSON_CLASS_SCIENTIST" and GameInfo.Eras[person.EraType].ChronologyIndex
+                >= GameInfo.Eras.ERA_ATOMIC.ChronologyIndex then scientist = true end
+            if spaceEngineers[person.GreatPersonIndividualType] then engineer = true end
+        end
+    end
+    return scientist, engineer
+end
+
+local function soldiers(player)
+    local count = 0
+    for _, unit in player:GetUnits():Members() do
+        if (GameInfo.Units[unit:GetType()].Combat or 0) > 0 then count = count + 1 end
+    end
+    return count
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
@@ -270,6 +300,14 @@ local function directCities(id, lane, job, support)
     end
     local settled = pastOpening(player)
     if settled and not guard and job ~= "LASER" then sendBuilders(player, taken, atWar) end
+    local campus, zone = GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_CAMPUS, GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE
+    local science, engineer = false, false
+    if lane == "moonshot" and job ~= "LASER" and not guard and campus and zone then
+        science, engineer = peopleForSpace()
+        science = science or job == "PORT" or job == "LAUNCH" or job == "RESEARCH"
+    end
+    -- With a soldier for every city the next one can wait too.
+    local safe = (science or engineer) and soldiers(player) >= player:GetCities():GetCount()
     for _, city in player:GetCities():Members() do
         local queue = city:GetBuildQueue()
         local current = queue:GetCurrentProductionTypeHash()
@@ -284,6 +322,11 @@ local function directCities(id, lane, job, support)
         end
         if not order and not guard and not taken[city:GetID()] and (idle or canWait(current, atWar)) then
             order = nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled)
+        end
+        if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
+            and (idle or canWait(current, atWar) and (safe or not GameInfo.Units[current])) then
+            if science and canMake(queue, campus) then order = buildOrder(campus, "PROJECT")
+            elseif engineer and canMake(queue, zone) then order = buildOrder(zone, "PROJECT") end
         end
         if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end
     end

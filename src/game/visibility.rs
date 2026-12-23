@@ -1118,7 +1118,9 @@ impl Game {
         if self.map.turns_over() {
             return self.map.mobius_toward(from, to);
         }
-        if self.map.topology == crate::world::Topology::Rectangle {
+        if self.map.topology == crate::world::Topology::Rectangle
+            || self.map.portal_zones().is_some()
+        {
             return (to, hex::distance(from, to));
         }
         let width = self.map.width;
@@ -1159,7 +1161,9 @@ impl Game {
     fn sight_line_cell(&self, p: Pos) -> Pos {
         if self.map.turns_over() {
             self.map.folded(p)
-        } else if self.map.topology == crate::world::Topology::Rectangle {
+        } else if self.map.topology == crate::world::Topology::Rectangle
+            || self.map.portal_zones().is_some()
+        {
             p
         } else {
             hex::canon(p, self.map.width)
@@ -1397,6 +1401,18 @@ impl Game {
         if from == to || known_distance.is_some_and(|d| d <= 1) {
             return true;
         }
+        if self.map.portal_zones().is_some() {
+            let target_height = self.sight_height_via(heights, to);
+            return self.tile_has_line_to(
+                heights,
+                from,
+                to,
+                known_distance,
+                viewer_height,
+                target_height,
+                see_through_woods,
+            );
+        }
         if self.map.sphere().is_some() {
             let distance = known_distance.unwrap_or_else(|| self.wdist(from, to));
             if distance <= 1 {
@@ -1480,6 +1496,37 @@ impl Game {
         target_height: i32,
         see_through_woods: bool,
     ) -> bool {
+        // Beyond a portal there is no straight line on the displayed
+        // sheet. A ray may take any shortest corridor through the gate,
+        // with the same cover test as an ordinary flat ray.
+        if self.map.portal_zones().is_some() {
+            let distance = known_distance.unwrap_or_else(|| self.wdist(from, to));
+            if distance <= 1 {
+                return true;
+            }
+            if distance != hex::distance(from, to) {
+                let mut front = vec![from];
+                for remaining in (1..distance).rev() {
+                    let mut next = Vec::new();
+                    for pos in front {
+                        for step in self.map.neighbors(pos) {
+                            if self.wdist(step, to) != remaining || next.contains(&step) {
+                                continue;
+                            }
+                            let cover = self.blocker_height_via(heights, step, see_through_woods);
+                            if cover <= viewer_height || cover < target_height {
+                                next.push(step);
+                            }
+                        }
+                    }
+                    if next.is_empty() {
+                        return false;
+                    }
+                    front = next;
+                }
+                return true;
+            }
+        }
         let sphere = self.map.sphere().is_some();
         let wraps = self.map.topology.wraps_east_west();
         // On a cylinder `unwrapped_toward` chooses the same minimum as
@@ -3059,6 +3106,9 @@ impl Game {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
             crate::world::Topology::Mobius => 1 << 31,
+            crate::world::Topology::Portals { zones, radius } => {
+                (1 << 63) | (u64::from(zones) << 16) | u64::from(radius)
+            }
             crate::world::Topology::Globe(frequency) => 2_u64.wrapping_add(frequency as i64 as u64),
             crate::world::Topology::Solid(solid, frequency) => (solid as u64 + 1)
                 .wrapping_mul(1 << 32)
