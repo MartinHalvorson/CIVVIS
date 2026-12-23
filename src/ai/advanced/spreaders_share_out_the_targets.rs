@@ -78,8 +78,10 @@ impl AdvancedAi {
             let Some(sure) = charges.len().checked_sub(SPARE_CHARGES) else {
                 continue;
             };
-            let mut rows = FlipRows::observed(g, city, religion)
-                .unwrap_or_else(|| FlipRows::native(city, religion));
+            // A live city without rows is unknown: leave it on the list.
+            let Some(mut rows) = FlipRows::read(g, city, religion) else {
+                continue;
+            };
             for strength in &charges[..sure] {
                 rows.add_spread(*strength);
             }
