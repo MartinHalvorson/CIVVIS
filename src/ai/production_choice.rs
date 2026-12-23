@@ -476,7 +476,7 @@ impl BasicAi {
                     pos,
                 };
                 g.can_produce(pid, cid, &item).then_some((
-                    g.district_site_yields(Name::new(district), pos).gold,
+                    g.district_yields(Name::new(district), pos).gold,
                     std::cmp::Reverse(district),
                     std::cmp::Reverse(pos),
                     item,
@@ -594,7 +594,7 @@ impl BasicAi {
             .filter_map(|pos| {
                 let item = Item::District { district, pos };
                 g.can_produce(pid, cid, &item).then_some((
-                    g.district_site_yields(district, pos).total(),
+                    g.district_yields(district, pos).total(),
                     std::cmp::Reverse(pos),
                     item,
                 ))
@@ -698,9 +698,9 @@ impl BasicAi {
                 )
             })
             .max_by(|a, b| {
-                g.district_site_yields(district, *a)
+                g.district_yields(district, *a)
                     .total()
-                    .total_cmp(&g.district_site_yields(district, *b).total())
+                    .total_cmp(&g.district_yields(district, *b).total())
                     .then(a.cmp(b))
             });
         Some(alternative.map_or(item, |pos| Item::District { district, pos }))
@@ -1371,9 +1371,9 @@ impl BasicAi {
             let harbor = Self::civ_district(g, pid, "harbor");
             let sites = g.district_sites(cid, harbor);
             if let Some(pos) = sites.into_iter().max_by(|a, b| {
-                g.district_site_yields(harbor, *a)
+                g.district_yields(harbor, *a)
                     .total()
-                    .partial_cmp(&g.district_site_yields(harbor, *b).total())
+                    .partial_cmp(&g.district_yields(harbor, *b).total())
                     .unwrap()
                     .then(a.cmp(b))
             }) {
@@ -1579,8 +1579,8 @@ impl BasicAi {
                 let best = *sites
                     .iter()
                     .max_by(|a, b| {
-                        let ya = g.district_site_yields(dname, **a).total();
-                        let yb = g.district_site_yields(dname, **b).total();
+                        let ya = g.district_yields(dname, **a).total();
+                        let yb = g.district_yields(dname, **b).total();
                         ya.partial_cmp(&yb).unwrap().then(a.cmp(b))
                     })
                     .unwrap();
@@ -2132,13 +2132,7 @@ impl BasicAi {
         let best_site = |city: &crate::game::City| {
             g.district_sites(city.id, Name::new(zone.as_str()))
                 .into_iter()
-                .map(|pos| {
-                    (
-                        pos,
-                        reach(pos),
-                        g.district_site_yields(zone, pos).production,
-                    )
-                })
+                .map(|pos| (pos, reach(pos), g.district_yields(zone, pos).production))
                 .max_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)).then(b.0.cmp(&a.0)))
         };
         let (designated, pos, reached) = own
@@ -2239,7 +2233,7 @@ impl BasicAi {
         let (pos, adjacency) = g
             .district_sites(cid, Name::new(dname.as_str()))
             .into_iter()
-            .map(|pos| (pos, g.district_site_yields(dname, pos).production))
+            .map(|pos| (pos, g.district_yields(dname, pos).production))
             .max_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))?;
         if adjacency < 1.0 {
             return None;
@@ -2650,7 +2644,7 @@ impl BasicAi {
         let (_, first) = sites
             .iter()
             .copied()
-            .map(|pos| (g.district_site_yields(plaza, pos).total(), pos))
+            .map(|pos| (g.district_yields(plaza, pos).total(), pos))
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?;
         let item = |pos| Item::District {
             district: plaza,

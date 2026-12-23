@@ -218,6 +218,17 @@ fn three_improved_stone_pay_ethiopia_nine_faith() {
 fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     let (mut g, capital, _) = two_cities("Ethiopia", 6);
     let center = g.cities[&capital].pos;
+    // Two improved Stone, which pay Ethiopia four Faith.
+    for pos in g.nbrs(center).into_iter().take(2) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.owner_city = Some(capital);
+        tile.resource = Some(crate::name!("stone"));
+        tile.improvement = Some(crate::name!("quarry"));
+        let owned = &mut g.cities.get_mut(&capital).unwrap().owned_tiles;
+        if !owned.contains(&pos) {
+            owned.push(pos);
+        }
+    }
     let flat_ground = g.city_yields(capital);
     let row = LeaderYields::Ethiopia;
     assert_eq!(

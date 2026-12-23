@@ -624,7 +624,7 @@ impl AdvancedAi {
             pricing_lane,
         ) * 42.0
             * Self::campus_payback_horizon(g);
-        let mut site = g.district_site_yields(district, *pos);
+        let mut site = g.district_yields(district, *pos);
         if family == "campus" {
             let alternative = BasicAi::sheltered_campus_site(g, pid, cid, *district, *pos, None);
             if alternative != *pos
@@ -634,7 +634,7 @@ impl AdvancedAi {
                 // ordinary queue and in the next-turn production forecast.
                 site.science = site
                     .science
-                    .min(g.district_site_yields(district, alternative).science - 0.25);
+                    .min(g.district_yields(district, alternative).science - 0.25);
             }
         }
         self.yield_value(site, pricing_lane) * 60.0

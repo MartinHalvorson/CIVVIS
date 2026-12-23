@@ -426,12 +426,36 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-23: 31 Great People join the roster, and eleven Merchants,
     // Generals, Admirals and Scientists give what they ship instead of a
     // substitute.
+    // 2026-12-23: the thirty Civilization VI civilizations that carried an
+    // invented flat yield in every city no longer do.
     // 2026-12-23: seven more join, and five who were there leave what they
     // ship in one city (`keeps`): Tesla and Roebling had hurried a Wonder.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:9dd899ee12a9e141"
+        "fnv1a64:0179b6c7ad5caf8d"
     );
+}
+
+/// No Civilization VI civilization or leader pays a flat yield in every city.
+///
+/// The shipped `TraitModifiers` rows have no `MODIFIER_PLAYER_CITIES_*` effect
+/// that adds a fixed yield to each city, and the live host paid none in the
+/// second cities of 22 affected civilizations (346 six-player games since
+/// 2026-12-11). Thirty of the fifty carried one here, so a simulated Poland or
+/// Inca made one more Production a city than the real one.
+#[test]
+fn no_civ6_civilization_pays_a_flat_yield_in_every_city() {
+    let rules = Rules::shipped();
+    for civ in crate::game::CIV6_LEADER_POOL {
+        for yields in ["food", "production", "gold", "science", "culture", "faith"] {
+            assert!(
+                !rules.civs[civ]
+                    .effects
+                    .contains_key(format!("city_{yields}").as_str()),
+                "{civ} pays a flat city_{yields}"
+            );
+        }
+    }
 }
 
 #[test]

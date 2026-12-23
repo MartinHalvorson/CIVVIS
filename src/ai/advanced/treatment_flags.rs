@@ -4394,17 +4394,6 @@ impl AdvancedAi {
         self.military_alliance_shield_2 = false;
     }
 
-    /// Opt-in gene `nusantara-reads-the-coast`; see
-    /// [`Self::nusantara_reads_the_coast`].
-    pub fn enable_nusantara_reads_the_coast(&mut self) {
-        self.nusantara_reads_the_coast = true;
-    }
-
-    /// The twin of `enable_nusantara_reads_the_coast`.
-    pub fn disable_nusantara_reads_the_coast(&mut self) {
-        self.nusantara_reads_the_coast = false;
-    }
-
     /// Opt-in committed launch relocation; see `governor_dividends/pingala_launch`.
     pub fn enable_pingala_earns_the_launch(&mut self) {
         self.pingala_earns_the_launch = true;
