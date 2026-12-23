@@ -1763,7 +1763,7 @@ impl Game {
                     rys.food += allied_food;
                     rys.production += allied_prod;
                 }
-                ys.add(rys);
+                ys.add(self.with_leader_route_yields(city, dc, rys));
             }
         }
     }

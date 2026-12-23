@@ -245,6 +245,19 @@ fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     assert!(on_hills.science > flat_ground.science && on_hills.culture > flat_ground.culture);
 }
 
+/// civvis-t12-20261222T200205Z: "+2 from City Center" in Majapahit, Tuban and
+/// Jambi, and nothing in the cities off the shore.
+#[test]
+fn gitarjas_city_centers_beside_the_coast_pay_two_faith() {
+    let (mut g, capital, _) = two_cities("Indonesia", 6);
+    assert_eq!(flat(&g, LeaderYields::Gitarja, capital), all_six(0.0));
+    let before = g.city_yields(capital).faith;
+    let shore = g.nbrs(g.cities[&capital].pos)[0];
+    g.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+    assert_eq!(flat(&g, LeaderYields::Gitarja, capital).faith, 2.0);
+    assert_eq!(g.city_yields(capital).faith, before + 2.0);
+}
+
 #[test]
 fn yongle_pays_by_the_citizen_from_ten() {
     let (mut g, capital, _) = two_cities("China", 6);

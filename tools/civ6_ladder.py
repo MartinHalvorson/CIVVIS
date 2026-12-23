@@ -2369,7 +2369,7 @@ def policy_tech_reading(events) -> dict | None:
     """The policy cards we had slotted turn by turn, and the turn each tech
     was first ours, as one run's `events` show them: `{"first": turn,
     "last": turn, "techs": {tech: turn}, "policies": {card: [[from, to],
-    ...]}}`.
+    ...]}, "offers": {card: [[from, to], ...]}}`.
 
     ⭐ THE POLICY CARDS AND THE TECHS, PER GAME (operator 2026-12-03: "add
     a graph to civ analytics on policy cards (maybe bucketed to every 5-10
@@ -2387,13 +2387,33 @@ def policy_tech_reading(events) -> dict | None:
     whose boards never carried the slots. `techs` is each tech we had, at
     the first board that lists it: the opening board of the turn after it
     was researched (a civ's starting tech reads as the run's first turn).
-    `first` and `last` are the turns of the run's first and last boards,
-    the span the cards could have been in play. `None` for a log with no
-    board that lists our techs.
+    `first` and `last` are the turns of the run's first and last boards.
+    `None` for a log with no board that lists our techs.
+
+    ⭐ `offers` (2026-12-23) is the turns each card was ours to slot, off the
+    boards' `available_policies`, in the same runs; `None` when no board said.
+    Without it a card was read against every game still being played, and the
+    late cards led because only games going well unlock them: of 19 cards
+    clearly over par at Deity, one still was against the games that could
+    have slotted it.
     """
     techs: dict = {}
     cards: dict = {}
-    carded = False
+    offers: dict = {}
+    carded = offered = False
+
+    def seen(runs_of: dict, names: list, turn: int, before: int | None) -> None:
+        for name in names:
+            if not isinstance(name, str):
+                continue
+            runs = runs_of.setdefault(name, [])
+            if runs and runs[-1][1] >= turn:
+                continue  # already counted this turn (or a reload replaying it)
+            if runs and before is not None and runs[-1][1] >= before:
+                runs[-1][1] = turn
+            else:
+                runs.append([turn, turn])
+
     first = last = None
     for event in events:
         if not isinstance(event, dict) or event.get("kind") != "state":
@@ -2407,20 +2427,12 @@ def policy_tech_reading(events) -> dict | None:
         for tech in event["techs"]:
             if isinstance(tech, str) and tech not in techs:
                 techs[tech] = turn
-        slotted = event.get("policies")
-        if not isinstance(slotted, list):
-            continue
-        carded = True
-        for card in slotted:
-            if not isinstance(card, str):
-                continue
-            runs = cards.setdefault(card, [])
-            if runs and runs[-1][1] >= turn:
-                continue  # already in play this turn (or a reload replaying it)
-            if runs and before is not None and runs[-1][1] >= before:
-                runs[-1][1] = turn
-            else:
-                runs.append([turn, turn])
+        if isinstance(event.get("policies"), list):
+            carded = True
+            seen(cards, event["policies"], turn, before)
+        if isinstance(event.get("available_policies"), list):
+            offered = True
+            seen(offers, event["available_policies"], turn, before)
     if first is None:
         return None
     return {
@@ -2428,6 +2440,7 @@ def policy_tech_reading(events) -> dict | None:
         "last": last,
         "techs": techs,
         "policies": {card: cards[card] for card in sorted(cards)} if carded else None,
+        "offers": {card: offers[card] for card in sorted(offers)} if offered else None,
     }
 
 
