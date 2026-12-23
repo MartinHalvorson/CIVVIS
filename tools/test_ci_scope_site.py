@@ -22,6 +22,15 @@ class TheSiteInTheFastLane(unittest.TestCase):
             "beta/assets/civvis-sim.webp", "docs/ELO.md", "tools/path_steps.py"]))
         # Anything else in the same pull request decides for itself.
         self.assertTrue(ci_scope.requires_rust_gate(["beta/elo.html", "data/strategy_elo.json"]))
+        # The records only the charts are drawn from, and the rules beside them.
+        self.assertFalse(ci_scope.requires_rust_gate([
+            "beta/tournaments.html", "data/tournaments.json", "data/chronology.json",
+            "data/performance/path_steps.json", "data/research/policy_tech.json",
+            "data/interpretability/self_play_plans.json"]))
+        for rules in ("data/units.json", "data/research.json", "data/performance", "data/research/../units.json",
+                      "data/research/build.rs", "data/tournaments.json/x.rs", "data/new.json"):
+            with self.subTest(path=rules):
+                self.assertTrue(ci_scope.requires_rust_gate(["beta/elo.html", rules]))
         for read_by_rust in ("beta/shim.js", "beta/_worker.js", "beta//shim.js", "beta/./shim.js"):
             with self.subTest(path=read_by_rust):
                 self.assertTrue(ci_scope.requires_rust_gate(["beta/elo.html", read_by_rust]))
@@ -53,6 +62,28 @@ class TheSiteInTheFastLane(unittest.TestCase):
             sorted(found), sorted(ci_scope.SITE_FILES_RUST_READS),
             "what a page says is held by beta/site_pages_test.py; a file Rust must read "
             f"is listed in SITE_FILES_RUST_READS in tools/ci_scope.py ({found})")
+
+    def test_no_rust_source_names_a_record_of_the_charts(self):
+        """By its path, by its file's name, or by the bare name `build.rs`
+        and the engine's loaders put `data/` and `.json` round."""
+        root = Path(__file__).resolve().parent.parent
+        records = sorted(ci_scope.SITE_DATA_FILES) + [
+            path.relative_to(root).as_posix() for folder in ci_scope.SITE_DATA for path in sorted((root / folder).rglob("*"))
+            if path.is_file()]
+        self.assertGreater(len(records), 10)
+        for record in records:
+            self.assertTrue((root / record).is_file(), record)
+            self.assertTrue(ci_scope.is_fast_path(record), record)
+        told = {name for record in records for name in (Path(record).name, record[len("data/"):-len(".json")])}
+        told |= {folder.rstrip("/") for folder in ci_scope.SITE_DATA}
+        named = re.compile(rb'"[^"\\\n]*(?:' + b"|".join(re.escape(name.encode()) for name in sorted(told) if "/" in name or "." in name) + rb')[^"\\\n]*"')
+        for source in [root / "build.rs", *sorted((root / "src").rglob("*.rs")), *sorted((root / "tests").rglob("*.rs"))]:
+            text = source.read_bytes()
+            self.assertIsNone(named.search(text), source.relative_to(root))
+            if source.name == "build.rs":
+                embedded = set(re.findall(rb'^    "([a-z_]+)",$', text, re.M))
+                self.assertGreater(len(embedded), 25)
+                self.assertFalse(embedded & {name.encode() for name in told})
 
     def test_the_sites_tests_run_whatever_lane_a_pull_request_takes(self):
         """What makes the lane safe for a page: the job that tests the pages

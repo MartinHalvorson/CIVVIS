@@ -1248,3 +1248,48 @@ fn ring_melee_skips_off_ring_kill_into_lethal_crossfire() {
     );
     assert!(g.units.contains_key(&bait));
 }
+
+#[test]
+fn safe_defending_shooter_keeps_its_shot_over_two_move_cover() {
+    let (mut g, city) = front();
+    // Garrison the centre so the second Archer is placed by Step 3.
+    spawn(&mut g, "archer", 0, city);
+    // City is at (8, 8). Place the field Archer at (9, 8) (distance 1) and an
+    // enemy Warrior at (11, 8) (distance 3 from the city, inside
+    // CENTRE_THREAT_REACH, and distance 2 from the Archer with clear LOS across
+    // flat (10, 8)). A full-HP Archer has 0% death chance against a single
+    // Warrior on (9, 8).
+    let shooter_pos = at(9, 8);
+    let mid_pos = at(10, 8);
+    let enemy_pos = at(11, 8);
+    let archer = spawn(&mut g, "archer", 0, shooter_pos);
+    let warrior = spawn(&mut g, "warrior", 1, enemy_pos);
+    // Turn adjacent tiles that do not sit on the line of sight into forested
+    // hills (costing 2 moves -> 0 moves left after stepping, which would
+    // sacrifice this turn's shot if Step 3 chased +6 terrain defence first).
+    for tile in g.nbrs(shooter_pos) {
+        if tile != city && tile != mid_pos && tile != enemy_pos && g.wdist(tile, city) <= 2 {
+            let t = g.map.tiles.get_mut(&tile).unwrap();
+            t.hills = true;
+            t.feature = Some(name!("forest"));
+        }
+    }
+    assert_eq!(g.wdist(city, enemy_pos), 3);
+    assert_eq!(g.wdist(shooter_pos, enemy_pos), 2);
+    assert!(g.unit_has_line_of_sight_from(archer, shooter_pos, enemy_pos));
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(
+        g.units[&archer].pos, shooter_pos,
+        "safe shooter with a live shot must not spend all moves climbing onto cover"
+    );
+    assert!(
+        g.units[&archer].moves_left > 0.0,
+        "shooter keeps movement to fire this turn"
+    );
+    assert_eq!(ai.defend_hold_step(&mut g, 0, archer), Some(true));
+    assert!(
+        g.units[&warrior].hp < 100,
+        "shooter fires at the enemy in range on the same turn"
+    );
+}
