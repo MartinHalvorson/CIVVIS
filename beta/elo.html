@@ -917,10 +917,26 @@
         line.legend.addEventListener("click", togglePin);
         line.legend.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); togglePin(); } });
       }
+      const bandSpan = (p) => {
+        const mar = Number(p.margin) || 0;
+        // One-sided floor/ceiling ratings ("at least"/"at most") only span
+        // into their open direction rather than shading impossible territory.
+        const up = p.bound === "upper" ? 0 : mar;
+        const dn = p.bound === "lower" ? 0 : mar;
+        return [p.elo - dn, p.elo + up];
+      };
       const draw = () => {
         plot.textContent = "";
-        const loVal = Math.min(...all.map((p) => p.elo - (showBands ? Math.min(Number(p.margin) || 0, 260) : 0)));
-        const hiVal = Math.max(...all.map((p) => p.elo + (showBands ? Math.min(Number(p.margin) || 0, 260) : 0)));
+        const loVal = Math.min(...all.map((p) => {
+          if (!showBands) return p.elo;
+          const [bLo] = bandSpan(p);
+          return Math.max(p.elo - 360, bLo);
+        }));
+        const hiVal = Math.max(...all.map((p) => {
+          if (!showBands) return p.elo;
+          const [, bHi] = bandSpan(p);
+          return Math.min(p.elo + 360, bHi);
+        }));
         const lo = Math.floor((loVal - 40) / 100) * 100;
         const hi = Math.ceil((hiVal + 40) / 100) * 100;
         const width = Math.max(240, plot.clientWidth);
@@ -980,20 +996,20 @@
           if (showBands && line.points.some((p) => Number(p.margin) > 0)) {
             const topPts = [], botPts = [];
             line.points.forEach((p, i) => {
-              const mar = Number(p.margin) || 0;
-              const px = x(p.t), yHi = Math.max(m.top, Math.min(m.top + h, y(p.elo + mar))), yLo = Math.max(m.top, Math.min(m.top + h, y(p.elo - mar)));
+              const [bLo, bHi] = bandSpan(p);
+              const px = x(p.t), yHi = Math.max(m.top, Math.min(m.top + h, y(bHi))), yLo = Math.max(m.top, Math.min(m.top + h, y(bLo)));
               if (line.step && i > 0) {
-                const prev = line.points[i - 1], pmar = Number(prev.margin) || 0;
-                topPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(prev.elo + pmar))).toFixed(1));
-                botPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(prev.elo - pmar))).toFixed(1));
+                const [pLo, pHi] = bandSpan(line.points[i - 1]);
+                topPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(pHi))).toFixed(1));
+                botPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(pLo))).toFixed(1));
               }
               topPts.push(px.toFixed(1) + "," + yHi.toFixed(1));
               botPts.push(px.toFixed(1) + "," + yLo.toFixed(1));
             });
             if (line.step) {
-              const lastP = line.points[line.points.length - 1], lmar = Number(lastP.margin) || 0;
-              topPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lastP.elo + lmar))).toFixed(1));
-              botPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lastP.elo - lmar))).toFixed(1));
+              const [lLo, lHi] = bandSpan(line.points[line.points.length - 1]);
+              topPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lHi))).toFixed(1));
+              botPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lLo))).toFixed(1));
             }
             if (topPts.length > 1) {
               const band = svg("path", { class: "elo-band", d: "M" + topPts.join("L") + "L" + botPts.reverse().join("L") + "Z", fill: line.colour });
