@@ -29,12 +29,16 @@ local function cardTypes()
     end
 end
 
--- What each card would add a turn, in yields.
-local function cardWorth(player)
+-- What each card adds a turn, in yields. `held` are the cards that are in now: a
+-- district already shows the yield a card doubles.
+local function cardWorth(player, held)
     cardTypes()
     local science, culture, production = GameInfo.Yields.YIELD_SCIENCE.Index, GameInfo.Yields.YIELD_CULTURE.Index,
         GameInfo.Yields.YIELD_PRODUCTION.Index
     local own = {campus = science, theater = culture, industry = production}
+    local doubled = {campus = held.POLICY_NATURAL_PHILOSOPHY or held.POLICY_FIVE_YEAR_PLAN,
+        theater = held.POLICY_AESTHETICS or held.POLICY_SPORTS_MEDIA,
+        industry = held.POLICY_FIVE_YEAR_PLAN or held.POLICY_CRAFTSMEN}
     local near, more, count = {campus = 0, theater = 0, industry = 0}, {campus = 0, theater = 0}, 0
     for _, city in player:GetCities():Members() do
         count = count + 1
@@ -42,7 +46,7 @@ local function cardWorth(player)
         for _, district in city:GetDistricts():Members() do
             local kind = cardDistricts[district:GetType()]
             if kind and district:IsComplete() and not district:IsPillaged() then
-                here[kind] = read(district, "GetAdjacencyYield", 0, own[kind])
+                here[kind] = read(district, "GetAdjacencyYield", 0, own[kind]) / (doubled[kind] and 2 or 1)
                 near[kind] = near[kind] + here[kind]
             end
         end
@@ -69,14 +73,18 @@ local plainCard = {POLICY_LIBERALISM = 8, POLICY_COLONIZATION = 6, POLICY_ISOLAT
 
 -- The slots of the government screen's request, or nil when the rival's own choice stands.
 local function betterCards(player, culture)
-    local worth, slots, held, total = cardWorth(player), {}, {}, culture:GetNumPolicySlots()
+    local slots, held, total = {}, {}, culture:GetNumPolicySlots()
     for i = 0, total - 1 do
         local index = culture:GetSlotPolicy(i)
         local row = index and index >= 0 and GameInfo.Policies[index]
         local kind = GameInfo.GovernmentSlots[culture:GetSlotType(i)]
-        slots[i] = {row = row, kind = kind and kind.GovernmentSlotType,
-            worth = row and (worth[row.PolicyType] or plainCard[row.PolicyType] or 5) or 0}
+        slots[i] = {row = row, kind = kind and kind.GovernmentSlotType}
         if row then held[row.PolicyType] = true end
+    end
+    local worth = cardWorth(player, held)
+    for _, slot in pairs(slots) do
+        local name = slot.row and slot.row.PolicyType
+        slot.worth = name and (worth[name] or plainCard[name] or 5) or 0
     end
     local wanted = {}
     for name, value in pairs(worth) do
@@ -112,7 +120,7 @@ local function betterCards(player, culture)
     return clear, add
 end
 
-local cardTurn, cardAsks = {}, {}
+local cardTurn, cardAsks, cardsChanged = {}, {}, {}
 local function chooseCards(id)
     local player, turn = Players[id], Game.GetCurrentGameTurn()
     if not eligible(player) then return end
@@ -127,4 +135,12 @@ local function chooseCards(id)
         cardAsks[id] = cardAsks[id] + 1
         culture:RequestPolicyChanges(clear, add)
     end
+end
+
+-- The game reports a new set of cards one slot at a time. Look when all are in.
+local function cardsIn()
+    if not next(cardsChanged) then return end
+    local seats = cardsChanged
+    cardsChanged = {}
+    for id in pairs(seats) do pcall(chooseCards, id) end
 end

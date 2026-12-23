@@ -6,8 +6,8 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
     "expected the Workshop game fixture before its first match")
 file:close()
 local report = assert(loadstring(setup .. "\nreturn report"))()
-local text = assert(report:match("(local cardDistricts, cardBuildings.-local function chooseCards%(id%).-\nend\n)"))
-assert(report:find("Events.GovernmentPolicyChanged.Add(afterOwnCards)", 1, true))
+local text = assert(report:match("(local cardDistricts, cardBuildings.-local function cardsIn%(%).-\nend\n)"))
+assert(report:find("Events.GovernmentPolicyChanged.Add(noteCards)", 1, true))
 
 local function constant(value) return function() return value end end
 local function list(rows)
@@ -77,10 +77,13 @@ local function choose(slots, cities, options)
     local env = setmetatable({GameInfo = info, Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(40)},
         eligible = constant(options.eligible ~= false),
         read = function(object, method, fallback, ...) if object[method] then return object[method](object, ...) end return fallback end}, {__index = _G})
-    local run = assert(loadstring(text .. "return chooseCards"))
+    local run = assert(loadstring(text .. "return cardsIn, function(id) cardsChanged[id] = true end"))
     setfenv(run, env)
-    local go = run()
-    for _ = 1, options.times or 1 do go(1) end
+    local go, changed = run()
+    go()
+    assert(asks == 0, "nothing happens before the rival's own choice")
+    for _ = 1, options.times or 1 do changed(1) go() end
+    if options.times == nil then go() assert(asks <= 1, "one look for each change") end
     if not asked then assert(asks == 0) return nil, 0 end
     -- The government screen clears every slot and names what goes in each.
     assert(#clears == #slots)
@@ -114,6 +117,9 @@ assert(not choose(usual, scholar, {cost = 15}))
 assert(not choose(usual, scholar, {eligible = false}))
 assert(not choose(usual, scholar, {known = {"AESTHETICS"}}))
 for _, rule in ipairs({"obsolete", "banned", "unfit"}) do assert(not choose(usual, scholar, {[rule] = "NATURAL_PHILOSOPHY"}), rule) end
+-- A district shows the doubled yield while the card is in: six shown are three.
+same(choose({{ECO, "NATURAL_PHILOSOPHY"}, {MIL}}, {{CAMPUS = 6, THEATER = 4}}), {"AESTHETICS", false})
+assert(not choose({{ECO, "NATURAL_PHILOSOPHY"}, {MIL}}, {{CAMPUS = 8, THEATER = 4}}))
 -- What is already in stays in, and nothing is asked again.
 assert(not choose({{MIL, "LIMES"}, {ECO, "NATURAL_PHILOSOPHY"}, {WILD, "DIPLOMATIC_LEAGUE"}}, scholar))
 -- An empty slot is filled first, and the best card gets the first pick.

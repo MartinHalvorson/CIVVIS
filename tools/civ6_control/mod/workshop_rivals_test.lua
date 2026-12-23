@@ -904,7 +904,7 @@ local function reportUI(row)
     end
     function ctx:SetInputHandler(fn) self.input=fn end
     local events={LocalPlayerChanged=signal(),LocalPlayerTurnEnd=signal(),LoadGameViewStateDone=signal(),
-        GovernmentPolicyChanged=signal(),GovernmentChanged=signal()}
+        GovernmentPolicyChanged=signal(),GovernmentChanged=signal(),GameCoreEventPublishComplete=signal()}
     local lua={PartialScreenHooks_OpenReportsList=signal(),PartialScreenHooks_CloseAllExcept=signal(),
         PartialScreenHooks_CloseReportsList=signal()}
     local ui=setmetatable({ContextPtr=ctx,Controls=controls,Events=events,LuaEvents=lua,Mouse={eLClick=1},
@@ -929,9 +929,13 @@ local function screen()
         function culture.GetCostToUnlockPolicies() looked[id]=(looked[id] or 0)+1 return 15 end
         row.players[id].culture=culture
         events.GovernmentPolicyChanged(id)
+        events.GovernmentPolicyChanged(id)
         events.GovernmentChanged(id)
     end
-    assert(looked[1]==2 and not looked[0])
+    assert(not next(looked), "not while the slots still change")
+    events.GameCoreEventPublishComplete()
+    events.GameCoreEventPublishComplete()
+    assert(looked[1]==1 and not looked[0])
     row:start(1)
     buttons.RivalsButton()
     assert(not ctx.hidden and not controls.Report.hidden, "report and add-in context must both be visible")

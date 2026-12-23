@@ -74,9 +74,9 @@ if ExposedMembers then
     ExposedMembers.CivvisRivalsBeyond = beyond
     ExposedMembers.CivvisRivalsBeyondCivics = beyondCivics
 end
--- A rival picks its cards when it completes a civic. This comes right after.
-local function afterOwnCards(id)
-    if id and Players[id] then pcall(chooseCards, id) end
+-- A rival picks its cards when it completes a civic. Cards.lua comes right after.
+local function noteCards(id)
+    if id and Players[id] then cardsChanged[id] = true end
 end
 
 local books = {
@@ -318,8 +318,9 @@ ContextPtr:SetInputHandler(function(input)
     return false
 end, true)
 Events.LoadGameViewStateDone.Add(attach)
-Events.GovernmentPolicyChanged.Add(afterOwnCards)
-Events.GovernmentChanged.Add(afterOwnCards)
+Events.GovernmentPolicyChanged.Add(noteCards)
+Events.GovernmentChanged.Add(noteCards)
+Events.GameCoreEventPublishComplete.Add(cardsIn)
 Events.LocalPlayerChanged.Add(close)
 Events.LocalPlayerTurnEnd.Add(close)
 LuaEvents.PartialScreenHooks_OpenReportsList.Add(attach)
