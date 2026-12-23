@@ -10545,6 +10545,11 @@ pub struct GameOptions {
     /// leave alone, and none gets their Gold at the finish line
     /// (`Game::leaves_the_aid_request`, [`Game::sends_no_aid_gift`]).
     pub ai_leaves_the_statue: bool,
+    /// ⭐ The turn from which those seats may build the Statue of Liberty
+    /// after all, as live RHAI v5 does (`gene_screen --rival-statue`). Their
+    /// answers to Aid Requests stay as they are. `None` — the default, and
+    /// every live game — is never.
+    pub ai_statue_opens: Option<u32>,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
     /// entries. Equal non-`None` values place those seats on one team.
@@ -10695,6 +10700,7 @@ impl GameOptions {
             ai_late_science_pct: None,
             ai_space_tech_floor: None,
             ai_leaves_the_statue: false,
+            ai_statue_opens: None,
             teams: Vec::new(),
             disaster_intensity: DEFAULT_DISASTER_INTENSITY,
             game_modes: BTreeSet::new(),
@@ -11907,6 +11913,9 @@ pub struct Game {
     /// `GameOptions::ai_leaves_the_statue`. `false` in older saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_leaves_the_statue: bool,
+    /// `GameOptions::ai_statue_opens`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_statue_opens: Option<u32>,
     /// The published game whose rules this world is played by. Kept on the
     /// save alongside the rest of the setup so a restart offers what was
     /// actually played, rather than today's default.
@@ -12296,6 +12305,8 @@ struct GameSer {
     ai_space_tech_floor: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ai_leaves_the_statue: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_statue_opens: Option<u32>,
     #[serde(default)]
     events: Vec<Event>,
     #[serde(default)]
@@ -12598,6 +12609,7 @@ impl From<GameSer> for Game {
             ai_late_science_pct: s.ai_late_science_pct,
             ai_space_tech_floor: s.ai_space_tech_floor,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
+            ai_statue_opens: s.ai_statue_opens,
             mods: s.mods,
             base_ruleset: s.base_ruleset,
             start_era: s.start_era,
@@ -12907,6 +12919,7 @@ impl From<Game> for GameSer {
             ai_late_science_pct: g.ai_late_science_pct,
             ai_space_tech_floor: g.ai_space_tech_floor,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
+            ai_statue_opens: g.ai_statue_opens,
             mods: g.mods,
             events: g.chronicle.events.into(),
             base_ruleset: g.base_ruleset,
@@ -13284,6 +13297,7 @@ impl Game {
             ai_late_science_pct,
             ai_space_tech_floor,
             ai_leaves_the_statue,
+            ai_statue_opens,
             teams,
             disaster_intensity,
             game_modes,
@@ -13452,6 +13466,7 @@ impl Game {
             ai_late_science_pct,
             ai_space_tech_floor,
             ai_leaves_the_statue,
+            ai_statue_opens,
             base_ruleset,
             start_era,
             future_era,
@@ -14220,9 +14235,11 @@ impl Game {
     /// [`GameOptions::ai_leaves_the_statue`]: the Statue of Liberty, for a
     /// handicapped AI major. Such a seat is offered no site for it, so no
     /// production writer, Builder charge or Great Engineer of its own can go
-    /// into it. Always false when the option is unset.
+    /// into it. Always false when the option is unset, and from the turn
+    /// [`GameOptions::ai_statue_opens`] names.
     pub fn wonder_left_to_others(&self, pid: usize, wonder: Name) -> bool {
         self.ai_leaves_the_statue
+            && self.ai_statue_opens.is_none_or(|opens| self.turn < opens)
             && wonder == crate::name!("statue_of_liberty")
             && self.calibrated_rival_seat(pid)
     }
