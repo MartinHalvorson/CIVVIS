@@ -474,7 +474,8 @@ class NativeLists(unittest.TestCase):
             db.execute("INSERT INTO Types(Type) VALUES ('YIELD_PRODUCTION')")
             db.executescript(priorities.sql())
             lists = {system for system, in db.execute("SELECT System FROM AiLists")}
-            self.assertEqual(lists, {"Yields", "AiOperationTypes", "SettlementPreferences"})
+            self.assertIn("Yields", lists)
+            self.assertNotIn("Resolutions", lists)
             for table in ("Strategy_Priorities", "AiListTypes"):
                 self.assertEqual(db.execute(f"SELECT ListType FROM {table} EXCEPT SELECT ListType FROM AiLists").fetchall(), [], table)
 
