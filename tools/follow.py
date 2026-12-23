@@ -190,6 +190,7 @@ def read_events(run_dir):
             "tiles": False,
             "speed": None,
             "max_turns": None,
+            "rival_mods": None,
         }
         _EVENT_CACHE = cache
 
@@ -223,6 +224,8 @@ def read_events(run_dir):
             cache["speed"] = event.get("speed") or cache["speed"]
             if isinstance(event.get("max_turns"), int):
                 cache["max_turns"] = event["max_turns"]
+            if isinstance(event.get("rival_mods"), list):
+                cache["rival_mods"] = event["rival_mods"]
         # The map's own height decides the reflection axis; taking it from the
         # export beats assuming a size, because the ladder changes map size.
         if kind == "tiles":
@@ -270,6 +273,24 @@ def seat_clock(run_dir):
     if not isinstance(turns, int) or turns <= 0:
         turns = game_speed.turn_limit(speed)
     return game_speed.civvis_id(speed), turns
+
+
+def rivals_mod(run_dir):
+    """The AI mod the game says its computer players use, by its label; None for
+    Firaxis' own AI, and until the seat has reported.
+
+    From the seat's own readback (`rival_mods`), not from what was asked for:
+    the page printed "4 Prince AI Firaxis" on five seats that played CIVVIS AI
+    fix (operator's watched games, 2026-12-22). Reads the cache `read_events`
+    keeps, like `seat_clock`.
+    """
+    cache = _EVENT_CACHE or {}
+    if cache.get("path") != os.path.abspath(os.path.join(run_dir, "events.jsonl")):
+        return None
+    if not cache.get("rival_mods"):
+        return None
+    from civ6_control import rival_mods  # noqa: PLC0415 - read only for a modded game
+    return rival_mods.label_for_ids(cache["rival_mods"])
 
 
 def mirror_axis(height):
@@ -735,7 +756,7 @@ def start_visible_server(run_dir, players, keep_reporting=None):
                 game, _ = rebuild(run_dir, players)
                 if game is not None:
                     http_post(PORT, "/load",
-                              mirror_frame_body(game, decider_lane(run_dir)))
+                              mirror_frame_body(game, decider_lane(run_dir), rivals_mod(run_dir)))
             hold_the_frame()
             refresh_mirror_page(process.pid)
             # Chrome reconnects after the server answers and may restore its
@@ -808,15 +829,18 @@ def decider_lane(run_dir):
     return None
 
 
-def mirror_frame_body(game, lane=None):
+def mirror_frame_body(game, lane=None, rivals=None):
     """Publish the board and its restricted, paused view in one transaction.
 
     `lane` rides along as `mirror_strategy` so the frame also says what our
-    seat is playing. A server that predates the field ignores it.
+    seat is playing, and `rivals` as `mirror_rivals`, the AI mod the others
+    play with. A server that predates a field ignores it.
     """
     body = {"game": game, "mirror_player": 0}
     if lane:
         body["mirror_strategy"] = lane
+    if rivals:
+        body["mirror_rivals"] = rivals
     return json.dumps(body).encode()
 
 
@@ -1482,7 +1506,7 @@ def main():
             continue
 
         try:
-            body = mirror_frame_body(game, decider_lane(run_dir))
+            body = mirror_frame_body(game, decider_lane(run_dir), rivals_mod(run_dir))
             answer = json.loads(http_post(PORT, "/load", body))
         except Exception as error:
             log(f"could not publish: {error}")
