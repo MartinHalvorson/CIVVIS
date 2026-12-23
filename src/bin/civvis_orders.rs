@@ -115,6 +115,8 @@ mod host_move_refusal;
 mod host_ranged_history;
 #[path = "civvis_orders/host_refusals.rs"]
 mod host_refusals;
+#[path = "civvis_orders/host_trade_route_receipts.rs"]
+mod host_trade_route_receipts;
 #[path = "civvis_orders/hotseat_deals.rs"]
 mod hotseat_deals;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
@@ -10146,7 +10148,7 @@ struct LaterFrames<'a> {
     moved: bool,
     /// The actor actually occupied this MOVE_TO/CAPTURE endpoint on a later frame.
     move_reached: bool,
-    /// Later same-turn snapshots for retreat/displacement postconditions.
+    /// Later same-turn snapshots for retreat, displacement and trade routes.
     states: &'a [civvis::mirror::StateSnapshot],
     /// Older native receipts without an issuing frame need a unique destination.
     same_turn_orders: &'a [IssuedOrder],
@@ -10677,11 +10679,7 @@ fn verify_unit_order(
             Some(_) => Verdict::Failed("still_in_formation".to_string()),
         },
         "TRADE_ROUTE" => {
-            if after.trade_routes.iter().any(|route| route.trader == id) {
-                Verdict::Verified
-            } else {
-                Verdict::Failed("no_route".to_string())
-            }
+            host_trade_route_receipts::verify(id, order.pos, before, after, later.states)
         }
         // `generals-lead-the-army`: the General is still ours after the frame.
         "KEEP_GREAT_PERSON" => {
