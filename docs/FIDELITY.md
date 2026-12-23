@@ -934,9 +934,12 @@ German and Tokugawa rows and both Dedications. Dido, Hojo, Hungary's river,
 Spain, Egypt's districts, the Dutch barriers and Nubia's Pyramid are the shipped
 database's word (`src/game/leader_production.rs`).
 
-LANDED_LINE What is left is mostly harvests and overflow, which land in the same
-number, and steady gaps of 2 to 4 Production that look like city-state envoys,
-which `item_prod_mult` does not hold.
+Landed work agrees in 17,780 of 23,334 city turns (16,902 before) and the menu
+in 658,898 of 768,750 rows (615,997 before). Of the 109,852 rows left, 26,563
+are districts that agree without Merchant Republic's 15%, and 88,715 are one
+turn off. What is left of the landed work is mostly harvests and overflow, which
+land in the same number, a point of rounding, and gaps of 2 to 4 Production that
+look like city-state envoys, which `item_prod_mult` does not hold.
 
 ## What the host's combat previews say (2026-12-23)
 
