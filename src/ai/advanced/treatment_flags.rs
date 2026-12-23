@@ -1041,6 +1041,10 @@ impl AdvancedAi {
         /// Opt-in gene `statue-claim-counts-to-twenty`; see
         /// `advanced/statue_claim_counts_to_twenty.rs`.
         statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
+        /// Opt-in gene `statue-routes-start-early`: idle Traders start their
+        /// routes from the city that will build the Statue of Liberty, before
+        /// the build begins; see `advanced/statue_routes_start_early.rs`.
+        statue_routes_start_early => enable_statue_routes_start_early, disable_statue_routes_start_early;
         /// Opt-in gene `statue-starts-the-day-it-can`: the Statue of Liberty is
         /// claimed the first turn a city can build it; see
         /// `advanced/statue_starts_the_day_it_can.rs`.

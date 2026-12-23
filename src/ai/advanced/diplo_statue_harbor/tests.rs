@@ -7,7 +7,7 @@ use std::sync::Arc;
 /// production 40 down to 25, idle queues, on the first fixture seed where
 /// some city can build its first Harbor. Returns the game and our cities
 /// ranked by production.
-fn coastal_empire() -> (Game, Vec<u32>) {
+pub(in crate::ai::advanced) fn coastal_empire() -> (Game, Vec<u32>) {
     for seed in 1..60 {
         let mut game = Game::new_full(
             1,

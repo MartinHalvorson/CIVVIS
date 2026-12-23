@@ -35,16 +35,26 @@ use super::*;
 
 impl AdvancedAi {
     /// The wonder at the head of `cid`'s queue that pays Diplomatic Victory
-    /// points, while the gene is on and that victory is open.
+    /// points, while the gene is on and that victory is open. Under
+    /// `statue-routes-start-early` also the Statue of Liberty in the city that
+    /// will build it.
     pub(super) fn points_wonder_at_head(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
         if !self.statue_city_starts_the_routes || !g.victory_conditions.diplomatic {
             return None;
         }
         let city = g.cities.get(&cid).filter(|city| city.owner == pid)?;
-        let item = city.queue.first()?;
-        (super::diplo_wonder_claim::diplomatic_points(g, item) > 0.0
-            && g.can_produce(pid, cid, item))
-        .then(|| item.clone())
+        city.queue
+            .first()
+            .filter(|item| {
+                super::diplo_wonder_claim::diplomatic_points(g, item) > 0.0
+                    && g.can_produce(pid, cid, item)
+            })
+            .cloned()
+            .or_else(|| {
+                self.statue_city_to_be(g, pid)
+                    .filter(|(city, _)| *city == cid)
+                    .map(|(_, item)| item)
+            })
     }
 
     /// What the wonder's city adds to a route that starts there. Zero for any

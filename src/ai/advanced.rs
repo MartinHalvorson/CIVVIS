@@ -8731,6 +8731,10 @@ pub struct AdvancedAi {
     /// points, with the Congress's before it lands, make twenty. See
     /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
     statue_claim_counts_to_twenty: bool,
+    /// `statue-routes-start-early`: idle Traders start their routes from the
+    /// city that will build the Statue of Liberty, before the build begins. See
+    /// `advanced/statue_routes_start_early.rs`. Off by default.
+    statue_routes_start_early: bool,
     /// `statue-starts-the-day-it-can`: the Statue of Liberty is claimed the
     /// first turn a city can build it, past the 30-turn bar. See
     /// `advanced/statue_starts_the_day_it_can.rs`. Off by default.
@@ -10501,6 +10505,9 @@ mod statue_claim_counts_to_twenty;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;
+/// `statue-routes-start-early`: see
+/// `advanced/statue_routes_start_early.rs`.
+mod statue_routes_start_early;
 /// `statue-starts-the-day-it-can`: see
 /// `advanced/statue_starts_the_day_it_can.rs`.
 mod statue_starts_the_day_it_can;

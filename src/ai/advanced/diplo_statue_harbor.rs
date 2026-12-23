@@ -197,7 +197,12 @@ impl AdvancedAi {
     /// Ephesus (39) whose coast offered the Statue nothing, and the only offer
     /// was Megara's, at 10 Production and 62 turns.
     pub(super) fn statue_room(g: &Game, city: &crate::game::City, harbor: Pos) -> bool {
-        g.nbrs(harbor).into_iter().any(|pos| {
+        Self::statue_site(g, city, harbor).is_some()
+    }
+
+    /// The first site of [`Self::statue_room`].
+    fn statue_site(g: &Game, city: &crate::game::City, harbor: Pos) -> Option<Pos> {
+        g.nbrs(harbor).into_iter().find(|&pos| {
             pos != city.pos
                 && city.owned_tiles.contains(&pos)
                 && g.wdist(pos, city.pos) <= 3
@@ -219,6 +224,15 @@ impl AdvancedAi {
                     .into_iter()
                     .any(|next| g.map.get(next).is_some_and(|tile| !g.rules.is_water(tile)))
         })
+    }
+
+    /// Where the Statue would stand in `city`: beside a Harbor it holds, not
+    /// one it only queues.
+    pub(super) fn statue_site_beside_the_harbor(g: &Game, city: &crate::game::City) -> Option<Pos> {
+        city.districts
+            .iter()
+            .filter(|(district, _)| g.district_family(**district) == "harbor")
+            .find_map(|(_, pos)| Self::statue_site(g, city, *pos))
     }
 
     /// Whether `city` holds or queues a Harbor that leaves the Statue a site.
@@ -366,4 +380,4 @@ impl AdvancedAi {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

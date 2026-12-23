@@ -5333,6 +5333,12 @@ pub const GENES: &[Gene] = &[
     // Rocketry runs in the 108 Science losses hit a rival that did not win.
     // See `advanced/spies_mass_on_the_leading_racer.rs`.
     Gene { tag: "spies-mass-on-the-leading-racer", field: "spies_mass_on_the_leading_racer", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_mass_on_the_leading_racer, disable: AdvancedAi::disable_spies_mass_on_the_leading_racer },
+    // 116 live six-player games that started the Statue: 5 routes as the build
+    // began and 1 from its city, while 4 had started elsewhere in the 20 turns
+    // before it, and a route outlasts the build. Extends
+    // `statue-city-starts-the-routes`. Opt-in; see
+    // `advanced/statue_routes_start_early.rs`.
+    Gene { tag: "statue-routes-start-early", field: "statue_routes_start_early", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_routes_start_early, disable: AdvancedAi::disable_statue_routes_start_early },
     // 374 simulated Emperor games with every victory on: 67 of the 99 seats that
     // lived and lost ended within three points of twenty, and 28 of 58 with the
     // Statue's Harbor and civic waited ten turns or more on the claim's 30-turn

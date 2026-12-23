@@ -25,7 +25,8 @@ impl AdvancedAi {
         })
     }
 
-    fn government_route_cost(g: &Game, pid: usize, goal: Name) -> f64 {
+    /// Culture still to pay for the civic `goal` and everything before it.
+    pub(super) fn government_route_cost(g: &Game, pid: usize, goal: Name) -> f64 {
         let player = &g.players[pid];
         let path: BTreeSet<Name> = g
             .rules
