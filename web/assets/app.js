@@ -7881,9 +7881,11 @@ function adoptTiles(st) {
     if (!Array.isArray(patch)) return st;
     if (!tileStore || tileStore.seed !== st.seed)
       throw new Error("tile patch for a world this page is not holding");
-    const prev = tileStore.tiles, tiles = prev.slice(), changed = new Array(patch.length);
+    const prev = tileStore.tiles, added = map.tiles_added, changed = new Array(patch.length);
+    if (added && map.tiles_known !== prev.length) throw new Error("tile patch for a map this page is not holding");
+    const before = added ? withGaps(prev, added) : prev, tiles = before.slice();
     for (let k = 0; k < patch.length; k++) { const [at, tile] = patch[k]; tiles[at] = tile; changed[k] = at; }
-    Object.defineProperties(tiles, { _prevTiles: {value: prev}, _changedIndices: {value: changed} });
+    Object.defineProperties(tiles, { _prevTiles: {value: prev}, _changedIndices: {value: changed}, _before: {value: before}, _added: {value: added} });
     map.tiles = tiles;
   }
   if (map.sight_from_tiles === true) {
@@ -9722,9 +9724,10 @@ function shadeSprite(rgb) {
 // the terrain rather than pasted over it, and it is what the old symmetric
 // black pad was reaching for and missing.
 function contactAO(x, y, rx, ry, a = .38) {
-  cx.globalAlpha = a;
+  const held = cx.globalAlpha; // what stands here may be out of sight and faint
+  cx.globalAlpha = held * a;
   cx.drawImage(shadeSprite("6,9,14"), x - rx, y - ry, rx * 2, ry * 2);
-  cx.globalAlpha = 1;
+  cx.globalAlpha = held;
 }
 function wonderFace(x, y, k, color, top, halfWidth, lift = 0) {
   // One prism: a lit flank and a shadow flank meeting at the crest.
@@ -15827,7 +15830,8 @@ void main() {
   if (inradius < 2. || inradius > 1e8) return;
   float scale = inradius / uMarkInradius;
   vMarkUv = iMark.xy + .5 * uMarkSlot + offset / scale * uMarkTexels;
-  vMarkSlot = vec3(iMark.xy, 1.);
+  // Out of sight a mark is as faint as planetStrategicAlpha makes one there.
+  vMarkSlot = vec3(iMark.xy, iGround.a > .5 ? 1. : .52);
 }`;
 
 // The squares of a zoomed-in ground: so many texels a side on their sheet, of
@@ -15890,10 +15894,10 @@ void main() {
   }
   vec2 markUv = vMarkUv / uMarkAtlas;
   vec2 markDx = dFdx(markUv) * .5, markDy = dFdy(markUv) * .5;
-  if (vMarkSlot.z > .5) {
+  if (vMarkSlot.z > 0.) {
     vec2 inside = vMarkUv - vMarkSlot.xy;
     if (inside.x >= 1. && inside.y >= 1. && inside.x <= uMarkSlot - 1. && inside.y <= uMarkSlot - 1.) {
-      vec4 mark = textureGrad(uMarks, markUv, markDx, markDy);
+      vec4 mark = textureGrad(uMarks, markUv, markDx, markDy) * vMarkSlot.z;
       colour = colour * (1. - mark.a) + mark.rgb;
     }
   }
@@ -16294,17 +16298,24 @@ function planetGpuMapDirtyCells(map, bake, frame) {
       if (other !== undefined) dirty.add(other);
     }
   };
+  const found = (tile, tileKey) => {
+    const index = map.cellIndex.get(tileKey); if (index === undefined) return;
+    dirty.add(index);
+    for (const neighbour of map.cells[index].nbrs) if (planetGpuMapFoundShows(tile, TMAP.get(neighbour))) dirty.add(map.cellIndex.get(neighbour));
+  };
   // A player's own view lists only the tiles it knows, so the list grows as
-  // it explores: then the old tiles are matched by position, not by index.
-  if (bake.tiles === tiles._prevTiles && bake.tiles.length === tiles.length && Array.isArray(tiles._changedIndices)) {
-    let fallout = map.falloutIndices;
-    if (!fallout) { fallout = new Set(); for (let i = 0; i < bake.tiles.length; i++) if (bake.tiles[i]?.fallout_until) fallout.add(i); map.falloutIndices = fallout; }
+  // it explores: a list that is not a patch of the last is matched by position.
+  const lined = tilesBefore(bake.tiles, tiles);
+  if (lined) {
+    let fallout = tiles._added ? null : map.falloutIndices;
+    if (!fallout) { fallout = new Set(); for (let i = 0; i < lined.length; i++) if (lined[i]?.fallout_until) fallout.add(i); map.falloutIndices = fallout; }
     for (const index of tiles._changedIndices) {
-      const tile = tiles[index], old = bake.tiles[index];
+      const tile = tiles[index], old = lined[index];
       if (tile?.fallout_until) fallout.add(index); else fallout.delete(index);
       if (tile?.fallout_until && falloutStrength(tile, bake.turn) !== falloutStrength(tile)) touch(key(tile.pos));
       if (tile === old) continue;
       if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1]) touch(key(tile.pos), tile, old);
+      else if (tile && !old) found(tile, key(tile.pos));
       else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
     }
     for (const index of fallout) {
@@ -16321,20 +16332,14 @@ function planetGpuMapDirtyCells(map, bake, frame) {
       if (tile?.fallout_until && falloutStrength(tile, bake.turn) !== falloutStrength(tile)) touch(key(tile.pos));
       if (tile === old) continue;
       if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1]) touch(key(tile.pos), tile, old);
-      else if (before && tile) {
-        const index = map.cellIndex.get(pos); if (index === undefined) continue;
-        dirty.add(index);
-        for (const neighbour of map.cells[index].nbrs) if (planetGpuMapFoundShows(tile, TMAP.get(neighbour))) dirty.add(map.cellIndex.get(neighbour));
-      } else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
+      else if (before && tile) found(tile, pos);
+      else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
     }
     if (before) for (const tileKey of before.keys()) touch(tileKey);
     map.falloutIndices = fallout;
   }
-  if (!frame.spectator && bake.visible !== frame.visible) {
-    const sight = tileKey => planetGpuMapSightTouches(map, tileKey, dirty);
-    for (const tileKey of frame.visible) if (!bake.visible?.has(tileKey)) sight(tileKey);
-    for (const tileKey of bake.visible || []) if (!frame.visible.has(tileKey)) sight(tileKey);
-  }
+  if (!frame.spectator && bake.visible !== frame.visible)
+    for (const tileKey of sightMoved(bake.visible, frame.visible)) planetGpuMapSightTouches(map, tileKey, dirty);
   return dirty;
 }
 
@@ -16493,21 +16498,26 @@ function planetGpuMapMarkKeys(frame, prevKeys = null) {
           tile.improvement ||
           camp || resource || tile.district || tile.wonder || tile.storm || tile.drought ||
           tile.flooded || tile.submerged || fallout || disaster)) return null;
-    const alpha = planetStrategicAlpha({tile}, frame.visible, frame.spectator);
     const buildings = tile.district ? JSON.stringify(districtBuildings.get(tileKey) || null) : "";
     const markKey = `${planetGpuMapMarkFields(tile)}|${camp ? 1 : 0}${resource ? 1 : 0}` +
-      `${hillSeatsLow(tile, tileKey, cityTiles) ? 1 : 0}${fallout ? 1 : 0}|${disaster}|${alpha}|${buildings}`;
-    return {tile, tileKey, markKey, alpha};
+      `${hillSeatsLow(tile, tileKey, cityTiles) ? 1 : 0}${fallout ? 1 : 0}|${disaster}|${buildings}`;
+    return {tile, tileKey, markKey};
   };
   const canIncremental = Boolean(
     prevKeys && prevKeys.byIndex && prevKeys.indexByKey &&
-    prevKeys.tiles === tiles._prevTiles && prevKeys.tiles.length === tiles.length &&
-    Array.isArray(tiles._changedIndices) &&
-    (frame.spectator || prevKeys.visible === frame.visible));
+    tilesBefore(prevKeys.tiles, tiles));
   if (canIncremental) {
-    const byIndex = prevKeys.byIndex;
+    const added = tiles._added;
+    const byIndex = added ? withGaps(prevKeys.byIndex, added) : prevKeys.byIndex;
     const indexByKey = prevKeys.indexByKey;
-    const falloutIndices = prevKeys.falloutIndices;
+    let falloutIndices = prevKeys.falloutIndices;
+    if (added) {
+      falloutIndices = new Set();
+      for (let i = 0; i < tiles.length; i++) {
+        if (tiles[i].fallout_until > 0) falloutIndices.add(i);
+        if (i >= added[0]) indexByKey.set(PLANET_GPU_MARK_TILES.get(tiles[i])?.tileKey || key(tiles[i].pos), i);
+      }
+    }
     const dirty = new Set(tiles._changedIndices);
     const markKeyDirty = k => {
       const idx = indexByKey.get(k);
@@ -16574,13 +16584,16 @@ function planetGpuMapPaintMark(marks, item, context, x0, y0) {
   g.beginPath(); g.rect(x0 + 1, y0 + 1, size - 2, size - 2); g.clip();
   g.translate(x0 + size / 2, y0 + size / 2);
   const k = size / (2 * PLANET_GPU_MAP_MARK_HALF), canvasContext = cx;
-  g.scale(k, k); g.globalAlpha = item.alpha;
-  cx = g;
+  g.scale(k, k);
+  // The words and plates of the sheet it goes on, though the camera has moved
+  // past a step since: it may come back, and the sheet is the right one again.
+  const zoomed = cam.scale;
+  cx = g; cam.scale = marks.scale ?? zoomed;
   try {
     const t = item.tile;
     if (PLANET_FLOODPLAIN_FEATURES.has(t.feature)) drawFloodplainPoolCluster(0, 0, 1);
     drawPlanetStrategicMark(t, item.tileKey, context.cityTiles, context.campSet, context.districtBuildings);
-  } finally { cx = canvasContext; g.restore(); }
+  } finally { cx = canvasContext; cam.scale = zoomed; g.restore(); }
 }
 
 // What a mark is painted from besides its tile and the reader's settings: the
@@ -16623,11 +16636,11 @@ function planetGpuMapMarks(gl, map, frame) {
     : Math.max(16, Math.min(128, 2 ** Math.round(Math.log2(Math.max(1, texels * PLANET_GPU_MAP_MARK_QUALITY)))));
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
                  shouldDrawResourceBadges(), frame.spectator, state.view_player ?? ""].join("|");
-  let signature = about + "|" + planetGpuMapMarkDetail(map);
+  let signature = about + "|" + planetGpuMapMarkDetail(map), scale = cam.scale;
   let marks = map.marks_;
   // The detail waits for the camera to stop, as the size does, unless the
   // marks there are two sizes off by then.
-  if (marks?.about === about && slot < marks.asked * 4 && planetGpuMapSettling(map)) signature = marks.signature;
+  if (marks?.about === about && slot < marks.asked * 4 && planetGpuMapSettling(map)) ({signature, scale} = marks);
   // Keep sprites while zooming until camera settles; key by requested size so crowded maps don't thrash.
   if (marks && marks.signature === signature && planetGpuMapSettling(map)) slot = marks.asked;
   if (marks && marks.signature === signature && marks.asked === slot &&
@@ -16670,19 +16683,19 @@ function planetGpuMapMarks(gl, map, frame) {
   // A sheet begun while the camera moves is finished as it was begun: started
   // again at every size a zoom passes through, it would never be shown.
   const ahead = map.marksAhead;
-  if (ahead?.about === about && signature !== marks?.signature && planetGpuMapSettling(map)) ({signature, asked:slot} = ahead);
+  if (ahead?.about === about && signature !== marks?.signature && planetGpuMapSettling(map)) ({signature, scale, asked:slot} = ahead);
   let {wanted, plan, stage} = lay();
   if (!plan) return "too many marks for one atlas";
   // Another size or another detail: a sheet of its own, a few rows a frame,
   // while the marks there are still serve (none yet, if none were shown).
   if (marks ? marks.about === about && (marks.signature !== signature || marks.asked !== slot) : planetGpuMapSettling(map)) {
-    if (planetGpuMapMarksAhead(gl, map, {signature, about, asked:slot}, {wanted, plan, stage}, context)) marks = map.marks_;
+    if (planetGpuMapMarksAhead(gl, map, {signature, scale, about, asked:slot}, {wanted, plan, stage}, context)) marks = map.marks_;
     else if (!marks) return "";
-    else { signature = marks.signature; slot = marks.asked; ({wanted, plan, stage} = lay()); }
+    else { ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay()); }
   } else planetGpuMapDropMarksAhead(gl, map);
   if (!marks || marks.signature !== signature || marks.asked !== slot ||
       marks.slot !== plan.size || wanted.length > marks.capacity) {
-    marks = map.marks_ = {signature, about, asked:slot, slot:plan.size, atlas:plan.atlas,
+    marks = map.marks_ = {signature, scale, about, asked:slot, slot:plan.size, atlas:plan.atlas,
                           capacity:plan.capacity,
                           context:map.markContext, slotOf:new Map(), keyOf:new Map(),
                           free:[], next:0, serial:(marks?.serial || 0) + 1, fresh:true};
@@ -16792,8 +16805,8 @@ function planetGpuMapInstances(gl, map, frame) {
   const count = map.cells.length, reused = current?.data?.length === count * 8;
   const data = reused ? current.data : new Float32Array(count * 8);
   const prevTiles = reused && current.tiles?.length === count ? current.tiles : new Array(count);
-  const sameCtx = reused && current.marks === marks && current.serial === serial &&
-    current.spectator === frame.spectator && (frame.spectator || current.visible === frame.visible);
+  const sameMarks = reused && current.marks === marks && current.serial === serial && current.spectator === frame.spectator;
+  const sameCtx = sameMarks && (frame.spectator || current.visible === frame.visible);
   const columns = marks ? marks.atlas / marks.slot : 1;
   let dirtyMin = reused ? count : 0, dirtyMax = reused ? -1 : count - 1;
   const sourceTiles = state?.map?.tiles;
@@ -16816,9 +16829,11 @@ function planetGpuMapInstances(gl, map, frame) {
       if (index < dirtyMin) dirtyMin = index; if (index > dirtyMax) dirtyMax = index;
     }
   };
-  if (sameCtx && sourceTiles && current.sourceTiles === sourceTiles._prevTiles && current.sourceTiles.length === sourceTiles.length && Array.isArray(sourceTiles._changedIndices)) {
+  const lined = sameMarks && tilesBefore(current.sourceTiles, sourceTiles);
+  if (lined) {
+    if (!sameCtx) for (const tk of sightMoved(current.visible, frame.visible)) { const idx = map.cellIndex.get(tk); if (idx !== undefined) updateCell(idx, tk, TMAP.get(tk)); }
     for (const ti of sourceTiles._changedIndices) {
-      const tile = sourceTiles[ti], old = current.sourceTiles[ti];
+      const tile = sourceTiles[ti], old = lined[ti];
       if (tile === old) continue;
       if (tile) { const tk = key(tile.pos), idx = map.cellIndex.get(tk); if (idx !== undefined) updateCell(idx, tk, tile); }
       if (old && (!tile || tile.pos[0] !== old.pos[0] || tile.pos[1] !== old.pos[1])) {
@@ -17060,9 +17075,10 @@ function planetGpuMapWonderKeys(map) {
   const cached = map.wonderKeys;
   if (cached?.state === state) return cached.keys;
   const tiles = state.map.tiles;
-  if (cached && cached.tiles === tiles._prevTiles && cached.tiles.length === tiles.length && Array.isArray(tiles._changedIndices)) {
+  const lined = cached && tilesBefore(cached.tiles, tiles);
+  if (lined) {
     for (const i of tiles._changedIndices) {
-      const tile = tiles[i], old = cached.tiles[i];
+      const tile = tiles[i], old = lined[i];
       if (old && isNaturalWonder(old.feature) && (!tile || !sameTilePosition(tile, old) || !isNaturalWonder(tile.feature))) cached.keys.delete(key(old.pos));
       if (tile && isNaturalWonder(tile.feature)) cached.keys.add(key(tile.pos));
     }
@@ -27331,25 +27347,30 @@ function drawPlanetMini() {
   const coloured = index.coloured;
   if (!coloured || coloured.state !== state || coloured.tiles !== TMAP ||
       coloured.visible !== visible || coloured.spectator !== spectator) {
-    const canReuse = Boolean(coloured && coloured.spectator === spectator && (spectator || coloured.visible === visible));
+    const sameSeat = Boolean(coloured && coloured.spectator === spectator), canReuse = sameSeat && (spectator || coloured.visible === visible);
     const tilesArray = state.map?.tiles;
     let changed = !coloured;
-    if (canReuse && tilesArray && index.colouredTiles === tilesArray._prevTiles &&
-        index.colouredTiles.length === tilesArray.length && Array.isArray(tilesArray._changedIndices)) {
+    if (sameSeat && tilesBefore(index.colouredTiles, tilesArray)) {
       if (!index.byKey) {
         index.byKey = new Map();
         for (const entry of index.entries) index.byKey.set(entry.key, entry);
       }
-      for (const ti of tilesArray._changedIndices) {
-        const nextTile = tilesArray[ti];
-        if (!nextTile) continue;
-        const entry = index.byKey.get(key(nextTile.pos));
-        if (!entry || (entry.tile === nextTile && entry.color)) continue;
+      const colour = (entry, nextTile) => {
         entry.tile = nextTile;
         const prev = entry.color, p0 = prev?.[0], p1 = prev?.[1], p2 = prev?.[2];
         const next = planetMiniCellColor(entry.tile, visible, spectator, prev);
         entry.color = next;
         if (!changed && (!prev || !next || p0 !== next[0] || p1 !== next[1] || p2 !== next[2])) changed = true;
+      };
+      for (const ti of tilesArray._changedIndices) {
+        const nextTile = tilesArray[ti];
+        if (!nextTile) continue;
+        const entry = index.byKey.get(key(nextTile.pos));
+        if (entry && (entry.tile !== nextTile || !entry.color)) colour(entry, nextTile);
+      }
+      if (!canReuse) for (const tileKey of sightMoved(coloured.visible, visible)) {
+        const entry = index.byKey.get(tileKey), tile = TMAP.get(tileKey);
+        if (entry && tile) colour(entry, tile);
       }
     } else {
       for (const entry of index.entries) {
