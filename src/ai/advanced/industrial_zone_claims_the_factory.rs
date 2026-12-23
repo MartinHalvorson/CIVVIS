@@ -195,19 +195,25 @@ impl AdvancedAi {
             // See `advanced/plant_reads_the_grid.rs`.
             plant
         } else {
-            // Try fuelled plants in Coal -> Oil -> Nuclear order, keeping the
+            // Try Coal first; on a driving Science seat also fall back to Oil
+            // and Nuclear Power Plants when Coal is unavailable, keeping the
             // diplomatic lane's fossil-power refusal on Coal and Oil plants.
             let reach = Self::plant_new_power(g, pid, cid);
             if reach == 0 {
                 return None;
             }
-            let plant = [
-                ("coal", "coal_power_plant"),
-                ("oil", "oil_power_plant"),
-                ("uranium", "nuclear_power_plant"),
-            ]
-            .into_iter()
-            .find_map(|(fuel, building)| {
+            let science_alt_plants =
+                self.science_drive_active() && self.victory_target == Some(VictoryTarget::Science);
+            let candidates: &[(&str, &str)] = if science_alt_plants {
+                &[
+                    ("coal", "coal_power_plant"),
+                    ("oil", "oil_power_plant"),
+                    ("uranium", "nuclear_power_plant"),
+                ]
+            } else {
+                &[("coal", "coal_power_plant")]
+            };
+            let plant = candidates.iter().find_map(|&(fuel, building)| {
                 if self.diplomatic_lane_refuses_fossil_power(building) {
                     return None;
                 }
@@ -255,8 +261,13 @@ impl AdvancedAi {
         {
             return false;
         }
+        let science_alt_plants =
+            self.science_drive_active() && self.victory_target == Some(VictoryTarget::Science);
         let industry = matches!(item, Item::Building { building }
-            if is_factory(g, building) || is_fuel_plant(g, building));
+            if is_factory(g, building)
+                || is_coal_plant(g, building)
+                || ((self.plant_reads_the_grid || science_alt_plants)
+                    && is_fuel_plant(g, building)));
         industry && g.can_produce(pid, cid, item)
     }
 

@@ -331,12 +331,18 @@ fn plant_new_power_counts_dark_research_labs_and_claims_oil_plant_without_coal()
     game.players[0]
         .strategic_resources
         .insert(crate::name!("oil"), 10.0);
-    let ai = armed();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_industrial_zone_claims_the_factory();
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&game, 0);
     let plan = ai.assess(&game, 0);
-    let (item, reach, _) = ai
-        .factory_claim_item(&game, 0, host, &plan)
-        .expect("Oil Power Plant claimed when Coal is absent and Oil is stocked");
+    let (item, reach, _) = ai.factory_claim_item(&game, 0, host, &plan).expect(
+        "Oil Power Plant claimed on driving Science seat when Coal is absent and Oil is stocked",
+    );
     assert_eq!(item, building("oil_power_plant"));
     assert_eq!(reach, 1);
     assert!(ai.factory_claim_holds(&game, 0, host, &plan, &item));
+    // Non-driving seats without plant-reads-the-grid still leave Oil plants alone.
+    let plain = armed();
+    assert!(!plain.factory_claim_holds(&game, 0, host, &plan, &item));
 }
