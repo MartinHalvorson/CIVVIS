@@ -2781,12 +2781,46 @@ function leanFxWatcher() {
 // six times the room, so a lean page keeps its own. A flag whose picture would
 // pass `UNIT_FLAG_FULL_BOX` is painted: that is a globe seen close, with few
 // flags on it. `?fx=full` paints them all, to be compared with.
+//
+// A picture is painted on a small canvas the processor paints, and laid on the
+// sheet from there. Painted on the sheet itself, some forty of them or more in one
+// frame, up to one in eleven came out without its outline on a 4 GB laptop: its
+// graphics processor lost it, and the picture was kept that way (2026-12-23, "A
+// flag keeps its outline" in docs/VIEWER_SMOOTHNESS.md). That takes a third of a
+// millisecond of the page's own time each, so they are made as the time allows
+// (`unitFlagTimeLeft`). Until its own is made a flag is stamped from the picture it
+// had at the last size, or painted if it had none.
 const UNIT_FLAG_PICTURE_STEP = 1.25;
 const UNIT_FLAG_SHEET_START = 512;
 const UNIT_FLAG_SHEET_SIDE = 2048;
 const UNIT_FLAG_FULL_FINE = 1.8;
 const UNIT_FLAG_FULL_STEP = 1.118;
 const UNIT_FLAG_FULL_BOX = 128;
+const UNIT_FLAG_MAKING_MS = 3;
+const UNIT_FLAG_MAKING_SHARE = .2;
+const unitFlagMaking = {spent: 0, at: 0, canvas: null, context: null};
+// Whether another picture may be made: three milliseconds' worth at a go, and
+// then a fifth of the time that passes.
+function unitFlagTimeLeft(now) {
+  const making = unitFlagMaking;
+  making.spent = Math.max(0, making.spent - Math.max(0, now - making.at) * UNIT_FLAG_MAKING_SHARE);
+  making.at = now;
+  return making.spent < UNIT_FLAG_MAKING_MS;
+}
+// An empty canvas of at least `box` pixels a side that is not the graphics
+// processor's to paint.
+function unitFlagMakingContext(box) {
+  const making = unitFlagMaking;
+  if (!making.canvas || making.canvas.width < box) {
+    making.canvas = document.createElement("canvas");
+    making.canvas.width = making.canvas.height = Math.max(box, UNIT_FLAG_FULL_BOX);
+    making.context = making.canvas.getContext("2d", {willReadFrequently: true});
+  } else {
+    making.context.setTransform(1, 0, 0, 1, 0, 0);
+    making.context.clearRect(0, 0, making.canvas.width, making.canvas.height);
+  }
+  return making.context;
+}
 const unitFlagSheet = {canvas: null, context: null, side: UNIT_FLAG_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 function unitFlagPictureRadius(r, dpr, ladder = UNIT_FLAG_PICTURE_STEP) {
   const step = Math.ceil(Math.log(Math.max(1, r * dpr)) / Math.log(ladder) - 1e-9);
@@ -2833,10 +2867,55 @@ function wipeUnitFlagSheet() {
   // again only when a part moves (2026-12-08, "The turning world made
   // garbage" in docs/VIEWER_SMOOTHNESS.md).
   const keys = new WeakMap();
+  // The picture of a flag of radius `made`, in its place on the sheet; null
+  // when it is too large for one.
+  const make = (unit, key, made, outline, fine, soft) => {
+    const sheet = unitFlagSheet, scale = DPR * fine, finer = fine > 1;
+    // The plate's art reaches furthest: its box is the radius over the reach.
+    const line = finer ? outline * Math.sqrt(UNIT_FLAG_FULL_STEP) : outline;
+    const half = Math.ceil((Math.max(1, 1 / CIV6_FLAG_PLATE_REACH) * made + line + 1) * scale);
+    const box = half * 2;
+    if (box > (finer ? UNIT_FLAG_FULL_BOX : UNIT_FLAG_SHEET_SIDE)) return null;
+    if (!sheet.canvas) {
+      // Finer pictures would soon fill the smaller ones, and each is wiped to grow.
+      sheet.side = !finer && box <= UNIT_FLAG_SHEET_START / 2 ? UNIT_FLAG_SHEET_START : UNIT_FLAG_SHEET_SIDE;
+      sheet.canvas = document.createElement("canvas");
+      sheet.canvas.width = sheet.canvas.height = sheet.side;
+      sheet.context = sheet.canvas.getContext("2d");
+    }
+    // Where the processor stamps, a sheet is copied whole after each new flag on it: there each has its own.
+    const own = soft ? document.createElement("canvas") : null;
+    if (own) { own.width = own.height = box; if (sheet.places.size > 2000) { sheet.places.clear(); sheet.wiped++; } }
+    let place = own ? {x: 0, y: 0} : unitFlagSheetPlace(box);
+    if (!place) {
+      if (sheet.side < UNIT_FLAG_SHEET_SIDE) {
+        let next = sheet.side;
+        while (next < UNIT_FLAG_SHEET_SIDE && (next === sheet.side || next < box))
+          next = Math.min(UNIT_FLAG_SHEET_SIDE, next * 2);
+        sheet.side = next;
+        sheet.canvas.width = sheet.canvas.height = next;
+      }
+      wipeUnitFlagSheet();
+      place = unitFlagSheetPlace(box);
+    }
+    if (!place) return null;
+    const g = own ? own.getContext("2d") : unitFlagMakingContext(box), page = cx;
+    g.save();
+    g.beginPath(); g.rect(0, 0, box, box); g.clip();
+    g.setTransform(scale, 0, 0, scale, half, half);
+    cx = g;
+    try { paint(unit, 0, 0, made, line); } finally { cx = page; g.restore(); }
+    if (!own) sheet.context.drawImage(unitFlagMaking.canvas, 0, 0, box, box, place.x, place.y, box, box);
+    const picture = {x: place.x, y: place.y, side: box, half: half / scale, made, own};
+    sheet.places.set(key, picture);
+    sheet.serial++;
+    if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: box, h: box});
+    return picture;
+  };
   drawPlanetUnitFlag = function (unit, x, y, r, outline) {
     const fine = unitFlagFineness();
     if (!fine || !(r > 0) || cx.globalAlpha !== 1) return paint(unit, x, y, r, outline);
-    const sheet = unitFlagSheet, scale = DPR * fine, finer = fine > 1;
+    const sheet = unitFlagSheet, finer = fine > 1;
     const style = civ6UnitFlagStyle(unit);
     const fill = pcol(unit.owner), tokenInk = unitTokenInk(unit.owner);
     const ink = sel?.id === unit.id ? "#fff2a8" : tokenInk;
@@ -2851,59 +2930,37 @@ function wipeUnitFlagSheet() {
         held.tokenInk !== tokenInk || held.outline !== outline || held.type !== unit.type ||
         held.made !== made || held.dpr !== DPR || held.reach !== CIV6_FLAG_PLATE_REACH ||
         held.shaped !== shaped || held.plated !== plated || held.iconed !== iconed || held.fine !== fine) {
+      const kind = [style, fill, ink, tokenInk, outline, unit.type, DPR, CIV6_FLAG_PLATE_REACH,
+                    shaped, plated, iconed, fine].join("|");
+      // The same flag at the size it had: what to stamp until this one is made.
+      const last = held?.kind === kind && held.wiped === sheet.wiped ? held.picture || held.last : null;
       held = {style, fill, ink, tokenInk, outline, type: unit.type, made, dpr: DPR,
               reach: CIV6_FLAG_PLATE_REACH, shaped, plated, iconed, fine,
-              key: [style, fill, ink, tokenInk, outline, unit.type, made, DPR, CIV6_FLAG_PLATE_REACH,
-                    shaped, plated, iconed, fine].join("|"),
-              picture: null, wiped: -1};
+              kind, key: made + "|" + kind, picture: null, last, wiped: last ? sheet.wiped : -1};
       keys.set(unit, held);
     }
     let picture = held.wiped === sheet.wiped ? held.picture : null;
     if (!picture) {
-      const key = held.key;
-      picture = sheet.places.get(key);
+      picture = sheet.places.get(held.key);
+      let standsIn = false;
       if (!picture) {
-        // The plate's art reaches furthest: its box is the radius over the reach.
-        const line = finer ? outline * Math.sqrt(UNIT_FLAG_FULL_STEP) : outline;
-        const half = Math.ceil((Math.max(1, 1 / CIV6_FLAG_PLATE_REACH) * made + line + 1) * scale);
-        const box = half * 2;
-        if (box > (finer ? UNIT_FLAG_FULL_BOX : UNIT_FLAG_SHEET_SIDE)) return paint(unit, x, y, r, outline);
-        if (!sheet.canvas) {
-          sheet.side = box <= UNIT_FLAG_SHEET_START / 2 ? UNIT_FLAG_SHEET_START : UNIT_FLAG_SHEET_SIDE;
-          sheet.canvas = document.createElement("canvas");
-          sheet.canvas.width = sheet.canvas.height = sheet.side;
-          sheet.context = sheet.canvas.getContext("2d");
+        const started = performance.now(), soft = typeof PLANET_GPU !== "undefined" && PLANET_GPU?.soft;
+        if (soft || unitFlagTimeLeft(started)) {
+          picture = make(unit, held.key, made, outline, fine, soft);
+          unitFlagMaking.spent += performance.now() - started;
+        } else if (held.last && held.wiped === sheet.wiped) {
+          // Up to a quarter off its size: more would show, even for the few frames it is for.
+          const by = held.last.made / made;
+          standsIn = by > .799 && by < 1.251;
+          if (standsIn) picture = held.last;
         }
-        // Where the processor stamps, a sheet is copied whole after each new flag on it: there each has its own.
-        const own = typeof PLANET_GPU !== "undefined" && PLANET_GPU?.soft ? document.createElement("canvas") : null;
-        if (own) { own.width = own.height = box; if (sheet.places.size > 2000) { sheet.places.clear(); sheet.wiped++; } }
-        let place = own ? {x: 0, y: 0} : unitFlagSheetPlace(box);
-        if (!place) {
-          if (sheet.side < UNIT_FLAG_SHEET_SIDE) {
-            let next = sheet.side;
-            while (next < UNIT_FLAG_SHEET_SIDE && (next === sheet.side || next < box))
-              next = Math.min(UNIT_FLAG_SHEET_SIDE, next * 2);
-            sheet.side = next;
-            sheet.canvas.width = sheet.canvas.height = next;
-          }
-          wipeUnitFlagSheet();
-          place = unitFlagSheetPlace(box);
-        }
-        if (!place) return paint(unit, x, y, r, outline);
-        const g = own ? own.getContext("2d") : sheet.context, page = cx;
-        g.save();
-        g.setTransform(1, 0, 0, 1, 0, 0);
-        g.beginPath(); g.rect(place.x, place.y, half * 2, half * 2); g.clip();
-        g.setTransform(scale, 0, 0, scale, place.x + half, place.y + half);
-        cx = g;
-        try { paint(unit, 0, 0, made, line); } finally { cx = page; g.restore(); }
-        picture = {x: place.x, y: place.y, side: half * 2, half: half / scale, made, own};
-        sheet.places.set(key, picture);
-        sheet.serial++;
-        if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: half * 2, h: half * 2});
+        if (!picture) return paint(unit, x, y, r, outline);
       }
-      held.picture = picture;
-      held.wiped = sheet.wiped;
+      if (!standsIn) {
+        held.picture = picture;
+        held.last = null;
+        held.wiped = sheet.wiped;
+      }
     }
     const half = picture.half * r / picture.made;
     if (typeof planetGpuOverlayQueueUnitFlag === "function" &&
