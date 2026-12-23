@@ -43,7 +43,10 @@ impl AdvancedAi {
     /// Whether this chair leaves the running Aid Request alone. `false` for
     /// every seat but a calibrated rival chair, and with no request running.
     pub(super) fn rival_leaves_the_request(&self, g: &Game) -> bool {
-        if !self.rival_answers_aid_as_live {
+        static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !self.rival_answers_aid_as_live
+            || *ALL.get_or_init(|| std::env::var_os("CIVVIS_AID_ALL").is_some())
+        {
             return false;
         }
         let Some(request) = g

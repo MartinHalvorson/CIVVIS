@@ -3794,7 +3794,9 @@ fn play_game_with_target(
                         }
                         // Live rivals leave most Aid Requests to us; see
                         // `AdvancedAi::set_rival_answers_aid_as_live`.
-                        if profile.faithful || profile.oldguard {
+                        if (profile.faithful || profile.oldguard)
+                            && std::env::var_os("CIVVIS_AID_OLD").is_none()
+                        {
                             ai.set_rival_answers_aid_as_live();
                         }
                         // A mod's purchase discounts only change what a chair
