@@ -1233,24 +1233,38 @@ page_copies=false
 if command -v brotli >/dev/null; then
   jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
   [ "$jobs" -gt 8 ] && jobs=8
-  # Queue largest files first with a sliding worker pool so heavy chart pages
-  # and sidecar JSONs never sit behind tiny scripts in a barrier batch tail.
-  { viewer_files; page_files; } | sort -u | python3 -c '
-import concurrent.futures, os, subprocess, sys
-skip, jobs = sys.argv[1], int(sys.argv[2])
-suffixes = (".wasm", ".js", ".json", ".css", ".html")
-files = [
-    line.rstrip("\n")
-    for line in sys.stdin
-    if line.strip() and line.rstrip("\n") != skip and line.rstrip("\n").endswith(suffixes)
-]
-files.sort(key=lambda path: os.path.getsize(path), reverse=True)
-def pack(path: str) -> None:
-    subprocess.run(["brotli", "-q", "11", "--lgwin=24", "-f", "-o", f"{path}.br", path], check=True)
-with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-    for fut in [pool.submit(pack, path) for path in files]:
-        fut.result()
-' "$out/civvis.wasm" "$jobs"
+  # Queue largest files first with a sliding worker window (`wait -n "${pids[@]}"`
+  # on bash 5.1+, batched `wait "${pids[@]}"` on older bash) so heavy chart pages
+  # and sidecar JSONs never sit behind tiny scripts, while leaving the background
+  # engine brotli/gzip PIDs untouched until their explicit waits.
+  pids=()
+  while IFS= read -r file; do
+    [ "$file" = "$out/civvis.wasm" ] && continue
+    case "$file" in *.wasm|*.js|*.json|*.css|*.html) ;; *) continue ;; esac
+    brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &
+    pids+=($!)
+    if [ "${#pids[@]}" -ge "$jobs" ]; then
+      if [ "${BASH_VERSINFO[0]:-0}" -gt 5 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 5 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 1 ]; }; then
+        done_pid=""
+        wait -n -p done_pid "${pids[@]}"
+        alive=()
+        for pid in "${pids[@]}"; do
+          [ "$pid" = "$done_pid" ] || alive+=("$pid")
+        done
+        pids=("${alive[@]+"${alive[@]}"}")
+      else
+        wait "${pids[@]}"
+        pids=()
+      fi
+    fi
+  done < <({ viewer_files; page_files; } | sort -u | python3 -c '
+import os, sys
+paths = [line.rstrip("\n") for line in sys.stdin if line.strip()]
+paths.sort(key=lambda path: os.path.getsize(path) if os.path.exists(path) else 0, reverse=True)
+for path in paths:
+    print(path)
+')
+  [ "${#pids[@]}" -gt 0 ] && wait "${pids[@]}"
   page_copies=true
   wait "$engine_br_pid" || { cat "$scratch/engine-br.log" >&2; echo "the engine's brotli copy could not be written" >&2; exit 1; }
   mv "$scratch/civvis.wasm.br" "$out/civvis.wasm.br"
