@@ -27,6 +27,7 @@ local env = setmetatable({
 	end,
 	PlayerManager = { GetAliveMajorIDs = function() return alive end },
 	ExposedMembers = {},
+	cfg = { AiFixSeats = "" },
 }, { __index = _G })
 local chunk = assert(loadstring(body)); setfenv(chunk, env); chunk()
 local read = env.CivvisRivalAi
@@ -54,6 +55,24 @@ assert(got["3"] == nil, "a major that is not alive is not reported")
 assert(got[1] == nil, "keys are strings, so the wire object never becomes an array")
 assert(read(11) == nil and read(12) == nil, "only every 5th turn")
 assert(read(nil) == nil, "no turn, no reading")
+
+-- CIVVIS AI fix in the computer seats: each seat's newest plan and the last
+-- turn the game asked the mod for one. Our seat keeps no plan of the mod's.
+env.ExposedMembers = { CivvisRivalsStatus = function() return "mixed", 9, nil end }
+local plans = { [1] = "61:MOON/-,1:OPEN/-", [2] = "1:OPEN/GUARD" }
+env.Players = {}
+for id = 0, 2 do env.Players[id] = { GetProperty = function(_, key)
+	return key == "CivvisRivalsHistory1" and plans[id] or nil
+end } end
+assert(read(10) == nil, "a game that did not ask for it reports nothing")
+env.cfg.AiFixSeats = "1,2"
+got = read(10)
+assert(got["1"].strategy == "MOON/-" and got["1"].refreshed == 9, "the newest plan, and the last turn asked")
+assert(got["2"].strategy == "OPEN/GUARD" and got["0"] == nil, "every seat that plays it, not ours")
+env.ExposedMembers.CivvisRivalsStatus = nil
+assert(read(10)["1"].refreshed == nil, "a copy that does not say when it was asked")
+plans = {}
+assert(read(10) == nil, "a mod that never planned reports nothing")
 
 env.PlayerManager = { GetAliveMajorIDs = function() error("no player manager") end }
 assert(read(15) == nil, "a call that throws reads as no reading")
