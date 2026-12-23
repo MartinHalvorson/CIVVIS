@@ -642,6 +642,9 @@ impl Game {
                 for &pb in &city.pillaged_buildings {
                     sig = (sig ^ u64::from(pb.id())).wrapping_mul(MUL);
                 }
+                for ruin in &city.ruined {
+                    sig = (sig ^ (1u64 << 63) ^ u64::from(ruin.id())).wrapping_mul(MUL);
+                }
                 let has_mountain_wonder = self.cities.player_has_any_wonder(city.owner)
                     && self.empire_wonder_effect(
                         city.owner,

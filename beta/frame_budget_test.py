@@ -1155,7 +1155,7 @@ class WorldSpinPace(unittest.TestCase):
         elapsed = "now - (cameraMotionLast || now - 16)"
         self.assertIn(f"const dt = Math.max(1, Math.min(50, {elapsed}));\n"
                       f"  const spinDt = worldSpinStep({elapsed});\n  cameraMotionLast = now;", motion)
-        self.assertIn("if (advanceWorldSpin(spinDt)) active = true;", motion)
+        self.assertIn("if (advanceWorldSpin(spinDt)) active = worldTurnsAlone = true;", motion)
         self.assertEqual(motion.count("spinDt"), 2)
 
 

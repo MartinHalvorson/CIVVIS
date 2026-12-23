@@ -11006,7 +11006,8 @@ fn the_map_edge_is_veiled_until_a_world_has_been_measured() {
     assert!(EMBEDDED_INDEX.contains("function holdCameraInBounds(x, y)"));
     assert!(EMBEDDED_INDEX.contains("function handOffCameraBounce()"));
     assert!(EMBEDDED_INDEX.contains("function settleCameraBounce(dt)"));
-    assert!(EMBEDDED_INDEX.contains("if (settleCameraBounce(dt)) active = true;"));
+    assert!(EMBEDDED_INDEX
+        .contains("if (settleCameraBounce(dt)) { active = true; worldTurnsAlone = false; }"));
     assert!(
         EMBEDDED_INDEX.contains("[cam.x, cam.y] = holdCameraInBounds("),
         "the drag paths must go through the rubber band"

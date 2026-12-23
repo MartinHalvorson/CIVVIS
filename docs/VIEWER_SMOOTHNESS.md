@@ -2013,6 +2013,51 @@ commands with the same numbers.
 node against the per-corner projections on two planets. It fails if any
 coordinate differs, including by a change in the order of rounding.
 
+## The world's own turn was taken for a hand (2026-12-23)
+
+The minimap follows a turning world once a second on a lean page and ten times a
+second on any other, and a hand on the camera thirty times. The frame clock told the
+two apart by asking whether the camera had moved, and the world's own turn moves it.
+So the slower rates never held: a paused world's minimap was drawn 22 times a second,
+lean or not, and in 4 s of play it was drawn 99 times for 41 turns.
+
+**The change** (`web/assets/app.js`): `advanceUserCameraMotion` says when the world's
+turn was all that moved the camera (`worldTurnsAlone`), and the clock then keeps the
+slower rate. A throw, a flight, a zoom and a spring back are still followed at thirty.
+Every turn still gets its own minimap: 44 drawn in 4 s of play for 44 turns, and in 4 s
+of a paused world 4 on a lean page and 38 on the other.
+
+One held world, both rules by turns every 1.4 s in one page, 7 rounds, on a busy M5 Max:
+
+| paused, turning, a picture | before | after |
+|---|---|---|
+| lean, graphics process | 3.1 ms | 2.1 ms |
+| lean, page's thread at a quarter speed, graphics process | 2.3 ms | 2.1 ms |
+| full effects, graphics process | 5.1 ms | 4.7 ms |
+
+In play it depends on how long a turn takes, since a turn draws the minimap anyway.
+With the page alone held to a quarter there is no difference (17 turns a second). With
+the engine held to a quarter as well (6 to 9 turns a second, 5 pairs) the graphics
+process took 3.9 → 3.6 ms a picture on a lean page and 5.5 → 5.1 with full effects, and
+the page's thread 98 → 88 and 78 → 76 ms a turn.
+
+### A slower computer is slow at everything
+
+Chrome's own brake (`Emulation.setCPUThrottlingRate`) holds the page's thread and not
+the engine's worker, so every "quarter speed" in these notes has a full-speed engine
+beside it. To hold both, serve a copy whose worker waits three times as long as each
+request took. There the globe is drawn some 58 times a second and the engine sets the
+pace of the turns, as the 4 GB laptop showed ("The world turned slower on a slow computer"): the
+three pictures of a turn cost 2% of the turns there, not 11%.
+
+macOS's background mode (`taskpolicy -b`) is no such bench: a blank page gets 15
+pictures a second in it.
+
+Measured there and left, a first visit: the engine's copies of the rules and the gene
+program, which a page with a baked world does not read (25 ms of 2.3 s); the browser's
+number and collation tables (20 ms of script); the fonts of the first symbols on the
+page (66 ms, but only if not one symbol is left on it; naming the fonts saves 17).
+
 ## The turning world made garbage (2026-12-08)
 
 The globe sometimes stopped turning for a moment between turns (operator,
@@ -3094,3 +3139,38 @@ The sheet takes 4 MB, or 16 once it has grown, twice where the overlay holds a
 copy, and is let go when yields are switched off. `?fx=full` paints them as before.
 `beta/tile_yield_sheet_test.py` holds all of this but the pixels. Not measured: a
 whole game on the site with yields shown.
+
+## Yields asked every tile for its corners (2026-12-23)
+
+With yields shown, or a city's screen open, or the Settler lens, the page goes over
+every tile in view on each frame (`planetGpuMapNearCells`). It worked out the six
+corners of each, and nearly all were asked for nothing but a middle and an inradius.
+Other layers went over the same list and asked for more than they used: to find the
+natural wonders every tile in view was put in a map by its name, and the line round
+what is in sight looked up every tile's neighbours again on every frame.
+
+- A tile's corners are worked out when something asks for them (`PlanetNearCell`).
+  The tiles are sorted as numbers, with no function asked which of two is nearer.
+- Only the wonders' own tiles are put in that map.
+- The sides along which the line runs are remembered until what is in sight changes
+  (`planetSightSides`). Every player's globe has that line, yields or not.
+- What a tile shows (its signs, its ring, whether it is in sight) is remembered
+  until the state, the worked tiles or the sight changes (`shown` in the yields'
+  sheet, app_setup.js). Nothing changes a tile without a new state.
+
+The page's own time on a turning globe, 4 GB laptop, a real opening world of 3,242
+tiles with a quarter in sight, the page's own code in Node 24, middle of 240 frames,
+three runs each (milliseconds):
+
+| | tiles in view | before | after |
+|---|---|---|---|
+| the list alone, the whole globe | 1,668 | 5.3, 4.5, 6.0 | 0.7, 0.7, 0.7 |
+| with wonders, sight and every inradius | 1,668 | 12.0, 11.7, 8.9 | 3.4, 2.9, 3.5 |
+| the same, zoomed in | 579 | 3.1, 4.4, 5.1 | 0.9, 1.3, 1.0 |
+
+The yields' own step, on a bench page in the browser, 1,757 tiles in the overlay: 8.0
+ms of script to 5.0, and the same picture to the last figure of the comparison.
+Not measured: the two together in a game on the site.
+
+`beta/tiles_in_view_test.py` holds the list to what the canvas's own globe gives,
+tile for tile and in its order, and holds what is asked for to what is used.
