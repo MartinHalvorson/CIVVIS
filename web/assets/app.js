@@ -8026,6 +8026,8 @@ function specFetch() {
   lastSpecFrameAt = Date.now();
   const st = specPending;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
+  const began = performance.now();
+  if (began < turnGivesWayUntil && handOnCamera(began)) return;   // this frame is the camera's
   specPending = null;
   try {
     if (samePausedSnapshot(state, st)) { specFetch(); return; }
@@ -8035,6 +8037,7 @@ function specFetch() {
     lastSeed2 = st.seed;
     adoptTiles(st);
     render(st);
+    turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * (performance.now() - began));
     if (fresh) { sel = null; selCity = null; } // new game
     specFetch(); // acknowledge this complete frame, then ask for the next turn
   } catch (e) {
@@ -9250,6 +9253,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // otherwise animTick paints the same world (and the chart) again at once, and
   // every turn costs the map twice. The chart's clock was missed (PR #6124).
   lastMiniDraw = lastIdleDraw = performance.now();
+  dragOwesPaint = false;
   drawLaunchBar(); drawEmpire(); refreshOpenTree();
   drawCityScreen();
   if (newWorld) {
@@ -16590,6 +16594,9 @@ function planetGpuMapMarks(gl, map, frame) {
                  shouldDrawResourceBadges(), frame.spectator, state.view_player ?? ""].join("|");
   let signature = about + "|" + planetGpuMapMarkDetail(map);
   let marks = map.marks_;
+  // The detail waits for the camera to stop, as the size does, unless the
+  // marks there are two sizes off by then.
+  if (marks?.about === about && slot < marks.asked * 4 && planetGpuMapSettling(map)) signature = marks.signature;
   // Keep sprites while zooming until camera settles; key by requested size so crowded maps don't thrash.
   if (marks && marks.signature === signature && planetGpuMapSettling(map)) slot = marks.asked;
   if (marks && marks.signature === signature && marks.asked === slot &&
@@ -25721,6 +25728,7 @@ function drawScene() {
   // the world under it is a flat board as surely as it goes up when the camera
   // leaves a globe.
   syncSkyNav();
+  if (typeof cityTextSprites !== "undefined") cityTextSprites.spent = 0;
   if (drawPlanetMap()) return;
   if (mobiusDrawMain()) return;
   const now0 = performance.now();
@@ -33488,7 +33496,9 @@ function drawReasoning() {
           `${reasoningLog.truncatedTurns === 1 ? " was" : "s were"} cut short`
         : ""}.</div>`
     : "";
-  el.innerHTML = thoughts.map(reasonItemHtml).join("") + truncated;
+  el.classList.toggle("at-top", !keepViewport);
+  const tint = reasonTint(player);
+  writeListRows(el, thoughts.map(thought => reasonRow(thought, tint)).concat(truncated || []));
   if (anchor) {
     const item = el.querySelector(`[data-thought-id="${anchor.id}"]`);
     if (item) {
@@ -33594,10 +33604,10 @@ function drawEvents() {
         : "The world is quiet—for now.")}</div>`;
     return;
   }
-  el.innerHTML = events.map(e =>
+  writeListRows(el, events.map(e =>
     `<div class="event-item${e.important ? " important" : ""}${e.tone ? " " + e.tone : ""}" data-event-id="${e.id}"><div class="event-icon">${e.icon}</div>` +
     `<div><div class="event-text">${e.text}</div><div class="event-turn">Turn ${e.turn}</div></div></div>`
-  ).join("");
+  ));
   if (keepViewport) {
     const anchor = anchors.find(({id}) => el.querySelector(`[data-event-id="${id}"]`));
     if (anchor) {
@@ -36881,6 +36891,7 @@ function advanceUserCameraMotion(now = performance.now()) {
       (skyPan ? Math.hypot(skyPan.vx, skyPan.vy) * planetEarthRadius() : 0) +
       (skyTurn ? Math.hypot(skyTurn.vlongitude, skyTurn.vlatitude) * 80 : 0);
     if (speed > .002) {
+      cameraHandAt = now;
       const basis = spin && planetBasisNow();
       if (basis) applyPlanetBasis(planetSpin(basis, spin.axis, spin.rate * dt));
       if (skyPan) {
@@ -37068,6 +37079,9 @@ bindHeldZoom("zout", () => { takeCameraControl(true); zoomAt(skyZoomStep(1 / 1.3
 // world minimap; only the dead binding goes.
 
 // ---------------------------------------------------------------- input
+// A move of the mouse asks for a picture and `animTick` paints it: some browsers
+// send several moves a refresh, and a turn may already have painted this one.
+let dragOwesPaint = false;
 let dragState = null, dragMoved = false, rdrag = null, rdragTo = null;
 let suppressControlClick = false;
 // Civ 6 listens to the platform's secondary mouse button. Browsers expose a
@@ -37134,10 +37148,10 @@ window.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin(); dragState.controlled = true;
     }
     if (dragMoved && tetraNetDrag(dragState, dx, dy)) {
-      draw(); drawMini();
+      dragOwesPaint = true;
     } else if (dragMoved && mobiusStripDrag(dragState, dx, dy)) {
       // Ahead of Option/Alt-drag: on the strip that tips the ring.
-      draw(); drawMini();
+      dragOwesPaint = true;
     } else if (dragMoved && dragState.rotate) {
       // Option/Alt-drag is the map's camera gesture: horizontal motion turns
       // the bearing; vertical motion pitches the ground down toward a horizon.
@@ -37149,9 +37163,9 @@ window.addEventListener("pointermove", ev => {
       dragState.vrot = dragState.vrot * .55 + vr * .45;
       dragState.vtilt = dragState.vtilt * .55 + vt * .45;
       dragState.lastRot = cam.rot; dragState.lastTilt = cam.tilt; dragState.lastT = now;
-      draw(); drawMini();
+      dragOwesPaint = true;
     } else if (dragMoved && skyDragApply(dragState, dx, dy)) {
-      draw(); drawMini();
+      dragOwesPaint = true;
     } else if (dragMoved && dragState.basis) {
       // The sky above has first refusal and hands Earth back here. The same
       // pixel of drag is then the same arc at the equator, at a pole, and
@@ -37167,7 +37181,7 @@ window.addEventListener("pointermove", ev => {
       dragState.vpx = dragState.vpx * .55 + vpx * .45;
       dragState.vpy = dragState.vpy * .55 + vpy * .45;
       dragState.lastPX = ev.clientX; dragState.lastPY = ev.clientY; dragState.lastT = now;
-      draw(); drawMini();
+      dragOwesPaint = true;
     } else if (dragMoved) {
       const dvx = dx / cam.scale, dvy = dy / cam.scale / mapProjectionY();
       [cam.x, cam.y] = holdCameraInBounds(
@@ -37179,7 +37193,7 @@ window.addEventListener("pointermove", ev => {
       dragState.vx = dragState.vx * .55 + vx * .45;
       dragState.vy = dragState.vy * .55 + vy * .45;
       dragState.lastX = cam.x; dragState.lastY = cam.y; dragState.lastT = now;
-      draw(); drawMini();
+      dragOwesPaint = true;
     }
   }
   if (rdrag && ev.pointerId === rdrag.pointerId) {
@@ -39836,7 +39850,17 @@ function animationRefreshInterval(now = performance.now()) {
 const MAX_ANIMATION_PAINT_SHARE = .5;
 const MAX_GPU_OVERLAY_PAINT_SHARE = .6;
 const MAX_SPINNING_PAINT_SHARE = .75;
+// A hand on the camera (a drag, a wheel, a pinch, a throw still gliding) feels
+// every picture it does not get. While it is there the camera may use the
+// thread for every refresh, and a turn that is ready waits in `specFrame`
+// until the last one has been paid for twice over, so turns take a third of
+// the time at most: otherwise a slow computer paints turn after turn, and the globe
+// only moves under the hand when a turn does (docs/VIEWER_SMOOTHNESS.md).
+const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;
+let cameraHandAt = -Infinity, turnGivesWayUntil = 0;
+function handOnCamera(now) { return now - cameraHandAt < HAND_ON_CAMERA_MS; }
 function animationPaintInterval(now, spinning, gpuOverlay = false) {
+  if (!gpuOverlay && handOnCamera(now)) return 0;
   // Do not miss alternate refreshes because rAF arrives a fraction earlier
   // than its measured median. Only a turning world gets that small margin.
   const refresh = animationRefreshInterval(now) * (spinning ? .9 : 1);
@@ -39848,13 +39872,21 @@ function animTick(now) {
   requestAnimationFrame(animTick);
   recordPerformanceFrame(now);
   if (!state) return;
+  if (cameraZoom || touchGesture || dragState?.controlled) cameraHandAt = now;
   const userCameraMoving = advanceUserCameraMotion(now);
   const followCameraMoving = advanceCameraFollow(now);
   const cameraMoving = userCameraMoving || followCameraMoving;
   // The camera has stopped, so the chart gets the frame it was still owed.
   if (!cameraMoving && miniBehindCamera) {
-    miniBehindCamera = false;
-    drawMini(); lastMiniDraw = now;
+    if (!dragState?.controlled || now - dragState.lastT > HAND_ON_CAMERA_MS) {
+      miniBehindCamera = false;
+      drawMini(); lastMiniDraw = now;
+    }
+  }
+  if (dragOwesPaint) {
+    dragOwesPaint = gpuNeedsSettledPaint = false; lastIdleDraw = now;
+    draw(); paintMiniWithCamera(now, true);
+    return;
   }
   const spinning = spinRunning();
   const active = cameraMoving || anim.moves.size > 0 || anim.slotMoves.size > 0 || anim.floats.length > 0 ||
@@ -39895,10 +39927,11 @@ function animTick(now) {
   const cadence = animationPaintInterval(now, spinning);
   if (active && now - lastIdleDraw > cadence) {
     lastIdleDraw = now;
+    // Before the paint, which may find it needs another one.
+    gpuNeedsSettledPaint = false;
     const t0 = performance.now();
     draw();
     drawCost = drawCost * 0.85 + (performance.now() - t0) * 0.15;
-    gpuNeedsSettledPaint = false;
     // A detonation animates on the minimap too, and unlike a camera move it can
     // happen while the camera sits perfectly still — so it has to ask for the
     // repaint itself or the world map would show nothing at all.

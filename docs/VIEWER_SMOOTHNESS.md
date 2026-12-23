@@ -566,6 +566,34 @@ Priced the same day and left alone, each within the noise of an empty page:
 badge), +0.3 ms a frame, and 40 city names stamped from canvases of their own,
 +0.35 ms. A small convex clip is not the expensive kind.
 
+### The trails: a fade that costs nothing, and a batch that cost more (2026-12-22)
+
+A full page strokes each trail along a gradient, faint at its oldest point and
+full at its newest, so which way the unit walked can be read. A lean page drew
+one flat tone, to make fewer strokes. The overlay's line program now takes how
+full a step is at each end, so a lean page has the full page's fade back.
+
+A lean page paints its trails on the canvas when the overlay is off (a unit
+selected, a search) and on the flat map. It joined every trail of one owner
+and age into one path. That is fewer strokes, but such a path's bounds are the
+whole globe, and this graphics chip paints a path like that as a mask the size
+of its bounds. It is a path a trail now. 150 trails on a turning globe of
+340 px, each arm run twice:
+
+| arm | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| lean canvas, a path an owner and age | +15.3 and +20.3 (two sessions) | 42 / 48, 39 / 38 | 1.0 |
+| lean canvas, a path a trail | +1.3 | 60 / 60 | 1.0 |
+| overlay, with the fade | none measured | 60 / 60 | 1.2 |
+
+Against the full page's own painter, of the pixels 144 trails ink, 305 are
+more than 16 levels away in the overlay and 6,979 in the flat tone. What is
+left is which of two crossing trails is on top. A trail that ends where it
+began is drawn here in one tone, as before; on a full page it is not drawn at
+all, because a gradient from a point to itself paints nothing.
+
+The rule, for the next batch: join what is close together, not what is alike.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not
@@ -989,6 +1017,49 @@ Tried the same day and left out:
 - WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
   the same worlds. Not worth a browser requirement.
 
+## In a zoom the globe only moved when a turn did (2026-12-22)
+
+A frame counter counts refreshes, not pictures. On a slow computer at Max speed
+a zoom read 16 to 25 frames a second, and every picture of the globe in it was
+a turn's: a ready turn was painted on the very next frame, whatever a hand was
+doing, and the camera's own pictures were held to half of the time that was
+left, which another turn had always taken by then. The zoom moved about ten
+times a second. A fast computer was held to every other refresh by the same
+half.
+
+**The change** (`web/assets/app.js`, `handOnCamera`):
+
+- While a hand is on the camera (a drag, a wheel, a pinch, a throw still
+  gliding, and .15 s after), the camera may paint on every refresh, and a turn
+  that is ready waits in `specFrame` until the last one has been paid for twice
+  over, .4 s at most. Turns so take a third of the time. Nobody touching the
+  globe, nothing changes; automatic camera moves do not count as a hand.
+- A drag asks for its picture and gets one a refresh. It painted on every move
+  of the mouse, a third of them never seen, and the minimap with each; the
+  minimap now keeps the pace it has in a zoom.
+- City names are made again at every whole size. In a zoom that was fifty at
+  once, up to 180 ms. A picture now spends about 6 ms on them; the others wear
+  the size they have, and a name that has none yet comes a picture or two later.
+- The painted ground is not renewed while zooming out (it only gets smaller),
+  nor the terrain marks at each new detail: both wait for the camera to stop.
+
+Measured on `/test/?game=132624161` served from disk, counting only refreshes
+that show a new picture, old (the section below) and new alternating:
+
+| | before | after |
+|---|---|---|
+| lean, quarter of an M5 Max: a zoom (3 pairs) | 11 a second, longest gap 244 ms | 25 a second, 105 ms |
+| the same: a drag | 32 a second | 45 a second |
+| turns a second in the zoom, in the drag | 11, 11 | 6, 10 |
+| full effects, full speed: a zoom (2 pairs) | 33 a second | 58 a second |
+| turns a second in that zoom | 13 | 12 |
+
+Once the hand is off, the picture on the stage is pixel for pixel a fresh one,
+names included (five cameras, lean).
+
+`beta/frame_budget_test.py` (`HandOnTheCamera`) runs the turn loop, the drag and
+the names on a clock of its own; `beta/globe_patches_test.py` holds what waits.
+
 ## A zoom painted the whole globe in one frame (2026-12-22)
 
 The coasts, borders, roads and rivers are painted once into the six faces of a
@@ -1318,6 +1389,42 @@ Tried and not kept: keying each walked route's tiles once instead of on
 every frame (`drawPlanetUnitMovementTails`). In the same kind of A/B its
 allocation did not move (19.0 MB against 18.5): what the tails make is the
 geometry of the cells they cross, projected for them on every frame.
+
+## An open log was built again on every turn (2026-12-22)
+
+With AI Strategy or the event log open, a slow computer watched at 9 to 11
+frames a second; with both shut the same page runs at about 38. Each keeps up
+to 240 entries in a window that shows two of them. A turn adds a few, and
+wrote all of them again: 2,000 elements, half of the page, read from text and
+laid out for nothing (65 ms of a 130 ms turn at a quarter of an M5 Max).
+
+**The change:**
+
+- `writeListRows` (`web/assets/app_setup.js`) compares the entries by their
+  markup, which holds their id. What is there stays the same element; new ones
+  go in above, old ones come off the end. An alarm in the event log also plays
+  to its end now instead of starting over with each turn.
+- `reasonRow` writes the markup of a strategy entry out once.
+- Neither log wakes the text fitter (`hudOutsideTheFitter`): none of its rules
+  reaches into them, and it searched the whole side panel each time.
+- AI Strategy does not draw the entries out of sight while the list rests at
+  its top (`content-visibility`). Once it is scrolled, all have their real
+  height, so what is being read holds still. In the event log this gained
+  nothing, so it is not there.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, three
+pairs, old and new alternating, two seconds and a half after opening:
+
+| | before | after |
+|---|---|---|
+| AI Strategy open | 9 frames a second, longest 147 ms, 8.6 turns a second | 25, 72 ms, 13.1 |
+| event log open | 11 frames a second, longest 203 ms, 6.6 turns a second | 33, 70 ms, 13.5 |
+
+The markup after 40 turns is what a full rebuild writes, and a scrolled list
+stands on the same entry at the same pixel as before.
+
+`beta/frame_budget_test.py` (`OpenLogsKeepTheirRows`) runs 300 turns of a log
+and counts what is made.
 
 ## The clock kept the panels from resting (2026-12-08)
 

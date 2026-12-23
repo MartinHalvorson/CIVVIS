@@ -2378,11 +2378,15 @@ void main() {
     fragColor = vec4(vColor.rgb * a, a);
   }
 }`;
+// A trail runs from the first of these to the second (`trailRamp`'s own "66" and
+// "e6"), so which way the unit walked can be read off it. The line program is
+// told the second as the line's alpha and the ramp as parts of it.
+const TRAIL_FADE_FULL = 0xe6 / 255, TRAIL_FADE_FROM = 0x66 / 0xe6;
 const PLANET_GPU_OVERLAY_TAIL_VS = `#version 300 es
 layout(location=0) in vec2 aCorner;
 layout(location=1) in vec4 aSeg;
 layout(location=2) in vec4 aColor;
-layout(location=3) in float aWidth;
+layout(location=3) in vec3 aLine;
 uniform vec2 uViewport;
 uniform float uMapH;
 uniform float uDpr;
@@ -2391,7 +2395,10 @@ out vec4 vColor;
 flat out float vLen;
 flat out float vHalfW;
 flat out float vJoined;
+flat out vec2 vFade;
 void main() {
+  float aWidth = aLine.x;
+  vFade = aLine.yz;
   vec2 a = aSeg.xy;
   vec2 b = aSeg.zw;
   vec2 d = b - a;
@@ -2420,6 +2427,7 @@ in vec4 vColor;
 flat in float vLen;
 flat in float vHalfW;
 flat in float vJoined;
+flat in vec2 vFade;
 out vec4 fragColor;
 void main() {
   float dx = vLocal.x - clamp(vLocal.x, 0.0, vLen);
@@ -2430,7 +2438,9 @@ void main() {
   // drawn through, so inked twice it is a bead at every turn.
   if (vJoined > 0.5) cov *= smoothstep(-aa, aa, length(vLocal) - vHalfW);
   if (cov <= 0.001) discard;
-  float a = vColor.a * cov;
+  // As a canvas gradient does it: a straight ramp, held past its two ends.
+  float fade = clamp(mix(vFade.x, vFade.y, vLocal.x / max(vLen, 1e-4)), ${TRAIL_FADE_FROM.toFixed(4)}, 1.0);
+  float a = vColor.a * fade * cov;
   fragColor = vec4(vColor.rgb * a, a);
 }`;
 const PLANET_GPU_OVERLAY_RIM_VS = `#version 300 es
@@ -2518,12 +2528,12 @@ const planetGpuOverlayState = {
   // this one: its outline then has to be painted there too, over the wonder.
   wonderOnPage: false,
   wonder: {data: new Float32Array(16 * 12), count: 0},
-  wonderEdge: {data: new Float32Array(256 * 9), count: 0},
+  wonderEdge: {data: new Float32Array(256 * 11), count: 0},
   city: {data: new Float32Array(64 * 12), count: 0},
   // The units' flags and their health bars, in the order they are painted: a
   // unit that stands over another covers its bar as well.
   unit: {data: new Float32Array(512 * 12), count: 0},
-  tail: {data: new Float32Array(256 * 9), count: 0},
+  tail: {data: new Float32Array(256 * 11), count: 0},
 };
 function planetGpuOverlayGrow(batch, stride, extra = 1) {
   const need = (batch.count + extra) * stride;
@@ -2611,9 +2621,9 @@ function planetGpuOverlayResources(gpu) {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, tailBuf);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 36, 0); gl.vertexAttribDivisor(1, 1);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 36, 16); gl.vertexAttribDivisor(2, 1);
-    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 36, 32); gl.vertexAttribDivisor(3, 1);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 44, 0); gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 44, 16); gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 44, 32); gl.vertexAttribDivisor(3, 1);
     const rimVao = gl.createVertexArray();
     gl.bindVertexArray(rimVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
@@ -2699,12 +2709,13 @@ function planetGpuOverlayQueueWonderEdges(byWeight, lanes) {
   for (const [color, width, alpha] of lanes) {
     const c = planetGpuOverlayColor(color);
     for (const [weight, segments] of byWeight) {
-      const data = planetGpuOverlayGrow(s.wonderEdge, 9, segments.length);
+      const data = planetGpuOverlayGrow(s.wonderEdge, 11, segments.length);
       for (const [ax, ay, bx, by] of segments) {
-        const at = s.wonderEdge.count++ * 9;
+        const at = s.wonderEdge.count++ * 11;
         data[at] = ax; data[at + 1] = ay; data[at + 2] = bx; data[at + 3] = by;
         data[at + 4] = c[0]; data[at + 5] = c[1]; data[at + 6] = c[2]; data[at + 7] = c[3] * alpha;
         data[at + 8] = width * weight;
+        data[at + 9] = data[at + 10] = 1;
       }
     }
   }
@@ -2738,21 +2749,24 @@ function planetGpuOverlayQueueHealth(x, by, bw, bh, frame, frac, color, pulseAlp
   }
 }
 // `segs` is four numbers a step; `joined[i]` says step i starts where the one
-// before it ends.
-function planetGpuOverlayQueueTail(segs, trimColor, fillColor, alpha, joined = null) {
+// before it ends; `along` is two numbers a step, how far its two ends are down
+// the ramp, 0 at the trail's oldest point and 1 at its newest.
+function planetGpuOverlayQueueTail(segs, trimColor, fillColor, alpha, joined, along) {
   const n = segs.length >> 2;
   if (!n) return;
   const batch = planetGpuOverlayState.tail;
-  const data = planetGpuOverlayGrow(batch, 9, n * 2);
+  const data = planetGpuOverlayGrow(batch, 11, n * 2);
   const trim = planetGpuOverlayColor(trimColor), fill = planetGpuOverlayColor(fillColor);
   for (let pass = 0; pass < 2; pass++) {
     const c = pass === 0 ? trim : fill, width = pass === 0 ? 2.2 : 1.1;
-    const a = c[3] * alpha;
+    const a = c[3] * alpha * TRAIL_FADE_FULL, climb = 1 - TRAIL_FADE_FROM;
     for (let i = 0; i < segs.length; i += 4) {
-      const at = batch.count * 9;
+      const at = batch.count * 11, step = i >> 2;
       data[at] = segs[i]; data[at + 1] = segs[i + 1]; data[at + 2] = segs[i + 2]; data[at + 3] = segs[i + 3];
       data[at + 4] = c[0]; data[at + 5] = c[1]; data[at + 6] = c[2]; data[at + 7] = a;
-      data[at + 8] = joined?.[i >> 2] ? -width : width;
+      data[at + 8] = joined[step] ? -width : width;
+      data[at + 9] = TRAIL_FADE_FROM + climb * along[step * 2];
+      data[at + 10] = TRAIL_FADE_FROM + climb * along[step * 2 + 1];
       batch.count++;
     }
   }
@@ -2819,7 +2833,7 @@ function planetGpuOverlayDrawLines(gl, ov, gpu, batch) {
   gl.uniform1f(ov.tail.at.uMapH, MAPH);
   gl.uniform1f(ov.tail.at.uDpr, DPR);
   gl.bindBuffer(gl.ARRAY_BUFFER, ov.tailBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.count * 9), gl.STREAM_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.count * 11), gl.STREAM_DRAW);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
 }
 function planetGpuOverlayFlush() {
@@ -3379,39 +3393,52 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
     if (typeof leanEffects === "function" && leanEffects() && typeof cx !== "undefined" && cx) {
       const useGpuTails = typeof planetGpuOverlayQueueTail === "function" && planetGpuOverlayActive();
       if (useGpuTails) {
-        const segs = [], joined = [];
-        for (const group of kept.groups) {
-          const alpha = unitAlpha * group.alpha * 0.78;
-          if (!(alpha > 0)) continue;
-          segs.length = joined.length = 0;
-          for (const cells of group.trails) {
-            let prev = null, drawing = false;
-            for (let i = 0; i < cells.length; i++) {
-              const cell = cells[i];
-              const center = cell && cellByKey.centerOf(cell);
-              if (!center || center.z < minZ) { prev = null; drawing = false; continue; }
-              if (prev) {
-                if (cull && ((prev.x < -16 && center.x < -16) || (prev.x > MAPW + 16 && center.x > MAPW + 16) ||
-                             (prev.y < -16 && center.y < -16) || (prev.y > MAPH + 16 && center.y > MAPH + 16))) {
-                  drawing = false; prev = center; continue;
-                }
-                segs.push(prev.x, prev.y, center.x, center.y);
-                joined.push(drawing); drawing = true;
-              }
-              prev = center;
+        const segs = [], joined = [], along = [], run = [];
+        // A stretch in sight, which fades from its first point to its last as
+        // the full page's own does (`strokePlanetTailRoute`). One that ends
+        // where it began has no such line, and is drawn as one tone.
+        const flush = () => {
+          const first = run[0], last = run[run.length - 1];
+          const dx = last?.x - first?.x, dy = last?.y - first?.y, length2 = dx * dx + dy * dy;
+          const at = p => length2 > 1e-6 ? ((p.x - first.x) * dx + (p.y - first.y) * dy) / length2 : .75;
+          let drawing = false;
+          for (let i = 1; i < run.length; i++) {
+            const a = run[i - 1], b = run[i];
+            if (cull && ((a.x < -16 && b.x < -16) || (a.x > MAPW + 16 && b.x > MAPW + 16) ||
+                         (a.y < -16 && b.y < -16) || (a.y > MAPH + 16 && b.y > MAPH + 16))) {
+              drawing = false; continue;
             }
+            segs.push(a.x, a.y, b.x, b.y);
+            joined.push(drawing); drawing = true;
+            along.push(at(a), at(b));
           }
-          if (segs.length) planetGpuOverlayQueueTail(segs, group.trim, group.color, alpha, joined);
+          run.length = 0;
+        };
+        for (const group of kept.groups) {
+          const alpha = unitAlpha * group.alpha;
+          if (!(alpha > 0)) continue;
+          segs.length = joined.length = along.length = 0;
+          for (const cells of group.trails) {
+            for (const cell of cells) {
+              const center = cell && cellByKey.centerOf(cell);
+              if (!center || center.z < minZ) flush();
+              else run.push(center);
+            }
+            flush();
+          }
+          if (segs.length) planetGpuOverlayQueueTail(segs, group.trim, group.color, alpha, joined, along);
         }
         return;
       }
+      // A path a trail, not a path a colour: one path spread over the globe is
+      // painted as a mask the size of its bounds on some graphics processors,
+      // 20 ms a frame for 150 trails on the 4 GB laptop against under 2 so.
       let opened = false;
       for (const group of kept.groups) {
         const alpha = unitAlpha * group.alpha * 0.78;
         if (!(alpha > 0)) continue;
-        let hasSeg = false;
         for (const cells of group.trails) {
-          let prev = null, drawing = false;
+          let prev = null, drawing = false, hasSeg = false;
           for (let i = 0; i < cells.length; i++) {
             const cell = cells[i];
             const center = cell && cellByKey.centerOf(cell);
@@ -3431,11 +3458,11 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
             }
             prev = center;
           }
-        }
-        if (hasSeg) {
-          cx.globalAlpha = alpha;
-          cx.strokeStyle = group.trim; cx.lineWidth = 2.2; cx.stroke();
-          cx.strokeStyle = group.color; cx.lineWidth = 1.1; cx.stroke();
+          if (hasSeg) {
+            cx.globalAlpha = alpha;
+            cx.strokeStyle = group.trim; cx.lineWidth = 2.2; cx.stroke();
+            cx.strokeStyle = group.color; cx.lineWidth = 1.1; cx.stroke();
+          }
         }
       }
       if (opened) cx.restore();
@@ -3799,19 +3826,19 @@ function drawFlatMiniTiles(tiles, layout, visible) {
         const alpha = unitAlpha * group.alpha * 0.78;
         if (!(alpha > 0)) continue;
         if (!opened) { cx.save(); cx.lineCap = "round"; cx.lineJoin = "round"; opened = true; }
-        cx.beginPath();
-        for (const path of group.paths) {
+        cx.globalAlpha = alpha;
+        for (const path of group.paths) { // a path a trail, as on the globe
           let nearX = cam.x, nearY = cam.y;
+          cx.beginPath();
           for (let i = 0; i < path.length; i++) {
             const point = unitMapPoint(path[i], nearX, nearY);
             nearX = point.x; nearY = point.y;
             const [px, py] = mapPointToView(point);
             if (i) cx.lineTo(px, py + 7); else cx.moveTo(px, py + 7);
           }
+          cx.strokeStyle = group.trim; cx.lineWidth = 2.4; cx.stroke();
+          cx.strokeStyle = group.color; cx.lineWidth = 1.2; cx.stroke();
         }
-        cx.globalAlpha = alpha;
-        cx.strokeStyle = group.trim; cx.lineWidth = 2.4; cx.stroke();
-        cx.strokeStyle = group.color; cx.lineWidth = 1.2; cx.stroke();
       }
       if (opened) cx.restore();
       return;
@@ -3913,7 +3940,12 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
 // main-thread time. Quantizing to whole-point sprites (modelled on
 // `planetEmpireLabelSprite`) turns each stroke+fill pair into one `drawImage`.
 const CITY_TEXT_SPRITE_FONT = "system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-const cityTextSprites = { map: new Map(), measure: null };
+// A zoom passes through every size, and making fifty names again is a tenth of
+// a second on a slow computer: while a hand is on the camera a picture spends
+// CITY_TEXT_HAND_MS on them, the rest wear the size they have, and a name that
+// has none yet comes a picture or two later.
+const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0 };
+const CITY_TEXT_HAND_MS = 6;
 function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle") {
   if (!text) return;
   if (typeof document === "undefined" || typeof ctx.drawImage !== "function") {
@@ -3926,18 +3958,23 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
     return;
   }
   const type = Math.max(8, Math.ceil(size));
-  const shrink = size / type;
   const toPage = typeof ctx.getTransform === "function" ? ctx.getTransform() : null;
   const pageScale = toPage ? Math.hypot(toPage.a, toPage.b) : (typeof DPR === "number" ? DPR : 1);
   const res = Math.max(1, Math.min(3, Math.ceil(Math.max(1, pageScale) * 2) / 2));
   const lineKey = Math.round(lineWidth * 10);
   const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${text}`;
-  const map = cityTextSprites.map;
-  let sprite = map.get(id);
+  const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${text}`;
+  let sprite = map.get(id), shown = id, started = 0;
+  if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && typeof handOnCamera === "function" && handOnCamera(performance.now())) {
+    gpuNeedsSettledPaint = true;
+    sprite = map.get(shown = cityTextSprites.latest.get(kin));
+    if (!sprite) return;
+  }
   if (sprite) {
-    map.delete(id);
-    map.set(id, sprite);
+    map.delete(shown);
+    map.set(shown, sprite);
   } else {
+    started = performance.now();
     const canvas = document.createElement("canvas");
     const g = canvas.getContext("2d");
     const font = `${weight} ${type}px ${CITY_TEXT_SPRITE_FONT}`;
@@ -3962,8 +3999,9 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
     g.strokeText(text, width / 2, drawY);
     g.fillStyle = fill;
     g.fillText(text, width / 2, drawY);
-    sprite = { canvas, width, height, anchorY: drawY };
-    map.set(id, sprite);
+    sprite = { canvas, width, height, anchorY: drawY, type };
+    map.set(id, sprite); cityTextSprites.latest.set(kin, id);
+    if (cityTextSprites.latest.size > 512) cityTextSprites.latest.clear();
     const cap = typeof leanEffects === "function" && leanEffects() ? 128 : 256;
     while (map.size > cap) {
       const oldest = map.keys().next().value;
@@ -3972,8 +4010,10 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
       map.delete(oldest);
     }
   }
-  const dw = sprite.width * shrink, dh = sprite.height * shrink;
+  const shrink = size / sprite.type, dw = sprite.width * shrink, dh = sprite.height * shrink;
   ctx.drawImage(sprite.canvas, x - dw / 2, y - sprite.anchorY * shrink, dw, dh);
+  // To here, because the browser puts most of the work off until the first use.
+  if (started) cityTextSprites.spent += performance.now() - started;
 }
 
 // On an orthographic globe, a circular satellite orbit projects to an exact 2D
@@ -4228,7 +4268,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
     if (!whole) {
       const drift = frame.radius / bake.radius;
       const renew = bake.signature !== signature || (settling
-        ? Math.abs(drift - 1) > PLANET_GPU_MAP_MOVING_DRIFT && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
+        ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1) && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
         : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
       if (renew) {
         if (planetGpuMapBakeAhead(gl, map, frame, {ground, signature, radius:frame.radius, faceSize}, settling)) bake = map.bake;
@@ -4338,6 +4378,45 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
   const {texture, ...marks} = ahead;
   map.marks = texture; map.marks_ = marks; map.marksAhead = null;
   return true;
+}
+
+// The markup of one entry of the AI strategy log, made once: a turn adds a few
+// and shows 240.
+const reasonRowsMade = new WeakMap();
+function reasonRow(thought, tint) {
+  const made = reasonRowsMade.get(thought);
+  if (made?.tint === tint) return made.html;
+  const html = reasonItemHtml(thought);
+  reasonRowsMade.set(thought, {tint, html});
+  return html;
+}
+
+// A long list in the side panel: `rows` is the markup of each entry, one element
+// with its own id in it. What is there already stays where it is; only entries
+// that came or went are touched. Writing all 240 of them again on every turn
+// kept a slow computer at 7 frames a second for as long as a log was open.
+function writeListRows(el, rows) {
+  const held = el._rows && el._rows.length === el.childElementCount &&
+    el._rows.every(row => row.node.parentNode === el) ? el._rows : [];
+  const place = new Map(rows.map((html, index) => [html, index])), kept = [], gone = [];
+  let last = -1;
+  for (const row of held) {
+    const index = place.get(row.html) ?? -1;
+    if (index > last) { kept.push({index, node: row.node}); last = index; } else gone.push(row.node);
+  }
+  if (!kept.length) el.innerHTML = rows.join("");
+  else {
+    for (const node of gone) node.remove();
+    let next = 0;
+    for (const {index, node} of kept) {
+      if (index > next) node.insertAdjacentHTML("beforebegin", rows.slice(next, index).join(""));
+      next = index + 1;
+    }
+    if (next < rows.length) el.insertAdjacentHTML("beforeend", rows.slice(next).join(""));
+    if (el.childElementCount !== rows.length) el.innerHTML = rows.join("");
+  }
+  el._rows = el.childElementCount === rows.length
+    ? rows.map((html, index) => ({html, node: el.children[index]})) : null;
 }
 
 // ── deferred cross-file init ─────────────────────────────────────────────────

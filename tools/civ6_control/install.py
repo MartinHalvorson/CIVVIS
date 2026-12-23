@@ -944,6 +944,47 @@ def without_unseated_row_bonuses(config: dict) -> dict:
     return config
 
 
+AI_FIX_LINEUPS = ("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege")
+
+
+def _bench_lineup(target: Path, config: dict) -> None:
+    """Set Choose AI for a strength test through the active Create Game database."""
+    if not config.get("FiraxisSelfPlay") or not config.get("AiFixSeats"):
+        return
+    mode = (config.get("GameValues") or {}).get("CIVVIS_LINEUP")
+    if mode is None or mode == "mixed":
+        return  # Exercise the subscriber default in the ordinary comparison.
+    if mode not in AI_FIX_LINEUPS:
+        raise ValueError(f"unknown CIVVIS AI lineup {mode!r}")
+
+    # CivvisControlSetup.lua is not loaded by the front end. Run after
+    # CivvisSetup.sql, without moving the other defaults to a different order.
+    # A private trial without a subscription has no picker. Give only that
+    # case a hidden one-value parameter with the same configuration key.
+    name = "CivvisBenchLineup.sql"
+    manifest = target / "CivvisControl.modinfo"
+    text = manifest.read_text()
+    if text.count("</FrontEndActions>") != 1 or text.count("</Files>") != 1:
+        raise ValueError("missing CivvisControl front-end actions or files")
+    action = ('<UpdateDatabase id="CivvisBenchLineup">\n'
+              '\t\t\t<Properties><LoadOrder>900</LoadOrder></Properties>\n'
+              f'\t\t\t<File>{name}</File>\n\t\t</UpdateDatabase>\n\t')
+    text = text.replace("</FrontEndActions>", action + "</FrontEndActions>")
+    manifest.write_text(text.replace("</Files>", f"<File>{name}</File>\n\t</Files>"))
+    key = "ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_LINEUP'"
+    (target / name).write_text(f"""
+UPDATE Parameters SET DefaultValue = '{mode}' WHERE {key};
+INSERT INTO DomainValues (Domain, Value, Name)
+    SELECT 'CivvisBenchModes', '{mode}', '{mode}'
+    WHERE NOT EXISTS (SELECT 1 FROM Parameters WHERE {key});
+INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGroup,
+                        ConfigurationId, GroupId, Visible)
+    SELECT 'CivvisBenchLineup', 'Choose AI', 'CivvisBenchModes', '{mode}', 'Game',
+           'CIVVIS_LINEUP', 'AdvancedOptions', 0
+    WHERE NOT EXISTS (SELECT 1 FROM Parameters WHERE {key});
+""")
+
+
 def _write_mod(target: Path, config: dict) -> None:
     """Materialize a fully configured control mod into a writable directory."""
     target.mkdir(parents=True, exist_ok=True)
@@ -1069,6 +1110,8 @@ def _write_mod(target: Path, config: dict) -> None:
             for name, script in scripts.items():
                 (target / name).write_bytes(script)
         modinfo.write_text(text)
+    else:
+        _bench_lineup(target, config)
     # Kept beside the scripts so the active settings are readable in the
     # install without reading a whole script.
     # ⚠⚠ THE RUN TAG IN THIS FILE IS THE GAME LOCK'S IDENTITY. `gamelock.foreign_run`
