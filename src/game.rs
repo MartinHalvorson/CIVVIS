@@ -1386,6 +1386,34 @@ pub(crate) struct SeatGift {
     pub settlers: usize,
     pub builders: usize,
     pub space: f64,
+    /// Factors on what the seat's own AI thinks a yield is worth, and on its
+    /// citizens' weights, by turn window.
+    pub price: Vec<(u32, u32, Yields)>,
+    pub citizen: Vec<(u32, u32, Yields)>,
+    pub no_god_king: bool,
+    pub growth_envoys: bool,
+}
+
+/// The product of every window of `list` that holds `turn`.
+pub(crate) fn gift_factors(list: &[(u32, u32, Yields)], turn: u32) -> Option<Yields> {
+    let mut out: Option<Yields> = None;
+    for (_, _, y) in list.iter().filter(|(from, to, _)| (*from..*to).contains(&turn)) {
+        let o = out.get_or_insert(Yields {
+            food: 1.0,
+            production: 1.0,
+            gold: 1.0,
+            science: 1.0,
+            culture: 1.0,
+            faith: 1.0,
+        });
+        o.food *= y.food;
+        o.production *= y.production;
+        o.gold *= y.gold;
+        o.science *= y.science;
+        o.culture *= y.culture;
+        o.faith *= y.faith;
+    }
+    out
 }
 
 pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
@@ -1400,7 +1428,38 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
             let (from, to) = window.split_once('-').expect("window is from-to");
             let (from, to) = (from.parse().expect("turn"), to.parse().expect("turn"));
             let mut yields = Yields::default();
+            if let Some((list, name)) = key
+                .strip_prefix("price_")
+                .map(|name| (0, name))
+                .or_else(|| key.strip_prefix("citizen_").map(|name| (1, name)))
+            {
+                let mut factor = Yields {
+                    food: 1.0,
+                    production: 1.0,
+                    gold: 1.0,
+                    science: 1.0,
+                    culture: 1.0,
+                    faith: 1.0,
+                };
+                match name {
+                    "science" => factor.science = value,
+                    "production" => factor.production = value,
+                    "food" => factor.food = value,
+                    "culture" => factor.culture = value,
+                    "gold" => factor.gold = value,
+                    "faith" => factor.faith = value,
+                    _ => panic!("unknown price {name}"),
+                }
+                if list == 0 {
+                    gift.price.push((from, to, factor));
+                } else {
+                    gift.citizen.push((from, to, factor));
+                }
+                continue;
+            }
             match key {
+                "noking" => gift.no_god_king = value > 0.0,
+                "envoys" => gift.growth_envoys = value > 0.0,
                 "housing" => gift.housing = value,
                 "amenities" => gift.amenities = value as i64,
                 "trade" => gift.trade = value as i64,

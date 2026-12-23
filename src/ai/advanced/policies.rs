@@ -231,6 +231,11 @@ impl AdvancedAi {
     /// empire with a Holy Site or a Faith wonder reaches the price on its own
     /// and keeps its slot for the plan's cards.
     pub(crate) fn pantheon_faith_card_pays(&self, g: &Game, pid: usize) -> bool {
+        if crate::game::seat_gift()
+            .is_some_and(|gift| gift.no_god_king && g.is_handicap_exempt(pid))
+        {
+            return false;
+        }
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         let Some(player) = g.players.get(pid) else {

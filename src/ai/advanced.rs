@@ -4341,6 +4341,8 @@ pub struct AdvancedAi {
     /// nothing and reproduces the pre-`research_economy` ordering exactly, so a
     /// direct unit-test call to `yield_value` is unaffected.
     research_weight: f64,
+    /// Experiment only: this turn's factors on `yield_value`; see `seat_gift`.
+    price_factors: Option<Yields>,
     /// Half the best `campus_building_science_pct` the RULESET offers, and the
     /// printed Science of the whole Campus chain. Both are ruleset constants,
     /// cached once per decision beside `research_weight` rather than rescanned
@@ -14433,6 +14435,17 @@ impl AdvancedAi {
         } else {
             culture
         };
+        let (food, prod, gold, science, culture, faith) = match self.price_factors {
+            Some(f) => (
+                food * f.food,
+                prod * f.production,
+                gold * f.gold,
+                science * f.science,
+                culture * f.culture,
+                faith * f.faith,
+            ),
+            None => (food, prod, gold, science, culture, faith),
+        };
         yields.food * food
             + yields.production * prod
             + yields.gold * gold
@@ -23711,6 +23724,9 @@ impl AdvancedAi {
         // reads this one number, so the horizon cannot drift between the
         // production ordering, the citizen governor, and the search evaluator.
         self.refresh_research_weight(g);
+        self.price_factors = crate::game::seat_gift()
+            .filter(|_| g.is_handicap_exempt(pid))
+            .and_then(|gift| crate::game::gift_factors(&gift.price, g.turn));
         // `denial-spies-count-their-losses`: the base production fallback
         // reads this. See `advanced/denial_spies_count_their_losses.rs`.
         self.base.spy_training_paused = self.spy_losses_pause_training(g);
