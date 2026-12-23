@@ -36,6 +36,7 @@ fn stored_city_matches_fields(stored: &City, city: &City) -> bool {
         && stored.encampment_pillaged == city.encampment_pillaged
         && stored.buildings == city.buildings
         && stored.pillaged_buildings == city.pillaged_buildings
+        && stored.ruined == city.ruined
         && stored.districts.0 == city.districts.0
         && stored.wonders == city.wonders
         && stored.owned_tiles == city.owned_tiles
@@ -430,7 +431,7 @@ impl Game {
             }
         }
         s.water = Self::city_housing_floor(fresh, coastal, has_aqueduct);
-        if self.city_has_palace(city) {
+        if self.palace_works(city) {
             s.buildings += tables.palace_housing;
         }
         // Single pass over owned tiles: skip zero-housing improvements before
@@ -514,7 +515,7 @@ impl Game {
             }
         }
         if !city.wonders.is_empty() {
-            for wonder in city.wonders.keys() {
+            for (wonder, _) in city.working_wonders() {
                 s.buildings += tables.wonder_housing(*wonder);
             }
         }

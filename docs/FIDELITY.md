@@ -1133,6 +1133,30 @@ Water Mill had it pillaged. The host offered the repair on 180 of 182 readings,
 at a quarter of the price, and three Monuments stayed broken for 39, 50 and 64
 turns.
 
+**A ruined Palace or Wonder pays nothing.** A strike pillages both, which
+nothing else does. In 16 of 60 logged games a city of ours had one. The Palace
+stops giving its yields, 1 Housing and 2 Amenities, though the city is still the
+Capital. A Wonder's effects stop in its own city (Machu Picchu's Gold,
+Stonehenge's Faith, the Colosseum's Amenity) and across the empire: Favor from
+three city-states we led fell from 6 to 3 on the turn Országház was ruined.
+We went on counting them all. On 755 city-turns with such a ruin, the share of
+yields forecast exactly:
+
+| | Before | After |
+|---|---|---|
+| Gold | 19% | 54% |
+| Culture | 18% | 53% |
+| Faith | 56% | 89% |
+| Science | 32% | 60% |
+| Production | 33% | 54% |
+| Food | 76% | 76% |
+| Loyalty | 88% | 87% |
+
+`City::ruined` holds them, apart from `pillaged_buildings`, whose readers look
+every name up among the ordinary buildings. The host does offer a ruined Wonder
+for repair, at its whole price with nothing in the bank (1,872 readings), and
+never a ruined Palace (643). The board does not offer the Wonder's repair yet.
+
 `City::center_pillaged` holds the ruin. Only the live board sets it so far: the
 simulator's own nuclear strike still leaves the City Center standing and the
 city's health as it was. Not known: what health a city has the turn its center

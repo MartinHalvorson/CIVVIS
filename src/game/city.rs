@@ -2243,6 +2243,22 @@ pub(super) struct CityTileYieldContext {
     city_mine_quarry_production: f64,
 }
 
+impl City {
+    /// Its Wonders that pay: every one it has but those in `ruined`.
+    #[inline]
+    pub(crate) fn working_wonders(&self) -> impl Iterator<Item = (&Name, &Pos)> {
+        let whole = self.ruined.is_empty();
+        self.wonders
+            .iter()
+            .filter(move |(wonder, _)| whole || !self.ruined.contains(*wonder))
+    }
+
+    #[inline]
+    pub(crate) fn wonder_works(&self, wonder: &Name) -> bool {
+        self.wonders.contains_key(wonder) && !self.ruined.contains(wonder)
+    }
+}
+
 impl Game {
     // -------------------------------------------------------- city helpers
 
@@ -3154,7 +3170,7 @@ impl Game {
         if !city.wonders.is_empty() {
             let w_slots = &tables.wonder_tile_yield_slot;
             let w_entries = &tables.wonder_tile_yield_entries;
-            for wonder in city.wonders.keys() {
+            for (wonder, _) in city.working_wonders() {
                 let Some(slot) = w_slots.get(wonder.id() as usize).copied().flatten() else {
                     continue;
                 };
@@ -5252,9 +5268,8 @@ impl Game {
         }
         if !city.wonders.is_empty() {
             let city_wonder_effect = |effect: Name| {
-                city.wonders
-                    .keys()
-                    .map(|wonder| {
+                city.working_wonders()
+                    .map(|(wonder, _)| {
                         self.rules.wonders[wonder]
                             .effects
                             .get_name(effect)
@@ -6821,7 +6836,7 @@ impl Game {
     #[inline(never)]
     fn add_city_wonders_non_regional_yields(&self, city: &City, ys: &mut Yields) {
         let tables = worked_yield_tables(&self.rules);
-        for &wonder in city.wonders.keys() {
+        for (&wonder, _) in city.working_wonders() {
             if let Some(wy) = tables.wonder_non_regional_yield(wonder) {
                 ys.add(wy);
             } else if (wonder.id() as usize) >= tables.wonder_non_regional_slot.len() {
@@ -7567,7 +7582,7 @@ impl Game {
         let mut local_sci = 0.0;
         let mut local_cul = 0.0;
         let mut local_faith = 0.0;
-        for &wonder in city.wonders.keys() {
+        for (&wonder, _) in city.working_wonders() {
             if let Some(row) = tables.wonder_local_pct_of(wonder) {
                 local_prod += row[0];
                 local_sci += row[1];
@@ -7610,11 +7625,7 @@ impl Game {
                 .cities
                 .values()
                 .filter(|source| source.owner == city.owner)
-                .find(|source| {
-                    source
-                        .wonders
-                        .contains_key(&names.amundsen_scott_research_station)
-                })
+                .find(|source| source.wonder_works(&names.amundsen_scott_research_station))
             {
                 let required = self.rules.wonders[names.amundsen_scott_research_station]
                     .effects
@@ -7846,7 +7857,9 @@ impl Game {
             };
         let has_palace = self.city_has_palace(city);
         if has_palace {
-            ys.add(tables.palace_yields);
+            if !city.ruined.contains(&crate::name!("palace")) {
+                ys.add(tables.palace_yields);
+            }
             if has_policy_effects {
                 if let Some(fp) = fast_policies {
                     ys.gold += fp.capital_gold;
@@ -7981,7 +7994,7 @@ impl Game {
         ys.add(iys);
         if incoming_routes > 0.0
             && !city.wonders.is_empty()
-            && city.wonders.contains_key(&names.university_of_sankore)
+            && city.wonder_works(&names.university_of_sankore)
         {
             ys.science += incoming_routes
                 * self.rules.wonders[names.university_of_sankore]
@@ -8291,6 +8304,12 @@ impl Game {
     /// after that city is captured it moves to another owned city. City-states
     /// likewise have a Palace even though their city is not an original
     /// capital for Domination Victory purposes.
+    /// Whether `city` has the Palace and a nuclear strike has not ruined it.
+    #[inline]
+    pub(super) fn palace_works(&self, city: &City) -> bool {
+        self.city_has_palace(city) && !city.ruined.contains(&crate::name!("palace"))
+    }
+
     pub(crate) fn city_has_palace(&self, city: &City) -> bool {
         if !self.observed_city_palaces.is_empty() {
             if let Some(&has_palace) = self.observed_city_palaces.get(&city.id) {

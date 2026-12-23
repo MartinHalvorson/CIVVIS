@@ -7565,6 +7565,12 @@ pub struct City {
     pub building_eras: BTreeMap<Name, usize>,
     #[serde(default)]
     pub pillaged_buildings: BTreeSet<Name>,
+    /// Wonders of this city, and its `palace`, that a nuclear strike left
+    /// pillaged. They stand and still count as ours, and pay nothing. Apart
+    /// from `pillaged_buildings` because every reader of that looks its names
+    /// up among the ordinary buildings.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub ruined: BTreeSet<Name>,
     #[serde(default)]
     pub districts: Districts,
     #[serde(default)]
@@ -17271,7 +17277,7 @@ impl Game {
         };
         if let Some(kind) = kilwa_kind {
             if (!city.wonders.is_empty() || self.cities.player_has_any_wonder(pid))
-                && (city.wonders.contains_key(&crate::name!("kilwa_kisiwani"))
+                && (city.wonder_works(&crate::name!("kilwa_kisiwani"))
                     || self
                         .empire_wonder_effect(pid, crate::name!("suzerain_type_empire_bonus_pct"))
                         != 0.0)
@@ -17596,8 +17602,8 @@ impl Game {
                         .cities
                         .values()
                         .filter(|city| city.owner == pid && !city.wonders.is_empty())
-                        .flat_map(|city| city.wonders.keys())
-                        .map(|wonder| {
+                        .flat_map(|city| city.working_wonders())
+                        .map(|(wonder, _)| {
                             self.rules.wonders[wonder]
                                 .effects
                                 .get_name(effect_name)
@@ -17622,7 +17628,7 @@ impl Game {
             .values()
             .filter(|city| city.owner == pid && !city.wonders.is_empty())
         {
-            for wonder in city.wonders.keys() {
+            for (wonder, _) in city.working_wonders() {
                 for (name, value) in self.rules.wonders[wonder].effects.iter_named() {
                     *aggregate.entry(name).or_default() += value;
                 }
@@ -17663,9 +17669,8 @@ impl Game {
     }
 
     fn city_wonder_effect(&self, city: &City, effect: &str) -> f64 {
-        city.wonders
-            .keys()
-            .map(|wonder| {
+        city.working_wonders()
+            .map(|(wonder, _)| {
                 self.rules.wonders[wonder]
                     .effects
                     .get(effect)
@@ -19952,3 +19957,6 @@ mod rule_counters_hot_mask_tests {
         assert_eq!(roundtrip.get("great_person:library_science"), Some(&2));
     }
 }
+
+#[cfg(test)]
+mod ruined_wonder_tests;

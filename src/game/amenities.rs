@@ -1824,7 +1824,7 @@ impl Game {
                 if source.wonders.is_empty() {
                     continue;
                 }
-                for (&wonder, &position) in &source.wonders {
+                for (&wonder, &position) in source.working_wonders() {
                     let Some(entry) = tables.wonder_entry(wonder) else {
                         let spec = &self.rules.wonders[wonder];
                         if spec.regional_range > 0
@@ -2658,7 +2658,7 @@ impl Game {
                 if source.wonders.is_empty() {
                     continue;
                 }
-                for (wonder, &position) in &source.wonders {
+                for (wonder, &position) in source.working_wonders() {
                     let spec = &self.rules.wonders[wonder];
                     if spec.regional_range > 0 {
                         regional_amenity_wonders.push((
@@ -2886,7 +2886,7 @@ impl Game {
         let tiles = self.map.tiles.values().as_slice();
         let cached_adj = self.map.cached_neighbor_indices();
         let mut extra = 0.0_f64;
-        for (wonder, position) in &city.wonders {
+        for (wonder, position) in city.working_wonders() {
             if !tables
                 .wonder_entry(*wonder)
                 .is_none_or(|w| w.has_special_amenity)
@@ -3037,7 +3037,7 @@ impl Game {
             .rules
             .amenity_rule_tables
             .get_or_init(|| AmenityRuleTables::build(&self.rules));
-        supply += if self.city_has_palace(city) {
+        supply += if self.palace_works(city) {
             tables.palace_amenity
         } else {
             0.0
@@ -3228,7 +3228,7 @@ impl Game {
             supply += self.regional_wonder_effects(city).1;
         }
         if !city.wonders.is_empty() {
-            for wonder in city.wonders.keys() {
+            for (wonder, _) in city.working_wonders() {
                 if let Some(wentry) = tables.wonder_entry(*wonder) {
                     supply += wentry.local_amenity;
                 } else {
@@ -3672,6 +3672,9 @@ impl Game {
                 for (&w, p) in &c.wonders {
                     oc = (oc ^ (u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64))).key_mix();
                 }
+            }
+            for ruin in &c.ruined {
+                oc = (oc ^ (1u64 << 63) ^ u64::from(ruin.id())).key_mix();
             }
             if any_amenity_religion && !c.pressure.is_empty() {
                 if let Some(rel) = self.city_religion(c) {
@@ -4413,7 +4416,7 @@ impl Game {
                     if source.wonders.is_empty() {
                         continue;
                     }
-                    for (wonder, position) in &source.wonders {
+                    for (wonder, position) in source.working_wonders() {
                         let spec = &self.rules.wonders[wonder];
                         if spec.regional_range > 0
                             && self.wdist(*position, site) <= spec.regional_range
