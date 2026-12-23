@@ -453,6 +453,8 @@
   .rank-name small { margin-left: 6px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
   .rank-value { color: #fff; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
   .rank-value small { margin-left: 4px; color: var(--faint); font-size: 11px; font-weight: 400; }
+  .rank-value .rank-par { margin-left: 8px; color: var(--muted); }
+  .rank-row.is-few { opacity: 0.55; }
   .rank-more { margin-top: 8px; padding: 5px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease; }
   .rank-more:hover, .rank-more:focus-visible { border-color: var(--accent); background: var(--panel-raised); color: #fff; }
   /* Why a civ wins (operator, 2026-11-24: "add a note that winningest civs
@@ -1226,7 +1228,7 @@
           </section>
           <section class="res-section rank-card" id="rank-civs-self" hidden aria-labelledby="rank-civs-self-title">
             <h3 class="rank-title" id="rank-civs-self-title">CIVVIS self-play</h3>
-            <p class="rank-sub">Win rate as each civ, every seat a CIVVIS AI agent.</p>
+            <p class="rank-sub">Win rate as each civ, every seat a CIVVIS AI agent. Par: 16.7%, one seat in six.</p>
             <ol class="rank-list"></ol>
             <button type="button" class="rank-more" hidden></button>
             <details class="fine">
@@ -2321,7 +2323,10 @@
     // from one day on (`since`), and the line under the title repeats it; a
     // table over every level names the highest level a civ has won at
     // beside it instead.
-    const civRow = (i, name, wins, losses, title) => {
+    // A civ with fewer than ten games is faint and stands after the others,
+    // without a place: one game won put India first, at 100%.
+    const thin = (item) => Number(item.dataset.civGames) < 10;
+    const civRow = (i, name, wins, losses, title, par) => {
       const n = wins + losses, ci = wilson(wins, n);
       const item = el("li", "rank-row");
       item.dataset.civName = String(name).toLowerCase();
@@ -2329,11 +2334,13 @@
       item.dataset.civLower = String(ci ? ci[0] : 0);
       item.dataset.civGames = String(n);
       item.dataset.civOrig = String(i);
-      item.title = title + ciText(wins, n);
+      item.title = title + ciText(wins, n) + (par === undefined ? "" : ". Par " + (100 * par).toFixed(1) + "%");
+      item.classList.toggle("is-few", thin(item));
       item.append(el("span", "rank-n", String(i + 1)));
       const label = el("span", "rank-name", name);
       const figure = el("span", "rank-value", (100 * wins / (wins + losses)).toFixed(1) + "%");
       figure.append(el("small", "", fmt(wins) + "\u2013" + fmt(losses)));
+      if (par !== undefined) figure.append(el("small", "rank-par", "par " + (100 * par).toFixed(1) + "%"));
       item.append(label, figure);
       return item;
     };
@@ -2356,14 +2363,14 @@
         } else if (sortMode === "games") {
           copy.sort((a, b) => Number(b.dataset.civGames) - Number(a.dataset.civGames) || Number(b.dataset.civRate) - Number(a.dataset.civRate) || Number(a.dataset.civOrig) - Number(b.dataset.civOrig));
         }
-        return copy;
+        return [...copy.filter((item) => !thin(item)), ...copy.filter(thin)];
       };
       const apply = () => {
         const q = input.value.trim().toLowerCase();
         const sorted = ordered();
         const matching = q ? sorted.filter((item) => item.dataset.civName.includes(q)) : sorted;
         const shownRows = q || expanded || !top ? matching : matching.slice(0, top);
-        shownRows.forEach((item, idx) => { item.querySelector(".rank-n").textContent = String(idx + 1); });
+        shownRows.forEach((item, idx) => { item.querySelector(".rank-n").textContent = thin(item) ? "" : String(idx + 1); });
         listBox.replaceChildren(...shownRows);
         emptyNote.hidden = matching.length > 0;
         if (!matching.length) emptyNote.textContent = "No civilizations match “" + input.value.trim() + "”.";
@@ -2371,7 +2378,7 @@
       };
       for (const [id, label, tipText] of [
         ["rate", "Win rate", "Sort by raw win rate"],
-        ["lower", "95% CI low", "Sort by lower bound of the 95% Wilson confidence interval"],
+        ["lower", "Surest", "Sort by the low end of the 95% range: a high rate over few games comes lower"],
         ["games", "Games", "Sort by games played"],
       ]) {
         const b = el("button", "", label);
@@ -2392,13 +2399,14 @@
       tools.append(input, sortSeg);
       card.insertBefore(tools, listBox);
       listBox.after(emptyNote);
+      apply();
     };
     const civs = data.civs;
     if (civs && Array.isArray(civs.rows) && civs.rows.length) {
       const card = document.getElementById("rank-civs");
       const rows = civs.rows.map((c, i) => {
         const item = civRow(i, c.name, c.wins, c.losses, c.name + ": " + plural(c.wins, "win", "wins") + ", " + plural(c.losses, "loss", "losses")
-          + (Array.isArray(c.won) && c.won.length ? ". Won: " + c.won.join(", ") : ""));
+          + (Array.isArray(c.won) && c.won.length ? ". Won: " + c.won.join(", ") : ""), typeof c.par === "number" ? c.par : undefined);
         if (!civs.level && c.best) item.querySelector(".rank-name").append(el("small", "", "Lv " + c.best));
         return item;
       });
@@ -2410,9 +2418,22 @@
       sub.textContent = "Win rate as each civ" + (civs.since ? ", since " : "");
       if (civs.since) sub.append(el("span", "rank-day", civs.since));
       sub.append(".");
+      // Two questions: do the civs differ, and is one of them the best?
+      // (`research_page.spread`)
+      const spread = civs.spread, [first] = spread && Array.isArray(spread.clear) ? spread.clear.map((name) => civs.rows.find((c) => c.name === name)).filter(Boolean) : [];
+      if (spread && typeof spread.odds === "number") {
+        sub.append(" Par: what the same weeks\u2019 games won.");
+        const rate = first && first.wins / (first.wins + first.losses);
+        sub.prepend(el("b", "civ-says", first
+          ? first.name + " wins " + (rate > first.par ? "more" : "less") + " often than luck explains: " + pct(rate) + ", par " + pct(first.par) + "."
+          : spread.odds < 0.05 ? "Some civs win more: the rates spread wider than luck gives. No one civ clearly leads."
+            : "No civ clearly wins more: the rates spread no wider than luck gives."));
+      }
       card.querySelector("[data-rank-note]").textContent = plural(civs.games, "finished game", "finished games")
         + (civs.through ? " through " + civs.through : "") + "; "
         + civs.winners + " of " + plural(civs.played, "civ", "civs") + " played have won."
+        + (spread ? " Par is the win rate of the games begun the same week with the same victories on; luck is judged over the "
+          + plural(spread.tested, "civ", "civs") + " with " + fmt(spread.least) + " games or more. A civ with under ten stands last." : "")
         + " A loss is a rival\u2019s victory, our elimination, or a game conceded early;"
         + " a game stopped any other way is not counted."
         + (civs.unattributed_wins ? " " + plural(civs.unattributed_wins, "win is", "wins are")
@@ -2423,6 +2444,9 @@
     if (selfCivs) {
       const card = document.getElementById("rank-civs-self");
       const TOP = 25;
+      const [most, least] = [selfCivs.rows[0], selfCivs.rows[selfCivs.rows.length - 1]];
+      if (most !== least) card.querySelector(".rank-sub").prepend(el("b", "civ-says",
+        most[0] + " wins most, " + pct(most[2] / most[1]) + "; " + least[0] + " least, " + pct(least[2] / least[1]) + "."));
       const rows = selfCivs.rows.map(([name, seats, wins], i) => civRow(i, name, wins, seats - wins,
         name + ": " + plural(wins, "win", "wins") + " in " + plural(seats, "seat", "seats")));
       const listBox = card.querySelector(".rank-list");

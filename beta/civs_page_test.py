@@ -126,6 +126,36 @@ class TheOrderOfThePage(unittest.TestCase):
         # Too few later games to set it against.
         self.assertIsNone(said((2000, 300), (20, 0), odds=0.01))
 
+    def test_the_civs_say_whether_the_civ_matters_and_a_thin_one_stands_last(self):
+        names = ["Lucky", *(f"Civ {n}" for n in range(12))]
+        def drawn(width=1280, **spread):
+            civs = {"level": 8, "since": "2026-11-16", "games": 700, "wins": 90, "unfinished": 0, "unattributed_wins": 0, "played": 13, "winners": 13,
+                    "through": "2026-12-22", "spread": {"least": 30, "tested": 12, **spread},
+                    "rows": [{"civ": "X", "name": name, "wins": 1 if name == "Lucky" else 14 - at, "losses": 0 if name == "Lucky" else 40, "best": 8, "won": [], "par": 0.157}
+                             for at, name in enumerate(names)]}
+            mine = {"batches": [], "civs": {"rows": [["Poland", 1000, 270], ["Rome", 1000, 160], ["Mali", 1000, 83]], "seats": 3000, "batches": 1, "from": "2026-12-01", "to": "2026-12-02"}}
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-winning-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            page.write_text(civs_page.fill(PAGE, {"civs": civs, "games": None, "policy_tech": None, "self_play": mine, "build_orders": None}), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return json.loads(dev.evaluate("""(() => { const sort = {}, rows = () => [...document.querySelectorAll("#rank-civs .rank-row")].map((r) => [r.querySelector(".rank-n").textContent, r.querySelector(".rank-name").textContent]);
+              for (const b of document.querySelectorAll("#rank-civs .civ-seg button")) { b.click(); sort[b.textContent] = [rows()[0], rows().pop()]; }
+              return JSON.stringify({ say: document.querySelector("#rank-civs .civ-says").textContent, self: document.querySelector("#rank-civs-self .civ-says").textContent,
+                sort, first: document.querySelector("#rank-civs .rank-value").textContent, few: document.querySelectorAll("#rank-civs .is-few").length,
+                over: document.documentElement.scrollWidth - document.documentElement.clientWidth }); })()"""))
+        seen = drawn(odds=0.0065, clear=[])
+        self.assertEqual(seen["say"], "Some civs win more: the rates spread wider than luck gives. No one civ clearly leads.")
+        self.assertEqual(seen["self"], "Poland wins most, 27%; Mali least, 8.3%.")
+        # One game won is 100%, and leads no order: it stands last, unplaced.
+        self.assertEqual(set(seen["sort"]), {"Win rate", "Surest", "Games"})
+        for order, (first, last) in seen["sort"].items():
+            self.assertEqual((first, last), (["1", "Civ 0"], ["", "Lucky"]), order)
+        self.assertEqual((seen["few"], seen["first"]), (1, "24.5%13\u201340par 15.7%"))
+        self.assertEqual(drawn(odds=0.4, clear=[])["say"], "No civ clearly wins more: the rates spread no wider than luck gives.")
+        self.assertEqual(drawn(odds=0.001, clear=["Civ 0"])["say"], "Civ 0 wins more often than luck explains: 25%, par 16%.")
+        self.assertLessEqual(drawn(320, odds=0.4, clear=[])["over"], 0)
+
     def test_the_build_orders_say_whether_one_is_better_and_show_each_rate_s_range(self):
         def drawn(clear, width=1280, apart=1):
             orders = {"level": 8, "games": 1000, "wins": 90, "finished": 1000, "from": "2026-10-31", "to": "2026-12-22", "depth": 8,
