@@ -42,8 +42,9 @@ rank on the games themselves, as the page's self-play times are), the same
 three for the time of one turn (a game's seconds over the turn it ended on),
 which does not move with how long the games happened to run, the middle
 game's length in turns, and the Civilization VI levels played. The benchmark's
-reading is the same summary over the last seven days (`week`), set against
-the first seven days of the record (`first`).
+reading is the same summary over the last seven days, and over as many whole
+days more as it takes to hold `WINDOW_GAMES` games (`week`), set against the
+first seven days of the record (`first`).
 
 Like every page's figures this is worked out when the site is published, from
 the ledger as it stands then, so a finished game is on the chart with the
@@ -80,6 +81,16 @@ MIN_GAMES = 3
 
 #: The days the benchmark's reading counts, back from the newest game's.
 WINDOW_DAYS = 7
+
+#: And the games it holds at least: in a week with fewer it reaches further
+#: back, a whole day at a time. On 2026-12-22 the last seven days held twenty
+#: games, seventeen of them of one day that ran at a third of the usual speed,
+#: and the reading doubled from 13.3 to 27.6 minutes overnight.
+WINDOW_GAMES = 50
+
+#: How far back it reaches for them: games from before a long stop are not how
+#: fast the lane plays now.
+REACH_DAYS = 28
 
 #: How a game that counts ended: in a victory, ours or a rival's.
 COMPLETE = {"win", "rival_victory"}
@@ -251,6 +262,19 @@ def summary(games: list[dict]) -> dict:
     return out
 
 
+def reading(games: list[dict], day: str) -> list[dict]:
+    """The games the benchmark's reading is of as it stood on `day`: those of
+    the `WINDOW_DAYS` days to it, and of the days before them until there are
+    `WINDOW_GAMES`, no more than `REACH_DAYS` back. `games` are in the order of
+    their days. A day is in it whole or not at all."""
+    held = [game for game in games if game["day"] <= day]
+    back = lambda days: (datetime.date.fromisoformat(day) - datetime.timedelta(days=days - 1)).isoformat()
+    since = back(WINDOW_DAYS)
+    if held:
+        since = min(since, max(back(REACH_DAYS), held[-min(len(held), WINDOW_GAMES)]["day"]))
+    return [game for game in held if game["day"] >= since]
+
+
 def by_hand(source: pathlib.Path) -> float | None:
     """The seconds of one game played by hand: the newest reading of the
     speed timeline's first stop, the one every multiplier is measured
@@ -273,11 +297,10 @@ def record(
 
     `days` are the days with `MIN_GAMES` games or more, oldest first, each a
     `summary` under its `day`, with the benchmark's reading as it stood that
-    day (`lately`: the games of the `WINDOW_DAYS` days to it, the middle one's
-    seconds and the middle one's seconds a turn). `week` is that reading now, the summary
-    of the last `WINDOW_DAYS` days back from the newest game's, and `first`
-    the summary of the first `WINDOW_DAYS` days of the record, each with the
-    days it spans (`from`, `to`). `all` counts every game, and the games left
+    day (`lately`: how many games it holds, the middle one's seconds and the
+    middle one's seconds a turn, and the days it spans; see `reading`). `week`
+    is that reading now, and `first` the summary of the first `WINDOW_DAYS`
+    days of the record, each with the days it spans (`from`, `to`). `all` counts every game, and the games left
     out for having no time (`untimed`). `by_hand` is the seconds of a game
     played by hand, for the multiplier.
     """
@@ -291,30 +314,30 @@ def record(
     span = datetime.timedelta(days=WINDOW_DAYS - 1)
 
     def lately(day: str) -> list:
-        since = (datetime.date.fromisoformat(day) - span).isoformat()
-        read = summary([game for game in games if since <= game["day"] <= day])
-        return [read["games"], read["p"][1], read["a_turn"][1] if read["a_turn"] else None]
+        held = reading(games, day)
+        read = summary(held)
+        spans = (datetime.date.fromisoformat(day) - datetime.date.fromisoformat(held[0]["day"])).days + 1
+        return [read["games"], read["p"][1], read["a_turn"][1] if read["a_turn"] else None, spans]
 
     days = [
         {"day": day, **summary(played), "lately": lately(day)}
         for day, played in sorted(by_day.items())
         if len(played) >= MIN_GAMES
     ]
-    since = (datetime.date.fromisoformat(newest) - span).isoformat()
     until = (datetime.date.fromisoformat(oldest) + span).isoformat()
 
-    def window(start: str, end: str) -> dict:
-        held = [game for game in games if start <= game["day"] <= end]
+    def window(held: list[dict]) -> dict:
         return {"from": held[0]["day"], "to": held[-1]["day"], **summary(held)}
 
     return {
         "percentiles": PERCENTILES,
         "min_games": MIN_GAMES,
         "window_days": WINDOW_DAYS,
+        "window_games": WINDOW_GAMES,
         "by_hand": hand,
         "days": days,
-        "week": window(since, newest),
-        "first": window(oldest, until),
+        "week": window(reading(games, newest)),
+        "first": window([game for game in games if game["day"] <= until]),
         "all": {"games": len(games), "from": oldest, "to": newest, "untimed": untimed, "clocked": sum(1 for game in games if game["clocked"])},
     }
 
