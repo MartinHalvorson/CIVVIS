@@ -43,6 +43,9 @@ def play(job):
     c, name = X["cells"][cell], f"/tmp/x-{cell}-{arm}-{seed}"
     here = f"/tmp/rev-{arm}" if X.get("revs") else None
     genome = name + ".genome"
+    if X.get("drops"):  # arms given as the base genome less some rules
+        gone = set(X["drops"][arm])
+        X["arms"][arm] = {k: [t for t in v if t not in gone] if isinstance(v, list) and k != "ledger_withheld" else v for k, v in X["base_genome"].items()}
     json.dump({"genome_treatments": X["arms"][arm]}, open(genome, "w"))
     if X.get("revs") and arm not in BINS:
         return
@@ -124,7 +127,7 @@ for tag in X.get("fires", []):
     else:
         say("analyze failed", (r.stdout + r.stderr)[-600:])
 jobs = [(cell, arm, X["cells"][cell]["seed"] + i * X["chunk"]) for i in range(400) for cell in X["cells"]
-        for arm in (X["arms"] if not X.get("rotate") else X["rotate"][i % len(X["rotate"])])]
+        for arm in (list(X["arms"]) if not X.get("rotate") else X["rotate"][i % len(X["rotate"])])]
 with ThreadPoolExecutor(X.get("workers", 4)) as pool:
     list(pool.map(play, jobs))
 say(f"experiment over after {time.time() - T0:.0f} s")
