@@ -3652,7 +3652,7 @@ def operator_seat(args, path: Path | None = None, warn=None, rng=None) -> dict:
     # the right one: civ6_play reads the active mods back from the game.
     if "CIVVIS_SEAT_RIVAL_MODS" in values:
         try:
-            applied["rival_mods"] = args.rival_mods = rival_mods.parse_names(
+            applied["rival_mods"] = args.rival_mods = rival_mods.parse_opponents(
                 values["CIVVIS_SEAT_RIVAL_MODS"])
         except ValueError as exc:
             warn(f"CIVVIS_SEAT_RIVAL_MODS: {exc}; keeping "
@@ -3774,7 +3774,7 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--players", type=int, default=None,
                     help="major civilizations, us included (default: the map size's own); "
                          "the policy's CIVVIS_SEAT_PLAYERS sets it per game")
-    ap.add_argument("--rival-mods", type=rival_mods.parse_names, default=[],
+    ap.add_argument("--rival-mods", type=rival_mods.parse_opponents, default=[],
                     help="comma-separated AI mods the rivals play with (default none: "
                          "Firaxis' own AI); the policy's CIVVIS_SEAT_RIVAL_MODS sets it per game")
     ap.add_argument("--speed", default=game_speed.DEFAULT_SPEED)
