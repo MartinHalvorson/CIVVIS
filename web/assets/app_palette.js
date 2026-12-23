@@ -1579,7 +1579,7 @@ function planetGpuOverlayMakeTexture(gl) {
   return {tex, serial: -1, wiped: -1, side: 0, ready: false};
 }
 // Each program's first draw, on which the graphics process waits for the driver
-// (above): 120 to 240 ms, 60 to 80 and 45 to 60 on a 4 GB laptop. One is asked
+// (above): 66 to 240 ms, 62 to 81 and 37 to 57 on a 4 GB laptop. One is asked
 // for at a time and none before the last is done, so that what waits behind
 // them waits for one at most. They draw rectangles of no size: it may be on a
 // finished frame. Answers with the overlay once all three have drawn.

@@ -349,6 +349,14 @@ assert.equal(draws().length, 5); assert.equal(links().length, 6);
         # Not begun: the globe's frames link them, as they always did.
         page("""pass(100); const [gpu] = world(); assert.equal(gpu.overlay, null); assert.equal(planetGpuOverlayResources(gpu), null); assert.equal(gpu.overlay.state, "linking");""", lean="memory")
 
+        # Taken, its programs not yet: the script's timer has nothing more to do with it either.
+        page("""linked = true; pass(1000); state = {map: {}}; createPlanetGpu(); caught = true; pass(5000); assert.equal(draws().length, 3);""", lean="memory")
+
+    def test_a_globe_on_another_surface_makes_its_own(self):
+        for otherwise in ('window.CIVVIS_LEAN_FX = "full";', "contexts[0].lost = true;"):
+            page("caught = linked = true; pass(1000); assert.ok(PLANET_GPU_EARLY.overlay);" + otherwise +
+                 "const [gpu] = world(); assert.equal(gpu.gl.name, 2); assert.equal(gpu.overlay, null);", lean="memory")
+
     def test_the_deck_asks_for_nothing_right_before_a_frame_but_the_globes_own(self):
         page("""caught = linked = true; pass(25); assert.equal(draws().length, 2); drawSide(true); drawSide(true); assert.equal(links().length, 2); assert.equal(draws().length, 2);""", lean="memory")
 
