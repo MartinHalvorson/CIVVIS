@@ -1308,8 +1308,13 @@
   .hud-rail::-webkit-scrollbar-thumb { background: #476057; border-radius: 4px; }
   .hud-rail:focus-visible { outline: 1px solid #d7b66a70; outline-offset: -1px; border-radius: 6px; }
   .victory-turn, .victory-track { min-width: 0; border-radius: 8px; }
+  /* The rows down to the turn count are as tall as what they hold, and the
+     settings under them take what is left. Where the standings are shorter
+     than all that (one seat's row, or a panel pulled short) an `auto` row
+     gives way: the age, which hides its overflow, folded to nothing and the
+     turn's numeral stood on top of it. */
   .victory-turn {
-    display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); align-items: start;
+    display: grid; grid-template-rows: repeat(4, max-content) minmax(0, 1fr); align-items: start;
     padding: 6px 7px 7px; overflow: hidden; color: var(--gold-bright);
     background: linear-gradient(155deg, #d7b66a1c, #d7b66a08);
     border: 1px solid #d7b66a30; text-align: center;
@@ -1338,7 +1343,7 @@
   .turn-count.turn-count-long .turn-progress { column-gap: .15em; }
   .turn-count.turn-count-long .turn-label { letter-spacing: .04em; }
   /* The live stopwatch, the plate's top section when the world is watched. */
-  .victory-turn.has-live-time { grid-template-rows: auto auto auto auto auto minmax(0, 1fr); }
+  .victory-turn.has-live-time { grid-template-rows: repeat(5, max-content) minmax(0, 1fr); }
   /* The label, the clock and its hundredths are one reading and scale as one:
      every part is sized in em from this row, and the type fitter sizes the
      row. The row ends short of the fold button in the plate's corner, and
@@ -1478,7 +1483,7 @@
      has wide-monitor room, while a viewer's dragged width remains decisive. */
   #playerhud.turn-plate-wide .victory-turn {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-rows: repeat(3, max-content) minmax(0, 1fr);
     column-gap: 10px; align-items: center;
   }
   #playerhud.turn-plate-wide .turn-pace-line { grid-column: 1 / -1; grid-row: 1; }
@@ -1492,7 +1497,7 @@
     grid-column: 1 / -1; grid-row: 4; align-self: start;
     grid-template-columns: repeat(2, minmax(max-content, 1fr)); column-gap: 14px;
   }
-  #playerhud.turn-plate-wide .victory-turn.has-live-time { grid-template-rows: auto auto auto auto minmax(0, 1fr); }
+  #playerhud.turn-plate-wide .victory-turn.has-live-time { grid-template-rows: repeat(4, max-content) minmax(0, 1fr); }
   #playerhud.turn-plate-wide .turn-live { grid-column: 1 / -1; grid-row: 1; margin: 0 0 4px; padding: 0 16px; }
   #playerhud.turn-plate-wide .turn-live .turn-label { font-size: 1em; }
   #playerhud.turn-plate-wide .has-live-time .turn-pace-line { grid-row: 2; }
@@ -5722,7 +5727,9 @@
   #maparea.player-hud-narrow #playerhud {
     --hud-watch-column: 68px; --hud-ident-min: 21px; --hud-stat-min: 30px; --hud-stat-gap: 2px;
   }
-  #maparea.player-hud-tiny #playerhud { --hud-ident-min: 18.5px; --hud-stat-min: 28px; }
+  /* 68px holds a civilization's name and its mark: a row that cannot say whose
+     it is says nothing. The table scrolls sideways for the rest. */
+  #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 28px; }
   #maparea.player-hud-tiny #playerhud .ribbon-stat b { font-size: var(--type-label); }
   @media (max-width: 720px) {
     #playerhud { --hud-ident-min: 21px; }
