@@ -2505,27 +2505,33 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
 /// them down in that order and opens the first of them itself, and each
 /// keeps the address it had. The same day AI Debugger, named CIVVIS AI
 /// Debugger since 2026-11-26, took its shorter name back (operator: "change
-/// civvis ai debugger to AI Debugger").
+/// civvis ai debugger to AI Debugger"). Since 2026-12-22 the list reads
+/// Home, CIVVIS, AI Debugger, Battle CIVVIS AI in Civ 6, Civ 6, Charts/,
+/// Thought exercises/ (operator: "lets reorder to: home, civvis, ai
+/// debugger, battle civvis..., civ 6, charts/, thought exercises/").
 #[test]
 fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(concat!(
         "<nav class=\"head-links\" id=\"headlinks\" aria-label=\"CIVVIS sites\" hidden>\n",
         "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
-        // Tournaments is a page of Charts/ since 2026-12-20 (operator: "lets
-        // move tournaments under charts/"), so it is not in this list, and
-        // Charts/ opens General, its first page now.
-        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/general\" target=\"_top\">Charts/</a>\n",
+        // The order asked on 2026-12-22 (operator: "lets reorder to: home,
+        // civvis, ai debugger, battle civvis..., civ 6, charts/, thought
+        // exercises/").
         "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
         "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
-        "        <a class=\"home-link\" id=\"civ6link\" ",
-        "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
-        "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
         "href=\"/battle-civvis-ai-in-civ-6\" ",
         "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
         "against CIVVIS AI agents: the setup steps for Mac and Windows.\" ",
         "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
+        "        <a class=\"home-link\" id=\"civ6link\" ",
+        "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
+        "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
+        // Tournaments is a page of Charts/ since 2026-12-20 (operator: "lets
+        // move tournaments under charts/"), so it is not in this list, and
+        // Charts/ opens General, its first page now.
+        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/general\" target=\"_top\">Charts/</a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
         "title=\"Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.\">Thought exercises/</a>\n",
@@ -2938,34 +2944,34 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // ordering"): HOME took four tenths beside TOURNAMENTS' six, and
     // CHARTS/ and CIVVIS whole rows. Since 2026-12-20 Tournaments is a
     // page of Charts/ and not in this list ("lets move tournaments under
-    // charts/"): HOME and CHARTS/ share the first row, half each, and
-    // CIVVIS keeps its whole row.
-    assert!(EMBEDDED_INDEX.contains(concat!(
-        "  .head-links > .home-link { grid-column: span 5; }\n",
-        "  .head-links > #watchlink { grid-column: 1 / -1; }\n",
-    )));
+    // charts/"). Since 2026-12-22 HOME and CIVVIS share the first row, half
+    // each, and CIV 6 and CHARTS/ the fourth, after AI DEBUGGER and Battle
+    // CIVVIS AI (operator: "lets reorder to: home, civvis, ai debugger,
+    // battle civvis..., civ 6, charts/, thought exercises/").
+    assert!(EMBEDDED_INDEX.contains("  .head-links > .home-link { grid-column: span 5; }\n"));
     for gone in [
         "tourlink",
         ">Tournaments</a>",
         ".head-links > #homelink",
         ".head-links > #chartslink",
+        ".head-links > #watchlink",
+        ".head-links > #civ6link",
     ] {
         assert!(
             !EMBEDDED_INDEX.contains(gone),
             "the masthead's list still carries {gone}"
         );
     }
-    // AI Debugger and Civ 6 keep the rows of their own they had beside
+    // AI Debugger keeps the row of its own it had beside
     // Doctor Strange's CIVVIS, the one name longer than half a row, and the
     // folder the three games went into on 2026-11-28, Thought exercises/, has a row
     // of its own after them.
     assert!(EMBEDDED_INDEX.contains(
-        "  .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }\n"
+        "  .head-links > #playlink, .head-links > .home-folder { grid-column: 1 / -1; }\n"
     ));
     for gone in [
         ".head-links > :last-child:nth-child(odd)",
         ".head-links > #playlink { grid-column: span 6; }",
-        ".head-links > #civ6link { grid-column: span 4; }",
     ] {
         assert!(
             !EMBEDDED_INDEX.contains(gone),
@@ -3171,6 +3177,29 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
         concat!(
             "<nav class=\"site-nav\" aria-label=\"CIVVIS sites\">\n",
             "      <a class=\"site-link\" href=\"./\" aria-current=\"page\">Home</a>\n",
+            // The order asked on 2026-12-22 (operator: "lets reorder to:
+            // home, civvis, ai debugger, battle civvis..., civ 6, charts/,
+            // thought exercises/").
+            "      <a class=\"site-link\" href=\"../\" ",
+            "title=\"Every civilization is played by a CIVVIS AI agent.\">CIVVIS</a>\n",
+            "      <a class=\"site-link\" href=\"../debugger\" ",
+            "title=\"You play one civilization. CIVVIS AI agents play the rest.\">AI Debugger</a>\n",
+            // The way to play the agents in Civilization VI itself is a
+            // name of the row like the others, by Civ 6 (operator,
+            // 2026-12-01: "fix the positioning of the new 'Play against
+            // CIVVIS.ai Agents in Civ 6' (and update wording)"); in a box
+            // with Civ 6, on two lines under it, it lifted Civ 6 out of
+            // the row. Its name is a call to battle since 2026-12-03
+            // ("Change button wording to: Battle CIVVIS AI in Civ 6
+            // (swords emoji)"), and it opens the site's own setup page the
+            // same day ("this will be our canonical setup instructions").
+            "      <a class=\"site-link\" ",
+            "href=\"../battle-civvis-ai-in-civ-6/\" ",
+            "title=\"Play a Hot Seat game in your own copy of Civilization VI ",
+            "against CIVVIS AI agents: the setup steps for Mac and Windows.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
+            "      <a class=\"site-link\" ",
+            "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
+            "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
             "      <div class=\"site-folder\">\n",
             "        <a class=\"site-link\" href=\"../charts/general/\" ",
             "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
@@ -3196,26 +3225,6 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "or talked over.\">Unreviewed Gen AI Charts</a>\n",
             "        </div>\n",
             "      </div>\n",
-            "      <a class=\"site-link\" href=\"../\" ",
-            "title=\"Every civilization is played by a CIVVIS AI agent.\">CIVVIS</a>\n",
-            "      <a class=\"site-link\" href=\"../debugger\" ",
-            "title=\"You play one civilization. CIVVIS AI agents play the rest.\">AI Debugger</a>\n",
-            // The way to play the agents in Civilization VI itself is a
-            // name of the row like the others, after Civ 6 (operator,
-            // 2026-12-01: "fix the positioning of the new 'Play against
-            // CIVVIS.ai Agents in Civ 6' (and update wording)"); in a box
-            // with Civ 6, on two lines under it, it lifted Civ 6 out of
-            // the row. Its name is a call to battle since 2026-12-03
-            // ("Change button wording to: Battle CIVVIS AI in Civ 6
-            // (swords emoji)"), and it opens the site's own setup page the
-            // same day ("this will be our canonical setup instructions").
-            "      <a class=\"site-link\" ",
-            "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
-            "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
-            "      <a class=\"site-link\" ",
-            "href=\"../battle-civvis-ai-in-civ-6/\" ",
-            "title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-            "against CIVVIS AI agents: the setup steps for Mac and Windows.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
             // The three games, in a folder that ends the row and drops them
             // down (operator, 2026-11-28: "move our minigames into a new
             // folder: minigames/ that can sit below civ 6 in the list. the

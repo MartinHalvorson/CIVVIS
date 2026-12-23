@@ -672,14 +672,17 @@ no `simulator_pages`) forwards the new address to the old. A new page of the
 simulator gets an address of this form, not a `?mode=`.
 
 Five of them are games, and since 2026-11-28 the site list keeps three of
-those in a folder of its own, Thought exercises/, the last name in the list,
-after Civ 6
+those in a folder of its own, Thought exercises/, the last name in the list
 (operator: "move our minigames into a new folder: minigames/ that can sit
 below civ 6 in the list. the order in the minigames should be edge ...,
 doc...., moneyball..."). It drops CIVVIS: Edge of Tomorrow, Doctor Strange's
 CIVVIS and CIVVIS: Moneyball down in that order, on the pages and in the
 simulator's own list, and its own link opens the first of them, as Charts/
-opens its first page. The folder is the list's, not the site's: each game
+opens its first page. Since 2026-12-22 the whole list reads Home, CIVVIS, AI
+Debugger, Battle CIVVIS AI in Civ 6, Civ 6, Charts/, Thought exercises/, on the
+pages and in the simulator (operator: "lets reorder to: home, civvis, ai
+debugger, battle civvis..., civ 6, charts/, thought exercises/"). The folder is
+the list's, not the site's: each game
 keeps the address it has above. The other two games, CIVVIS: Three Fronts and
 CIVVIS: At World's End, stood under it too until 2026-12-13 (operator:
 "remove three fronts and at worlds end from the thought exercises"). They
