@@ -3205,12 +3205,14 @@ function planetLensTints(map, data, tiles, lens, changed) {
 function planetLensCenters(visit = null) {
   const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME, map = PLANET_GPU.map;
   const {right, up, out} = planetViewBasis(camera), radius = camera.radius * scale, found = [];
+  const behind = planetEdge(camera, scale, centerX, centerY);
   for (let index = 0; index < map.cells.length; index++) {
     const cell = map.cells[index], z = dot3(cell.center, out);
-    if (z <= -.03) continue;
+    if (z <= behind) continue;
     const tile = TMAP.get(map.cellKeys[index]);
     if (!tile) continue;
-    const center = {x: centerX + dot3(cell.center, right) * radius, y: centerY - dot3(cell.center, up) * radius, z};
+    const x = dot3(cell.center, right), y = dot3(cell.center, up), length = radius * planetGpuSpread(camera.chart, x, y, z);
+    const center = {x: centerX + x * length, y: centerY - y * length, z};
     if (visit) visit(tile, center, cell); else found.push({tile, center});
   }
   return found;
@@ -3263,12 +3265,12 @@ function settleTooNearCity(pos) {
 function planetLensCellAt(cells, gpuMode) {
   const held = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
   if (!gpuMode) return pos => held.get(key(pos));
-  const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME;
+  const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME, behind = planetEdge(camera, scale, centerX, centerY);
   return pos => {
     const tileKey = key(pos);
     if (!held.has(tileKey)) {
       const tile = TMAP.get(tileKey);
-      held.set(tileKey, tile ? planetCellEntry(tile, camera, scale, centerX, centerY) : null);
+      held.set(tileKey, tile ? planetCellEntry(tile, camera, scale, centerX, centerY, behind) : null);
     }
     return held.get(tileKey);
   };
@@ -4373,7 +4375,7 @@ function planetGpuMapSquareShows(square, frame) {
   const w = typeof MAPW === "number" ? MAPW : 0, h = typeof MAPH === "number" ? MAPH : 0;
   const half = w && h && frame.centerX !== undefined && frame.centerY !== undefined
     ? Math.hypot(Math.max(frame.centerX, w - frame.centerX), Math.max(frame.centerY, h - frame.centerY)) : Infinity;
-  const reach = square.reach + .085 + (half < frame.radius ? Math.asin(half / frame.radius) : Math.PI / 2);
+  const reach = square.reach + .085 + (frame.sheet != null ? half / frame.radius : half < frame.radius ? Math.asin(half / frame.radius) : Math.PI / 2);
   return square.out[0] * out[0] + square.out[1] * out[1] + square.out[2] * out[2] >= Math.cos(Math.min(Math.PI, reach));
 }
 function planetGpuMapPaintSquare(gl, map, bake, square, bakeFrame) {
@@ -4413,16 +4415,16 @@ function planetGpuMapFacing(map, index, out) {
   const [x, y, z] = map.cells[index].center;
   return x * out[0] + y * out[1] + z * out[2];
 }
-function planetGpuMapDueAt(map) { return -6 / Math.sqrt(map.cells.length); }
+function planetGpuMapDueAt(map, frame) { return frame.sheet ?? -6 / Math.sqrt(map.cells.length); }
 function planetGpuMapOwedDue(map, bake, frame) {
   if (!bake.owed?.size) return false;
-  const out = frame.basis.out, due = planetGpuMapDueAt(map);
+  const out = frame.basis.out, due = planetGpuMapDueAt(map, frame);
   for (const index of bake.owed) if (planetGpuMapFacing(map, index, out) > due) return true;
   return false;
 }
 // Leave out of `dirty` the tiles that can wait, and add the ones that no longer can.
 function planetGpuMapOwe(map, bake, frame, dirty) {
-  const out = frame.basis?.out, away = planetGpuMapDueAt(map) - PLANET_GPU_MAP_NEARLY_DUE;
+  const out = frame.basis?.out, away = planetGpuMapDueAt(map, frame) - PLANET_GPU_MAP_NEARLY_DUE;
   if (!out || away <= -1) return;
   const owed = bake.owed ||= new Set();
   for (const index of owed) dirty.add(index);
@@ -4577,16 +4579,47 @@ function planetGpuClosePoints(square) {
   }
   return points;
 }
+// ---- The chart -------------------------------------------------------------
+//
+// "Swap maps" lays the same ground out as a sheet: the angle from its middle
+// becomes a length (`planetProject`). The graphics processor does that a corner
+// at a time, and here it is for the squares and marks that are looked for on
+// the stage. `frame.sheet` is null on a globe, and on a chart the cosine past
+// which nothing is laid. A line painted for the middle of the sheet is drawn
+// out sideways towards its rim, by an angle over its sine: where the stage goes
+// far enough round for that to show, the canvas inks the chart as it did.
+const PLANET_GPU_SHEET_REACH = 2.5;
+// The cosine past which nothing is drawn: the horizon, or a chart's far corner.
+function planetEdge(camera, scale, centerX, centerY) {
+  return camera.chart ? planetChartHorizon(camera, scale, planetStageReach(centerX, centerY)) : -.03;
+}
+function planetGpuSpread(chart, x, y, out) {
+  if (!chart) return 1;
+  const away = Math.hypot(x, y);
+  return away > 1e-9 ? Math.atan2(away, out) / away : 1;
+}
+// The furthest anything on the stage is drawn out.
+function planetGpuSheetStretch(frame) {
+  return frame.sheet == null ? 1 : Math.acos(frame.sheet) / Math.max(.1, Math.sqrt(1 - frame.sheet * frame.sheet));
+}
+// The paper of a chart seen by one empire shows between its tiles and is the
+// canvas's own, so that one stays there too.
+function planetGpuSheetDeclines(camera) {
+  return Number.isInteger(state.view_player) || !mapProjectionsSwapped() ||
+    planetStageReach(...planetStageCenter()) > camera.radius * cam.scale * PLANET_GPU_SHEET_REACH;
+}
 // Whether a square is on the stage, or within `margin` pixels of it.
 function planetGpuCloseShows(square, frame, margin = 0) {
   const {right, up, out} = frame.basis;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, front = -1;
   for (const p of planetGpuClosePoints(square)) {
-    const x = p[0] * right[0] + p[1] * right[1] + p[2] * right[2], y = p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
-    front = Math.max(front, p[0] * out[0] + p[1] * out[1] + p[2] * out[2]);
+    let x = p[0] * right[0] + p[1] * right[1] + p[2] * right[2], y = p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
+    const toward = p[0] * out[0] + p[1] * out[1] + p[2] * out[2];
+    front = Math.max(front, toward);
+    const spread = planetGpuSpread(frame.sheet != null, x, y, toward); x *= spread; y *= spread;
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
   }
-  if (front < -.02) return false;
+  if (front < (frame.sheet ?? -.02)) return false;
   // How far the sphere can bulge past the nine points, and a tile's own bleed.
   const pad = margin + 8 + frame.radius * .32 / (square.n * square.n), {centerX:cX, centerY:cY, radius:R} = frame;
   return cX + x1 * R > -pad && cX + x0 * R < MAPW + pad && cY - y0 * R > -pad && cY - y1 * R < MAPH + pad;
