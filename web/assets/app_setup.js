@@ -128,9 +128,11 @@ async function spectatePlayer(player) {
   syncViewPlayer();
   clearTimeout(specTimer);
   try {
-    render(await fetchJSON("/view", { method: "POST",
+    const seen = await fetchJSON("/view", { method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({player}) }), false);
+      body: JSON.stringify({player}) });
+    cityTextSprites.cut = seen.turn;
+    render(seen, false);
   } catch (e) {
     const errEl = document.getElementById("err");
     errEl.textContent = `Could not change view: ${e.message}`;
@@ -4147,9 +4149,11 @@ const CITY_TEXT_SPRITE_FONT = "system-ui, -apple-system, BlinkMacSystemFont, san
 // A zoom passes through every size, and making fifty names again is a tenth of
 // a second on a slow computer: while a hand is on the camera a picture spends
 // CITY_TEXT_HAND_MS on them, the rest wear the size they have, and a name that
-// has none yet comes a picture or two later.
-const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0 };
-const CITY_TEXT_HAND_MS = 6;
+// has none yet comes a picture or two later. So it is after a cut to another
+// view ("Watch as"), which is answered first and named in the next pictures:
+// `cut` is its turn, and the next turn's picture has every name.
+const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0, cut: null };
+const CITY_TEXT_HAND_MS = 6, CITY_TEXT_CUT_MS = 16;
 function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle",
                              family = CITY_TEXT_SPRITE_FONT) {
   if (!text) return;
@@ -4170,7 +4174,8 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
   const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${family}|${text}`;
   const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${family}|${text}`;
   let sprite = map.get(id), shown = id, started = 0;
-  if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && typeof handOnCamera === "function" && handOnCamera(performance.now())) {
+  if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && (typeof handOnCamera === "function" && handOnCamera(performance.now()) ||
+      cityTextSprites.cut !== null && cityTextSprites.cut === state?.turn && cityTextSprites.spent > (viewChanging ? 1 : 2) * CITY_TEXT_CUT_MS)) {
     gpuNeedsSettledPaint = true;
     sprite = map.get(shown = cityTextSprites.latest.get(kin));
     if (!sprite) return;
@@ -4472,10 +4477,13 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
   }
   gl.bindTexture(gl.TEXTURE_CUBE_MAP, ahead.texture);
   const painter = planetGpuMapPainterFrame(ahead, frame);
+  // A turn's frame shows all of that turn: the ground of another view is
+  // finished for it, and only the frames before it may go without.
+  const cut = ahead.ground !== map.bake.ground, budget = cut && ahead.turn !== state.turn ? Infinity : PLANET_GPU_MAP_AHEAD_MS * (settling ? 1 : cut && !viewChanging ? 6 : 3);
   let painted = 0;
   for (const square of [...ahead.pending]) {
     if (!planetGpuMapSquareShows(square, frame)) continue;
-    if (painted && performance.now() - started > PLANET_GPU_MAP_AHEAD_MS * (settling ? 1 : 3)) return false;
+    if (painted && performance.now() - started > budget) return false;
     planetGpuMapPaintSquare(gl, map, ahead, square, painter); painted++;
   }
   if (!planetGpuMapIsCurrent(ahead, frame))
@@ -4491,33 +4499,48 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
 // the painted ground cannot serve the frame, or "" when it can.
 function planetGpuMapBakeLines(gl, map, frame) {
   // Another world, another seat's view, another screen: not this ground at all.
-  const ground = [state.seed, frame.spectator, state.view_player ?? "", DPR].join("|");
+  const world = [state.seed, DPR].join("|"), ground = [world, frame.spectator, state.view_player ?? ""].join("|");
   const signature = [ground, frame.scale > PLANET_STRATEGIC_DETAIL_SCALE, frame.radius >= SKY_MARKERS].join("|");
   let bake = map.bake;
-  const whole = !bake || bake.ground !== ground, settling = !whole && planetGpuMapSettling(map), started = performance.now();
   // Half as sharp while the camera moves: a quarter of the painting, so it is
   // ready while it is still of use. The sharp one follows when it stops.
   // Six faces of 2048 are 134 MB with their smaller copies: a lean page, which
   // is short of memory as a rule, goes over to the squares at half of that size.
   const most = typeof leanEffects === "function" && leanEffects() ? Math.min(map.maxCube, 1024) : map.maxCube;
-  const sharp = planetGpuMapFaceSize(frame.radius), faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
+  const sharp = planetGpuMapFaceSize(frame.radius), far = sharp > most, started = performance.now();
+  // "Watch as": the ground there is stands in while the other view's is painted
+  // beside it, so that the click is answered at once. The fills are the new
+  // view's from the first frame; the lines on them follow in the next few. Not
+  // between two people at one screen, who may not see each other's lines.
+  const drawn = bake ? frame.radius / bake.radius : 0, begun = far ? map.closeAhead : map.ahead;
+  const standsIn = Boolean(bake) && bake.ground !== ground && bake.world === world && drawn <= PLANET_GPU_MAP_MOVING_STRETCH &&
+    drawn * PLANET_GPU_MAP_MOVING_SHRINK >= 1 && (viewChanging || begun?.ground === ground);
+  // A cut to another view is no zoom: its ground is made once, and sharp.
+  const whole = !bake || bake.ground !== ground && !standsIn;
+  const settling = !whole && planetGpuMapSettling(map) && !(standsIn && map.cameraMovedAt < started), faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
   // Sharper than six faces can be: the squares on the stage, by themselves.
   // Until they are painted the faces there are serve, stretched.
-  const far = sharp > most;
-  map.closeOn = far && planetGpuClose(gl, map, frame, {ground, signature}, whole || frame.radius / bake.radius > PLANET_GPU_MAP_MOVING_STRETCH);
+  // Those of a view just cut to are finished for the next turn's frame.
+  const bare = whole || drawn > PLANET_GPU_MAP_MOVING_STRETCH || standsIn && begun?.ground === ground && begun.turn !== state.turn;
+  map.closeOn = far && (planetGpuClose(gl, map, frame, {ground, signature, cut:standsIn}, bare) ||
+    standsIn && !map.closeAhead && planetGpuClose(gl, map, frame, {ground, signature}, true));
   if (map.closeOn) { planetGpuMapDropAhead(gl, map); return ""; }
+  if (far && standsIn && map.closeAhead) return "";
   if (!far) planetGpuCloseIdle(gl, map);
-  if (far && whole) return "zoomed past the bake";
+  if (far && (whole || standsIn)) return "zoomed past the bake";
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   const canvasContext = cx; let painted = 0;
   try {
-    if (!whole) {
+    if (standsIn) {
+      if (!planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, settling)) { gpuNeedsSettledPaint = true; return ""; }
+      bake = map.bake;
+    } else if (!whole) {
       const drift = frame.radius / bake.radius;
       const renew = far && !settling ? false : bake.signature !== signature || (settling
         ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1) && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
         : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
       if (renew) {
-        if (planetGpuMapBakeAhead(gl, map, frame, {ground, signature, radius:frame.radius, faceSize}, settling)) bake = map.bake;
+        if (planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, settling)) bake = map.bake;
         else gpuNeedsSettledPaint = true;
       } else if (!settling) planetGpuMapDropAhead(gl, map);
       // A still globe gets no more frames by itself: ask for the sharp one.
@@ -4528,7 +4551,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
       if (stretch > PLANET_GPU_MAP_MOVING_STRETCH || stretch * PLANET_GPU_MAP_MOVING_SHRINK < 1) return "zooming";
     } else {
       planetGpuMapDropAhead(gl, map);
-      bake = map.bake = {ground, signature, radius:frame.radius, faceSize, madeAt:started, pending:new Set()};
+      bake = map.bake = {world, ground, signature, radius:frame.radius, faceSize, madeAt:started, pending:new Set()};
     }
     const waiting = whole ? [] : [...bake.pending].filter(square => planetGpuMapSquareShows(square, frame));
     const sameState = !whole && planetGpuMapIsCurrent(bake, frame) && !planetGpuMapOwedDue(map, bake, frame);
@@ -4696,14 +4719,14 @@ function planetGpuClose(gl, map, frame, want, bare, again = false) {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   try {
     if (fits(close, PLANET_GPU_MAP_REBAKE_DRIFT)) map.closeAhead = planetGpuCloseFree(gl, map.closeAhead);
-    else if (!settling || bare && !serves() || serves() && frame.radius / close.radius > PLANET_GPU_CLOSE_STRETCH) {
+    else if (!settling || want.cut || bare && !serves() || serves() && frame.radius / close.radius > PLANET_GPU_CLOSE_STRETCH) {
       // Another zoom: a sheet of its own, a few squares a frame beside this one.
       // With the camera drawing back and nothing else to show, one for a wider
       // view than this: it will do for the rest of the way, or most of it.
       if (map.closeAhead && !fits(map.closeAhead, settling ? .6 : PLANET_GPU_MAP_REBAKE_DRIFT)) map.closeAhead = planetGpuCloseFree(gl, map.closeAhead);
       const ahead = map.closeAhead ||= planetGpuCloseMake(gl, map, frame, want, settling && bare && !serves() ? frame.radius / 1.5 : frame.radius);
       if (!ahead) return false;
-      const left = planetGpuCloseFill(gl, map, ahead, planetGpuMapSquares(ahead.side * PLANET_GPU_MAP_SQUARE).filter(square => planetGpuCloseShows(square, frame)), frame, serves() ? PLANET_GPU_MAP_AHEAD_MS : bare ? Infinity : 3 * PLANET_GPU_MAP_AHEAD_MS);
+      const left = planetGpuCloseFill(gl, map, ahead, planetGpuMapSquares(ahead.side * PLANET_GPU_MAP_SQUARE).filter(square => planetGpuCloseShows(square, frame)), frame, serves() ? PLANET_GPU_MAP_AHEAD_MS : bare ? Infinity : (want.cut && !viewChanging ? 6 : 3) * PLANET_GPU_MAP_AHEAD_MS);
       if (left) gpuNeedsSettledPaint = true;
       else { planetGpuCloseFree(gl, close); close = map.close = ahead; map.closeAhead = null; PLANET_GPU_MAP_STATS.fullBakes++; }
     }
@@ -4822,12 +4845,12 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
   let ahead = map.marksAhead;
   if (ahead && (ahead.signature !== want.signature || ahead.asked !== want.asked)) { planetGpuMapDropMarksAhead(gl, map); ahead = null; }
   if (!ahead) {
-    ahead = map.marksAhead = {...want, slot:plan.size, atlas:plan.atlas, capacity:plan.capacity, context:map.markContext, stage,
+    ahead = map.marksAhead = {...want, turn:state.turn, slot:plan.size, atlas:plan.atlas, capacity:plan.capacity, context:map.markContext, stage,
       slotOf:new Map(), keyOf:new Map(), looks:new Map(), next:0, serial:(map.marks_?.serial || 0) + 1, fresh:false, texture:planetGpuMapTexture(gl, gl.TEXTURE_2D)};
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ahead.atlas, ahead.atlas, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   }
   // The first marks of a zoom from afar are missed until they are there.
-  const budget = PLANET_GPU_MAP_AHEAD_MS * (map.marks_ && planetGpuMapSettling(map) ? 1 : 3);
+  const settling = planetGpuMapSettling(map), budget = !map.marks_ && !settling && ahead.turn !== state.turn ? Infinity : PLANET_GPU_MAP_AHEAD_MS * (map.marks_ && settling ? 1 : 3);
   const size = ahead.slot, columns = ahead.atlas / size, asked = new Map(wanted.map(item => [item.markKey, item]));
   const left = [...asked.values()].filter(item => !ahead.looks.has(item.markKey));
   gl.bindTexture(gl.TEXTURE_2D, ahead.texture);
