@@ -1205,9 +1205,9 @@ fn military_tradition_flanking_and_support_follow_provider_rules() {
     );
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
 
-    // Rivers block flanking but not support.
+    // A river blocks neither: the host counts the flanker beyond it.
     assert!(g.map.set_river_edge(ring[1], target, true));
-    assert_eq!(g.flanking_bonus(attacker, target), 0.0);
+    assert_eq!(g.flanking_bonus(attacker, target), 2.0);
     assert!(g.map.set_river_edge(ring[2], target, true));
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
 
@@ -1219,6 +1219,33 @@ fn military_tradition_flanking_and_support_follow_provider_rules() {
     g.map.tiles.get_mut(&ring[2]).unwrap().terrain = crate::name!("coast");
     assert!(g.is_embarked(&g.units[&support_archer]));
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
+}
+
+#[test]
+fn barbarians_and_city_states_have_support_with_half_the_known_civilizations() {
+    let (mut g, target, ring) = controlled_game_of(5, 303);
+    let defender = g.spawn_unit("warrior", 4, target);
+    g.spawn_unit("archer", 4, ring[2]);
+    let civic = |name: &str| BTreeSet::from([crate::name::Name::new(name)]);
+    // Seat 3 has not been met: a live board knows none of its civics.
+    for (barbarian, minor) in [(true, false), (false, true)] {
+        g.players[4].is_barbarian = barbarian;
+        g.players[4].is_minor = minor;
+        for (with, bonus) in [(0, 0.0), (1, 0.0), (2, 2.0), (3, 2.0)] {
+            for seat in 0..3 {
+                g.players[seat].civics = civic(if seat < with {
+                    "military_tradition"
+                } else {
+                    "code_of_laws"
+                });
+            }
+            assert_eq!(g.support_bonus(&g.units[&defender]), bonus, "{with} of 3");
+        }
+    }
+    for seat in 0..3 {
+        g.players[seat].civics.clear();
+    }
+    assert_eq!(g.support_bonus(&g.units[&defender]), 0.0, "none known");
 }
 
 #[test]
