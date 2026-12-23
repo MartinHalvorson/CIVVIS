@@ -78,6 +78,7 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
 
     let mut under_threshold = game_with_contacts(3, 91_108);
     under_threshold.native_competitions = true;
+    under_threshold.world_era = 2;
     under_threshold.add_grievances(target, attacker, MILITARY_AID_REQUEST_GRIEVANCES_MIN - 1.0);
     under_threshold
         .do_declare_war(attacker, target)
@@ -89,6 +90,7 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
 
     let mut game = game_with_contacts(4, 91_109);
     game.native_competitions = true;
+    game.world_era = 2;
     let target_city = game.player_city_ids(target)[0];
     let member_city = game.player_city_ids(member)[0];
     game.add_grievances(target, attacker, MILITARY_AID_REQUEST_GRIEVANCES_MIN);

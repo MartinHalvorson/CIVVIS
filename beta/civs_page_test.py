@@ -1843,6 +1843,15 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate("document.querySelectorAll('#civ-filtered [aria-busy]').length"), 0)
         self.assertEqual(self.asked.count(civs_page.REST), 1)
 
+    def test_a_level_not_played_of_late_says_so(self):
+        # "Last 7" counts back from the level's own newest game: on December 23
+        # it was December 8 to 13 for Lv 4, and nothing said it was no newer.
+        counted = "document.getElementById('civ-counted').textContent.split(' \u00b7 ')[1]"
+        self.opened(1440)
+        for level, dates in (("7", "Nov 11, none since"), ("6", "Nov 15\u201316"), ("5", "Nov 16")):
+            self.press("civ-f-games", level)
+            self.assertEqual(self.dev.evaluate(counted), dates, level)
+
     def test_the_diplomatic_victory_off_is_not_read_with_the_religious_off_too(self):
         counted = "document.getElementById('civ-counted').textContent.split(' \u00b7 ')"
         self.opened(1440)

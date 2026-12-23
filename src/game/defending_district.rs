@@ -199,7 +199,7 @@ impl Game {
     }
 
     /// Zero HP remains a military target until melee enters and pillages it.
-    pub(crate) fn defending_district_at(&self, pos: Pos) -> Option<u32> {
+    pub fn defending_district_at(&self, pos: Pos) -> Option<u32> {
         let tile = self.map.get(pos)?;
         let kind = tile.district?;
         if !self.district_has_defenses(kind) || tile.pillaged {
