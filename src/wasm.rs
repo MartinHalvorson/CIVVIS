@@ -57,6 +57,9 @@ thread_local! {
     /// Multiple player turns share one game turn at Blitz and slower, so
     /// `(seed, turn, finished)` no longer identifies every paint boundary.
     static FRAME_SEQUENCE: Cell<u64> = const { Cell::new(0) };
+    /// The reasoning the answer being made carries, already written out: like
+    /// [`WHOLE_MAP`], text that takes a placeholder's place ([`sized_json`]).
+    static REASONING: Cell<Option<Vec<u8>>> = const { Cell::new(None) };
     /// The browser has one viewer and one map baseline. Keep just the compact
     /// per-tile marks here rather than sending its immutable terrain back over
     /// the worker boundary on every rendered turn.
@@ -435,7 +438,9 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             // factors were permanently empty on civvis.ai while working
             // everywhere the feature was developed.
             if let Some(cursor) = query_value(target, "think") {
-                o["ai_reasoning"] = session.reasoning_json(cursor.parse::<u64>().unwrap_or(0));
+                let text = session.reasoning_text(cursor.parse::<u64>().unwrap_or(0));
+                o["ai_reasoning"] = Value::Null;
+                REASONING.with(|held| held.set(Some(text)));
             }
             decorate_browser(&mut o);
             // What the frame in this answer costs on the wall clock; the shim
@@ -764,6 +769,7 @@ fn sized_json(
     hint: usize,
     record_state_len: bool,
 ) -> *mut u8 {
+    let reasoning = REASONING.with(Cell::take);
     let want = hint.max(4096) + whole_map.map_or(0, |text| text.len());
     let slot_free = RESPONSE_OUT.with(Cell::get).is_none();
     let mut out = if slot_free {
@@ -777,10 +783,7 @@ fn sized_json(
         Vec::with_capacity(want)
     };
     out.extend_from_slice(&[0u8; 4]);
-    let written = match whole_map {
-        Some(text) => text.write_into(value, &mut out),
-        None => crate::obs::frame_text::write(&mut out, value),
-    };
+    let written = crate::obs::write_document(&mut out, value, whole_map, reasoning.as_deref());
     if let Err(error) = written {
         out.truncate(4);
         let fallback = format!("{{\"error\":\"cannot serialise the answer: {error}\"}}");
