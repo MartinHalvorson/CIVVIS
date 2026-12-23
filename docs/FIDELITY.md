@@ -4127,7 +4127,9 @@ lowland bands the shipped `CoastalLowlands` table names for that level
 3M at RISE5 — the rows `apply_climate_phase` runs natively), a standing Flood
 Barrier excepted, without the damage, the population loss and the moments a
 native rise books, because the host booked those and the plot export shows
-their result; `players[0].co2_emissions` is `co2_ours`; the rest sits on
+their result (since 2026-12-23 the phase is one below the level, and CO2 is
+converted: "Favor lost to capitals and to carbon"); `players[0].co2_emissions`
+is `co2_ours`; the rest sits on
 `Game::observed_climate`, whose `co2_total` `Game::global_co2_emissions` now
 prefers — the board only ever summed our own seat's emissions, since no
 rival's cross. Who reads it: the Flood Barrier's price
@@ -4759,3 +4761,47 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   slots for art while there are any.
 - The live board also credited works to the wrong city when the host listed its
   cities in another order than ours (88 logged turns with works in two or more).
+
+## Favor lost to capitals and to carbon (2026-12-23)
+
+The host prints where each turn's Favor comes from. Over 60 live games of
+2026-12-22 two of our three penalties were wrong. (The third, for Grievances,
+is right.)
+
+**Captured capitals.** `FAVOR_PER_OWNED_ORIGINAL_CAPITAL` (-5) is about
+civilizations. The penalty is there on all 103 logged turns holding a rival's
+capital and on none of the 149 holding only a city-state's; we charged both.
+
+**Carbon.** We charged for lifetime emissions, which only grow, so one coal
+plant led to the full 20 and stayed there. The host charges for the turn's:
+`floor((ours - all civilizations' / civilizations) / FAVOR_CO2_DIVISOR)`, at
+most 20, where a fallen civilization still counts in the divisor.
+
+| Emitted this turn, nobody else yet, 6 civilizations | Turns | Host charges | The rule |
+|---|---|---|---|
+| 6 | 9 | 1 | 1 |
+| 7 | 11 | 2 | 1 or 2 (the log rounds) |
+| 13 | 15 | 3 | 3 |
+| 14 | 4 | 4 | 3 or 4 |
+| 19, 20 | 25 | 5 | 5 |
+| 26, 27 | 5 | 7 | 7 |
+
+Where others emit too the log has only the world's total, and that includes
+emissions that are no living civilization's: 319 of 337 such turns are possible
+under the rule, and none can prove it. A divisor of the living civilizations
+fits 51 of the 69 rows above, and 2 or 4 in place of 3 at most 24.
+
+It is not small: the penalty cost 15 of the 60 games Favor, up to 620 of 786
+earned.
+
+**The climate on the live board.** The host's level counts climate points, and
+sea level rise N takes N + 1 of them, as `RandomEvents` says and our simulator
+had it. In 31 of 32 games the 1 m band first floods on the turn the level reads
+3, and the others are nearly as punctual. The import took the level for the
+rise, so the Flood Barrier's price and the worth of clean power ran one step
+ahead. It also put the host's CO2, which counts in points, on a board that
+counts in thousandths of one: 500 points of ours read as half a point, and the
+Carbon Recapture project's value saw a clean world.
+
+Still open: whether Carbon Recapture lowers the turn's penalty as well as the
+lifetime total. No logged game ran it.
