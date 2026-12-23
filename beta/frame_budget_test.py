@@ -1765,7 +1765,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["measuresAfter4"], 1)
         self.assertEqual(out["boxes"], 4)
         planet = function("app.js", "drawPlanetMap")
-        self.assertIn("const cullScreen = !camera.chart && planetGroundProjection() >= .999999;", planet)
+        self.assertIn("const cullScreen = (!camera.chart || gpuMap) && planetGroundProjection() >= .999999;", planet)
         self.assertIn("if (cullScreen && (hit.center.x < -200 || hit.center.x > MAPW + 200 ||", planet)
         self.assertIn("if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;", planet)
 
@@ -2301,6 +2301,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const planetCellEntryOld = planetCellEntry;\n"
             "const planetCellEntryHit = t => ({tile: t, center: {z: 0.9}, points: [{id: t.pos[0]}]});\n"
             "let fullScans = 0; const planetCells = () => { fullScans++; return []; };\n"
+            "function planetEdge() { return -.03; }\n"
             + function("app.js", "planetHitCellAt").replace("planetCellEntry(", "planetCellEntryHit(") + "\n}\n"
             "const targetU = Math.sin(10 * 0.05);\n"
             "const hit1 = planetHitCellAt(200 + targetU * 100, 200);\n"
