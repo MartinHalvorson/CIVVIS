@@ -1,0 +1,222 @@
+//! What a named Great Person hands over when they retire: units, buildings,
+//! Eurekas and one-off yields. What stays for good is `LASTING_EFFECTS`.
+//!
+//! The amounts are `ModifierArguments` rows of
+//! `GreatPersonIndividualActionModifiers`. Those marked `ScaleByGameSpeed`
+//! follow the game's speed: on Online, Adam Smith's 500 Gold paid 250 in
+//! eight of eight logged games and Imhotep's 175 Production paid 87.5.
+
+use super::*;
+use crate::rules::{GreatPersonGifts, GreatPersonSpec};
+
+#[cfg(test)]
+mod tests;
+
+impl Game {
+    /// A lasting bonus Great People left this empire, or 0.
+    pub(in crate::game) fn great_person_bonus(&self, pid: usize, counter: &str) -> f64 {
+        let counters = self.players[pid].counters.rules();
+        if counters.is_empty() {
+            return 0.0;
+        }
+        counters.get(counter).copied().unwrap_or(0) as f64
+    }
+
+    pub(super) fn grant_great_person_gifts(&mut self, pid: usize, spec: &GreatPersonSpec) {
+        let effect = |key: &str| spec.effects.get(key).copied().unwrap_or(0.0);
+        for (key, kind) in [
+            ("faith", None),
+            ("science", Some(true)),
+            ("culture", Some(false)),
+        ] {
+            let amount = self.game_speed.scale(effect(key));
+            match kind {
+                None => self.players[pid].faith += amount,
+                Some(true) => self.players[pid].research_overflow += amount,
+                Some(false) => self.players[pid].civic_overflow += amount,
+            }
+        }
+        let sites = effect("science_per_adjacent_mountain") * self.best_mountain_view(pid) as f64
+            + effect("science_per_rainforest") * self.best_rainforest_view(pid) as f64
+            + effect("science_per_artifact") * self.artifacts_held(pid) as f64;
+        self.players[pid].research_overflow += self.game_speed.scale(sites);
+        for _ in 0..effect("relics") as usize {
+            self.grant_great_work(pid, "relic", spec.era, &spec.name);
+        }
+        let titles = effect("governor_titles") as i64;
+        if titles != 0 {
+            *self.players[pid]
+                .counters
+                .entry("district_governor_titles".to_string())
+                .or_insert(0) += titles;
+        }
+        self.complete_random_nodes(pid, effect("free_technologies") as usize, true);
+        for _ in 0..effect("naval_unit_promotion_level") as usize {
+            let Some(unit) = self.great_person_promotion_unit(pid, true) else {
+                break;
+            };
+            self.earn_next_promotion(unit);
+        }
+        if effect("space_race_production") > 0.0 {
+            if let Some(city) = self.space_race_city(pid) {
+                self.hurry_production(pid, city, effect("space_race_production"));
+            }
+        }
+        if let Some(gifts) = spec.gifts.as_deref() {
+            self.grant_named_gifts(pid, &spec.kind, gifts);
+        }
+    }
+
+    fn grant_named_gifts(&mut self, pid: usize, kind: &str, gifts: &GreatPersonGifts) {
+        for &tech in &gifts.eurekas {
+            self.grant_eureka(pid, tech);
+        }
+        if !gifts.buildings.is_empty() {
+            if let Some(city) = self.city_for_buildings(pid, gifts) {
+                for &family in &gifts.buildings {
+                    if self.city_has_building_family(&self.cities[&city], family) {
+                        continue;
+                    }
+                    let building = self.player_building_of_family(pid, family);
+                    self.complete_item(pid, city, &Item::Building { building });
+                }
+            }
+        }
+        let unit = gifts
+            .unit
+            .or_else(|| self.newest_unit_of_class(pid, gifts.unit_class.as_deref()?));
+        if let Some(unit) = unit {
+            let unit = self.player_unit_replacement(pid, unit);
+            let placed = self
+                .cities_to_muster_in(pid, kind)
+                .into_iter()
+                .find_map(|city| self.place_new_unit(&unit, pid, self.cities[&city].pos));
+            if let Some(placed) = placed.filter(|_| gifts.unit_promoted) {
+                self.earn_next_promotion(placed);
+            }
+        }
+    }
+
+    /// `Experience` -1: exactly enough for the next promotion.
+    pub(super) fn earn_next_promotion(&mut self, unit: u32) {
+        let unit = self.units.get_mut(&unit).unwrap();
+        unit.xp = Self::promotion_threshold(unit.level).max(unit.xp);
+    }
+
+    /// Put a person's Production into whatever the city is building.
+    /// `KeepOverflow` is 0 on every shipped row, so what the item does not
+    /// need is lost.
+    pub(super) fn hurry_production(&mut self, pid: usize, city: u32, amount: f64) {
+        let Some(item) = self.cities[&city].queue.first().cloned() else {
+            return;
+        };
+        let left = self.item_cost_for_city(pid, city, &item) - self.cities[&city].production;
+        let amount = self.game_speed.scale(amount).min(left.max(0.0));
+        self.cities.get_mut(&city).unwrap().production += amount;
+    }
+
+    /// The city `ActionRequiresIncompleteSpaceRaceProject` accepts.
+    pub(super) fn space_race_city(&self, pid: usize) -> Option<u32> {
+        self.player_city_ids(pid)
+            .into_iter()
+            .filter(|city| {
+                matches!(
+                    self.cities[city].queue.first(),
+                    Some(Item::Project { project }) if Self::is_space_race_project(project.as_str())
+                )
+            })
+            .max_by_key(|city| (self.cities[city].pop, Reverse(*city)))
+    }
+
+    /// The city with the district and the most of the buildings still to give.
+    fn city_for_buildings(&self, pid: usize, gifts: &GreatPersonGifts) -> Option<u32> {
+        self.player_city_ids(pid)
+            .into_iter()
+            .filter(|city| {
+                gifts.district.is_none_or(|district| {
+                    self.city_has_active_district_family(&self.cities[city], district)
+                })
+            })
+            .max_by_key(|city| {
+                let missing = gifts
+                    .buildings
+                    .iter()
+                    .filter(|family| !self.city_has_building_family(&self.cities[city], **family))
+                    .count();
+                (missing, self.cities[city].pop, Reverse(*city))
+            })
+    }
+
+    /// Largest first; an Admiral's ship needs a Harbor to appear in.
+    fn cities_to_muster_in(&self, pid: usize, kind: &str) -> Vec<u32> {
+        let mut cities = self.player_city_ids(pid);
+        if kind == "admiral" {
+            cities.retain(|city| {
+                self.city_has_active_district_family(&self.cities[city], crate::name!("harbor"))
+            });
+        }
+        cities.sort_by_key_shared(|city| (Reverse(self.cities[city].pop), *city));
+        cities
+    }
+
+    fn newest_unit_of_class(&self, pid: usize, class: &str) -> Option<Name> {
+        self.rules
+            .units
+            .iter()
+            .filter(|(_, spec)| spec.promotion_class == class && spec.unique_to.is_none())
+            .filter(|(_, spec)| self.unlocked(pid, &spec.tech, &spec.civic))
+            .max_by(|a, b| a.1.cost.total_cmp(&b.1.cost).then(b.0.cmp(a.0)))
+            .map(|(name, _)| *name)
+    }
+
+    /// Mountains around the best tile this player has seen to stand on.
+    fn best_mountain_view(&self, pid: usize) -> usize {
+        self.best_site(pid, |tile| tile.terrain == crate::name!("mountain"), false)
+    }
+
+    /// Rainforest on and around the best tile this player has seen.
+    fn best_rainforest_view(&self, pid: usize) -> usize {
+        self.best_site(
+            pid,
+            |tile| tile.feature == Some(crate::name!("jungle")),
+            true,
+        )
+    }
+
+    fn best_site(&self, pid: usize, counts: impl Fn(&Tile) -> bool, here: bool) -> usize {
+        let explored = &self.players[pid].explored;
+        self.map
+            .tiles
+            .values()
+            .filter(|tile| {
+                explored.contains(&tile.pos)
+                    && self.rules.is_passable(tile)
+                    && !self.rules.is_water(tile)
+            })
+            .map(|tile| {
+                let around = self
+                    .nbrs(tile.pos)
+                    .into_iter()
+                    .filter(|pos| explored.contains(pos))
+                    .filter(|pos| self.map.get(*pos).is_some_and(&counts))
+                    .count();
+                around + usize::from(here && counts(tile))
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Artifacts in the city that holds the most of them.
+    pub(super) fn artifacts_held(&self, pid: usize) -> usize {
+        self.housed_great_work_pieces(pid)
+            .values()
+            .map(|pieces| {
+                pieces
+                    .iter()
+                    .filter(|piece| piece.kind == "artifact")
+                    .count()
+            })
+            .max()
+            .unwrap_or(0)
+    }
+}

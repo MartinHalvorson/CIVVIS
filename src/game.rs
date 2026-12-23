@@ -8996,8 +8996,12 @@ const RULE_HOT_GP_STRAT_ROUTE: u16 = 1 << 8;
 const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
 const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
-const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 =
-    RULE_HOT_GP_LIBRARY | RULE_HOT_GP_UNIVERSITY | RULE_HOT_GP_RESEARCH_LAB | RULE_HOT_GP_WORKSHOP;
+const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
+const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
+    | RULE_HOT_GP_UNIVERSITY
+    | RULE_HOT_GP_RESEARCH_LAB
+    | RULE_HOT_GP_WORKSHOP
+    | RULE_HOT_GP_FACTORY;
 const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
     | RULE_HOT_GP_BUILDING_YIELD_MASK
     | RULE_HOT_GP_STRAT_ROUTE
@@ -9031,6 +9035,7 @@ fn rule_hot_bit(key: &str) -> u16 {
                     b"university_science" => RULE_HOT_GP_UNIVERSITY,
                     b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
+                    b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold" => RULE_HOT_GP_STRAT_ROUTE,
                     _ => 0,
                 }
@@ -9165,7 +9170,8 @@ impl Counters {
     }
 
     /// True if any Great Person building-yield bonus counter (`library_science`,
-    /// `university_science`, `research_lab_science`, `workshop_culture`) may exist.
+    /// `university_science`, `research_lab_science`, `workshop_culture`,
+    /// `factory_production`) may exist.
     #[inline]
     pub(crate) fn has_gp_building_yield_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_GP_BUILDING_YIELD_MASK) != 0
@@ -15250,6 +15256,7 @@ impl Game {
 
     pub fn war_weariness_multiplier(&self, pid: usize, home_territory: bool) -> f64 {
         let reduction = self.policy_effect(pid, crate::name!("war_weariness_reduction_pct"))
+            + self.great_person_bonus(pid, "great_person:war_weariness_reduction_pct")
             + self.gov_effects(pid).war_weariness_reduction_pct
             + if home_territory {
                 self.policy_effect(pid, crate::name!("home_war_weariness_reduction_pct"))
@@ -16715,13 +16722,18 @@ impl Game {
                             / 100.0;
                     }
                 }
-                if spec.promotion_class == "naval_ranged" && !player.counters.is_empty() {
-                    bonus += player
-                        .counters
-                        .get("great_person:naval_ranged_production_pct")
-                        .copied()
-                        .unwrap_or(0) as f64
-                        / 100.0;
+                if spec.class == "military" && !player.counters.is_empty() {
+                    let of = |key: &str| self.great_person_bonus(pid, key) / 100.0;
+                    bonus += of("great_person:military_unit_production_pct");
+                    match spec.promotion_class.as_str() {
+                        "naval_ranged" => {
+                            bonus += of("great_person:naval_ranged_production_pct");
+                        }
+                        "naval_raider" => {
+                            bonus += of("great_person:naval_raider_production_pct");
+                        }
+                        _ => {}
+                    }
                 }
                 if (spec.domain.as_deref() == Some("sea") || unit == "settler")
                     && !city.districts.is_empty()

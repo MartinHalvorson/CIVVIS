@@ -667,12 +667,12 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
     let gold_before_fugger = game.players[0].gold;
     skip_to_great_person(&mut game, "jakob_fugger");
     assert_eq!(recruit_current_merchant(&mut game), "jakob_fugger");
-    assert_eq!(game.players[0].gold - gold_before_fugger, 240.0);
+    assert_eq!(game.players[0].gold - gold_before_fugger, 200.0);
 
     let gold_before_smith = game.players[0].gold;
     skip_to_great_person(&mut game, "adam_smith");
     assert_eq!(recruit_current_merchant(&mut game), "adam_smith");
-    assert_eq!(game.players[0].gold - gold_before_smith, 420.0);
+    assert_eq!(game.players[0].gold - gold_before_smith, 500.0);
 
     let rockefeller_route_gold = game.city_yields(merchant_city).gold;
     let capacity_before_rockefeller = game.trade_capacity(0);
@@ -1057,16 +1057,23 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "annex_tile",
         "campus_tourism",
         "city_production",
+        "coal_per_turn",
+        "culture",
         "destination_foreign_trade_gold",
+        "diplomatic_visibility",
         "envoys",
+        "factories_production",
+        "faith",
         "found_religion",
         "free_library",
         "free_lighthouse",
         "free_quadrireme",
         "free_shipyard",
+        "free_technologies",
         "free_trader",
         "free_university",
         "gold",
+        "governor_titles",
         "great_work_art",
         "great_work_music",
         "great_work_writing",
@@ -1075,27 +1082,38 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "land_unit_promotion_level",
         "libraries_science",
         "military_promotion",
+        "military_unit_production_pct",
         "modern_atomic_tech_boosts",
         "modern_tech_boosts",
         "naval_flanking_bonus_pct",
         "naval_promotion",
+        "naval_raider_production_pct",
         "naval_ranged_production_pct",
         "naval_unit_formation",
+        "naval_unit_promotion_level",
         "oil_per_turn",
+        "relics",
         "research_labs_science",
         "rocketry_boost",
+        "science",
+        "science_per_adjacent_mountain",
+        "science_per_artifact",
+        "science_per_rainforest",
+        "space_race_production",
         "space_race_production_pct",
         "strategic_destination_trade_gold",
         "tech_boosts",
         "trade_capacity",
+        "trade_partner_tourism_pct",
         "universities_science",
+        "war_weariness_reduction_pct",
         "wonder_production",
         "workshops_culture",
     ];
     let rules = crate::rules::Rules::shipped();
     for (id, spec) in rules.great_people.iter() {
         assert!(
-            !spec.effects.is_empty(),
+            !spec.effects.is_empty() || spec.gifts.is_some(),
             "{id} would consume a recruitment slot and grant nothing"
         );
         // `ancient_classical_wonder_multiplier` only scales `wonder_production`.
@@ -1369,18 +1387,19 @@ fn added_merchants_generals_and_admirals_fire_their_exact_effects() {
 /// which means a roster addition can take the opening pick. #2377 moved exactly
 /// two of the nine: Aryabhata now opens the Scientist queue ahead of Hypatia
 /// (all four Classical Scientists start with a letter below hers except Zhang
-/// Heng), and Andrei Rublev opens the Artist queue ahead of Donatello. This
-/// test exists so the next roster change reports the same thing rather than
+/// Heng), and Andrei Rublev opens the Artist queue ahead of Donatello. #8788
+/// moved three more: Artemisia ahead of Gaius Duilius, Bi Sheng of Imhotep and
+/// Colaeus of Crassus. This test exists so the next roster change reports the same thing rather than
 /// discovering it in a recorded game.
 #[test]
 fn the_opening_offer_of_every_class_is_pinned() {
     let game = Game::new_full(1, 24, 16, 95_014, 300, 0, false);
     for (kind, id) in [
-        ("admiral", "gaius_duilius"),
+        ("admiral", "artemisia"),
         ("artist", "andrey_rublev"),
-        ("engineer", "imhotep"),
+        ("engineer", "bi_sheng"),
         ("general", "hannibal_barca"),
-        ("merchant", "marcus_licinius_crassus"),
+        ("merchant", "colaeus"),
         ("musician", "antonio_vivaldi"),
         ("prophet", "confucius"),
         ("scientist", "aryabhata"),
