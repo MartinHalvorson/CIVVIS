@@ -288,7 +288,12 @@ city.GetBuildings=constant({HasBuilding=function(_,i) return i==4 end})
 city.GetReligion=constant({GetMajorityReligion=constant(1)})
 holy.p.districts={{GetType=constant(2)}}
 holy:next()
-assert(holy:active(1,"SPREAD") and holy:active(1,"DENY_FAITH"))
+assert(holy:active(1,"TEMPLE") and holy:active(1,"DENY_FAITH") and not holy:active(1,"SPREAD"), "its own city first")
+city.GetReligion=constant({GetMajorityReligion=constant(2)})
+holy:next()
+assert(holy:active(1,"SPREAD") and not holy:active(1,"DENY_FAITH"), "safe at home, it spreads")
+city.GetReligion=constant({GetMajorityReligion=constant(1)})
+holy:next()
 assert(holy.observe(1,2).sites==1)
 
 local moon = world("moonshot")

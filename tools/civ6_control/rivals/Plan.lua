@@ -126,7 +126,8 @@ local function objective(s, lane)
         if not s.founded and not s.prophet then return "FOUND" end
         if not s.founded then return "TEMPLE" end
         if s.temples == 0 or (s.cities >= 3 and s.sites < 2) then return "TEMPLE" end
-        return "SPREAD"
+        -- Win the cities at home back before sending more Apostles abroad.
+        return s.conversionRisk and "TEMPLE" or "SPREAD"
     elseif lane == "tourist" then
         if s.theaters >= 2 and (s.era >= 3 or s.humanism) then return "TOUR" end
         return "STAGE"
