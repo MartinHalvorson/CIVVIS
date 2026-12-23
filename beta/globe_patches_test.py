@@ -59,10 +59,11 @@ function dirty(changes, expected, options={}) {
   const first = {...base[0], ...options.old};
   const old = [first, ...base.slice(1)];
   const tiles = options.tiles ?? [changes ? {...first, ...changes} : first, ...base.slice(1)];
-  const bake = {tiles:old, turn:30, visible:new Set(["1,0"])};
+  const [was, now] = options.sight ?? ["1,0", "2,0"];
+  const bake = {tiles:options.found ? base.slice(1) : old, turn:30, visible:new Set([was])};
   state = {map:{tiles}, turn:31};
   TMAP = new Map(tiles.map(t => [key(t.pos),t]));
-  const frame = {spectator:!options.fog, visible:new Set(["2,0"])};
+  const frame = {spectator:!options.fog, visible:new Set([now])};
   assert.deepEqual([...planetGpuMapDirtyCells(map, bake, frame)].sort(), expected);
 }
 const all = [0,1,2,3,4];
@@ -84,10 +85,50 @@ dirty({cliff_edges:[true]}, all);
 dirty(null, all, {old:{fallout_until:31}});
 dirty({yields:[]}, all, {old:{fallout_until:35}});
 dirty(null, [], {old:{fallout_until:42}});
-dirty(null, all, {fog:true});
+// In and out of sight only the inks of the cell itself fade; plain land and open sea keep their picture.
+dirty(null, [], {fog:true});
+dirty(null, [4], {fog:true, sight:["4,0", "2,0"]});
+for (const ink of [{road:1}, {feature:"ice"}, {feature:"volcanic_soil"}, {fallout_until:42}, {river_edges:[false,true]}])
+  for (const sight of [["0,0", "2,0"], ["2,0", "0,0"]]) dirty(null, [0], {fog:true, sight, old:ink});
+for (const old of [{feature:"forest"}, {river_edges:[false,false], cliff_edges:[]}, {terrain:"coast"}, {owner:1}])
+  dirty(null, [], {fog:true, sight:["0,0", "9,9"], old});
+dirty(null, [1,3], {fog:true, sight:["1,0", "3,0"], old:{terrain:"coast"}});   // the coast is the land's ink
+base[1].cliff_edges = [false,true]; dirty(null, [1,2], {fog:true, sight:["1,0", "9,9"]}); delete base[1].cliff_edges;   // a cliff stands in the water beyond it
+// A tile found: itself, and of those round it what looks across to it.
+dirty(null, [0,1], {found:true});
+dirty(null, [0], {found:true, old:{owner:null}});
+dirty(null, [0,4], {found:true, old:{owner:null, road:1}});
+dirty(null, all, {found:true, old:{owner:null, terrain:"coast"}});
+base[3].river_edges = [true]; dirty(null, [0,3], {found:true, old:{owner:null}}); delete base[3].river_edges;
+base[3].terrain = "coast"; dirty(null, [0,1,2,4], {found:true, old:{owner:null, terrain:"coast"}}); base[3].terrain = "grass";
+base[2].feature = "ice"; dirty(null, [0,2], {found:true, old:{owner:null}}); dirty(null, [0], {found:true, old:{owner:null, feature:"ice"}});
+base[2].feature = "volcanic_soil"; dirty(null, [0,2], {found:true, old:{owner:null, feature:"volcano"}}); dirty(null, [0], {found:true, old:{owner:null}});
+delete base[2].feature;
 dirty(null, all, {tiles:base.slice(1)});
 dirty(null, all, {tiles:base.slice().reverse()});
 """)
+
+    def test_every_ink_that_fades_out_of_sight_is_one_the_repaint_knows(self):
+        # `planetGpuMapSightShows` names them. A new one belongs there too, or it keeps its old shade on the globe.
+        def body(script, name):
+            start = script.index(f"function {name}(")
+            return script[start:script.index("\n}\n", start)]
+        ground = body(APP, "planetGpuMapPaintGround")
+        self.assertEqual(sorted(re.findall(r"(\w+)\(entries, visible, spectator\)", ground)), [
+            "drawPlanetCoastlines", "drawPlanetFallout", "drawPlanetIceSheets", "drawPlanetStrategicCliffs",
+            "drawPlanetStrategicRivers", "drawPlanetStrategicRoads", "drawPlanetStrategicVolcanicSoil"])
+        self.assertEqual(ground.count("visible"), 8)
+
+    def test_a_patch_lays_overlapping_ink_in_the_order_a_whole_face_does(self):
+        self.check_js("""
+const groups = order => ({byWeight:new Map(order.map(([weight, alpha]) => [`${weight}:${alpha}`, {weight, alpha}]))});
+const some = [[1,.52],[.5,1],[1,1],[.5,.52]], want = JSON.stringify(planetGroupsInOrder(groups(some)));
+assert.equal(want, JSON.stringify([[.5,.52],[.5,1],[1,.52],[1,1]].map(([weight, alpha]) => ({weight, alpha}))));
+assert.equal(JSON.stringify(planetGroupsInOrder(groups(some.slice().reverse()))), want);
+""")
+        for name in ("drawPlanetStrategicRoads", "drawPlanetStrategicCliffs", "drawPlanetStrategicRivers"):
+            start = APP.index(f"function {name}(")
+            self.assertIn("planetGroupsInOrder(groups)", APP[start:APP.index("\n}\n", start)])
 
     def test_patches_cover_the_padded_cells_once_even_across_a_face_edge(self):
         self.check_js("""
@@ -366,6 +407,19 @@ state={...state, turn:8, map:{tiles:state.map.tiles.map(t=>({pos:[t.pos[0]+100,0
 map.cellIndex=new Map(state.map.tiles.map((t,i)=>[key(t.pos),i]));
 planetGpuMapMarks(gl, map, bigger); assert.equal(map.marks_, sheet); assert.equal(sheet.slotOf.size, 60);
 assert.ok([...sheet.slotOf.values()].every(slot=>slot<sheet.capacity)); assert.equal(new Set(sheet.slotOf.values()).size, 60);
+""")
+
+    def test_a_landmarks_shadow_is_never_fetched_from_the_graphics_processor(self):
+        self.check_js("const SHADE_SPRITES = {};" + between(APP, "function shadeSprite(", "function wonderFace(") +
+                      between(APP, "function radialSprite(", "// Status marks keep their on-screen size") + """
+// Two kinds of canvas, as a browser has them; drawing the one onto the other waits for the graphics processor.
+let fetched=0, drawn=0;
+const surface=memory=>({memory, createRadialGradient:()=>({addColorStop(){}}), fillRect(){},
+  drawImage(source){ drawn++; if (memory && !source.context.memory) fetched++; }});
+globalThis.document={createElement:()=>{const c={getContext:(kind,options)=>c.context ||= surface(Boolean(options?.willReadFrequently))}; return c;}};
+let cx=surface(true);
+for (let i=0;i<40;i++) contactAO(i, 0, 9, 4);
+assert.equal(drawn, 40); assert.equal(fetched, 0);
 """)
 
     def test_lean_face_size_uses_half_octave_steps_and_idle_marks_shrink_to_1x1(self):

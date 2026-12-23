@@ -594,6 +594,36 @@ all, because a gradient from a point to itself paints nothing.
 
 The rule, for the next batch: join what is close together, not what is alike.
 
+### Every landmark's shadow was read back from the graphics processor (2026-12-22)
+
+On a lean page the globe's landmarks are painted onto a canvas kept in memory
+(`willReadFrequently`), because they are handed to the graphics processor from
+there. A pasture, camp, mine or quarry stands on a soft shadow
+(`contactAO`), and the shadow is a sprite 64 pixels wide that was painted once
+on a canvas of the ordinary kind, which lives on the graphics processor. Drawn
+onto a canvas in memory, it is fetched back every time.
+
+One sheet of 474 landmarks (3,328 pixels square) made on the 4 GB Snapdragon
+laptop, on a bench page with the page's own painters: how long the graphics
+process was busy afterwards.
+
+| what is painted | before | after |
+|---|---|---|
+| pastures alone, the first time | 620 ms | 6 ms |
+| pastures alone, again | 55 ms | 6 ms |
+| farms alone (no shadow) | 7 ms | 13 ms |
+| the whole sheet, the first time | 427 to 1,450 ms | 11 ms |
+| the whole sheet, again | 176 to 187 ms | 12 ms |
+
+The sheet is made when a world opens and again at each size a zoom stops at.
+**The change:** the sprite is kept in memory too (`radialSprite`).
+
+A built wonder's sprite has the same trouble and was left: twelve of them cost
+50 ms a sheet, and painting them in memory instead takes the page itself 1.4 s
+the first time, for the outline is made of dozens of copies.
+
+The rule: what is drawn onto a canvas in memory must be in memory.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not
@@ -1016,6 +1046,45 @@ Tried the same day and left out:
   walks at once with bits was slower than the walks.
 - WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
   the same worlds. Not worth a browser requirement.
+
+## Watching one civilization repainted the ground it could see (2026-12-22)
+
+"Watch as" a civilization ran a slow computer at 9 frames a second. Of a turn
+of 110 ms, 46 went to the painted ground: 300 cells a turn against 30 in the
+global view, most of them on turns that changed no land at all. Whenever a cell
+came into sight or left it, it was painted again with its six neighbours.
+
+The terrain is not in that picture; the graphics processor dims it. In it are
+the inks above the terrain, and seven of them fade out of sight: roads, coasts,
+cliffs, rivers, ice, volcanic soil and fallout. Each is drawn by one cell with
+that cell's own sight.
+
+**The change** (`planetGpuMapDirtyCells`, `web/assets/app.js`):
+
+- Sight repaints a cell only if it carries such an ink
+  (`planetGpuMapSightShows`), without its neighbours. A cliff takes the water
+  it stands in along (its foot is .3 of a cell out).
+- A tile that is found repaints a neighbour only if that one's ink looks across
+  to it (`planetGpuMapFoundShows`).
+- Two old flaws of a pixel or thirty, seen while comparing: a patch asks .35 of
+  a cell round it for ink, not .25, because of that cliff foot; and groups of
+  roads, cliffs and rivers are laid in one fixed order, since a patch met them
+  in another order than a whole face and put the other cliff on top.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, three
+pairs alternating, five seconds after pressing "Watch as":
+
+| | before | after |
+|---|---|---|
+| cells painted a turn, and the time for it | 305, 46 ms | 62, 21 ms |
+| frames a second | 8.8 | 12.2 |
+| turns a second | 8.7 | 10.8 |
+
+After 25 turns and more of moving sight the globe differs from a fresh painting
+as little as before: edges, 2 of 255 on average.
+
+`beta/globe_patches_test.py` holds which cell each ink takes along, and fails
+when an ink that fades is added without telling `planetGpuMapSightShows`.
 
 ## In a zoom the globe only moved when a turn did (2026-12-22)
 

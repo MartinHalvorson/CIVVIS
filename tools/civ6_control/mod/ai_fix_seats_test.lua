@@ -65,4 +65,37 @@ assert(active("1,3", "abc") == OWN .. ",other", "a test game reports it")
 assert(active("1,3", "abc", true) == "other", "it sits out a trial against the stock AI")
 assert(active("1,3", "abc", true, "2,4,5") == OWN .. ",other", "and is reported when it plays the rest")
 
+-- A lever screen (rivals/levers.py): the levers dealt reach the script that
+-- answers the game, seat by seat, and what was asked for is written down.
+local template = assert(read(here .. "/../rivals/levers.py"):match('SCRIPT = """(.-)"""'))
+local script = template:gsub("{letters}", "abc"):gsub("{stamp}", "abc123"):gsub("{{", "{"):gsub("}}", "}")
+local function event() local fns = {}
+	return { Add = function(f) fns[#fns + 1] = f end, call = function(...) return fns[1](...) end } end
+local function screen(dealt)
+	local saved = {}
+	local env = setmetatable({ cfg = { AiFixSeats = "", AiFixLevers = dealt }, ExposedMembers = {},
+		GameEvents = { CivvisTrialLever = event(), PlayerTurnStartComplete = event() },
+		Players = setmetatable({}, { __index = function(_, id) return {
+			GetProperty = function(_, key) return (saved[id] or {})[key] end,
+			SetProperty = function(_, key, value) saved[id] = { [key] = value } end } end }) }, { __index = _G })
+	for _, text in ipairs({ publish, script }) do
+		local run = assert(loadstring(text)); setfenv(run, env); run()
+	end
+	return env, saved
+end
+local env, saved = screen(";1=ac;2=;11=b;")
+assert(env.ExposedMembers.CivvisAiFixOnly == ",,", "the published copy sits out a lever screen")
+assert(env.ExposedMembers.CivvisAiFixLeversBuild == "abc123", "the build says its name")
+local ask = env.GameEvents.CivvisTrialLever.call
+for id, held in pairs({ [0] = "", [1] = "ac", [2] = "", [3] = "", [11] = "b" }) do
+	for number = 1, 4 do
+		local letter = ("abc"):sub(number, number)
+		assert(ask(id, number) == (letter ~= "" and held:find(letter, 1, true) ~= nil), id .. " " .. number)
+	end
+	env.GameEvents.PlayerTurnStartComplete.call(id)
+	assert((saved[id] or {}).CivvisTrialLevers == (held ~= "" and held or nil), "seat " .. id .. " is read back")
+end
+env = screen(nil)
+assert(env.GameEvents.CivvisTrialLever.call(1, 1) == false, "no lever outside a screen")
+
 print("AI fix seat checks passed")
