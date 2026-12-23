@@ -16,6 +16,7 @@ import unittest
 
 import performance_page
 import speedup_timeline
+from pages_draw_test import browser, opened
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -559,7 +560,12 @@ class TheHeadlessGame(unittest.TestCase):
         # It is the most games of any, though the duel is the quicker game:
         # the page dates the two bars.
         self.assertEqual((shown["throughput"]["key"], shown["rows"][1]["throughput"]["games_per_minute"]), ("standard", 138.0))
-        self.assertIn('(dated ? ", " + day(r.throughput.taken) : "")', self.SCRIPT)
+        self.assertIn('(dated ? ", " + day(run.taken) : "")', self.SCRIPT)
+        # Beside the duel stands the standard game's own run of that day, the
+        # one of its build: 31 a minute to 138, and not 184 of twelve days on.
+        then = shown["rows"][0]["throughput_then"]
+        self.assertEqual((then["games_per_minute"], then["taken"], then["build"]), (31.0, "2026-12-10", "0d32f9725a"))
+        self.assertNotIn("throughput_then", shown["rows"][1])
         # The latencies are of 12-10, and the simulator has moved since.
         self.assertEqual(shown["behind"], {"taken": "2026-12-10", "times": "5.9x"})
         self.assertIn('id="perf-headless-behind" hidden', self.SECTION)
@@ -572,6 +578,42 @@ class TheHeadlessGame(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             other = performance_page.headless(self.book(scratch, runs))
         self.assertEqual((other["rows"][0]["throughput"]["games_per_minute"], "behind" in other), (31.0, False))
+
+    def test_the_bars_set_the_games_of_one_day_together_and_say_what_moved_since(self):
+        """Six players stood at 3.07 games a second over a duel's 2.30, on a
+        simulator that had become 5.9x faster between the two counts."""
+        read = {"taken": "2026-12-22T16:00:04Z", "games": 11105, "games_an_hour": 11046.5, "p": [3.8, 5.0, 6.4], "cpu_a_game": 4.9, "turns": 201,
+                "workers": 16, "cores": 16.2, "build": "60eb43fec", "machine": "Apple M5 Max", "machine_cores": 18, "full": True}
+        real = speedup_timeline.self_play_hours.self_play
+        self.addCleanup(setattr, speedup_timeline.self_play_hours, "self_play", real)
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [read]}
+        runs = [self.timed("standard", "sequential", 14.2, 28.1), self.counted("standard", 31.0), self.counted("duel", 138.0)]
+        again = [*runs, self.counted("duel", 800.0, taken="2026-12-22T18:00:00Z")]
+        dev = browser(self)
+        for counted, bars, said in (
+            (runs, [["6P Continents, Dec 10", "0.52 games/s", "is-third"], ["2P Pangaea duel, Dec 10", "2.30 games/s", "is-third"],
+                    ["6P Continents, Dec 22", "3.07 games/s", "is-now"]],
+             "On Dec 10, 2P Pangaea duel ran 4.5x the games of 6P Continents. 6P Continents is up 5.9x since; the others have not been run again."),
+            # Counted on one day, the records are the comparison.
+            (again, [["6P Continents", "3.07 games/s", "is-third"], ["2P Pangaea duel", "13.3 games/s", "is-third"]], None),
+        ):
+            with self.subTest(said=said), tempfile.TemporaryDirectory() as scratch:
+                shown = performance_page.headless(self.book(scratch, counted))
+                page = pathlib.Path(scratch) / "index.html"
+                page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)',
+                                       lambda m: m[1] + json.dumps({"headless": shown}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+                opened(dev, page.as_uri(), 1280)
+                seen = dev.evaluate("""(() => { const said = document.getElementById("perf-headless-alike");
+                  return {bars: [...document.querySelectorAll("#perf-headless-throughput-bars .perf-hbars-name")].map((n) => [
+                    n.textContent, n.nextSibling.nextSibling.textContent, n.nextSibling.firstChild.classList[1]]), said: said.hidden ? null : said.textContent}; })()""")
+                self.assertEqual((seen["bars"], seen["said"]), (bars, said))
+
+    def test_no_page_calls_the_median_the_middle_game(self):
+        # In Civilization the middle game is the middle of a match: "Where the
+        # middle game's time goes" said another thing than it meant.
+        for page in sorted((ROOT / "beta").glob("*.html")):
+            told = re.sub(r"<!--.*?-->|/\*.*?\*/|^\s*//[^\n]*", "", page.read_text(encoding="utf-8"), flags=re.S | re.M)
+            self.assertIsNone(re.search(r"middle game", told, re.I), page.name)
 
     def test_a_revision_without_runs_has_no_part(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -614,7 +656,7 @@ class TheHeadlessGame(unittest.TestCase):
         # a bar's length is its share of the longest.
         self.assertIn('const lap = (x) => (x < 9.995 ? Number(x).toFixed(2) + " s" : secs(x));', self.SCRIPT)
         self.assertIn("l.cell.seconds / longest", self.SCRIPT)
-        self.assertIn("r.throughput.games_per_second / top", self.SCRIPT)
+        self.assertIn("run.games_per_second / top", self.SCRIPT)
         # Blue is a seat at a time and orange every seat at once.
         self.assertIn('["sequential", "A seat at a time, one thread", "a seat at a time", ""]', self.SCRIPT)
         self.assertIn('["simultaneous", "Every seat at once, a thread a seat", "every seat at once", "is-second"]', self.SCRIPT)
