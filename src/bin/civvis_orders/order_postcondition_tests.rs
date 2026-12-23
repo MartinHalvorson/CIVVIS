@@ -3020,3 +3020,205 @@ fn favor_market_keeps_the_preferred_target_and_skips_wars_and_vote_leaders() {
     assert!(!prepare_favor_market(&state, &mut contested));
     assert_eq!(contested[0].kind, "sell");
 }
+
+#[test]
+fn aerodrome_encampment_and_capital_spy_spawns_verify_production() {
+    use civvis::mirror::StateDistrict;
+
+    let mut before = frame(169);
+    let mut edinburgh = city(65_536, 15, 25, Some("UNIT_BOMBER"));
+    edinburgh.capital = true;
+    edinburgh.districts = vec![
+        StateDistrict {
+            kind: "DISTRICT_AERODROME".to_string(),
+            x: 13,
+            y: 25,
+            complete: true,
+            ..StateDistrict::default()
+        },
+        StateDistrict {
+            kind: "DISTRICT_ENCAMPMENT".to_string(),
+            x: 17,
+            y: 25,
+            complete: true,
+            ..StateDistrict::default()
+        },
+        StateDistrict {
+            kind: "DISTRICT_CAMPUS".to_string(),
+            x: 15,
+            y: 28,
+            complete: true,
+            ..StateDistrict::default()
+        },
+    ];
+    let mut outlier = city(131_072, 30, 25, Some("UNIT_SPY"));
+    outlier.capital = false;
+    before.cities = vec![edinburgh.clone(), outlier.clone()];
+
+    // Bomber finishes and spawns on the city's Aerodrome 2 tiles away.
+    let mut after_bomber = frame(170);
+    let mut edinburgh_idle = edinburgh.clone();
+    edinburgh_idle.producing = None;
+    after_bomber.cities = vec![edinburgh_idle.clone(), outlier.clone()];
+    after_bomber.units = vec![unit(6_553_629, "UNIT_BOMBER", 13, 25)];
+    let build_bomber = order("produce", Some(65_536), Some("UNIT_BOMBER"), None);
+    assert_eq!(
+        check(&build_bomber, &before, &after_bomber, &[]),
+        Verdict::Verified,
+        "a Bomber spawned on the city's completed Aerodrome must verify production"
+    );
+
+    // An incomplete Aerodrome or a non-military Campus must not verify a distant spawn.
+    let mut after_campus_spawn = after_bomber.clone();
+    after_campus_spawn.units = vec![unit(6_553_630, "UNIT_BOMBER", 15, 28)];
+    assert_eq!(
+        check(&build_bomber, &before, &after_campus_spawn, &[]),
+        failed("producing=nothing")
+    );
+    let mut after_incomplete_aero = after_bomber.clone();
+    after_incomplete_aero.cities[0].districts[0].complete = false;
+    assert_eq!(
+        check(&build_bomber, &before, &after_incomplete_aero, &[]),
+        failed("producing=nothing")
+    );
+
+    // A land combat unit spawned on the city's Encampment 2 tiles away verifies.
+    let mut after_encampment = frame(170);
+    after_encampment.cities = vec![edinburgh_idle.clone(), outlier.clone()];
+    after_encampment.units = vec![unit(7_000_001, "UNIT_CUIRASSIER", 17, 25)];
+    let build_cuirassier = order("produce", Some(65_536), Some("UNIT_CUIRASSIER"), None);
+    assert_eq!(
+        check(&build_cuirassier, &before, &after_encampment, &[]),
+        Verdict::Verified
+    );
+
+    // A Spy trained in an outlying city spawns in the player's capital.
+    let mut after_spy = frame(170);
+    let mut outlier_idle = outlier.clone();
+    outlier_idle.producing = None;
+    after_spy.cities = vec![edinburgh_idle.clone(), outlier_idle.clone()];
+    after_spy.units = vec![unit(8_000_001, "UNIT_SPY", 15, 25)];
+    let build_spy = order("produce", Some(131_072), Some("UNIT_SPY"), None);
+    assert_eq!(
+        check(&build_spy, &before, &after_spy, &[]),
+        Verdict::Verified,
+        "a Spy built in a secondary city spawns in the capital"
+    );
+
+    // Non-spy units spawning in the capital do not verify another city's build.
+    let mut after_capital_warrior = after_spy.clone();
+    after_capital_warrior.units = vec![unit(8_000_002, "UNIT_WARRIOR", 15, 25)];
+    let build_warrior = order("produce", Some(131_072), Some("UNIT_WARRIOR"), None);
+    assert_eq!(
+        check(&build_warrior, &before, &after_capital_warrior, &[]),
+        failed("producing=nothing")
+    );
+}
+
+#[test]
+fn later_same_turn_queue_and_interturn_wall_damage_verify_bombarded_repairs() {
+    let repair = order(
+        "produce",
+        Some(65_536),
+        Some("PROJECT_REPAIR_OUTER_DEFENSES"),
+        None,
+    );
+    let mut before = frame(136);
+    before.cities = vec![city(65_536, 20, 20, Some("UNIT_SPY"))];
+    before.cities[0].wall_damage = 100.0;
+
+    // Frame 1 confirms the host accepted the repair, even if interturn
+    // bombardment cancels it before turn 137 with walls still at 100/100.
+    let mut same_turn = frame(136);
+    same_turn.frame = 1;
+    same_turn.cities = vec![city(65_536, 20, 20, Some("PROJECT_REPAIR_OUTER_DEFENSES"))];
+    same_turn.cities[0].wall_damage = 100.0;
+
+    let mut after_same_dmg = frame(137);
+    after_same_dmg.cities = vec![city(65_536, 20, 20, None)];
+    after_same_dmg.cities[0].wall_damage = 100.0;
+
+    let pending = PendingOrders {
+        turn: 136,
+        frame: 0,
+        orders: vec![repair.clone()],
+        before: before.clone(),
+    };
+    let checks = verify_orders_with_later_fortifications(
+        &pending,
+        &after_same_dmg,
+        &no_tiles(),
+        &[],
+        &pending.orders,
+        LaterOrderEvidence {
+            states: &[same_turn],
+            fortified: &std::collections::BTreeSet::new(),
+            moved: &std::collections::BTreeSet::new(),
+            policy_deck: false,
+        },
+    );
+    assert_eq!(
+        checks[0].verdict,
+        Verdict::Verified,
+        "a later same-turn frame showing the project queued proves host acceptance"
+    );
+
+    // An order issued when the repair was already queued on `before` also
+    // verifies if interturn bombardment cleared it.
+    let mut already_repairing = frame(136);
+    already_repairing.cities = vec![city(65_536, 20, 20, Some("PROJECT_REPAIR_OUTER_DEFENSES"))];
+    already_repairing.cities[0].wall_damage = 100.0;
+    assert_eq!(
+        check(&repair, &already_repairing, &after_same_dmg, &[]),
+        Verdict::Verified
+    );
+
+    // Without a later same-turn frame, rising wall damage (68 -> 400) shows
+    // interturn bombardment cancelled the repair rather than a host refusal.
+    let mut before_hit = frame(240);
+    before_hit.cities = vec![city(65_536, 20, 20, Some("UNIT_HELICOPTER"))];
+    before_hit.cities[0].wall_damage = 68.0;
+    let mut after_hit = frame(241);
+    after_hit.cities = vec![city(65_536, 20, 20, None)];
+    after_hit.cities[0].wall_damage = 400.0;
+    assert_eq!(
+        check(&repair, &before_hit, &after_hit, &[]),
+        Verdict::Unverifiable
+    );
+}
+
+#[test]
+fn consumed_prophet_entering_belief_confirmation_verifies_religion_order() {
+    let found = order("religion", None, Some("BELIEF_WORK_ETHIC,BELIEF_TITHE"), None);
+
+    let mut before = frame(62);
+    before.prophet_pending = true;
+    before.units = vec![unit(1_638_407, "UNIT_GREAT_PROPHET", 11, 13)];
+
+    // Prophet activated on frame 1 of turn 62: consumed before turn 63 frame 0,
+    // while `prophet_pending` stays true for belief confirmation.
+    let mut after_activated = frame(63);
+    after_activated.prophet_pending = true;
+    assert_eq!(
+        check(&found, &before, &after_activated, &[]),
+        Verdict::Verified,
+        "consuming the Great Prophet into the confirmation window verifies step 1"
+    );
+
+    // If the Prophet is still standing on the map, the order did not activate it.
+    let mut after_still_there = frame(63);
+    after_still_there.prophet_pending = true;
+    after_still_there.units = before.units.clone();
+    assert_eq!(
+        check(&found, &before, &after_still_there, &[]),
+        failed("not_founded")
+    );
+
+    // In step 2 (no Prophet on `before`), staying un-founded is still a failure.
+    let mut before_confirm = frame(63);
+    before_confirm.prophet_pending = true;
+    assert_eq!(
+        check(&found, &before_confirm, &after_activated, &[]),
+        failed("not_founded")
+    );
+}
