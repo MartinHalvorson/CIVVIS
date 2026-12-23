@@ -401,6 +401,53 @@ The three draws are done 226 to 410 ms after the programs have linked. The
 rectangles have no size, but the viewport they are divided by has to be set:
 0 / 0 is a place of the driver's choosing.
 
+## Every page stamps its flags (2026-12-22)
+
+A lean page has stamped its unit flags from one sheet of pictures since
+2026-12-07. Every other page still painted each flag on every frame: two
+outlines, the plate, and an icon out of a small canvas of its own, brought down
+from 64 pixels to about ten. A page is only found slow under 40 frames a second,
+so a computer that held 45 was never helped.
+
+200 units on a turning globe of 330 px, by the page's own painters and with its
+own art, 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a bench page, each
+arm twice in a run and the runs in both orders:
+
+| arm | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| painted each frame | +24.8 and +20.6 | 28 to 45 | 4.5 to 7.6 |
+| stamped, as a page that is not lean now does | +2.5 and +3.7 | 60 | 2.7 to 3.7 |
+
+A lean page's pictures would not do. They are up to a quarter larger than the
+flag, and stamped off the pixel grid they dim its outline. So these are made 1.8
+times finer, on a ladder of steps of 1.118, with the outline as wide as the
+middle of a step wants. How far each way is from the same flags painted at three
+or four times the resolution and averaged down (mean difference of 255, then the
+share of inked pixels more than 64 away):
+
+| pixels to one, flag radius | painted | a lean page's | twice as fine, steps of 1.25 | as shipped |
+|---|---|---|---|---|
+| 1, 6 px | 12.3, 2.6% | - | 10.8, 1.1% | 9.0, 0.7% |
+| 1, 9 px | 9.9, 1.5% | 15.7, 1.9% | 8.3, 0.3% | 7.6, 0.3% |
+| 1.25, 9 px | 8.4, 1.0% | 12.7, 0.7% | 7.3, 0.1% | 6.1, 0.1% |
+| 1.5, 9 px | 7.0, 0.6% | 11.3, 0.3% | 7.6, 0.2% | 5.6, 0.1% |
+| 2, 6 px | 6.7, 0.6% | 13.6, 1.9% | 10.8, 3.4% | 5.7, 0.0% |
+| 2, 9 px | 5.0, 0.1% | 9.0, 0.3% | 4.7, 0.0% | 4.0, 0.0% |
+
+Twice as fine on the old ladder looked right at one pixel to one and was worse
+than painting at two: a picture can then be 2.5 times the flag, and a stamp takes
+four pixels of it, so it steps over some. Keep the fineness times the step at
+about two.
+
+A picture larger than 128 pixels a side is not made and the flag is painted: a
+globe seen that close has few flags on it. The sheet is the lean page's, 512
+pixels a side at first and 2,048 at most (16 MB). A whole turn of the bench's
+globe, 200 units nearly all of different kinds, filled it once to that size and
+never again. `?fx=full` paints every flag, to compare with. Lean pages are as
+they were: the finer pictures take some six times the room.
+
+Not measured: a whole game on the site.
+
 ## A slow computer (2026-12-05)
 
 Operator, 2026-12-05, from a 4 GB Windows on ARM laptop: "help optimize
@@ -479,7 +526,8 @@ Every budget the viewer keeps (`drawCost`, `miniPaintCost`,
   frame with the painters and 42-51 with the sheet, 8-12 frames a second
   against 15-25; paused with 202 units, 39-51 ms against 28-34 and 19-28
   frames a second against 32-39. At three times the size the two are not
-  told apart by eye. A page that is not lean paints its flags as it did.
+  told apart by eye. A page that is not lean painted its flags as before until
+  2026-12-22 ("Every page stamps its flags", below).
   What the cost turned out to be is the *image* drawn, not the path: see
   the three that did not pay, below.
 - **A new world was painted twice.** `render` takes the state, then
