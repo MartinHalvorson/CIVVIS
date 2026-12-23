@@ -1073,6 +1073,7 @@
     .speed-track.is-laned .speed-aside { margin-top: 1px; line-height: 1.08; }
     .speed-track.is-laned .speed-stop.is-above .speed-label { bottom: 9px; }
     .speed-track.is-laned .speed-stop.is-below .speed-label { top: 11px; }
+    .speed-track.is-laned .speed-stop.is-far.is-above .speed-label { bottom: var(--out, 69px); }
     .speed-track.is-laned .speed-stop.is-far.is-below .speed-label { top: var(--out, 71px); }
     .speed-track.is-laned .speed-stop.is-far.is-below::before { top: 9px; height: calc(var(--out, 71px) - 11px); }
   }
@@ -2756,7 +2757,9 @@
           let reach = Math.max(floor, ...next.map((own) => near + own.tall));
           for (const own of words.filter((own) => own.entry.classList.contains("is-far"))) {
             const met = next.filter((other) => other.left < own.right + 12 && own.left < other.right + 12);
-            const out = Math.ceil(Math.max(least, ...met.map((other) => near + other.tall + 10)));
+            // In rows, words that meet no others stand at their point and
+            // need no stem: "Hyperscale" had one over it that led nowhere.
+            const out = laned && !met.length ? near : Math.ceil(Math.max(least, ...met.map((other) => near + other.tall + 10)));
             own.entry.style.setProperty("--out", out + "px");
             reach = Math.max(reach, out + own.tall);
           }
@@ -3314,7 +3317,7 @@
       const boxes = (cells) => [...new Set(cells.filter((c) => c && c.machine).map((c) => text(c.machine)))].join(" and one ");
       const alone = boxes(laps.map((l) => l.cell)), crowd = boxes(rates.map((r) => r.run));
       document.getElementById("perf-headless-note").textContent = (alone && crowd && alone !== crowd ? "Latency was timed on one " + alone + ", throughput on one " + crowd + ". " : alone || crowd ? "Run on one " + (alone || crowd) + ". " : "")
-        + "A figure is its game’s record among the runs, with the day and the build it was set on in the table.";
+        + "A latency is its game’s newest run and a throughput its game’s record, each with its day and build in the table. The fastest latency is of every run.";
       document.getElementById("perf-headless").hidden = false;
     }
 
