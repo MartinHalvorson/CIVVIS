@@ -10,7 +10,14 @@ local function fear(player, choice, turn)
     -- Nothing at all comes back, not nil, before the first one: tonumber() of that fails.
     local last = player:GetProperty(fearKey .. target)
     if last and turn - last < (choice.urgent and 10 or 20) then return end
-    local opinion = "CIVVIS_FEARS_" .. tostring(PlayerConfigurations[target]:GetLeaderTypeName())
+    local leader = PlayerConfigurations[target]:GetLeaderTypeName()
+    -- The opinion names a leader, not a seat. With the setup option that lets two
+    -- seats share a leader on, it would hold against both, so it is left out.
+    for _, other in ipairs(PlayerManager.GetAliveMajors()) do
+        local id = other:GetID()
+        if id ~= target and PlayerConfigurations[id]:GetLeaderTypeName() == leader then return end
+    end
+    local opinion = "CIVVIS_FEARS_" .. tostring(leader)
     -- A leader added by a mod that loads after this one has no such row.
     if not GameInfo.Modifiers[opinion] then return end
     player:SetProperty(fearKey .. target, turn)
