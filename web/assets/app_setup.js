@@ -2910,8 +2910,9 @@ function unitFlagFineness() {
 // A picture was laid on a sheet: the copy of it that the overlay stamps from lacks
 // that square (`planetGpuOverlaySyncSheet`). `making`: the canvas in memory that it
 // was painted on, whose pixels are sent as they are. Copied off the sheet instead,
-// all of the sheet is copied before the next is laid on it.
-const PICTURE_SHEET_DIRTY = 32;      // with more new squares than this, the sheet is sent whole
+// all of the sheet is copied before the next is laid on it. With more new squares
+// than `PICTURE_SHEET_DIRTY` the sheet is sent whole.
+const PICTURE_SHEET_DIRTY = 32;
 function pictureSheetLaid(sheet, x, y, side, making = null) {
   sheet.serial++;
   if (sheet.dirty.length > PICTURE_SHEET_DIRTY) return;
