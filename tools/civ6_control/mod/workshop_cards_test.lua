@@ -6,8 +6,8 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
     "expected the Workshop game fixture before its first match")
 file:close()
 local report = assert(loadstring(setup .. "\nreturn report"))()
-local text = assert(report:match("(local cardDistricts, cardBuildings.-local function cardsIn%(%).-\nend\n)"))
-assert(report:find("Events.GovernmentPolicyChanged.Add(noteCards)", 1, true))
+local text = assert(report:match("(local cardDistricts, cardBuildings.-local function chooseCards%(id%).-\nend\n)"))
+assert(report:find("ExposedMembers.CivvisRivalsCards = chooseCards", 1, true))
 
 local function constant(value) return function() return value end end
 local function list(rows)
@@ -77,14 +77,11 @@ local function choose(slots, cities, options)
     local env = setmetatable({GameInfo = info, Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(40)},
         eligible = constant(options.eligible ~= false),
         read = function(object, method, fallback, ...) if object[method] then return object[method](object, ...) end return fallback end}, {__index = _G})
-    local run = assert(loadstring(text .. "return cardsIn, function(id) cardsChanged[id] = true end"))
+    local run = assert(loadstring(text .. "return chooseCards"))
     setfenv(run, env)
-    local go, changed = run()
-    go()
-    assert(asks == 0, "nothing happens before the rival's own choice")
-    for _ = 1, options.times or 1 do changed(1) go() end
-    if options.times == nil then go() assert(asks <= 1, "one look for each change") end
-    if not asked then assert(asks == 0) return nil, 0 end
+    run()(1)
+    assert(asks <= 1, "one request covers every slot")
+    if not asked then assert(asks == 0) return nil end
     -- The government screen clears every slot and names what goes in each.
     assert(#clears == #slots)
     for i = 1, #slots do assert(clears[i] == i - 1) end
@@ -93,7 +90,7 @@ local function choose(slots, cities, options)
     for i, hash in pairs(asked) do
         out[i+1] = string.sub(info.Policies[-hash / 7].PolicyType, 8)
     end
-    return out, asks
+    return out
 end
 local function same(got, want)
     assert(got, "expected an order")
@@ -139,7 +136,4 @@ assert(not choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 4, pop = 15}, {CAMPUS = 
 same(choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 4, pop = 15, has = shelf}}, late), {"RATIONALISM"})
 -- The Five-Year Plan counts the factories too.
 same(choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 1, INDUSTRIAL_ZONE = 5}}, {known = {"FIVE_YEAR_PLAN"}}), {"FIVE_YEAR_PLAN"})
--- The game answers later. Until then it is asked three times a turn at most.
-local _, asks = choose(usual, scholar, {times = 9})
-assert(asks == 3)
 print("ok: policy cards")

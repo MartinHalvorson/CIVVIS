@@ -185,6 +185,10 @@ if civvisGame then
         if not ok then print("CIVVIS AI fix could not direct research", id, tostring(why)) end
         local okC, whyC = pcall(directCivics, Players[id], choice, getSettings().enabled)
         if not okC then print("CIVVIS AI fix could not direct civics", id, tostring(whyC)) end
+        -- Only the interface can change cards, and the game refuses it later in the turn.
+        local cards = ExposedMembers and ExposedMembers.CivvisRivalsCards
+        local okP, whyP = pcall(cards or function() end, id)
+        if not okP then print("CIVVIS AI fix could not choose cards", id, tostring(whyP)) end
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.

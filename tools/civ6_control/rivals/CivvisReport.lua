@@ -5,6 +5,7 @@ if not civvisGame then
         ExposedMembers.CivvisRivalsObserve = nil
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsBeyondCivics = nil
+        ExposedMembers.CivvisRivalsCards = nil
     end
     return
 end
@@ -73,10 +74,7 @@ if ExposedMembers then
     ExposedMembers.CivvisRivalsObserve = observe
     ExposedMembers.CivvisRivalsBeyond = beyond
     ExposedMembers.CivvisRivalsBeyondCivics = beyondCivics
-end
--- A rival picks its cards when it completes a civic. Cards.lua comes right after.
-local function noteCards(id)
-    if id and Players[id] then cardsChanged[id] = true end
+    ExposedMembers.CivvisRivalsCards = chooseCards
 end
 
 local books = {
@@ -318,9 +316,6 @@ ContextPtr:SetInputHandler(function(input)
     return false
 end, true)
 Events.LoadGameViewStateDone.Add(attach)
-Events.GovernmentPolicyChanged.Add(noteCards)
-Events.GovernmentChanged.Add(noteCards)
-Events.GameCoreEventPublishComplete.Add(cardsIn)
 Events.LocalPlayerChanged.Add(close)
 Events.LocalPlayerTurnEnd.Add(close)
 LuaEvents.PartialScreenHooks_OpenReportsList.Add(attach)

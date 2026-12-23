@@ -7,7 +7,8 @@
 -- the economic or wildcard slot of one worth less. Same rules as the government
 -- screen (GovernmentScreen.lua:1385-1422, :1540-1570): only cards this rival has
 -- unlocked and may slot, and only while a change costs it nothing, which is the
--- turn it completes a civic. Nothing is given.
+-- turn it completes a civic. It asks at the start of that turn, after the rival's
+-- own choice: the game refuses a request that comes later. Nothing is given.
 local cardDistricts, cardBuildings
 local function cardTypes()
     if cardDistricts then return end
@@ -120,27 +121,13 @@ local function betterCards(player, culture)
     return clear, add
 end
 
-local cardTurn, cardAsks, cardsChanged = {}, {}, {}
 local function chooseCards(id)
-    local player, turn = Players[id], Game.GetCurrentGameTurn()
+    local player = Players[id]
     if not eligible(player) then return end
     local culture = player:GetCulture()
     if not (culture and culture.RequestPolicyChanges and culture.GetCostToUnlockPolicies
         and culture.CanPolicyBeSlotted and culture.IsPolicyBanned and culture.GetSlotType) then return end
     if culture:GetCostToUnlockPolicies() ~= 0 then return end
-    if cardTurn[id] ~= turn then cardTurn[id], cardAsks[id] = turn, 0 end
-    if cardAsks[id] >= 3 then return end
     local clear, add = betterCards(player, culture)
-    if clear then
-        cardAsks[id] = cardAsks[id] + 1
-        culture:RequestPolicyChanges(clear, add)
-    end
-end
-
--- The game reports a new set of cards one slot at a time. Look when all are in.
-local function cardsIn()
-    if not next(cardsChanged) then return end
-    local seats = cardsChanged
-    cardsChanged = {}
-    for id in pairs(seats) do pcall(chooseCards, id) end
+    if clear then culture:RequestPolicyChanges(clear, add) end
 end
