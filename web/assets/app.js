@@ -16467,7 +16467,7 @@ function planetGpuMapMarks(gl, map, frame) {
   let slot = map.closeOn ? Math.min(288, 16 * Math.ceil(texels / 16))
     : Math.max(16, Math.min(128, 2 ** Math.round(Math.log2(Math.max(1, texels * PLANET_GPU_MAP_MARK_QUALITY)))));
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
-                 shouldDrawResourceBadges(), frame.spectator, state.view_player ?? ""].join("|");
+                 shouldDrawResourceBadges()].join("|"), seenBy = `${about}|${frame.spectator}|${state.view_player ?? ""}`;
   let signature = about + "|" + planetGpuMapMarkDetail(map), scale = cam.scale;
   let marks = map.marks_;
   // The detail waits for the camera to stop, as the size does, unless the
@@ -16482,9 +16482,9 @@ function planetGpuMapMarks(gl, map, frame) {
   // Every mark on the map, worked out once per state.
   let keys = map.markKeys;
   if (!keys || keys.state !== state || keys.visible !== frame.visible ||
-      keys.about !== about) {
-    const prevKeys = keys && keys.about === about ? keys : null;
-    keys = map.markKeys = {state, visible:frame.visible, about,
+      keys.about !== seenBy) {
+    const prevKeys = keys && keys.about === seenBy ? keys : null;
+    keys = map.markKeys = {state, visible:frame.visible, about:seenBy,
                            ...planetGpuMapMarkKeys(frame, prevKeys)};
     for (const item of keys.wanted)
       if (item.center === undefined) item.center = map.cells[map.cellIndex.get(item.tileKey)]?.center || null;
@@ -16521,7 +16521,7 @@ function planetGpuMapMarks(gl, map, frame) {
   if (!plan) return "too many marks for one atlas";
   // Another size or another detail: a sheet of its own, a few rows a frame,
   // while the marks there are still serve (none yet, if none were shown).
-  if (marks ? marks.about === about && (marks.signature !== signature || marks.asked !== slot) : planetGpuMapSettling(map)) {
+  if (marks ? marks.about === about && (marks.signature !== signature || marks.asked !== slot) : map.ahead || planetGpuMapSettling(map)) {
     if (planetGpuMapMarksAhead(gl, map, {signature, scale, about, asked:slot}, {wanted, plan, stage}, context)) marks = map.marks_;
     else if (!marks) return "";
     else { ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay()); }
