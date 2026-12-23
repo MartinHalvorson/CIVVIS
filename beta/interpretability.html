@@ -698,7 +698,7 @@
       <a class="site-link" href="../../home/">Home</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
@@ -1508,9 +1508,17 @@
         const moved = then ? aims.map((a) => [a, apart(now[a].wins, now[a].seats, then.targets[a].wins, then.targets[a].seats)])
           .filter(([, z]) => Math.abs(z) > 2.69).sort(([, y], [, z]) => Math.abs(z) - Math.abs(y)).slice(0, 3) : [];
         const big = Math.abs(turned) > 1.96;
+        // Why nine games in ten end by Diplomacy: the same deals, played with
+        // the change that did it and without. Where the batch before is from
+        // before that change, what each kind of seat gained or lost since is
+        // its doing too, and the rings show it.
+        const why = plans.votes && plans.votes.still && state.rule === "none" && top === "diplomatic" ? plans.votes : null;
+        const did = why && big && past.began < why.since;
+        const cause = !why ? "" : (did ? "One change did it: since " : "Since ") + why.since + " every seat moves its World Congress votes to the winning side, as CIVVIS\u2019s one seat does in Civilization VI. Played without it, "
+          + pct(why.still[0] / why.still[1], 0) + " of the same games do. ";
         answer("int-aims-say", games(ends) > 0 && pct(ends[top] / games(ends), 0) + " of these games end in a " + VICTORY[top] + " victory"
           + (big ? ", " + (turned > 0 ? "up" : "down") + " from " + pct(then.ends[top] / games(then.ends), 0) + " in the batch of " + past.began : "") + ".",
-        beats.join(" ") + (!then ? "" : " Since " + (big ? "then" : past.began) + ", " + (moved.length
+        cause + beats.join(" ") + (!then || did ? "" : " Since " + (big ? "then" : past.began) + ", " + (moved.length
           ? "by aim: " + listed(moved.map(([a, z]) => aimed(a) + (z > 0 ? " rose from " : " fell from ") + pct(was(a)) + " to " + pct(rate(now[a])))) + "."
           : "no kind of seat has changed by more than chance.")));
       };
@@ -1937,7 +1945,7 @@
         const near = rows.filter((r) => !clear(r)), far = rows.filter(clear);
         const peak = (size) => Math.max(chance(0) * size / per, ...Array.from(pile(near, size).values(), (c) => c.length)) * size;
         let size = 7;
-        while (size > 2 && peak(size) > tall - 8) size -= 0.25;
+        while (size > 2 && peak(size) > tall - 20) size -= 0.25;
         const placed = [];
         for (const [list, wide] of [[near, size], [far, Math.max(7, size)]]) {
           for (const [i, col] of pile(list, wide)) {
@@ -1974,31 +1982,67 @@
         if (lo <= 0 && hi >= 0) {
           root.append(svg("line", { class: "int-zero", x1: Math.round(x(0)) + 0.5, x2: Math.round(x(0)) + 0.5, y1: m.t - 6, y2: base }));
         }
-        // The rules worth the most are named, each on a flag over its dot.
-        // From the right: a name stands over every name that starts under
-        // it, so that no staff runs through one. What finds no room is a
-        // hover away, and the eight best are in the table.
-        const flags = [], long = (r) => 6.4 * r[0].length + 8;
-        const flag = (p, y, end) => {
-          const at = Math.round(p.cx) + 0.5;
-          root.append(svg("line", { class: "int-flag", x1: at, x2: at, y1: y - 9, y2: p.top - 1 }));
-          const name = svg("text", { class: "int-mark-name", x: at + (end ? -5 : 5), y, "text-anchor": end ? "end" : "start" });
-          name.textContent = p.r[0];
-          root.append(name);
+        // The eight rules that add the most and the one that costs the most
+        // are named, each on a staff over its dot, the largest first. A name
+        // runs right of its staff or left of it, whichever stands lower, clear
+        // of the dots and the hill under it and over every name whose staff
+        // would run through it. Where they do not all fit on one line they
+        // break at a hyphen. Until 2026-12-23 the first name hid whatever stood
+        // under it: the second-best rule on a wide screen, seven on a phone.
+        const pen = document.createElement("canvas").getContext("2d");
+        pen.font = "600 11px " + getComputedStyle(plot).fontFamily;
+        const halves = (name) => {
+          const cuts = [...name.matchAll(/-/g)].map((c) => c.index + 1).sort((c, d) => Math.abs(c - name.length / 2) - Math.abs(d - name.length / 2));
+          return cuts.length ? [name.slice(0, cuts[0]), name.slice(cuts[0])] : [name];
         };
-        for (const p of placed.filter((q) => clear(q.r) && q.r[2] > 0).sort((p, q) => q.r[2] - p.r[2]).slice(0, 8)) {
-          const w = long(p.r), end = p.cx + w > width;
-          if (flags.some((f) => f.from < p.cx && p.cx < f.to)) continue;
-          const from = end ? p.cx - w : p.cx, to = end ? p.cx : p.cx + w;
-          const level = Math.max(-1, ...flags.filter((f) => f.from <= to && f.to >= from).map((f) => f.level)) + 1, y = base - 34 - level * 17;
-          if (y < m.t + 8) break;
-          flags.push({ from, to, level });
-          flag(p, y, end);
-        }
-        const worst = placed.filter((q) => clear(q.r) && q.r[2] < 0).sort((p, q) => p.r[2] - q.r[2])[0];
-        if (worst) {
-          const w = long(worst.r), end = worst.cx - w > 0, over = placed.filter((q) => q.cx >= worst.cx && q.cx <= worst.cx + w).map((q) => q.top);
-          flag(worst, end ? base - 34 : Math.max(m.t + 10, Math.min(...over, hill(Math.min(0, (worst.cx + w - x(0)) / per))) - 10), end);
+        const roof = (from, to) => Math.min(hill(Math.max((from - x(0)) / per, Math.min(0, (to - x(0)) / per))), base - 24,
+          ...placed.filter((q) => q.cx + q.size / 2 > from && q.cx - q.size / 2 < to).map((q) => q.top)) - 10;
+        // Where each name's last line stands, or null when two staffs would
+        // each run through the other's name or the highest has no room.
+        const tallest = (f) => 12 * (f.lines.length - 1);
+        const stood = (list) => {
+          const over = (f, g) => f !== g && f.from < g.to && g.from < f.to
+            && ((f.from <= g.at && g.at <= f.to) || (!(g.from <= f.at && f.at <= g.to) && (f.roof - g.roof || list.indexOf(g) - list.indexOf(f)) < 0));
+          let ys = list.map((f) => f.roof), moved = true;
+          for (let k = 0; moved && k <= list.length; k++) {
+            const next = list.map((f) => Math.min(f.roof, ...list.map((g, j) => (over(f, g) ? ys[j] - tallest(g) - 17 : f.roof))));
+            moved = next.some((y, i) => y !== ys[i]);
+            ys = next;
+          }
+          return moved || list.some((f, i) => ys[i] - tallest(f) < m.t + 8) ? null : ys;
+        };
+        const helps = placed.filter((q) => clear(q.r) && q.r[2] > 0).sort((p, q) => q.r[2] - p.r[2]).slice(0, 8);
+        const hurts = placed.filter((q) => clear(q.r) && q.r[2] < 0).sort((p, q) => p.r[2] - q.r[2]).slice(0, 1);
+        const ranked = [...helps.slice(0, 1), ...hurts, ...helps.slice(1)];
+        const highest = (s) => Math.min(...s.ys.map((y, i) => y - tallest(s.list[i])));
+        const placing = (cuts, side) => {
+          let list = [];
+          for (const p of ranked) {
+            const tried = cuts.flatMap((cut) => {
+              const lines = cut(p.r[0]), w = Math.max(...lines.map((line) => pen.measureText(line).width)) + 9;
+              return [{ from: p.cx, to: p.cx + w }, { from: p.cx - w, to: p.cx, end: true }].filter((f) => f.from >= 0 && f.to <= width)
+                .map((f) => [...list, { ...f, p, lines, at: p.cx, roof: roof(f.from, f.to) }]);
+            }).map((next) => ({ list: next, ys: stood(next), end: !!next[next.length - 1].end })).filter((s) => s.ys);
+            const best = tried.sort((s, t) => (side === null || s.end === t.end ? highest(t) - highest(s) : s.end === side ? -1 : 1))[0];
+            if (best) list = best.list;
+          }
+          return list;
+        };
+        // The layout kept is the one that names the strongest rules.
+        const whole = (name) => [name], strength = (list) => list.reduce((sum, { p }) => sum + 2 ** -(1 + ranked.indexOf(p)), 0);
+        const named = [[whole], [whole, halves]].flatMap((cuts) => [null, false, true].map((side) => placing(cuts, side)))
+          .reduce((one, two) => (strength(two) > strength(one) ? two : one));
+        const heights = stood(named) || [];
+        for (const [i, { p, lines, end }] of named.entries()) {
+          const at = Math.round(p.cx) + 0.5, y = heights[i] - tallest({ lines });
+          root.append(svg("line", { class: "int-flag", x1: at, x2: at, y1: y - 9, y2: p.top - 1 }));
+          const name = svg("text", { class: "int-mark-name", y, "text-anchor": end ? "end" : "start" });
+          for (const [k, line] of lines.entries()) {
+            const part = svg("tspan", { x: at + (end ? -5 : 5), dy: k ? 12 : 0 });
+            part.textContent = line;
+            name.append(part);
+          }
+          root.append(name);
         }
         const ring = svg("circle", { r: 6.5, fill: "none", stroke: "#fff", "stroke-width": 2, visibility: "hidden" });
         root.append(ring);

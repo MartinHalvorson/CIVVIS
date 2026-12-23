@@ -2944,6 +2944,8 @@
     width: 100%;
     border-color: color-mix(in srgb, var(--winner-color, #d7b66a) 55%, #4a635a);
   }
+  /* What One more turn does, on a line of its own under it. */
+  .winner-again small { display: block; margin-top: 1px; font-size: .8em; font-weight: 500; line-height: 1.2; letter-spacing: 0; opacity: .78; }
   #tip {
     position: fixed; z-index: 30; display: none; max-width: 290px; padding: 10px 13px;
     color: var(--text); border: 1px solid #4a635a; border-radius: 11px;
@@ -3057,7 +3059,18 @@
   .minimap-swap:focus-visible { outline: 2px solid #e1c56e; outline-offset: 2px; }
   .minimap-swap[hidden] { display: none; }
   /* Flip sits over Swap maps on a Möbius strip, out of the way of the hint. */
-  .minimap-flip { bottom: calc(9px + 2.2em); touch-action: none; user-select: none; }
+  .minimap-frame:has(#mobiusflip:not([hidden])) .minimap-swap {
+    padding: 4px 7px; min-height: 24px; color: #e0e9e2;
+    border: 1px solid #55675f; background: #08110fee;
+  }
+  .minimap-flip { bottom: 37px; touch-action: none; user-select: none; }
+  /* The flat map keeps its own bearing while the front turns over. */
+  #map-controls-dock:has(~ .minimap-frame > #swapmaps[aria-pressed="true"] + #mobiusflip:not([hidden])) #compass-needle {
+    transform: rotate(0deg) !important;
+  }
+  #map-controls-dock:has(~ .minimap-frame > #swapmaps[aria-pressed="true"] + #mobiusflip:not([hidden])[aria-pressed="true"]) #compass-needle {
+    transform: rotate(180deg) !important;
+  }
   .minimap-flip[aria-pressed="true"] { color: #f3dfae; }
   .minimap-tetra-net .minimap-swap {
     min-height: 24px; padding: 4px 8px; font-size: clamp(8px, 5.5cqi, 10px);
@@ -3092,14 +3105,16 @@
      at top is turn. remove the word "victory". lets just go civ <star
      symbol> "Science" or whatever the win is. then the player line") is one
      line since 2026-12-20 (operator: "Turn N (symbol) Player (Civ) (symbol)
-     Victory type. game paused can be moved to be above this"): the turn, the
-     player and its civilization, and the kind of win, with the star in the
-     winner's colour between them. The count to the next game, which is where
-     Game paused is said, stands over the line. */
+     Victory type. game paused can be moved to be above this") and two since
+     2026-12-23 (operator: "top line is player (civ) - victory type. second
+     line is Turn N (dot symbol) 9.86s"): the player and its civilization and
+     the kind of win, with the star in the winner's colour between them, then
+     the turn and the time the game took, smaller. The count to the next game,
+     which is where Game paused is said, stands over both. */
   .winner-title:has(.winner-turn) { font-size: clamp(21px, 2.5vw, 30px); line-height: 1.15; text-wrap: balance; }
-  .winner-title .winner-turn { color: #cbd3ce; }
+  .winner-title .winner-turn { display: block; margin-top: .3em; color: #cbd3ce; font-size: .68em; font-variant-numeric: tabular-nums; }
   .winner-title .winner-mark { display: inline; margin: 0 .12em; font-size: .62em; vertical-align: .14em; }
-  /* Two stars part the line's three readings, so a dark jersey's is lifted
+  /* The star parts the line's two readings, so a dark jersey's is lifted
      toward white until it reads on the card. */
   .winner-title:has(.winner-turn) .winner-mark { color: color-mix(in srgb, var(--winner-color, var(--gold-bright)) 62%, #fff); }
   .winner-title .winner-kind { color: #f3e5bd; }
@@ -3303,7 +3318,7 @@
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content;
     justify-self: end; margin-top: 0;
   }
-  /* Pause here keeps the width of its longer reading while it says Resume,
+  /* Pause here keeps the width of its longer reading while it says Unpause,
      so the row does not re-divide under the pointer. */
   #winner:has(.game-stats) #finale-pause { min-width: 110px; }
   #winner:has(.game-stats) .winner-content > .winner-countdown-choice {
@@ -3484,7 +3499,7 @@
     grid-template-columns: none; grid-auto-columns: auto; gap: 6px;
   }
   #winner.winner-tactics .winner-actions-sim .winner-again { padding-inline: 6px; letter-spacing: 0; }
-  /* Pause here keeps the width of its longer reading while it says Resume,
+  /* Pause here keeps the width of its longer reading while it says Unpause,
      so the row does not re-divide under the pointer. */
   #winner.winner-tactics #finale-pause { min-width: 88px; }
 
@@ -7019,6 +7034,7 @@
   html.phone-stage body:not(.playing-solo) #maparea .widget-drag-handle::before,
   html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud) .hud-fold { display: none; }
   html.phone-stage body:not(.playing-solo) #maparea .minimap-swap { min-height: 44px; padding: 0 12px; font-size: var(--type-small); }
+  html.phone-stage body:not(.playing-solo) #maparea .minimap-flip { bottom: 57px; }
   /* The strip says the turn, and the deck holds the speed and the setup, so
      the standings have the width the turn box takes elsewhere. Their rows are
      a finger tall. */
@@ -7520,7 +7536,7 @@
         <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
-        <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
+        <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
 <span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
         <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
         <a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>
@@ -7737,6 +7753,7 @@
           <optgroup label="Geometric" data-group="geometric">
           <option value="tetrahedron">Tetrahedron</option>
           <option value="mobius_strip">Möbius Strip</option>
+          <option value="portals">Portals</option>
           </optgroup>
         </select></label>
         <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px">

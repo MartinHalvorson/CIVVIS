@@ -1205,9 +1205,9 @@ fn military_tradition_flanking_and_support_follow_provider_rules() {
     );
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
 
-    // Rivers block flanking but not support.
+    // A river blocks neither: the host counts the flanker beyond it.
     assert!(g.map.set_river_edge(ring[1], target, true));
-    assert_eq!(g.flanking_bonus(attacker, target), 0.0);
+    assert_eq!(g.flanking_bonus(attacker, target), 2.0);
     assert!(g.map.set_river_edge(ring[2], target, true));
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
 
@@ -1219,6 +1219,33 @@ fn military_tradition_flanking_and_support_follow_provider_rules() {
     g.map.tiles.get_mut(&ring[2]).unwrap().terrain = crate::name!("coast");
     assert!(g.is_embarked(&g.units[&support_archer]));
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
+}
+
+#[test]
+fn barbarians_and_city_states_have_support_with_half_the_known_civilizations() {
+    let (mut g, target, ring) = controlled_game_of(5, 303);
+    let defender = g.spawn_unit("warrior", 4, target);
+    g.spawn_unit("archer", 4, ring[2]);
+    let civic = |name: &str| BTreeSet::from([crate::name::Name::new(name)]);
+    // Seat 3 has not been met: a live board knows none of its civics.
+    for (barbarian, minor) in [(true, false), (false, true)] {
+        g.players[4].is_barbarian = barbarian;
+        g.players[4].is_minor = minor;
+        for (with, bonus) in [(0, 0.0), (1, 0.0), (2, 2.0), (3, 2.0)] {
+            for seat in 0..3 {
+                g.players[seat].civics = civic(if seat < with {
+                    "military_tradition"
+                } else {
+                    "code_of_laws"
+                });
+            }
+            assert_eq!(g.support_bonus(&g.units[&defender]), bonus, "{with} of 3");
+        }
+    }
+    for seat in 0..3 {
+        g.players[seat].civics.clear();
+    }
+    assert_eq!(g.support_bonus(&g.units[&defender]), 0.0, "none known");
 }
 
 #[test]
@@ -3886,7 +3913,7 @@ fn theological_combat_needs_the_movement_to_enter_the_plot() {
 }
 
 #[test]
-fn a_ranged_unit_stacked_on_a_city_center_cannot_fire() {
+fn only_a_conflicting_city_garrison_blocks_the_archer() {
     // Who else stands on the Archer's City Center, and whether it may fire.
     let shot_offered = |mate: Option<&str>, in_city: bool| {
         let (mut g, center, ring) = controlled_game(3173);
@@ -3911,6 +3938,8 @@ fn a_ranged_unit_stacked_on_a_city_center_cannot_fire() {
     };
 
     assert!(shot_offered(None, true), "alone in the city it fires");
+    assert!(shot_offered(Some("galley"), true));
+    assert!(shot_offered(Some("fighter"), true));
     assert!(
         !shot_offered(Some("warrior"), true),
         "a soldier shares the city"
@@ -3923,6 +3952,50 @@ fn a_ranged_unit_stacked_on_a_city_center_cannot_fire() {
         shot_offered(Some("warrior"), false),
         "the refusal is a City Center's"
     );
+}
+
+#[test]
+fn both_shooters_in_a_port_garrison_can_fire_from_the_city() {
+    // Two strikes against one Frigate, observed without either shooter
+    // leaving the city in civvis-t12-20261221T040414Z on turn 83.
+    let (mut g, center, ring) = controlled_game(3174);
+    let target = ring[0];
+    g.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("coast");
+    g.at_war.insert((0, 1));
+    g.found_city_for(0, center, None);
+    let shore = g.spawn_unit("crossbowman", 0, center);
+    let ship = g.spawn_unit("quadrireme", 0, center);
+    let enemy = g.spawn_unit("frigate", 1, target);
+    for unit in [shore, ship] {
+        let action = Action::Ranged { unit, target };
+        let visible = g.player_vision_frame(0);
+        assert!(g.ranged_order_is_legal(0, unit, target, &visible, &g.visibility_viewers(0)));
+        assert!(g.legal_actions(0).contains(&action));
+        let hp = g.units[&enemy].hp;
+        g.apply(0, &action).unwrap();
+        assert!(g.units[&enemy].hp < hp);
+        assert_eq!(g.units[&unit].pos, center);
+    }
+}
+
+#[test]
+fn a_port_with_a_conflicting_stack_still_blocks_shots() {
+    for third in ["horseman", "galley"] {
+        let (mut g, center, ring) = controlled_game(3175);
+        let target = ring[0];
+        g.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("coast");
+        g.at_war.insert((0, 1));
+        g.found_city_for(0, center, None);
+        let ship = g.spawn_unit("quadrireme", 0, center);
+        let shore = g.spawn_unit("crossbowman", 0, center);
+        g.spawn_unit(third, 0, center);
+        g.spawn_unit("frigate", 1, target);
+        for unit in [ship, shore] {
+            let action = Action::Ranged { unit, target };
+            assert!(!g.legal_actions(0).contains(&action));
+            assert!(g.apply(0, &action).is_err());
+        }
+    }
 }
 
 #[test]
