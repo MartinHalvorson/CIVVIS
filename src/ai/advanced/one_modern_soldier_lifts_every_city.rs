@@ -35,9 +35,10 @@
 //!
 //! 1. Training. Among our cities and the military units each can train within
 //!    [`SOLDIER_BUILD_TURNS`], the best lift per turn of waiting takes that
-//!    city's queue. The displaced item keeps its progress. A soldier or a wall
-//!    in training, an item within [`SOLDIER_SPARES_TURNS`] of done and a city
-//!    below half health keep the queue.
+//!    city's queue, over another soldier too: one Archer more defends one
+//!    city, and it keeps its progress. An item that finishes this turn, Walls
+//!    with an enemy soldier within [`SOLDIER_WALL_TILES`] and a city below
+//!    half health keep the queue.
 //! 2. Research, when no city can train such a soldier: the legal technology
 //!    at most [`SOLDIER_RESEARCH_TURNS`] away that unlocks one we have the
 //!    material for takes the slot `war-learns-the-castle` uses, ahead of it.
@@ -59,8 +60,8 @@ pub(crate) const SOLDIER_BUILD_TURNS: f64 = 8.0;
 /// Most turns of research to its unlock.
 pub(crate) const SOLDIER_RESEARCH_TURNS: f64 = 6.0;
 
-/// An item this close to done keeps its queue.
-pub(crate) const SOLDIER_SPARES_TURNS: f64 = 2.0;
+/// Walls keep their queue with an enemy soldier this close to the city.
+pub(crate) const SOLDIER_WALL_TILES: i32 = 6;
 
 impl AdvancedAi {
     /// The lift a soldier must bring for the gene to ask for one now, with
@@ -98,12 +99,12 @@ impl AdvancedAi {
             })
     }
 
-    /// The city and soldier with the most lift for the wait, with the lift
-    /// and the turns.
+    /// Of `cities`, the city and soldier with the most lift for the wait,
+    /// with the lift and the turns.
     fn soldier_that_lifts(
-        &self,
         g: &Game,
         pid: usize,
+        cities: &[u32],
         least: f64,
         best: f64,
     ) -> Option<(u32, Name, f64, f64)> {
@@ -120,7 +121,7 @@ impl AdvancedAi {
                 continue;
             }
             let item = Item::Unit { unit: *unit };
-            for cid in g.player_city_ids(pid) {
+            for &cid in cities {
                 if !g.can_produce(pid, cid, &item) {
                     continue;
                 }
@@ -150,20 +151,19 @@ impl AdvancedAi {
         let Some(head) = city.queue.first() else {
             return false;
         };
-        let defends = match head {
-            Item::Unit { unit } | Item::Formation { unit, .. } => g
-                .rules
-                .units
-                .get(unit)
-                .is_some_and(|spec| spec.class == "military"),
-            Item::Building { building } => g
-                .rules
-                .buildings
-                .get(building)
-                .is_some_and(|spec| spec.outer_defense > 0),
-            _ => false,
-        };
-        defends || Self::soldier_turns(g, pid, cid, head) <= SOLDIER_SPARES_TURNS
+        if Self::soldier_turns(g, pid, cid, head) <= 1.0 {
+            return true;
+        }
+        let walls = matches!(head, Item::Building { building }
+            if g.rules.buildings.get(building).is_some_and(|spec| spec.outer_defense > 0));
+        walls
+            && g.units.values().any(|unit| {
+                unit.owner != pid
+                    && g.is_at_war(pid, unit.owner)
+                    && g.wdist_capped(city.pos, unit.pos, SOLDIER_WALL_TILES) <= SOLDIER_WALL_TILES
+                    && g.rules.units[unit.kind].class == "military"
+                    && g.unit_visible_to(unit.id, pid)
+            })
     }
 
     /// `one-modern-soldier-lifts-every-city`: the production claim.
@@ -184,29 +184,14 @@ impl AdvancedAi {
         if training {
             return;
         }
-        let Some((cid, unit, lift, turns)) = self.soldier_that_lifts(g, pid, least, best) else {
+        let free: Vec<u32> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| !Self::queue_keeps_its_head(g, pid, *cid))
+            .collect();
+        let Some((city, unit, lift, turns)) = Self::soldier_that_lifts(g, pid, &free, least, best)
+        else {
             return;
-        };
-        let city = if Self::queue_keeps_its_head(g, pid, cid) {
-            // Another city may be a turn or two slower and free.
-            let item = Item::Unit { unit };
-            let other = g
-                .player_city_ids(pid)
-                .into_iter()
-                .filter(|other| {
-                    *other != cid
-                        && g.can_produce(pid, *other, &item)
-                        && !Self::queue_keeps_its_head(g, pid, *other)
-                })
-                .map(|other| (Self::soldier_turns(g, pid, other, &item), other))
-                .filter(|(turns, _)| *turns <= SOLDIER_BUILD_TURNS)
-                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            match other {
-                Some((_, other)) => other,
-                None => return,
-            }
-        } else {
-            cid
         };
         let head = g.cities[&city].queue.first().cloned();
         let item = Item::Unit { unit };
@@ -226,7 +211,8 @@ impl AdvancedAi {
     /// while no city can train such a soldier. `None` with the gene off.
     pub(super) fn modern_soldier_research(&self, g: &Game, pid: usize) -> Option<Name> {
         let (least, best) = self.soldier_lift_wanted(g, pid)?;
-        if self.soldier_that_lifts(g, pid, least, best).is_some() {
+        let cities = g.player_city_ids(pid);
+        if Self::soldier_that_lifts(g, pid, &cities, least, best).is_some() {
             return None;
         }
         let player = &g.players[pid];

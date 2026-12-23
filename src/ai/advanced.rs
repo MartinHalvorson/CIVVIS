@@ -9495,6 +9495,9 @@ mod native_capital_elite_raiders;
 mod native_production_contract;
 pub use air_city_assault::AirCityAssault;
 
+/// `one-modern-soldier-lifts-every-city`: see
+/// `advanced/one_modern_soldier_lifts_every_city.rs`.
+mod one_modern_soldier_lifts_every_city;
 /// Policies and governors: the policy deck, the card checks, and governor
 /// appointments and promotions. See `advanced/policies.rs`.
 mod policies;
@@ -9536,9 +9539,6 @@ mod watched_capital_keeps_its_defender_gold;
 /// `watched-capital-trains-its-defender`: see
 /// `advanced/watched_capital_trains_its_defender.rs`.
 mod watched_capital_trains_its_defender;
-/// `one-modern-soldier-lifts-every-city`: see
-/// `advanced/one_modern_soldier_lifts_every_city.rs`.
-mod one_modern_soldier_lifts_every_city;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
 mod defence_holds;

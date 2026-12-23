@@ -3695,7 +3695,7 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // Bastions was known on three quarters of the threatened Emperor+
-    // city-turns against RHAI and in use on about a fifth: the breach rule
+    // city-turns against RHAI and in use on about a quarter: the breach rule
     // waits for a damaged city. Opt-in; see
     // `advanced/policies/bastions_before_the_breach.rs`.
     Gene { tag: "bastions-before-the-breach", field: "bastions_before_the_breach", kind: Kind::OptIn, enable: AdvancedAi::enable_bastions_before_the_breach, disable: AdvancedAi::disable_bastions_before_the_breach },

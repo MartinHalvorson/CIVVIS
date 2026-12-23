@@ -138,28 +138,81 @@ fn peace_the_gene_off_and_a_missing_material_ask_for_nothing() {
 }
 
 #[test]
-fn a_wall_in_the_queue_keeps_it_and_the_other_city_trains() {
+fn it_goes_ahead_of_an_archer_and_of_walls_without_an_enemy_near() {
     let (mut g, ai) = at_war();
     g.players[0].techs.insert(crate::name!("military_tactics"));
     g.players[0].techs.insert(crate::name!("masonry"));
+    g.players[0].techs.insert(crate::name!("archery"));
+    // Slow enough that neither item finishes this turn.
+    let slow: BTreeMap<_, _> = g
+        .player_city_ids(0)
+        .into_iter()
+        .map(|cid| {
+            (
+                cid,
+                crate::rules::Yields {
+                    production: 24.0,
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
+    g.observed_city_yield_adjustments = Arc::new(slow);
     let cities = g.player_city_ids(0);
     let walls = Item::Building {
         building: crate::name!("walls"),
     };
+    let queue = |g: &mut Game, city: u32, item: Item| {
+        g.cities.get_mut(&city).unwrap().queue.clear();
+        g.apply(0, &Action::Produce { city, item }).unwrap();
+    };
     for cid in &cities {
-        // Not close to done: forty Production would finish walls in two turns.
-        g.apply(
-            0,
-            &Action::Produce {
-                city: *cid,
-                item: walls.clone(),
-            },
-        )
-        .unwrap();
+        queue(&mut g, *cid, walls.clone());
+    }
+
+    // An enemy beside each city: both keep their Walls.
+    let mut pressed = g.clone();
+    for cid in &cities {
+        let at = pressed.cities[cid].pos;
+        let pos = pressed
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|pos| pressed.wdist(*pos, at) == 2 && pressed.unit_ids_at(*pos).is_empty())
+            .unwrap();
+        pressed.spawn_test_unit("swordsman", 1, pos);
+    }
+    ai.claim_one_modern_soldier(&mut pressed, 0);
+    assert_eq!(
+        heads(&pressed),
+        vec![Some(walls.clone()), Some(walls.clone())]
+    );
+
+    // Nobody near: one city turns to the Pikeman, one keeps its Walls.
+    ai.claim_one_modern_soldier(&mut g, 0);
+    let now = heads(&g);
+    assert_eq!(
+        now.iter().filter(|head| **head == unit("pikeman")).count(),
+        1
+    );
+    assert_eq!(
+        now.iter()
+            .filter(|head| **head == Some(walls.clone()))
+            .count(),
+        1
+    );
+
+    // An Archer in training steps aside too.
+    for cid in &cities {
+        queue(&mut g, *cid, unit("archer").unwrap());
     }
     ai.claim_one_modern_soldier(&mut g, 0);
-    assert_eq!(heads(&g), vec![Some(walls.clone()), Some(walls.clone())]);
-    g.cities.get_mut(&cities[1]).unwrap().queue.clear();
-    ai.claim_one_modern_soldier(&mut g, 0);
-    assert_eq!(heads(&g), vec![Some(walls), unit("pikeman")]);
+    assert_eq!(
+        heads(&g)
+            .iter()
+            .filter(|head| **head == unit("pikeman"))
+            .count(),
+        1
+    );
 }

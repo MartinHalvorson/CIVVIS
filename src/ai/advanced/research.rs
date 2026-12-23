@@ -217,12 +217,12 @@ impl AdvancedAi {
         } else {
             None
         };
-        let war_castle_goal =
-            if duel_capital_walls_goal.is_none() && modern_soldier_goal.is_none() {
-                self.war_castle_research(g, pid)
-            } else {
-                None
-            };
+        let war_castle_goal = if duel_capital_walls_goal.is_none() && modern_soldier_goal.is_none()
+        {
+            self.war_castle_research(g, pid)
+        } else {
+            None
+        };
         let duel_capital_walls_goal = duel_capital_walls_goal
             .or(modern_soldier_goal)
             .or(war_castle_goal);
