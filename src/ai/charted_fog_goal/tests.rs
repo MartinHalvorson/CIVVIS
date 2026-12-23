@@ -233,3 +233,101 @@ fn the_bonus_pays_the_walk_and_earns_the_distance_from_home() {
     );
     assert_eq!(BasicAi::charted_fog_bonus(&g, None, Some(origin), near), 0);
 }
+
+/// `bay_board` turned inside out: charted coast with a hull on it, the third
+/// ring grass all but three tiles side by side, the only water that leads out.
+fn lagoon_board(kind: &'static str) -> (Game, u32, Pos, Vec<Pos>) {
+    let (mut g, scout, origin, gap) = bay_board();
+    g.remove_unit(scout);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("coast");
+    }
+    for pos in g.wring(origin, 3) {
+        if !gap.contains(&pos) {
+            g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("grassland");
+        }
+    }
+    let hull = g.spawn_test_unit(kind, 0, origin);
+    (g, hull, origin, gap)
+}
+
+fn charting_hull(lane_charting_gap: bool) -> BasicAi {
+    let mut ai = explorer(false);
+    ai.lane_charting_gap = lane_charting_gap;
+    ai
+}
+
+#[test]
+fn a_charting_hull_aims_only_at_fog_its_charted_water_reaches() {
+    let (g, galley, origin, gap) = lagoon_board("galley");
+    // No lane charts the rivals: the ship is found its goal the old way.
+    assert!(charting_hull(false)
+        .charted_fog_frontier(&g, 0, galley)
+        .is_none());
+    let ai = charting_hull(true);
+    let frontier = ai
+        .charted_fog_frontier(&g, 0, galley)
+        .expect("the gap leads to fog");
+    assert!(frontier
+        .iter()
+        .all(|(pos, steps)| *steps == 4 && gap.iter().any(|open| g.wdist(*open, *pos) == 1)));
+    let goal = ai.exploration_goal(&g, 0, galley, false).unwrap();
+    assert!(frontier.contains_key(&goal), "{goal:?} from {origin:?}");
+    assert!(ai.charted_walk_measure(&g, 0, galley, goal).is_some());
+}
+
+#[test]
+fn a_charting_hull_with_no_way_out_keeps_the_old_candidates() {
+    let (mut g, galley, _, gap) = lagoon_board("galley");
+    for pos in gap {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("grassland");
+    }
+    let ai = charting_hull(true);
+    assert!(ai.charted_fog_frontier(&g, 0, galley).is_none());
+    assert_eq!(
+        ai.exploration_goal(&g, 0, galley, false),
+        charting_hull(false).exploration_goal(&g, 0, galley, false)
+    );
+}
+
+/// A hull that can cross Ocean takes the long landfall search instead of the
+/// ordinary sweep; the charted water bounds that one too.
+#[test]
+fn the_long_landfall_search_reads_the_charted_water_too() {
+    let (mut g, caravel, origin, _) = lagoon_board("caravel");
+    let port = g
+        .wring(origin, 3)
+        .into_iter()
+        .find(|pos| !g.rules.is_water(&g.map.tiles[pos]))
+        .unwrap();
+    g.found_city_for(0, port, None);
+    g.players[0].techs.insert(crate::name!("cartography"));
+    let search = |lane: bool| {
+        let mut ai = charting_hull(lane);
+        ai.contact_fleet = true;
+        ai.charts_rival_majorities = true;
+        ai.island_exploration = true;
+        ai
+    };
+    let ai = search(true);
+    assert!(BasicAi::naval_recon_can_cross_ocean(&g, 0));
+    let frontier = ai.charted_fog_frontier(&g, 0, caravel).unwrap();
+    let goal = ai.exploration_goal(&g, 0, caravel, false).unwrap();
+    assert!(frontier.contains_key(&goal), "{goal:?} is across the land");
+    // Without a charting lane the search takes deeper or unreachable fog.
+    let before = search(false)
+        .exploration_goal(&g, 0, caravel, false)
+        .unwrap();
+    assert!(!frontier.contains_key(&before), "{before:?}");
+}
+
+#[test]
+fn a_shut_border_is_not_water_to_chart() {
+    let (mut g, galley, _, gap) = lagoon_board("galley");
+    let ai = charting_hull(true);
+    assert!(ai.charted_fog_frontier(&g, 0, galley).is_some());
+    for pos in gap {
+        g.closed_borders.insert(pos);
+    }
+    assert!(ai.charted_fog_frontier(&g, 0, galley).is_none());
+}
