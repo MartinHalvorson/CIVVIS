@@ -31775,6 +31775,11 @@ CivvisFrames.contactWaits = function(pid)
 	contact.since = contact.since or now;
 	contact.polls = contact.polls + 1;
 	-- A scene that never closes, or a stalled clock, must not hold the turn.
+	-- Deal sessions are slower than missions: of 3,770 live, 14% were answered
+	-- after two seconds and 1% after 5.5.
+	if CivvisTrade.sessionThisTurn(contact.subject, contact.turn, "borders") then
+		return contact.polls < 720 and (now == nil or now - contact.since < 6);
+	end
 	return contact.polls < 240 and (now == nil or now - contact.since < 2);
 end;
 
