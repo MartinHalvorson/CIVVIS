@@ -137,7 +137,10 @@ rival can favor research while the next project is locked, then work
 on launches or lasers as the technology becomes available. With Science Victory
 enabled, a rival can also select its next technology directly, starting
 with prerequisites for Rocketry, then Satellites and Nanotechnology.
-This can interrupt expensive research that the next launch does not need.
+The base game and Rise and Fall also need Robotics for the Mars
+habitation module and Nuclear Fusion for its reactor. Rivals pursue
+those technologies when the corresponding projects are in the game.
+A rival can interrupt expensive research that the next launch does not need.
 Research still costs science. Civ VI must offer the choice to that player.
 The rival leaves the randomized technology tree in Tech and Civic Shuffle
 alone. Rivals pursuing conquest keep their own research choices.
