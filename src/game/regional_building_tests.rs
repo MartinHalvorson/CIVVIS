@@ -24,6 +24,7 @@ fn original_regional_effects(game: &Game, city: &City) -> (Yields, f64) {
                 .unwrap_or(source.pos);
             let regional_range = spec.regional_range
                 + if mexico_city_regional_range
+                    && spec.regional_range > 0
                     && spec.district.is_some_and(|district| {
                         game.district_is_family(district, crate::name!("industrial_zone"))
                             || game
@@ -220,5 +221,39 @@ fn local_mall_amenities_follow_power_pillage_and_repair() {
         for _ in 0..2 {
             assert_eq!(game.city_local_amenities(city), without_mall + bonus);
         }
+    }
+}
+
+#[test]
+fn mexico_city_stretches_a_factory_and_leaves_a_workshop_and_an_arena_at_home() {
+    let (mut game, source, district, targets) = board();
+    let minor = game.players.len();
+    game.players.push(Player::new(minor, "Mexico City", true));
+    game.players[0].envoys = vec![(minor, 3)];
+    assert!(game.grants_city_state_unique_bonus(0, "Mexico City"));
+    let reached = |game: &Game| -> Vec<bool> {
+        targets
+            .iter()
+            .map(|cid| {
+                game.regional_building_effects_uncached(&game.cities[cid])
+                    != (Yields::default(), 0.0)
+            })
+            .collect()
+    };
+    for (building, family, expected) in [
+        // The targets stand at the source and 3, 6, 9 and 12 tiles away.
+        ("workshop", "industrial_zone", [false; 5]),
+        ("arena", "entertainment_complex", [false; 5]),
+        (
+            "factory",
+            "industrial_zone",
+            [true, true, true, true, false],
+        ),
+    ] {
+        let city = game.cities.get_mut(&source).unwrap();
+        city.buildings = vec![Name::new(building)];
+        city.districts.clear();
+        city.districts.insert(Name::new(family), district);
+        assert_eq!(reached(&game), expected, "{building}");
     }
 }
