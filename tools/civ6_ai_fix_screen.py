@@ -80,7 +80,9 @@ def read_game(events: Path) -> dict | None:
         if kind == "autoplay":
             if not row.get("ai_fix_levers"):
                 return None
-            game["held"] = levers.parse(row["ai_fix_levers"].strip(";").replace(";", ","))
+            # A saved game may hold a lever that is gone since.
+            game["held"] = levers.parse(row["ai_fix_levers"].strip(";").replace(";", ","),
+                                        levers.LETTERS + "".join(levers.EARLIER.values()))
             game["build"] = row.get("ai_fix_levers_build")
             if row.get("started") is not True:
                 game["problem"] = "the autoplay manager did not take the seat"

@@ -36,7 +36,7 @@ local function group(items)
     return {Members=function() return ipairs(items) end}
 end
 local function player(id, human, minor)
-    local p = {id=id, properties={}, cities={}, units={}, districts={}, met={}, atWar={}, stats={}, tech={}, culture={}}
+    local p = {id=id, properties={}, cities={}, units={}, districts={}, met={}, atWar={}, opinions={}, stats={}, tech={}, culture={}}
     p.GetID, p.IsHuman, p.IsMajor, p.IsAlive = constant(id), constant(human), constant(not minor), constant(true)
     function p:GetCities() return group(self.cities) end
     function p:GetDistricts() return group(self.districts) end
@@ -44,8 +44,10 @@ local function player(id, human, minor)
     function p:GetDiplomacy() return self end
     function p:HasMet(other) return self.met[other] end
     function p:IsAtWarWith(other) return self.atWar[other] end
-    function p:GetProperty(k) return self.properties[k] end
+    -- Civ VI returns nothing at all, not nil, for a property nobody has set.
+    function p:GetProperty(k) if self.properties[k] ~= nil then return self.properties[k] end end
     function p:SetProperty(k,v) assert(not human and not minor) self.properties[k] = v end
+    function p:AttachModifierByID(name) assert(not human and not minor) self.opinions[#self.opinions+1] = name end
     function p:GetStats() return self.stats end
     function p:GetTechs() return self.tech end
     function p:GetCulture() return self.culture end
@@ -85,6 +87,7 @@ local function world(mode, multiplayer, hotseat)
         ExcludedGreatPersonClasses=rows(h.blocked),
         Religions={[0]={Pantheon=true},[1]={Pantheon=false},[2]={Pantheon=false}},
         Victories=setmetatable({}, {__index=function() return {} end}),
+        Modifiers={CIVVIS_FEARS_L2={},CIVVIS_FEARS_L3={}},
     }
     info.Buildings.BUILDING_PRASAT = {Index=4}
     local game = {GetCurrentGameTurn=function() return h.turn end, IsVictoryEnabled=function(key) return not h.off[key] end,
@@ -134,12 +137,13 @@ for id=1,5 do
     h:start(id)
     local active = 0
     for key in pairs(ids) do
-        if h:active(id,key) then
+        if key ~= "WORKS" and h:active(id,key) then
             assert(not seen[key], "duplicate opening "..key)
             seen[key], active = true, active+1
         end
     end
     assert(active==1, "one primary objective before founding")
+    assert(h:active(id,"WORKS"), "production comes first under every plan")
 end
 assert(seen.FOUND and seen.STAGE and seen.ENVOYS and seen.CAMPUS and seen.MUSTER)
 assert(not world("holy",true,false):active(1,"FOUND"), "never network play")
@@ -287,7 +291,12 @@ city.GetBuildings=constant({HasBuilding=function(_,i) return i==4 end})
 city.GetReligion=constant({GetMajorityReligion=constant(1)})
 holy.p.districts={{GetType=constant(2)}}
 holy:next()
-assert(holy:active(1,"SPREAD") and holy:active(1,"DENY_FAITH"))
+assert(holy:active(1,"SPREAD") and holy:active(1,"DENY_FAITH"), "its own city lost: more of the units that win it back")
+city.GetReligion=constant({GetMajorityReligion=constant(2)})
+holy:next()
+assert(holy:active(1,"SPREAD") and not holy:active(1,"DENY_FAITH"), "safe at home, it spreads")
+city.GetReligion=constant({GetMajorityReligion=constant(1)})
+holy:next()
 assert(holy.observe(1,2).sites==1)
 
 local moon = world("moonshot")
@@ -318,6 +327,7 @@ moon.p.districts[4].IsPillaged=constant(false)
 moon.p.districts[3]={GetType=constant(3),GetDamage=constant(30)}
 moon:next()
 assert(moon:active(1,"GUARD") and not moon:active(1,"LAUNCH"))
+assert(moon:active(1,"WORKS"), "and under attack")
 moon.p.districts[3].GetDamage=constant(0)
 moon:load()
 moon:next()
@@ -418,6 +428,10 @@ local function teamWarnings()
     partner.culture.GetTouristsTo=constant(0)
     row:next()
     assert(row:active(1,"DENY_VOTE"),"a met opponent can threaten another victory")
+    for _=1,5 do row:addCity() end
+    assert(row.observe(1,1).conversionRisk,"one city in six")
+    row:addCity()
+    assert(not row.observe(1,1).conversionRisk,"one in seven")
     city.GetReligion=constant({GetMajorityReligion=constant(0)})
     assert(not row.observe(1,1).conversionRisk,"a pantheon is not a rival religion")
     row.p.GetTeam,partner.GetTeam=constant(-1),constant(-1)
@@ -748,7 +762,7 @@ local function testFrontier()
                 IsFreshWater=constant(true)}
     end
     local queue={GetUnitCost=function(_,i) assert(i==2) return cost end}
-    for i=1,8 do row:addCity().GetBuildQueue=constant(queue) end
+    for i=1,10 do row:addCity().GetBuildQueue=constant(queue) end
     row.p.districts={{GetType=constant(1)},{GetType=constant(1)}}
     assert(row:active(1,"EXPAND"),"settlement can pay beyond the opening and city target")
     cost=2000
@@ -842,9 +856,12 @@ local function checkPhases()
     local row=world("tourist")
     row:addCity() row:addCity() row:addCity()
     assert(row:active(1,"EXPAND"))
+    for _=1,4 do row:addCity() end
+    row:next()
+    assert(row:active(1,"EXPAND"),"seven cities")
     row:addCity()
     row:next()
-    assert(not row:active(1,"EXPAND"),"four-city core")
+    assert(not row:active(1,"EXPAND") and not row:active(1,"SETTLE"),"eight-city core")
     row.p.GetEra=constant(3)
     row.info.Districts[4]={DistrictType="DISTRICT_THEATER"}
     row.p.districts={{GetType=constant(4)},{GetType=constant(4)}}
@@ -861,12 +878,166 @@ local function checkPhases()
     turn.info.GameSpeeds[1].CostMultiplier=50
     turn.off.VICTORY_RELIGIOUS=true
     turn.env.Game.GetReligion=function() error("religion disabled") end
-    turn.turn=45
-    assert(turn:active(1,"EXPAND"))
+    turn.turn=100
+    assert(turn:active(1,"EXPAND") and turn:active(1,"SETTLE"))
     turn:next()
-    assert(not turn:active(1,"EXPAND"),"90 standard turns are 45 online")
+    assert(not turn:active(1,"EXPAND") and not turn:active(1,"SETTLE"),"200 standard turns are 100 online")
 end
 checkPhases()
+
+-- One session of the World Congress can be worth six points to a leader: save
+-- favor to vote with from twelve of twenty on.
+do
+    local row=world("moonshot")
+    row.p.met[3]=true
+    row:addCity()
+    for points=11,12 do
+        row.players[3].stats.GetDiplomaticVictoryPoints=constant(points)
+        row:next()
+        assert(row:active(1,"DENY_VOTE")==(points==12))
+    end
+end
+
+-- Everybody turns on whoever is about to win: no new friendship from a third of
+-- the civilizations won over, war from half, by a seat that can carry it.
+local function checkRunaway()
+    local row=world("moonshot")
+    row.env.WarTypes={SURPRISE_WAR=7}
+    row.info.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION={Index=10}
+    local declared,allowed,asked={},"SURPRISE_WAR",0
+    row.env.ExposedMembers.CivvisRivalsWars=function(id,target)
+        assert(id==1)
+        asked=asked+1
+        return allowed
+    end
+    function row.p:DeclareWarOn(target,kind) declared[#declared+1]=target..":"..kind self.atWar[target]=true end
+    for _=1,3 do row:addCity() end
+    for id=2,5 do row.p.met[id]=true end
+    row.faiths={{Religion=1,Founder=2}}
+    row.p.stats.GetMilitaryStrength=constant(60)
+    local function follow(faith,...)
+        for id=1,5 do row.players[id].GetReligion=nil end
+        for _,id in ipairs({...}) do
+            row.players[id].GetReligion=constant({GetReligionInMajorityOfCities=constant(faith)})
+        end
+        row:next()
+        return row:active(1,"WARY"),#declared
+    end
+    for id=2,5 do row.players[id].stats.GetMilitaryStrength=constant(100) end
+    local feared=row.p.opinions
+    local wary,wars=follow(1,2)
+    assert(not wary and wars==0 and #feared==0,"a religion at home only threatens nobody")
+    wary,wars=follow(1,2,3)
+    assert(wary and wars==0 and #feared==1 and feared[1]=="CIVVIS_FEARS_L2","two of six: no friendship, no war yet")
+    allowed=nil
+    wary,wars=follow(1,2,3,4)
+    assert(wary and wars==0 and asked==1,"three of six, but the game allows no war on a friend")
+    assert(#feared==1,"one opinion lasts")
+    allowed="SURPRISE_WAR"
+    row.p.stats.GetMilitaryStrength=constant(49)
+    assert(select(2,follow(1,2,3,4))==0 and asked==1,"not with less than half its strength")
+    row.p.stats.GetMilitaryStrength=constant(60)
+    row.p.atWar[5]=true
+    assert(select(2,follow(1,2,3,4))==0 and asked==1,"nor beside a war it is losing")
+    row.p.atWar[5],row.turn=nil,row.turn+10 -- the alarm of that war runs out
+    -- Losing its own cities to it counts like anybody else's.
+    assert(select(2,follow(1,1,3))==1 and declared[1]=="2:7","three of six, its founder counted: war on the founder")
+    assert(select(2,follow(1,1,3))==1,"one declaration is enough")
+    assert(#feared==2,"a win that is near is feared again after ten turns")
+    for _=1,8 do follow(1,1,3) end
+    assert(#feared==2)
+    follow(1,1,3)
+    assert(#feared==3)
+    -- An order that fails is written down, and the next one still goes out.
+    local attach,quiet=row.p.AttachModifierByID,row.env.print
+    row.p.AttachModifierByID=function() error("no such call\nstack traceback: ...") end
+    row.env.print,row.turn,row.p.atWar=function() end,row.turn+10,{}
+    follow(1,1,3)
+    assert(row.p.properties.CivvisRivalsFault1:match("^%d+: could not fear a winner: [^\n]*no such call$"),row.p.properties.CivvisRivalsFault1)
+    assert(#declared==2,"and it still goes to war")
+    row.p.AttachModifierByID,row.env.print=attach,quiet
+    row.info.Modifiers.CIVVIS_FEARS_L2=nil
+    row.turn=row.turn+10
+    follow(1,1,3)
+    assert(#feared==3,"a leader this item has no row for")
+    row.p.atWar={}
+    row.off.VICTORY_RELIGIOUS=true
+    row:load()
+    wary=follow(1,2,3,4)
+    assert(not wary and #declared==2,"no threat with religious victories off")
+    -- The other races, from the plan's own fields.
+    local s={mode="moonshot",enabled={moonshot=true,swing=true,tourist=true},duel=false,seat=1,seed=0,seats=5,age=150,
+        era=4,goal=20,sites=0,theaters=0,tourism=0,culture=10,science=10,campuses=1,spaceports=0,dvp=6,favor=0,
+        troops=9,cities=4,walkers=0,coast=0,navy=0,tradeGap=0,canSettle=false,nearby=0,enemyNear=0,frontier=false,
+        temples=0,spies=0,strength=100,rivals={[2]=100,[3]=100},rivalDvp=8,voteId=3}
+    local old={lane="moonshot",opening="moonshot",since=0}
+    local p=h.plan(s,old)
+    assert(p.fears==3 and not p.urgent and not p.attacks,"eight points: no friends")
+    s.rivalDvp=14
+    assert(h.plan(s,old).attacks==3,"fourteen: war")
+    s.dvp=15
+    assert(not h.plan(s,old).fears,"not against somebody it is ahead of")
+    s.dvp,s.rivalDvp=6,0
+    s.launchedId=2
+    assert(h.plan(s,old).attacks==2,"a ship on its way")
+    s.launched=true
+    assert(h.plan(s,old).fears==2 and not h.plan(s,old).attacks,"unless its own is flying")
+    s.launched,s.launchedId=nil,nil
+    s.tourId,s.rivalTour=3,0.75
+    assert(h.plan(s,old).fears==3 and not h.plan(s,old).attacks)
+    s.rivalTour=0.95
+    assert(h.plan(s,old).attacks==3)
+    s.atWar=true
+    assert(h.plan(s,old).attacks==3,"a war it is not losing keeps nobody at home")
+    s.outmatched=true
+    assert(not h.plan(s,old).attacks)
+    s.atWar,s.outmatched=nil,nil
+    s.strength,s.rivals[3],s.rivals[2]=100,190,80
+    assert(not h.plan(s,old).attacks,"all of them together are not strong enough")
+end
+checkRunaway()
+
+-- What makes room for a city runs beside the plan and its response, for as long
+-- as a Settler is owed a site. Asking for the next one does not.
+local function checkSettling()
+    local row=world("tourist")
+    row:addCity()
+    assert(row:active(1,"EXPAND") and row:active(1,"SETTLE") and row:active(1,"STAGE"))
+    row:addCity(123)
+    row:next()
+    assert(not row:active(1,"EXPAND") and row:active(1,"SETTLE"),"a Settler in the queue keeps its site")
+    -- The plan's own fields, from here: nobody near, then an enemy at a city.
+    local s={mode="mixed",enabled={moonshot=true,tourist=true},duel=false,seat=1,seed=0,seats=5,age=60,era=1,
+        goal=20,sites=0,theaters=0,tourism=0,culture=10,science=10,campuses=1,spaceports=0,dvp=0,favor=0,
+        troops=9,cities=4,walkers=0,coast=0,navy=0,tradeGap=0,canSettle=true,nearby=0,enemyNear=0,
+        frontier=false,temples=0,spies=0,atWar=true}
+    local old={lane="moonshot",opening="moonshot",since=0}
+    local far=h.plan(s,old)
+    assert(far.support=="EXPAND" and far.settling,"a distant war: "..tostring(far.support))
+    s.nearby=nil
+    assert(not h.plan(s,old).settling,"at war and blind: stay home")
+    s.nearby,s.enemyNear=2,2
+    local raided=h.plan(s,old)
+    assert(raided.support=="GUARD" and not raided.settling,"an enemy at the gates: "..tostring(raided.support))
+    s.atWar,s.nearby,s.enemyNear=false,3,0
+    assert(h.plan(s,old).support=="GUARD" and not h.plan(s,old).settling,"raiders in peacetime")
+    s.nearby,s.cities,s.walkers=0,12,1
+    assert(h.plan(s,old).settling and h.plan(s,old).support~="EXPAND","the last Settler still lands")
+    s.walkers=0
+    assert(not h.plan(s,old).settling,"enough cities")
+    -- One citizen cannot train a Settler, and a party started now is lost.
+    s.cities,s.canSettle=1,false
+    assert(not h.plan(s,old).settling,"the only city has one citizen")
+    s.canSettle=true
+    assert(h.plan(s,old).settling,"its second citizen can go")
+    s.canSettle,s.queuedSettler=false,true
+    assert(h.plan(s,old).settling,"a Settler in production")
+    s.queuedSettler,s.walkers=false,1
+    assert(h.plan(s,old).settling,"and on the road")
+    s.walkers,s.cities=0,2
+    assert(h.plan(s,old).settling,"two small cities")
+end
+checkSettling()
 for key in pairs(ids) do assert(reached[key],"unreachable priority "..key) end
 
 -- Use the actual UI script in a second sandbox, with the same shared bridge
