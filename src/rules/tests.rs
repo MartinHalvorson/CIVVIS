@@ -2245,3 +2245,19 @@ fn improvements_that_cannot_touch_their_own_kind_match_the_shipped_database() {
         ]
     );
 }
+
+#[test]
+fn the_rocketry_path_is_rocketry_and_everything_before_it() {
+    let rules = Rules::shared();
+    let mut path: BTreeSet<String> = rules.tech_ancestors["rocketry"].clone();
+    path.insert("rocketry".into());
+    let named: BTreeSet<String> = rules.rocketry_path.iter().map(Name::to_string).collect();
+    assert_eq!(named, path);
+    assert_eq!(rules.rocketry_path.len(), path.len(), "each once");
+
+    // A tree whose rows changed is read again, not remembered.
+    let mut shorter = (*rules).clone();
+    shorter.techs.get_mut("rocketry").unwrap().requires.clear();
+    shorter.index_tech_ancestors();
+    assert_eq!(shorter.rocketry_path, vec![Name::new("rocketry")]);
+}
