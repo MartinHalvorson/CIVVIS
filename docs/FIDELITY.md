@@ -4366,6 +4366,11 @@ verb. The `combat_damage` scoreboard row will move on the next
 `tools/live_divergence.py` run — the historical figure (MAE 11.8 hp on
 `civvis-20260826T184456Z`) was measured against the bare formula.
 
+Corrected 2026-12-23: a ranged unit beside its target with no verb joined was
+priced as a melee blow, which it does not have, and two religious units as two
+equal strengths of 0. The first is a shot now, and the second
+`theological_exchange_with_host_edge`, or no row where a faith is not known.
+
 ### Shipped: the air verbs cross (2026-09-02)
 
 `Action::AirStrike`, `Action::AirRebase` and `Action::AirPatrol` fell through
