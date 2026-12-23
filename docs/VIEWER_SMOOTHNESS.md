@@ -2458,6 +2458,51 @@ under a moving camera the ground differs from one painted from nothing in at mos
 
 `beta/globe_chart_test.py` holds each question to the canvas's own projection.
 
+## A panel's edge restyled the page (2026-12-23)
+
+Every button of a playing game was pressed on a page held to quarter speed (172 of
+them). Hiding the deck took 260 ms to show, a player's cities 200, folding the turn
+box 150. Two things stood behind all of them.
+
+**The next turn cut in.** A press is answered in its own task, and the browser then
+draws. But a turn that was ready was drawn first in that same frame, 50 to 60 ms of
+it, so the answer waited for a turn nobody had asked for. `specFrame` now leaves the
+picture after a press, a click or a key to the answer, and the turn has the one after.
+Never two in a row, so a held key cannot keep the turns away.
+
+**One measurement restyled 700 elements.** The script writes where the map and the
+panels stand as custom properties on `#maparea`, which holds everything. Custom
+properties are inherited, so one write restyled every element in it, whether it read
+the property or not: 14 to 22 ms, and one press wrote, measured and wrote again up to
+eight times. They are now declared as not inherited (`@property`), and the children of
+the five elements whose children read them ask for them (`inherit`). 700 restyled
+elements are 36, and a write is 2 ms. The standings' own five are the same: 425 are 8
+to 30.
+
+| from the press to the picture that shows it, 1366×768, quarter speed, 6 presses each | before | after |
+|---|---|---|
+| hide the deck | 260 ms | 192 ms |
+| list a player's cities | 204 ms | 108 ms |
+| fold the turn box | 148 ms | 88 ms |
+| open a dossier | 140 ms | 72 ms |
+| swap the maps | 92 ms | 68 ms |
+| hide the victory tracker | 72 ms | 36 ms |
+| eight buttons, the mean | 127 ms | 79 ms |
+
+- In a trace a style pass forced by a measurement is counted inside "Layout", with
+  the few boxes that moved beside it: "6 objects, 25 ms" was 700 elements restyled.
+  Look at `UpdateLayoutTree`'s `elementCount`.
+- Declaring the properties again on the panels, to stop them there, works for some
+  and not for others, and not for the same ones each time.
+- Every element's box was compared, old page and new at one held turn, in 66
+  arrangements (six window sizes; panels hidden, folded and swapped; the map area
+  editor; each full screen; a player's own frame): none differs.
+- What is left of hiding the deck is fitting its type to the new width, 40 ms, and
+  laying the standings out.
+
+`beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
+every such property up in the page: one the rule does not reach fails there.
+
 ## A phone opens on the map (2026-12-22)
 
 Operator, on civvis.ai on a phone: "with limited screen real estate, maybe we

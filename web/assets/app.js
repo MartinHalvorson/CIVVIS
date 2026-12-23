@@ -8102,10 +8102,20 @@ function specFetch() {
       }
     });
 }
+// What a press asked for is shown before the next turn is drawn: the picture
+// after a press, a click or a key is its own, and a turn that is ready takes
+// the one after. Never two in a row, so a held or a hammered key cannot keep
+// the turns away.
+let answerOwed = false, turnStoodAside = false;
+for (const kind of ["pointerdown", "click", "keydown", "change"])
+  addEventListener(kind, () => { answerOwed = true; }, {capture:true, passive:true});
 (function specFrame() {
   requestAnimationFrame(specFrame);
   lastSpecFrameAt = Date.now();
-  const st = specPending;
+  const st = specPending, answer = answerOwed;
+  answerOwed = false;
+  if (st && answer && !turnStoodAside) { turnStoodAside = true; return; }
+  turnStoodAside = false;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   const began = performance.now();
   if (began < turnGivesWayUntil && handOnCamera(began)) return;   // this frame is the camera's
