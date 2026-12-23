@@ -6778,6 +6778,10 @@ fn decide(
     if rear_trade_route::apply(ai, mirror_state, &mut orders, ours) {
         note_bits.push("rear_second_trade_slot=1".to_owned());
     }
+    let held = spy_travel_posts::hold_spent_departures(&mut orders, state);
+    if held > 0 {
+        note_bits.push(format!("spy_travel_waits_for_movement={held}"));
+    }
 
     // Keep the first speculative local step before a whole walk is compressed
     // into one host operation. `HostMoveRefusals` uses it only if Firaxis then
@@ -7998,6 +8002,14 @@ fn translate(
                     destination.pos.0,
                     destination.pos.1,
                 )),
+            })
+        }),
+        Action::TransferTrader { unit, city } => civ6_of.get(unit).and_then(|civ6| {
+            mirror_state.game.cities.get(city).map(|origin| Order {
+                kind: "unit",
+                subject: Some(*civ6),
+                verb: Some("TELEPORT_TO_CITY".to_string()),
+                pos: Some(civvis::hex::axial_to_offset(origin.pos.0, origin.pos.1)),
             })
         }),
         // A builder improving the tile it stands on. Dropping this is what kept the

@@ -902,6 +902,41 @@ pub struct GreatPersonSpec {
     pub charges: usize,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Restricts `tech_boosts` when the action names an era or technology.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boost_targets: Option<Box<GreatPersonBoostTargets>>,
+    #[serde(default)]
+    pub gifts: Option<Box<GreatPersonGifts>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct GreatPersonBoostTargets {
+    /// Named technologies each occupy one slot, even if already learned.
+    #[serde(default)]
+    pub technologies: Vec<Name>,
+    #[serde(default)]
+    pub grant_if_boosted: bool,
+    /// Inclusive window for the random Eurekas and Inspirations only.
+    #[serde(default)]
+    pub eras: Option<[usize; 2]>,
+    #[serde(default)]
+    pub inspirations: usize,
+}
+
+/// What a Great Person hands over that an amount alone cannot name.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GreatPersonGifts {
+    /// `ActionRequiresCompletedDistrictType`, when it is not the City Center.
+    pub district: Option<Name>,
+    /// A unit, in the owner's own version of it.
+    pub unit: Option<Name>,
+    /// The newest unit of a promotion class the owner can train.
+    pub unit_class: Option<String>,
+    /// Whether that unit has its first promotion earned.
+    pub unit_promoted: bool,
+    /// Building families one city gets, where it lacks them.
+    pub buildings: Vec<Name>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

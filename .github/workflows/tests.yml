@@ -193,6 +193,14 @@ jobs:
       RUSTFLAGS: --cap-lints allow
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
       # Which changes need the Rust suite is decided in
       # `.github/actions/rust-gate-scope`, shared with the other Rust jobs.
       #
@@ -362,6 +370,14 @@ jobs:
       RUSTFLAGS: --cap-lints allow
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
       - name: Decide whether this pull request needs Rust validation
         id: scope
         if: github.event_name == 'pull_request'
@@ -533,6 +549,14 @@ jobs:
       CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
       - name: Decide whether this pull request needs Rust validation
         id: scope
         if: github.event_name == 'pull_request'
@@ -594,6 +618,14 @@ jobs:
       CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
       - name: Decide whether this pull request needs Rust validation
         id: scope
         if: github.event_name == 'pull_request'
@@ -754,6 +786,14 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
       # ⚠⚠ 5.1 SPECIFICALLY, NOT "SOME LUA". Civilization VI's script runtime is
       # Lua 5.1, and the gap is not academic: `goto`/labels arrived in 5.2, so a
       # `goto continue` passes `luac5.4 -p` cleanly and then silently refuses to

@@ -2104,6 +2104,13 @@ impl Game {
                             } else if !p.alliances.is_empty() {
                                 p.alliances.clear();
                             }
+                            let state = source.observed_diplomatic_state.get(&pid);
+                            if p.observed_diplomatic_state.get(&pid) != state {
+                                p.observed_diplomatic_state.clear();
+                                if let Some(state) = state {
+                                    p.observed_diplomatic_state.insert(pid, state.clone());
+                                }
+                            }
                         }
                         entry.rules_ptr = rules_ptr;
                         entry.seat_epoch = seat_epoch;
@@ -2802,6 +2809,11 @@ impl Game {
             if let Some(alliance) = source.alliances.get(&pid) {
                 player.alliances.insert(pid, alliance.clone());
             }
+            // The diplomacy screen shows what a met leader thinks of us. Set by
+            // the live mirror and by a screen's rivals; no other board has it.
+            if let Some(state) = source.observed_diplomatic_state.get(&pid) {
+                player.observed_diplomatic_state.insert(pid, state.clone());
+            }
         }
         player
     }
@@ -3434,6 +3446,7 @@ impl Game {
                 (0x1005, "great_person:workshop_culture"),
                 (0x1006, "great_person:strategic_destination_trade_gold"),
                 (0x1007, "emergency_city_state_route_gold"),
+                (0x1008, "great_person:factory_production"),
             ] {
                 if let Some(&v) = player.counters.get(key) {
                     h.u64(tag);

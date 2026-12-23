@@ -37,6 +37,7 @@
 //! Off, every touched path is unchanged.
 
 use super::{AdvancedAi, EmpireCounts, GrandStrategy, StrategicPlan, VictoryTarget};
+use crate::ai::BasicAi;
 use crate::game::adjacency::PlanAssumption;
 use crate::game::{Game, Item};
 use crate::name::Name;
@@ -296,7 +297,10 @@ impl AdvancedAi {
 
     /// Break an exact tie on the final native order. Chengdu (060847Z,
     /// turn 79) placed a +4 Campus on a worked 1 Food / 5 Production mill
-    /// despite an unused +4 offer. Deciding here keeps the planner's queue,
+    /// despite an unused +4 offer. A Campus can also replace a strong
+    /// worked plot before its first Builder arrives. At turn 27 in
+    /// civvis-t12-20261220T105534Z the +2 Campus covered a worked 2 Food,
+    /// 2 Production forested hill. Deciding here keeps the planner's queue,
     /// other cities' production previews and the original board intact.
     pub fn native_worked_improvement_site(
         &self,
@@ -324,7 +328,7 @@ impl AdvancedAi {
         };
         if city.owner != pid
             || tile.owner_city != Some(cid)
-            || tile.improvement.is_none()
+            || (tile.improvement.is_none() && district != "campus")
             || tile.pillaged
             || !worked.contains(&from)
             || g.civ_district_variant(pid, district.as_str()) != district
@@ -344,7 +348,7 @@ impl AdvancedAi {
             return None;
         }
 
-        // Require a stronger plot than an ordinary three-yield improvement.
+        // Keep the same yield floor for worked ground with or without an improvement.
         let old = g.workable_tile_yields(from);
         if old.food + old.production < 4.0 {
             return None;
@@ -365,6 +369,11 @@ impl AdvancedAi {
                     || tile.coastal_lowland != 0
                     || tile.flooded
                     || tile.submerged
+                    // Do not undo the opening planner's volcano avoidance
+                    // when choosing the final host order.
+                    || (district == "campus"
+                        && g.disaster_intensity() > 0
+                        && BasicAi::exposed_to_eruption(g, site))
                     || !available(site)
                 {
                     return None;
