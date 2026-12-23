@@ -255,9 +255,10 @@ strength test says otherwise.
 
 ### Single Player checks for the current beta
 
-In 20 automated Deity games on Small Continents with Gathering Storm and
-Online speed, the subscribed version 4 and the original AI each won ten
-games. Each side had 50 computer slots across the series. The benchmark
+In 20 automated Gathering Storm games on Deity, the subscribed version 4
+and the original AI each won ten games. We used the Continents map,
+Small map size and Online speed. Each side had 50 computer slots across
+the series. The benchmark
 assigned those slots directly and put the human slot on autoplay. The
 Create Game screen showed **CIVVIS - Mixed AI Strategies** by default.
 The comparison measures computer opponents under those settings.
