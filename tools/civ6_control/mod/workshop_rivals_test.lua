@@ -984,32 +984,33 @@ local function checkRunaway()
     row.p.atWar[5]=true
     assert(select(2,follow(1,2,3,4))==0 and asked==1,"nor beside a war it is losing")
     row.p.atWar[5],row.turn=nil,row.turn+10 -- the alarm of that war runs out
+    assert(select(2,follow(1,1,3))==0 and asked==1,"a founder that has lost its own cities is one short")
     -- Losing its own cities to it counts like anybody else's.
-    assert(select(2,follow(1,1,3))==1 and declared[1]=="2:7","three of six, its founder counted: war on the founder")
-    assert(select(2,follow(1,1,3))==1,"one declaration is enough")
+    assert(select(2,follow(1,1,2,3))==1 and declared[1]=="2:7","three of six, its founder counted: war on the founder")
+    assert(select(2,follow(1,1,2,3))==1,"one declaration is enough")
     assert(#feared==2,"a win that is near is feared again after ten turns")
-    for _=1,8 do follow(1,1,3) end
+    for _=1,8 do follow(1,1,2,3) end
     assert(#feared==2)
-    follow(1,1,3)
+    follow(1,1,2,3)
     assert(#feared==3)
     -- Two seats with one leader cannot be told apart by an opinion: neither is feared.
     local own=row.env.PlayerConfigurations[4].GetLeaderTypeName
     row.env.PlayerConfigurations[4].GetLeaderTypeName=row.env.PlayerConfigurations[2].GetLeaderTypeName
     row.turn=row.turn+10
-    follow(1,1,3)
+    follow(1,1,2,3)
     assert(#feared==3 and row.p.properties.CivvisRivalsFault1==nil,"an opinion that would hit a bystander too")
     row.env.PlayerConfigurations[4].GetLeaderTypeName=own
     -- An order that fails is written down, and the next one still goes out.
     local attach,quiet=row.p.AttachModifierByID,row.env.print
     row.p.AttachModifierByID=function() error("no such call\nstack traceback: ...") end
     row.env.print,row.turn,row.p.atWar=function() end,row.turn+10,{}
-    follow(1,1,3)
+    follow(1,1,2,3)
     assert(row.p.properties.CivvisRivalsFault1:match("^%d+: could not fear a winner: [^\n]*no such call$"),row.p.properties.CivvisRivalsFault1)
     assert(#declared==2,"and it still goes to war")
     row.p.AttachModifierByID,row.env.print=attach,quiet
     row.info.Modifiers.CIVVIS_FEARS_L2=nil
     row.turn=row.turn+10
-    follow(1,1,3)
+    follow(1,1,2,3)
     assert(#feared==3,"a leader this item has no row for")
     row.p.atWar={}
     row.off.VICTORY_RELIGIOUS=true
@@ -1047,6 +1048,26 @@ local function checkRunaway()
     assert(not h.plan(s,old).attacks,"all of them together are not strong enough")
 end
 checkRunaway()
+
+-- Two ships on their way: the one that arrives first is the one to stop, whoever
+-- launched first and in whatever order the players are listed.
+do
+    local row=world("moonshot")
+    row.info.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION={Index=10}
+    row:load()
+    row:addCity()
+    local function fly(id,points,speed)
+        row.p.met[id]=true
+        local stats=row.players[id].stats
+        stats.GetNumProjectsAdvanced=constant(1)
+        stats.GetScienceVictoryPoints,stats.GetScienceVictoryPointsPerTurn=constant(points),constant(speed)
+        stats.GetScienceVictoryPointsTotalNeeded=constant(25)
+    end
+    fly(3,9,1) fly(4,4,3)
+    assert(row.observe(1).launchedId==4,"seven turns to go against sixteen")
+    fly(3,4,3) fly(4,9,1)
+    assert(row.observe(1).launchedId==3)
+end
 
 -- What makes room for a city runs beside the plan and its response, for as long
 -- as a Settler is owed a site. Asking for the next one does not.

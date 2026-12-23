@@ -327,7 +327,12 @@ local function rival(s, diplo, military, other)
     local expedition = GameInfo.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION
     if moon and read(stats, "GetNumProjectsAdvanced", 0, moon.Index) > 0 then s.rivalSpace = true end
     if expedition and read(stats, "GetNumProjectsAdvanced", 0, expedition.Index) > 0 then
-        s.rivalLaunched, s.rivalSpace, s.launchedId = true, true, id
+        s.rivalLaunched, s.rivalSpace = true, true
+        -- Several can be under way. The one that arrives first is the one to stop
+        -- (light years as in WorldRankings_Expansion2.lua:587).
+        local far = read(stats, "GetScienceVictoryPointsTotalNeeded", 0) - read(stats, "GetScienceVictoryPoints", 0)
+        local left = far / math.max(1, read(stats, "GetScienceVictoryPointsPerTurn", 1))
+        if not s.launchLeft or left < s.launchLeft then s.launchedId, s.launchLeft = id, left end
     end
     local points = read(stats, "GetDiplomaticVictoryPoints", 0)
     if points > (s.rivalDvp or -1) then s.rivalDvp, s.voteId = points, id end
@@ -335,16 +340,17 @@ end
 
 -- A religion wins when it leads in every major civilization. The game's own
 -- ranking shows which one leads in each civilization met (WorldRankings.lua:2049).
--- How many has the rival religion that is furthest won over, its founder included?
+-- How many has the rival religion that is furthest won over? Its founder counts
+-- like anybody else: only while that religion leads in the founder's own cities.
 local function faithRace(s, faithOf)
     if not Game.IsVictoryEnabled(victories.holy) then return end
     s.majors = #PlayerManager.GetAliveMajors()
     for _, row in ipairs(Game.GetReligion():GetReligions() or {}) do
         local info = GameInfo.Religions[row.Religion]
         if info and not info.Pantheon and s.rivals[row.Founder] then
-            local won = 1
-            for id, faith in pairs(faithOf) do
-                if id ~= row.Founder and faith == row.Religion then won = won + 1 end
+            local won = 0
+            for _, faith in pairs(faithOf) do
+                if faith == row.Religion then won = won + 1 end
             end
             if won > math.max(1, s.faithWon or 0) then s.faithId, s.faithWon = row.Founder, won end
         end
