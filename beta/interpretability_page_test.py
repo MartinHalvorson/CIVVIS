@@ -249,9 +249,9 @@ class TheGenePool(unittest.TestCase):
         self.assertEqual(self.ranked()["bar"], round(statistics.NormalDist().inv_cdf(1 - 0.05 / 4 / 2), 2))
         genes = interpretability_page.genes(ROOT)
         self.assertGreater(genes["bar"], 3.0)
-        # Every rule of this tree's table has an error, and it is the one the
-        # table's own probability was read with, where that is not rounded
-        # off and the batches agreed: the middle rule's are within a tenth.
+        # Every rule of this tree has an error, and it is the one its own
+        # probability was read with, where that is not rounded off and the
+        # batches agreed: the middle rule's are within a tenth.
         self.assertTrue(all(row[5] and row[5] > 0 for row in genes["rows"]))
         normal = statistics.NormalDist()
         ratios = [normal.inv_cdf(row[3] / 100) * row[5] / row[2] for row in genes["rows"] if 0.5 < row[3] < 99.5 and abs(row[2]) > 0.05]
@@ -365,6 +365,76 @@ class TheGenePool(unittest.TestCase):
         self.assertEqual(priced, 2)
         self.assertEqual(len(kept[0]), 8)
         self.assertEqual(len(kept[1]), 7)
+
+    @staticmethod
+    def batch_report(folder: pathlib.Path, started: str, games: int, genes: dict, contract: str = "one") -> None:
+        """A batch's report with what each rule was worth over all its games."""
+        day = f"{started[:4]}-{started[4:6]}-{started[6:8]}"
+        (folder / f"{day}-standard-continuous-{6 * games}-total-seats-{started}-ab12.json").write_text(json.dumps({
+            "games": games, "profile": {"player_contract": contract}, "continuous_batch_timing": {"started_at": f"{day}T01:00:00Z", "completed_at": f"{day}T03:00:00Z"},
+            "genes": [{"tag": tag, "win_delta_pp": worth, "win_se_pp": error, "n_on": 4 * games, "n_off": 2 * games} for tag, (worth, error) in genes.items()]}), encoding="utf-8")
+
+    def test_readings_that_agree_are_weighed_by_their_errors_and_ones_that_do_not_say_so(self):
+        worth, error = interpretability_page.agreed([(1.0, 0.2), (1.1, 0.1)])
+        self.assertAlmostEqual(worth, (1.0 / 0.04 + 1.1 / 0.01) / (1 / 0.04 + 1 / 0.01))
+        self.assertAlmostEqual(error, (1 / 0.04 + 1 / 0.01) ** -0.5)
+        self.assertEqual(interpretability_page.agreed([(0.7, 0.3)]), (0.7, 0.3))
+        # Two batches 2 points apart, each known to 0.1: the mean is known to 1.
+        worth, error = interpretability_page.agreed([(0.0, 0.1), (2.0, 0.1)])
+        self.assertAlmostEqual(worth, 1.0)
+        self.assertAlmostEqual(error, 1.0, delta=0.01)
+
+    def test_a_rule_is_worth_what_the_games_that_decide_the_genome_say(self):
+        """The newest 200,000 games, as `tools/evidence_floor.py` reads them.
+        Until 2026-12-23 the page read the last three batches off the table,
+        and 806 of 829 rules were too near nought to tell."""
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+            source = pathlib.Path(tmp)
+            (source / "GENE_HEURISTIC_RANKING.md").write_text(RANKING, encoding="utf-8")
+            folder = source / interpretability_page.REPORTS
+            folder.mkdir(parents=True)
+            self.assertIsNone(interpretability_page.weighed(source))
+            table = interpretability_page.genes(source)
+            self.assertNotIn("games", table)
+            for day, worth in ((20, 2.0), (21, 1.0), (22, 1.0), (23, 1.0)):
+                self.batch_report(folder, f"202612{day}T010000Z", 70_000, {"settler-never-idles": (worth, 0.3), "campus-before-the-army-3": (-1.0, 0.3), "new": (1.0, None)})
+            # A batch played to another contract is no part of it.
+            self.batch_report(folder, "20261222T120000Z", 70_000, {"settler-never-idles": (90.0, 0.1)}, contract="two")
+            found = interpretability_page.weighed(source)
+            self.assertEqual({key: found[key] for key in ("games", "from", "to", "seats")}, {"games": 210_000, "from": "2026-12-21", "to": "2026-12-23", "seats": 1_260_000})
+            self.assertEqual(found["rules"], {"settler-never-idles": [1.0, 0.173], "campus-before-the-army-3": [-1.0, 0.173]})
+            genes = interpretability_page.genes(source)
+            self.assertEqual((genes["games"], genes["seats"], genes["bar"], genes["on"]), (210_000, 1_260_000, table["bar"], table["on"]))
+            rows, was = ({row[0]: row for row in one["rows"]} for one in (genes, table))
+            self.assertEqual(rows["settler-never-idles"], ["settler-never-idles", 1, 1.0, 100.0, was["settler-never-idles"][4], 0.173, -1])
+            self.assertEqual(rows["campus-before-the-army-3"][2:4], [-1.0, 0.0])
+            # A rule the reports do not price keeps the table's figure and error.
+            for tag in ("muster-walks-the-road", "culture-keeps-pingala-home"):
+                self.assertEqual(rows[tag], was[tag])
+            # A report that cannot be read costs the window, never the rules.
+            next(folder.glob("*20261223*")).write_text("{", encoding="utf-8")
+            with contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(interpretability_page.genes(source), table)
+            self.assertIn("the ranking's own", said.getvalue())
+
+    def test_a_rule_compared_over_three_pairs_of_sets_has_three_looks_to_clear(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = pathlib.Path(tmp)
+            (source / "GENE_HEURISTIC_RANKING.md").write_text(RANKING, encoding="utf-8")
+            folder = source / interpretability_page.REPORTS
+            folder.mkdir(parents=True)
+            one, three = (interpretability_page.clear_of_chance(4 * pairs) for pairs in (1, 3))
+            self.assertLess(one, three)
+            # Apart by more than one look a rule would ask, less than three.
+            between = round((one + three) / 2 * 2 ** 0.5, 3)
+            sets = {"none": (100, {"settler-never-idles": (between, 1.0), "muster-walks-the-road": (9.0, 1.0)}),
+                    "diplomatic": (100, {"settler-never-idles": (0.0, 1.0), "muster-walks-the-road": (0.0, 1.0)})}
+            for more, bar, kept in (({}, one, ["settler-never-idles", "muster-walks-the-road"]),
+                                    ({"diplomatic+religious": (100, {"settler-never-idles": (0.0, 1.0), "muster-walks-the-road": (0.0, 1.0)})}, three, ["muster-walks-the-road"])):
+                self.priced(folder, "2026-12-20", {**sets, **more})
+                with contextlib.redirect_stderr(io.StringIO()):
+                    genes = interpretability_page.interpretability(source)["genes"]
+                self.assertEqual((genes["apart"]["bar"], [row[0] for row in genes["rows"] if len(row) > 7]), (bar, kept))
 
     def test_no_ranking_is_no_genes(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as said:
@@ -831,6 +901,31 @@ class Drawn(unittest.TestCase):
             # Rules that do nothing pile up to the hill drawn for them.
             pile = min(top for left, top, right, bottom in drawn["dots"])
             self.assertAlmostEqual(drawn["base"] - pile, drawn["base"] - drawn["hill"][1], delta=0.25 * drawn["base"])
+
+    def test_rules_known_well_stay_in_the_plot_and_say_what_they_were_read_off(self):
+        """Known to 0.15 points and not 0.40, 700 rules that do nothing pile
+        2.5 times as high: on a phone the hill ran up through the filters."""
+        normal = statistics.NormalDist(0, 0.075)
+        idle = [[f"idle-{i}", i % 2, round(normal.inv_cdf((i + 0.5) / 700), 3), 50.0, "", 0.075, 0] for i in range(700)]
+        # One rule its batches disagree about.
+        rows = [["best", 1, 5.6, 100.0, "", 0.1, 0], ["unsettled", 1, 0.4, 80.0, "", 0.5, 0], *idle, ["worse", 0, -0.7, 0.0, "", 0.075, 0], ["worst", 0, -0.9, 0.0, "", 0.075, 0]]
+        for on, ends in ((0, ", all of them switched off."), (1, ", all but one of them switched off.")):
+            made = [[*row[:1], on if row[0] == "worst" else row[1], *row[2:]] for row in rows]
+            page = self.stage / f"well-{on}.html"
+            page.write_text(interpretability_page.fill(PAGE, {**self.record, "genes": {"seats": 1_230_234, "games": 205_039, "on": 352 + on, "bar": 4.0, "subjects": ["Settling"],
+                                                                                       "rows": sorted(made, key=lambda row: -row[2])}}), encoding="utf-8")
+            for width in (1440, 390, 320):
+                self.opened(width, page.as_uri())
+                seen = json.loads(self.read("""JSON.stringify((() => {
+                    const root = document.querySelector("#int-genes-plot svg"), box = root.getBoundingClientRect(), hill = root.querySelector(".int-hill").getBoundingClientRect();
+                    return { say: document.querySelector("#int-genes-say b").textContent, games: document.getElementById("int-genes-games").textContent,
+                             hill: [hill.top - box.top, hill.width / box.width], top: Math.min(...[...root.querySelectorAll('circle:not([fill="none"])')].map((c) => c.getBoundingClientRect().top - box.top)) }; })())"""))
+                self.assertEqual(seen["say"], "1 rule clearly adds wins and 2 clearly cost them" + ends, width)
+                self.assertEqual(seen["games"], "The newest 205,039 games, which decide the best genome.", width)
+                self.assertGreaterEqual(seen["hill"][0], 0, width)
+                self.assertGreaterEqual(seen["top"], 0, width)
+                # And the hill is no line drawn out from its foot.
+                self.assertLess(seen["hill"][1], 0.2, width)
 
     def test_the_strongest_rules_keep_their_names_where_names_are_long(self):
         # The names and worths of 2026-12-23. The first runs back over the
