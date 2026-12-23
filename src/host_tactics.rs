@@ -550,7 +550,7 @@ fn draw(seed: u64, turn: u32, uid: u32, salt: u64) -> f64 {
 
 /// `dice::effective_strength`: one point of strength per ten hit points lost.
 fn effective(base: f64, hp: i32) -> f64 {
-    (base - (10.0 - hp.clamp(0, 100) as f64 / 10.0).round()).max(0.0)
+    crate::game::effective_strength(base, hp)
 }
 
 /// `dice::mean_damage`.

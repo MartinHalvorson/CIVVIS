@@ -556,6 +556,8 @@ pub(crate) use city_states::CachedCityStateTypes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// Leaders' own Combat Strength. See `game/leader_combat.rs`.
+mod leader_combat;
 pub use combat_forecast::CombatForecast;
 /// Combat ledger: units each player killed and lost in combat, civilians it
 /// took and lost. See `game/combat_ledger.rs`.
@@ -1194,9 +1196,16 @@ const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
 /// after it expires the Scout goes back to looking for a new target.
 const BARBARIAN_SCOUT_ALERT_TURNS: u32 = 15;
 
+/// Combat Strength a unit loses to its wounds: a point for each ten hit points
+/// lost, halves rounded down. The host's previews name it: 0 at 95, 1 at 94 and
+/// at 85, 2 at 84, 9 at 5, 10 at 4, and so on at every value between.
+#[inline]
+pub fn wounded_penalty(hp: i32) -> f64 {
+    f64::from((104 - hp.clamp(0, 100)) / 10)
+}
+
 pub fn effective_strength(base: f64, hp: i32) -> f64 {
-    let wounded_penalty = (10.0 - hp.clamp(0, 100) as f64 / 10.0).round();
-    (base - wounded_penalty).max(0.0)
+    (base - wounded_penalty(hp)).max(0.0)
 }
 
 pub fn damage(att: f64, def: f64, rng: &mut Rng) -> i32 {
@@ -17141,7 +17150,7 @@ impl Game {
             return embarked
                 + self.unit_formation_bonus(u)
                 + if defending {
-                    self.governor_unit_defense_bonus(u)
+                    self.ground_strength(u, u.pos)
                 } else {
                     0.0
                 };
@@ -17184,8 +17193,10 @@ impl Game {
             if u.kind == dnames.gdr {
                 s += self.tree_effect(u.owner, dnames.gdr_armor);
             }
-            if !owner.governor_roster.is_empty() {
-                s += self.governor_unit_defense_bonus(u);
+            s += self.ground_strength(u, u.pos);
+            // `ADJUST_PER_LUXURY_ATTACK_MODIFIER`: Montezuma's is for attacks.
+            if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
+                s -= self.empire_luxuries(u.owner) as f64;
             }
             s += 3.0 * u.fortify_turns.clamp(0, 2) as f64;
             if !u.promotions.is_empty() && !power.defend_promo_slot.is_empty() {
@@ -17210,7 +17221,7 @@ impl Game {
                         let tile = &self.map.tiles.values().as_slice()[idx];
                         if sums[1] != 0.0
                             && (self.city_by_pos.get_index(idx).is_some()
-                                || tile.district.is_some())
+                                || (tile.district.is_some() && !tile.pillaged))
                         {
                             s += sums[1];
                         }

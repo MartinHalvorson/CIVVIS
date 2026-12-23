@@ -2904,3 +2904,20 @@ The engine before this change measures **17,735 decisions /
 `0x9243_c7b9_7f6f_4131`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v61 (2026-12-23) — combat strengths match the host's previews
+
+A rules correction in the shared combat code (`src/game/leader_combat.rs`,
+`matchup_bonus`, `unit_ranged_strength`, `wounded_penalty`), measured on 6,603
+logged strikes (`docs/FIDELITY.md`, "What the host's combat previews say").
+Every controller fights by it, the anchor's `AdvancedAi::legacy()` included:
+wounds round halves down, promotions that name only an opponent count on
+defense, Diplomatic Visibility counts between major civilizations only, and
+city-states' units have nothing for Envoys. Leaders' own traits replace the
+flat strength seven civilizations carried.
+
+The engine before this change measures **18,044 decisions /
+`0x9243_c7b9_7f6f_4131`**. The corrected engine measures **17,749 decisions /
+`0x61e8_0d74_61ad_017b`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

@@ -2382,7 +2382,7 @@ impl Game {
             .filter_map(|id| {
                 let u = &self.units[id];
                 (u.owner == owner && self.rules.units[u.kind].class == "military")
-                    .then(|| self.unit_unembarked_strength(u) - city_state_bonus)
+                    .then(|| self.unit_unembarked_strength(u))
             })
             .fold(0.0, f64::max);
         let mut s = (strongest_built - 10.0).max(garrison).max(10.0);
@@ -2423,7 +2423,8 @@ impl Game {
             && self.district_under_siege(city.owner, city.pos)
     }
 
-    pub(super) fn home_continent(&self, pid: usize) -> Option<usize> {
+    /// The city that holds `pid`'s Palace.
+    pub(super) fn home_capital(&self, pid: usize) -> Option<&City> {
         self.observed_city_palaces
             .iter()
             .filter(|(_, current)| **current)
@@ -2436,6 +2437,10 @@ impl Game {
                         && city.original_owner == pid
                 })
             })
+    }
+
+    pub(super) fn home_continent(&self, pid: usize) -> Option<usize> {
+        self.home_capital(pid)
             .and_then(|city| self.map.get(city.pos))
             .and_then(|tile| tile.continent)
     }
