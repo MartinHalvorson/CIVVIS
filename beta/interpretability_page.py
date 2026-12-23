@@ -22,10 +22,10 @@ can be read, and the page reads it from both ends:
   out.
 - **the plan through a game**: what the seats of the newest finished
   tournament batch said they were doing, turn by turn. Every seat keeps a
-  trace of its plan (`victory_portfolio.trace` on its row): its posture (the
-  grand strategy of the turn), and the bottleneck it names for its victory.
-  Beside it, what each kind of seat aimed for and what it won by, and the
-  size of its empire at every 25th turn.
+  trace of its plan (`victory_portfolio.trace` on its row): its posture, the
+  grand strategy of the turn. Under it, what each kind of seat aimed for and
+  what it won by, apart for each set of victories its games allowed
+  (`allowed`), and the size of its empire at every 25th turn.
 - **bottom up, the gene pool**: every screenable gene (one switch on one
   rule), with the difference it makes to the win rate when it is on, from
   `GENE_HEURISTIC_RANKING.md`, the table `tools/genes.py write` generates
@@ -38,7 +38,8 @@ the Performance and Win Analytics snapshots are rebuilt from). It reads the
 newest finished batch alone: the plan is a fact about one build of the AI,
 and a batch is one build. What each kind of seat won in the batches the file
 held before is kept under `history`, a week or more apart, so the page can
-say what changed (`compared`). The scheduler that publishes a finished batch
+say what changed (`compared`). The sets of victories are read off the batches'
+own reports in `docs/gene_screens/`, published with them. The scheduler that publishes a finished batch
 refreshes the file with it (`refresh_plans` in
 `tools/continuous_batch_scheduler.py`), so it is as new as the gene ranking.
 
@@ -82,6 +83,9 @@ SLOT = re.compile(r'(<script type="application/json" id="interpretability-data">
 
 #: The snapshot of the seats' plans, in the source tree.
 PLANS = pathlib.Path("data/interpretability/self_play_plans.json")
+#: The published reports of the batches, which split a batch's wins by the
+#: victories its games allowed.
+REPORTS = pathlib.Path("docs/gene_screens")
 
 #: The gene ranking `tools/genes.py write` generates, in the source tree.
 RANKING = pathlib.Path("GENE_HEURISTIC_RANKING.md")
@@ -275,9 +279,9 @@ def genes(source: pathlib.Path) -> dict | None:
     return {"seats": seats, "on": sum(row[1] for row in rows), "bar": round(bar, 2), "subjects": list(sorted_), "rows": rows}
 
 
-def seat_spans(row: dict) -> list[tuple[int, int, str, str]] | None:
-    """One seat's plan as `(from turn, to turn, posture, bottleneck)`, both
-    ends counted, or `None` for a row without a trace."""
+def seat_spans(row: dict) -> list[tuple[int, int, str]] | None:
+    """One seat's plan as `(from turn, to turn, posture)`, both ends
+    counted, or `None` for a row without a trace."""
     portfolio = row.get("victory_portfolio")
     trace = portfolio.get("trace") if isinstance(portfolio, dict) else None
     end = row.get("turn")
@@ -292,7 +296,7 @@ def seat_spans(row: dict) -> list[tuple[int, int, str, str]] | None:
         upto = points[index + 1]["turn"] - 1 if index + 1 < len(points) else last
         upto = min(upto, last)
         if upto >= point["turn"]:
-            out.append((point["turn"], upto, str(point.get("posture") or ""), str(point.get("bottleneck") or "")))
+            out.append((point["turn"], upto, str(point.get("posture") or "")))
     return out
 
 
@@ -310,20 +314,16 @@ def game_parts(length: int) -> tuple[int, ...]:
 def tally() -> dict:
     spans = TURNS // SPAN
     return {
-        "seats": 0, "forecasting": 0, "wins": 0, "won_by": dict.fromkeys(VICTORIES, 0),
+        "seats": 0, "wins": 0, "won_by": dict.fromkeys(VICTORIES, 0),
         "playing": [0] * spans, "posture": {name: [0] * spans for name in POSTURES},
         "through": {"playing": [0.0] * THROUGH, "posture": {name: [0.0] * THROUGH for name in POSTURES}},
-        "bottleneck": {}, "named": 0, "turns": 0,
+        "turns": 0,
         "marks": {measure: [[] for _ in MARKS] for measure in MEASURES},
     }
 
 
-def count(into: dict, row: dict, spans: list[tuple[int, int, str, str]]) -> None:
+def count(into: dict, row: dict, spans: list[tuple[int, int, str]]) -> None:
     into["seats"] += 1
-    # The seats whose `victory-portfolio` gene is on: the ones that forecast
-    # their victory and so name what is in its way.
-    if (row.get("victory_portfolio") or {}).get("enabled") is True:
-        into["forecasting"] += 1
     if row.get("win") is True:
         into["wins"] += 1
         if row.get("victory") in into["won_by"]:
@@ -331,12 +331,9 @@ def count(into: dict, row: dict, spans: list[tuple[int, int, str, str]]) -> None
     # How long the seat's game was, for the chart by how far through it.
     length = max(1, min(int(row["turn"]), TURNS))
     held_in = game_parts(length)
-    for start, upto, posture, bottleneck in spans:
+    for start, upto, posture in spans:
         held = upto - start + 1
         into["turns"] += held
-        if bottleneck:
-            into["named"] += held
-            into["bottleneck"][bottleneck] = into["bottleneck"].get(bottleneck, 0) + held
         for turn_ in range(max(start, 1), upto + 1):
             column = (turn_ - 1) // SPAN
             into["playing"][column] += 1
@@ -398,7 +395,6 @@ def batch_plans(directory: pathlib.Path) -> dict | None:
             measure: [round(statistics.median(values), 1) if values else None for values in marks]
             for measure, marks in into["marks"].items()
         }
-        into["bottleneck"] = dict(sorted(into["bottleneck"].items(), key=lambda item: (-item[1], item[0])))
         # Seats, to the hundredth: a seat that played a part through is one.
         into["through"] = {
             "playing": [round(value, 2) for value in into["through"]["playing"]],
@@ -471,6 +467,32 @@ def written(data: dict) -> str:
     return json.dumps(head, indent=1)[:-2] + kept + ',\n "targets": {\n' + ",\n".join(targets) + "\n }\n}\n"
 
 
+def allowed(source: pathlib.Path, batch: str, targets: dict) -> dict | None:
+    """What `batch` won, apart for each set of victories its games allowed:
+    `{the victories off, or "none": {"ends": games by the victory that ended
+    them, "targets": seats, wins and wins by victory of each kind of seat}}`.
+
+    A batch is dealt its sets in turn since 2026-12-12 and had every victory
+    on before. With the Diplomatic victory on, nine games in ten end by it; a
+    kind of seat's rate over all the sets is of no game that is played, and
+    one batch's cannot be set against another's. `None` without the batch's
+    report, or when it does not say."""
+    found = sorted((source / REPORTS).glob(f"*{batch}.json"))
+    if not found:
+        return None
+    report = json.loads(found[-1].read_text(encoding="utf-8"))
+    endings, mask = report.get("endings") or {}, report["profile"].get("victory_mask")
+    if mask == "":
+        ends = {name: ((endings.get("by_kind") or {}).get(name) or {}).get("games", 0) for name in VICTORIES}
+        return {"none": {"ends": ends, "targets": {name: {key: targets[name][key] for key in ("seats", "wins", "won_by") if key in targets[name]}
+                                                   for name in TARGETS}}}
+    sets = {}
+    for off, counted in (endings.get("by_mask_target") or {}).items():
+        kinds = {name: {"seats": counted[name]["seats"], "wins": counted[name]["wins"], "won_by": counted[name]["won_by"]} for name in TARGETS}
+        sets[off] = {"ends": {name: sum(kind["won_by"].get(name, 0) for kind in kinds.values()) for name in VICTORIES}, "targets": kinds}
+    return sets or None
+
+
 def plans(source: pathlib.Path) -> dict | None:
     """The snapshot, or `None` when it cannot be read or was taken with
     another span or other names than this script's."""
@@ -481,8 +503,13 @@ def plans(source: pathlib.Path) -> dict | None:
             raise ValueError("the snapshot was taken with another span or other postures; rebuild it")
         if not taken["targets"]["all"]["seats"]:
             raise ValueError("no seat")
+        out = {key: value for key, value in taken.items() if key not in ("about", "history")}
+        out["rules"] = allowed(source, taken["batch"], taken["targets"])
         before = compared(taken.get("history"), taken["began"])
-        return {**{key: value for key, value in taken.items() if key not in ("about", "history")}, **({"before": before} if before else {})}
+        if before:
+            out["before"] = {**{key: before[key] for key in ("batch", "began", "commit", "games")},
+                             "rules": allowed(source, before["batch"], before["targets"])}
+        return out
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"interpretability_page: no plans ({error})", file=sys.stderr)
         return None
