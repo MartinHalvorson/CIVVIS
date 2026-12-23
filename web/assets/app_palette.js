@@ -1930,14 +1930,15 @@ function planetCellInradiusFromCache(cell, center, camera, scale, centerX, cente
     cxA[id] = point.x; cyA[id] = point.y; czA[id] = point.z; csA[id] = stamp;
   }
   const mx = center.x, my = center.y;
-  let inradius = Infinity;
+  let least = Infinity;
   for (let i = 0; i < n; i++) {
     const idA = ids[i], idB = ids[(i + 1) % n];
     const ax = cxA[idA], ay = cyA[idA];
     const ex = cxA[idB] - ax, ey = cyA[idB] - ay;
-    const length = Math.hypot(ex, ey);
-    if (length < 1e-6) continue;
-    inradius = Math.min(inradius, Math.abs((ax - mx) * ey - (ay - my) * ex) / length);
+    const length = ex * ex + ey * ey;
+    if (length < 1e-12) continue;
+    const across = (ax - mx) * ey - (ay - my) * ex;
+    least = Math.min(least, across * across / length);
   }
-  return Number.isFinite(inradius) ? inradius : 0;
+  return Number.isFinite(least) ? Math.sqrt(least) : 0;
 }

@@ -51,7 +51,7 @@ def page() -> str:
 STAND_INS = """
 const S = 36, SQ3 = Math.sqrt(3), YS = .92, window = {CIVVIS_LEAN_FX: WHY};
 let DPR = 1, SHOW_YIELDS = true, CIV6_YIELD_ICON_ATLAS_READY = true, clock = 1000, paintTime = 0, city = null, WORKED = new Set(), drawn = [];
-const performance = {now: () => clock}, cam = {scale: 1}, UI_K = () => 1 / Math.min(1, Math.max(cam.scale, .5)), state = {cities: []};
+const performance = {now: () => clock}, cam = {scale: 1}, UI_K = () => 1 / Math.min(1, Math.max(cam.scale, .5)), opening = {cities: []}; let state = opening;
 const leanEffects = () => !!window.CIVVIS_LEAN_FX && window.CIVVIS_LEAN_FX !== "full";
 const key = p => p.join(), cityYieldTiles = () => city, planetWorkedTileSet = () => WORKED, tileYieldFull = tile => tile.yields ?? tile.found;
 const canvases = [];
@@ -174,8 +174,35 @@ class TileYieldsAreStamped(unittest.TestCase):
 
     def test_a_tile_says_it_yields_something_else_and_is_stamped_so(self):
         out = said("const cells = [at(0, 0, 30, give(1))], tile = cells[0].tile; show(cells); const before = stamps(show(cells)).length;"
-                   "tile.yields.production = 1; show(cells); const inPlace = stamps(show(cells)).length; tile.yields = give(1, 1, 1); show(cells); say([before, inPlace, stamps(show(cells)).length]);")
+                   "tile.yields.production = 1; state = {...state}; show(cells); const inPlace = stamps(show(cells)).length; tile.yields = give(1, 1, 1); state = {...state}; show(cells); say([before, inPlace, stamps(show(cells)).length]);")
         self.assertEqual(out, [1, 2, 3])
+
+    def test_what_a_tile_shows_is_asked_for_once_a_state(self):
+        # The globe turns under it on every frame, and a turn, a citizen or a scout changes it.
+        out = said("let asked = 0; const cells = [at(0, 0, 30, give(1, 1)), at(90, 0, 30, give(2))], all = new Set(['0,0', '1,0']); for (const {tile} of cells) { const pos = tile.pos; Object.defineProperty(tile, 'pos', {get() { asked++; return pos; }}); }"
+                   "const rows = [], look = visible => { asked = 0; const did = show(cells, visible, false); rows.push([asked, stamps(did).length]); }; look(all); look(all);"
+                   "state = {...state}; look(all); WORKED = new Set(['0,0']); look(all); look(new Set(['0,0'])); cam.scale = .6; look(all); cam.scale = 1; look(all);"
+                   "cells[0].tile.district = 'campus'; state = {...state}; look(all); say(rows);")
+        self.assertEqual(out[0][0], 2)
+        self.assertEqual(out[1], [0, out[0][1]])                       # the next frame asks nothing
+        self.assertEqual([row[0] for row in out[2:]], [2, 2, 2, 2, 2, 1])   # and each of these asks once more
+        self.assertEqual(out[3][1], out[0][1] + 1)                     # the ring
+        self.assertEqual(out[7][1], 1)                                 # a district has no signs
+
+    def test_nothing_is_out_of_a_spectator_s_sight(self):
+        out = said("const cells = [at(0, 0, 30, give(1))]; show(cells, new Set(), true); const theirs = made().map(p => p[8]); show(cells, new Set(), false); say([theirs, made().map(p => p[8])]);")
+        self.assertEqual(out[0], [1])
+        self.assertEqual([alpha < 1 for alpha in out[1]], [True])
+
+    def test_a_page_found_slow_is_given_its_own_pictures_in_the_same_state(self):
+        steps = "const cells = [at(0, 0, 30, give(1))], side = () => stamps(show(cells))[0][4]; show(cells); say([side(), (window.CIVVIS_LEAN_FX = 'memory', show(cells), side())]);"
+        (full, slow), (lean, still) = said(steps), said(steps, '"memory"')
+        self.assertGreater(full, slow)      # no room for a shadow round it
+        self.assertEqual([slow, still], [lean, lean])
+
+    def test_what_the_catalog_says_is_asked_for_until_the_engine_says(self):
+        out = said("const cells = [at(0, 0, 30, undefined)], {tile} = cells[0]; tile.found = give(0); show(cells); const none = stamps(show(cells)).length; tile.found = give(1, 1); show(cells); say([none, stamps(show(cells)).length]);")
+        self.assertEqual(out, [0, 2])
 
     def test_they_are_made_as_the_time_allows_and_the_first_is_the_nearest_s(self):
         # Three milliseconds each. The far tiles come first in the list, the nearest last.

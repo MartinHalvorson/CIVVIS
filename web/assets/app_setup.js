@@ -3480,8 +3480,10 @@ const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, place
   // As fine as a flag's on an ordinary page, everywhere: they are small, and a lean page's icons need it most.
   const fine = UNIT_FLAG_FULL_FINE, step = UNIT_FLAG_FULL_STEP, climb = Math.log(step);
   let planned = new WeakMap(), asked = "", frame = 0, wipedIn = -1, lateIn = -1, soft = false, nearest = 0;
+  // What each tile shows, which a turning globe asks for on every frame and a new state changes.
+  let shown = {state: null, worked: null, visible: null, size: 0, r: 0, of: new Map()};
   const forget = () => {
-    pieces.clear(); plans.clear(); planned = new WeakMap(); sheet.full = false;
+    pieces.clear(); plans.clear(); planned = new WeakMap(); shown.state = null; sheet.full = false;
     if (sheet.canvas) wipeCityBadgeSheet(sheet);
   };
   // A full sheet begun again, larger while it can be.
@@ -3525,6 +3527,13 @@ const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, place
     if (own) planned.set(tile, {r, food: own.food, production: own.production, gold: own.gold,
                                 science: own.science, culture: own.culture, faith: own.faith, plan: at});
     return at;
+  };
+  const shownOn = (tile, r, worked, visible) => {
+    const at = tile.district || tile.wonder ? null : planOf(tile, r);
+    if (!at) return null;
+    const pos = key(tile.pos), ringed = worked.has(pos);
+    return {pos, ringed, signs: ringed ? at.worked : at.signs, reach: ringed ? at.ringReach : at.reach,
+            out: !visible || visible.has(pos) ? 0 : 1};
   };
   const rung = px => Math.ceil(Math.log(Math.max(1, px)) / climb - 1e-9);
   // Half a picture's side, in its own pixels. A shelf of the sheet is of one height, so there are few of them.
@@ -3606,17 +3615,21 @@ const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, place
     const overlay = typeof planetGpuOverlayQueueYield === "function" && planetGpuOverlayActive() && !soft;
     const worked = planetWorkedTileSet(state.cities), r = Math.round(tileYieldRadius() * 20) / 20;
     nearest = rung(r * planetStrategicScale(cells[cells.length - 1]) * DPR);
+    const sight = spectator ? null : visible, size = sight ? sight.size : 0;
+    if (shown.state !== state || shown.worked !== worked || shown.visible !== sight || shown.size !== size || shown.r !== r)
+      shown = {state, worked, visible: sight, size, r, of: new Map()};
     for (const entry of cells) {
       const {tile} = entry;
-      if (tile.district || tile.wonder) continue;
+      let shows = shown.of.get(tile);
+      if (shows === undefined) {
+        shows = shownOn(tile, r, worked, sight);
+        if (tile.yields) shown.of.set(tile, shows);   // else they are the catalog's, which may still arrive
+      }
+      if (!shows || (city && !city.has(shows.pos))) continue;
       const inradius = planetCellInradius(entry);
       if (inradius < 2) continue;
-      const pos = key(tile.pos);
-      if (city && !city.has(pos)) continue;
-      const at = planOf(tile, r);
-      if (!at) continue;
-      const scale = inradius / PLANET_STRATEGIC_INRADIUS, ringed = worked.has(pos), signs = ringed ? at.worked : at.signs;
-      const out = spectator || visible.has(pos) ? 0 : 1, own = rung(TILE_YIELD_UNIT * scale * DPR);
+      const {signs, out, ringed} = shows, scale = inradius / PLANET_STRATEGIC_INRADIUS;
+      const own = rung(TILE_YIELD_UNIT * scale * DPR);
       let before = -1, whole = true;
       // A picture made for this tile may have wiped the sheet of those found before it: then they are found again.
       for (let tries = 0; tries < 2 && before !== sheet.wiped; tries++) {
@@ -3631,7 +3644,7 @@ const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, place
         withPlanetStrategicCell(entry, visible, spectator, () => drawTileYields(tile, 0, 0, ringed));
         continue;
       }
-      const cut = (ringed ? at.ringReach : at.reach) * scale > inradius + 1;
+      const cut = shows.reach * scale > inradius + 1;
       const there = overlay && !cut && !planetGpuOverlayOnInk(entry.center.x, entry.center.y, inradius);
       if (cut) { cx.save(); planetPath(cx, entry.points); cx.clip(); }
       for (let i = 0; i < signs.length; i++) {
