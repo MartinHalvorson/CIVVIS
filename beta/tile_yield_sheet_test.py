@@ -60,6 +60,7 @@ const context = (canvas) => { const kept = [], g = {canvas, did: [], laid: [], g
   setTransform(...m) { g.at = m; }, translate(x, y) { const [a, b, c, d, e, f] = g.at; g.at = [a, b, c, d, e + a * x, f + d * y]; }, scale(x, y) { const [a, b, c, d, e, f] = g.at; g.at = [a * x, b, c, d * y, e, f]; },
   beginPath() { g.path = []; }, moveTo(x, y) { g.path.push([x, y]); }, lineTo(x, y) { g.path.push([x, y]); }, closePath() {}, rect(...box) { g.path = box; }, arc(x, y, r) { g.path = ["arc", x, y, r]; }, roundRect() {},
   clip() { g.within = g.path; g.did.push(["clip", g.path]); }, clearRect(...box) { g.laid = []; g.did.push(["clear", ...box]); },
+  getImageData: (...box) => [!!g.making, ...box],
   fill() { g.did.push(["plate", g.at.slice(), g.globalAlpha, g.shadowBlur, g.shadowOffsetY]); }, stroke() { g.did.push(["ring", g.path, g.lineWidth, g.at.slice()]); },
   drawImage(image, ...box) { g.laid.push(box.slice(4, 7).join()); g.did.push(["stamp", canvases.indexOf(image), ...box, g.within ? "cut" : ""]); }}; return g; };
 const document = {createElement: () => { const c = {width: 0, height: 0, getContext(kind, asked) { c.context ||= context(c); if (asked?.willReadFrequently) c.context.making = true; return c.context; }}; canvases.push(c); return c; }};
@@ -269,6 +270,13 @@ class TheOverlayStampsThemWhereItRuns(unittest.TestCase):
                    "const [last] = tileYieldSheet.dirty.slice(-1); say([one, same, tileYieldSheet.serial, tileYieldSheet.dirty.length, last.w > 0 && last.w === last.h]);", before=OVERLAY)
         self.assertEqual(out[0][1], 1)
         self.assertEqual([out[1], out[2] - out[0][0], out[3], out[4]], [out[0][0], 1, 2, True])
+
+    def test_a_new_picture_brings_the_pixels_it_was_painted_with(self):
+        for active in ("true", "false"):
+            out = said("const planetGpuOverlayState = {active: " + active + "}; show([at(0, 0, 30, give(1))]);"
+                       "say([tileYieldSheet.dirty[0].w, tileYieldSheet.dirty[0].pixels]);", before=OVERLAY)
+            side = out[0]
+            self.assertEqual(out[1], [True, 0, 0, side, side] if active == "true" else None)
 
 
 if __name__ == "__main__":
