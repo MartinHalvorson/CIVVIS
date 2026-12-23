@@ -994,10 +994,13 @@ class Testable(unittest.TestCase):
     victory lane's twin, or the seat with no lane. The roster's others play
     in the simulator alone, and no Elo table lists one."""
 
-    #: The roster on 2026-12-12: the six a Civilization VI seat is rated as,
-    #: and the four of the simulator alone.
+    #: The roster on 2026-12-23: the six a Civilization VI seat is rated as,
+    #: and the five of the simulator alone. ProdMaxxer joined after the last
+    #: rating run, so the published fits do not have to know it yet.
     SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
-    SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels"}
+    SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
+                 "foundry": "ProdMaxxer"}
+    UNRATED = {"foundry"}
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):
         self.assertEqual(elo_page.TESTABLE, {*elo_page.TWINS.values(), elo_page.ADAPTIVE})
@@ -1005,7 +1008,7 @@ class Testable(unittest.TestCase):
         # Every lane a game can be dealt, and a game dealt none, is rated as one of them.
         for lane in ("science", "culture", "religious", "diplomatic", "domination", None, "", "score"):
             self.assertIn(elo_page.twin(lane), elo_page.TESTABLE, lane)
-        # Each is a strategy of the roster, and the roster's others are the simulator's four.
+        # Each is a strategy of the roster, and the roster's others are the simulator's own.
         roster = ranks.roster(ROOT)
         self.assertLessEqual(set(elo_page.TESTABLE), set(roster))
         self.assertEqual({agent: roster[agent]["name"] for agent in roster if agent not in elo_page.TESTABLE}, self.SIMULATOR)
@@ -1058,11 +1061,13 @@ class Testable(unittest.TestCase):
         whole = ranks.strategies(ROOT)["rows"]
         self.assertEqual(record["strategies"]["rows"], [r for r in whole if r["kind"] == "rung" or r["id"] in self.SEATED])
         self.assertTrue(any(r["kind"] == "rung" for r in record["strategies"]["rows"]))
-        self.assertEqual({r["id"] for r in whole if r["kind"] == "agent"} - self.SEATED, set(self.SIMULATOR))
+        rated = {r["id"] for r in whole if r["kind"] == "agent"} - self.SEATED
+        self.assertLessEqual(rated, set(self.SIMULATOR))
+        self.assertLessEqual(set(self.SIMULATOR) - self.UNRATED, rated)
         self.assertEqual(sorted(record["unlisted"]), sorted(self.SIMULATOR.values()))
         # `strategy_elo` still rates all of them: only the site's rankings leave them out.
         published = json.loads((ROOT / elo_page.PUBLISHED).read_text(encoding="utf-8"))["ratings"]
-        self.assertLessEqual(set(self.SIMULATOR), set(published))
+        self.assertLessEqual(set(self.SIMULATOR) - self.UNRATED, set(published))
 
     def test_the_pages_say_which_strategies_are_listed(self):
         landing = (BETA / "landing.html").read_text(encoding="utf-8")
@@ -1110,6 +1115,18 @@ class Agents(unittest.TestCase):
                 {"tables": 10, "ratings": {"jack": {"elo": 1150.0, "sd": 10.0, "margin95": 20.0}}}), encoding="utf-8")
             points = elo_page.history(root)
         self.assertEqual([p["ratings"]["jack"][0] for p in points], [1100, 1150.0])
+        # Whose games that newest fit pooled is not known, so it claims nothing.
+        self.assertEqual(elo_page.afresh(points), [])
+
+    def test_a_fit_that_shares_no_run_with_the_one_before_is_from_new_games_only(self):
+        fits = lambda *pooled: [{"at": f"2026-12-{10 + n}T00:00:00Z", **({"runs": runs} if runs is not None else {})} for n, runs in enumerate(pooled)]
+        for pooled, new in (((["a"], ["a", "b"], ["b", "c"]), []),
+                            ((["a", "b"], ["c"], ["c", "d"]), [["2026-12-11T00:00:00Z", 2]]),
+                            ((None, ["a"], None, ["b"]), []), ((["a"], []), []), ((["a"],), [])):
+            self.assertEqual(elo_page.afresh(fits(*pooled)), new, pooled)
+        view = elo_page.reading(ROOT, elo_page.history(ROOT), elo_page.PUBLISHED, None)
+        self.assertEqual(view["afresh"], elo_page.afresh(elo_page.history(ROOT)))
+        self.assertNotIn("afresh", elo_page._slim_elo_view(view, keep_series=False))
 
 
 class Readings(unittest.TestCase):

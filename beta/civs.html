@@ -519,6 +519,7 @@
   .civ-tiles.civ-stand-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   @media (max-width: 719px) { .civ-tiles.civ-stand-row { grid-template-columns: minmax(0, 1fr); } }
   /* What a chart answers, said over what it counts. */
+  .rank-name .civ-given { margin-left: 3px; color: var(--series-2, #d95926); font-weight: 700; }
   .civ-says { display: block; margin-bottom: 2px; color: var(--text); font-weight: 600; }
   @media (max-width: 479px) { .civ-tiles.civ-stand { grid-template-columns: minmax(0, 1fr); } }
 
@@ -1229,7 +1230,7 @@
           </section>
           <section class="res-section rank-card" id="rank-civs-self" hidden aria-labelledby="rank-civs-self-title">
             <h3 class="rank-title" id="rank-civs-self-title">CIVVIS self-play</h3>
-            <p class="rank-sub">Win rate as each civ, every seat a CIVVIS AI agent. Par: 16.7%, one seat in six.</p>
+            <p class="rank-sub">Win rate as each civ<span data-rank-days></span>, every seat a CIVVIS AI agent. Par: 16.7%, one seat in six.</p>
             <ol class="rank-list"></ol>
             <button type="button" class="rank-more" hidden></button>
             <details class="fine">
@@ -1570,7 +1571,6 @@
             const src = (b.religion && Object.keys(b.religion).length) ? b.religion : (b.city2 || {});
             return s + Object.values(src).reduce((w, t) => w + t[1], 0);
           }, 0);
-          out.batches = kept.length;
           out.from = kept.length ? kept.map((b) => b.from).sort()[0] : null;
           out.to = kept.length ? kept.map((b) => b.to).sort().slice(-1)[0] : null;
           return out;
@@ -2279,7 +2279,7 @@
         const [one, many] = what();
         const span = c.from && c.to ? " \u00b7 " + days(c) : "";
         document.getElementById("civ-counted").textContent = pick.games === "self"
-          ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(c.batches, "batch", "batches") + span + " \u00b7 par 16.7%, one seat in six"
+          ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " \u00b7 par 16.7%, one seat in six"
           : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span
             + (ALLOWED[pick.diplo] ? " \u00b7 " + ALLOWED[pick.diplo] : "")
             + " \u00b7 CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
@@ -2456,10 +2456,28 @@
       const card = document.getElementById("rank-civs-self");
       const TOP = 25;
       const [most, least] = [selfCivs.rows[0], selfCivs.rows[selfCivs.rows.length - 1]];
+      // The civs the simulator gave a yield the game does not
+      // (`civs_page.flat_yields`), and what they and the others won.
+      const given = selfCivs.given || {}, isGiven = ([name]) => typeof given[name] === "string";
+      const won = (list) => list.reduce((sum, row) => sum + row[2], 0) / list.reduce((sum, row) => sum + row[1], 0);
+      const with_ = selfCivs.rows.filter(isGiven), without = selfCivs.rows.filter((row) => !isGiven(row));
+      const uneven = with_.length > 0 && without.length > 0;
+      if (uneven) card.querySelector(".rank-sub").prepend("+ marks the " + plural(with_.length, "civ", "civs")
+        + " the simulator gave a yield in every city that Civilization VI does not: they won " + pct(won(with_)) + ", the others " + pct(won(without)) + ". ");
       if (most !== least) card.querySelector(".rank-sub").prepend(el("b", "civ-says",
         most[0] + " wins most, " + pct(most[2] / most[1]) + "; " + least[0] + " least, " + pct(least[2] / least[1]) + "."));
-      const rows = selfCivs.rows.map(([name, seats, wins], i) => civRow(i, name, wins, seats - wins,
-        name + ": " + plural(wins, "win", "wins") + " in " + plural(seats, "seat", "seats")));
+      const rows = selfCivs.rows.map((row, i) => {
+        const [name, seats, wins] = row;
+        const item = civRow(i, name, wins, seats - wins, name + ": " + plural(wins, "win", "wins") + " in " + plural(seats, "seat", "seats"));
+        if (uneven && isGiven(row)) {
+          item.title += ". The simulator gave it " + given[name] + " in every city; Civilization VI does not";
+          const mark = el("span", "civ-given", "+");
+          mark.setAttribute("role", "img");
+          mark.setAttribute("aria-label", "given a yield by the simulator");
+          item.querySelector(".rank-name").append(mark);
+        }
+        return item;
+      });
       const listBox = card.querySelector(".rank-list");
       listBox.append(...rows.slice(0, TOP));
       const more = card.querySelector(".rank-more");
@@ -2470,9 +2488,14 @@
       }
       addCivSearch(card, rows, listBox, more, TOP);
       card.querySelector("[data-rank-note]").textContent = plural(selfCivs.seats, "seat", "seats") + " in "
-        + plural(selfCivs.batches, "batch", "batches") + (selfCivs.from && selfCivs.to ? ", " + days(selfCivs) : "")
+        + plural(Math.round(selfCivs.seats / 6), "game", "games") + " sampled" + (selfCivs.from && selfCivs.to ? ", " + days(selfCivs) : "")
         + ". One seat in six wins, so a civ\u2019s par is 16.7%.";
       card.hidden = false;
+      // The newest week alone (`civs_page.recent_civs`).
+      if (selfCivs.from && selfCivs.to) {
+        card.querySelector("[data-rank-days]").textContent = ", " + days(selfCivs);
+        card.querySelector("[data-rank-note]").append(" Earlier games are left out: civs\u2019 rules and the AI have changed since.");
+      }
     }
     if (!document.getElementById("rank-civs").hidden || selfCivs) {
       document.getElementById("civ-civs").hidden = false;

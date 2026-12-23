@@ -118,6 +118,27 @@ class Graph(unittest.TestCase):
         self.assertEqual(self.picked("4p", "on", read)[:3], ["HolyRoller is 100 above Lv 8 Deity by self-play.", None, 1])
         self.assertEqual(self.picked("6p", "on", read)[1:3], [None, 0])
 
+    def test_a_fit_from_new_games_only_is_marked_where_every_line_steps(self):
+        """On 2026-12-23 every agent was rated from one new run, after fits
+        that pooled up to ten: 209 points at once for HolyRoller, unexplained."""
+        view = {side: dict(data) for side, (data, _) in SIDES.items()}
+        view["6p", "off"]["afresh"] = [[DAYS[3], 10]]
+        address = self.written(view)
+        said = "The fit of Dec 13 is from new games only; the one before it pooled 10 older runs. The step there is every change since those runs."
+        for width, words in ((1280, "rated from new games only"), (320, "new games only")):
+            opened(self.dev, address, width)
+            read = """(() => { const svg = document.querySelector("#elo-plot svg"), line = svg.querySelector(".elo-afresh");
+                const mark = [...svg.querySelectorAll("text")].find((text) => text.textContent.endsWith("new games only"));
+                const step = svg.querySelector(".elo-line:not(.is-level)").getAttribute("d").match(/H([\\d.]+)V/);
+                return [!!line, mark ? mark.textContent : null, line ? Math.round(line.getAttribute("x1") - step[1]) : 0,
+                    mark ? mark.getBoundingClientRect().left >= svg.getBoundingClientRect().left : true, document.getElementById("elo-over-time-note").textContent]; })()"""
+            *drawn, note = self.picked("6p", "off", read)
+            self.assertEqual(drawn, [True, words, 0, True], width)
+            self.assertIn(said, note)
+            *drawn, note = self.picked("6p", "on", read)
+            self.assertEqual(drawn, [False, None, 0, True], width)
+            self.assertNotIn("new games only", note)
+
     def test_every_point_is_in_the_table_and_the_table_in_the_window(self):
         for width in (360, 390, 800, 1159, 1280):
             opened(self.dev, self.address, width)

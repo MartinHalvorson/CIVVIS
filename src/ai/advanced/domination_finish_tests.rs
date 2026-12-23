@@ -498,3 +498,58 @@ fn a_free_city_holding_the_last_capital_is_the_finishing_front() {
     assert_eq!(ai.free_city_finish(&g, 0), None, "not the finish");
     let _ = town;
 }
+
+/// A Domination seat one capital away from winning (`domination_finish`)
+/// keeps Conquest when a peripheral non-capital city is threatened and it
+/// matches or outguns the enemy; a threat to any held original capital, or
+/// being outgunned, still enters Recovery.
+#[test]
+fn a_peripheral_threat_does_not_abort_domination_finish_into_recovery() {
+    let (mut g, _home, target) = board();
+    let border = g.found_city_for(0, at(12, 18), None);
+    assert!(!g.cities[&border].is_capital);
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    // `board()` already holds seat 2's capital at (4, 18) and is at war with
+    // seat 1 whose capital `target` completes Domination.
+    assert!(ai.domination_finish_at_war(&g, 0) == Some((1, target)));
+
+    // Threaten the peripheral non-capital city at (12, 18), while we outgun
+    // seat 1.
+    let enemy = g.spawn_test_unit("giant_death_robot", 1, at(13, 18));
+    let mut ours = Vec::new();
+    for row in 0..3 {
+        ours.push(g.spawn_test_unit("giant_death_robot", 0, at(22, 7 + row)));
+    }
+    assert!(g.military_power(0) >= g.military_power(1));
+    let plan = ai.assess(&g, 0);
+    assert_eq!(
+        plan.strategy,
+        GrandStrategy::Conquest,
+        "a peripheral non-capital threat does not drop the winning capital siege into Recovery"
+    );
+    assert_eq!(plan.target_city, Some(target));
+
+    // If any held original capital is threatened instead (our own at (4, 8)
+    // or the captured capital at (4, 18)), Recovery still fires to protect it.
+    for threat_pos in [at(5, 8), at(5, 18)] {
+        let mut cap_threat = g.clone();
+        cap_threat.remove_unit(enemy);
+        cap_threat.spawn_test_unit("giant_death_robot", 1, threat_pos);
+        assert_eq!(
+            ai.assess(&cap_threat, 0).strategy,
+            GrandStrategy::Recovery,
+            "a threat to a held original capital still triggers Recovery"
+        );
+    }
+
+    // If we are outgunned, Recovery still fires even on a peripheral threat.
+    for uid in ours {
+        g.remove_unit(uid);
+    }
+    assert!(g.military_power(0) < g.military_power(1));
+    assert_eq!(
+        ai.assess(&g, 0).strategy,
+        GrandStrategy::Recovery,
+        "being outgunned still triggers Recovery"
+    );
+}

@@ -611,7 +611,6 @@
       "elective-war-yields-to-a-lane",
       "elimination-waits-on-the-clock",
       "elimination-yields-to-a-launch",
-      "embassy-finds-the-capital",
       "engineering-for-capped-fresh-water",
       "envoy-building-dividends",
       "escort-unstick",
@@ -646,7 +645,6 @@
       "gun-queues-behind-the-column",
       "guns-keep-the-oil",
       "heritage-tourism-takes-the-held-art",
-      "hint-runs-the-claims",
       "holdable-land-keeps-settling",
       "holdable-land-outwaits-the-queue",
       "hopeless-duel-plays-for-score",
@@ -689,6 +687,7 @@
       "nearly-built-keeps-its-queue",
       "opening-defense-spares-the-holy-site",
       "overdue-settler-founds-what-it-reaches",
+      "overwhelming-power-declares",
       "own-price-proposes-the-deal",
       "palace-makes-room-for-the-music",
       "pass-picket-2",
@@ -827,7 +826,7 @@
       "wounded-taker-finishes-the-breach",
       "wounded-walks-home-to-heal"
     ],
-    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +59/-79; over the newest 22 reports (205,199 games) this publication turns on only flips with window win z >= 2 (0 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (2 off). On: none. Off: one-launch-pad (z -1.63), overwhelming-power-declares (z -2.32). Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (88 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 1 incumbent kept for reading helpful there (z >= 2), 1 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on.",
+    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +59/-79; over the newest 20 reports (200,000 games) this publication turns on only flips with window win z >= 2 (0 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (3 off). On: none. Off: embassy-finds-the-capital (z -2.44), hint-runs-the-claims (z -2.24), one-launch-pad (z -1.60). Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (92 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 1 incumbent kept for reading helpful there (z >= 2), 1 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on.",
     "batch_columns": {
       "acropolis-before-the-deterrent": [
         0,
@@ -6009,7 +6008,6 @@
       "elective-war-yields-to-a-lane",
       "elimination-waits-on-the-clock",
       "elimination-yields-to-a-launch",
-      "embassy-finds-the-capital",
       "engine-faith-price",
       "engineering-for-capped-fresh-water",
       "envoy-building-dividends",
@@ -6063,7 +6061,6 @@
       "heritage-tourism-takes-the-held-art",
       "hidden-border-yields-to-our-pressure",
       "hidden-goal-opens-the-future-tree",
-      "hint-runs-the-claims",
       "holdable-land-keeps-settling",
       "holdable-land-outwaits-the-queue",
       "hopeless-duel-plays-for-score",
@@ -6131,6 +6128,7 @@
       "outclassed-siege-stands-down",
       "overdue-clock-counts-the-held-turns",
       "overdue-settler-founds-what-it-reaches",
+      "overwhelming-power-declares",
       "own-price-proposes-the-deal",
       "palace-makes-room-for-the-music",
       "pantheon-board",
@@ -6495,11 +6493,9 @@
         }
       },
       "embassy-finds-the-capital": {
-        "rule_on": [
-          "embassy-finds-the-capital"
-        ],
+        "rule_on": [],
         "head": null,
-        "ships": "embassy-finds-the-capital",
+        "ships": null,
         "versions": {
           "embassy-finds-the-capital": null,
           "embassy-finds-the-capital-2": null
@@ -7076,7 +7072,7 @@
     "helps": 14,
     "hurts": 0,
     "unresolved": 36,
-    "default_on": 477
+    "default_on": 476
   },
   "genes": [
     {

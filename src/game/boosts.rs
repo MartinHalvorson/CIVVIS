@@ -548,6 +548,8 @@ impl BoostTurnCache {
 }
 
 #[cfg(test)]
+mod babylon_tests;
+#[cfg(test)]
 mod eureka_tests;
 #[cfg(test)]
 mod inspiration_tests;
@@ -557,6 +559,9 @@ impl Game {
     /// Later changes to the world era reprice the technology, while the
     /// beakers in GetResearchProgress stay put (TechTree.lua:1114).
     pub(super) fn grant_eureka(&mut self, pid: usize, tech: Name) {
+        if self.eurekas_pay_in_full(pid) {
+            return self.learn_from_eureka(pid, tech);
+        }
         let player = &mut self.players[pid];
         if player.techs.contains(&tech) || !player.boosted_techs.insert(tech) {
             return;
@@ -567,6 +572,41 @@ impl Game {
         } else if !self.add_to_host_research_bank(pid, tech, credit) {
             self.players[pid].banked_eurekas.insert(tech, credit);
         }
+    }
+
+    /// Babylon's Enuma Anu Enlil: `EFFECT_ADJUST_TECHNOLOGY_BOOST` 100, "Eurekas
+    /// provide all of the Science for technologies". Inspirations are ordinary.
+    pub(crate) fn eurekas_pay_in_full(&self, pid: usize) -> bool {
+        self.has_ability(pid, "enuma_anu_enlil")
+    }
+
+    /// A Eureka that pays in full is the technology, on the spot and whether or
+    /// not its prerequisites are known: a rival Babylon held Computers on turn 93
+    /// of civvis-20261222T113401Z-cont1 and had no Electricity until 109. In the
+    /// logs kept to 2026-12-22 it gained 32 of 101 technologies that way.
+    fn learn_from_eureka(&mut self, pid: usize, tech: Name) {
+        let player = &mut self.players[pid];
+        if !player.techs.insert(tech) {
+            return;
+        }
+        player.boosted_techs.remove(&tech);
+        if player.research.as_deref() == Some(tech.as_str()) {
+            player.research = None;
+            // Science already spent on it is not lost.
+            player.research_overflow += std::mem::take(&mut player.research_progress);
+        }
+        self.note(
+            pid,
+            "Science",
+            format!("learned {} from its Eureka", pretty(tech.as_str())),
+            None,
+        );
+        self.apply_tree_completion(pid, true, &tech, true);
+        self.share_team_technology_boost(pid, &tech);
+        for city in self.player_city_ids(pid) {
+            self.modernize_unit_queue(pid, city);
+        }
+        self.drop_obsolete_production(pid);
     }
 
     pub(super) fn eureka_progress(&self, pid: usize, tech: Name) -> f64 {
@@ -653,6 +693,9 @@ impl Game {
         let cost = quoted.unwrap_or_else(|| self.tree_cost(spec.cost, spec.era));
         if cost <= 0.0 {
             return 0.0;
+        }
+        if techs && self.eurekas_pay_in_full(pid) {
+            return cost;
         }
         // TechTree.GetResearchProgress and CivicsTree.GetCulturalProgress:
         // the base grant is whole points, expressed in 256ths of this cost.
@@ -1109,7 +1152,9 @@ impl Game {
                                         .get(&cid)
                                         .filter(|pieces| pieces.len() >= 3)
                                         .map(|pieces| {
-                                            self.city_theming(pid, cid, pieces.as_slice()).0 as i64
+                                            self.great_work_extras(pid, cid, pieces.as_slice())
+                                                .themed
+                                                as i64
                                         })
                                         .unwrap_or(0)
                                 })
@@ -1712,7 +1757,9 @@ impl Game {
                                         .get(&cid)
                                         .filter(|pieces| pieces.len() >= 3)
                                         .map(|pieces| {
-                                            self.city_theming(pid, cid, pieces.as_slice()).0 as i64
+                                            self.great_work_extras(pid, cid, pieces.as_slice())
+                                                .themed
+                                                as i64
                                         })
                                         .unwrap_or(0)
                                 })

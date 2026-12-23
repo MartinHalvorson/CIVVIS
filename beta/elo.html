@@ -679,6 +679,7 @@
   .elo-label[data-dim] { opacity: 0.25; }
   .elo-leader { stroke: var(--border-strong); stroke-width: 1; }
   .elo-cross { stroke: var(--muted); stroke-width: 1; shape-rendering: crispEdges; }
+  .elo-afresh { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 2 3; shape-rendering: crispEdges; }
   .elo-dot { stroke: var(--panel); stroke-width: 2; }
   /* A rating that is a floor: an arrow up from it, in its line's colour. */
   .elo-floor { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
@@ -936,15 +937,15 @@
     // it plays wears that victory's colour on Win Analytics (Science blue,
     // Culture orange, Diplomatic aqua, Religious yellow, Domination
     // magenta), and the others the palette's next slots. The palette's
-    // eight are checked as one against this panel (#1f2733); the two
+    // eight are checked as one against this panel (#1f2733); the three
     // agents past eight repeat a colour with a dotted line, and every line
     // is named at its end. The record draws only the agents Civilization VI
-    // can test (`elo_page.TESTABLE`), six of the roster's ten; the others
+    // can test (`elo_page.TESTABLE`), six of the roster's eleven; the others
     // keep their colours here for a record that was written before.
     const COLOURS = {
       moonshot: ["#3987e5", ""], tourist: ["#d95926", ""], swing: ["#199e70", ""], holy: ["#c98500", ""],
       siege: ["#d55181", ""], jack: ["#0ca30c", ""], forward: ["#9085e9", ""], stock: ["#e66767", ""],
-      oldguard: ["#9085e9", "2 3"], wheels: ["#e66767", "2 3"],
+      oldguard: ["#9085e9", "2 3"], wheels: ["#e66767", "2 3"], foundry: ["#0ca30c", "2 3"],
     };
     const SPARE = [["#3987e5", "2 3"], ["#d95926", "2 3"], ["#199e70", "2 3"], ["#c98500", "2 3"]];
     // The Firaxis levels are one ordered family, so one grey in five steps:
@@ -1076,6 +1077,9 @@
       const latest = Math.max(...all.map((p) => p.t));
       const t1 = latest + (latest - t0) / 20;
       const times = [...new Set(all.map((p) => p.t))].sort((a, b) => a - b);
+      // The fits from new games alone (`elo_page.afresh`): every line steps
+      // at one, and by more than one day's change to the agents.
+      const afresh = (Array.isArray(view.afresh) ? view.afresh : []).map((f) => ({ t: parse(f[0]), runs: Number(f[1]) })).filter((f) => f.t >= t0 && f.t <= latest && f.runs > 0);
       // An agent's rating holds from its fit to the next one, and the
       // newest holds to the right edge.
       const at = (line, t) => {
@@ -1165,6 +1169,11 @@
         const title = svg("text", { class: "elo-axis-title", x: m.left - 6, y: 9, "text-anchor": "end" });
         title.textContent = "Elo";
         root.append(title);
+        for (const fit of afresh) {
+          const mark = svg("text", { class: "elo-tick", x: x(fit.t) + 3, y: m.top - 7, "text-anchor": "end" });
+          mark.textContent = narrow ? "new games only" : "rated from new games only";
+          root.append(svg("line", { class: "elo-afresh", x1: x(fit.t), x2: x(fit.t), y1: m.top - 3, y2: m.top + h }), mark);
+        }
         // Lines: an agent's as steps (a rating holds until the next fit),
         // a level's point to point.
         const ends = [];
@@ -1307,7 +1316,10 @@
       }
       document.getElementById("elo-over-time-note").textContent =
         "An agent\u2019s line steps at each published fit of the simulator\u2019s " + BOARD_NAME[board] + " rating tables (" + count(view.fits)
-        + " so far with the Diplomatic victory " + side + ") and holds until the next. A Firaxis level\u2019s line is a point a day, each fitted over the benchmark games of the "
+        + " so far with the Diplomatic victory " + side + ") and holds until the next. "
+        + afresh.map((fit) => "The fit of " + day(new Date(fit.t).toISOString()) + " is from new games only; the one before it pooled " + count(fit.runs) + (fit.runs === 1 ? " older run" : " older runs")
+          + ". The step there is every change since those runs. ").join("")
+        + "A Firaxis level\u2019s line is a point a day, each fitted over the benchmark games of the "
         + (firaxis ? firaxis.days : 30) + " days before it, drawn when they number at least three; the levels are rated from "
         + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all. A game against an AI mod is not one of them. Hover a name in the key to pick its line out.";
     };
