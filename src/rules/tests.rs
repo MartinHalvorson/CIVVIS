@@ -423,11 +423,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // their shipped actions, and Omar Khayyam gives up Hypatia's Library.
     // The Spy has no PrereqCivic in Units.xml. Diplomatic Service
     // and the Intelligence Agency can each provide a slot.
+    // 2026-12-23: 31 Great People join the roster, and eleven Merchants,
+    // Generals, Admirals and Scientists give what they ship instead of a
+    // substitute.
     // 2026-12-23: the thirty Civilization VI civilizations that carried an
     // invented flat yield in every city no longer do.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:eb1619ad8d4aa82a"
+        "fnv1a64:8b3b6c8b50b2ad65"
     );
 }
 
