@@ -13354,8 +13354,7 @@ function drawImprovement(t, x, y) {
     // gold patch is nearly the color of the ground it sits on.
     // Size, tilt and crop tone come off the tile hash: identical diamonds in
     // every hex is the same stamped-motif problem the hills and dunes had.
-    const h1 = hash2(t.pos[0] * 23 + 3, t.pos[1] * 29 + 11);
-    const h2 = hash2(t.pos[0] * 37 + 7, t.pos[1] * 13 + 5);
+    const lot = farmLot(t), h1 = ((lot >> 2) + .5) / 4, h2 = ((lot & 3) + .5) / 4;
     const fw = 13.6 + h1 * 2.6, fh = 8.2 + h2 * 2.2, tilt = (h2 - 0.5) * 2.4;
     const field = () => {
       cx.beginPath();
@@ -16442,15 +16441,21 @@ function planetGpuMapSettling(map) {
 // --- marks
 // A tile's fields as its mark sees them. The ones left out are read by no
 // mark painter, and they are most of what changes from one turn to the next.
+// Where a tile lies and whose it is are among them, but for the three things
+// added below: tiles that look alike share one picture, and of the 1,100 marked
+// tiles of a new world 72 differ.
 const PLANET_GPU_MARK_UNREAD = new Set(["appeal", "yields", "disaster_yields", "tourism",
   "adjacency", "district_yields", "owner_city", "owner_city_name", "continent",
-  "coastal_lowland", "river", "river_edges", "cliff_edges", "road"]);
+  "coastal_lowland", "river", "river_edges", "cliff_edges", "road",
+  "pos", "owner", "planned_district", "terrain", "fallout_until"]);
 const PLANET_GPU_MARK_FIELDS = new WeakMap();
 const PLANET_GPU_MARK_DISASTERS = new Set(["blizzard", "dust_storm", "tornado", "hurricane"]);
 function planetGpuMapMarkFields(tile) {
   let fields = PLANET_GPU_MARK_FIELDS.get(tile);
   if (fields === undefined) {
-    const pairs = [];
+    // A worked deposit's name is in its owner's colour.
+    const pairs = [tile.terrain === "mountain", tile.improvement === "farm" ? farmLot(tile) : 0,
+                   resourceIsImproved(tile) ? tile.owner : 0];
     for (const name in tile) if (!PLANET_GPU_MARK_UNREAD.has(name)) pairs.push([name, tile[name]]);
     PLANET_GPU_MARK_FIELDS.set(tile, fields = JSON.stringify(pairs));
   }
@@ -16661,6 +16666,7 @@ function planetGpuMapMarks(gl, map, frame) {
   // The largest sprite, up to the one asked for, at which a texture holds
   // `count` marks with room to spare: an exact square of slots, not the next
   // power of two, which wasted most of the texture it reserved.
+  const looks = wanted => new Set(wanted.map(item => item.markKey)).size;
   const fit = count => {
     const side = Math.ceil(Math.sqrt(count * 1.3 + 16));
     for (let size = slot; size >= 16; size = map.closeOn ? size - 16 : size / 2)
@@ -16668,15 +16674,15 @@ function planetGpuMapMarks(gl, map, frame) {
     return null;
   };
   const lay = () => {
-    const wanted = keys.wanted, plan = fit(wanted.length);
-    if (plan && plan.size < slot) {
-      // A crowded map zoomed in asks for more than one texture holds. Only part
-      // of it is on the stage then: keep those marks, and a margin round them,
-      // at the size asked, instead of every mark on the globe at half of it.
+    const wanted = keys.wanted, plan = fit(keys.looks ??= looks(wanted));
+    if (plan && (plan.size < slot || map.closeOn && plan.atlas > 2048)) {
+      // A crowded map zoomed in asks for more than one texture holds, or for a
+      // large one. Only part of it is on the stage then: keep those marks, and a
+      // margin round them, at the size asked, instead of every mark on the globe.
       const around = planetGpuMapStage(frame);
       const near = wanted.filter(item => item.center && planetGpuMapOnStage(around, item.center));
-      const nearPlan = fit(near.length);
-      if (nearPlan && nearPlan.size > plan.size) return {wanted:near, plan:nearPlan, stage:around};
+      const nearPlan = fit(looks(near));
+      if (nearPlan && (nearPlan.size - plan.size || plan.atlas - nearPlan.atlas) > 0) return {wanted:near, plan:nearPlan, stage:around};
     }
     return {wanted, plan, stage:null};
   };
@@ -16694,38 +16700,18 @@ function planetGpuMapMarks(gl, map, frame) {
     else { ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay()); }
   } else planetGpuMapDropMarksAhead(gl, map);
   if (!marks || marks.signature !== signature || marks.asked !== slot ||
-      marks.slot !== plan.size || wanted.length > marks.capacity) {
+      marks.slot !== plan.size || (stage ? looks(wanted) : keys.looks) > marks.capacity) {
     marks = map.marks_ = {signature, scale, about, asked:slot, slot:plan.size, atlas:plan.atlas,
                           capacity:plan.capacity,
                           context:map.markContext, slotOf:new Map(), keyOf:new Map(),
-                          free:[], next:0, serial:(marks?.serial || 0) + 1, fresh:true};
+                          looks:new Map(), next:0, serial:(marks?.serial || 0) + 1, fresh:true};
   }
   marks.stage = stage;
-  // The marks that left give their places back before new ones are placed: a
-  // jump across a crowded globe would otherwise run past the end of the sheet.
-  const seen = new Set(wanted.map(item => item.tileKey));
-  let released = 0;
-  for (const [tileKey, slotIndex] of marks.slotOf) {
-    if (seen.has(tileKey)) continue;
-    marks.slotOf.delete(tileKey);
-    marks.keyOf.delete(tileKey);
-    marks.free.push(slotIndex);
-    released++;
-  }
-  const dirtyItems = [];
-  for (const item of wanted) {
-    if (marks.keyOf.get(item.tileKey) === item.markKey) continue;
-    let slotIndex = marks.slotOf.get(item.tileKey);
-    if (slotIndex === undefined) {
-      slotIndex = marks.free.length ? marks.free.pop() : marks.next++;
-      marks.slotOf.set(item.tileKey, slotIndex);
-    }
-    item.slot = slotIndex;
-    marks.keyOf.set(item.tileKey, item.markKey);
-    dirtyItems.push(item);
-  }
-  const painted = dirtyItems.length;
-  if (painted || released) marks.serial++;
+  // The tiles that left or changed let go of their pictures before new ones
+  // are placed: a jump across a crowded globe would otherwise run past the end
+  // of the sheet. What is painted is what no tile looked like before.
+  const {dirtyItems, moved} = planetGpuMapMarkDeal(marks, wanted), painted = dirtyItems.length;
+  if (moved) marks.serial++;
   if (painted || marks.fresh) {
     const size = marks.slot, columns = marks.atlas / size;
     gl.bindTexture(gl.TEXTURE_2D, map.marks);
