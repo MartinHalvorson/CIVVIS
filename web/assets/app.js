@@ -17919,16 +17919,16 @@ function drawPlanetVisibilityPerimeter(cells, visible) {
     }
   }
   if (!segments.length) return;
+  const lanes = [["#050a0f", 3.0, .68], ["#d5f4ff", 1.15, .94]];
+  if (typeof planetGpuOverlayQueueEdges === "function" &&
+      planetGpuOverlayQueueEdges(new Map([[1, segments]]), lanes)) return;
   cx.save(); cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const [width, color] of [
-    [3.0, "rgba(5,10,15,.68)"],
-    [1.15, "rgba(213,244,255,.94)"],
-  ]) {
+  for (const [color, width, alpha] of lanes) {
     cx.beginPath();
     for (const [ax, ay, bx, by] of segments) {
       cx.moveTo(ax, ay); cx.lineTo(bx, by);
     }
-    cx.strokeStyle = color; cx.lineWidth = width; cx.stroke();
+    cx.strokeStyle = color; cx.globalAlpha = alpha; cx.lineWidth = width; cx.stroke();
   }
   cx.restore();
 }
@@ -25114,6 +25114,7 @@ function drawPlanetClaims(cellByKey, onSheet, now) {
     cx.globalAlpha = (1 - e) * (claim.big ? 0.42 : 0.28);
     cx.fillStyle = color;
     planetPath(cx, cell.points); cx.fill();
+    if (typeof planetGpuOverlayInkedTile === "function") planetGpuOverlayInkedTile(cell.points);
     cx.globalAlpha = (1 - e) * (claim.big ? 1 : 0.8);
     cx.strokeStyle = color; cx.lineWidth = claim.big ? 3.4 : 2.2;
     cx.stroke();
@@ -25358,7 +25359,7 @@ function drawPlanetMap() {
   // yields therefore use the same authored vocabulary as the flat board.
   const cullScreen = (!camera.chart || gpuMap) && planetGroundProjection() >= .999999;
   const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
-    planetGpuOverlayBegin(PLANET_GPU, spectator);
+    planetGpuOverlayBegin(PLANET_GPU);
   if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     if (gpuInk) drawPlanetNaturalWonders(cells, turnVisible, spectator);
     else drawPlanetStrategicTerrain(cells, turnVisible, spectator);
@@ -25371,8 +25372,12 @@ function drawPlanetMap() {
       if (action.unit === sel.id && ["attack", "ranged", "theological_attack"].includes(action.type))
         highlighted.set(key(action.target), "#ff685e");
   }
+  // What stands on one of these goes over it, so on this canvas too; the unit's
+  // own tile is inside the line round them (`drawPlanetReachOverlay`).
+  const selectedAt = gpuOverlay && highlighted.size && sel.pos ? key(sel.pos) : null;
   if (highlighted.size) for (const cell of cells) {
-    const color = highlighted.get(key(cell.tile.pos));
+    const tileKey = key(cell.tile.pos), color = highlighted.get(tileKey);
+    if (gpuOverlay && (color || tileKey === selectedAt)) planetGpuOverlayInkedTile(cell.points);
     if (!color) continue;
     planetPath(cx, cell.points);
     if (color === "#74d7ff") {
@@ -25424,6 +25429,7 @@ function drawPlanetMap() {
         (inkOnly || gpuMap) && !camera.solid && typeof planetCellInradiusFromCache === "function"
           ? (cell, center) => planetCellInradiusFromCache(cell, center, camera, scale, centerX, centerY, radius) : null)
     : new Map();
+  const marked = gpuOverlay ? planetGpuOverlayState.ink.length : 0;
   for (const city of state.cities) {
     const cityState = ownerIsCityState(city.owner);
     const needsPlate = scale >= (cityState ? PLANET_CITY_STATE_PLATE_SCALE : PLANET_CITY_PLATE_SCALE);
@@ -25445,6 +25451,8 @@ function drawPlanetMap() {
     const bannerColor = cityBannerColor(city.owner);
     const cityOutline = cityState ? "#10151d" : pcol2(city.owner);
     const isCapital = Boolean(city.is_capital);
+    const onMark = marked > 0 && planetGpuOverlayOnInk(cell.center.x, cell.center.y, r + 4, marked);
+    if (onMark) planetGpuOverlayPause(true);
     if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital)) {
       // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
       if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
@@ -25454,6 +25462,10 @@ function drawPlanetMap() {
         cx.strokeStyle = bannerColor; cx.lineWidth = 1.2;
         cx.beginPath(); cx.arc(cell.center.x, cell.center.y, r + 3, 0, 7); cx.stroke();
       }
+    }
+    if (onMark) {
+      planetGpuOverlayPause(false);
+      planetGpuOverlayInked(cell.center.x - r - 4, cell.center.y - r - 4, r * 2 + 8, r * 2 + 8);
     }
     // Up close there is room for the whole plate, sat above the hex so the unit
     // garrisoned in the city cannot cover it. Further out a name is all that

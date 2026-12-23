@@ -1137,24 +1137,24 @@ const gl = {
 const gpu = { gl, lost: false, width: 1250, height: 875 };
 
 // 1. Async KHR_parallel_shader_compile: frame 1 links without blocking, frame 2 waits while incomplete.
-assert.equal(planetGpuOverlayBegin(gpu, true), false);
+assert.equal(planetGpuOverlayBegin(gpu), false);
 assert.equal(linkChecks, 0);
-assert.equal(planetGpuOverlayBegin(gpu, true), false);
+assert.equal(planetGpuOverlayBegin(gpu), false);
 assert.equal(linkChecks, 0);
 
 // 2. Programs linked: 1x1 seed textures created, batch all 5 overlay layers into 4 draw calls.
 khrDone = true;
 // Under a lens that writes on the page's canvas, the units have to be on it too.
-mapLens = "loyalty"; lensWrites = true; assert.equal(planetGpuOverlayBegin(gpu, true), false);
+mapLens = "loyalty"; lensWrites = true; assert.equal(planetGpuOverlayBegin(gpu), false);
 mapLens = null; lensWrites = false;
 // Each program draws once first, one a frame at most and none before the graphics process is done with the last.
-for (let i = 0; i < 4; i++) assert.equal(planetGpuOverlayBegin(gpu, true), false);
+for (let i = 0; i < 4; i++) assert.equal(planetGpuOverlayBegin(gpu), false);
 assert.deepEqual(draws, [["inst", 4, 1]]);
 caughtUp = true;
-assert.equal(planetGpuOverlayBegin(gpu, true), false); assert.deepEqual(draws, [["inst", 4, 1], ["inst", 4, 1]]);
-assert.equal(planetGpuOverlayBegin(gpu, true), false); assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 1], ["arr", 4]]);
-mapLens = "political"; assert.equal(planetGpuOverlayBegin(gpu, true), true); mapLens = null;
-assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayBegin(gpu), false); assert.deepEqual(draws, [["inst", 4, 1], ["inst", 4, 1]]);
+assert.equal(planetGpuOverlayBegin(gpu), false); assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 1], ["arr", 4]]);
+mapLens = "political"; assert.equal(planetGpuOverlayBegin(gpu), true); mapLens = null;
+assert.equal(planetGpuOverlayBegin(gpu), true);
 assert.equal(linkChecks, 3); assert.equal(fences, 0); assert.deepEqual(draws, []);
 assert.deepEqual(uploads.splice(0), [["seed", 1, 1], ["seed", 1, 1], ["seed", 1, 1]]);
 
@@ -1203,7 +1203,7 @@ assert.equal(unitSheet.dirty.length, 0);
 assert.ok(!pixelStores.some(([p]) => p === gl.UNPACK_SKIP_PIXELS || p === gl.UNPACK_SKIP_ROWS));
 
 // 3. Steady spinning frame: zero texture uploads!
-assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayBegin(gpu), true);
 assert.equal(planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 105, 100, 24, 24, 1), true);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 155, 150, 20, 20), true);
 planetGpuOverlayFlush();
@@ -1213,7 +1213,7 @@ assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 1]]);
 // 4. One new unit flag painted on next turn -> single 32x32 dirty-rect texSubImage2D, scratch shrinks to 1x1.
 unitSheet.serial++;
 unitSheet.dirty.push({ x: 32, y: 0, w: 32, h: 32 });
-assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayBegin(gpu), true);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 32, y: 0, side: 32 }, 220, 150, 20, 20), true);
 planetGpuOverlayFlush();
 assert.deepEqual(uploads.splice(0), [["sub", 32, 0, 32, 32]]);
@@ -1222,14 +1222,14 @@ assert.equal(scratchCanvases[0].height, 1);
 
 // A unit that stands over another covers its bar too, and bars alone need no sheet of flags.
 sent.length = 0;
-assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayBegin(gpu), true);
 planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
 planetGpuOverlayQueueHealth(150, 160, 16, 3, 1, 0.65, "#4fd45c", 0);
 planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 158, 150, 20, 20);
 planetGpuOverlayFlush();
 assert.deepEqual(sent[0].filter((_, i) => i % 12 === 6).map(u => u < 0 ? "bar" : "flag"), ["flag", "bar", "bar", "flag"]);
 draws.length = 0;
-assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayBegin(gpu), true);
 planetGpuOverlayQueueHealth(150, 160, 16, 3, 1, 0.65, "#4fd45c", 0);
 planetGpuOverlayFlush();
 assert.deepEqual(draws.splice(0), [["inst", 4, 2]]);
@@ -1241,7 +1241,7 @@ for (const [corners, turn] of [[6, 1], [6, -1], [5, 1], [5, -1], [4, -1]]) {
   // What the last frame left must not cut this one's.
   planetGpuOverlayState.cut.data.fill(7);
   sent.length = 0; draws.length = 0;
-  assert.equal(planetGpuOverlayBegin(gpu, true), true);
+  assert.equal(planetGpuOverlayBegin(gpu), true);
   planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
   assert.equal(planetGpuOverlayCutTo(tile(corners, turn), 8), true);
   planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 290, 190, 20, 20);
@@ -1267,7 +1267,7 @@ for (const [corners, turn] of [[6, 1], [6, -1], [5, 1], [5, -1], [4, -1]]) {
 }
 // None is cut: nothing is said about it. What cannot be cut here is left to the page's canvas.
 sent.length = 0;
-assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayBegin(gpu), true);
 assert.equal(planetGpuOverlayCutTo(tile(7, 1), 8), false);
 assert.equal(planetGpuOverlayCutTo(tile(6, 1), 10.5), false);
 planetGpuOverlayPause(true); assert.equal(planetGpuOverlayCutTo(tile(6, 1), 8), false); planetGpuOverlayPause(false);
@@ -1280,7 +1280,7 @@ draws.length = 0;
 const wonderSheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [] };
 const lanes = [["#201707", 6, .5], ["#d7a928", 4, 1]], edges = new Map([[.5, [[1, 2, 3, 4], [3, 4, 5, 6]]], [1, [[7, 8, 9, 10]]]]);
 uploads.length = 0;
-assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayBegin(gpu), true);
 planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
 planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 100, 100, 24, 24, 1);
 planetGpuOverlayQueueTail([10, 20, 30, 40], "#ffffff", "#ff0000", 0.5, [false], [0, 1]);
@@ -1296,31 +1296,40 @@ near(sent[1].filter((_, i) => i % 11 === 7), [.5, .5, .5, 1, 1, 1]);
 assert.ok(sent[1].filter((_, i) => i % 11 > 8).every(fade => fade === 1)); // and an outline does not fade
 assert.deepEqual(uploads.splice(0), [["full", 512, 512]]);
 // A wonder painted on the page's own canvas is over all of this, so its outline has to go there too.
-assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayBegin(gpu), true);
 planetGpuOverlayState.wonderOnPage = true;
 assert.equal(planetGpuOverlayQueueWonderEdges(edges, lanes), false);
 planetGpuOverlayFlush();
 assert.deepEqual(draws.splice(0), []);
-assert.equal(planetGpuOverlayBegin(gpu, true), true);
+// The line round what a player has in sight is not a wonder's.
+assert.equal(planetGpuOverlayBegin(gpu), true);
+planetGpuOverlayState.wonderOnPage = true;
+assert.equal(planetGpuOverlayQueueEdges(edges, lanes), true);
+planetGpuOverlayFlush();
+assert.deepEqual(draws.splice(0), [["inst", 4, 6]]);
+assert.equal(planetGpuOverlayBegin(gpu), true);
 assert.equal(planetGpuOverlayState.wonderOnPage, false);
 planetGpuOverlayFlush();
 
 // What the page's canvas has of names and plates on this frame, a unit there is over.
-assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayBegin(gpu), true);
 planetGpuOverlayInked(100, 50, 60, 12); planetGpuOverlayInked(300, 50, 10, 10);
 for (const [x, y, r, on] of [[130, 56, 1, true], [130, 80, 9, false], [130, 70, 9, true], [130, 45, 6, true], [130, 40, 9, false],
                              [92, 56, 9, true], [90, 56, 9, false], [168, 56, 9, true], [170, 56, 9, false], [305, 55, 1, true]])
   assert.equal(planetGpuOverlayOnInk(x, y, r), on, `${x} ${y} ${r}`);
 planetGpuOverlayPause(true); planetGpuOverlayInked(500, 500, 9, 9); planetGpuOverlayPause(false);
 assert.equal(planetGpuOverlayOnInk(505, 505, 1), false);
+// Only among the first of them, and a whole tile with the line along its border.
+assert.equal(planetGpuOverlayOnInk(305, 55, 1, 4), false); assert.equal(planetGpuOverlayOnInk(305, 55, 1, 8), true);
+planetGpuOverlayInkedTile([{x: 710, y: 600}, {x: 720, y: 606}, {x: 720, y: 618}, {x: 710, y: 624}, {x: 700, y: 618}, {x: 700, y: 606}]);
+assert.deepEqual(planetGpuOverlayState.ink.slice(-4), [698, 598, 722, 626]);
 planetGpuOverlayFlush(); planetGpuOverlayInked(500, 500, 9, 9);                 // no overlay: nobody asks
-assert.equal(planetGpuOverlayBegin(gpu, true), true); assert.equal(planetGpuOverlayOnInk(130, 56, 1), false); planetGpuOverlayFlush();
+assert.equal(planetGpuOverlayBegin(gpu), true); assert.equal(planetGpuOverlayOnInk(130, 56, 1), false); planetGpuOverlayFlush();
 
-// 5. A page that is not lean has it as well; one that plays, or was asked to paint, has not.
-fine = 1.8; assert.equal(planetGpuOverlayBegin(gpu, true), true); planetGpuOverlayFlush();
-assert.equal(planetGpuOverlayBegin(gpu, false), false);
-sel = { id: 1 }; assert.equal(planetGpuOverlayBegin(gpu, true), false); sel = null;
-fine = 0; assert.equal(planetGpuOverlayBegin(gpu, true), false);
+// 5. A page that is not lean has it as well, and one that plays, with a unit selected too; one asked to paint has not.
+fine = 1.8; assert.equal(planetGpuOverlayBegin(gpu), true); planetGpuOverlayFlush();
+sel = { id: 1 }; assert.equal(planetGpuOverlayBegin(gpu), true); planetGpuOverlayFlush(); sel = null;
+fine = 0; assert.equal(planetGpuOverlayBegin(gpu), false);
 // Color parser handles 8-digit hex alpha accurately.
 const c = planetGpuOverlayColor("#10151dd8");
 assert.ok(Math.abs(c[0] - 16 / 255) < 1e-6 && Math.abs(c[3] - 216 / 255) < 1e-6);
@@ -1474,10 +1483,10 @@ const page = {name: "page"}; let cx = page;
 const context = () => new Proxy({}, {get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => (t[k] = v, true)});
 const document = {createElement: () => ({width: 0, height: 0, getContext: context})};
 const painted = [], onPage = [], queued = [];
-const paintNaturalWonder = (feature, x, y, entries) => { assert.notEqual(cx, page); painted.push(`${feature} ${entries.length}`); return true; };
+const paintNaturalWonder = (feature, x, y, entries) => { assert.notEqual(cx, page); painted.push(`${feature} ${entries.length}` + (cx.globalAlpha === 1 ? "" : ` at ${cx.globalAlpha}`)); return true; };
 const planetGpuOverlayState = {wonderOnPage: false}, planetGpuOverlayActive = () => active;
-const planetGpuOverlayQueueWonder = (sheet, picture, x, y, w, h) => queued.push([x + w / 2, y + h / 2, w]);
-const planetStrategicScale = entry => entry.scale;
+const planetGpuOverlayQueueWonder = (sheet, picture, x, y, w, h) => queued.push([x + w / 2, y + h / 2, w, `${picture.x} ${picture.y}`]);
+const planetStrategicScale = entry => entry.scale, planetStrategicAlpha = (entry, visible, spectator) => spectator === false && !visible.has(entry) ? .5 : 1;
 const buildPlanetNaturalWonderPlacements = cells => new Map(cells.map((placement, i) => [i, placement]));
 let drawPlanetNaturalWonders = cells => { onPage.push(cells.length); };
 """ + sheet + pictures + """
@@ -1529,6 +1538,13 @@ for (let scale = .22; scale < 1.4; scale *= 1.03) {
 assert.deepEqual([wonderPictureSheet.side, wonderPictureSheet.canvas.width, wonderPictureSheet.canvas.height], [1024, 1024, 1024]);
 // One found slow while it runs goes on with the sheet it has.
 fine = 1; assert.ok(wonderPicture("reef", [0], .3)); assert.equal(wonderPictureSheet.side, 1024);
+// A player's own: out of sight it is painted through, by as much of it as is; in sight it is anybody's.
+const mine = world(.3); drawPlanetNaturalWonders(mine); painted.length = queued.length = 0;
+const look = seen => { drawPlanetNaturalWonders(mine, new Set(seen), false); return painted.splice(0); };
+assert.deepEqual(look(mine.flatMap(w => w.entries)), []);
+assert.deepEqual(look([...mine[0].entries, mine[1].entries[0]]), ["reef 2 at 0.75"]);
+assert.deepEqual(look([]), ["peak 1 at 0.5", "reef 2 at 0.5"]); assert.deepEqual(look([]), []);
+assert.equal(queued.length, 8); assert.notEqual(queued.at(-1)[3], queued[1][3]);
 """)
 
     def test_no_wonders_art_reaches_past_its_picture(self):

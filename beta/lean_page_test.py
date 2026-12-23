@@ -896,7 +896,7 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
 
     def test_draw_planet_map_hooks_webgl_overlay_without_touching_draw_planet_gpu_map(self):
         planet = function("app.js", "drawPlanetMap")
-        self.assertIn("planetGpuOverlayBegin(PLANET_GPU, spectator)", planet)
+        self.assertIn("planetGpuOverlayBegin(PLANET_GPU)", planet)
         self.assertIn("planetGpuOverlayPause(true)", planet)
         self.assertIn("planetGpuOverlayQueueRim(centerX, centerY, radius)", planet)
         self.assertIn("planetGpuOverlayFlush();", planet)

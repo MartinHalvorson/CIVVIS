@@ -893,8 +893,9 @@ The overlay ("WebGL 2 batched globe overlays", app_setup.js) draws the globe's
 wonders, badges, trails, flags, health bars and rim in a few calls, under the
 page's own canvas. It ran on lean pages only, and any other page painted all of
 that. It runs on every page now, once its programs are made (the first script
-makes them, as on a lean page), except where a unit is selected, a search or a
-lens writes on the map, somebody plays, or `?fx=full` asks for the painters.
+makes them, as on a lean page), except where a search or a lens writes on the map
+or `?fx=full` asks for the painters. (Where somebody plays, or has a unit selected:
+"A player's globe", below.)
 
 All of it by the page's own code and art on a turning globe (200 units, 55 cities,
 150 trails, 7 wonders), 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a
@@ -942,6 +943,42 @@ pixel each (1 to 4% of the outline's pixels are more than 32 of 255 off).
 
 It costs graphics memory: a second copy of each sheet, 24 MB at most on a page that
 is not lean. Not measured: a whole game on the site.
+
+### A player's globe (2026-12-23)
+
+The overlay stood aside for anybody playing, and for "Watch as". Two things kept it
+out. The line round what is in sight lies under the cities and units, and so does
+all that a selected unit is shown (where it may go, whom it may strike). Both were
+on the page's canvas, which lies over the overlay.
+
+- The line round what is in sight is drawn in the overlay, as a wonder's outline is.
+- A selected unit's tiles stay on the page's canvas and say where they are, as a
+  city's name does (`planetGpuOverlayInkedTile`). A unit on one is painted on that
+  canvas after it, and so is a city, which then says so for the units on it. Land
+  just taken does the same while it glows.
+- A natural wonder out of a player's sight is painted through into its picture.
+
+A turning globe with 80 units, 25 cities, 60 trails and a quarter of 3,800 tiles in
+sight (a line of 794 steps), by the page's own code, 1280 x 720 at 1.25 on the 4 GB
+laptop; a bench page, the arms in both orders:
+
+| | graphics ms a frame over an empty page | frames a second |
+|---|---|---|
+| painted | +18.7 | 38, 56 |
+| **the overlay** | +5.1 | 60 |
+| painted, a unit with 37 tiles to go to selected | +21.6 | 31, 56 |
+| **the overlay**, the same | +2.8 | 60 |
+
+The page's own time is about the same either way, 8 to 11 ms, most of it this
+bench's net of tiles. Mean difference (of 255) from the same painted at four times
+the resolution: 2.7 painted and 2.8 in the overlay with nothing selected, 2.7 and
+2.7 with. The line round what is in sight is 3.4 and 4.4: its corners are a little
+brighter than they should be, on a pixel each. A trail that crosses a selected
+unit's tiles is now under their wash and not over it.
+
+It still stands aside for a search, a lens that writes, a nuclear strike, a unit
+being read, and while a city's or a route's site is picked. Not measured: a whole
+game on the site.
 
 ### Every page stamps its cities (2026-12-23)
 
