@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import urllib.parse
+import datetime
 import json
 import os
 import re
@@ -404,15 +405,25 @@ def find_cache_database(explicit: str | None = None) -> Path | None:
     This is the same ruleset ``load_database`` reconstructs from XML, already
     resolved through the load order, and it survives uninstalling the game. It
     is the only route to the shipped numbers on a machine without an install.
+
+    The newest file wins, not the first path. The game moved its user directory
+    and left the old one behind: until 2026-12-23 this Mac's audits read a
+    database from March 2023 while the game wrote a new one every launch.
     """
-    candidates = [explicit] if explicit else list(CACHE_DATABASE_PATHS)
-    for candidate in candidates:
-        if not candidate:
-            continue
-        path = Path(candidate).expanduser()
-        if path.is_file():
-            return path
-    return None
+    if explicit:
+        path = Path(explicit).expanduser()
+        return path if path.is_file() else None
+    found = [path for path in map(lambda p: Path(p).expanduser(), CACHE_DATABASE_PATHS)
+             if path.is_file()]
+    return max(found, key=lambda path: path.stat().st_mtime, default=None)
+
+
+def written(reference: Path) -> str:
+    """When a compiled database was written, for the line that names it."""
+    if not reference.is_file():
+        return ""
+    day = datetime.date.fromtimestamp(reference.stat().st_mtime)
+    return f", written {day.isoformat()}"
 
 
 # Rows that exist only once Gathering Storm is in the load order. CIVVIS models
@@ -3217,7 +3228,7 @@ def report(results: list[dict], install: Path) -> str:
     # has already rejected anything that is not Gathering Storm, so by the time
     # a report exists this line is a statement about the reference in hand.
     lines.append(
-        f"Reference: `{install}` (Gathering Storm load order, checked against "
+        f"Reference: `{install}`{written(install)} (Gathering Storm load order, checked against "
         f"{len(GATHERING_STORM_SENTINELS)} expansion sentinels)."
     )
     lines.append("")
