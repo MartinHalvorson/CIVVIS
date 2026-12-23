@@ -131,6 +131,8 @@ mod native_laser_power;
 mod native_launch_peace;
 #[path = "civvis_orders/native_plot_swap.rs"]
 mod native_plot_swap;
+#[path = "civvis_orders/native_settler_detour.rs"]
+mod native_settler_detour;
 #[path = "civvis_orders/native_yongle_lijia.rs"]
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
@@ -6885,6 +6887,11 @@ fn decide(
             note_bits.push(format!("observed_first_pad_held={held}"));
         }
     }
+    let detours =
+        native_settler_detour::continue_route(host_order_refusals, snapshot, state, &mut orders);
+    if detours > 0 {
+        note_bits.push(format!("settler_detour={detours}"));
+    }
     let same_turn_replays = host_move_refusals.suppress_same_turn_replays(&mut orders, state, ours);
     if same_turn_replays > 0 {
         note_bits.push(format!("same_turn_replays={same_turn_replays}"));
@@ -9089,6 +9096,9 @@ const EVIDENCE_KINDS: &[&str] = &[
     // neighbour step sent in its place. A `did_not_move` with one of these
     // on the ledger is a named refusal, not a position diff.
     "move_noop",
+    // A settler can only follow a detour the host actually quoted.
+    "move_capped",
+    "escort_cap_synced",
     "move_fallback",
     // A unit order the mod refused when it applied it, with its unit and the
     // reason (#5339). Read the exact `move_no_path` leg in host_move_refusal.
@@ -9120,6 +9130,14 @@ const EVIDENCE_KINDS: &[&str] = &[
     "deal_answer",
 ];
 
+/// Extra scans of the growing log only pay for orders on this turn.
+#[derive(Default)]
+struct ReceiptNeeds {
+    repairs: bool,
+    levies: bool,
+    detours: bool,
+}
+
 /// Ledger evidence and state frames stamped with one of `turns`.
 ///
 /// A rival answers a deal during its own part of the game turn, so the answer
@@ -9132,8 +9150,7 @@ const EVIDENCE_KINDS: &[&str] = &[
 fn ledger_evidence_and_states(
     path: &Path,
     turns: &[u32],
-    verifying_builder_repairs: bool,
-    verifying_levies: bool,
+    needs: ReceiptNeeds,
 ) -> (
     Vec<serde_json::Value>,
     Vec<civvis::mirror::StateSnapshot>,
@@ -9161,8 +9178,9 @@ fn ledger_evidence_and_states(
     {
         // Most turns have no repair request. Do not search the growing log
         // for another event kind unless this settlement can use it.
-        if (*kind == "repair_result" && !verifying_builder_repairs)
-            || (*kind == "levy" && !verifying_levies)
+        if (*kind == "repair_result" && !needs.repairs)
+            || (*kind == "levy" && !needs.levies)
+            || (matches!(*kind, "move_capped" | "escort_cap_synced") && !needs.detours)
         {
             continue;
         }
