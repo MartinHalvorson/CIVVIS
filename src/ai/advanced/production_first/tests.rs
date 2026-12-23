@@ -198,22 +198,26 @@ fn a_builder_is_trained_for_the_bare_tiles_citizens_work() {
     );
 }
 
-/// Industrialization is the goal once Education is in, until it is known, and
-/// only while the opening lasts.
+/// Once Construction is in, each step of the list is the goal until it is
+/// known, and only while the opening lasts.
 #[test]
-fn industrialization_follows_education() {
+fn research_follows_the_workshops() {
     let (mut game, _) = producer_empire("PRODUCTIONFIRST", 5, 1);
     let ai = armed();
+    let construction = crate::name!("construction");
+    game.players[0].techs.remove(&construction);
+    for tech in RESEARCH {
+        game.players[0].techs.remove(&Name::new(tech));
+    }
     assert_eq!(ai.production_first_tech_goal(&game, 0), None);
-    game.players[0].techs.insert(crate::name!("education"));
-    let goal = Some(crate::name!("industrialization"));
-    assert_eq!(ai.production_first_tech_goal(&game, 0), goal);
-    let mut late = game.clone();
-    late.turn = 120;
-    assert_eq!(ai.production_first_tech_goal(&late, 0), None);
-    game.players[0]
-        .techs
-        .insert(crate::name!("industrialization"));
+    game.players[0].techs.insert(construction);
+    for tech in RESEARCH.map(Name::new) {
+        assert_eq!(ai.production_first_tech_goal(&game, 0), Some(tech));
+        let mut late = game.clone();
+        late.turn = 120;
+        assert_eq!(ai.production_first_tech_goal(&late, 0), None);
+        game.players[0].techs.insert(tech);
+    }
     assert_eq!(ai.production_first_tech_goal(&game, 0), None);
 }
 

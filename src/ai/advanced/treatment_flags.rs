@@ -866,9 +866,9 @@ impl AdvancedAi {
         /// interception, universal source guard, and cross-lane counterweight
         /// defense; see `advanced/religious_veto_defence_2.rs`.
         religious_veto_defence_2 => enable_religious_veto_defence_2, disable_religious_veto_defence_2;
-        /// Until turn 120 of an Online game build, train and study whatever
-        /// pays for itself soonest, counted in Production, then play for
-        /// Science. See `advanced/production_first.rs`.
+        /// Until turn 120 of an Online game build whatever pays for itself
+        /// soonest, counted in Production, and research the workshops first;
+        /// then play for Science. See `advanced/production_first.rs`.
         production_first => enable_production_first, disable_production_first;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see

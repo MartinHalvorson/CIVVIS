@@ -7935,10 +7935,10 @@ pub struct AdvancedAi {
     /// protection, and cross-lane counterweight defense. See
     /// `advanced/religious_veto_defence_2.rs`. Opt-in.
     religious_veto_defence_2: bool,
-    /// `production-first`: until turn 120 of an Online game queues, Builders
-    /// and research go to whatever returns its Production soonest, then the
-    /// seat turns to Science. See `advanced/production_first.rs`. Off by
-    /// default.
+    /// `production-first`: until turn 120 of an Online game queues and
+    /// Builders go to whatever returns its Production soonest and research to
+    /// the workshops, then the seat turns to Science. See
+    /// `advanced/production_first.rs`. Off by default.
     production_first: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on

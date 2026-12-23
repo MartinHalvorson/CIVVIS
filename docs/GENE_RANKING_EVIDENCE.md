@@ -150,7 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
-| `production-first` | off (unmeasured) | Until turn 120 of an Online game build, train and study whatever pays for itself soonest, counted in Production, then play for Science. | 1 \| 1 |
+| `production-first` | off (unmeasured) | Until turn 120 of an Online game build whatever pays for itself soonest, counted in Production, and research the workshops first; then play for Science. | 1 \| 1 |
 
 ## Removed from the code
 

@@ -22,10 +22,10 @@
 //! - **Builders by payback** ([`AdvancedAi::claim_production_first_builder`]).
 //!   One is trained when the tiles citizens already work bare would return it
 //!   within [`BUILDER_PAYBACK`].
-//! - **Industrialization straight after Education**
-//!   ([`AdvancedAi::production_first_tech_goal`]). Studied at once after
-//!   Apprenticeship it costs the Universities, and before Construction the
-//!   Lumber Mills; both orders measured worse.
+//! - **Research follows the workshops** ([`RESEARCH`],
+//!   [`AdvancedAi::production_first_tech_goal`]). Once Construction is in:
+//!   Apprenticeship, Education, Industrialization. Leaving Construction's
+//!   Lumber Mills until after Apprenticeship measured worse.
 //! - **Citizens lean on Production** ([`AdvancedAi::production_first_citizens`]),
 //!   mildly: twice the lean gained nothing.
 //!
@@ -51,6 +51,8 @@ const CITIZENS_LEAN: f64 = 0.4;
 const QUEUE_PAYBACK: f64 = 80.0;
 /// The longest payback a Builder takes, in turns at Standard costs.
 const BUILDER_PAYBACK: f64 = 24.0;
+/// What the opening studies, in order, once Construction is in.
+const RESEARCH: [&str; 3] = ["apprenticeship", "education", "industrialization"];
 /// Turns after a hit on a city during which its queue is its defenders'.
 const ATTACK_MEMORY: u32 = 4;
 
@@ -90,12 +92,14 @@ impl AdvancedAi {
     /// The technology the opening studies toward, or `None` where the
     /// ordinary order stands.
     pub(super) fn production_first_tech_goal(&self, g: &Game, pid: usize) -> Option<Name> {
-        let goal = crate::name!("industrialization");
         let techs = &g.players[pid].techs;
-        (self.production_first_open(g)
-            && techs.contains(&crate::name!("education"))
-            && !techs.contains(&goal))
-        .then_some(goal)
+        if !self.production_first_open(g) || !techs.contains(&crate::name!("construction")) {
+            return None;
+        }
+        RESEARCH
+            .into_iter()
+            .map(Name::new)
+            .find(|tech| !techs.contains(tech))
     }
 
     /// The opening is over: a seat that chose its own lane turns to Science.
