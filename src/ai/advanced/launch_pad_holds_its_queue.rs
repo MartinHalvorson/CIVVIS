@@ -165,55 +165,229 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let Some((cid, pad)) = self.launch_pad_hold(g, pid) else {
-            return;
-        };
-        let city = &g.cities[&cid];
-        let displaced = city.queue.first().cloned();
-        if displaced.as_ref() == Some(&pad) {
-            return;
-        }
-        let attacked = city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY;
-        if plan.threatened_city == Some(cid)
-            || attacked
-            || Self::imminent_city_attack(g, pid, cid, &g.player_vision_frame(pid))
-        {
-            return;
-        }
-        // The head the host finishes this turn keeps its turn.
-        if let Some(head) = displaced.as_ref() {
-            if g.host_production_turns(cid, head)
-                .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 1.0)
+        if let Some((cid, pad)) = self.launch_pad_hold(g, pid) {
+            let city = &g.cities[&cid];
+            let displaced = city.queue.first().cloned();
+            let attacked = city.last_attacked > 0
+                && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY;
+            let finishing = displaced.as_ref().is_some_and(|head| {
+                g.host_production_turns(cid, head)
+                    .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 1.0)
+            });
+            if displaced.as_ref() != Some(&pad)
+                && plan.threatened_city != Some(cid)
+                && !attacked
+                && !finishing
+                && !Self::imminent_city_attack(g, pid, cid, &g.player_vision_frame(pid))
             {
-                return;
+                let turns = g
+                    .host_production_turns(cid, &pad)
+                    .filter(|turns| turns.is_finite() && *turns > 0.0);
+                if g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: cid,
+                        item: pad.clone(),
+                    },
+                )
+                .is_ok()
+                {
+                    let waits = displaced.map_or_else(
+                        || "an empty queue".to_string(),
+                        |item| Self::plain_item(&item),
+                    );
+                    let turns =
+                        turns.map_or_else(|| "unquoted".to_string(), |turns| format!("{turns:.0}"));
+                    let rule = if self.launch_pad_holds_its_queue {
+                        "launch-pad-holds-its-queue"
+                    } else {
+                        "paid Science launch pad"
+                    };
+                    think!(self.journal(), Economy, Decision,
+                        "{} keeps its Spaceport at the head", g.cities[&cid].name;
+                        "{rule}: the empire's first pad, {turns} host turn(s) left; {waits} waits");
+                }
             }
         }
-        let turns = g
-            .host_production_turns(cid, &pad)
-            .filter(|turns| turns.is_finite() && *turns > 0.0);
-        if g.apply(
-            pid,
-            &Action::Produce {
-                city: cid,
-                item: pad.clone(),
-            },
-        )
-        .is_ok()
+        self.redirect_science_waste_queues(g, pid, plan);
+    }
+
+    /// Whether a freshly queued (`invested == 0`) head item chosen by the
+    /// delegated governor on an assigned driving Science seat is a Coal-
+    /// draining non-Lab building (Stock Exchange, redundant non-launch Factory,
+    /// Broadcast Center, Stadium, Airport, etc.) that would cannibalize Coal
+    /// Power away from Research Labs.
+    fn is_science_power_drain_head(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        launch_city: Option<u32>,
+        head: &Item,
+    ) -> bool {
+        if g.item_invested_production(cid, head) > 0.0 {
+            return false;
+        }
+        let Item::Building { building } = head else {
+            return false;
+        };
+        let Some(spec) = g.rules.buildings.get_interned(*building) else {
+            return false;
+        };
+        let base = spec.replaces.unwrap_or(*building);
+        if base == "research_lab" {
+            return false;
+        }
+        if base == "factory" {
+            return launch_city != Some(cid) && Self::factory_new_reach(g, pid, cid) == 0;
+        }
+        spec.power > 0.0
+    }
+
+    /// Post-delegated Power-drain blocker for an assigned driving Science seat:
+    /// runs AFTER `delegated_cities` and BEFORE every defense handoff. Only
+    /// intercepts freshly queued Coal-draining non-Lab buildings (Stock
+    /// Exchanges, redundant non-launch Factories, etc.) and swaps them for a
+    /// missing Campus building, fuelled Power Plant, Industrial Zone Logistics
+    /// for a dark Research Lab, or Campus Research Grants.
+    fn redirect_science_waste_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if !self.science_drive_active()
+            || self.victory_target != Some(VictoryTarget::Science)
+            || plan.strategy == GrandStrategy::Recovery
+            || self.base.minor
+            || self.base.barb
         {
-            let waits = displaced.map_or_else(
-                || "an empty queue".to_string(),
-                |item| Self::plain_item(&item),
-            );
-            let turns = turns.map_or_else(|| "unquoted".to_string(), |turns| format!("{turns:.0}"));
-            let rule = if self.launch_pad_holds_its_queue {
-                "launch-pad-holds-its-queue"
-            } else {
-                "paid Science launch pad"
+            return;
+        }
+        let cities = g.player_city_ids(pid);
+        if cities.len() < 3 {
+            return;
+        }
+        let player = &g.players[pid];
+        let has_industrialization = player.techs.contains(&crate::name!("industrialization"));
+        let has_rocketry = player.techs.contains(&crate::name!("rocketry"));
+        let crg_open = has_industrialization || g.turn >= g.standard_duration(165);
+        let coal_available = g.strategic_resource_rate(pid, "coal") > 0.0
+            || g.strategic_stockpile(pid, crate::name!("coal")) >= 4.0;
+        let oil_available = g.strategic_resource_rate(pid, "oil") > 0.0
+            || g.strategic_stockpile(pid, crate::name!("oil")) >= 4.0;
+        let uranium_available = g.strategic_resource_rate(pid, "uranium") > 0.0
+            || g.strategic_stockpile(pid, crate::name!("uranium")) >= 4.0;
+        let at_major_war = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && !other.is_minor
+                && !other.is_barbarian
+                && g.is_at_war(pid, other.id)
+        });
+        let launch_city = self.science_drive_launch_city(g, pid);
+        let iz_logistics = Item::Project {
+            project: crate::name!("industrial_zone_logistics"),
+        };
+        let crg_item = Item::Project {
+            project: crate::name!("campus_research_grants"),
+        };
+        for cid in cities {
+            let city = &g.cities[&cid];
+            if plan.threatened_city == Some(cid)
+                || (city.last_attacked > 0
+                    && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY)
+            {
+                continue;
+            }
+            let Some(head) = city.queue.first().cloned() else {
+                continue;
             };
-            think!(self.journal(), Economy, Decision,
-                "{} keeps its Spaceport at the head", g.cities[&cid].name;
-                "{rule}: the empire's first pad, {turns} host turn(s) left; {waits} waits");
+            if !Self::is_science_power_drain_head(g, pid, cid, launch_city, &head) {
+                continue;
+            }
+            // 1. Missing Campus building (Library -> University -> Research Lab).
+            if let Some(campus_bldg) = BasicAi::campus_building_item(g, pid, cid) {
+                if g.can_produce(pid, cid, &campus_bldg)
+                    && g.apply(
+                        pid,
+                        &Action::Produce {
+                            city: cid,
+                            item: campus_bldg,
+                        },
+                    )
+                    .is_ok()
+                {
+                    continue;
+                }
+            }
+            // 2. Fuelled Power Plant (Coal -> Oil -> Nuclear) for dark Labs/Factories.
+            let iz_adj_high = g.cities[&cid]
+                .districts
+                .iter()
+                .find(|(d, _)| g.district_family(**d) == "industrial_zone")
+                .is_some_and(|(&d, &pos)| g.district_yields(d, pos).production >= 2.0);
+            if Self::plant_new_power(g, pid, cid) > 0 || (coal_available && iz_adj_high) {
+                let plant = [
+                    (coal_available, "coal_power_plant"),
+                    (oil_available, "oil_power_plant"),
+                    (uranium_available, "nuclear_power_plant"),
+                ]
+                .into_iter()
+                .find_map(|(has_fuel, building)| {
+                    (has_fuel && !self.diplomatic_lane_refuses_fossil_power(building))
+                        .then(|| BasicAi::civ_building(g, pid, cid, building))
+                        .flatten()
+                });
+                if let Some(plant) = plant {
+                    if g.apply(
+                        pid,
+                        &Action::Produce {
+                            city: cid,
+                            item: plant,
+                        },
+                    )
+                    .is_ok()
+                    {
+                        continue;
+                    }
+                }
+            }
+            // 3. Industrial Zone Logistics powers a dark Research Lab for 0 Coal.
+            let city = &g.cities[&cid];
+            let has_dark_lab = !g.city_is_powered(city)
+                && city
+                    .buildings
+                    .iter()
+                    .any(|b| g.building_is_family(*b, crate::name!("research_lab")));
+            let has_campus = g.city_has_district_family(city, crate::name!("campus"));
+            if !at_major_war
+                && has_dark_lab
+                && g.can_produce(pid, cid, &iz_logistics)
+                && g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: cid,
+                        item: iz_logistics.clone(),
+                    },
+                )
+                .is_ok()
+            {
+                continue;
+            }
+            // 4. Campus Research Grants instead of Coal-draining filler.
+            let launch_needs_pad = launch_city == Some(cid)
+                && has_rocketry
+                && !g.city_has_district_family(&g.cities[&cid], crate::name!("spaceport"));
+            if !at_major_war
+                && crg_open
+                && has_campus
+                && !launch_needs_pad
+                && BasicAi::civ_building(g, pid, cid, "workshop").is_none()
+                && g.can_produce(pid, cid, &crg_item)
+            {
+                let _ = g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: cid,
+                        item: crg_item.clone(),
+                    },
+                );
+            }
         }
     }
 }
