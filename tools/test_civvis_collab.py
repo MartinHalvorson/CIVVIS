@@ -1581,6 +1581,9 @@ class DownloadCleanupTests(unittest.TestCase):
         """A repository with one pack for each of `count` commits."""
         repo = Path(temporary).resolve() / "repo"
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        # Git's own maintenance, started by a commit, would add packs meanwhile.
+        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            subprocess.run(["git", "-C", str(repo), "config", key, value], check=True)
         for number in range(count):
             self.commit_a_pack(repo, number)
         return repo / ".git"
