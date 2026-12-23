@@ -616,11 +616,14 @@ impl LiveLane {
 /// really it will be 6 CIVVIS AIs playing). this way I can watch the games".
 pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
     let rung = CIV6_RUNGS.iter().position(|(id, _)| *id == difficulty);
-    let ai = mod_label.unwrap_or("AI Firaxis");
+    let stock = match rung {
+        Some(at) => format!("{} {} AI Firaxis", at + 1, CIV6_RUNGS[at].1),
+        None => "AI Firaxis".to_string(),
+    };
     json!({
-        "ai_username": match rung {
-            Some(at) => format!("{} {} {ai}", at + 1, CIV6_RUNGS[at].1),
-            None => ai.to_string(),
+        "ai_username": match mod_label {
+            Some(label) => stock.replace("AI Firaxis", label),
+            None => stock,
         },
         "ai_strat_label": match mod_label {
             Some(label) => format!("Civilization VI's AI, steered by {label}"),
