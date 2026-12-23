@@ -1284,11 +1284,14 @@ fn cube_round(q: f64, r: f64, s: f64) -> Pos {
 pub(crate) struct SeatGift {
     pub yields: Yields,
     pub strength: f64,
+    pub city: f64,
     pub era_score: i64,
     pub housing: f64,
     pub amenities: i64,
     pub trade: i64,
     pub settlers: usize,
+    /// One free city on this turn: far from every major (`true`) or close to home.
+    pub site: Option<(bool, u32)>,
     /// The yields above count only before (`true`) or from (`false`) turn 60.
     pub early: Option<bool>,
 }
@@ -1300,11 +1303,13 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
         let mut gift = SeatGift {
             yields: Yields::default(),
             strength: 0.0,
+            city: 0.0,
             era_score: 0,
             housing: 0.0,
             amenities: 0,
             trade: 0,
             settlers: 0,
+            site: None,
             early: None,
         };
         let (key, value) = text.split_once('=')?;
@@ -1320,10 +1325,12 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                     faith: value,
                 };
             }
+            "city" => gift.city = value,
             "housing" => gift.housing = value,
             "amenities" => gift.amenities = value as i64,
             "trade" => gift.trade = value as i64,
             "settlers" => gift.settlers = value as usize,
+            "refuge" | "homecity" => gift.site = Some((key == "refuge", value as u32)),
             "science" => gift.yields.science = value,
             "production" => gift.yields.production = value,
             "production_early" | "production_late" => {
@@ -14124,6 +14131,54 @@ impl Game {
     /// (`Game::handicap_exempt`). Read by every handicap the rung applies to
     /// a major, so one set covers yields, strength, XP, start units, era
     /// boosts and the below-Prince human bonuses alike.
+    /// Experiment only: the free city of `CIVVIS_SEAT_GIFT=refuge=T` / `homecity=T`.
+    pub(crate) fn gift_one_city(&mut self, pid: usize) {
+        let Some((far, _)) = seat_gift().and_then(|gift| gift.site).filter(|site| {
+            site.1 == self.turn && self.is_handicap_exempt(pid) && self.players[pid].alive
+        }) else {
+            return;
+        };
+        let ours: Vec<Pos> = self.player_city_ids(pid).iter().map(|c| self.cities[c].pos).collect();
+        let every: Vec<Pos> = self.cities.values().map(|c| c.pos).collect();
+        let majors: Vec<Pos> = self
+            .cities
+            .values()
+            .filter(|c| c.owner != pid && !self.players[c.owner].is_minor)
+            .map(|c| c.pos)
+            .collect();
+        if ours.is_empty() || majors.is_empty() {
+            return;
+        }
+        let least = |from: &[Pos], at: Pos| from.iter().map(|&p| self.wdist(p, at)).min().unwrap_or(99);
+        let tiles: Vec<Pos> = self
+            .map
+            .tiles
+            .iter()
+            .filter(|(_, tile)| tile.owner_city.is_none() && self.terrain_allows_founding(tile))
+            .map(|(&pos, _)| pos)
+            .collect();
+        let best = tiles
+            .into_iter()
+            .filter(|&at| least(&every, at) >= 4)
+            .map(|at| {
+                let (home, rival) = (least(&ours, at), least(&majors, at));
+                let (fresh, coast) = self.city_site_water(pid, at);
+                let water = i32::from(fresh) * 2 + i32::from(coast);
+                let key = if far {
+                    (rival.min(18), -home, water)
+                } else {
+                    (-home, water, 0)
+                };
+                (key, at, home, rival)
+            })
+            .filter(|(_, _, home, _)| *home <= 25)
+            .max_by_key(|(key, at, _, _)| (*key, std::cmp::Reverse(*at)));
+        if let Some((_, at, home, rival)) = best {
+            self.found_city_for(pid, at, None);
+            eprintln!("GIFT city turn {} far {far} home {home} rival {rival} cities {}", self.turn, ours.len());
+        }
+    }
+
     pub fn is_handicap_exempt(&self, pid: usize) -> bool {
         self.handicap_exempt.contains(&pid)
     }

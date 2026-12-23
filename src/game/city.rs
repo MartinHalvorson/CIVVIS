@@ -2399,6 +2399,9 @@ impl Game {
             s += self.governor_effect(owner, city.id, crate::name!("garrison_strength"));
         }
         s += city_state_bonus;
+        if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(owner)) {
+            s += gift.city;
+        }
         let damaged_penalty = (10.0 - city.hp.clamp(0, 200) as f64 / 20.0).round();
         (s - damaged_penalty).max(0.0)
     }
