@@ -86,7 +86,9 @@ p99 times for games for self-play games."). It carries nine things:
   Online speed, 250 turns. The p10 is the time one game in ten beats, the p50
   the middle game, the p99 the time one game in a hundred runs past.
 - **game time batch by batch**: the same five percentiles for every batch, so
-  the chart shows the simulator getting faster build by build. It is drawn on
+  the chart shows the simulator getting faster build by build. The batches end
+  on 2026-11-21; `days` carries it on from the benchmark hours, one a day
+  (`daily_hours`, since 2026-12-23). It is drawn on
   Unreviewed Gen AI Charts since 2026-11-26, from this same record, as are the games
   by how long they took and the path's steps by kind.
 
@@ -170,6 +172,10 @@ WINDOWS = ["latest", "7", "all"]
 #: spans of seconds the fast games would share one column.
 SPANS_PER_TENFOLD = 20
 
+#: The same for the spans a benchmark hour counts its games in
+#: (`tools/self_play_hour.py` `SPANS_PER_TENFOLD`; a test holds them equal).
+HOUR_SPANS_PER_TENFOLD = 40
+
 #: A batch directory is named for the moment it began: `20261121T083532Z-db65`.
 BATCH = re.compile(r"(\d{4})(\d{2})(\d{2})T\d{6}Z-[0-9a-f]+")
 
@@ -189,9 +195,9 @@ def percentile(ordered: list[float], p: int) -> float:
     return ordered[min(len(ordered), rank) - 1]
 
 
-def span(secs: float) -> int:
+def span(secs: float, per_tenfold: int = SPANS_PER_TENFOLD) -> int:
     """The chart span a time falls in (see `SPANS_PER_TENFOLD`)."""
-    return math.floor(SPANS_PER_TENFOLD * math.log10(secs))
+    return math.floor(per_tenfold * math.log10(secs))
 
 
 def summary(games: list[tuple[float, int, str]]) -> dict:
@@ -490,7 +496,27 @@ def newest_hour(source: pathlib.Path) -> dict | None:
         return None
     read = max(full, key=lambda hour: hour["taken"])
     return {"taken": read["taken"][:10], "games": read["games"], "minutes": round(read["minutes"]), "p": read["p"],
-            "cpu": read["cpu_a_game"], "turns": read["turns"], "workers": read["workers"], "build": read["build"], "machine": read["machine"]}
+            "cpu": read["cpu_a_game"], "turns": read["turns"], "workers": read["workers"], "build": read["build"], "machine": read["machine"],
+            **({"spans": read["spans"], "per_tenfold": HOUR_SPANS_PER_TENFOLD} if read.get("spans") else {})}
+
+
+def daily_hours(source: pathlib.Path) -> list[dict]:
+    """The game times of the days after the snapshot's batches, oldest day
+    first: of each day's full hours on the batches' machine, the one whose
+    middle game is the middle of them (nearest rank), as it was read. Empty
+    where the clone holds no hours.
+
+    The chart of batches ended on 2026-11-21, at 92.6 s, for a month in which
+    the simulator became some eighteen times faster."""
+    held: dict[str, list[dict]] = {}
+    for read in self_play_hours.played(speedup_timeline.benchmark_hours(source), SELF_PLAY_CHIP):
+        held.setdefault(read["taken"][:10], []).append(read)
+    out = []
+    for _, reads in sorted(held.items()):
+        read = sorted(reads, key=lambda hour: (hour["p"][1], hour["taken"]))[(len(reads) - 1) // 2]
+        out.append({"taken": read["taken"][:16], "games": read["games"], "p": read["p"], "turns": read["turns"],
+                    "workers": read["workers"], "build": read["build"]})
+    return out
 
 
 def _behind(rows: list[dict], every_core: list[dict]) -> dict | None:
@@ -629,6 +655,7 @@ def performance(source: pathlib.Path) -> dict | None:
         print(f"performance_page: no self-play times ({error})", file=sys.stderr)
         out.update(windows={}, batches=[], taken="")
     out["hour"] = newest_hour(source)
+    out["days"] = daily_hours(source)
     try:
         out["videos"] = videos(json.loads((source / VIDEOS).read_text(encoding="utf-8")).get("videos"))
     except (OSError, ValueError, AttributeError) as error:
@@ -647,7 +674,7 @@ def performance(source: pathlib.Path) -> dict | None:
     )
 
 
-RANDOM_PERF_KEYS = ("batches", "path", "spans_per_tenfold", "taken", "windows")
+RANDOM_PERF_KEYS = ("batches", "days", "hour", "path", "spans_per_tenfold", "taken", "windows")
 
 
 def for_page(data: dict | None, page: str) -> dict | None:
@@ -656,6 +683,8 @@ def for_page(data: dict | None, page: str) -> dict | None:
         return data
     if 'id="rnd-perf-steps"' in page and 'id="perf-line"' not in page:
         return {k: data[k] for k in RANDOM_PERF_KEYS if k in data}
+    if "data.days" not in page:
+        return {k: value for k, value in data.items() if k != "days"}
     return data
 
 

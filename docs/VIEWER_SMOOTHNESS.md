@@ -2135,3 +2135,39 @@ measured, because the next question lays it out instead.
 
 `beta/frame_budget_test.py` asks the grid and the key for every neighbour in 32
 kinds of world, and `beta/lean_page_test.py` counts the shells painted.
+
+## Ground past the horizon waits for the globe to turn (2026-12-22)
+
+Every turn painted all the ground it had changed, on both sides of the globe.
+A third of the tiles a turn changes on the home page are past the horizon, where
+nobody sees them; watching as one empire it is between none and two thirds, by
+where that empire lies. Such a tile is now owed (`planetGpuMapOwe`). It is
+painted when the globe brings it round, three of its own radii before it could
+show, and once however many turns changed it. A frame asks whether any is due
+(`planetGpuMapOwedDue`), so a globe turned by hand is right with no turn played.
+
+Measured on pages served from disk, with the page's thread held to a quarter of
+an M5 Max, old and new alternating (3 pairs, the middle one):
+
+| `/test/?players=6&map=continents&game=77&fx=lean`, "Watch as", turns 110-170 | before | after |
+|---|---|---|
+| the page's own work in a turn | 81 ms | 69 ms |
+| of that, the ground | 26 ms | 14 ms |
+| frames per second | 16 | 21 |
+
+The home page gains about half a millisecond a turn, and an empire whose changes
+are all in view gains nothing. Were the globe turned right round between two
+frames, everything owed at once (150 to 400 tiles) would cost 40-58 ms, about
+one turn's frame; a hand turns it over many.
+
+What a patch costs goes by the tiles in it and not by its pixels: about half a
+millisecond for each tile changed, at 1,024 texels a face and at 768 alike. So
+these were tried or worked out, and left out:
+
+- Ground made again at a smaller size as "Watch as" draws back over a game: a
+  third to a half of the pixels, and no faster.
+- Lines without rounded joins and ends: 0-15% of a patch, for other lines.
+- Finer patches, 32 pixels a side: a quarter fewer pixels.
+
+`beta/globe_patches_test.py` turns a globe of 900 tiles through 400 random turns
+and flicks, and asks each time that every tile on this side is as it is now.
