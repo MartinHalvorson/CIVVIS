@@ -898,13 +898,13 @@ lens writes on the map, somebody plays, or `?fx=full` asks for the painters.
 
 All of it by the page's own code and art on a turning globe (200 units, 55 cities,
 150 trails, 7 wonders), 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a
-bench page, the arms in both orders, two runs of two readings each:
+bench page, the arms in both orders, three runs of two readings each:
 
 | page that is not lean | graphics ms a frame over an empty page | frames a second | script ms |
 |---|---|---|---|
-| painted (flags and badges stamped on the canvas) | +21.7 to +28.4 | 25 to 54 | 5.1 to 9.3 |
-| **the overlay** | +4.1 to +5.3 | 60 | 2.7 to 4.7 |
-| the overlay, every major city's name showing | +6.0, +6.4 | 60 | 3.7 to 6.3 |
+| painted (flags and badges stamped on the canvas) | +24.3, +26.1, +26.6 | 26 to 46 | 6.0 to 12.3 |
+| **the overlay** | +5.0, +5.5, +6.4 | 60 | 3.0 to 4.8 |
+| the overlay, every major city's name showing | +7.2, +7.7 | 60 | 5.0 to 6.2 |
 
 What is left is the flags', most of it painting a new size of one on about every
 frame of a turn (a flag's picture is one of a ladder of sizes).
