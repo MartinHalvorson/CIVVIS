@@ -189,6 +189,14 @@ impl AdvancedAi {
         // the Settler moved from (11,17) to (10,17) and founded there.
         // Keep the better offer when the walk leaves movement to found.
         if let Some(worth) = underfoot {
+            // Keep a substantial upgrade even when it needs another
+            // turn. Compare both sites on this board, using the margin
+            // already charged for walking to a better site.
+            if self.settler_walks_to_the_better_site
+                && best.1 > worth + super::far_settle_site::FAR_SITE_MARGIN
+            {
+                return Some(best);
+            }
             let can_finish = g.path_to(uid, best.0).is_some_and(|path| {
                 let mut from = here;
                 let mut left = g.units[&uid].moves_left;

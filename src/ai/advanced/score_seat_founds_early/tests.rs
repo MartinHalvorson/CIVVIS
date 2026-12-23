@@ -316,7 +316,7 @@ fn finish_an_accepted_early_site_only_while_it_still_passes_the_guards() {
     let mut game = early_sites(&[here, richer]);
     game.host_observed = std::sync::Arc::new(game.map.tiles.keys().copied().collect());
     let uid = game.spawn_test_unit("settler", 0, here);
-    for case in 0..5 {
+    for case in 0..6 {
         let mut g = game.clone();
         let mut ai = seat(VictoryTarget::Science, true);
         ai.enable_live_settler_capture_lessons();
@@ -337,6 +337,7 @@ fn finish_an_accepted_early_site_only_while_it_still_passes_the_guards() {
                 let floor = ai.settle_value(&g, 0, here) + 1.0;
                 ai.stalled_settler_floor.insert(uid, Some(floor));
             }
+            5 => ai.enable_settler_walks_to_the_better_site(),
             _ => unreachable!(),
         }
         assert_eq!(ai.score_seat_founds_early_step(&mut g, 0, uid), Some(true));
@@ -361,6 +362,7 @@ fn a_better_site_still_wins_when_the_settler_can_found_this_turn() {
         g.units.get_mut(&uid).unwrap().moves_left = moves;
         let mut ai = seat(VictoryTarget::Science, true);
         ai.enable_live_settler_capture_lessons();
+        ai.enable_settler_walks_to_the_better_site();
         set_out(&mut ai, &g, uid, 12);
         ai.settler_targets.insert(uid, here);
         ai.settler_relaxed_targets.insert(uid, here);
