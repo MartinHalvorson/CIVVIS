@@ -4895,6 +4895,10 @@ pub struct AdvancedAi {
     /// from turn 135 standard. See `advanced/diplo_seat_statue_harbor_2.rs`.
     /// Off by default.
     diplo_seat_statue_harbor_2: bool,
+    /// `every-seat-takes-the-statue`: a Domination, Score or unassigned seat
+    /// takes the Statue of Liberty's road too. See
+    /// `advanced/every_seat_takes_the_statue.rs`. Off by default.
+    every_seat_takes_the_statue: bool,
     /// `culture-routes-reach-every-rival`: a Culture seat's Trader opens a
     /// route to a rival without one of ours before any other route. See
     /// `advanced/culture_routes.rs`. Off by default.
@@ -9797,6 +9801,9 @@ mod duel_war_learns_the_castle;
 mod duel_war_learns_the_castle_2;
 /// `duel-war-learns-the-castle-3`: see `advanced/duel_war_learns_the_castle_3.rs`.
 mod duel_war_learns_the_castle_3;
+/// `every-seat-takes-the-statue`: see
+/// `advanced/every_seat_takes_the_statue.rs`.
+mod every_seat_takes_the_statue;
 /// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.

@@ -421,6 +421,9 @@ impl AdvancedAi {
         /// Opt-in gene `diplo-seat-statue-harbor-2`; see
         /// [`Self::diplo_seat_statue_harbor_2`].
         diplo_seat_statue_harbor_2 => enable_diplo_seat_statue_harbor_2, disable_diplo_seat_statue_harbor_2;
+        /// Opt-in gene `every-seat-takes-the-statue`; see
+        /// `advanced/every_seat_takes_the_statue.rs`.
+        every_seat_takes_the_statue => enable_every_seat_takes_the_statue, disable_every_seat_takes_the_statue;
         /// Opt-in gene `doomed-capture-reads-the-host`; see
         /// `advanced/doomed_capture_reads_the_host.rs`.
         doomed_capture_reads_the_host => enable_doomed_capture_reads_the_host, disable_doomed_capture_reads_the_host;

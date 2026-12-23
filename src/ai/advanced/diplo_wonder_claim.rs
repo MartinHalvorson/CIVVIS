@@ -254,7 +254,8 @@ impl AdvancedAi {
                         || self.religion_seat_claims_the_mahabodhi
                         || every_lane
                 }
-                _ => false,
+                // `every-seat-takes-the-statue`; false with it off.
+                _ => every_lane,
             }
     }
 

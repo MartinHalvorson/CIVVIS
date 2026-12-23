@@ -114,7 +114,8 @@ impl AdvancedAi {
                 (self.culture_and_religion_build_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN)
                     || every_lane
             }
-            _ => false,
+            // `every-seat-takes-the-statue`; false with it off.
+            _ => every_lane,
         }
     }
 

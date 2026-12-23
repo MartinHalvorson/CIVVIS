@@ -101,15 +101,16 @@ impl AdvancedAi {
     /// `diplo-seat-statue-harbor-2`: whether a Science, Culture or Religious
     /// seat reaches for the Statue this turn. False with the gene off, with
     /// Diplomatic Victory off, before
-    /// [`EVERY_LANE_STATUE_FROM_STANDARD`], and for any other target.
+    /// [`EVERY_LANE_STATUE_FROM_STANDARD`], and for any other target unless
+    /// `every-seat-takes-the-statue` is on.
     pub(super) fn every_lane_reaches_for_the_statue(&self, g: &Game) -> bool {
         self.diplo_seat_statue_harbor_2
             && g.victory_conditions.diplomatic
             && g.turn >= g.standard_duration(EVERY_LANE_STATUE_FROM_STANDARD)
-            && matches!(
+            && (matches!(
                 self.active_victory_target(g),
                 Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
-            )
+            ) || self.unassigned_seat_takes_the_statue(g))
     }
 }
 

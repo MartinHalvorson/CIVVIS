@@ -4389,6 +4389,11 @@ pub const GENES: &[Gene] = &[
     // home condemner when undefended. Opt-in; see
     // `advanced/faith_war_at_match_point_2.rs`.
     Gene { tag: "faith-war-at-match-point-2", field: "faith_war_at_match_point_2", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_war_at_match_point_2, disable: AdvancedAi::disable_faith_war_at_match_point_2 },
+    // 47 live games against RHAI with the Diplomatic victory on: we won 19, all
+    // by Diplomacy. Five seats never started a Statue of Liberty on offer, four
+    // of them Domination or unassigned seats, which its road leaves out.
+    // Opt-in; see `advanced/every_seat_takes_the_statue.rs`.
+    Gene { tag: "every-seat-takes-the-statue", field: "every_seat_takes_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_every_seat_takes_the_statue, disable: AdvancedAi::disable_every_seat_takes_the_statue },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
