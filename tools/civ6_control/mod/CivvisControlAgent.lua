@@ -12738,6 +12738,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			if greatPeople == nil then return nil; end
 			local timeline = greatPeople:GetTimeline();
 			if timeline == nil then return nil; end
+			local excluded = CivvisLedger.greatPersonExclusions(pid);
 			local out, costs = {}, {};
 			local any = false;
 			for _, entry in ipairs(timeline) do
@@ -12745,7 +12746,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 						and entry.Cost ~= nil then
 					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
 					local class = info ~= nil and info.GreatPersonClassType or nil;
-					if class ~= nil then
+					if class ~= nil and not excluded[class] then
 						local prior = costs[class];
 						if prior == nil or entry.Cost < prior then
 							costs[class] = entry.Cost;
@@ -18222,6 +18223,34 @@ CivvisLedger.greatPersonAvailable = function(greatPeople, pid, entry)
 	return try(function()
 		return greatPeople:CanRecruitPerson(pid, entry.Individual);
 	end, false) == true;
+end;
+
+-- The global timeline includes people whose class this seat cannot
+-- recruit, even after it banks enough points. Match the acting player's
+-- two trait lists as in Base/Assets/UI/Scripts/GameCapabilities.lua:16.
+-- This affects offers only. The class still has a price and is not exhausted.
+CivvisLedger.greatPersonExclusions = function(pid)
+	local traits, excluded = {}, {};
+	try(function()
+		local civ = PlayerConfigurations[pid]:GetCivilizationTypeName();
+		if civ == nil then return; end
+		for row in GameInfo.CivilizationTraits() do
+			if row.CivilizationType == civ then traits[row.TraitType] = true; end
+		end
+	end);
+	try(function()
+		local leader = PlayerConfigurations[pid]:GetLeaderTypeName();
+		if leader == nil then return; end
+		for row in GameInfo.LeaderTraits() do
+			if row.LeaderType == leader then traits[row.TraitType] = true; end
+		end
+	end);
+	try(function()
+		for row in GameInfo.ExcludedGreatPersonClasses() do
+			if traits[row.TraitType] then excluded[row.GreatPersonClassType] = true; end
+		end
+	end);
+	return excluded;
 end;
 
 -- The seat's own historic moments so far, by type: `MomentType` to
