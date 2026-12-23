@@ -114,6 +114,37 @@ class Line(unittest.TestCase):
         self.assertEqual([kind for kind, _ in row["endings"]], ["science", "culture", "diplomatic", "religious", "score"])
         self.assertAlmostEqual(sum(share for _, share in row["endings"]), 1, places=3)
 
+    def test_a_report_is_read_without_its_tables_however_it_is_laid_out(self):
+        """Its tables are nearly all of it, and no page here uses them. With
+        the layout of 2026-12-17 they were read, and kept in the cache every
+        page of a publish reads: 307 MB."""
+        rows = [{"tag": f"g{i}", "by": {"win": [i, None]}} for i in range(3)]
+        report = {"batch": {"partial": False}, "families": [{"base": "a", "cells": [{"seats": 1}]}], "games": 10, "genes": rows,
+                  "genes_by_mask": {"none": {"games": 4, "genes": rows}}, "kind": "gene_screen_analysis", "profile": {"genes": ["g0"], "families": [["a", "a-2"]]}}
+        # A line a member, and a line a row of the two lists.
+        flat = "{\n" + ",\n".join(
+            f'"{key}":' + ("[\n" + ",\n".join(json.dumps(row, separators=(",", ":")) for row in value) + "\n]" if key in ("genes", "families")
+                          else json.dumps(value, separators=(",", ":"))) for key, value in report.items()) + "\n}\n"
+        self.assertEqual(json.loads(flat), report)
+        expected = {**report, "families": [], "genes": [], "genes_by_mask": {}}
+        layouts = {"indented": json.dumps(report, indent=2), "flat": flat, "one line": json.dumps(report),
+                   "last": json.dumps({**{k: v for k, v in report.items() if k != "genes_by_mask"}, "genes_by_mask": report["genes_by_mask"]}, indent=2)}
+        with tempfile.TemporaryDirectory() as scratch:
+            path = pathlib.Path(scratch) / "report.json"
+            for name, text in layouts.items():
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(self_play_page._read_report_metadata(path), expected, name)
+                if name != "one line":
+                    self.assertNotIn(b"tag", self_play_page._without_tables(text.encode()), name)
+            # An empty table, one that is `null` and one that is not there: what
+            # stands between them and the next table's end is still read.
+            for none in ({"genes_by_mask": None}, {"genes_by_mask": {}}, {}):
+                bare = {"kind": "gene_screen_analysis", "families": [], "games": 1667, "genes": rows, **none, "profile": {"genes": ["g0"]}, "seats": 10000}
+                for text in (json.dumps(bare, indent=2), "{\n" + ",\n".join(
+                        f'"{key}":' + ("[\n" + ",\n".join(map(json.dumps, value)) + "\n]" if key == "genes" else json.dumps(value)) for key, value in bare.items()) + "\n}\n"):
+                    path.write_text(text, encoding="utf-8")
+                    self.assertEqual(self_play_page._read_report_metadata(path), {**bare, "genes": []})
+
     def test_an_early_report_counts_its_games_from_its_seats(self):
         report = {"kind": "gene_screen_analysis", "complete_pairs": 3300,
                   "profile": {"players": 4, "map": "pangaea", "turns": 250, "genes": ["a"] * 64, "screened": ["a"] * 64}}
