@@ -1,0 +1,30 @@
+{
+ "about": "One CIVVIS strategy, with the live seat's rules on, against five of the simulator's rivals at a level, 6P Continents at Online speed, 250 turns: the Diplomatic victory (on or off), the strategy, the level, its games, those it won and those it won by Diplomacy. Played by `strategy_elo --one-seat`, counted by `beta/research_page.py --simulated-levels`, shown on Unreviewed Gen AI Charts.",
+ "taken": "2026-12-23",
+ "rules": {
+  "holy": 513,
+  "moonshot": 517
+ },
+ "games": [
+["on", "moonshot", 8, 96, 4, 0],
+["on", "moonshot", 7, 48, 7, 0],
+["on", "moonshot", 6, 48, 33, 0],
+["on", "moonshot", 5, 48, 48, 0],
+["on", "moonshot", 4, 48, 48, 0],
+["on", "holy", 8, 96, 2, 0],
+["on", "holy", 7, 48, 5, 0],
+["on", "holy", 6, 48, 26, 0],
+["on", "holy", 5, 48, 45, 0],
+["on", "holy", 4, 48, 46, 0],
+["off", "moonshot", 8, 96, 3, 0],
+["off", "moonshot", 7, 48, 6, 0],
+["off", "moonshot", 6, 48, 31, 0],
+["off", "moonshot", 5, 48, 48, 0],
+["off", "moonshot", 4, 48, 48, 0],
+["off", "holy", 8, 96, 1, 0],
+["off", "holy", 7, 48, 8, 0],
+["off", "holy", 6, 48, 28, 0],
+["off", "holy", 5, 48, 45, 0],
+["off", "holy", 4, 48, 47, 0]
+ ]
+}
