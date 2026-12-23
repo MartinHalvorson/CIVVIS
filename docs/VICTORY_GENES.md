@@ -953,6 +953,10 @@ such a lobby whether or not `enter-the-prophet-race-2` is on. At Deity
 `immortal-skips-the-prophet-race` still keeps it out: rivals there finish the
 Mahabodhi Temple around turn 65.
 
+The gain is against seats that do not race. With the rule in place, 286 of the
+same maps were replayed: both groups founded a religion in 66 to 67 of 100
+seats, four religions for six seats, and won alike (+0.9, standard error 2.2).
+
 The same games priced `campus-buildings-first`, which had lost 0.5 points in the
 open lobby over the older batches. It read +0.2 (z +0.2) and was left alone.
 
