@@ -16048,12 +16048,12 @@ fn a_selected_city_shows_what_its_land_yields() {
             .count(),
         2
     );
-    // Over the GPU globe the Canvas above only walks every cell when some
-    // overlay asks it to. Without this the city's own tiles were never
-    // offered to the overlay, and nothing drew.
-    assert!(
-        EMBEDDED_APP_JS.contains("SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length")
-    );
+    // Over the GPU globe the Canvas above only walks the few cells its own
+    // layers need. The overlay finds the city's tiles by itself; without this
+    // they were never offered to it, and nothing drew.
+    assert!(EMBEDDED_APP_JS.contains("PLANET_HIT_FRAME = {cells, few, camera,"));
+    assert!(EMBEDDED_APP_SETUP_JS
+        .contains("if (alone) cells = showing(few, PLANET_GPU.map, city, r, worked, sight);"));
     // A globe cell found by key carries no `inradius` of its own; the price
     // was sized by one and drew at whatever size the last painter left.
     assert!(!EMBEDDED_APP_JS.contains("cell.inradius * .58"));

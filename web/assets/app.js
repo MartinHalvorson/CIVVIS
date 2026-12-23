@@ -16853,10 +16853,9 @@ function planetGpuMapDeclines(camera) {
 }
 
 // Dense overlays that walk every visible cell; sparse overlays ride planetGpuMapOverlayCells.
+// Yields go over the tiles that show some by themselves (`tileYieldSheet`).
 function planetGpuMapOverlayWalksCells() {
-  // Yields are not shown from further out than this (`drawTileYields`).
-  if (cam.scale < .5) return !!(state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
-  return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
+  return !!(state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
 }
 
 const PLANET_GPU_OCEAN_STOPS = {spectator: null, parch: null};
@@ -25448,14 +25447,15 @@ function drawPlanetMap() {
     !mapSearchMatches().size && !unitIntelLayers().length;
   // The GPU globe has already drawn every cell's ground; the ink above it
   // iterates only the cells that carry some, and finds the rest by key.
+  const few = earthInFrame && gpuInk && !planetGpuMapOverlayWalksCells();
   const cells = !earthInFrame ? []
-    : gpuInk && !planetGpuMapOverlayWalksCells()
+    : few
       ? planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visible, spectator)
     : gpuMap ? planetGpuMapNearCells(PLANET_GPU.map, camera, scale, centerX, centerY)
     : planetCells(camera, scale, centerX, centerY, undefined,
                   inkOnly ? planetInkTiles() : state.map.tiles,
                   planetIsHuge() && !gpuSurface);
-  PLANET_HIT_FRAME = {cells, camera, scale, centerX, centerY, inkOnly};
+  PLANET_HIT_FRAME = {cells, few, camera, scale, centerX, centerY, inkOnly};
   // Over the GPU globe these are not every cell either, and a pointer is
   // answered without building them at all (`planetHitCellAt`).
   if (gpuMap) { PLANET_HIT_FRAME.inkOnly = true; PLANET_HIT_FRAME.onDemand = true; }

@@ -3499,9 +3499,10 @@ const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, place
   const fine = UNIT_FLAG_FULL_FINE, step = UNIT_FLAG_FULL_STEP, climb = Math.log(step);
   let planned = new WeakMap(), asked = "", frame = 0, wipedIn = -1, lateIn = -1, soft = false, nearest = 0;
   // What each tile shows, which a turning globe asks for on every frame and a new state changes.
-  let shown = {state: null, worked: null, visible: null, size: 0, r: 0, of: new Map()};
+  const showsNone = (now = {}) => ({state: null, worked: null, visible: null, size: 0, r: 0, ...now, of: new Map(), map: null, tiles: null});
+  let shown = showsNone();
   const forget = () => {
-    pieces.clear(); plans.clear(); planned = new WeakMap(); shown.state = null; sheet.full = false;
+    pieces.clear(); plans.clear(); planned = new WeakMap(); shown = showsNone(); sheet.full = false;
     if (sheet.canvas) wipeCityBadgeSheet(sheet);
   };
   // A full sheet begun again, larger while it can be.
@@ -3615,13 +3616,48 @@ const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, place
     for (let d = 6; d <= n; d++) if (made[n - d]) return made[n - d];
     return null;
   };
+  // The tiles in view that show something, or that the catalog has yet to say of, the
+  // nearest last: the globe's own list is a few hundred then (`planetGpuMapOverlayCells`),
+  // and to list them all for this had every other layer go over 1,700 as well.
+  const showing = ({camera, scale, centerX, centerY}, map, city, r, worked, sight) => {
+    if (shown.map !== map) {
+      shown.map = map; shown.tiles = [];
+      map.cells.forEach((cell, index) => {
+        const name = map.cellKeys[index], tile = TMAP.get(name);
+        if (tile) shown.tiles.push({name, tile, cell, shows: undefined});
+      });
+    }
+    const place = planetNearPlacer(camera, scale, centerX, centerY), view = {camera, scale, centerX, centerY, radius: camera.radius * scale};
+    const out = []; let near = 0;
+    for (const it of shown.tiles) {
+      if (it.shows === null || (city && !city.has(it.name))) continue;
+      const center = place(it.cell);
+      if (!center) continue;
+      let shows = it.shows;
+      if (shows === undefined) {
+        shows = shownOn(it.tile, r, worked, sight);
+        if (it.tile.yields) it.shows = shows;
+        if (!shows) continue;
+      }
+      const entry = new PlanetNearCell(it.tile, it.cell, center, view);
+      entry.shows = shows;
+      if (out.length && center.z > out[near].center.z) near = out.length;
+      out.push(entry);
+    }
+    if (out.length) out.push(...out.splice(near, 1));
+    return out;
+  };
   drawPlanetTileYieldOverlay = function (cells, visible, spectator) {
     const city = SHOW_YIELDS ? null : cityYieldTiles();
     if (!SHOW_YIELDS && !city) {
       if (sheet.canvas) { forget(); sheet.canvas.width = sheet.canvas.height = 0; sheet.canvas = sheet.context = null; }
       return;
     }
-    if (cam.scale < .5 || !cells.length) return;
+    if (cam.scale < .5) return;
+    const few = typeof PLANET_HIT_FRAME !== "undefined" && PLANET_HIT_FRAME?.few ? PLANET_HIT_FRAME : null;
+    const alone = few && unitFlagFineness() && !few.camera.chart;
+    if (few && !alone) cells = planetGpuMapNearCells(PLANET_GPU.map, few.camera, few.scale, few.centerX, few.centerY);
+    if (!alone && !cells.length) return;
     if (!unitFlagFineness()) return paint(cells, visible, spectator);
     soft = !!(typeof PLANET_GPU !== "undefined" && PLANET_GPU?.soft);
     // What a picture is made of: painted without its art, or for another screen, it is not kept.
@@ -3631,13 +3667,15 @@ const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, place
     frame++;
     const overlay = typeof planetGpuOverlayQueueYield === "function" && planetGpuOverlayActive() && !soft;
     const worked = planetWorkedTileSet(state.cities), r = Math.round(tileYieldRadius() * 20) / 20;
-    nearest = rung(r * planetStrategicScale(cells[cells.length - 1]) * DPR);
     const sight = spectator ? null : visible, size = sight ? sight.size : 0;
     if (shown.state !== state || shown.worked !== worked || shown.visible !== sight || shown.size !== size || shown.r !== r)
-      shown = {state, worked, visible: sight, size, r, of: new Map()};
+      shown = showsNone({state, worked, visible: sight, size, r});
+    if (alone) cells = showing(few, PLANET_GPU.map, city, r, worked, sight);
+    if (!cells.length) return;
+    nearest = rung(r * planetStrategicScale(cells[cells.length - 1]) * DPR);
     for (const entry of cells) {
       const {tile} = entry;
-      let shows = shown.of.get(tile);
+      let shows = alone ? entry.shows : shown.of.get(tile);
       if (shows === undefined) {
         shows = shownOn(tile, r, worked, sight);
         if (tile.yields) shown.of.set(tile, shows);   // else they are the catalog's, which may still arrive
