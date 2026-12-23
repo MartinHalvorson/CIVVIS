@@ -5960,6 +5960,20 @@ fn envoy_priority_reaches_adaptive_production_and_obeys_safety_gates() {
     major_war
         .apply(0, &Action::DeclareWar { player: rival })
         .unwrap();
+    // A war that threatens no city leaves the Quarter's claim open and holds
+    // the Consulate behind it.
+    let mut war_quarter = major_war.clone();
+    assert!(treatment.prioritize_envoy_infrastructure(&mut war_quarter, 0, &plan));
+    assert!(matches!(
+        war_quarter.cities[&city].queue.first(),
+        Some(Item::District { district, .. }) if district == "diplomatic_quarter"
+    ));
+    assert!(!treatment.prioritize_envoy_infrastructure(
+        &mut major_war.clone(),
+        0,
+        &threatened_plan
+    ));
+    install_ai_test_district(&mut major_war, city, "diplomatic_quarter");
     assert!(!treatment.prioritize_envoy_infrastructure(&mut major_war, 0, &plan));
 
     let mut occupied = game.clone();

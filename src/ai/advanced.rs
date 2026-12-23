@@ -19348,13 +19348,6 @@ impl AdvancedAi {
             || plan.threatened_city.is_some()
             || g.turn >= g.max_turns
             || self.contestable_city_states(g, pid) == 0
-            || g.players.iter().any(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
-            })
         {
             return false;
         }
@@ -19408,6 +19401,24 @@ impl AdvancedAi {
                 .iter()
                 .any(|item| matches!(item, Item::Building { building } if building == "chancery"))
         });
+
+        // A war holds the Consulate and the Chancery, not the Quarter: it
+        // costs a few turns once and pays 1 Favor a turn for each foreign
+        // Delegation or Embassy, and `plan.threatened_city` above already
+        // keeps the queues when a war reaches us. Live Deity, 24 losses of
+        // 2026-12-05..11: offered at a median turn 69 and standing at 125, it
+        // waited through war with a major on 435 of the 970 turns between.
+        if diplomatic_city.is_some()
+            && g.players.iter().any(|player| {
+                player.id != pid
+                    && player.alive
+                    && !player.is_minor
+                    && !player.is_barbarian
+                    && g.is_at_war(pid, player.id)
+            })
+        {
+            return false;
+        }
 
         // The target is the first incomplete stage. A stage already in any
         // city's queue owns the reservation until it completes.
