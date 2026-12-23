@@ -161,7 +161,7 @@ class Row(unittest.TestCase):
                 self.assertEqual(nav.count('<div class="site-folder game-folder">'), 1)
                 before, folder = nav.split('<div class="site-folder game-folder">')
                 # The way to play the agents in Civilization VI itself follows
-                # Civ 6 as a name of the row like the others, on one line
+                # AI Debugger as a name of the row like the others, on one line
                 # (operator, 2026-12-01: "fix the positioning of the new
                 # 'Play against CIVVIS.ai Agents in Civ 6' (and update
                 # wording)"). From 2026-12-01 until then the two stood in a
@@ -170,8 +170,13 @@ class Row(unittest.TestCase):
                 # the other names and hung the link under them, and on a
                 # phone it ran Thought exercises/ off the screen.
                 self.assertNotIn("civ6-links", page)
-                steam, beta = LINK.findall(before)[-2:]
-                self.assertEqual(steam[3], "Civ 6")
+                # The row in the order asked for on 2026-12-22 (operator:
+                # "lets reorder to: home, civvis, ai debugger, battle
+                # civvis..., civ 6, charts/, thought exercises/").
+                row = [link for link in LINK.findall(before) if link[0] == "site-link"]
+                self.assertEqual([name for _, _, _, name in row],
+                                 ["Home", "CIVVIS", "AI Debugger", "Battle CIVVIS AI in Civ 6 ⚔️", "Civ 6", "Charts/"])
+                beta = row[3]
                 # It opens the setup page on the site, lane-relative, not the
                 # README on GitHub (operator, 2026-12-03: "the online page
                 # should have instruction on how to help setup visually ...
@@ -182,7 +187,7 @@ class Row(unittest.TestCase):
                 # 2026-12-03: "Change button wording to: Battle CIVVIS AI
                 # in Civ 6 (swords emoji)").
                 self.assertEqual(beta[3], 'Battle CIVVIS AI in Civ 6 ⚔️')
-                self.assertRegex(before, r'>Civ 6</a>\n      <a class="site-link" href="(\.\./)+battle-civvis-ai-in-civ-6/"[^>]*>[^<\n]+</a>\s*$')
+                self.assertRegex(before, r'>AI Debugger</a>\n      <a class="site-link" href="(\.\./)+battle-civvis-ai-in-civ-6/"[^>]*>[^<\n]+</a>\n      <a class="site-link" [^>]*>Civ 6</a>\n')
                 # The label keeps its own case and stays on one line.
                 self.assertRegex(page, r'\.site-link\[href\$="/battle-civvis-ai-in-civ-6/"\] \{'
                                        r'\s*text-transform: none; letter-spacing: normal;')
