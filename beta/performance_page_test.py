@@ -756,16 +756,17 @@ class TheLine(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             page = pathlib.Path(scratch) / "page.html"
             page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)', lambda m: m[1] + json.dumps({"timeline": line}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
-            # As the page stands, and with words wide enough to meet those beside them.
-            for name, raised in (("Hyperscale", False), ("Hyperscale, many machines past our own", True)):
+            # With words clear of those beside them, and wide enough to meet them.
+            # The widths are given: another computer's letters are narrower.
+            for name, wide, raised in (("clear", 60, False), ("meeting", 360, True)):
                 opened(dev, page.as_uri(), 1280)
                 seen = json.loads(dev.evaluate("""JSON.stringify((() => { const entry = document.querySelector('[data-span="hyperscale"]'), word = entry.querySelector(".speed-name");
-                    word.textContent = %s; word.style.whiteSpace = "nowrap"; dispatchEvent(new Event("resize"));
+                    word.style.cssText = "display: inline-block; overflow: hidden; width: %dpx"; dispatchEvent(new Event("resize"));
                     const label = entry.querySelector(".speed-label").getBoundingClientRect(), at = entry.getBoundingClientRect(), stem = getComputedStyle(entry, "::before");
                     const boxes = [...entry.closest(".speed-run").querySelectorAll(".speed-stop.is-above")].map((n) => [...n.querySelector(".speed-label").children].map((l) => l.getBoundingClientRect()).filter((b) => b.width));
                     const own = boxes.find((b) => Math.abs(b[0].left - word.getBoundingClientRect().left) < 1);
                     const met = boxes.filter((b) => b !== own).flat().some((b) => own.some((o) => o.left < b.right && b.left < o.right && o.top < b.bottom - 1 && b.top < o.bottom - 1));
-                    return { over: Math.round(at.top - label.bottom), stem: parseFloat(stem.height) || 0, met }; })())""" % json.dumps(name)))
+                    return { over: Math.round(at.top - label.bottom), stem: parseFloat(stem.height) || 0, met }; })())""" % wide))
                 self.assertFalse(seen["met"], name)
                 if raised:
                     self.assertGreater(seen["over"], 40)
