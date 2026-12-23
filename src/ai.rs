@@ -8121,9 +8121,9 @@ impl BasicAi {
         }
         let sites = g.district_sites(cid, Name::new(dname.as_str()));
         let best = sites.iter().copied().max_by(|a, b| {
-            g.district_site_yields(dname, *a)
+            g.district_yields(dname, *a)
                 .total()
-                .partial_cmp(&g.district_site_yields(dname, *b).total())
+                .partial_cmp(&g.district_yields(dname, *b).total())
                 .unwrap()
                 .then(a.cmp(b))
         })?;

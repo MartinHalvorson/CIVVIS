@@ -453,11 +453,9 @@ impl AdvancedAi {
 
     /// `districts-price-the-improvement`, interim guard for Indonesia's Great
     /// Nusantara (+1 Campus, Holy Site, Industrial Zone and Theater adjacency
-    /// per two adjacent Coast or Lake tiles on the host). The model's
-    /// adjacency does not carry that term until `nusantara-reads-the-coast`
-    /// adds it, so a re-site never moves one of those districts to a plot
-    /// with fewer Coast/Lake pairs than the one it leaves. Every other seat
-    /// and district passes.
+    /// per two adjacent Coast or Lake tiles on the host). A re-site never
+    /// moves one of those districts to a plot with fewer Coast/Lake pairs
+    /// than the one it leaves. Every other seat and district passes.
     pub(super) fn keeps_the_coast_credit(
         g: &Game,
         pid: usize,
@@ -630,8 +628,6 @@ impl AdvancedAi {
             }),
             None,
         ));
-        // `nusantara-reads-the-coast`: see `Game::nusantara_site_term`.
-        yields.add(g.nusantara_site_term(district, pos));
         yields
     }
 
