@@ -28,8 +28,6 @@ mod district_sites;
 mod districts;
 pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
-/// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
-mod leader_yields;
 mod mining_civilizations;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
@@ -44,6 +42,8 @@ mod rivers;
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
 pub(crate) use yield_sources::BuildingYieldTable;
+/// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
+mod leader_yields;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct BuilderCandsTlsKey {
