@@ -894,6 +894,71 @@ fn named_admirals_apply_exact_unit_trade_building_and_flanking_effects() {
 }
 
 #[test]
+fn recruitment_spends_the_locked_cost_and_can_fund_another_claim() {
+    let (mut game, _, _) = scientist_game(95_015);
+    let first = game.gp_cost(0, "scientist");
+    let banked = 422.734375;
+    game.players[0]
+        .gpp
+        .insert("scientist".into(), first + banked);
+    game.players[0].gpp.insert("engineer".into(), 9.25);
+    game.claim_great_person(0, "scientist", None).unwrap();
+    assert_close(game.players[0].gpp["scientist"], banked);
+
+    let second = game.gp_cost(0, "scientist");
+    assert!(second < banked);
+    game.claim_great_person(0, "scientist", None).unwrap();
+    assert_close(game.players[0].gpp["scientist"], banked - second);
+    assert_close(game.players[0].gpp["engineer"], 9.25);
+    assert_eq!(game.players[0].gp_claimed["scientist"], 2);
+}
+
+#[test]
+fn fractional_great_person_points_do_not_pay_for_a_whole_point() {
+    let (mut g, _, _) = scientist_game(95_009);
+    let cost = g.gp_cost(0, "scientist");
+    for (short, gold, faith) in [
+        (10.00390625, 365.0, 260.0),
+        (10.0, 350.0, 250.0),
+        (0.25, 215.0, 160.0),
+    ] {
+        g.players[0].gpp.insert("scientist".into(), cost - short);
+        assert_eq!(
+            g.great_person_patronage_price(0, "scientist", "gold"),
+            Some(gold)
+        );
+        assert_eq!(
+            g.great_person_patronage_price(0, "scientist", "faith"),
+            Some(faith)
+        );
+    }
+    g.players[0].gold = 214.0;
+    assert!(g.claim_great_person(0, "scientist", Some("gold")).is_err());
+    g.players[0].gpp.insert("scientist".into(), cost);
+    assert_eq!(g.great_person_patronage_price(0, "scientist", "gold"), None);
+}
+
+#[test]
+fn patronage_spends_the_whole_points_and_leaves_the_fraction() {
+    for currency in ["gold", "faith"] {
+        let (mut game, _, _) = scientist_game(95_016);
+        let points = game.gp_cost(0, "scientist") - 7.578125;
+        game.players[0].gpp.insert("scientist".into(), points);
+        game.players[0].gold = 0.0;
+        game.players[0].faith = 0.0;
+        assert!(game
+            .claim_great_person(0, "scientist", Some(currency))
+            .is_err());
+        assert_close(game.players[0].gpp["scientist"], points);
+        game.players[0].gold = 5_000.0;
+        game.players[0].faith = 5_000.0;
+        game.claim_great_person(0, "scientist", Some(currency))
+            .unwrap();
+        assert_close(game.players[0].gpp["scientist"], 0.421875);
+    }
+}
+
+#[test]
 fn great_person_eras_offer_prices_and_patronage_follow_stock_rules() {
     let (mut game, _, _) = scientist_game(95_007);
 
