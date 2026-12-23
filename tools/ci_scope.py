@@ -40,6 +40,13 @@ FAST_PREFIXES = ("docs/", "tools/", "beta/")
 # reads every Rust source and fails unless this is exactly that list.
 SITE_FILES_RUST_READS = frozenset(("beta/_worker.js", "beta/shim.js"))
 
+# The records the site's charts are drawn from that are kept in the tree. The
+# rest of ``data/`` is the game's rules and the engine's own files, so each
+# folder and file is spelled out. The same test fails when a Rust source
+# names one.
+SITE_DATA = ("data/interpretability/", "data/performance/", "data/research/")
+SITE_DATA_FILES = frozenset(("data/chronology.json", "data/tournaments.json"))
+
 # ★ A workflow that exists to measure something on a runner, on a draft pull
 # request that is closed with its figures and never merged
 # (`docs/VERSION_CONTROL.md`, "An experiment on a runner"). Every push to one
@@ -72,6 +79,9 @@ def is_fast_path(path: str) -> bool:
         return False
     if normalized.startswith(FAST_PREFIXES):
         return posixpath.normpath(normalized) not in SITE_FILES_RUST_READS
+    # Only as Git spells it: `data/research/../rules.json` is refused above.
+    if normalized.startswith(SITE_DATA) or normalized in SITE_DATA_FILES:
+        return normalized.endswith(".json")
     if EXPERIMENT_WORKFLOW.fullmatch(normalized):
         return True
     return "/" not in normalized and normalized.endswith(".md")
