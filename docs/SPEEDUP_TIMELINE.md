@@ -768,7 +768,11 @@ Over each chart stands the pace its readings have kept
 (`speedup_timeline.pace`): how many times faster the newest is than the
 first, over how long, and from a week's span up the time in which a game's
 time halves at that pace. Readings within two parts in a hundred of each
-other are called steady.
+other are called steady. A pace that is over is not given as one still kept:
+a line that has got no faster for three weeks says since when, in place of
+its halving (`control_times.still`, for the computer control games and the
+benchmark hours), and a line that ended a fortnight before its chart says on
+which day.
 
 | Stop | What its chart draws |
 | --- | --- |

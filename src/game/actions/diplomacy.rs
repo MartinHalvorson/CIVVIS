@@ -1346,6 +1346,7 @@ impl Game {
             + alliance_favor
             + buildings
             + self.foreign_mission_favor(pid)
+            + self.tourism_favor(pid)
             + self.policy_effect(pid, crate::name!("diplomatic_favor_per_turn"))
             + self.policy_effect(pid, crate::name!("favor_per_broadcast_center"))
                 * self

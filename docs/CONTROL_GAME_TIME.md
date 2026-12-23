@@ -117,6 +117,7 @@ A day is the UTC day a game ended on.
 | The green line | The reading as it stood each day (`lately`): the middle game of the days the reading counted then, every game once, so its last point is the reading. Like the day's own line it stops where a stretch has no games. |
 | Faster than by hand | The seconds of a game played by hand (`data/performance/speedup_timeline.json`, its first stop) over the reading's middle game. |
 | When the record began | The same three over the first seven days of the record. |
+| No faster since | The first day of the weeks, back from the newest game, in which no week was slower than the weeks after it (`control_times.still`), and the fastest and slowest of those weeks at their medians. A week is slower when its median is more than 5 parts in a hundred over theirs and a rank-sum test puts it beyond luck (2.5 standard errors). Said from three weeks up, for a game and for a turn. |
 | Where the time goes | The middle setup, play and ending of the reading's clocked games, shown from three of them. While fewer games are clocked than the reading holds, the line says how many it is drawn from (`split_games`): the parts of a few games do not add up to the middle game of them all. |
 
 Percentiles are nearest rank on the games themselves, as the page's

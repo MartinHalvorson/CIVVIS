@@ -57,6 +57,7 @@ mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
 mod previewed_cards;
+pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
@@ -276,6 +277,10 @@ pub struct Plot {
     pub flooded: Option<bool>,
     #[serde(default)]
     pub submerged: Option<bool>,
+    /// The turn this plot's fallout is gone (`GetFalloutTurnsRemaining` plus the
+    /// turn it was read). Absent on clean ground and on older exports.
+    #[serde(default)]
+    pub fo: Option<u32>,
     /// Appeal as the host counts it (`Plot:GetAppeal`, the shipped
     /// PlotToolTip's read). The board derives appeal from its own six
     /// neighbours and cannot see a wonder's +2 in fog, a Governor's promotion
@@ -3728,9 +3733,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_promotions = refused_promotions_through(path, turn);
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
-    let used = great_people_used::through(path, &raw, best_start);
-    state.great_people_used = great_people_used::names(&used);
-    state.great_people_used_at = great_people_used::places(&used);
+    great_people_used::through(path, &raw, best_start).record_on(&mut state);
     state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
@@ -8044,6 +8047,7 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
             if let Some(submerged) = plot.submerged {
                 tile.submerged = submerged;
             }
+            tile.fallout_until = plot.fo.unwrap_or(0);
         }
     }
 }
@@ -10654,6 +10658,9 @@ mod ruined_center_tests;
 
 #[cfg(test)]
 mod flood_state_tests;
+
+#[cfg(test)]
+mod fallout_tests;
 
 #[cfg(test)]
 mod war_type_permission_tests;
