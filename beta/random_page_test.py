@@ -1538,7 +1538,7 @@ class Answered(InChrome):
         self.assertEqual(says["volume"], "Enough games to read, ten a week: Religious (20 in the last two weeks). Too few: Science (12).")
 
     def test_no_pick_empties_every_chart(self):
-        """Self-play was a pick until 2026-12-23, and sixteen charts then said
+        """Self-play was a pick until 2026-12-23, and fourteen charts then said
         its seats record none of their marks."""
         self.said(8)
         picks = "[...document.querySelectorAll('#rnd-civ-f-games button')].map((b) => b.textContent)"

@@ -110,9 +110,10 @@ def lessons(games: dict, batches: list[dict], civs: dict[str, dict], seats: list
     games of each set give an early third city another edge (1.4 in log odds
     by turn 40 with Diplomatic off, 0.6 with every victory allowed), but on
     2026-12-23 a real game read against its own set's edges, off 500 games
-    of each, was foretold no better: log likelihood -335.4 for a third city
-    against -333.1 for the edges together, and the same within 0.7 for a
-    second city and a religion. The hours keep the sets apart from that day
+    of each, was foretold no better: over no edge at all, the log likelihood
+    rose 6.2 for a third city where the edges together raise it 9.1, 2.4
+    against 3.0 for a second and 0.5 against 1.2 for a religion. The hours
+    keep the sets apart from that day
     (`seats_allowed`, `tools/self_play_hour.py`), to try again on more."""
     at = {field: i for i, field in enumerate(games["fields"])}
     first = datetime.date.fromisoformat(games["first"])
