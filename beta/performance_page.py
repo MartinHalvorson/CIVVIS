@@ -338,18 +338,19 @@ def videos(listed: object) -> list[dict]:
 
 
 def path(source: pathlib.Path) -> dict | None:
-    """The path through one game, for the page: `readings`, oldest first,
-    and the newest reading's steps by kind. `None` when the revision has no
+    """The path through one game, for the page: `readings`, oldest build first,
+    and the newest build's steps by kind. `None` when the revision has no
     ledger, or one that cannot be read.
 
     A reading has the day it was `taken`, the `build` it was taken on (ten
-    characters of the commit), the `games` it is the mean of, their `turns`,
+    characters of the commit) and the day that was `built`, the `games` it is the mean of, their `turns`,
     the `steps` of the path and the `bytes` it takes written down, `kept`,
     the steps there would be with each unit's walk as one step, and `saved`,
     the steps that would save (`kept + saved` is `steps`). Where the reading
     has them it has the `instructions` the game took and the
     `replay_instructions` the same path took with no agent deciding, with
-    `replay_share`, the second over the first.
+    `replay_share`, the second over the first. `steps_error` and
+    `instructions_error` are the standard errors of those two means.
 
     `kinds` are the newest reading's steps by kind, most first, the
     `PATH_KINDS` most common by name and the rest as one row (`rest: true`,
@@ -360,12 +361,14 @@ def path(source: pathlib.Path) -> dict | None:
     try:
         book = json.loads((source / PATH).read_text(encoding="utf-8"))
         readings = []
-        for taken in sorted(book["readings"], key=lambda reading: reading["taken"]):
+        in_order = sorted(book["readings"], key=lambda reading: reading.get("built") or reading["taken"])
+        for taken in in_order:
             steps, saved = int(taken["steps"]), int(taken["hops"]) - int(taken["walks"])
             if steps <= 0 or saved < 0 or saved > steps:
                 raise ValueError("a reading whose steps do not add up")
             row = {
                 "taken": str(taken["taken"])[:10],
+                "built": str(taken.get("built") or taken["taken"])[:10],
                 "build": str(taken.get("build") or "")[:10],
                 "games": int(taken["games"]),
                 "turns": float(taken["turns"]),
@@ -380,10 +383,11 @@ def path(source: pathlib.Path) -> dict | None:
                     replay_instructions=int(taken["replay_instructions"]),
                     replay_share=round(taken["replay_instructions"] / taken["instructions"], 4),
                 )
+            row.update({key: int(taken[key]) for key in ("steps_error", "instructions_error") if taken.get(key)})
             readings.append(row)
         if not readings:
             return None
-        newest = sorted(book["readings"], key=lambda reading: reading["taken"])[-1]
+        newest = in_order[-1]
         counted = sorted(newest["kinds"].items(), key=lambda pair: -pair[1])
         kinds = []
         for kind, count in counted[:PATH_KINDS]:
