@@ -5,9 +5,19 @@ use super::*;
 pub(super) struct Breach {
     pub(super) city: u32,
     wall_near_completion: bool,
+    /// `bastions-before-the-breach`: no city is damaged yet.
+    pub(super) early: bool,
 }
 
 impl Breach {
+    pub(super) fn expected(city: u32) -> Self {
+        Self {
+            city,
+            wall_near_completion: false,
+            early: true,
+        }
+    }
+
     // Emergency wall orders come *after* the policy pass. On Islands
     // five cities, including Washington, started their first walls at
     // once in response to the attack on unwalled Charleston. Protect that
@@ -40,6 +50,11 @@ impl Breach {
     }
 
     pub(super) fn can_replace(&self, g: &Game, card: &Name, capital_limes: bool) -> bool {
+        if self.early
+            && AdvancedAi::bastions_may_displace_early(g, g.cities[&self.city].owner, card)
+        {
+            return true;
+        }
         g.rules.policies[card].slot == "military"
             && match card.as_str() {
                 "limes" => {
@@ -137,6 +152,7 @@ impl AdvancedAi {
             breach = Some(Breach {
                 city: cid,
                 wall_near_completion,
+                early: false,
             });
             if wall_near_completion {
                 break;

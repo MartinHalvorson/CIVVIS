@@ -209,12 +209,23 @@ impl AdvancedAi {
         // the capital or a front city at war with a stronger major takes the
         // duel goal's slot. `None` with the gene off. See
         // `advanced/war_learns_the_castle.rs`.
-        let war_castle_goal = if duel_capital_walls_goal.is_none() {
-            self.war_castle_research(g, pid)
+        // `one-modern-soldier-lifts-every-city`: the unlock of the one soldier
+        // that raises every city goes ahead of one city's next walls. `None`
+        // with the gene off.
+        let modern_soldier_goal = if duel_capital_walls_goal.is_none() {
+            self.modern_soldier_research(g, pid)
         } else {
             None
         };
-        let duel_capital_walls_goal = duel_capital_walls_goal.or(war_castle_goal);
+        let war_castle_goal =
+            if duel_capital_walls_goal.is_none() && modern_soldier_goal.is_none() {
+                self.war_castle_research(g, pid)
+            } else {
+                None
+            };
+        let duel_capital_walls_goal = duel_capital_walls_goal
+            .or(modern_soldier_goal)
+            .or(war_castle_goal);
         if g.players[pid].research.is_none()
             || revealed_launch_switch.is_some()
             || walls_switch.is_some()
@@ -1007,6 +1018,8 @@ impl AdvancedAi {
                                         .unwrap_or_default(),
                                     window.turns,
                                 )
+                            } else if modern_soldier_goal.as_deref() == Some(goal) {
+                                "one-modern-soldier-lifts-every-city: it unlocks a soldier stronger than any we owned, and every city defends with that strength".to_string()
                             } else if war_castle_goal.as_deref() == Some(goal) {
                                 "war-learns-the-castle: the next wall tier for the capital or a front city, at war with a major fielding at least our power".to_string()
                             } else if duel_capital_walls_goal.as_deref() == Some(goal) {

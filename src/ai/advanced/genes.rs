@@ -3694,6 +3694,11 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // Bastions was known on three quarters of the threatened Emperor+
+    // city-turns against RHAI and in use on about a fifth: the breach rule
+    // waits for a damaged city. Opt-in; see
+    // `advanced/policies/bastions_before_the_breach.rs`.
+    Gene { tag: "bastions-before-the-breach", field: "bastions_before_the_breach", kind: Kind::OptIn, enable: AdvancedAi::enable_bastions_before_the_breach, disable: AdvancedAi::disable_bastions_before_the_breach },
     // ---- append: c-d ------------------------------------------------
     // `diplomat-budgets-the-congress`: evaluates `world_leader` first for
     // Diplomatic seats, uses the 1-vote `B:self` gambit when outvoted as DVP
@@ -4688,6 +4693,11 @@ pub const GENES: &[Gene] = &[
     // claim still takes the empire's first Campus through the hold. Opt-in;
     // see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
     Gene { tag: "outgrown-hold-lets-the-first-campus-through", field: "outgrown_hold_lets_the_first_campus_through", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_hold_lets_the_first_campus_through, disable: AdvancedAi::disable_outgrown_hold_lets_the_first_campus_through },
+    // City strength decides sieges (10,086 live city-turns, z 6.9), and every
+    // city defends with the strongest unit we ever owned. One Pikeman lifts
+    // them all, six turns of research away on 18% of threatened turns t60-100.
+    // Opt-in; see `advanced/one_modern_soldier_lifts_every_city.rs`.
+    Gene { tag: "one-modern-soldier-lifts-every-city", field: "one_modern_soldier_lifts_every_city", kind: Kind::OptIn, enable: AdvancedAi::enable_one_modern_soldier_lifts_every_city, disable: AdvancedAi::disable_one_modern_soldier_lifts_every_city },
     // ---- append: p-r ------------------------------------------------
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder

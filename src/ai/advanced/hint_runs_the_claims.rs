@@ -296,6 +296,8 @@ impl AdvancedAi {
         self.claim_walls_for_the_war_front(g, pid);
         // `raided-city-builds-its-walls`: no-op with the gene off.
         self.claim_raided_city_walls(g, pid);
+        // `one-modern-soldier-lifts-every-city`: no-op with the gene off.
+        self.claim_one_modern_soldier(g, pid);
         self.mobilize_surprise_defense_production(g, pid);
         self.redirect_unsafe_city_queue_for_defense(g, pid, plan.threatened_city);
     }

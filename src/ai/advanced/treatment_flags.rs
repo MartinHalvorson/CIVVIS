@@ -1094,6 +1094,12 @@ impl AdvancedAi {
         /// Opt-in gene `watched-capital-trains-its-defender`; see
         /// `advanced/watched_capital_trains_its_defender.rs`.
         watched_capital_trains_its_defender => enable_watched_capital_trains_its_defender, disable_watched_capital_trains_its_defender;
+        /// Opt-in gene `one-modern-soldier-lifts-every-city`; see
+        /// `advanced/one_modern_soldier_lifts_every_city.rs`.
+        one_modern_soldier_lifts_every_city => enable_one_modern_soldier_lifts_every_city, disable_one_modern_soldier_lifts_every_city;
+        /// Opt-in gene `bastions-before-the-breach`; see
+        /// `advanced/policies/bastions_before_the_breach.rs`.
+        bastions_before_the_breach => enable_bastions_before_the_breach, disable_bastions_before_the_breach;
         /// Opt-in gene `walls-for-the-war-front`; see
         /// `advanced/walls_for_the_war_front.rs`.
         walls_for_the_war_front => enable_walls_for_the_war_front, disable_walls_for_the_war_front;

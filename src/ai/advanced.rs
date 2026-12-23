@@ -9046,6 +9046,15 @@ pub struct AdvancedAi {
     /// defender. See `advanced/watched_capital_trains_its_defender.rs`.
     /// Off by default.
     watched_capital_trains_its_defender: bool,
+    /// `one-modern-soldier-lifts-every-city`: at war with a major or watched
+    /// by a stronger one, train (or research) the one soldier whose strength
+    /// raises every city's defence. See
+    /// `advanced/one_modern_soldier_lifts_every_city.rs`. Off by default.
+    one_modern_soldier_lifts_every_city: bool,
+    /// `bastions-before-the-breach`: Bastions once a stronger major is at war
+    /// with us, before a city is damaged. See
+    /// `advanced/policies/bastions_before_the_breach.rs`. Off by default.
+    bastions_before_the_breach: bool,
     /// `tribute-buys-the-friendship-2`: version one's tribute, aimed past
     /// the line where the host must turn an Unfriendly leader Neutral and
     /// paid from the whole treasury. See
@@ -9527,6 +9536,9 @@ mod watched_capital_keeps_its_defender_gold;
 /// `watched-capital-trains-its-defender`: see
 /// `advanced/watched_capital_trains_its_defender.rs`.
 mod watched_capital_trains_its_defender;
+/// `one-modern-soldier-lifts-every-city`: see
+/// `advanced/one_modern_soldier_lifts_every_city.rs`.
+mod one_modern_soldier_lifts_every_city;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
 mod defence_holds;
@@ -24596,6 +24608,9 @@ impl AdvancedAi {
         // `raided-city-builds-its-walls`: see
         // `advanced/raided_city_builds_its_walls.rs`.
         self.claim_raided_city_walls(g, pid);
+        // `one-modern-soldier-lifts-every-city`: no-op with the gene off. See
+        // `advanced/one_modern_soldier_lifts_every_city.rs`.
+        self.claim_one_modern_soldier(g, pid);
         // Both production governors feed this handoff. Uruk's native turn
         // delegated to the basic governor, even though the seat targeted
         // Domination. Leave selected walls and paid work alone.

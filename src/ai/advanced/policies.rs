@@ -216,6 +216,7 @@ impl HeldPoliciesSnapshot {
 }
 
 mod bastions;
+mod bastions_before_the_breach;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
 
@@ -1356,12 +1357,18 @@ impl AdvancedAi {
             Self::bastions_window(g, pid)
         } else {
             None
-        };
+        }
+        // `bastions-before-the-breach`: `None` with the gene off.
+        .or_else(|| self.bastions_before_the_breach(g, pid));
         if let Some(front) = &bastions {
             passes.retain(|(_, card)| *card != "bastions");
             passes.push((passes.len(), "bastions"));
             think!(self.journal(), Policies, Detail, "Bastions for {}", g.cities[&front.city].name;
-                   "a visible enemy army is still beside a breached city or badly damaged walls");
+                   "{}", if front.early {
+                       "bastions-before-the-breach: a stronger major is at war with us or its soldiers are near"
+                   } else {
+                       "a visible enemy army is still beside a breached city or badly damaged walls"
+                   });
         }
         let wanted = passes.len();
         for (rank, card) in passes {
