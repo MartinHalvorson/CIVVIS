@@ -19,6 +19,7 @@ mod duel_land_tech;
 mod duel_ranged_defense;
 mod host_offer;
 mod native_three_seat_defender;
+mod recorded_history;
 mod walls_interrupt;
 
 impl AdvancedAi {
@@ -1294,7 +1295,8 @@ impl AdvancedAi {
                         .filter(|civic| self.civic_leads_to(g, civic, goal))
                         .cloned()
                         .collect();
-                    return self.beeline_step(g, pid, civic_objective, &steps, false);
+                    let pick = self.beeline_step(g, pid, civic_objective, &steps, false);
+                    return self.history_before_theology(g, pid, objective, goal, &steps, pick);
                 }
                 available
                     .iter()
