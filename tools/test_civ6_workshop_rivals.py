@@ -483,6 +483,10 @@ class NativeLists(unittest.TestCase):
         CREATE TABLE BuildingReplaces(CivUniqueBuildingType, ReplacesBuildingType);
         CREATE TABLE UnitReplaces(CivUniqueUnitType, ReplacesUnitType);
         CREATE TABLE TriggeredBehaviorTrees(TriggerType PRIMARY KEY);
+        CREATE TABLE BehaviorTreeNodes(TreeName, NodeId, JumpTo DEFAULT 0, NodeType, PrimaryKey INTEGER PRIMARY KEY);
+        CREATE TABLE TreeData(DefnId, NodeId, TreeName, Tag, DefaultData, UniqueId INTEGER PRIMARY KEY);
+        INSERT INTO BehaviorTreeNodes VALUES ('Simple City Tree',0,2,'Concurrent',593), ('Simple City Tree',1,0,'City Attack',594);
+        INSERT INTO TreeData VALUES (0,0,'Simple City Tree',NULL,'3',1182), (0,1,'Simple City Tree',NULL,'UNITTYPE_SIEGE',1183);
         CREATE TABLE Leaders(LeaderType PRIMARY KEY, Name, InheritFrom);
         CREATE TABLE Requirements(RequirementId PRIMARY KEY, RequirementType);
         CREATE TABLE RequirementArguments(RequirementId, Name, Value, PRIMARY KEY(RequirementId, Name));
@@ -510,6 +514,46 @@ class NativeLists(unittest.TestCase):
             self.assertNotIn("PseudoYields", lists)
             for table in ("Strategy_Priorities", "AiListTypes"):
                 self.assertEqual(db.execute(f"SELECT ListType FROM {table} EXCEPT SELECT ListType FROM AiLists").fetchall(), [], table)
+
+    def test_bids_hang_in_the_tree_every_city_runs(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            db.executescript(rivals.files()["CivvisPriorities.sql"])
+            db.executescript(rivals.trial_files()["CivvisTrialPriorities.sql"])
+            tree = db.execute("SELECT NodeId, JumpTo, NodeType FROM BehaviorTreeNodes "
+                              "WHERE TreeName = 'Simple City Tree' ORDER BY NodeId").fetchall()
+            branches = 2 * len(rivals.orders.BIDS)  # this build's and a trial build's beside it
+            self.assertEqual([node for node, _, _ in tree], list(range(2 + 4 * branches)))
+            self.assertEqual(tree[:2], [(0, len(tree), "Concurrent"), (1, 0, "City Attack")])
+            for first in range(2, len(tree), 4):
+                self.assertEqual(tree[first:first + 4], [
+                    (first, first + 4, "Sequence"), (first + 1, 0, "LUA Script Condition"),
+                    (first + 2, first + 4, "Contract Manager Decorator"), (first + 3, 0, "Build Unit")])
+            data = {}
+            for node, defn, tag, value in db.execute("SELECT NodeId, DefnId, Tag, DefaultData FROM TreeData"):
+                data[node, defn] = (tag, value)
+            # The tree fails, and with it the city's own attack, once too many branches do.
+            self.assertGreater(int(data[0, 0][1]), branches)
+            contracts, asked = set(), set()
+            for first in range(2, len(tree), 4):
+                asked.add(data[first + 1, 0][1])
+                contracts.add(data[first + 2, 0][0])
+                self.assertEqual(data[first + 2, 0], data[first + 3, 4], "the bid the branch waits for is the one it makes")
+                item, building = data[first + 3, 1]
+                self.assertTrue(item and building.startswith("BUILDING_"), "a list needs its tag and its default")
+                self.assertGreater(int(data[first + 3, 8][1]), 142, "more than a Builder's usual bid")
+            self.assertEqual((len(contracts), len(asked)), (branches, branches), "no two branches share a bid")
+            scripts = rivals.files()["CivvisRivals.lua"] + rivals.trial_files()["CivvisTrialRivals.lua"]
+            for name in asked:
+                self.assertIn(f'"{name.rsplit("_", 1)[0]}_" .. name', scripts)
+
+    def test_a_ruleset_without_that_tree_still_loads(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            db.execute("DELETE FROM BehaviorTreeNodes")
+            db.execute("DELETE FROM TreeData")
+            db.executescript(rivals.orders.sql())
+            self.assertEqual(db.execute("SELECT (SELECT count(*) FROM BehaviorTreeNodes) + (SELECT count(*) FROM TreeData)").fetchone(), (0,))
 
     def test_ruleset_filter_and_special_replacements(self):
         shipped = set(json.loads((rivals.DATA / "civ6_type_names.json").read_text(encoding="utf-8")))

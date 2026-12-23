@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from civ6_control import install
-from . import levers, priorities  # noqa: F401 (levers: read as rivals.levers)
+from . import levers, orders, priorities  # noqa: F401 (levers: read as rivals.levers)
 
 SOURCE = Path(__file__).resolve().parent
 DATA = SOURCE.parents[2] / "data"
@@ -101,20 +101,21 @@ def files() -> dict[str, str]:
         return (SOURCE / name).read_text(encoding="utf-8")
 
     pace = "local windows = " + install.lua_value(windows()) + "\n" + source("Pace.lua")
+    bids = f"local bids, bidStands = {install.lua_value(orders.BIDS)}, {orders.STANDS}\n"
     game = "\n".join([
         pace,
         "local ratings = " + install.lua_value(ratings()),
         "local conditions = " + install.lua_value(list(priorities.PRIORITIES)),
-        source("Plan.lua"), source("Observe.lua"), source("Research.lua"), source("Civics.lua"),
-        source("Coalition.lua"), source("CivvisRivals.lua"),
+        source("Plan.lua"), bids + source("Observe.lua"), source("Research.lua"), source("Civics.lua"),
+        source("Coalition.lua"), source("CivvisRivals.lua").replace("--[[Orders.lua]]", source("Orders.lua")),
     ])
     payload = {
         MANIFEST: source(MANIFEST),
         "CivvisSetup.sql": source("CivvisSetup.sql"),
-        "CivvisPriorities.sql": priorities.sql(),
+        "CivvisPriorities.sql": priorities.sql() + orders.sql() + "\n",
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
-        "CivvisReport.lua": pace + source("Observe.lua") + source("CivvisReport.lua"),
+        "CivvisReport.lua": pace + bids + source("Observe.lua") + source("CivvisReport.lua"),
     }
     # Which build a game played, read back from inside it by the strength test.
     # Hashed before the line is added: a file cannot hold its own digest.

@@ -155,6 +155,15 @@ local function cities(s, player, teamFaiths)
             -- The actual city queue checks wonder placement and prerequisites.
             s.statueReady = current == statue.Hash or read(queue, "CanProduce", false, statue.Hash, false, true)
         end
+        -- The building a finished district waits for (Orders.lua). The queue knows
+        -- the district, the technology and what stands there already.
+        for name in pairs(bids) do
+            local info = GameInfo.Buildings["BUILDING_" .. name]
+            if info and info.Hash and current ~= info.Hash
+                and read(queue, "CanProduce", false, info.Hash, false, true) == true then
+                s.lacks[name] = (s.lacks[name] or 0) + 1
+            end
+        end
         local buildings = read(city, "GetBuildings")
         for _, index in ipairs(templeTypes) do
             if read(buildings, "HasBuilding", false, index) and not read(buildings, "IsPillaged", false, index) then
@@ -423,7 +432,7 @@ local function observe(id, religion)
     local net = read(treasury, "GetGoldYield", 0) - read(treasury, "GetTotalMaintenance", 0)
     local s = {
         troops = 0, spies = 0, walkers = 0, navy = 0, coast = 0, cities = 0, temples = 0,
-        sites = 0, theaters = 0, campuses = 0, spaceports = 0,
+        sites = 0, theaters = 0, campuses = 0, spaceports = 0, lacks = {},
         science = read(player:GetTechs(), "GetScienceYield", 0),
         culture = read(player:GetCulture(), "GetCultureYield", 0),
         tourism = read(stats, "GetTourism", 0), dvp = read(stats, "GetDiplomaticVictoryPoints", 0),

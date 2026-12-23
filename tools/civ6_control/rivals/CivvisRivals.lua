@@ -146,7 +146,9 @@ local function assess(player, turn)
     s.mode, s.enabled, s.goal = config.mode, config.enabled, config.goal
     s.dealt = raceOpen and config.openings[id]
     s.duel, s.seats, s.seat, s.seed = config.duel, config.seats, config.seat[id] or 0, config.seed
-    return plan(s, old)
+    local choice = plan(s, old)
+    choice.lacks = s.lacks
+    return choice
 end
 
 local function current(id)
@@ -182,7 +184,9 @@ local function active(id, threshold)
     return yes
 end
 
+--[[Orders.lua]]
 if civvisGame then
+    takeBids()
     if ExposedMembers then
         -- Never expose a seat ID, the number of opponents or their decisions.
         ExposedMembers.CivvisRivalsStatus = function()

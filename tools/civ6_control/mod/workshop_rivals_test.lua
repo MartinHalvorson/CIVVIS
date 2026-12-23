@@ -101,7 +101,9 @@ local function world(mode, multiplayer, hotseat)
         print=function(...) error(table.concat({...}," ")) end}, {__index=_G})
     h.env, h.p, h.players, h.info = env, players[1], players, info
     function h:load()
-        env.GameEvents={CivvisRivalsActive=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
+        env.GameEvents={CivvisRivalsActive=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal(),
+            PlayerTurnStarted=signal()}
+        for name in source("CivvisPriorities.sql"):gmatch("'(CivvisRivalsBid_[A-Z_]+)'") do env.GameEvents[name]=signal() end
         local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose", "CivvisRivals.lua"))
         setfenv(run,env)
         self.plan, self.conditions, self.observe, self.windows, self.reference, self.choose = run()
@@ -896,6 +898,48 @@ do
         row:next()
         assert(row:active(1,"DENY_VOTE")==(points==12))
     end
+end
+
+-- A rival asks for the building a finished district waits for, as often as it has
+-- cities that could start it and no oftener.
+do
+    local row=world("moonshot")
+    local library={Hash=301}
+    row.info.Buildings.BUILDING_LIBRARY=library
+    row:load()
+    local events=row.env.GameEvents
+    local function city()
+        local c={able=true}
+        c.queue={GetCurrentProductionTypeHash=function() return c.making end,
+            CanProduce=function(_,hash) return hash==library.Hash and c.able end}
+        local made=row:addCity()
+        made.GetBuildQueue=constant(c.queue)
+        return c
+    end
+    local first,second,third=city(),city(),city()
+    third.able=false -- no Campus, or a Library already
+    -- The game asks once for every city, and says neither which nor whose.
+    local function ask(id)
+        events.PlayerTurnStarted(id)
+        local yes=0
+        for _=1,3 do if events.CivvisRivalsBid_LIBRARY({}) then yes=yes+1 end end
+        return yes
+    end
+    assert(events.CivvisRivalsBid_LIBRARY({})==false,"nobody's turn yet")
+    assert(ask(1)==2,"one bid for each of two cities")
+    assert(ask(1)==0,"both stand")
+    assert(ask(0)==0 and ask(6)==0 and ask(9)==0,"a human, a city-state and nobody at all")
+    row.turn=row.turn+1
+    first.making=library.Hash
+    assert(ask(1)==0,"one is being built, the other bid still stands")
+    row.turn=row.turn+1
+    first.making,first.able,third.able=nil,false,true
+    assert(ask(1)==1,"a third city has finished its Campus")
+    row.turn=row.turn+8
+    assert(ask(1)==2,"a bid nobody took is made again")
+    row.env.ExposedMembers.CivvisAiFixOnly=",2,"
+    row.turn=row.turn+20
+    assert(ask(1)==0,"a seat left to the game's own AI")
 end
 
 -- Everybody turns on whoever is about to win: no new friendship from a third of
