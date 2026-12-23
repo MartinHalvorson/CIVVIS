@@ -113,6 +113,13 @@ class ThePage(unittest.TestCase):
 
 
 class TheCharts(unittest.TestCase):
+    def test_the_widest_self_play_window_is_not_called_every_game(self):
+        """It is a sample, one timed hour in about every six, as Win
+        Analytics says of the same games; those against the AI are not."""
+        for kind, said in (("self_play", "All"), ("ai", "Every game")):
+            control = PAGE[PAGE.index(f'id="res-window-{kind}"'):].split("</div>")[0]
+            self.assertIn(f'data-window="all" aria-pressed="false">{said}</button>', control)
+
     def test_the_groups_stand_in_the_order_of_charts(self):
         self.assertEqual(re.findall(r'<section class="rnd-group rnd-([a-z]+)"', PAGE), [g[0] for g in GROUPS])
 

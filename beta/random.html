@@ -1516,7 +1516,7 @@
               <button type="button" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
               <button type="button" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
               <button type="button" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
-              <button type="button" data-window="all" aria-pressed="false">Every game</button>
+              <button type="button" data-window="all" aria-pressed="false">All</button>
             </div>
           </div>
           <div class="res-control" role="group" aria-label="Turns per span">
@@ -2283,7 +2283,6 @@
         const newest = Math.max(...batches.map((b) => isoDay(b.to)));
         const kept = pick.days === "all" ? batches : batches.filter((b) => isoDay(b.to) > newest - Number(pick.days));
         for (const b of kept) out.games += b.seats;
-        out.batches = kept.length;
         out.from = kept.length ? kept.map((b) => b.from).sort()[0] : null;
         out.to = kept.length ? kept.map((b) => b.to).sort().slice(-1)[0] : null;
         return out;
@@ -4231,7 +4230,7 @@
       const c = counted();
       const span = c.from && c.to ? " · " + days(c) : "";
       document.getElementById("rnd-civ-counted").textContent = pick.games === "self"
-        ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(c.batches, "batch", "batches") + span + " · par 16.7%, one seat in six"
+        ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " · par 16.7%, one seat in six"
         : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span
           + (ALLOWED[pick.diplo] ? " · " + ALLOWED[pick.diplo] : "")
           + " · CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
