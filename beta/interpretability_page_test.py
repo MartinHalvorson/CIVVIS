@@ -681,6 +681,36 @@ class ThePage(unittest.TestCase):
             self.assertRegex(SCRIPT, rf'\b{measure}: "')
 
 
+class TheCongressTrial(unittest.TestCase):
+    def test_only_the_deals_both_logs_finished_are_counted(self):
+        def log(path: pathlib.Path, games: dict) -> pathlib.Path:
+            rows = [{"kind": "header", "genes": []}, *({"seed": deal, "seat": seat, "victory": won} for deal, (won, seats) in games.items() for seat in range(seats))]
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            return path
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+            root = pathlib.Path(tmp)
+            moving = log(root / "on.jsonl", {7: ("diplomatic", 6), 8: ("diplomatic", 6), 9: ("culture", 6), 10: ("science", 6), 11: ("science", 4)})
+            still = log(root / "off.jsonl", {7: ("science", 6), 8: ("diplomatic", 6), 9: ("culture", 6), 11: ("diplomatic", 6)})
+            out = root / interpretability_page.VOTES
+            out.parent.mkdir(parents=True)
+            self.assertEqual(interpretability_page.main(["", "--votes", str(moving), str(still), "abc1234", str(out)]), 0)
+            held = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual((held["games"], held["first_seed"], held["commit"]), (3, 7, "abc1234"))
+            self.assertEqual({way: {name: n for name, n in held[way].items() if n} for way in ("moving", "still")},
+                             {"moving": {"diplomatic": 2, "culture": 1}, "still": {"science": 1, "diplomatic": 1, "culture": 1}})
+            self.assertEqual(interpretability_page.votes(root, "2026-12-15"), {"since": "2026-12-15", "moving": [2, 3], "still": [1, 3]})
+            # A batch from before the votes moved is not explained by it.
+            self.assertIsNone(interpretability_page.votes(root, "2026-12-14"))
+            self.assertIsNone(interpretability_page.votes(root / "none", "2026-12-20"))
+
+    def test_this_trees_trial_is_whole(self):
+        held = json.loads((ROOT / interpretability_page.VOTES).read_text(encoding="utf-8"))
+        self.assertEqual(held["since"], interpretability_page.VOTES_SINCE)
+        self.assertGreaterEqual(held["games"], 100)
+        for way in ("moving", "still"):
+            self.assertEqual((list(held[way]), sum(held[way].values())), (interpretability_page.VICTORIES, held["games"]), way)
+
+
 class Drawn(unittest.TestCase):
     """The page in a browser, on made plans and a made pool of rules:
     two hundred that read what chance would give, two that help, one that
@@ -743,13 +773,13 @@ class Drawn(unittest.TestCase):
         shutil.rmtree(cls.stage, ignore_errors=True)
         shutil.rmtree(cls.profile, ignore_errors=True)
 
-    def opened(self, width: int) -> None:
+    def opened(self, width: int, page: str | None = None) -> None:
         if not self.chrome:
             self.skipTest("no Chrome on this machine to open the page in")
         self.dev.call("Emulation.setDeviceMetricsOverride",
                       {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
         # An address of its own, so that the page before it is never read.
-        address = f"{self.address}?{time.time()}"
+        address = f"{page or self.address}?{time.time()}"
         self.dev.call("Page.navigate", {"url": address})
         ready = "document.readyState === 'complete' && location.href === %s && !!document.querySelector('#int-genes-plot svg')" % json.dumps(address)
         deadline = time.time() + 20
@@ -790,6 +820,36 @@ class Drawn(unittest.TestCase):
             # Rules that do nothing pile up to the hill drawn for them.
             pile = min(top for left, top, right, bottom in drawn["dots"])
             self.assertAlmostEqual(drawn["base"] - pile, drawn["base"] - drawn["hill"][1], delta=0.25 * drawn["base"])
+
+    def test_the_strongest_rules_keep_their_names_where_names_are_long(self):
+        # The names and worths of 2026-12-23. The first runs back over the
+        # second's dot: the second-best rule of the page had no name on it.
+        rows = [["lane-delegates-production-2", 1, 5.9], ["builders-work-through-raiders", 1, 4.77], ["production-first", 1, 3.92],
+                ["diplo-seat-wonder-claim", 1, 3.8], ["settler-never-idles", 1, 2.4], ["stalled-conquest-takes-science", 1, 2.05],
+                ["adaptive-early-victory", 1, 1.77], ["gold-buys-the-production-tile", 1, 1.65], ["diplo-seat-statue-is-the-finisher", 0, -1.07]]
+        rows = [[name, on, worth, 100.0 if worth > 0 else 0.0, "", 0.2, 0] for name, on, worth in rows]
+        idle = [row for row in self.record["genes"]["rows"] if row[0].startswith("idle-")]
+        made = sorted([*rows, *(row[:7] for row in idle)], key=lambda row: -row[2])
+        page = self.stage / "long.html"
+        page.write_text(interpretability_page.fill(PAGE, {**self.record, "genes": {**{key: value for key, value in self.record["genes"].items() if key != "apart"}, "rows": made}}), encoding="utf-8")
+        ranked = [row[0] for row in rows]
+        for width, least in ((1440, 9), (820, 9), (390, 5), (360, 4)):
+            self.opened(width, page.as_uri())
+            drawn = json.loads(self.read("""JSON.stringify((() => {
+                const root = document.querySelector("#int-genes-plot svg"), box = root.getBoundingClientRect();
+                const of = (node) => { const r = node.getBoundingClientRect(); return [r.left - box.left, r.top - box.top, r.right - box.left, r.bottom - box.top]; };
+                return { wide: box.width, dots: [...root.querySelectorAll('circle:not([fill="none"])')].map(of), staffs: [...root.querySelectorAll(".int-flag")].map(of),
+                         names: [...root.querySelectorAll(".int-mark-name")].map((n) => [n.textContent, ...of(n)]) };
+            })())"""))
+            names = {name: box for name, *box in drawn["names"]}
+            self.assertGreaterEqual(len(names), least, (width, sorted(names)))
+            self.assertEqual(len(drawn["staffs"]), len(names), width)
+            for name in (ranked[0], ranked[1], ranked[-1]):
+                self.assertIn(name, names, width)
+            for name, box in names.items():
+                self.assertTrue(0 <= box[0] and box[2] <= drawn["wide"] and box[1] >= 0, (width, name, box))
+                under = [*drawn["dots"], *drawn["staffs"], *(other for key, other in names.items() if key != name)]
+                self.assertEqual([other for other in under if box[0] < other[2] - 1 and other[0] + 1 < box[2] and box[1] + 2 < other[3] and other[1] < box[3] - 2], [], (width, name, box))
 
     def test_a_subject_is_the_average_of_its_rules_on_its_range(self):
         for width in (1440, 390):
@@ -1041,6 +1101,25 @@ class Drawn(unittest.TestCase):
         since = said[said.index("Since then, by aim: "):]
         self.assertEqual(re.findall(r"(its own choice|[A-Z][a-z]+) (rose|fell) from", since), [(name, way) for _, name, way in sorted(moved, reverse=True)])
         self.assertIn("The batch of " + before["began"], self.read("document.getElementById('int-aims-key').textContent"))
+
+    def test_the_page_says_what_made_nine_games_in_ten_end_by_diplomacy(self):
+        # The page told the jump, from 31% to 90%, and not its cause: every
+        # seat's World Congress votes began to move onto the winning side.
+        page = self.stage / "votes.html"
+        told = {"since": "2026-12-15", "moving": [140, 160], "still": [51, 160]}
+        for began, opens, moves in (("2026-12-11", "One change did it: since 2026-12-15 every seat", False), ("2026-12-16", "Since 2026-12-15 every seat", True)):
+            plans = {**self.plans, "began": "2026-12-23", "votes": told, "before": {**self.plans["before"], "began": began}}
+            page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": plans}), encoding="utf-8")
+            self.opened(1440, page.as_uri())
+            said = self.read("document.getElementById('int-aims-say').textContent")
+            self.assertIn(f" in the batch of {began}. {opens} moves its World Congress votes to the winning side, as CIVVIS\u2019s one seat does in Civilization VI. "
+                          "Played without it, 32% of the same games do. Above an even share", said)
+            # What each kind of seat gained or lost since is that change's
+            # doing too, unless the batch before is from after it.
+            self.assertEqual("by aim: " in said, moves, said)
+            # Where the Diplomatic victory is off there is nothing to explain.
+            self.read("document.querySelector('#int-rules [data-rule=\"diplomatic\"]').click()")
+            self.assertNotIn("World Congress", self.read("document.getElementById('int-aims-say').textContent"))
 
     def test_each_set_of_victories_is_drawn_and_compared_by_itself(self):
         # Over all the sets a Diplomatic seat fell from 33.8% to 19.1% when
