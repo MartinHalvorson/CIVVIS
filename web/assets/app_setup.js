@@ -2658,6 +2658,7 @@ function planetGpuOverlayBegin(gpu, spectator) {
   s.wonder.count = 0; s.wonderEdge.count = 0; s.wonderOnPage = false;
   s.citySheet = null; s.unitSheet = null; s.wonderSheet = null; s.rim = null;
   if (!leanEffects() || !spectator || !gpu || gpu.lost || !(gpu.width > 0 && gpu.height > 0)) return false;
+  if (mapLens && (mapLens === "settler" || planetLensWrites(gpu.map))) return false;
   if (sel || mapSearchQuery || mapSearchCivId || state?.arena_flags?.length ||
       unitIntelLayers().length || sitePick || routePreviewNow() || anim.blasts.length)
     return false;
@@ -3317,6 +3318,10 @@ function wonderPicture(feature, entries, scale) {
   const mean = (entries, of) => entries.reduce((sum, entry) => sum + of(entry), 0) / entries.length;
   drawPlanetNaturalWonders = function (cells, visible, spectator) {
     if (!planetGpuOverlayActive()) return paint(cells, visible, spectator);
+    if (mapLens) {   // the lens tints a wonder after it, on the page
+      planetGpuOverlayState.wonderOnPage = true;
+      return paint(cells, visible, spectator);
+    }
     const wonders = [...buildPlanetNaturalWonderPlacements(cells).values()].map(({feature, entries}) => ({
       feature, entries, scale: mean(entries, planetStrategicScale),
       x: mean(entries, entry => entry.center.x), y: mean(entries, entry => entry.center.y)}));
@@ -3335,6 +3340,137 @@ function wonderPicture(feature, entries, scale) {
       const half = pictures[index].half * scale;
       planetGpuOverlayQueueWonder(wonderPictureSheet, pictures[index], x - half, y - half, half * 2, half * 2);
     });
+  };
+}
+
+// ---- A lens on this globe
+//
+// A map lens used to stand the whole-globe path down, so the page painted every
+// tile's ground, coast and landmark again by hand on every frame, sixteen frames
+// a second on a slow computer where the plain map had thirty-one. Nothing on the
+// ground has changed under a lens: it lays one colour over each tile. That colour
+// travels with the tile (`iMark.zw`, unused until then) and the graphics processor
+// mixes it in last, over the ink and the landmarks, where the page laid it.
+//
+// What a lens writes (a number on a tile, a ring or a bar at a city, a continent's
+// name) stays on the page's canvas. Units and cities have to come out over it, and
+// the overlay's lie under that canvas, so a lens that writes has them painted by the
+// page (`planetLensWrites`). The Settler lens is only outlines, over the same ground.
+function planetLensTinted() {
+  return mapLens && mapLens !== "settler" && mapLens !== "empire" ? `${mapLens}|${RULES ? 1 : 0}` : "";
+}
+function planetLensHasValues() {
+  return mapLens === "appeal" || mapLens === "tourism" || Boolean(districtLensDistrict());
+}
+// The same number on a tile takes a cell this wide to be read.
+const PLANET_LENS_VALUE_INRADIUS = 6.5;
+function planetLensValuesFit(map) {
+  return planetCamera().radius * cam.scale * (map?.inradiusMax ?? Infinity) > PLANET_LENS_VALUE_INRADIUS;
+}
+function planetLensWrites(map) {
+  if (!mapLens || mapLens === "political" || mapLens === "government") return false;
+  return !planetLensHasValues() || planetLensValuesFit(map);
+}
+// Over the whole known world, not the side in view: the strongest tourism is what
+// the other tiles' colours are measured against, and they must not change as it turns.
+let planetLensSaid = {state: null, context: null};
+function planetLensContext() {
+  if (planetLensSaid.state !== state) planetLensSaid = {state, context: mapLensContext(state.map.tiles)};
+  return planetLensSaid.context;
+}
+// Each cell's tint, and `changed(index)` for every one that is not what it was.
+function planetLensTints(map, data, tiles, lens, changed) {
+  const context = lens ? planetLensContext() : null, packed = new Map();
+  for (let index = 0; index < tiles.length; index++) {
+    const at = index * 8 + 6, tile = tiles[index];
+    let colour = 0, alpha = 0;
+    if (lens && tile && !isNaturalWonder(tile.feature)) {
+      const style = lensTileStyle(tile, context);
+      if (style) {
+        colour = packed.get(style.fill);
+        if (colour === undefined) {
+          const [red, green, blue] = rgbOf(style.fill);
+          packed.set(style.fill, colour = red * 65536 + green * 256 + blue);
+        }
+        alpha = Math.fround(style.alpha);
+      }
+    }
+    if (data[at] === colour && data[at + 1] === alpha) continue;
+    data[at] = colour; data[at + 1] = alpha;
+    changed(index);
+  }
+}
+// Every known tile on this side of the world and where its centre falls: three
+// products each, with none of the corners `planetCells` projects.
+function planetLensCenters(visit = null) {
+  const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME, map = PLANET_GPU.map;
+  const {right, up, out} = planetViewBasis(camera), radius = camera.radius * scale, found = [];
+  for (let index = 0; index < map.cells.length; index++) {
+    const cell = map.cells[index], z = dot3(cell.center, out);
+    if (z <= -.03) continue;
+    const tile = TMAP.get(map.cellKeys[index]);
+    if (!tile) continue;
+    const center = {x: centerX + dot3(cell.center, right) * radius, y: centerY - dot3(cell.center, up) * radius, z};
+    if (visit) visit(tile, center, cell); else found.push({tile, center});
+  }
+  return found;
+}
+function drawPlanetLensValue(tile, center, inradius) {
+  if (!(inradius > PLANET_LENS_VALUE_INRADIUS)) return;
+  const value = lensTileValue(tile), alpha = cx.globalAlpha;
+  if (!value) return;
+  cx.globalAlpha = 1;
+  drawCityStrokedText(cx, value, center.x, center.y, 900, 8, "#fff7de", "#101514", 2.6, "middle", "Inter,sans-serif");
+  cx.globalAlpha = alpha;
+}
+function drawPlanetLensValues() {
+  if (!planetLensValuesFit(PLANET_GPU.map)) return;
+  const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME, radius = camera.radius * scale;
+  const context = planetLensContext();
+  planetLensCenters((tile, center, cell) => {
+    if (center.x < -40 || center.x > MAPW + 40 || center.y < -40 || center.y > MAPH + 40) return;
+    // Only a tile the lens colours says a number: the sea has an appeal too.
+    if (lensTileValue(tile) && lensTileStyle(tile, context))
+      drawPlanetLensValue(tile, center, planetCellInradiusFromCache(cell, center, camera, scale, centerX, centerY, radius));
+  });
+}
+// What a lens says under a city, hung from its top edge. The size follows the
+// city's cell, so it is asked for as the picture's own size with an outline to
+// match: three pictures of each label at most, however the globe turns.
+function drawLensCityText(text, x, y, scale) {
+  const size = 8.2 * scale, type = Math.max(8, Math.ceil(size));
+  drawCityStrokedText(cx, text, x, y, 850, size, "#fff5d9", "#07100e", 2.6 * type / 8.2, "top", "Inter,sans-serif");
+}
+// Whether a tile is within three of a city. The cities' places decide it, not the
+// turn, and the Settler lens asks it of every free tile on every turn.
+const settleNear = {
+  state: null, about: "", tiles: new Map(),
+};
+function settleTooNearCity(pos) {
+  if (settleNear.state !== state) {
+    const about = JSON.stringify([state.seed, state.map.width, state.map.height, mapWrapsX(), mapWrapsY(), MOBIUS_H,
+                                  state.cities.map(city => city.pos)]);
+    if (about !== settleNear.about) { settleNear.about = about; settleNear.tiles.clear(); }
+    settleNear.state = state;
+  }
+  const tileKey = key(pos);
+  let near = settleNear.tiles.get(tileKey);
+  if (near === undefined) settleNear.tiles.set(tileKey, near = state.cities.some(city => whexDist(pos, city.pos) < 4));
+  return near;
+}
+// The cell a city stands on, out of the frame's own or, where the frame holds
+// only the cells that carry ink, projected now.
+function planetLensCellAt(cells, gpuMode) {
+  const held = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
+  if (!gpuMode) return pos => held.get(key(pos));
+  const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME;
+  return pos => {
+    const tileKey = key(pos);
+    if (!held.has(tileKey)) {
+      const tile = TMAP.get(tileKey);
+      held.set(tileKey, tile ? planetCellEntry(tile, camera, scale, centerX, centerY) : null);
+    }
+    return held.get(tileKey);
   };
 }
 
@@ -3834,6 +3970,181 @@ function drawFlatFogBatch(onscreen, visSet) {
     }
   }
 }
+// The fog over ground explored but not in sight, and the edge of the known world.
+function drawFlatVeil({hiddenMap, onscreen, tiles, visSet}) {
+  drawFlatFogBatch(onscreen, visSet);
+  // The frontier is the longest continuous line on
+  // the map and it was the one that did not flow: surveyed land simply stopped
+  // against blank vellum on a hard hex sawtooth. Each unexplored cell that
+  // touches a known tile now washes parchment a little way past its own border,
+  // and the overlapping halos dissolve the boundary the way an antique map
+  // fades from surveyed coast into empty paper. Feathering outward from the
+  // unknown side, rather than inward per edge, is what keeps it a soft front
+  // instead of a row of chevrons.
+  if (hiddenMap.cells.length) {
+    const haloed = new Set();
+    for (const t of tiles) {
+      for (let i = 0; i < 6; i++) {
+        const nq = t.pos[0] + DIRS[i][0], nr = t.pos[1] + DIRS[i][1];
+        if (!hiddenMapCellAt(nq, nr, hiddenMap.open)) continue;
+        const hk = nq + "," + nr;
+        if (haloed.has(hk)) continue;
+        haloed.add(hk);
+        const [px, py] = hexXY(nq, nr);
+        // reach varies per cell, so the front is an irregular fade rather than
+        // a regular scallop — the give-away that it is still a hex grid
+        const rr2 = S * (1.12 + 0.34 * hash2(nq * 13 + 5, nr * 7 + 2));
+        const g = cx.createRadialGradient(px, py, S * 0.5, px, py, rr2);
+        g.addColorStop(0, "rgba(199,181,138,.95)");
+        g.addColorStop(0.55, "rgba(199,181,138,.5)");
+        g.addColorStop(1, "rgba(199,181,138,0)");
+        cx.fillStyle = g;
+        cx.beginPath(); cx.arc(px, py, rr2, 0, 7); cx.fill();
+      }
+    }
+    // A fine engraved survey line sits over the soft paper fade. It gives the
+    // frontier a deliberate hand-drawn edge without outlining every hidden
+    // hex, and disappears one segment at a time as that ground is explored.
+    drawHiddenMapFrontier(tiles);
+  }
+}
+// --- The ground of a flat map, held as a picture ----------------------------
+//
+// A unit's walk is ten or more frames, and the camera glides after most turns.
+// Every one of those frames used to paint the whole chart again: the parchment,
+// the terrain, the borders, the rivers and every mark on the land, to move a
+// few tokens. Now the ground is painted once, on a sheet a little wider than
+// the view, and the frames that follow show the sheet where the camera has got
+// to and paint what moves over it. The fog and the edge of the known world lie
+// over the marks that move, so they are a second sheet, clear without fog.
+//
+// Only the animation loop shows a sheet painted earlier (`drawAnimationFrame`).
+// Every other `draw` paints from the state, so whatever asks for one (a new
+// turn, a lens, a switch, art that has just arrived) is never shown old ground.
+// A computer that paints the ground inside a frame anyway is left to do it.
+const FLAT_SHEET_PAD = 64, FLAT_SHEET_STRETCH = 1.1, FLAT_SHEET_WORTH_MS = 5;
+// `moving` is null outside the animation loop, and inside it whether the camera is.
+const flatGround = {
+  moving: null, picture: null, veil: null, drawn: null, state: null, view: "",
+  x: 0, y: 0, scale: 1, pad: 0, cost: 0, shown: false, served: 0, last: null, now: null,
+};
+function drawAnimationFrame(cameraMoving) {
+  const began = performance.now();
+  flatGround.moving = cameraMoving; flatGround.shown = false; flatGround.last = flatGround.now; flatGround.now = null;
+  try { draw(); } finally { flatGround.moving = null; }
+  if (!flatGround.now) dropFlatSheets();
+  // The pace follows what frames cost, and these cost a fraction of the last.
+  if (flatGround.shown) drawCost = Math.min(drawCost, 1.5 * (performance.now() - began));
+}
+function flatWorldTransform() {
+  const SC = DPR * cam.scale;
+  cx.setTransform(SC, 0, 0, SC * cameraTiltProjection(), DPR * MAPW / 2, DPR * MAPH / 2);
+}
+// The ground under this frame: a sheet if one serves, or painted on the page.
+function flatGroundFor(now0) {
+  flatGround.now = {x: cam.x, y: cam.y, scale: cam.scale, at: performance.now()};
+  const held = heldFlatGround(now0);
+  if (held) return held;
+  const began = performance.now(), drawn = drawFlatGround(now0);
+  flatGround.cost = performance.now() - began;
+  return drawn;
+}
+function heldFlatGround(now0) {
+  const {moving, served} = flatGround;
+  const walking = anim.moves.size > 0 || anim.slotMoves.size > 0;
+  if (moving !== null && flatSheetServes()) {
+    flatGround.shown = true; flatGround.served++;
+    return showFlatSheet("picture");
+  }
+  flatGround.drawn = null; flatGround.served = 0;
+  // A turn is painted on a sheet for the walk that follows it. Where turns come
+  // so fast that nobody saw the last walk, the sheet would be thrown away.
+  if (moving === null && !(walking && served)) return null;
+  if (flatGround.cost < FLAT_SHEET_WORTH_MS || (moving && !flatSheetWouldLast())) return null;
+  // Fallout breathes, so ground that carries some is painted every time.
+  if (state.map.tiles.some(tile => tile.fallout_until && falloutStrength(tile))) return null;
+  Object.assign(flatGround, {state, view: flatSheetView(), x: cam.x, y: cam.y, scale: cam.scale,
+                             pad: Math.ceil(FLAT_SHEET_PAD * DPR)});
+  const began = performance.now();
+  const drawn = paintFlatSheet("picture", () => drawFlatGround(now0));
+  flatGround.cost = performance.now() - began;
+  paintFlatSheet("veil", () => {
+    cx.setTransform(1, 0, 0, 1, 0, 0);
+    cx.clearRect(0, 0, cx.canvas.width, cx.canvas.height);
+    flatWorldTransform();
+    drawFlatVeil(drawn);
+  });
+  flatGround.drawn = drawn;
+  return showFlatSheet("picture");
+}
+// The painters measure the view by MAPW and MAPH and paint through `cx`, so a
+// sheet is a wider view about the same point.
+function paintFlatSheet(name, paint) {
+  const page = cx, width = MAPW, height = MAPH, {pad} = flatGround;
+  const canvas = flatGround[name] ||= document.createElement("canvas");
+  if (canvas.width !== cv.width + 2 * pad || canvas.height !== cv.height + 2 * pad) {
+    canvas.width = cv.width + 2 * pad; canvas.height = cv.height + 2 * pad;
+  }
+  cx = canvas.getContext("2d"); MAPW += 2 * pad / DPR; MAPH += 2 * pad / DPR;
+  try { return paint(); } finally { cx = page; MAPW = width; MAPH = height; }
+}
+function flatSheetView() {
+  return [cam.rot, cam.tilt, DPR, MAPW, MAPH, cv.width, cv.height, mapLens].join();
+}
+// Where the sheet lies on the page now: its scale, and its top left corner.
+function flatSheetPlace() {
+  const k = cam.scale / flatGround.scale, SC = DPR * cam.scale;
+  const wx = wrapX(flatGround.x) - cam.x, wy = wrapY(flatGround.y) - cam.y;
+  const x = DPR * MAPW / 2 * (1 - k) + SC * (COSR * wx - SINR * wy) - k * flatGround.pad;
+  const y = DPR * MAPH / 2 * (1 - k) + SC * (SINR * wx + COSR * wy) * YS * cameraTiltProjection() - k * flatGround.pad;
+  // An unscaled sheet stays sharp on whole pixels.
+  return k === 1 ? [k, Math.round(x), Math.round(y), wx, wy] : [k, x, y, wx, wy];
+}
+function flatSheetServes() {
+  if (!flatGround.drawn || flatGround.state !== state || flatGround.view !== flatSheetView()) return false;
+  if (cam.x === flatGround.x && cam.y === flatGround.y && cam.scale === flatGround.scale) return true;
+  if (!flatGround.moving) return false;
+  const [k, x, y, wx, wy] = flatSheetPlace();
+  if (k > FLAT_SHEET_STRETCH || k < 1 / FLAT_SHEET_STRETCH) return false;
+  if (x > 0 || y > 0 || x + k * flatGround.picture.width < cv.width || y + k * flatGround.picture.height < cv.height) return false;
+  return !flatSeamInView(wx, wy);
+}
+// A world that comes round is drawn in the copy nearest the camera, so its seam
+// moves with the camera, and a sheet's own seam must stay out of the view.
+function flatSeamInView(wx = 0, wy = 0) {
+  const across = MAPW / (2 * cam.scale), down = MAPH / (2 * cam.scale * YS * cameraTiltProjection());
+  const reachX = Math.abs(COSR) * across + Math.abs(SINR) * down + Math.abs(wx) + 2 * S;
+  const reachY = Math.abs(SINR) * across + Math.abs(COSR) * down + Math.abs(wy) + 2 * S;
+  return (mapWrapsX() && reachX >= WW() / 2) || (mapWrapsY() && reachY >= WH() / 2);
+}
+// A sheet costs more than a view, so one is made only for a camera slow enough
+// to use it for a few frames, at the pace those frames will have.
+const FLAT_SHEET_LASTS_MS = 60;
+function flatSheetWouldLast() {
+  const {last, now} = flatGround;
+  if (!last || flatSeamInView()) return false;
+  const pace = FLAT_SHEET_LASTS_MS / Math.max(1, now.at - last.at);
+  const px = Math.hypot(wrapX(last.x) - cam.x, wrapY(last.y) - cam.y) * cam.scale;
+  return px * pace < FLAT_SHEET_PAD && Math.abs(Math.log(cam.scale / last.scale)) * pace < Math.log(FLAT_SHEET_STRETCH);
+}
+function showFlatSheet(name) {
+  const [k, x, y] = flatSheetPlace();
+  cx.setTransform(k, 0, 0, k, x, y);
+  cx.drawImage(flatGround[name], 0, 0);
+  flatWorldTransform();
+  // The last frame of a glide is painted again, sharp, once the camera rests.
+  if (cam.x !== flatGround.x || cam.y !== flatGround.y || cam.scale !== flatGround.scale) gpuNeedsSettledPaint = true;
+  return flatGround.drawn;
+}
+function showFlatVeil(ground) {
+  if (flatGround.drawn === ground) showFlatSheet("veil");
+  else drawFlatVeil(ground);
+}
+// A globe needs no sheets, and two of a large screen are tens of megabytes.
+function dropFlatSheets() {
+  for (const name of ["picture", "veil"]) if (flatGround[name]) { flatGround[name].width = 0; flatGround[name] = null; }
+  flatGround.drawn = null;
+}
 function strokeFlatHexBatch(onscreen, color) {
   if (!onscreen.length) return;
   cx.strokeStyle = color;
@@ -4075,10 +4386,11 @@ const CITY_TEXT_SPRITE_FONT = "system-ui, -apple-system, BlinkMacSystemFont, san
 // has none yet comes a picture or two later.
 const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0 };
 const CITY_TEXT_HAND_MS = 6;
-function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle") {
+function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle",
+                             family = CITY_TEXT_SPRITE_FONT) {
   if (!text) return;
   if (typeof document === "undefined" || typeof ctx.drawImage !== "function") {
-    ctx.font = `${weight} ${size}px ${CITY_TEXT_SPRITE_FONT}`;
+    ctx.font = `${weight} ${size}px ${family}`;
     ctx.textAlign = "center";
     ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth;
     ctx.strokeText(text, x, y);
@@ -4091,8 +4403,8 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
   const pageScale = toPage ? Math.hypot(toPage.a, toPage.b) : (typeof DPR === "number" ? DPR : 1);
   const res = Math.max(1, Math.min(3, Math.ceil(Math.max(1, pageScale) * 2) / 2));
   const lineKey = Math.round(lineWidth * 10);
-  const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${text}`;
-  const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${text}`;
+  const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${family}|${text}`;
+  const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${family}|${text}`;
   let sprite = map.get(id), shown = id, started = 0;
   if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && typeof handOnCamera === "function" && handOnCamera(performance.now())) {
     gpuNeedsSettledPaint = true;
@@ -4106,7 +4418,7 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
     started = performance.now();
     const canvas = document.createElement("canvas");
     const g = canvas.getContext("2d");
-    const font = `${weight} ${type}px ${CITY_TEXT_SPRITE_FONT}`;
+    const font = `${weight} ${type}px ${family}`;
     g.font = font;
     const textWidth = g.measureText(text).width;
     const pad = Math.ceil(lineWidth) + 2;
@@ -4131,7 +4443,8 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
     sprite = { canvas, width, height, anchorY: drawY, type };
     map.set(id, sprite); cityTextSprites.latest.set(kin, id);
     if (cityTextSprites.latest.size > 512) cityTextSprites.latest.clear();
-    const cap = typeof leanEffects === "function" && leanEffects() ? 128 : 256;
+    // A lens has as many labels again as there are cities' names.
+    const cap = (typeof leanEffects === "function" && leanEffects() ? 128 : 256) * (typeof mapLens !== "undefined" && mapLens ? 2 : 1);
     while (map.size > cap) {
       const oldest = map.keys().next().value;
       const evicted = map.get(oldest);

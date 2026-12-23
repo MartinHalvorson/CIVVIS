@@ -15720,9 +15720,9 @@ function drawPlanetGpuAnimationFrame() {
 //
 // The 2D canvas above keeps the sparse ink — natural wonders, cities, units,
 // labels, the sky and the rim — and projects only the cells that carry it.
-// Lenses, selection, search, yields, arena flags, unit intel and detonations
-// stand the path down for that frame, as do a chart and an unknown globe; the
-// Canvas painter then draws exactly as it does without the switch.
+// A chart, an unknown globe and the Empire lens stand the path down for that
+// frame; the Canvas painter then draws exactly as it does without the switch.
+// Any other lens is a tint each tile carries ("A lens on this globe" in app_setup.js).
 const PLANET_GPU_MAP_MARK_HALF = S;        // local units kept each side of a mark's centre
 const PLANET_GPU_MAP_FACE_MAX = 2048;
 const PLANET_GPU_MAP_FACE_QUALITY = 1.2;   // cube texels per device pixel at a face centre
@@ -15765,6 +15765,7 @@ out vec3 vPosition;
 flat out vec3 vGround;
 out vec2 vMarkUv;
 flat out vec3 vMarkSlot;
+flat out vec4 vLens;
 // Canvas screen axes in sphere units: x right, y down.
 vec2 screenOf(vec3 p) { return vec2(dot(p, uRight), -dot(p, uUp)); }
 void main() {
@@ -15775,6 +15776,8 @@ void main() {
   vGround = vec3(0.);
   vMarkUv = vec2(0.);
   vMarkSlot = vec3(0.);
+  // A lens tints the finished tile: its colour in one number, then how strongly.
+  vLens = vec4(floor(vec3(iMark.z / 65536., mod(iMark.z, 65536.) / 256., mod(iMark.z, 256.))) / 255., iMark.w);
   float facing = dot(iCenter, uOut);
   // planetCells drops a cell whose centre has turned this far away.
   if (iGround.a < -.5 || facing <= -.03) {
@@ -15843,6 +15846,7 @@ in vec3 vPosition;
 flat in vec3 vGround;
 in vec2 vMarkUv;
 flat in vec3 vMarkSlot;
+flat in vec4 vLens;
 uniform vec3 uOut;
 uniform samplerCube uLines;
 uniform sampler2D uMarks;
@@ -15900,7 +15904,7 @@ void main() {
       colour = colour * (1. - mark.a) + mark.rgb;
     }
   }
-  fragColor = vec4(colour, 1.);
+  fragColor = vec4(mix(colour, vLens.rgb, vLens.a), 1.);
 }`;
 
 const PLANET_GPU_MAP_OCEAN_VS = `#version 300 es
@@ -16787,7 +16791,8 @@ const PLANET_GPU_RGB_HEX = new Map();
 function planetGpuMapInstances(gl, map, frame) {
   const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null, current = map.instances, serial = marks?.serial ?? 0;
   if (current && current.state === state && current.visible === frame.visible &&
-      current.spectator === frame.spectator && current.marks === marks && current.serial === serial) return;
+      current.spectator === frame.spectator && current.marks === marks && current.serial === serial &&
+      (current.lens || "") === (frame.lens || "")) return;
   const count = map.cells.length, reused = current?.data?.length === count * 8;
   const data = reused ? current.data : new Float32Array(count * 8);
   const prevTiles = reused && current.tiles?.length === count ? current.tiles : new Array(count);
@@ -16830,12 +16835,15 @@ function planetGpuMapInstances(gl, map, frame) {
   } else {
     for (let index = 0; index < count; index++) { const tk = map.cellKeys[index]; updateCell(index, tk, TMAP.get(tk)); }
   }
+  if (frame.lens || (reused && current.lens)) planetLensTints(map, data, prevTiles, frame.lens, index => {
+    if (index < dirtyMin) dirtyMin = index; if (index > dirtyMax) dirtyMax = index;
+  });
   if (dirtyMax >= dirtyMin) {
     gl.bindBuffer(gl.ARRAY_BUFFER, map.dynamicBuffer);
     if (reused && typeof gl.bufferSubData === "function") gl.bufferSubData(gl.ARRAY_BUFFER, dirtyMin * 32, data.subarray(dirtyMin * 8, (dirtyMax + 1) * 8));
     else gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
   }
-  map.instances = {state, visible:frame.visible, spectator:frame.spectator, marks, serial, data, tiles:prevTiles, sourceTiles};
+  map.instances = {state, visible:frame.visible, spectator:frame.spectator, marks, serial, lens:frame.lens, data, tiles:prevTiles, sourceTiles};
 }
 
 // Why the whole-globe path cannot draw this frame, or "" when it can.
@@ -16847,16 +16855,16 @@ function planetGpuMapDeclines(camera) {
   // A hundred-seat world has its own tuned path (the narrow surface and the
   // ink-only frame); this one has not been measured at that size.
   if (planetIsHuge()) return "huge world";
-  // A lens repaints the ground itself. Everything else a reader can switch on
-  // (a selection, a search, yields, tacks, flags, intel, a detonation) is ink
-  // over unchanged ground, and the Canvas above draws it there.
-  if (mapLens) return "lens";
+  // The Empire lens repaints the ground itself. Everything else a reader can switch
+  // on (another lens, a selection, a search, yields, tacks, flags, intel, a detonation)
+  // is a tint or ink over unchanged ground.
+  if (mapLens === "empire") return "lens";
   return "";
 }
 
 // Dense overlays that walk every visible cell; sparse overlays ride planetGpuMapOverlayCells.
 function planetGpuMapOverlayWalksCells() {
-  return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length);
+  return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
 }
 
 const PLANET_GPU_OCEAN_STOPS = {spectator: null, parch: null};
@@ -16879,13 +16887,14 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   if (!map) return false;
   const {gl} = gpu;
   const basis = planetViewBasis(camera);
-  const frame = {scale, radius, visible, spectator, centerX, centerY, basis};
+  const frame = {scale, radius, visible, spectator, centerX, centerY, basis, lens:""};
   planetGpuMapGeometry(gl, map);
   // Zoomed past what a bake can hold, the cells are few and large: the GPU
   // still lays the ground under them, and the Canvas inks the ones on the
   // stage with its own painters at full sharpness.
   const unbaked = planetGpuMapBakeLines(gl, map, frame); frame.close = map.closeOn;
   const near = unbaked || planetGpuMapMarks(gl, map, frame);
+  if (!near) frame.lens = planetLensTinted();
   planetGpuMapInstances(gl, map, frame);
   // A browser can accept a context and still refuse a large texture, and a
   // driver can accept every call and still draw nothing: either way the
@@ -23737,13 +23746,10 @@ function drawLoyaltyLensCity(x, y, city, directionFor, scale = 1) {
   cx.fillStyle = "#8e3f3d"; cx.fillRect(x - width / 2, barY, width, height);
   cx.fillStyle = status.fill;
   cx.fillRect(x - width / 2, barY, width * status.loyalty / 100, height);
-  cx.globalAlpha = 1; cx.textAlign = "center"; cx.textBaseline = "top";
-  cx.font = `850 ${8.2 * scale}px Inter,sans-serif`;
-  cx.lineWidth = 2.6 * scale; cx.strokeStyle = "#07100e"; cx.fillStyle = "#fff5d9";
+  cx.globalAlpha = 1;
   const rate = Math.round(status.rate);
-  const label = `${Math.round(status.loyalty)} ${rate >= 0 ? "+" : ""}${rate}`;
-  cx.strokeText(label, x, barY + height + 2.1 * scale);
-  cx.fillText(label, x, barY + height + 2.1 * scale);
+  drawLensCityText(`${Math.round(status.loyalty)} ${rate >= 0 ? "+" : ""}${rate}`,
+    x, barY + height + 2.1 * scale, scale);
   cx.restore();
 }
 function drawPowerLensCity(x, y, city, scale = 1) {
@@ -23757,12 +23763,8 @@ function drawPowerLensCity(x, y, city, scale = 1) {
   cx.beginPath(); cx.arc(x, y, radius, 0, Math.PI * 2); cx.stroke();
   cx.strokeStyle = status.fill; cx.lineWidth = 1.65 * scale;
   cx.beginPath(); cx.arc(x, y, radius, 0, Math.PI * 2); cx.stroke(); cx.setLineDash([]);
-  cx.textAlign = "center"; cx.textBaseline = "top";
-  cx.font = `850 ${8.2 * scale}px Inter,sans-serif`;
-  cx.lineWidth = 2.6 * scale; cx.strokeStyle = "#07100e"; cx.fillStyle = "#fff5d9";
-  const label = `${lensPowerAmount(status.supply)}/${lensPowerAmount(status.demand)} ⚡`;
-  cx.strokeText(label, x, y + radius + 4 * scale);
-  cx.fillText(label, x, y + radius + 4 * scale);
+  drawLensCityText(`${lensPowerAmount(status.supply)}/${lensPowerAmount(status.demand)} ⚡`,
+    x, y + radius + 4 * scale, scale);
   cx.restore();
 }
 function drawLoyaltyLensFlat(tiles) {
@@ -23789,22 +23791,20 @@ function drawPowerLensFlat(tiles) {
 function planetLensScale(cell) {
   return Math.max(.52, Math.min(1.12, planetCellInradius(cell) / 13));
 }
-function drawLoyaltyLensPlanet(cells) {
-  const cellsByPosition = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
+function drawLoyaltyLensPlanet(cellAt) {
   for (const city of state.cities) {
-    const cell = cellsByPosition.get(key(city.pos));
+    const cell = cellAt(city.pos);
     if (!cell || cell.center.z <= .04) continue;
     drawLoyaltyLensCity(cell.center.x, cell.center.y, city, source => {
-      const sourceCell = cellsByPosition.get(key(source.pos));
+      const sourceCell = cellAt(source.pos);
       return sourceCell && sourceCell.center.z > .04
         ? [sourceCell.center.x - cell.center.x, sourceCell.center.y - cell.center.y] : null;
     }, planetLensScale(cell));
   }
 }
-function drawPowerLensPlanet(cells) {
-  const cellsByPosition = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
+function drawPowerLensPlanet(cellAt) {
   for (const city of state.cities) {
-    const cell = cellsByPosition.get(key(city.pos));
+    const cell = cellAt(city.pos);
     if (cell && cell.center.z > .04)
       drawPowerLensCity(cell.center.x, cell.center.y, city, planetLensScale(cell));
   }
@@ -23862,14 +23862,14 @@ function drawThematicLensFlat(tiles) {
   cx.restore();
 }
 
-function drawPlanetLensGroupLabels(cells) {
+function drawPlanetLensGroupLabels(centers) {
   if (mapLens !== "continent") return;
   const groups = new Map();
-  for (const cell of cells) {
-    const continent = cell.tile.continent;
-    if (!Number.isInteger(continent) || isWater(cell.tile) || cell.center.z < .12) continue;
+  for (const {tile, center} of centers) {
+    const continent = tile.continent;
+    if (!Number.isInteger(continent) || isWater(tile) || center.z < .12) continue;
     const group = groups.get(continent) || {x:0, y:0, n:0};
-    group.x += cell.center.x; group.y += cell.center.y; group.n++;
+    group.x += center.x; group.y += center.y; group.n++;
     groups.set(continent, group);
   }
   cx.save(); cx.textAlign = "center"; cx.textBaseline = "middle";
@@ -24110,31 +24110,27 @@ function paintPlanetEmpireLabelLayer(camera, radius, centerX, centerY) {
                          tileSight().turnVisible, !Number.isInteger(state.view_player));
   canvas.style.display = "block";
 }
-function drawThematicLensPlanet(cells) {
-  const context = mapLensContext(cells.map(cell => cell.tile));
+function drawThematicLensPlanet(cells, gpuMode = false) {
+  const context = planetLensContext(), tinted = gpuMode === "baked", values = planetLensHasValues();
   for (const cell of cells) {
+    // The globe's own ground carries the tint, but not over a wonder, whose picture is on this canvas.
+    if (tinted && !isNaturalWonder(cell.tile.feature)) continue;
     const style = lensTileStyle(cell.tile, context);
     if (!style) continue;
     planetPaintPath(cx, cell, .35); cx.fillStyle = style.fill; cx.globalAlpha = style.alpha; cx.fill();
-    const value = lensTileValue(cell.tile);
-    if (value && planetCellInradius(cell) > 6.5) {
-      cx.globalAlpha = 1; cx.textAlign = "center"; cx.textBaseline = "middle";
-      cx.font = "900 8px Inter,sans-serif"; cx.lineWidth = 2.6;
-      cx.strokeStyle = "#101514"; cx.fillStyle = "#fff7de";
-      cx.strokeText(value, cell.center.x, cell.center.y);
-      cx.fillText(value, cell.center.x, cell.center.y);
-    }
+    if (values && !tinted) drawPlanetLensValue(cell.tile, cell.center, planetCellInradius(cell));
   }
   cx.globalAlpha = 1;
-  drawPlanetLensGroupLabels(cells);
+  if (values && tinted) drawPlanetLensValues();
+  drawPlanetLensGroupLabels(gpuMode && mapLens === "continent" ? planetLensCenters() : cells);
+  const cellAt = planetLensCellAt(cells, gpuMode);
   if (mapLens === "religion") {
-    const cellsByPosition = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
     for (const city of state.cities) {
-      const cell = cellsByPosition.get(key(city.pos));
+      const cell = cellAt(city.pos);
       if (cell && cell.center.z > .04) drawReligiousPressureRing(cell.center.x, cell.center.y, city);
     }
-  } else if (mapLens === "loyalty") drawLoyaltyLensPlanet(cells);
-  else if (mapLens === "power") drawPowerLensPlanet(cells);
+  } else if (mapLens === "loyalty") drawLoyaltyLensPlanet(cellAt);
+  else if (mapLens === "power") drawPowerLensPlanet(cellAt);
 }
 
 function districtAdjacencyLabel(tile) {
@@ -25435,7 +25431,7 @@ function drawPlanetMap() {
 
   if (mapLens === "settler") drawPlanetSettlerLens(cells);
   else if (mapLens === "empire") drawEmpireDetailsPlanet(cells);
-  else if (mapLens) drawThematicLensPlanet(cells);
+  else if (mapLens) drawThematicLensPlanet(cells, gpuMode);
   if (radius >= SKY_MARKERS) drawPlanetNaturalWonderPerimeters(cells);
   drawPlanetMapSearchHighlights(cells);
   if (!spectator && radius >= SKY_MARKERS)
@@ -25769,17 +25765,19 @@ function drawScene() {
   if (drawPlanetMap()) return;
   if (mobiusDrawMain()) return;
   const now0 = performance.now();
+  drawFlatOverGround(flatGroundFor(now0), now0);
+}
+// The ground of a flat map, and every mark that stands still on it. While
+// units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
+function drawFlatGround(now0) {
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.fillStyle = "#0a0e14";
-  cx.fillRect(0, 0, cv.width, cv.height);
-  const SC = DPR * cam.scale;
-  const OX = DPR * MAPW / 2;
-  const OY = DPR * MAPH / 2;
+  cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
   // The strategic renderer already supplies its dimetric geometry. Pitch is a
   // second, camera-owned transform around the ground plane, so every painted
   // landmark and command token recedes with its tile instead of remaining a
   // face-on billboard above it.
-  cx.setTransform(SC, 0, 0, SC * cameraTiltProjection(), OX, OY);
+  flatWorldTransform();
   // Everything the eye can actually reach, projected once. The renderer used to
   // walk all three and a half thousand tiles of a full-size map through a dozen
   // layers whatever the camera was pointed at; a survey screenful is nearer
@@ -25818,13 +25816,6 @@ function drawScene() {
   // hold one before it can seat their hills low.
   const cityTiles = new Set(state.cities.map(c => key(c.pos)));
   const districtBuildings = districtBuildingsByTile();
-  const hl = {};
-  if (sel) {
-    for (const p of (sel.reachable || [])) hl[key(p)] = 1;
-    for (const a of state.legal_actions)
-      if (a.unit === sel.id && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack"))
-        hl[key(a.target)] = 2;
-  }
   // --- strategic terrain, painted back-to-front
   if (typeof drawFlatTerrainBatch === "function") drawFlatTerrainBatch(onscreen);
   else for (const [y0, x, t] of onscreen) {
@@ -26047,7 +26038,6 @@ function drawScene() {
   strokeRivers("#429bca", 4.6, 0.98);
   strokeRivers("#c3eff8", 1.15, 0.58);
   cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
-  const drawnUnits = mapLens === "empire" ? [] : state.units;
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
   for (const [yy, x, t] of onscreen) {
@@ -26106,6 +26096,20 @@ function drawScene() {
   } else if (mapLens === "settler") drawSettlerLensFlat(tiles);
   else if (mapLens) drawThematicLensFlat(tiles);
   drawNaturalWonderPerimeters(tiles);
+  return {hiddenMap, onscreen, tiles, visible, visSet, workedSet};
+}
+// Everything over that ground which moves, or answers to a selection.
+function drawFlatOverGround(ground, now0) {
+  const {tiles, visible, visSet, workedSet} = ground;
+  const drawnUnits = mapLens === "empire" ? [] : state.units;
+  cx.textAlign = "center"; cx.textBaseline = "middle";
+  const hl = {};
+  if (sel) {
+    for (const p of (sel.reachable || [])) hl[key(p)] = 1;
+    for (const a of state.legal_actions)
+      if (a.unit === sel.id && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack"))
+        hl[key(a.target)] = 2;
+  }
   // --- raids in the making. A barbarian camp that finds a city goes on alert
   // and starts throwing raiders at it, and the wire has said so all along —
   // which camp, which city, and for how long — while the map drew a tent
@@ -26178,54 +26182,8 @@ function drawScene() {
       cx.strokeStyle = REACH_TILE_EDGE; cx.lineWidth = 1.2; cx.stroke(); }
     else { cx.strokeStyle = "#ff5050c4"; cx.lineWidth = 3; cx.stroke(); }
   }
-  // --- fog: parchment wash over explored tiles not seen this player turn
-  if (typeof drawFlatFogBatch === "function") drawFlatFogBatch(onscreen, visSet);
-  else if (visSet !== TMAP) for (const [yy, x, t] of onscreen) {
-    if (visSet.has(key(t.pos))) continue;
-    const y = yy - elev(t);
-    let edge = false;
-    for (let i = 0; i < 6 && !edge; i++) {
-      const n = nbrTile(t.pos, DIRS[i]);
-      if (n && visSet.has(key(n.pos))) edge = true;
-    }
-    hexPath(x, y, S + 0.6);
-    cx.fillStyle = edge ? "rgba(6,9,15,0.26)" : "rgba(6,9,15,0.45)";
-    cx.fill();
-  }
-  // --- edge of the known world. The frontier is the longest continuous line on
-  // the map and it was the one that did not flow: surveyed land simply stopped
-  // against blank vellum on a hard hex sawtooth. Each unexplored cell that
-  // touches a known tile now washes parchment a little way past its own border,
-  // and the overlapping halos dissolve the boundary the way an antique map
-  // fades from surveyed coast into empty paper. Feathering outward from the
-  // unknown side, rather than inward per edge, is what keeps it a soft front
-  // instead of a row of chevrons.
-  if (hiddenMap.cells.length) {
-    const haloed = new Set();
-    for (const t of tiles) {
-      for (let i = 0; i < 6; i++) {
-        const nq = t.pos[0] + DIRS[i][0], nr = t.pos[1] + DIRS[i][1];
-        if (!hiddenMapCellAt(nq, nr, hiddenMap.open)) continue;
-        const hk = nq + "," + nr;
-        if (haloed.has(hk)) continue;
-        haloed.add(hk);
-        const [px, py] = hexXY(nq, nr);
-        // reach varies per cell, so the front is an irregular fade rather than
-        // a regular scallop — the give-away that it is still a hex grid
-        const rr2 = S * (1.12 + 0.34 * hash2(nq * 13 + 5, nr * 7 + 2));
-        const g = cx.createRadialGradient(px, py, S * 0.5, px, py, rr2);
-        g.addColorStop(0, "rgba(199,181,138,.95)");
-        g.addColorStop(0.55, "rgba(199,181,138,.5)");
-        g.addColorStop(1, "rgba(199,181,138,0)");
-        cx.fillStyle = g;
-        cx.beginPath(); cx.arc(px, py, rr2, 0, 7); cx.fill();
-      }
-    }
-    // A fine engraved survey line sits over the soft paper fade. It gives the
-    // frontier a deliberate hand-drawn edge without outlining every hidden
-    // hex, and disappears one segment at a time as that ground is explored.
-    drawHiddenMapFrontier(tiles);
-  }
+  // --- fog, and the paper's edge where the known world stops
+  showFlatVeil(ground);
   drawFlatMapSearchHighlights(tiles);
   if (Number.isInteger(state.view_player))
     drawFlatVisibilityPerimeter(tiles, visible);
@@ -35673,8 +35631,7 @@ function settleValue(pos) {
 function validSettle(t) {
   if (isWater(t) || t.terrain === "mountain" || tileImpassable(t)) return false;
   if (t.owner !== null && t.owner !== undefined && t.owner !== state.player) return false;
-  for (const c of state.cities) if (whexDist(t.pos, c.pos) < 4) return false;
-  return true;
+  return !settleTooNearCity(t.pos);
 }
 let settleLensCache = {
   state:null, rules:null, sites:new Map(), recommended:new Set(), low:0, high:1,
@@ -38307,9 +38264,9 @@ function closestActionUnit(candidates, origin) {
       first.id - second.id;
   })[0];
 }
-function advanceToNextActionUnit(force = false) {
+function advanceToNextActionUnit(force = false, painted = false) {
   const waiting = debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();
-  if (!waiting.length) { sel = null; draw(); drawSide(); drawUbar(); drawTurnLoop(); return; }
+  if (!waiting.length) { sel = null; if (!painted) draw(); drawSide(); drawUbar(); drawTurnLoop(); return; }
   if (!force && sel && unitNeedsOrders(sel)) { drawTurnLoop(); return; }
   resetNextActionVisitsForCurrentTurn();
   const origin = sel;
@@ -38902,7 +38859,7 @@ function openTurnIfNew() {
   if (first) restoreCityQueues();
   resumeAllTravel();
   resumeCityQueues();
-  if (!sel && !selCity) advanceToNextActionUnit(true);
+  if (!sel && !selCity) advanceToNextActionUnit(true, true); // `render` has just painted the map
   // After this tick: a turn opens inside the End Turn request, and `send`
   // refuses anything else until that request has finished.
   setTimeout(followStudyPlan);
@@ -39927,7 +39884,7 @@ function animTick(now) {
   }
   if (dragOwesPaint) {
     dragOwesPaint = gpuNeedsSettledPaint = false; lastIdleDraw = now;
-    draw(); paintMiniWithCamera(now, true);
+    drawAnimationFrame(true); paintMiniWithCamera(now, true);
     return;
   }
   const spinning = spinRunning();
@@ -39972,7 +39929,7 @@ function animTick(now) {
     // Before the paint, which may find it needs another one.
     gpuNeedsSettledPaint = false;
     const t0 = performance.now();
-    draw();
+    drawAnimationFrame(cameraMoving);
     drawCost = drawCost * 0.85 + (performance.now() - t0) * 0.15;
     // A detonation animates on the minimap too, and unlike a camera move it can
     // happen while the camera sits perfectly still — so it has to ask for the

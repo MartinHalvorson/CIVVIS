@@ -535,8 +535,8 @@ pixels, 1,011 are then more than 16 levels from the canvas's, and none more
 than 64.
 
 What is drawn on the page's own canvas is above the overlay. So the wash of
-land changing hands now passes over a unit it used to pass under. A lens never
-meets it: the GPU globe declines one.
+land changing hands now passes over a unit it used to pass under. (No lens
+met it then; Political and Government do since they are on the GPU globe.)
 
 ### The natural wonders are in the overlay too (2026-12-22)
 
@@ -1287,6 +1287,61 @@ globe differs from a fresh painting as little as before (edges, 2 of 255 on
 average, some twenty comparisons). Compare at one ground radius. Ink is kept while the zoom drifts by 2%, so a fresh
 painting has lines of another width and looks like a fault.
 
+## A lens put the globe back on the page's canvas (2026-12-22)
+
+Every map lens stood the whole-globe path down (`planetGpuMapDeclines` said
+"lens"), so the page painted each tile's ground, grid, coast, road and landmark
+by hand again, on every frame, to lay one flat colour over it. A lens does not
+change the ground. Two of the eight numbers a cell sends the graphics processor
+were unused (`iMark.zw`): they now carry the lens's colour, packed into one, and
+how strongly it is laid, and the ground's shader mixes it in last, over the ink
+and the landmarks, where the page laid it. A turn sends only the cells whose
+tint is not what it was (`planetLensTints`), and that has to be asked of every
+cell: a city that changes faith changes its tiles' colour, and none of the tiles
+is a new object.
+
+What a lens writes stays on the page's canvas: a number on a tile, a ring or a
+bar at a city, a continent's name. Units and city badges have to come out over
+it and the batched overlay's lie under that canvas, so a lens that writes has
+them painted by the page (`planetLensWrites`); Political and Government write
+nothing and keep the overlay. A natural wonder is on the page's canvas, so its
+tint is too. The Settler lens is only outlines, drawn over the same ground. The
+Empire lens repaints the ground in two materials and still takes the old path.
+
+Two smaller things went with it. The Power and Loyalty labels were stroked as
+text on every frame and are now pictures from the city names' store. The Settler
+lens measured every free tile against every city on every turn; the answers are
+kept for as long as the cities stand where they do (`settleTooNearCity`).
+
+Lean page at a quarter of this Mac's speed, a game running, frames a second,
+two runs each way in alternating order on a busy machine:
+
+| lens | before | after |
+|---|---|---|
+| Power | 11 | 31 |
+| Loyalty | 12 | 30 |
+| Tourism | 19 | 36 |
+| Appeal | 19 | 31 |
+| Religion | 20 | 30 |
+| Continent | 22 | 31 |
+| Political | 22 | 33 |
+| Government | 23 | 31 |
+| Settler | 12 | 19 |
+| Empire (unchanged) | 16 | 16 |
+| no lens | 36 | 39 |
+
+Dragging the globe under the Political lens: 22 to 45. Zooming: 10 to 23.
+
+Checked by drawing the same frame both ways in one script turn, every lens, at
+four zooms, lean and full, over the world and as one civilization. The two differ
+by less than the plain map drawn both ways does (edges of lines, which the
+bake softens). That check caught the one mistake: the first version wrote
+Appeal's numbers on the sea, which has an appeal but is not coloured by it.
+
+One thing looks different on purpose. Tourism's colours are measured against the
+strongest tile in the world; they were measured against the strongest one on the
+side in view, so they shifted as the globe turned.
+
 ## In a zoom the globe only moved when a turn did (2026-12-22)
 
 A frame counter counts refreshes, not pictures. On a slow computer at Max speed
@@ -1921,3 +1976,59 @@ a star's edge, and an orbit cut square where it meets the disc.
 The natural wonders' outlines and art are the same kind of ink, on the default
 view: about 3.8 ms a frame in the same page with the art approximated. They are
 not changed here.
+
+## The flat map's ground was painted again on every frame (2026-12-22)
+
+A civilization that has not been round its world sees a flat chart, and so does
+every game opened in the debugger. The globe's ground has been a picture since
+the graphics processor took it over; the chart's was still painted whole on
+every frame: the parchment, the terrain, the borders, the rivers, every mark on
+the land and the fog, about 40 ms a frame with the units at a quarter of an M5
+Max. A unit's walk is ten frames or more, the camera glides for a second after
+most turns to keep the empire in view, and a drag is nothing but frames. A slow
+computer showed all three at 12 to 25 frames a second.
+
+**The change.** `drawScene` is in two parts: `drawFlatGround`, which answers
+only to the state and the camera, and `drawFlatOverGround`, which paints what
+moves. In an animation the ground is painted once, on a sheet 64 points wider
+than the view on every side, and the frames that follow show the sheet where
+the camera has got to (`flatGroundFor`, `web/assets/app_setup.js`). The fog and
+the edge of the known world lie over the marks that move, so they are a second
+sheet, clear where there is no fog. A frame is then about 10 ms.
+
+- A sheet serves until the camera runs past its edge or has zoomed by a tenth.
+  A frame shown through a moved camera is painted again, sharp, once it rests.
+- Only the animation loop is shown a sheet painted earlier. Every other `draw`
+  paints from the state, so a new turn, a lens, a switch or art that has just
+  arrived needs no list of what makes a sheet stale.
+- A turn is painted on a sheet for the walk that follows it only if the last
+  sheet was used: a watched game that plays faster than it paints has no walks.
+- The page is painted whole, as before, where the ground takes under 5 ms, where
+  the camera is too quick for a sheet to be used three or four times, where a
+  world that comes round has its seam in the view, and where fallout breathes.
+
+The debugger also painted its map twice in every turn: a turn that opens with no
+unit to order cleared a selection nobody had made and painted the same map
+again. It does not now.
+
+Measured on `/test/?mode=play&game=132624161&fx=lean` served from disk, about
+turn 100, with the page's thread held to a quarter of an M5 Max, old and new
+alternating (2 pairs):
+
+| | before | after |
+|---|---|---|
+| dragging the map | 26-27 frames a second | 57-58 |
+| zooming with the wheel | 24-25 | 37-40 |
+| the second after "1 turn" | 47-49 | 57 |
+| its longest frame | 100-117 ms | 67-83 ms |
+| "10 turns" | 5.5-5.8 turns a second | 7.3-7.6 |
+
+The pictures were compared with whole paints on turns 31 and 91: at five zooms
+with no lens, at one under Settler, Political and Appeal, and at three zooms
+with the camera moved or zoomed up to the sheet's limits. A sheet in place
+differs from a whole paint by what two whole paints differ by, in the soft edges
+of shapes. A moved one lies where it should, to less than a pixel, and a
+stretched one is a little soft until the camera rests.
+
+`beta/frame_budget_test.py` counts the paints: none of the ground in ten frames
+of a walk or four of a drag, and one for everything else that asks.
