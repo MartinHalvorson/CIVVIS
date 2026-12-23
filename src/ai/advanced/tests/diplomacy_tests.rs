@@ -2470,3 +2470,68 @@ fn peace_reparations_extracts_gold_from_strength_and_falls_back_on_odd_turns() {
     ai.peace_routed.insert(1);
     assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, false), 0.0);
 }
+
+#[test]
+fn war_policy_via_board_restores_peace_routed_and_bounded_tribute_when_losing_cities() {
+    let mut g = Game::new_full(2, 24, 16, 7_851, 250, 0, false);
+    for pid in 0..2 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+    }
+    let home0 = g.cities[&g.player_city_ids(0)[0]].pos;
+    let home1 = g.cities[&g.player_city_ids(1)[0]].pos;
+    g.units.clear();
+    g.spawn_test_unit("warrior", 0, home0);
+    for _ in 0..8 {
+        g.spawn_test_unit("swordsman", 1, home1);
+    }
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    // Seat 1 holds a city originally founded by seat 0 -> giant_peace triggers.
+    let lost = g.found_city_for(0, g.nbrs(home0)[0], None);
+    g.cities.get_mut(&lost).unwrap().owner = 1;
+    g.players[0].gold = 400.0;
+    g.turn = 41; // odd turn: retry attaches tribute
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_war_policy_via_board();
+    ai.enable_the_giant_gets_the_peace_offer();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    ai.advanced_diplomacy(&mut g, 0, &plan);
+    assert!(ai.peace_offers.contains(&1), "giant peace offers peace");
+    assert!(
+        ai.peace_routed.contains(&1),
+        "war_policy_via_board must still mark a rout for tribute peace"
+    );
+    let deal = g
+        .pending_deals
+        .iter()
+        .find(|d| d.from == 0 && d.to == 1 && d.peace)
+        .expect("simulated peace deal proposed");
+    assert_eq!(deal.give_gold, 100.0, "25% of 400 Gold on odd retry turn");
+    assert_eq!(deal.request_gold, 0.0);
+
+    // Even turn offers white peace first.
+    g.pending_deals.clear();
+    g.turn = 42;
+    ai.advanced_diplomacy(&mut g, 0, &plan);
+    let white = g
+        .pending_deals
+        .iter()
+        .find(|d| d.from == 0 && d.to == 1 && d.peace)
+        .expect("simulated white peace deal proposed");
+    assert_eq!(white.give_gold, 0.0);
+}

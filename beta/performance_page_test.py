@@ -1058,6 +1058,11 @@ class ThePage(unittest.TestCase):
         self.assertNotIn("band clipped", PAGE)
         self.assertIn('document.getElementById("perf-control-cut").hidden = !clippedAny;', PAGE)
 
+    def test_keyboard_tooltip_busy_only_days_and_hour_only_tiles_are_handled(self):
+        self.assertIn("event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX", PAGE)
+        self.assertIn("const inspectable = [...new Set([...points.map((d) => d.day), ...busy.map((d) => d.day)])].sort()", PAGE)
+        self.assertIn("if (win() && (HOUR || BATCHES.length)) drawTiles();", PAGE)
+
 
 class TheSiteList(unittest.TestCase):
     def test_performance_stands_under_charts_on_this_page_ringed(self):

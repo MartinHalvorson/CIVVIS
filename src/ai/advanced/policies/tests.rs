@@ -111,3 +111,65 @@ fn a_displaced_republican_legacy_can_still_upgrade_liberalism() {
         assert_eq!(g.players[0].policies, expected, "legacy offered: {offered}");
     }
 }
+
+#[test]
+fn six_player_wartime_limes_slots_for_active_walls_and_spares_solvency_cards() {
+    let mut g = Game::new_full(6, 36, 24, 132_041, 250, 0, false);
+    for pid in 0..6 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| g.units[unit].kind == "settler")
+            .unwrap();
+        let pos = g.units[&settler].pos;
+        g.found_city_for(pid, pos, None);
+        g.remove_unit(settler);
+    }
+    let cid = g.player_city_ids(0)[0];
+    g.players[0].techs.insert(crate::name!("masonry"));
+    g.players[0].civics.extend([
+        crate::name!("code_of_laws"),
+        crate::name!("craftsmanship"),
+        crate::name!("political_philosophy"),
+        crate::name!("defensive_tactics"),
+    ]);
+    g.players[0].government = Some("oligarchy".into());
+    g.players[0].policies = [
+        "discipline",
+        "conscription",
+        "urban_planning",
+        "charismatic_leader",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    g.cities.get_mut(&cid).unwrap().queue = vec![Item::Building {
+        building: crate::name!("walls"),
+    }];
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_walls_for_the_war_front();
+    assert_eq!(ai.wartime_limes_window(&g, 0, true), Some(1));
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0].policies.contains(&crate::name!("limes")),
+        "6P wartime wall build slots Limes: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("conscription")),
+        "Limes must not displace Conscription"
+    );
+    assert!(
+        !g.players[0].policies.contains(&crate::name!("discipline")),
+        "Limes displaces routine military card Discipline"
+    );
+
+    // At peace without a threat, wartime Limes stands down.
+    g.at_war.clear();
+    assert_eq!(ai.wartime_limes_window(&g, 0, false), None);
+}
