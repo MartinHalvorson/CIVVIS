@@ -57,6 +57,14 @@
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
 
+/// MEASUREMENT ONLY: `SCRATCH_RESEARCHER=science,diplomatic` names the lanes.
+fn scratch_researcher_lane(lane: &str) -> bool {
+    static ON: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ON.get_or_init(|| std::env::var("SCRATCH_RESEARCHER").unwrap_or_default())
+        .split(',')
+        .any(|name| name == lane)
+}
+
 impl AdvancedAi {
     /// Keep this separate from conquest_or_score_seat. The Science target
     /// shares the Researcher opening alone, not the rest of that economy.
@@ -64,7 +72,9 @@ impl AdvancedAi {
         self.domination_seat_appoints_pingala_first
             && (self.conquest_or_score_seat(g)
                 || (!self.lane_lost
-                    && self.active_victory_target(g) == Some(VictoryTarget::Science)))
+                    && self
+                        .active_victory_target(g)
+                        .is_some_and(|target| scratch_researcher_lane(target.as_str()))))
     }
 
     /// `domination-seat-appoints-pingala-first`: whether this frame's titles

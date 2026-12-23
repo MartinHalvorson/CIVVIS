@@ -1653,6 +1653,15 @@ struct TraceSample {
     treasury: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     net_gold: Option<f64>,
+    /// MEASUREMENT ONLY: Governors and promotions, finished Campuses, Builders and Settlers.
+    #[serde(default)]
+    governors: String,
+    #[serde(default)]
+    campuses: usize,
+    #[serde(default)]
+    builders: usize,
+    #[serde(default)]
+    settlers: usize,
 }
 
 impl TraceSample {
@@ -1746,6 +1755,29 @@ impl TraceSample {
             route_other_yields: Some(route_yields.total() - route_yields.gold),
             treasury: Some(g.players[pid].gold),
             net_gold: Some(g.players[pid].gold_per_turn),
+            governors: g.players[pid]
+                .governor_roster
+                .iter()
+                .map(|(name, state)| {
+                    format!("{name}@{}:{:?}", state.assigned_turn, state.promotions)
+                })
+                .collect::<Vec<_>>()
+                .join(";"),
+            campuses: cities
+                .iter()
+                .filter_map(|cid| g.cities.get(cid))
+                .filter(|city| g.city_has_district_family(city, civvis::name!("campus")))
+                .count(),
+            builders: g
+                .units
+                .values()
+                .filter(|unit| unit.owner == pid && unit.kind == civvis::name!("builder"))
+                .count(),
+            settlers: g
+                .units
+                .values()
+                .filter(|unit| unit.owner == pid && unit.kind == civvis::name!("settler"))
+                .count(),
         }
     }
 }
@@ -12785,6 +12817,10 @@ mod tests {
             route_other_yields: Some(4.0),
             treasury: Some(120.5),
             net_gold: Some(-3.5),
+            governors: String::new(),
+            campuses: 0,
+            builders: 0,
+            settlers: 0,
         }];
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");

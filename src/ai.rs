@@ -810,7 +810,12 @@ pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], mut observe: impl F
     let mut observed_turn = None;
     let mut keeping_active = false;
     let mut auditing_active = false;
-    while g.winner.is_none() && g.turn <= g.max_turns {
+    // MEASUREMENT ONLY: `SCRATCH_STOP=N` ends a game after turn N, clock unmoved.
+    let scratch_stop: u32 = std::env::var("SCRATCH_STOP")
+        .ok()
+        .and_then(|turn| turn.parse().ok())
+        .unwrap_or(u32::MAX);
+    while g.winner.is_none() && g.turn <= g.max_turns.min(scratch_stop) {
         if observed_turn != Some(g.turn) {
             if keeping_active {
                 g.keep_own_yields(false);
