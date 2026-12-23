@@ -531,12 +531,12 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "const responsiveFitWithColumns = stale => stale;\n"
             "const responsiveFit = stale => { fitCalls += stale.length; for (const el of stale) responsiveTypeFits.set(el, {rule: 'r', text: el.textContent, look: el.className, css: el.style.fontSize, clipped: false, box: el.box}); };\n"
             + statement("app_standings.js", "const TABULAR_HUD_SELECTOR = ")
-            + statement("app_standings.js", "const TABULAR_HUD_NUMBER = ")
             + statement("app_standings.js", "const tabularHudLastValue = ")
             + function("app_standings.js", "hudTextSameTabularShape") + "\n"
             + function("app_standings.js", "hudNumericTickKeepsShape") + "\n"
             + function("app.js", "responsiveFitHolds") + "\n"
             + function("app.js", "fitResponsiveType") + "\n"
+            "const hudColumnsThisPass = new Map(), recallHudFit = () => false, rememberHudFit = () => {};\n"
             "const makeEl = (text, cls, box='100x20') => ({ textContent: text, className: cls, style: {fontSize: '12px'}, dataset: {}, box,\n"
             "  matches: sel => sel.includes('.diplomacy-elo-value') && cls.includes('diplomacy-elo-value') });\n"
             "const eloEl = makeEl('1420', 'diplomacy-elo-value');\n"
@@ -675,12 +675,12 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "    if (root && typeof root === 'object') responsiveTextTargetsCache.set(root, fresh);\n"
             "    return fresh;\n  };\n}\n"
             + statement("app_standings.js", "const TABULAR_HUD_SELECTOR = ")
-            + statement("app_standings.js", "const TABULAR_HUD_NUMBER = ")
             + statement("app_standings.js", "const tabularHudLastValue = ")
             + function("app_standings.js", "hudTextSameTabularShape") + "\n"
             + function("app.js", "scheduleResponsiveType") + "\n"
             + function("app.js", "responsiveFitHolds") + "\n"
             + function("app.js", "fitResponsiveType") + "\n"
+            "const hudColumnsThisPass = new Map(), recallHudFit = () => false, rememberHudFit = () => {};\n"
             # Initial whole pass populates fit.box, fit.epoch, and target cache.
             "scheduleResponsiveType(rootA); fitResponsiveType();\n"
             "const afterInitial = { fitCalls, boxReads, scanCalls };\n"

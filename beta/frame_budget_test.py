@@ -1797,6 +1797,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const responsiveFitWithColumns = s => s;\n"
             + function("app.js", "responsiveFit") + "\n}\n"
             + function("app.js", "fitResponsiveType") + "\n}\n"
+            "const hudColumnsThisPass = new Map(), recallHudFit = () => false, rememberHudFit = () => {};\n"
             "responsiveFit(cells, targets);\n"
             "const fitStats = {styleReads, fontWrites};\n"
             "const root = { isConnected: true };\n"

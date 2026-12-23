@@ -2115,6 +2115,46 @@ of the standings, the victory tracker, the map and the minimap matched on turns
 
 `beta/standings_rows_test.py` holds the order: no reading follows a write.
 
+## Sizes the standings had already held were measured again (2026-12-23)
+
+The type fitter sets a stale cell to its largest type, lays the page out, sizes
+it, lays it out again and looks once more. It did that to about 16 cells a turn,
+and hardly any of them needed it:
+
+- The turn counter was fitted on every turn. Its words are "Turn 41/ 250", and
+  only a bare number passed for a figure as wide as the last one.
+- Two rows that change places hand each other their names, and a figure that
+  gains a digit is as wide as its neighbour's. Over a game, 253 fits of 302
+  asked only for sizes their columns had already had.
+- The victory tracker measured its names again whenever two of them changed
+  places on a path: 169 turns of 244.
+
+A cell's size is now kept by what it stands on (`recallHudFit`): its words with
+every digit alike, the marks beside them, the classes of its row, and for a
+column that is one size, all the cells of that column. It is forgotten when the
+panel's size or its tracks move, a floor under one of the columns included, for
+that shifts every other column by parts of a pixel.
+
+| a turn in mid-game, quarter speed, lean page, matched pairs | main | now | middle of the pairs |
+|---|---|---|---|
+| page's work, world 5150 | 83 ms | 78 ms | -7 ms, less in 5 of 6 |
+| page's work, world 8 | 109 ms | 94 ms | -4 ms, less in 5 of 6 |
+| layouts, both worlds | 5.8 | 4.2 | less in 12 of 12 |
+| cells measured | 16 | 4 | |
+
+Checked by fitting the standings from nothing after every seventh fit, at four
+window sizes and in six worlds, with rows opened, sorted, locked and watched on
+the way: about 33,000 sizes. The one difference is main's too: a watched
+civilization's name turns bolder, and its column hears of it on its next change.
+Two shortcuts failed that check first. Without the marks and the row's classes
+in the key, a name kept the size of another row's room; and the turn plate's
+lines share one track, so they are measured together or not at all.
+
+Tried and left out: measuring the first table's floors on a sample, so the
+table is not built twice. The longest task of a first visit was 20 ms shorter,
+and the first world no sooner (32 pairs). Leaving the unseen stage out of the
+fit before the first world saved nothing either: that fit is the side panel's.
+
 ## The sky was clipped to the stage every frame (2026-12-22)
 
 A shape on a 2D canvas is cheap when the graphics processor can draw it
