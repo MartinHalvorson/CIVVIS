@@ -494,6 +494,40 @@ local function spaceMilestones()
 end
 spaceMilestones()
 
+-- Isolationism prevents training a Settler. Keep the victory plan, prefer
+-- an available trade route, then resume expansion when the policy comes out.
+do
+    local row = world("tourist")
+    row:addCity()
+    row:addCity()
+    row.p.cities[2].GetBuildQueue = constant({GetUnitCost=constant(65)})
+    row.p.GetTrade = constant({GetOutgoingRouteCapacity=constant(1)})
+    row.info.Policies = {POLICY_ISOLATIONISM={Index=0}}
+    local active, calls = true, 0
+    function row.p.culture:IsPolicyActive(index)
+        calls = calls + 1
+        return active and index == 0
+    end
+    assert(not row:active(1,"EXPAND") and row:active(1,"TRADE"),"Isolationism bars Settlers")
+    assert(row:active(1,"STAGE") and calls == 1,"check once per plan")
+    local blocked = row.observe(1)
+    assert(not blocked.canSettle and not blocked.settlerCost,"do not scout sites for a prohibited unit")
+    active = false
+    row:next()
+    assert(row:active(1,"EXPAND") and not row:active(1,"TRADE"),"the card came out")
+    assert(row.observe(1).settlerCost == 65)
+    row.p.culture.IsPolicyActive = function() error("not available") end
+    row:next()
+    assert(row:active(1,"EXPAND"),"the policy query failed")
+    row.p.culture.IsPolicyActive = nil
+    row:next()
+    assert(row:active(1,"EXPAND"),"no policy query")
+    row.p.culture.IsPolicyActive = constant(true)
+    row.info.Policies = {}
+    row:next()
+    assert(row:active(1,"EXPAND"),"ruleset without Isolationism")
+end
+
 local function availableCapacity()
     local row = world("tourist")
     row.turn=140

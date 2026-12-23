@@ -1598,8 +1598,13 @@ function saveMapArea() {
   try { localStorage.setItem(MAP_AREA_STORAGE_KEY, JSON.stringify(MAP_AREA)); }
   catch (error) {}
 }
+let mapPaintHold = null;   // `paintMapOnceAfter`, while its work runs
 function mapAreaSize() {
-  return {width:Math.max(1, area.clientWidth), height:Math.max(1, area.clientHeight)};
+  // Nothing laid out inside the area changes its size: one layout asks once.
+  if (mapPaintHold?.size) return mapPaintHold.size;
+  const size = {width:Math.max(1, area.clientWidth), height:Math.max(1, area.clientHeight)};
+  if (mapPaintHold?.fits) mapPaintHold.size = size;
+  return size;
 }
 function windowSize() {
   return {width:Math.max(1, window.innerWidth || 1), height:Math.max(1, window.innerHeight || 1)};
@@ -1924,7 +1929,7 @@ function refreshMapArea() {
   // the same snapshot first, from wherever the camera happened to stand: on a
   // first visit that was a whole second globe, baked at three times the size
   // the stage shows, and most of the wait for the first world.
-  if (changed && !renderOwesMapPaint) { draw(); if (state) drawMini(); }
+  if (changed) repaintMap();
   return changed;
 }
 // Panels and overlays moved. A fitted map area follows them; one that was set
@@ -1933,6 +1938,21 @@ let mapAreaRefitDepth = 0;
 // True from the moment `render` takes a snapshot as the state until it paints
 // the map for it (`refreshMapArea`).
 let renderOwesMapPaint = false;
+// The map and its chart, unless whoever is at work paints them when done.
+function repaintMap() {
+  if (mapPaintHold) { mapPaintHold.owed = true; return; }
+  if (!renderOwesMapPaint) { draw(); if (state) drawMini(); }
+}
+// Work that lays the page out in steps, each of which moves the map's box or
+// its camera: the map is painted once, for the last of them. `fits` says the
+// work itself ends by fitting the map to the panels and framing its focus, so
+// no step on the way has to: each would lay the whole page out again.
+function paintMapOnceAfter(work, fits = false) {
+  if (mapPaintHold) return work();
+  const hold = mapPaintHold = {owed:false, fits, size:null};
+  try { return work(); }
+  finally { mapPaintHold = null; if (hold.owed) repaintMap(); }
+}
 function refitMapAreaToChrome() {
   if (!MAP_AREA.auto || mapAreaRefitDepth) return false;
   mapAreaRefitDepth++;
@@ -2961,7 +2981,10 @@ function syncPlayerHudColumns(placeGrips = true) {
     hud.style.setProperty("--hud-table-min", tableMin);
     scheduleResponsiveType(hud);
   }
-  if (placeGrips && (!steady || tracksChanged || !hud.querySelector(".hud-col-grip")?.style.left)) syncPlayerHudColumnGrips();
+  if (!placeGrips || (steady && !tracksChanged && hud.querySelector(".hud-col-grip")?.style.left)) return;
+  // While the page is being laid out the bars wait for the frame's own layout.
+  if (mapPaintHold?.fits) requestAnimationFrame(syncPlayerHudColumnGrips);
+  else syncPlayerHudColumnGrips();
 }
 
 const HUD_PROBE_FACE = ["fontFamily", "fontWeight", "fontStyle", "fontStretch", "fontVariant",
@@ -3707,10 +3730,11 @@ function syncResponsiveTypeBox(root, width, height) {
   // band changing has to rewrite them. Reading the new band from the observer
   // that set it is what keeps the two out of a race.
   if (rebanded && root.id === "playerhud") {
-    syncPlayerHudColumns();
     // Roomy mastheads use taller rows. Recalculate the roster ceiling when a
     // width change crosses that band so every civilization remains visible.
+    // Drawing the table writes its columns too.
     if (state && hudLayoutGesture?.name !== "players") drawPlayerHud();
+    else syncPlayerHudColumns();
   }
   if (root.id === "playerhud") refreshPlayerHudShedColumns();
 }
@@ -3923,11 +3947,13 @@ function settleResponsiveType() {
 
 const responsiveTypeSizeObserver = typeof ResizeObserver === "function"
   ? new ResizeObserver(entries => {
-      for (const entry of entries) {
-        const {width, height} = entry.contentRect;
-        syncResponsiveTypeBox(entry.target, width, height);
-        scheduleResponsiveType(entry.target);
-      }
+      paintMapOnceAfter(() => {
+        for (const entry of entries) {
+          const {width, height} = entry.contentRect;
+          syncResponsiveTypeBox(entry.target, width, height);
+          scheduleResponsiveType(entry.target);
+        }
+      });
     })
   : null;
 
@@ -5487,7 +5513,8 @@ function resize() {
   syncBuildMarkerPosition();
   if (pangaeaOverviewAutoFrame || (watchedEmpireAutoFrame && Number.isInteger(state?.view_player)))
     setObservedPlayersView(false);
-  draw(); if (state) drawMini();
+  if (mapPaintHold) mapPaintHold.owed = true;
+  else { draw(); if (state) drawMini(); }
 }
 window.addEventListener("resize", resize);
 
@@ -5581,9 +5608,11 @@ function syncSidebarGeometry() {
 
 function refreshSidebarGeometry() {
   const priorFocus = state ? currentMapFocusWorld() : null;
-  syncSidebarGeometry();
-  resize();
-  if (priorFocus) reframeCurrentMapFocus(priorFocus);
+  paintMapOnceAfter(() => {
+    syncSidebarGeometry();
+    resize();
+    if (priorFocus) reframeCurrentMapFocus(priorFocus);
+  }, true);
 }
 
 function scheduleSidebarGeometry() {
@@ -28628,7 +28657,8 @@ function drawPlayerHud() {
   }
   const hud = document.getElementById("playerhud");
   const victoryHud = document.getElementById("victoryhud");
-  const trackFocus = !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
+  const fitted = Boolean(mapPaintHold?.fits);
+  const trackFocus = !fitted && !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
     !(planetMap() && pangaeaOverviewAutoFrame);
   const priorBounds = trackFocus ? mapFocusBounds() : null;
   const priorFocus = priorBounds ? screenToWorld((priorBounds.left + priorBounds.right) / 2, (priorBounds.top + priorBounds.bottom) / 2) : null;
@@ -28639,6 +28669,9 @@ function drawPlayerHud() {
   const playerScroll = hud.querySelector(".diplomacy-ribbon")?.scrollTop || 0;
   const playerScrollLeft = hud.querySelector(".player-standings")?.scrollLeft || 0;
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
+  // Asked with the reads above: after a write below, the table's width costs a
+  // layout of the whole page.
+  syncPlayerHudShedColumns();
   const overview = playerHudOverview();
   if (overview !== victoryHudHtml && hudLayoutGesture?.name !== "victory") {
     victoryHudHtml = overview;
@@ -28712,7 +28745,6 @@ function drawPlayerHud() {
   // The one place the column model becomes markup: the heading and every row
   // emit one cell per column from this list, in this order, so the table and
   // the viewer's saved arrangement cannot disagree.
-  syncPlayerHudShedColumns();
   const visibleColumns = visiblePlayerHudColumns();
   const jersey = playerHudJerseySpan(visibleColumns);
   const hudWindow = playerHudWindow = planPlayerHudWindow(
@@ -29037,7 +29069,7 @@ function drawPlayerHud() {
   }
   // The masthead is as tall as the table it holds, so a civilization met or
   // destroyed moves the map area's top edge as surely as dragging it does.
-  refitMapAreaToChrome();
+  if (!fitted) refitMapAreaToChrome();
   reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
 }
 
@@ -30832,12 +30864,15 @@ function empireTrade() {
     title: `${cityName(route.origin)} → ${cityName(route.dest)}`, kind: "Active route",
     cls: "filled", note: `Runs until turn ${route.ends}.`,
   }));
+  const traderHome = unit => {
+    const trader = state.units.find(candidate => candidate.id === unit);
+    const home = trader ? state.cities.find(city =>
+      city.pos[0] === trader.pos[0] && city.pos[1] === trader.pos[1]) : null;
+    return home ? home.name : null;
+  };
   const offers = legalFor("trade_route").map(a => {
-    const trader = state.units.find(unit => unit.id === a.unit);
-    const home = trader ? (state.cities.find(city =>
-      city.pos[0] === trader.pos[0] && city.pos[1] === trader.pos[1]) || {}).name : null;
     return empireCard({
-      title: `${home || `Trader #${a.unit}`} → ${cityName(a.city)}`, kind: "New route",
+      title: `${traderHome(a.unit) || `Trader #${a.unit}`} → ${cityName(a.city)}`, kind: "New route",
       note: "A Trader is standing by.",
       actions: [empireAct(a, "Establish", "primary")],
     });
@@ -30851,6 +30886,14 @@ function empireTrade() {
     `${(me.routes || []).length} of ${me.trade_capacity || 0} capacity used`,
     empireGrid(active, "No route is running."));
   if (offers.length) out += empireGroup("Available routes", "", empireGrid(offers, ""));
+  const transfers = new Map();
+  for (const a of legalFor("transfer_trader")) transfers.set(a.unit, (transfers.get(a.unit) || []).concat(a));
+  if (transfers.size) out += empireGroup("Move a Trader", "A route pays the city it starts from",
+    empireGrid([...transfers].map(([unit, moves]) => empireCard({
+      title: `Trader in ${traderHome(unit) || "a city"}`, kind: "Change home city",
+      note: "Moving takes the rest of the Trader's turn.",
+      actions: moves.map(a => empireAct(a, cityName(a.city))),
+    })), ""));
   if (corporations.length) out += empireGroup("Corporations", "", empireGrid(corporations, ""));
   return out;
 }
@@ -36437,7 +36480,7 @@ function reframeCurrentMapFocus(world) {
   cam.x = x;
   cam.y = keepFocus ? y : clampCameraY(y);
   // `render` paints from this camera once its panels are laid.
-  if (!renderOwesMapPaint) { draw(); drawMini(); }
+  repaintMap();
 }
 function cameraTargetFor(pos, scale = cam.scale) {
   if (planetMap()) {
@@ -38678,9 +38721,15 @@ function togglePanel(force, persist = true) {
   // The deck changes the map's layout width. Resize its backing canvas in the
   // same frame so the browser never stretches an old bitmap and then snaps it
   // to a different size a quarter-second later.
-  syncSidebarGeometry();
-  resize();
-  reframeCurrentMapFocus(priorFocus);
+  paintMapOnceAfter(() => {
+    syncSidebarGeometry();
+    // The masthead has its new width already. Its size band follows here, or
+    // its observer lays the table and the map out again before the paint.
+    const hud = document.getElementById("playerhud");
+    if (hud?.clientWidth) syncResponsiveTypeBox(hud, hud.clientWidth, hud.clientHeight);
+    resize();
+    reframeCurrentMapFocus(priorFocus);
+  }, true);
 }
 
 // ===================================================================

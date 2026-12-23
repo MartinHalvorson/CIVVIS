@@ -107,7 +107,7 @@ impl Game {
         false
     }
 
-    fn grant_goody_reward(
+    pub(super) fn grant_goody_reward(
         &mut self,
         owner: usize,
         uid: u32,
@@ -116,8 +116,10 @@ impl Game {
     ) {
         for (kind, amount) in reward {
             match kind.as_str() {
-                "gold" => self.players[owner].gold += amount,
-                "faith" => self.players[owner].faith += amount,
+                // `GOODY_GOLD_*` and `GOODY_FAITH_*` carry `Scale 1`, and the
+                // Resources row `ScaleByGameSpeed`; the rest pay in full.
+                "gold" => self.players[owner].gold += self.one_time_yield(*amount),
+                "faith" => self.players[owner].faith += self.one_time_yield(*amount),
                 "civic_boosts" => self.grant_random_boosts(owner, *amount as usize, false),
                 "tech_boosts" => self.grant_random_boosts(owner, *amount as usize, true),
                 "techs" => self.complete_random_nodes(owner, *amount as usize, true),
@@ -172,6 +174,7 @@ impl Game {
                         })
                         .map(|(name, _)| *name);
                     if let Some(resource) = best {
+                        let amount = self.one_time_yield(*amount);
                         let capacity = self.strategic_stockpile_capacity(owner);
                         let stock = self.players[owner]
                             .strategic_resources
