@@ -377,6 +377,30 @@ was then found in the browser's cache in some runs and not in others (it lets
 go of that cache when memory is short), and the driver's part was only kept
 while the worker's own programs lived.
 
+## The overlay's programs are ready too (2026-12-22)
+
+A lean page draws flags, badges, trails and the globe's rim with three more
+programs, and each held the graphics process at its own first draw, all three
+in the one frame that first used them. `PLANET_GPU_EARLY` now makes them as
+well, on a lean page only, once the globe's two are done: linked, then drawn
+with once each (`planetGpuOverlayFirstDraws`), one at a time, the next only when
+a fence says the last is finished. A globe that takes the surface meanwhile goes
+on from there, one a frame; until all three are done its canvas paints that ink,
+as it did while they compiled.
+
+The wait at the first real use, on the 4 GB laptop, 1511 x 772, a bench page, a
+new browser each time:
+
+| | before (5 runs) | after (8 runs) |
+|---|---|---|
+| flags and badges | 66 to 240 ms | 1 to 5 ms, once 118 |
+| trails | 62 to 81 ms | 6 to 15 ms |
+| rim | 37 to 57 ms | 11 to 18 ms |
+
+The three draws are done 226 to 410 ms after the programs have linked. The
+rectangles have no size, but the viewport they are divided by has to be set:
+0 / 0 is a place of the driver's choosing.
+
 ## A slow computer (2026-12-05)
 
 Operator, 2026-12-05, from a 4 GB Windows on ARM laptop: "help optimize

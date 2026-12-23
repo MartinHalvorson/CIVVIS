@@ -880,6 +880,10 @@ state = {...state, seed: 8}; clock += 1000; map.bake = null; map.maxClose = 256;
     def test_webgl_globe_overlay_batching_and_incremental_sheet_sync(self):
         setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
         overlay_src = between(
+            (ASSETS / "app_palette.js").read_text(encoding="utf-8"),
+            "// The overlay's three programs:",
+            "// The early surface: null where",
+        ) + between(
             setup,
             "// ---- WebGL 2 batched globe overlays on lean pages",
             "// ---- A page that cannot hold its frame rate",
@@ -892,7 +896,7 @@ const routePreviewNow = () => null;
 const anim = { blasts: [] };
 state = { arena_flags: [] };
 const MAPW = 1000, MAPH = 700, DPR = 1.25;
-let khrDone = false, linkChecks = 0, depthMaskCalls = 0;
+let khrDone = false, linkChecks = 0, depthMaskCalls = 0, caughtUp = false, fences = 0;
 const draws = [], uploads = [], pixelStores = [], sent = [];
 const scratchCanvases = [];
 const document = {
@@ -936,6 +940,9 @@ const gl = {
   texSubImage2D(t, l, x, y, fmt, type, src) { uploads.push(["sub", x, y, src.width, src.height]); },
   drawArraysInstanced(mode, first, count, instances) { draws.push(["inst", count, instances]); },
   drawArrays(mode, first, count) { draws.push(["arr", count]); },
+  SYNC_STATUS: 31, SIGNALED: 32, SYNC_GPU_COMMANDS_COMPLETE: 33, flush() {},
+  fenceSync() { return { fence: ++fences }; }, deleteSync() { fences--; },
+  getSyncParameter(fence, pname) { assert.equal(pname, 31); return caughtUp ? 32 : 0; },
 };
 const gpu = { gl, lost: false, width: 1250, height: 875 };
 
@@ -945,13 +952,20 @@ assert.equal(linkChecks, 0);
 assert.equal(planetGpuOverlayBegin(gpu, true), false);
 assert.equal(linkChecks, 0);
 
-// 2. Frame 3: programs ready, 1x1 seed textures created, batch all 5 overlay layers into 4 draw calls.
+// 2. Programs linked: 1x1 seed textures created, batch all 5 overlay layers into 4 draw calls.
 khrDone = true;
 // Under a lens that writes on the page's canvas, the units have to be on it too.
 mapLens = "loyalty"; lensWrites = true; assert.equal(planetGpuOverlayBegin(gpu, true), false);
-mapLens = "political"; lensWrites = false; assert.equal(planetGpuOverlayBegin(gpu, true), true); mapLens = null;
+mapLens = null; lensWrites = false;
+// Each program draws once first, one a frame at most and none before the graphics process is done with the last.
+for (let i = 0; i < 4; i++) assert.equal(planetGpuOverlayBegin(gpu, true), false);
+assert.deepEqual(draws, [["inst", 4, 1]]);
+caughtUp = true;
+assert.equal(planetGpuOverlayBegin(gpu, true), false); assert.deepEqual(draws, [["inst", 4, 1], ["inst", 4, 1]]);
+assert.equal(planetGpuOverlayBegin(gpu, true), false); assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 1], ["arr", 4]]);
+mapLens = "political"; assert.equal(planetGpuOverlayBegin(gpu, true), true); mapLens = null;
 assert.equal(planetGpuOverlayBegin(gpu, true), true);
-assert.equal(linkChecks, 3);
+assert.equal(linkChecks, 3); assert.equal(fences, 0); assert.deepEqual(draws, []);
 assert.deepEqual(uploads.splice(0), [["seed", 1, 1], ["seed", 1, 1], ["seed", 1, 1]]);
 
 const citySheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 48, h: 48 }] };
