@@ -10,10 +10,10 @@ description: >-
 # tool, and every unknown path goes through the full suite rather than
 # growing a fragile list of paths to exclude.
 #
-# An action rather than a step, because two jobs of `tests.yml` ask this
-# question (`scope`, which starts the Rust jobs, and `cargo-test`, which
-# cannot wait for another job) and two copies of a merge-gate decision are
-# one edit away from two answers.
+# An action rather than a step, because the four Rust jobs of `tests.yml` each
+# ask this question (one asking for the rest put those behind it in the queue
+# for a runner), and four copies of a merge-gate decision are one edit away
+# from two answers.
 
 inputs:
   base-sha:

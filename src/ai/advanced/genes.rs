@@ -4956,6 +4956,10 @@ pub const GENES: &[Gene] = &[
     // opens counterweight defense to Science, Culture, and Adaptive seats when
     // a rival faith engages our veto. See `advanced/religious_veto_defence_2.rs`.
     Gene { tag: "religious-veto-defence-2", field: "religious_veto_defence_2", kind: Kind::OptIn, enable: AdvancedAi::enable_religious_veto_defence_2, disable: AdvancedAi::disable_religious_veto_defence_2 },
+    // ProdMaxxer's opening (`strategies::ROSTER`, `foundry`): builds and Builders
+    // by payback, workshops first in research, until turn 120, then Science.
+    // See `advanced/production_first.rs`.
+    Gene { tag: "production-first", field: "production_first", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first, disable: AdvancedAi::disable_production_first },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
