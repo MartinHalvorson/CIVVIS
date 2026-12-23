@@ -441,10 +441,10 @@ MOD_CHEAT_LEVELS: dict[str, dict[int, int]] = {
 #: cheat-star hover explanations (`docs/CHEAT_SCALE.md`).
 _FIRAXIS_RUNG_HINTS: dict[int, str] = {
     4: "Prince (0): no Firaxis AI bonuses",
-    5: "King (1): +8% Sci/Cul/Faith, +20% Prod/Gold, +10% XP, 1 era boost, +1 Warrior, +1 Builder",
-    6: "Emperor (2): +16% Sci/Cul/Faith, +40% Prod/Gold, +1 CS, +20% XP, 2 era boosts, +2 Warriors, +1 Builder, +1 Settler",
-    7: "Immortal (3): +24% Sci/Cul/Faith, +60% Prod/Gold, +2 CS, +30% XP, 3 era boosts, +3 Warriors, +2 Builders, +1 Settler",
-    8: "Deity (4): +32% Sci/Cul/Faith, +80% Prod/Gold, +4 CS, +40% XP, 4 era boosts, +4 Warriors, +2 Builders, +2 Settlers",
+    5: "King (1): +8% Sci/Cul/Faith, +20% Prod/Gold, +1 CS, +10% XP, +1 Warrior, +1 Builder",
+    6: "Emperor (2): +16% Sci/Cul/Faith, +40% Prod/Gold, +2 CS, +20% XP, +2 Warriors, +1 Builder, +1 Settler",
+    7: "Immortal (3): +24% Sci/Cul/Faith, +60% Prod/Gold, +3 CS, +30% XP, +3 Warriors, +2 Builders, +1 Settler",
+    8: "Deity (4): +32% Sci/Cul/Faith, +80% Prod/Gold, +4 CS, +40% XP, +4 Warriors, +2 Builders, +2 Settlers",
 }
 #: Hover explanations for every rated AI mod on the Scale of Cheating: any rules
 #: changes that alter AI performance beyond the base rules everyone plays by.

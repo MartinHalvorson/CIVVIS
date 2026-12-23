@@ -1740,6 +1740,10 @@ fn unit_states_are_read_back_from_the_unit() {
     ];
     after.trade_routes = vec![StateTradeRoute {
         trader: 5,
+        origin_x: 6,
+        origin_y: 6,
+        destination_x: 9,
+        destination_y: 9,
         ..StateTradeRoute::default()
     }];
 
@@ -1957,8 +1961,6 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         issued.len() > 10,
         "the scan found only {issued:?}; it has stopped seeing the verbs"
     );
-    let mut before = frame(1);
-    before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let after = frame(2);
     let repair_evidence = [serde_json::json!({
         "kind": "repair_result", "unit": 1, "turn": 1, "frame": 0,
@@ -1966,6 +1968,15 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     })];
     for verb in issued {
         let verb = verb.as_str();
+        // A Warrior cannot establish a route. Exercise the missing-route
+        // verdict with a genuine Trader and an empty destination board.
+        let kind = if verb == "TRADE_ROUTE" {
+            "UNIT_TRADER"
+        } else {
+            "UNIT_WARRIOR"
+        };
+        let mut before = frame(1);
+        before.units = vec![unit(1, kind, 1, 1)];
         let probe = order("unit", Some(1), Some(verb), Some((9, 9)));
         // A lost unit says nothing about a charge-free repair. Probe the
         // explicit native refusal to exercise that verifier's branch.

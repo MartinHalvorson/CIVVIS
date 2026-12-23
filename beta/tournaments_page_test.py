@@ -1864,7 +1864,11 @@ class Drawn(unittest.TestCase):
         grew = drawn["open"][1] - drawn["shut"][1]
         self.assertLess(drawn["shut"][1], 30)
         self.assertGreater(grew, 40)
-        self.assertLess(abs(drawn["open"][2] - drawn["shut"][2] - grew), 2)
+        # Four heights, each rounded to a whole pixel (`offsetHeight`), so the
+        # two differences may stand two pixels apart with nothing amiss. Held
+        # to under two, this failed on main (run 51411569986) and twice on a
+        # pull request that touched another page, each time "2 not less than 2".
+        self.assertLessEqual(abs(drawn["open"][2] - drawn["shut"][2] - grew), 2)
         self.assertIn("Lv 8 Deity", drawn["text"])
         self.assertTrue(drawn["last"])
         self.assertEqual(self.dev.console, [])
