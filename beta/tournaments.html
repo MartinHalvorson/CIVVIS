@@ -2221,6 +2221,10 @@
       ? "\n" + (r.person || "") + " to turn " + (r.turn == null ? "?" : r.turn) + " (counted at Online speed), then " + (r.closer || "") : "";
     const interval = (x) => (x.margin ? " ±" + Math.round(x.margin) + " (95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) + ")" : "");
     const bounded = (x, never, none) => (x.bound === "lower" ? "; " + never + ", so at least this" : x.bound === "upper" ? "; " + none + ", so at most this" : "");
+    // In self-play every winner's figure is a floor in a fit where Prince,
+    // which sets the scale, won no table (docs/ELO.md, "Bounds"). Its margin
+    // is for setting it beside another such figure, so no interval is said.
+    const floored = (x) => state.play === "self" && x.bound === "lower" && x.wins < x.games;
     // In CIVVIS self-play: the column's fit, the nearest one where it has none of its own.
     const selfSaid = (r, key) => {
       const x = rated(r, key);
@@ -2230,8 +2234,8 @@
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
       if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
       if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at;
-      return who + ": " + figure(x) + interval(x) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
-        + bounded(x, "never beaten there", "no win there yet");
+      return who + ": " + figure(x) + (floored(x) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
+        + bounded(x, floored(x) ? "Lv 4 Prince won none there" : "never beaten there", "no win there yet");
     };
     const said = (r, key) => {
       if (state.play === "self") return selfSaid(r, key);
@@ -2281,7 +2285,8 @@
       const shown = listed.flatMap((r) => columns.map((key) => rated(r, key)));
       return [
         ["±", "95% margin of error, white over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
-        ["≥", "unbeaten there, so at least this", shown.some((x) => x && x.bound === "lower")],
+        ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 Prince won no table there" : "unbeaten there") + ", so at least this",
+          shown.some((x) => x && x.bound === "lower")],
         ["≤", "no win there yet, so at most this", shown.some((x) => x && x.bound === "upper")],
         ["↗", "placed from other kinds of game", state.play !== "self" && shown.some((x) => x && x.cross)],
         ["–", "not rated there", shown.some((x) => !x)],
