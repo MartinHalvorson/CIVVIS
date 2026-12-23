@@ -23,8 +23,8 @@
 
 use super::clock_model::{
     MERCY_RULE, MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES, MODELS,
-    OWN_SETUPS_AT_EVERY_TABLE, PLAYED_READS, SET_UP_MODELS, SET_UP_READS, SET_UP_TOGETHER, TABLES,
-    WAIT_BEHIND,
+    OWN_SETUPS_AT_EVERY_TABLE, PLAYED_READS, SET_UP_MODELS, SET_UP_READS, SET_UP_TOGETHER,
+    SET_UP_TOGETHER_WHERE_PRICED, TABLES, WAIT_BEHIND,
 };
 use super::{
     empire_yields, grown_turns, growth_origin, VictoryEstimate, VictoryTarget, MAX_CLOCK_TURNS,
@@ -1430,7 +1430,10 @@ fn own_settings(g: &Game) -> Option<Vec<(Setting, usize)>> {
 ///
 /// At the stock table, and at the others its fit is published at once games
 /// with setups of their own were read closer there
-/// ([`OWN_SETUPS_AT_EVERY_TABLE`]). A game under the Mercy Rule is its twin
+/// ([`OWN_SETUPS_AT_EVERY_TABLE`]). At the stock table alone, more at once
+/// than that are read too, as many as games played so read closer on the
+/// roads the forecaster has a clock for ([`SET_UP_TOGETHER_WHERE_PRICED`]),
+/// and shown on those roads only (`only_where_priced`). A game under the Mercy Rule is its twin
 /// without the rule cut short, whatever else it is, and is read as the twin
 /// is ([`MERCY_RULE`]). All of it in the engine's own games only: no
 /// mirrored game was recorded with any of them. A seat dealt a difficulty of
@@ -1461,8 +1464,21 @@ fn reader(g: &Game) -> Option<Fit> {
             return Some(Fit::Played);
         }
     }
-    (own.len() <= SET_UP_TOGETHER && own.iter().all(|setting| SET_UP_READS.contains(setting)))
+    let at_once = if stock {
+        SET_UP_TOGETHER_WHERE_PRICED
+    } else {
+        SET_UP_TOGETHER
+    };
+    (own.len() <= at_once && own.iter().all(|setting| SET_UP_READS.contains(setting)))
         .then_some(Fit::SetUp)
+}
+
+/// Whether the fit speaks for this game only on the roads the forecaster
+/// has a clock of its own for: one with more things of the player's own at
+/// once than [`SET_UP_TOGETHER`]. Games played so read closer by the fit
+/// there, and no closer where it would put a clock and the forecaster none.
+fn only_where_priced(g: &Game) -> bool {
+    own_settings(g).is_some_and(|own| own.len() > SET_UP_TOGETHER)
 }
 
 /// Whether the fitted clocks speak for this game: one set up as the recorded
@@ -1539,8 +1555,12 @@ pub(super) fn publish(g: &Game, pid: usize, yields: Yields, forecasts: &mut [Vic
     if !fitted_for(g) {
         return;
     }
+    let only_priced = only_where_priced(g);
     for (slot, turns) in fitted_clocks(g, pid, yields, forecasts) {
         let forecast = &mut forecasts[slot];
+        if only_priced && forecast.finish_turn.is_none() {
+            continue;
+        }
         if forecast.bottleneck == "unmet_rivals" {
             forecast.bottleneck = "fitted_clock".into();
         }
