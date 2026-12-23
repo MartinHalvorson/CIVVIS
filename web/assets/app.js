@@ -8144,22 +8144,28 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // after it. One picture does when the turn is light, and where another moving
 // picture would cost a third of a turn: on a canvas, without a graphics
 // processor. The other pages that watch a world draw on what `render` leaves.
+// A turn too heavy for two pictures takes three: what stands beside the map (its
+// minimap, the side panel, the victory tracker) has one of its own, and the
+// standings and all else are the complete one.
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
-let mapFirst = false, panelsOwed = null, turnCost = 0;
+const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
+let mapFirst = false, panelsOwed = null, sidesOwed = false, sidesDrawn = false, trackerIsDrawn = false, turnCost = 0;
 function turnTakesTwoPictures() {
   return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
     (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
 }
 function completeTurn() {
-  const st = panelsOwed, began = performance.now();
-  panelsOwed = null;
+  const st = panelsOwed, began = performance.now(), sides = sidesOwed && st === state;
+  if (!sides) panelsOwed = null;
+  sidesOwed = false;
   try {
     // A world let go of in between has nothing to complete.
-    if (st === state) paintTurnPanels(st);
-  } catch (e) { tileStore = null; }
+    if (sides) paintTurnSides(); else if (st === state) paintTurnPanels(st);
+  } catch (e) { tileStore = null; panelsOwed = null; }
   // `animTick`, next in this same picture, moves the globe whatever its clock says.
   lastIdleDraw = -Infinity;
   turnCost += performance.now() - began;
+  if (panelsOwed) return; // the standings are still to come
   turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
   specFetch(); // acknowledge this complete frame, then ask for the next turn
 }
@@ -9388,8 +9394,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // so clearing it here keeps the reload dedup and frees the replay.
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
-  // A watched turn may take two pictures: this one has its map, and the next,
-  // which is the complete one, has the rest (`specFrame`).
+  // A watched turn may take two pictures or three: this one has its map, and the
+  // last, which is the complete one, the rest (`specFrame`).
   if (mapFirst && SPEC && !newWorld && !viewChanged && !gameFinished(st)) { paintTurnMapFirst(st); return; }
   drawSoloHud();
   // The deck and the standings are laid first: the standings fit the map area
@@ -9430,14 +9436,28 @@ function finishTurnPicture(st, newWorld) {
 }
 function paintTurnMapFirst(st) {
   renderOwesMapPaint = false;
-  draw(); drawMini();
+  sidesOwed = turnCost > TURN_FITS_TWO_MS; sidesDrawn = false;
+  draw(); if (!sidesOwed) drawMini();
   lastMiniDraw = lastIdleDraw = performance.now();
   dragOwesPaint = false;
   panelsOwed = st;
 }
+// The second of three pictures: what stands beside the map, but the standings.
+function paintTurnSides() {
+  drawMini(); lastMiniDraw = performance.now();
+  drawSoloHud(); drawSide(false);
+  if (!window.CIVVIS_PHONE_STAGE || !phonePanelsAway()) {
+    const bounds = mapFocusIsKept() ? mapFocusBounds() : null, world = mapFocusWorldIn(bounds);
+    drawVictoryTracker();
+    reframeIfMapFocusBoundsChanged(bounds, world);
+  }
+  sidesDrawn = true;
+}
 // The turn's complete picture: its panels beside the map it already has.
 function paintTurnPanels(st) {
-  drawSoloHud(); drawSide(false); drawPlayerHud();
+  if (!sidesDrawn) { drawSoloHud(); drawSide(false); }
+  trackerIsDrawn = sidesDrawn;
+  try { drawPlayerHud(); } finally { trackerIsDrawn = false; }
   drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
   finishTurnPicture(st, false);
@@ -28830,12 +28850,10 @@ function drawPlayerHud() {
     if (phonePanelsAway()) return;
   }
   const hud = document.getElementById("playerhud");
-  const victoryHud = document.getElementById("victoryhud");
   const fitted = Boolean(mapPaintHold?.fits);
-  const trackFocus = !fitted && !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
-    !(planetMap() && pangaeaOverviewAutoFrame);
+  const trackFocus = !fitted && mapFocusIsKept();
   const priorBounds = trackFocus ? mapFocusBounds() : null;
-  const priorFocus = priorBounds ? screenToWorld((priorBounds.left + priorBounds.right) / 2, (priorBounds.top + priorBounds.bottom) / 2) : null;
+  const priorFocus = mapFocusWorldIn(priorBounds);
   // State updates are frequent in spectator mode. Preserve the standings' exact
   // reading position so the next simulation frame cannot snap them back.
   const mapArea = document.getElementById("maparea");
@@ -28846,14 +28864,7 @@ function drawPlayerHud() {
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
   syncPlayerHudShedColumns();
-  const overview = playerHudOverview();
-  if (overview !== victoryHudHtml && hudLayoutGesture?.name !== "victory") {
-    victoryHudHtml = overview;
-    patchHudMarkup(victoryHud, overview);
-  }
-  const noSimStats = !simulationStats[simulationStatsMode()]?.games;
-  if (victoryHud.classList.contains("sim-stats-none") !== noSimStats) victoryHud.classList.toggle("sim-stats-none", noSimStats);
-  syncVictoryLeaderCapacity(victoryHud);
+  if (!trackerIsDrawn) drawVictoryTracker();
   const acting = SPEC ? state.current : 0;
   const highlightActing = highlightActingPlayerInHud();
   // The omniscient standings describe the world, not whichever seat happens
@@ -29245,6 +29256,19 @@ function drawPlayerHud() {
   // destroyed moves the map area's top edge as surely as dragging it does.
   if (!fitted) refitMapAreaToChrome();
   reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
+}
+
+// The victory tracker, which a turn in three pictures draws ahead of the
+// standings (`paintTurnSides`).
+function drawVictoryTracker() {
+  const victoryHud = document.getElementById("victoryhud"), overview = playerHudOverview();
+  if (overview !== victoryHudHtml && hudLayoutGesture?.name !== "victory") {
+    victoryHudHtml = overview;
+    patchHudMarkup(victoryHud, overview);
+  }
+  const noSimStats = !simulationStats[simulationStatsMode()]?.games;
+  if (victoryHud.classList.contains("sim-stats-none") !== noSimStats) victoryHud.classList.toggle("sim-stats-none", noSimStats);
+  syncVictoryLeaderCapacity(victoryHud);
 }
 
 // A table longer than any stock world builds only the seats near what is
@@ -36325,6 +36349,15 @@ function mapFocusBounds() {
 function mapFocusPoint() {
   const bounds = mapFocusBounds();
   return {x:(bounds.left + bounds.right) / 2, y:(bounds.top + bounds.bottom) / 2};
+}
+// Whether the ground in the middle of the open map stays there while the panels
+// round it change size, and which ground that is.
+function mapFocusIsKept() {
+  return !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
+    !(planetMap() && pangaeaOverviewAutoFrame);
+}
+function mapFocusWorldIn(bounds) {
+  return bounds ? screenToWorld((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2) : null;
 }
 function reframeIfMapFocusBoundsChanged(before, world) {
   if (!before || !world) return;
