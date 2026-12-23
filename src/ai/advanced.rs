@@ -21778,7 +21778,10 @@ impl AdvancedAi {
     ) -> f64 {
         let observed =
             origin.and_then(|origin| g.observed_route_options.get(&(origin, city.id)).copied());
-        let yields = observed.unwrap_or_else(|| g.trade_route_yields(pid, city.id));
+        let yields = observed.unwrap_or_else(|| match origin {
+            Some(origin) => g.trade_route_yields_from(pid, origin, city.id),
+            None => g.trade_route_yields(pid, city.id),
+        });
         let mut value = self.yield_value(yields, strategy);
         value += self.trade_growth_to_district_premium(g, pid, origin, yields);
         value += self.trade_production_to_launch_premium(g, pid, origin, yields);
