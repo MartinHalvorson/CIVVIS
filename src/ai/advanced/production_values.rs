@@ -1193,10 +1193,9 @@ impl AdvancedAi {
         // still needs lead time when a stronger visible attacker approaches.
         // Reuse the wall-research warning and keep the existing one-queue
         // arbitration, legal defender choice, and completed-defense guard.
-        let approach_visible = (self.victory_planning
-            && self.conquest_or_duel_tally_seat(g, pid)
-            && active_major_war)
-            .then(|| g.player_vision_frame(pid));
+        let approach_visible =
+            (self.victory_planning && self.conquest_or_duel_tally_seat(g, pid) && active_major_war)
+                .then(|| g.player_vision_frame(pid));
         let mut best: Option<(i32, u32, Option<Item>, Item)> = None;
         let mut retained: Option<(i32, u32, Item)> = None;
         let mut counter_rescue: Option<(i32, u32, Option<Item>, Item)> = None;
