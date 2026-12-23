@@ -518,7 +518,14 @@ def study(corpus, mine, weight, hidden, log, jobs=1, pairs=False):
 # them closer than the forecaster's on both measures, and the engine publishes the fit as far
 # from the recorded setup as every value on the way was closer: so many sizes smaller, so many
 # larger, so late an era; a longer limit, and a shorter one, when every limit played was.
-SETUPS = ("map_size_smaller", "map_size_larger", "start_era", "longer_turn_limit", "shorter_turn_limit")
+# A setup of the player's own: what the board is (the first five, which one game can have
+# several of) and what the rules are.
+BOARD_SETUPS = ("map_size_smaller", "map_size_larger", "start_era", "longer_turn_limit",
+                "shorter_turn_limit")
+RULE_SETUPS = ("required_victories", "teams")
+SETUPS = BOARD_SETUPS + RULE_SETUPS
+# The kinds that are carried or not, whatever value they were played at.
+WHOLE_SETUPS = ("longer_turn_limit", "shorter_turn_limit", "teams")
 
 
 def setups_of(game):
@@ -533,6 +540,12 @@ def setups_of(game):
     if game["limit"] != game["pace"]:
         kinds.append(("longer_turn_limit" if game["limit"] > game["pace"] else "shorter_turn_limit",
                       game["limit"]))
+    if game["need"] > 1:
+        kinds.append(("required_victories", game["need"]))
+    if game["teams"]:
+        kinds.append(("teams", game["teams"]))
+    if game["mercy"]:
+        kinds.append(("mercy_rule", 1))
     return kinds
 
 
@@ -545,11 +558,12 @@ def setup_of(game):
 
 def reach(kind, closer):
     """How far a kind of setup is carried, from which of its values (value -> closer or not)
-    read closer: for a turn limit whether every one played did, for the others the furthest
-    value with every value up to it closer."""
-    if kind.endswith("turn_limit"):
+    read closer: for a turn limit and for teams whether every one played did, for the others
+    the furthest value with every value up to it closer (victories needed count from the
+    one every recorded game needs)."""
+    if kind in WHOLE_SETUPS:
         return bool(closer) and all(closer.values())
-    far = 0
+    far = 1 if kind == "required_victories" else 0
     while closer.get(far + 1):
         far += 1
     return far
@@ -581,20 +595,74 @@ def setups(corpus, models, log):
         out["carried"][kind] = reach(kind, closer)
         log(f"  {kind}: carried {out['carried'][kind]} (played {sorted(closer)})")
     out["together"] = together(corpus, lent, out["carried"], log)
+    out["mercy_rule"] = mercy(corpus, lent, log)
+    return out
+
+
+def mercy(corpus, lent, log):
+    """Games under the Mercy Rule beside their stock twins on the same seeds. The rule ends
+    a game early and nothing reads it before then, so a game under it is its twin cut
+    short: the twin's readings up to the turn the rule ended it are the game's own, and
+    the twin says when each road really finished. The fit speaks for a game under the rule
+    when every pair's readings are the same and those readings read closer by it."""
+    s = corpus.sample
+    def table(game):
+        return tuple(game[key] for key in ("seed", "players", "speed", "difficulty", "map", "off"))
+    twins = {table(game): index for index, game in enumerate(corpus.games) if not setups_of(game)}
+    pairs = [(index, twins[table(game)]) for index, game in enumerate(corpus.games)
+             if setups_of(game) == [("mercy_rule", 1)] and table(game) in twins]
+    out = {"games": len(pairs), "same": 0, "ended_by_the_rule": 0, "turns_cut": 0.0,
+           "carried": False}
+    if not pairs:
+        return out
+    at = {(int(g), int(seat), int(turn)): sid
+          for sid, (g, seat, turn) in enumerate(zip(s["game"], s["seat"], s["turn"]))}
+    rows = np.zeros(len(s["game"]), bool)
+    cut = []
+    for own, twin in pairs:
+        ended = corpus.games[own]["end"]
+        mine = np.flatnonzero(s["game"] == own)
+        theirs = np.array([at.get((twin, int(s["seat"][sid]), int(s["turn"][sid])), -1) for sid in mine])
+        # A reading taken on the turn the rule ended the game has no twin: the twin played on.
+        seen = theirs >= 0
+        mine, theirs = mine[seen], theirs[seen]
+        same = len(mine) > 0 and all(
+            np.allclose(clocks[mine], clocks[theirs], equal_nan=True)
+            for clocks in (lent, corpus.published))
+        out["same"] += same
+        by_rule = corpus.games[own]["victory"] == "mercy"
+        out["ended_by_the_rule"] += by_rule
+        if by_rule:
+            cut.append(corpus.games[twin]["end"] - ended)
+        if same:
+            rows[theirs] = True
+    out["turns_cut"] = float(np.mean(cut)) if cut else 0.0
+    out["before"] = score.measure(corpus, corpus.published, rows)
+    out["after"] = score.measure(corpus, lent, rows)
+    out["interval"] = score.intervals(corpus, corpus.published, lent, rows)
+    before, after = out["before"], out["after"]
+    out["closer"] = bool(out["games"] >= FEWEST_GAMES and after["winner_mean"] < before["winner_mean"]
+                         and after["phases"]["all"]["mean"] < before["phases"]["all"]["mean"])
+    out["carried"] = bool(out["closer"] and out["same"] == out["games"])
+    log(f"  the Mercy Rule: {out['games']} games with a stock twin, {out['same']} with the twin's "
+        f"readings, {out['ended_by_the_rule']} ended by the rule {out['turns_cut']:.0f} turns early; "
+        f"winner's clock {before['winner_mean']:.1f} to {after['winner_mean']:.1f}, soonest "
+        f"{before['phases']['all']['mean']:.1f} to {after['phases']['all']['mean']:.1f}: "
+        f"{'carried' if out['carried'] else 'not carried'}")
     return out
 
 
 def alone(carried, kind, value):
     """Whether one thing of the player's own is carried by itself, set as far as `value`."""
     far = carried.get(kind, 0)
-    return bool(far) if kind.endswith("turn_limit") else value <= far
+    return bool(far) if kind in WHOLE_SETUPS else value <= far
 
 
 def together_asked(carried, count):
     """The combinations of `count` kinds that can be set in one game, each carried alone: a
     map is not smaller and larger at once, nor a turn limit longer and shorter."""
     apart = ({"map_size_smaller", "map_size_larger"}, {"longer_turn_limit", "shorter_turn_limit"})
-    kinds = [kind for kind in SETUPS if carried.get(kind)]
+    kinds = [kind for kind in BOARD_SETUPS if carried.get(kind)]
     return [list(combo) for combo in itertools.combinations(kinds, count)
             if not any(pair <= set(combo) for pair in apart)]
 
@@ -617,7 +685,8 @@ def together(corpus, lent, carried, log):
     by the shipped clocks: every combination of kinds played, and how many at once the fit
     is carried to."""
     found = [setups_of(game) for game in corpus.games]
-    kept = [len(kinds) > 1 and all(alone(carried, kind, value) for kind, value in kinds)
+    kept = [len(kinds) > 1 and all(kind in BOARD_SETUPS and alone(carried, kind, value)
+                                   for kind, value in kinds)
             for kinds in found]
     names = [" with ".join(kind for kind, _ in kinds) if at else None for kinds, at in zip(found, kept)]
     out = {"held_out": {}, "asked": {str(count): together_asked(carried, count) for count in (2, 3)}}
@@ -741,7 +810,8 @@ def main():
     elif "setups" not in record:
         record["setups"] = {"fewest_games": FEWEST_GAMES, "held_out": {},
                             "carried": {kind: reach(kind, {}) for kind in SETUPS},
-                            "together": {"held_out": {}, "asked": {"2": [], "3": []}, "carried": 1}}
+                            "together": {"held_out": {}, "asked": {"2": [], "3": []}, "carried": 1},
+                            "mercy_rule": {"games": 0, "same": 0, "carried": False}}
     record["mirror"] = {"models": {}, "checks": [], "tables": {"published": []}}
     if args.mirror:
         log("== the mirrored games of Civilization VI")
