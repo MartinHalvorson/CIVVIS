@@ -146,6 +146,7 @@ FOLLOWED = {
         "chip": (run.get("machine") or {}).get("chip"),
         "turns": run.get("mean_turns"),
         "had": (run.get("conditions") or {}).get("workers_cpu_cores_sampled") or (run.get("conditions") or {}).get("workers_cpu_cores"),
+        "workers": run.get("workers"),
     },
 }
 
@@ -284,6 +285,7 @@ HOURS = {
         "chip": read["machine"],
         "turns": read["turns"],
         "had": read["cores"],
+        "workers": read["workers"],
     },
 }
 
@@ -347,6 +349,27 @@ def benchmarked(source: pathlib.Path, stop: dict) -> dict | None:
     }
 
 
+def beside(source: pathlib.Path, stop: dict) -> dict | None:
+    """The reading worked out for a stop that was timed next to another on one
+    build (`beside`: `of` that stop, `ratio` of the two times): the ratio of
+    the other's newest time. Both play the one engine, so what makes one
+    faster makes the other faster. Timed by hand, the game against Deity
+    rivals stood at its time of 2026-11-24 while self-play came to take a
+    seventh of its own, and the table had the quicker game as the slower."""
+    held = stop.get("beside")
+    if not held:
+        return None
+    ledger = json.loads((source / LEDGER).read_text(encoding="utf-8"))
+    other = readings(source, next(one for one in ledger["stops"] if one["key"] == held["of"]))[-1]
+    return {
+        "taken": other["taken"],
+        "seconds": held["ratio"] * other["seconds"],
+        "worked": True,
+        "sum": f"{held['ratio']:g} × {figure(other['seconds'])} s",
+        "from": f"Worked out, not timed: {held['ratio']:g} times a self-play game's {clock(other['seconds'])}, its newest reading. {held['from']}",
+    }
+
+
 def readings(source: pathlib.Path, stop: dict) -> list[dict]:
     """A stop's readings, oldest first: its own, or the records of the ledger
     it follows. A stop that reads a benchmark has that benchmark's record as
@@ -354,11 +377,13 @@ def readings(source: pathlib.Path, stop: dict) -> list[dict]:
     than the stop's own. One that takes the best self-play hour (`hour`) has
     it the same way, where it is faster than the reading before it: a
     benchmark run by hand stood as the newest for twelve days while the
-    tournament on the same machine came to play six times as many games."""
+    tournament on the same machine came to play six times as many games. One
+    timed next to another stop has the time that comes to (`beside`) once the
+    other's newest reading is later than its own."""
     followed = stop.get("follows")
     if followed is None:
         own = sorted(stop["readings"], key=lambda reading: reading["taken"])
-        newest = benchmarked(source, stop)
+        newest = benchmarked(source, stop) or beside(source, stop)
         if newest and newest["taken"] >= own[-1]["taken"]:
             return own + [newest]
     else:
@@ -1372,6 +1397,8 @@ def processors(source: pathlib.Path, measured: list[tuple[dict, list[dict]]], ba
             for stop, reading in one_core:
                 cell = {"key": stop["key"], "kind": "measured" if ours else "theory", "taken": reading["taken"][:10]}
                 seconds = reading["seconds"]
+                if ours and reading.get("worked"):
+                    cell.update(kind="worked", sum=reading.get("sum") or "")
                 if not ours:
                     cell["sum"] = f"{figure(seconds)} s × {figure(single)} ÷ {figure(scores['single_thread'])}"
                     seconds = seconds * single / scores["single_thread"]
@@ -1623,6 +1650,11 @@ def worked(source: pathlib.Path) -> dict | None:
             if theories:
                 top = max(theories, key=lambda row: row["multiplier"])
                 answer.update(theory=top["times"], theory_basis=top["basis"], reaches=top["reaches"])
+            # The run leaves some of the cores to the rest of the machine: how
+            # many games it played at once, where that is not one a core.
+            ran = next(run for stop, run in runs if stop["key"] == held["key"])
+            if ran.get("workers") and ran["workers"] != ran["cores"]:
+                answer["workers"] = ran["workers"]
             shown["answer"] = answer
         return shown
     except (OSError, ValueError, KeyError, TypeError, IndexError, ZeroDivisionError, StopIteration):
