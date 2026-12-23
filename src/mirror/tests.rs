@@ -3723,12 +3723,6 @@ fn live_spy_capacity_reaches_the_menu_and_reserves_the_last_slot() {
     let spy = crate::game::Item::Unit {
         unit: crate::name!("spy"),
     };
-    let early = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
-    assert!(
-        !early.game.can_produce(0, early.cid_of[&1], &spy),
-        "capacity alone cannot unlock the unit"
-    );
-
     state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
     state.cities.push(StateCity {
         id: 2,
@@ -3768,6 +3762,44 @@ fn live_spy_capacity_reaches_the_menu_and_reserves_the_last_slot() {
         !game.can_produce(0, second, &spy),
         "two cities cannot claim the same slot"
     );
+}
+
+#[test]
+fn a_free_spy_slot_preserves_the_city_menu_and_refusal_cooldown() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let quote = |t: &str| {
+        Some(vec![StateMenuItem {
+            t: t.to_string(),
+            ..StateMenuItem::default()
+        }])
+    };
+    state.cities[0].buildable = quote("UNIT_WARRIOR");
+    let mut live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let city = live.cid_of[&1];
+    assert!(
+        !live.game.can_produce(0, city, &spy),
+        "the host menu excludes the Spy"
+    );
+
+    state.cities[0].buildable = quote("UNIT_SPY");
+    state
+        .refused_production
+        .entry(1)
+        .or_default()
+        .insert("UNIT_SPY".to_string());
+    live.sync(&snapshot, &state, 0);
+    assert!(
+        !live.game.can_produce(0, city, &spy),
+        "a refusal lasts even if the menu still offers the item"
+    );
+    state.refused_production.clear();
+    live.sync(&snapshot, &state, 0);
+    assert!(live.game.can_produce(0, city, &spy));
+    assert!(live.game.producible_items(0, city).contains(&spy));
 }
 
 #[test]
