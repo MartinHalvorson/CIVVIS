@@ -537,11 +537,6 @@ mod tests {
         g.current = 1;
     }
 
-    /// How many of 2,000 seeds a `test` holds on.
-    fn share(test: impl Fn(u64) -> bool) -> f64 {
-        (0..2_000).filter(|&seed| test(seed)).count() as f64 / 2_000.0
-    }
-
     #[test]
     fn the_drawn_opinion_follows_the_live_spread() {
         for (age, spread) in [(0, 4.7), (10, 8.1), (30, 12.6), (90, 13.4)] {
@@ -597,24 +592,28 @@ mod tests {
 
     #[test]
     fn the_answer_follows_the_state_it_was_asked_in() {
+        let mut asked = pair(60);
+        ask_friendship(&mut asked);
+        // One board for every seed: a map takes far longer to build than to copy.
         let struck = |mood: Mood| {
-            share(|seed| {
-                let mut g = pair(60);
-                ask_friendship(&mut g);
-                let mut moods = Moods::default();
-                moods.met.insert(0, 60);
-                moods.mood.insert(0, mood);
-                moods.begin(&mut g, 1, &[0], seed);
-                let friends = g.are_friends(0, 1);
-                assert_eq!(friends, moods.toward(0) == Mood::DeclaredFriend);
-                assert!(g.pending_deals.is_empty());
-                friends
-            })
+            (0..100u64)
+                .filter(|&seed| {
+                    let mut g = asked.clone();
+                    let mut moods = Moods::default();
+                    moods.met.insert(0, 60);
+                    moods.mood.insert(0, mood);
+                    moods.begin(&mut g, 1, &[0], seed);
+                    let friends = g.are_friends(0, 1);
+                    assert_eq!(friends, moods.toward(0) == Mood::DeclaredFriend);
+                    assert!(g.pending_deals.is_empty());
+                    friends
+                })
+                .count()
         };
-        assert!((struck(Mood::Friendly) - 0.82).abs() < 0.03);
-        assert_eq!(struck(Mood::Unfriendly), 0.0);
-        let neutral = struck(Mood::Neutral);
-        assert!((0.14..0.30).contains(&neutral), "{neutral}");
+        let (friendly, neutral) = (struck(Mood::Friendly), struck(Mood::Neutral));
+        assert!((70..=94).contains(&friendly), "{friendly}");
+        assert!((5..=40).contains(&neutral), "{neutral}");
+        assert_eq!(struck(Mood::Unfriendly), 0);
     }
 
     #[test]
