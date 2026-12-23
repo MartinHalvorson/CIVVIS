@@ -144,6 +144,18 @@ class EveryPageStampsItsCities(unittest.TestCase):
         self.assertGreaterEqual(out["wiped"], 1)
         self.assertEqual(out["clears"], [[0, 0, 1024, 1024]] * out["wiped"])
 
+    def test_a_full_sheet_the_overlay_is_to_stamp_from_is_wiped_with_the_next_frame(self):
+        out = said("let held = false; function planetGpuOverlayHolds(sheet) { return held && sheet === cityBadgeSheet; }"
+                   "const told = [], ask = i => told.push([major(100, 60, '#0000' + (10 + i)), cityBadgeSheet.wiped]);"
+                   "let room = 0; for (; room < 40 && !cityBadgeSheet.full; room++) { ask(room); held = true; }"
+                   "ask(0); ask(room + 1); held = false; ask(0); held = true; ask(1);"
+                   "console.log(JSON.stringify({told, room, full: cityBadgeSheet.full}));")
+        fit = out["room"] - 1
+        self.assertGreater(fit, 1)
+        # All that fit; one that does not is painted by the page; one that is there is stamped; another is painted.
+        self.assertEqual(out["told"], [[True, 0]] * fit + [[False, 0], [True, 0], [False, 0], [True, 1], [True, 1]])
+        self.assertFalse(out["full"])
+
     def test_the_wonders_sheet_says_its_side(self):
         # `cityBadgeSheetPlace` and `wipeCityBadgeSheet` serve it too, and go by the sheet's own side.
         source = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
