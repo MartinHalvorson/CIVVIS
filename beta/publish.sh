@@ -1138,8 +1138,8 @@ fi
 # holds. `engine_delta.mjs` learns the engines the site serves and has served
 # from the site itself, writes what turns each into this lane's, and fills
 # the table of them into shim.js (so before cache_bust, like the bank
-# above). Measured 2026-12-05: 205 to 290 KB a difference against the
-# engine's 3.3 MB. A failure here costs only that: the lane is published
+# above). Measured 2026-12-23: 0.4 to 1.7 MB a difference against the
+# engine's 4.0 MB, both in brotli. A failure here costs only that: the lane is published
 # with no differences and every visit downloads the engine, as before.
 # `CIVVIS_ENGINE_DELTAS=0` leaves the step out (a build with no network).
 if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \

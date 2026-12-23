@@ -1151,6 +1151,7 @@ impl Game {
             } else {
                 0.0
             }
+            + self.oligarchic_legacy_strength(u)
             + if u.formation > 0 {
                 self.unit_formation_bonus(u)
             } else {

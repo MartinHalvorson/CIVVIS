@@ -298,7 +298,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(set(out.values()), {0}, out)
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.assertIn("if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }", app)
-        self.assertLess(app.index("const rest = heldFinishedWorld(state, st);"), app.index("    adoptTiles(st);\n    render(st);"))
+        self.assertLess(app.index("const rest = heldFinishedWorld(state, st);"), app.index("    adoptTiles(st);\n    mapFirst = "))
 
     def test_tile_sight_reuses_tmap_for_sight_from_tiles_frames(self):
         script = (
@@ -740,7 +740,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "  held: els['finale-pause'].held, row: hudOutsideTheFitter({target: at(true)}),\n"
             "  text: hudOutsideTheFitter({target: {parentElement: at(true)}}), heading: hudOutsideTheFitter({target: at(false)}),\n"
             "  loose: hudOutsideTheFitter({target: {parentElement: null}})}));\n")
-        self.assertEqual(out, {"first": 2, "steady": 0, "paused": 2, "label": "\u25b6 Resume", "held": "Resume",
+        self.assertEqual(out, {"first": 2, "steady": 0, "paused": 2, "label": "\u25b6 Resume", "held": "Unpause",
                                "row": True, "text": True, "heading": False, "loose": False})
         self.assertIn("|| hudOutsideTheFitter(record)) continue;", source("app.js"))
         rules = statement("app.js", "const RESPONSIVE_TEXT_RULES = [")
