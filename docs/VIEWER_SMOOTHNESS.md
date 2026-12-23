@@ -2702,6 +2702,7 @@ function for the longest pictures of four zooms (in ×3, out, in ×2, in ×2):
 
 Pictures a second during a zoom did not change (28 to 29). Zooming out is no better:
 its longest picture is the ground of the faces, which waited while the squares were up.
+After ten seconds close up a thousand tiles are behind, and it takes 200 to 300 ms.
 
 **Standing zoomed in**, a turn painted far more than it changed:
 
@@ -2726,6 +2727,8 @@ At ×6, and at ×4 with full effects at 1080p, nothing changed.
 - **Single runs mislead here.** The first zoom looked a fifth slower in two series of 4
   and 5 pairs and was equal (28.6 and 28.4 a second) in 6 more. Compare the totals.
 - **Tried and dropped:** one canvas for all of a turn's marks (16.2 → 14.6 ms, noise).
+  Bringing the faces up to date 6 to 80 tiles a picture on the way out of a long
+  close-up: 247 → 214 ms in 5 pairs that overlap, and nothing with full effects.
 
 `beta/globe_patches_test.py` covers the spots and the sheets, `beta/lean_page_test.py`
 the plates and the signs.
