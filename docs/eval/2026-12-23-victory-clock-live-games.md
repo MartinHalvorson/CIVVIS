@@ -199,12 +199,31 @@ A kind is carried as far as every value on the way read closer on forty games
 or more, by both measures; the engine's switches (`MAP_SIZES_SMALLER`,
 `MAP_SIZES_LARGER`, `LATEST_START_ERA`, `LONGER_TURN_LIMIT`,
 `SHORTER_TURN_LIMIT`) are generated from the record and a test holds them to
-it. They apply one at a time, as the games were played: a game with two
-things of its own at once (a later era on a larger map, say) keeps the
-forecaster. And to the engine's own games only: no mirrored game was
-recorded with any of them. Two victories needed to win, a Mercy Rule, teams
-and a seat dealt its own difficulty still keep the forecaster: none was
-played.
+it. They apply to the engine's own games only: no mirrored game was recorded
+with any of them. Two victories needed to win, a Mercy Rule, teams and a seat
+dealt its own difficulty still keep the forecaster: none was played.
+
+**Several of them in one game.** The games above each had one thing of
+its own, and the fit first shipped for one at a time. 320 more games were
+then played at the stock table with two or three at once, each within what
+is carried alone, and read the same way:
+
+| Together | Values played | Games | Winner's clock, before | after | 95% taken off | Soonest clock, before | after | 95% taken off | Winner and road named, before | after | Readings both speak on | before | after | Closer |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| map size larger with longer turn limit | map size larger 1 with longer turn limit 400 | 40 | 17.9 | 7.6 | 7.2 to 14.2 | 13.4 | 12.3 | -1.5 to 3.9 | 32% | 22% | 1090 | 17.9 | 6.1 | yes |
+| map size larger with start era | map size larger 1 with start era 1; map size larger 2 with start era 1 | 80 | 17.7 | 9.0 | 6.8 to 10.9 | 17.0 | 11.0 | 5.1 to 6.9 | 26% | 27% | 2213 | 17.7 | 7.7 | yes |
+| map size larger with start era with longer turn limit | map size larger 1 with start era 1 with longer turn limit 400 | 40 | 17.2 | 8.0 | 7.0 to 11.6 | 18.1 | 11.1 | 5.6 to 8.4 | 26% | 21% | 1142 | 17.2 | 6.7 | yes |
+| map size smaller with longer turn limit | map size smaller 1 with longer turn limit 400 | 40 | 34.6 | 17.9 | 10.3 to 23.3 | 27.8 | 15.4 | 8.6 to 16.0 | 18% | 48% | 401 | 34.6 | 8.9 | yes |
+| map size smaller with start era | map size smaller 1 with start era 1 | 40 | 26.2 | 13.8 | 8.6 to 17.7 | 18.4 | 12.1 | 5.3 to 7.5 | 12% | 38% | 495 | 26.2 | 7.6 | yes |
+| map size smaller with start era with longer turn limit | map size smaller 1 with start era 1 with longer turn limit 400 | 40 | 23.9 | 15.5 | 4.1 to 14.0 | 19.8 | 14.0 | 4.1 to 7.5 | 17% | 36% | 569 | 23.9 | 10.0 | yes |
+| start era with longer turn limit | start era 1 with longer turn limit 400 | 40 | 17.0 | 10.6 | 4.2 to 8.6 | 18.2 | 10.2 | 6.5 to 9.4 | 23% | 33% | 814 | 17.0 | 7.1 | yes |
+
+Every pair of kinds one game can have (a map is not smaller and larger at
+once) reads closer, and so do both sets of three. The fit speaks for as many
+at once as every combination played read closer on forty games or more: three
+(`OWN_SETTINGS_TOGETHER`, generated from the record like the others). Each
+setting still has to be within what is carried alone: a Medieval start on a
+larger map keeps the forecaster.
 
 ### Domination and Score
 
@@ -296,13 +315,13 @@ whether it is refitted or not.
 - **The mirror's own fit made again** on 147 Deity games.
 - **The fit published for a map one size smaller or up to two larger, a
   start in the Classical Era, and a turn limit past the speed's own**, in the
-  engine's own games.
+  engine's own games, alone or together.
 - **Kept on the forecaster, measured:** mirrored Culture and Religion at
   Deity, mirrored duels, Immortal and Emperor mirrors (12 games), a shorter
   turn limit, Domination, Score.
 - **The played table is not refitted.** Its level cannot be moved, the day of its games does not matter at equal size, and the day's own games added to it change the day's readings by less than a tenth of a turn. A scheduled refit, or readings exported from the continuous self-play batch, would buy nothing the table does not have; both are dropped as ways to mend its age.
 - **A build replaying today's live games shows what the record says:**
-  28 games of Civilization VI played today, replayed through the mirror by a build of main at `d351e7f1e9` with this change, show 9,901 fitted clocks at Prince (the played record's arithmetic on the build's own readings to 0.005 of a turn) and 1,700 at Deity (the mirror's own), none wrong. Sixteen games that build played with a setup of the player's own show the fitted clock where the record carries the setup (a Classical start, a 400-turn limit, a map one size smaller, one and two larger) and the forecaster's where it does not (a Medieval start, a 150-turn limit, a map three sizes larger). Two settings at once are held to the forecaster by the engine's test, not by these runs.
+  28 games of Civilization VI played today, replayed through the mirror by a build of main at `d351e7f1e9` with this change, show 9,901 fitted clocks at Prince (the played record's arithmetic on the build's own readings to 0.005 of a turn) and 1,700 at Deity (the mirror's own), none wrong. Sixteen games that build played with a setup of the player's own show the fitted clock where the record carries the setup (a Classical start, a 400-turn limit, a map one size smaller, one and two larger) and the forecaster's where it does not (a Medieval start, a 150-turn limit, a map three sizes larger). Those runs had one setting each; several at once are held to the record by the engine's test.
 - **What the deployed site shows** is read off its engine by
   `tools/victory_clock_fit/deployed.py`: at 12:50Z on the day both `/` (commit `ec8ebf05c0`) and `/test/` (`ff1509fa67`) carry the refitted table of the study before, all eleven of its model constants in the served engine. Earlier the same day `/` still carried the first study's table: the site is promoted every six hours.
 
@@ -313,8 +332,7 @@ Open, and why:
   Prince games are recorded every hour the lane runs; a refit will hold the
   table to the same rule and drop it if it stops passing.
 - Mirrored Culture and Religion at Deity need about twenty recorded wins each.
-- A setup with two victories needed, a Mercy Rule or teams was not played,
-  nor two things of the player's own together.
+- A setup with two victories needed, a Mercy Rule or teams was not played.
 
 ## The games
 
@@ -322,6 +340,7 @@ Open, and why:
   them (`mbp-m5-max-128`), replayed by `odds_export --replay` of main at
   `4cb02872bd`.
 - Setups: seeds 20261227000000 to 20261227007059 (sixty games a setup at the
-  stock table) and 20261227100000 to 20261227106023 (other tables).
+  stock table), 20261227100000 to 20261227106023 (other tables) and
+  20261228100000 to 20261228107039 (several at once).
 - Conquest: seeds 20261226000000 to 20261226011019.
 - The day's games: seeds 20261225900000 to 20261225900299 (stock) and 20261225950000 to 20261225951303 (fourteen other tables).
