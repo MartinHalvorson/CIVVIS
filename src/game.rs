@@ -11300,6 +11300,10 @@ pub struct HostMirror {
     /// proves a strike on a private board (`live_finishing_candidates`) is
     /// refused the same way the picker is.
     pub blocked_strikes: Arc<BTreeSet<(u32, Pos)>>,
+    /// City shots the native order filter would withhold on this frame.
+    /// City and unit IDs can coincide. Only this (city, plot, turn) is
+    /// unavailable, even when several batteries cover the same plot.
+    pub blocked_city_strikes: Arc<BTreeSet<(u32, Pos, u32)>>,
     /// Explicit host declaration refusals, keyed by (actor, target, observed
     /// turn). They mask voluntary war actions only on that observed turn;
     /// hypothetical later turns and games without host facts use normal rules.
@@ -12631,6 +12635,7 @@ impl From<GameSer> for Game {
                 blocked_promotions: Arc::new(BTreeMap::new()),
                 host_band_promotions: Arc::new(BTreeMap::new()),
                 blocked_strikes: Arc::new(BTreeSet::new()),
+                blocked_city_strikes: Arc::new(BTreeSet::new()),
                 host_war_blocks: Arc::new(BTreeSet::new()),
                 host_war_type_permissions: Arc::new(BTreeMap::new()),
                 host_envoy_permissions: Arc::new(BTreeMap::new()),
@@ -13462,6 +13467,7 @@ impl Game {
                 blocked_promotions: Arc::new(BTreeMap::new()),
                 host_band_promotions: Arc::new(BTreeMap::new()),
                 blocked_strikes: Arc::new(BTreeSet::new()),
+                blocked_city_strikes: Arc::new(BTreeSet::new()),
                 host_war_blocks: Arc::new(BTreeSet::new()),
                 host_war_type_permissions: Arc::new(BTreeMap::new()),
                 host_envoy_permissions: Arc::new(BTreeMap::new()),

@@ -5587,6 +5587,11 @@ fn decide(
         .map(|ops| ops.len())
         .sum();
     ai.set_refused_builder_operations(refused_builder_operations);
+    host_order_refusals.apply_city_strike_cooldowns(
+        &mut planned_game,
+        &mirror_state.cid_of,
+        state.turn,
+    );
     air_assault::apply_cooldowns(
         &mut planned_game,
         &mirror_state.civ6_of,

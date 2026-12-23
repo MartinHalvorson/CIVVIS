@@ -685,6 +685,12 @@ pub(super) struct RefusalRecord {
     pub(super) until: Option<u32>,
 }
 
+impl RefusalRecord {
+    fn on_cooldown(&self, turn: u32) -> bool {
+        self.until.is_some_and(|until| turn < until)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct HostOrderRefusals {
     pub(super) seen: std::collections::BTreeMap<OrderIdentity, RefusalRecord>,
@@ -853,6 +859,30 @@ impl HostOrderRefusals {
         }
     }
 
+    /// A withheld shot must not spend the city's attack or damage its
+    /// target in the plan. Otherwise the outgoing filter drops the shot
+    /// after the planner has passed up the other attackers at the walls.
+    /// Translate the exact issued identity afresh on the planning clone.
+    pub(super) fn apply_city_strike_cooldowns(
+        &self,
+        plan: &mut civvis::game::Game,
+        cid_of: &std::collections::BTreeMap<i64, u32>,
+        turn: u32,
+    ) {
+        let observed = plan.turn;
+        for ((kind, verb, subject, pos), record) in &self.seen {
+            if kind != "city_strike" || verb.is_some() || !record.on_cooldown(turn) {
+                continue;
+            }
+            let (Some(city), Some((x, y))) = (subject.and_then(|id| cid_of.get(&id)), *pos) else {
+                continue;
+            };
+            let target = civvis::hex::offset_to_axial(x, y);
+            std::sync::Arc::make_mut(&mut plan.blocked_city_strikes)
+                .insert((*city, target, observed));
+        }
+    }
+
     /// Why this order is withheld, if it is.
     pub(super) fn withheld(&self, order: &Order, turn: u32) -> Option<&str> {
         let identity = (
@@ -863,7 +893,7 @@ impl HostOrderRefusals {
         );
         self.seen
             .get(&identity)
-            .filter(|record| record.until.is_some_and(|until| turn < until))
+            .filter(|record| record.on_cooldown(turn))
             .map(|record| record.reason.as_str())
     }
 
@@ -968,6 +998,10 @@ pub(super) fn defer_host_peace_retries(
 #[cfg(test)]
 #[path = "host_refusals/prophet_tests.rs"]
 mod prophet_tests;
+
+#[cfg(test)]
+#[path = "host_refusals/tests.rs"]
+mod city_strike_tests;
 
 #[cfg(test)]
 mod museum_swap_tests {
