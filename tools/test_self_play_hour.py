@@ -211,6 +211,32 @@ class TheChartsOfAnHour(unittest.TestCase):
         # In turn order, as a reader of the ledger expects them.
         self.assertEqual(list(got["endings"]["science"]), ["99", "201"])
 
+    def test_the_seats_are_told_apart_by_the_victories_the_games_allowed(self):
+        """An early third city is worth twice as much where the Diplomatic
+        victory is off: the sets added together are of no game played."""
+        start = self_play_hour.mark(self.state, now=1000.0)
+        marks = dict(civ=["Rome", "Inca", "Inca", "Maya", "Rome", "Gaul"], city_two_turn=[12, 14, None, 12, 20, 14],
+                     city_three_turn=[20, 25, None, 30, 41, 22], founded_religion=[True, False, False, True, False, False])
+        self.tournament.finish(BATCH, self.game(1, 180, "diplomatic", 5, **marks))
+        self.tournament.finish(BATCH, self.game(2, 201, "science", 0, victories_off=[["diplomatic"]] * 6, **marks))
+        got = self_play_hour.charts(self.state, start, self_play_hour.mark(self.state, now=4600.0))
+        self.assertEqual(list(got["seats_allowed"]), ["diplomatic", "none"])
+        self.assertEqual(got["seats_allowed"]["diplomatic"], {
+            "seats": 6, "city2": {"0": [1, 0], "12": [2, 1], "14": [2, 0], "20": [1, 0]},
+            "city3": {"0": [1, 0], "20": [1, 1], "22": [1, 0], "25": [1, 0], "30": [1, 0], "41": [1, 0]},
+            "religion": {"0": [4, 0], "1": [2, 1]}, "civs": {"Gaul": [1, 0], "Inca": [2, 0], "Maya": [1, 0], "Rome": [2, 1]}})
+        # Together they are the hour's own tallies.
+        for field in ("city2", "city3", "religion", "civs"):
+            total: dict = {}
+            for held in got["seats_allowed"].values():
+                for key, (seats, wins) in held[field].items():
+                    total[key] = [total.get(key, [0, 0])[0] + seats, total.get(key, [0, 0])[1] + wins]
+            self.assertEqual(total, got[field])
+        # An hour of games that all allow every victory has one set, its own.
+        start = self_play_hour.mark(self.state, now=4600.0)
+        self.tournament.finish(BATCH, self.game(3, 180, "science", 5, **marks))
+        self.assertNotIn("seats_allowed", self_play_hour.charts(self.state, start, self_play_hour.mark(self.state, now=8200.0)))
+
     def test_a_batch_of_another_table_and_rows_without_a_win_are_left_out(self):
         self.tournament.play(NEXT)
         self.tournament.rows(NEXT).write_text(json.dumps({"kind": "header", **self_play_hour.SETUP, "turns": 150}) + "\n", encoding="utf-8")

@@ -444,7 +444,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING` | +20/rung | `ai_yield_pct` 20/40/60/80 ✅ |
 | `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native previews +1 to +4 | `ai_combat_strength` 1/2/3/4 ✅ logged |
 | `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10/rung | `ai_xp_pct` 10/20/30/40 ✅ |
-| `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | +1/rung, **two** modifiers | `ai_era_boosts` 1/2/3/4, granted as both a Eureka and an Inspiration set ✅ |
+| `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | base game only: both expansions delete the `TraitModifiers` rows (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136-137`) | none ✅ since 2026-12-23; `ai_era_boosts` was 1/2/3/4 before |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
 | `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ below Prince; −5 to −20 from King to Deity ✅ logged |
@@ -902,6 +902,47 @@ data change. Adding a **class** is not: `comandante_general` would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
 `GreatPersonClasses`-derived district for its points.
 
+## What a city puts into a build (2026-12-23)
+
+`civvis_orders --mirror <run-dir> --audit-builds` replays a log and compares
+`item_prod_mult` with two readings of each city: the work that landed in its
+build from one turn to the next, over its Production, and the turns the host's
+menu names for everything else it could build.
+
+**The menu leaves bonuses out; landed work does not.** Merchant Republic's +15%
+toward districts is in no menu row and landed in most of 618 district turns.
+Use the menu to find a gap and landed work to settle it.
+
+Over 60 logged games:
+
+| | We had | The game pays |
+|---|---|---|
+| Ottomans, Mongolia, Macedon | +15%, +15%, +20% toward every unit | nothing; the Ottomans +50% toward siege units |
+| Germany | +20% toward districts | nothing; one more district in every city |
+| Phoenicia | +50% toward Settlers | nothing; Dido +50% toward districts beside a Government Plaza in the city |
+| Hungary | +15% toward buildings | +50% toward districts across a river from the City Center, and their buildings |
+| Japan | +100% toward three districts | that is Hojo's; Tokugawa has nothing |
+| Nubia | +50% toward ranged units | +30%, land only; +20% toward districts, +40% with a Nubian Pyramid beside the City Center |
+| Norway | nothing | Hardrada +50% toward naval melee units |
+| Georgia, Netherlands | nothing | +50% toward walls; toward Flood Barriers |
+| France, Spain, Egypt | wonders on a river (Egypt) | +20% toward Medieval to Industrial wonders; +25% toward districts off the home continent; +15% toward districts on a river |
+| To Arms!, golden | +25% toward military units, +50% experience | +15%, support units too; the other numbers are the Dramatic Ages card's |
+| Heartbeat of Steam, golden | nothing | +10% toward Industrial and later wonders |
+
+The logs show the Ottoman, Mongol, Macedonian, Nubian, Norwegian, Georgian,
+German and Tokugawa rows and both Dedications. Dido, Hojo, Hungary's river,
+Spain, Egypt's districts, the Dutch barriers and Nubia's Pyramid are the shipped
+database's word (`src/game/leader_production.rs`).
+
+Landed work agrees in 17,780 of 23,334 city turns (16,902 before) and the menu
+in 658,898 of 768,750 rows (615,997 before). Of the 109,852 rows left, 26,563
+are districts that agree without Merchant Republic's 15%, and 88,715 are one
+turn off. What is left of the landed work is a point of rounding, and what the
+last build left over: 2,895 of the 3,241 turns with more than 1.5 Production to
+spare are the first of a new build, and the overflow of the one before explains
+2,282 of them. Of the 17,416 turns in the middle of a build, 333 landed that
+much more than ours, harvests among them.
+
 ## What the host's combat previews say (2026-12-23)
 
 The control mod asks the host for a preview before each strike, and the host
@@ -1130,6 +1171,36 @@ percentages.
 
 Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
 2 from the third era and 3 from the fifth.
+
+## Housing and Amenities of a civilization's own (2026-12-23)
+
+`src/game/leader_comforts.rs` holds what seven civilizations add to a city's
+Housing or Amenities. None was modelled. The logs are 56 real games of December.
+
+| Civilization | Gives | Seen in the live logs |
+|---|---|---|
+| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center | yes |
+| Maori, Kupe | the Palace gives +3 Housing and +1 Amenity | yes |
+| Khmer, Jayavarman VII | +2 Housing from a Holy Site on a river, +1 Amenity from an Aqueduct | yes |
+| India | +1 Amenity for each religion with a follower in the city | yes |
+| Ottomans | +1 Amenity in a city they did not found | yes |
+| Indonesia | +1 Amenity from an Entertainment Complex on the coast | no, database only |
+| America, Abraham Lincoln | +2 Amenities from an Industrial Zone | no, database only |
+
+Two rules that belong to no civilization were wrong as well:
+
+- A Lighthouse gives a coastal city 2 Housing and not 1
+  (`LIGHTHOUSE_COASTAL_CITY_HOUSING`), on top of its own 1.
+- Mohenjo-Daro waters every city of its Suzerain. A mirrored board took the
+  host's `IsFreshWater()` for the last word, and that answers for the plot alone:
+  seven cities of two games had 5 Housing from water on plots that say false.
+
+What the comparison found right already: the Food a citizen costs, what Housing
+and happiness do to growth, the Amenities a city needs, and how luxuries are
+split (each to the four neediest cities, one luxury at a time; six for Montezuma).
+
+Still open: Housing of a city whose center is pillaged (61 of 5,509 city-turns),
+and a coast tile that gives the host's city no Housing (9).
 
 ## Leaders' own trade routes (2026-12-23)
 
@@ -4324,6 +4395,11 @@ a shot routes through the ranged pair by distance, by ledger positions and by
 verb. The `combat_damage` scoreboard row will move on the next
 `tools/live_divergence.py` run — the historical figure (MAE 11.8 hp on
 `civvis-20260826T184456Z`) was measured against the bare formula.
+
+Corrected 2026-12-23: a ranged unit beside its target with no verb joined was
+priced as a melee blow, which it does not have, and two religious units as two
+equal strengths of 0. The first is a shot now, and the second
+`theological_exchange_with_host_edge`, or no row where a faith is not known.
 
 ### Shipped: the air verbs cross (2026-09-02)
 

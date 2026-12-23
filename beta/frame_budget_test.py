@@ -2513,7 +2513,11 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const syncMiniCanvas = () => ({width: 120, height: 80}), miniViewportScreenCorners = () => [[0,0],[10,0],[10,10],[0,10]];\n"
             "const screenToWorld = (x, y) => [x, y], paintMiniViewportFootprint = () => {};\n"
             + mobius_src + "\n"
-            "mobiusSync(state);\n"
+            "const mapLens = null, mapSearchMatches = () => new Set(), tacks = [], SHOW_GRID = false, SHOW_YIELDS = false;\n"
+            "state.camps = []; const districtBuildingsByTile = () => new Map();\n"
+            "const cx = mx2; cx.translate = cx.scale = () => {};\n"
+            "const drawPlanetStrategicMark = () => {}, drawStrategicTerrainMark = () => {};\n"
+            "mobiusSync(state); MOBIUS_MAIN_STRIP = false; // exercise the swapped minimap clock\n"
             "const c1 = mobiusStripCells(state.map.tiles);\n"
             "const keysAfter1 = keyCalls;\n"
             "const nextTiles = [{pos:[0,0], v:2}, {pos:[1,0], v:2}, {pos:[2,0], v:2}];\n"
@@ -3358,8 +3362,9 @@ console.log(JSON.stringify({still, held, after, edge, passing}));
 
     def test_a_turn_never_waits_longer_than_the_cap(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
-        self.assertIn("turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, "
-                      "HAND_TURN_WAIT * (performance.now() - began));", app)
+        # Whether the turn was drawn in one picture or in two.
+        self.assertEqual(app.count("turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, "
+                                   "HAND_TURN_WAIT * turnCost);"), 2)
         self.assertIn("const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;", app)
 
     def test_a_drag_is_painted_once_a_refresh_however_many_moves_it_sent(self):

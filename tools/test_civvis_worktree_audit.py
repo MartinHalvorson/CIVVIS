@@ -19,6 +19,7 @@ go quiet while work is lost.
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import subprocess
@@ -226,6 +227,40 @@ class LooseFilesAreScanned(unittest.TestCase):
                                      {str(Path(tmp / "civvis-task").resolve())})
             self.assertFalse(self.stranded(rows),
                              f"a worktree must not be reported twice, got {rows}")
+
+    def test_a_partial_clone_does_not_ask_github_about_each_file(self):
+        """One question to the remote took over 75 s in the live checkout."""
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo, home = a_repo_with(tmp, {}), a_loose_home(tmp)
+            asked = tmp / "asked"
+            server = tmp / "upload-pack"
+            server.write_text(f'#!/bin/sh\necho >> "{asked}"\nexec git-upload-pack "$@"\n')
+            server.chmod(0o755)
+            for key, value in (("remote.origin.promisor", "true"),
+                               ("remote.origin.partialclonefilter", "blob:none"),
+                               ("remote.origin.uploadpack", str(server))):
+                run("git", "-C", str(repo), "config", key, value)
+            unknown = tmp / "unknown.txt"
+            unknown.write_text("in no git object\n")
+            subprocess.run(["git", "-C", str(repo), "cat-file", "-e", "1" * 40],
+                           capture_output=True)
+            self.assertTrue(asked.exists(), "fixture: git asks by itself")
+            asked.unlink()
+
+            self.assertEqual(audit.stranded_blobs(str(repo), [str(unknown)]),
+                             [str(unknown)])
+            self.assertIn("civvis-logs", self.stranded(self.scan(repo, home)))
+            self.assertFalse(asked.exists(), "the scan asked the remote")
+
+    def test_a_slow_git_call_says_so(self):
+        with TemporaryDirectory() as raw:
+            repo = a_repo_with(Path(raw), {})
+            for limit, said in ((0, True), (3600, False)):
+                with mock.patch.object(audit, "SLOW_GIT_SECONDS", limit), \
+                     mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    audit.git("rev-parse", "HEAD", repo=str(repo))
+                self.assertEqual("SLOW: 0 s in git" in err.getvalue(), said)
 
     def test_a_batch_check_of_the_wrong_length_raises(self):
         """The second alignment guard: a short batch-check clears live files.
@@ -530,6 +565,128 @@ class ASnapshotHoldsWorkAndNotBuilds(unittest.TestCase):
             again = run("git", "-C", str(tmp / "origin.git"), "for-each-ref",
                         "--format=%(refname)", "refs/civvis/wip").stdout.split()
             self.assertEqual(sorted(again), sorted(refs))
+
+    def test_an_unchanged_tree_is_pushed_once(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, ["agent/m/a/task"])
+            tree = tmp / "tree0"
+            first = audit.audit(str(repo), 30, True)[0]["saved"]
+            with mock.patch.object(audit, "push_wip_all", side_effect=lambda _, wanted: self.assertFalse(wanted) or set()):
+                self.assertEqual(audit.audit(str(repo), 30, True)[0]["saved"], first)
+            # A changed file, a new HEAD under the same files, and a snapshot
+            # gone from the remote are each saved again.
+            (tree / "new.py").write_text("print('more')\n")
+            second = audit.audit(str(repo), 30, True)[0]["saved"]
+            self.assertNotEqual(second, first)
+            run("git", "-C", str(tree), "commit", "-q", "--allow-empty", "-m", "on")
+            third = audit.audit(str(repo), 30, True)[0]["saved"]
+            self.assertNotEqual(third, second)
+            ref = "refs/civvis/wip/agent/m/a/task"
+            run("git", "-C", str(tmp / "origin.git"), "update-ref", "-d", ref)
+            saved = audit.audit(str(repo), 30, True)[0]["saved"]
+            held = run("git", "-C", str(tmp / "origin.git"), "rev-parse", ref).stdout.strip()
+            self.assertEqual(held, saved)
+
+    def test_a_saved_tree_keeps_its_snapshot_and_its_unpushed_commit(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, ["agent/m/a/task"])
+            tree = tmp / "tree0"
+            run("git", "-C", str(tree), "commit", "-q", "--allow-empty", "-m", "local only")
+            ref = "refs/civvis/wip/agent/m/a/task"
+            first = audit.audit(str(repo), 30, True)
+            # As when another clone saved it: the remote has it, this one no ref.
+            run("git", "-C", str(repo), "update-ref", "-d", ref)
+            again = audit.audit(str(repo), 30, True)
+            for rows in (first, again):
+                self.assertEqual([r["kind"] for r in rows], ["DIRTY-ACTIVE"])
+            held = run("git", "-C", str(tmp / "origin.git"), "rev-parse", ref).stdout.strip()
+            self.assertEqual({held}, {first[0]["saved"], again[0]["saved"]})
+            head = run("git", "-C", str(tree), "rev-parse", "HEAD").stdout.strip()
+            self.assertTrue(audit.on_github(str(repo), head))
+
+    def test_every_tree_goes_in_one_push(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, [f"agent/m/a/task{i}" for i in range(4)])
+            real, pushes = subprocess.run, []
+
+            def counted(args, *rest, **kw):
+                if "push" in args:
+                    pushes.append(args)
+                return real(args, *rest, **kw)
+
+            with mock.patch.object(audit.subprocess, "run", counted):
+                rows = audit.audit(str(repo), 30, True)
+            self.assertEqual(len(pushes), 1)
+            self.assertTrue(all(r["saved"] for r in rows), rows)
+
+    def test_one_refused_tree_does_not_stop_the_others(self):
+        """Refused by GitHub, or by the pre-push hook, which stops the whole push."""
+        refuse = {
+            "origin.git/hooks/update": '#!/bin/sh\ncase "$1" in *task1) exit 1;; esac\n',
+            "repo/.git/hooks/pre-push": "#!/bin/sh\n! grep -q task1\n",
+        }
+        for where, script in refuse.items():
+            with self.subTest(where), TemporaryDirectory() as raw:
+                tmp = Path(raw)
+                repo = self.with_new_files(tmp, [f"agent/m/a/task{i}" for i in range(4)])
+                (tmp / where).parent.mkdir(exist_ok=True)
+                (tmp / where).write_text(script)
+                (tmp / where).chmod(0o755)
+                rows = {r["branch"][-1]: r for r in audit.audit(str(repo), 30, True)}
+                self.assertEqual({k for k, r in rows.items() if r["saved"]}, {"0", "2", "3"})
+                self.assertIn("NOT SNAPSHOTTED", rows["1"]["detail"])
+                held = run("git", "-C", str(repo), "ls-remote", "origin", "refs/civvis/wip/*").stdout
+                self.assertEqual({line.split()[0] for line in held.splitlines()},
+                                 {r["saved"] for r in rows.values() if r["saved"]})
+
+    def test_what_was_left_out_is_part_of_what_was_saved(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, ["agent/m/a/task"])
+            first = audit.audit(str(repo), 30, True)[0]["saved"]
+            (tmp / "tree0" / "huge.bin").write_bytes(b"0" * 2000)
+            with mock.patch.object(audit, "SNAPSHOT_MAX_BYTES", 1000):
+                second = audit.audit(str(repo), 30, True)[0]["saved"]
+            self.assertNotEqual(first, second)
+            message = run("git", "-C", str(repo), "log", "-1", "--format=%B", second).stdout
+            self.assertIn("  huge.bin\n", message)
+
+    def test_the_agents_index_only_says_which_files_to_read(self):
+        """Staged, half staged, unstaged by hand, conflicted, or no index at
+        all: the snapshot is the files on disk."""
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, ["agent/m/a/task"])
+            tree = tmp / "tree0"
+            index = Path(run("git", "-C", str(tree), "rev-parse", "--path-format=absolute",
+                             "--git-path", "index").stdout.strip())
+
+            def saved() -> dict[str, str]:
+                sha = audit.audit(str(repo), 30, True)[0]["saved"]
+                return {name: run("git", "-C", str(repo), "show", f"{sha}:{name}").stdout
+                        for name in self.files(tmp, sha)}
+
+            run("git", "-C", str(tree), "add", "new.py")
+            (tree / "new.py").write_text("print('later')\n")
+            on_disk = {"a.txt": "one\n", "new.py": "print('later')\n"}
+            self.assertEqual(saved(), on_disk)
+            run("git", "-C", str(tree), "rm", "-q", "--cached", "a.txt")
+            before = index.read_bytes()
+            self.assertEqual(saved(), on_disk)
+            self.assertEqual(index.read_bytes(), before, "the agent's index is untouched")
+            # A conflict leaves three entries for one file.
+            blob = run("git", "-C", str(tree), "hash-object", "-w", "new.py").stdout.strip()
+            subprocess.run(["git", "-C", str(tree), "update-index", "--index-info"], text=True,
+                           input="".join(f"100644 {blob} {stage}\ta.txt\n" for stage in (1, 2, 3)),
+                           check=True)
+            (tree / "a.txt").write_text("<<<<<<< ours\n")
+            on_disk["a.txt"] = "<<<<<<< ours\n"
+            self.assertEqual(saved(), on_disk)
+            index.unlink()
+            self.assertEqual(saved(), on_disk)
 
     def test_a_listing_that_fails_is_no_rescue(self):
         with TemporaryDirectory() as raw:

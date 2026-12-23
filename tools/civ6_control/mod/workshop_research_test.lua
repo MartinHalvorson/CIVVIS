@@ -451,6 +451,61 @@ assert(not moonT.has[ID.ASTROLOGY] and not moonT.has[ID.CELESTIAL_NAVIGATION]
     "moonshot skips off-path religious, culture, naval and stealth branches")
 assert(moonSpent == 39370, "moonshot GS static cost expected 39370, got " .. moonSpent)
 
+-- Smart Materials and Offworld Mission draw their own prerequisites. A space
+-- rival with one of those targets still hidden should try the technologies
+-- that can lead into the Future Era before finishing the rest of the tree.
+do
+    local ready = closure({ID.NANOTECHNOLOGY, ID.ROBOTICS, ID.MACHINERY})
+    local options = {interface = true, futurePrereqs = {
+        [ID.SMART_MATERIALS] = {ID.NUCLEAR_FUSION},
+        [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS},
+    }}
+    for _, side in ipairs({ID.STEALTH_TECHNOLOGY, ID.TELECOMMUNICATIONS}) do
+        local t, h = turnGS(side, ready, options)
+        assert(t.now == ID.NUCLEAR_FUSION, "hidden Smart Materials: try Nuclear Fusion before " .. NAME[side])
+        for _, nextTech in ipairs({ID.SMART_MATERIALS, ID.OFFWORLD_MISSION}) do
+            t.has[t.now], t.now, h.turn = true, side, h.turn + 1
+            h:start(1)
+            assert(t.now == nextTech, "follow the revealed launch path")
+        end
+        t.has[t.now], t.now, h.turn = true, side, h.turn + 1
+        h:start(1)
+        assert(t.now == side and t.orders == 3, "give research back after Offworld Mission")
+    end
+
+    local flight = closure({ID.NANOTECHNOLOGY, ID.SATELLITES, ID.NUCLEAR_FUSION,
+        ID.GUIDANCE_SYSTEMS, ID.COMPUTERS, ID.MACHINERY})
+    flight[ID.SMART_MATERIALS] = true
+    assert(turnGS(ID.STEALTH_TECHNOLOGY, flight, {interface = true, futurePrereqs = {
+        [ID.OFFWORLD_MISSION] = {ID.ROBOTICS},
+    }}).now == ID.ROBOTICS, "hidden Offworld Mission: try Robotics first")
+
+    -- A different draw, a modded tree or a blocked choice can still need either branch.
+    local shown = {interface = true, futurePrereqs = {
+        [ID.SMART_MATERIALS] = {ID.NANOTECHNOLOGY, ID.STEALTH_TECHNOLOGY, ID.NUCLEAR_FUSION},
+    }}
+    assert(turnGS(ID.STEALTH_TECHNOLOGY, ready, shown).orders == 0, "keep an actual revealed prerequisite")
+    options.blocked = {[ID.NUCLEAR_FUSION] = true}
+    assert(turnGS(ID.TELECOMMUNICATIONS, ready, options).orders == 0, "keep the fallback when no preferred choice is legal")
+    ready[ID.NUCLEAR_FUSION] = true
+    local step = {interface = true, futurePrereqs = {
+        [ID.CYBERNETICS] = {ID.NANOTECHNOLOGY},
+        [ID.SMART_MATERIALS] = {ID.CYBERNETICS},
+        [ID.FUTURE_TECH] = {ID.NANOTECHNOLOGY},
+    }}
+    local t, h = turnGS(ID.TELECOMMUNICATIONS, ready, step)
+    assert(t.now == ID.CYBERNETICS, "a revealed Future Era technology can uncover Smart Materials")
+    t.has[t.now], t.now, h.turn = true, ID.TELECOMMUNICATIONS, h.turn + 1
+    h:start(1)
+    assert(t.now == ID.SMART_MATERIALS, "take Smart Materials as soon as Cybernetics uncovers it")
+
+    ready[ID.STEALTH_TECHNOLOGY], ready[ID.ASTROLOGY] = true, true
+    step.futurePrereqs[ID.SMART_MATERIALS] = {ID.TELECOMMUNICATIONS}
+    step.blocked = {[ID.CYBERNETICS] = true}
+    assert(turnGS(ID.CELESTIAL_NAVIGATION, ready, step).now == ID.TELECOMMUNICATIONS,
+        "a blocked technology and repeatable Future Tech cannot crowd out the remaining branch")
+end
+
 -- 2b. Tourist (Culture): Shipbuilding -> Education -> Printing -> Flight -> Radio -> Computers.
 local tourOrder, tourT, tourSpent = traceLane("tourist", ancientOpening)
 local tourIdx = indexMap(tourOrder)

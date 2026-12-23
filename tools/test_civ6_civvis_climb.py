@@ -696,6 +696,9 @@ class _Harness:
         binary = root / "Civ6"
         binary.write_text("")
         climb.launcher.game_binary = lambda: binary
+        self.busy_host: str | None = None
+        self.saved_busy = climb.host_health.too_busy
+        climb.host_health.too_busy = lambda: self.busy_host
 
         # ⚠⚠ AND EVERY PRECONDITION THAT LIVES IN THE DEVELOPER'S OWN HOME.
         # Steam and the game binary are stubbed above; the durable operator
@@ -757,6 +760,7 @@ class _Harness:
         climb.time = self.saved_time
         climb.launcher.steam_running = self.saved_steam
         climb.launcher.game_binary = self.saved_binary
+        climb.host_health.too_busy = self.saved_busy
         for module, name, value in self.saved_home_state:
             setattr(module, name, value)
         self.tmp.cleanup()
@@ -1302,6 +1306,12 @@ class ClimbBudgetTests(_Harness, unittest.TestCase):
         self.assertEqual(code, 3, "a batch with no games played is not a loss")
         self.assertEqual(rows, [], "a game that never started is not a ledger row")
         self.assertTrue(self.woke, "it should try to bring Steam back")
+
+    def test_a_busy_host_spends_no_attempts(self):
+        self.busy_host = "this host is too busy to play: its load is 90"
+        code, rows = self.climb_with([], attempts=3)
+        self.assertEqual((code, rows), (3, []))
+        self.assertFalse(self.woke, "the game's client is not what is wrong")
 
     def test_blocked_start_never_reaches_the_game(self):
         """No run directory, no logs, no mod sync — the gate is BEFORE all of it."""

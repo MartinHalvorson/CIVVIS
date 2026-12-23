@@ -1396,7 +1396,11 @@ function animateDiff(prev, next) {
       // authoritative intermediate route, a straight tween can visibly fly
       // across oceans or mountains even though every game step was legal.
       const hasRoute = Array.isArray(route) && route.length > 1;
-      if (!hasRoute && hexDistUI(pu.pos, nu.pos) > 1) {
+      // A portal step leaves one board and appears on another. Never
+      // interpolate it across the boards between the two.
+      const crossesGate = next.map?.zones && hasRoute &&
+        route.some((pos, i) => i && hexDistUI(route[i-1], pos) > 1);
+      if (crossesGate || (!hasRoute && hexDistUI(pu.pos, nu.pos) > 1)) {
         anim.moves.delete(nu.id);
         anim.slotMoves.delete(nu.id);
         adjustStack(pu);
@@ -5071,7 +5075,8 @@ function updateCompass() {
   // where having been round the world squares the chart to its axis.
   const unlocks = !found && !!state && !state.spectate;
   compassButton.disabled = !found && !around && !unlocks;
-  const title = found ? "Face north"
+  const title = mobiusMainIsStrip() ? "Fit the Möbius strip and face north"
+    : found ? "Face north"
     : unlocks ? `Face north · unlocks north-up for this game (${northTechLabel()} would find it)`
     : around ? `Square the chart to the world's axis · ${northTechLabel()} finds north`
     : `Bearing unknown · a way round the world squares the chart · ${northTechLabel()} finds north`;
@@ -5090,7 +5095,7 @@ function adoptWorldFacing(st) {
   HOME_ROT_WORLD = st?.seed ?? null;
   FOUND_NORTH = foundNorth(st);
   WENT_AROUND = wentAround(st);
-  HOME_ROT = FOUND_NORTH ? 0 : worldFacing(HOME_ROT_WORLD);
+  HOME_ROT = FOUND_NORTH || st?.map?.zones ? 0 : worldFacing(HOME_ROT_WORLD);
   let kept = NaN;
   try {
     if (localStorage.getItem("civvis-rot-world") === String(HOME_ROT_WORLD))
@@ -5112,14 +5117,20 @@ function syncFoundNorth(st) {
     FOUND_NORTH = found;
     WENT_AROUND = around;
     const resting = found ? 0 : around ? axisRot() : HOME_ROT;
-    if (learned && Math.abs(cam.rot - resting) > .001) orbitCamera(resting - cam.rot);
+    if (learned && Math.abs(cam.rot - resting) > .001) {
+      if (mobiusMainIsStrip()) setRot(resting);
+      else orbitCamera(resting - cam.rot);
+    }
     if (learned) drawMini();
   }
   updateCompass();
 }
 if (compassButton) compassButton.onclick = () => {
   // Unlocking turns the map itself (syncFoundNorth settles it onto north).
-  if (!foundNorth() && state && !state.spectate) unlockNorth();
+  if (mobiusMainIsStrip()) {
+    if (!foundNorth()) unlockNorth();
+    mobiusResetView();
+  } else if (!foundNorth() && state && !state.spectate) unlockNorth();
   else resetMapFacing();
 };
 
@@ -5154,6 +5165,8 @@ function spinAvailable() {
   if (state && !SPEC) return false;
   if (REDUCED_MOTION_QUERY.matches) return false;
   if (Number.isInteger(state?.view_player)) return false;
+  // The sheet has no ordinary wrap. Only its 3D projection can turn.
+  if (state?.map?.shape === "mobius") return mobiusMainIsStrip();
   return !state || mapWrapsX();
 }
 // On civvis.ai a first visit's world is on screen before the engine that will
@@ -5189,6 +5202,9 @@ function updateSpinButton() {
     : tetraNetIsOpen() ? "Fold the map to turn the tetrahedron"
     : Number.isInteger(state?.view_player)
     ? "The world holds still while you watch one civilization"
+    : state?.map?.shape === "mobius"
+    ? !available ? "Swap to the 3D strip to spin the world"
+      : WORLD_SPIN ? "Pause the Möbius strip" : "Spin the Möbius strip · two laps return north to the top"
     : !available
     ? "This world does not come back on itself, so it has nothing to turn about"
     : WORLD_SPIN ? "Stop the world turning" : "Let the world turn";
@@ -5249,6 +5265,11 @@ function restoreWorldSpin() {
 // returning half a world away.
 function advanceWorldSpin(dt) {
   if (!spinRunning()) return false;
+  if (mobiusMainIsStrip()) {
+    cam.x -= mobiusPeriod() * dt / worldSpinPeriodMs;
+    mobiusSettleCamera();
+    return true;
+  }
   if (planetMap()) {
     const basis = planetBasisNow();
     if (!basis) return false;
@@ -5344,7 +5365,8 @@ function updateZoomOut() {
   if (!button) return;
   const unknownChart = planetMap() && !knowsGlobe();
   const swappedChart = mapProjectionsSwapped();
-  const title = tetraNetIsOpen() ? "Zoom out · fit all four faces" : unknownChart
+  const title = mobiusMainIsStrip() ? "Zoom out · fit the Möbius strip"
+    : tetraNetIsOpen() ? "Zoom out · fit all four faces" : unknownChart
     ? `Zoom out · held to what is charted, widening as you explore — ${globeDiscoveryLabel()} proves the world round`
     : swappedChart ? "Zoom out · at the azimuthal chart limit" : "Zoom out";
   if (button.title === title) return;
@@ -5406,6 +5428,7 @@ let MAP_VEIL = null, MAP_VEIL_WORLD = null;
 // A spectator is not a civilization and has nothing to find out, so
 // `wentAround` answering true for one keeps the whole veil off the exhibition.
 function mapEdgeVeiled() {
+  if (state?.map?.zones) return false;
   return !!state && !planetMap() && !wentAround();
 }
 function mapEdgeVeil() {
@@ -7439,10 +7462,10 @@ function updateSpecPauseButtons() {
   collapsed.setAttribute("aria-label", `${action} simulation`);
   collapsed.setAttribute("aria-pressed", String(specPaused));
   collapsed.hidden = !SPEC;
-  // The result card's Pause here is this same pause, and it reads Unpause
+  // The result card's Pause is this same pause, and it reads Unpause
   // while it holds (operator 2026-12-23).
   const held = document.getElementById("finale-pause");
-  if (held) held.textContent = specPaused ? "Unpause" : "Pause here";
+  if (held) held.textContent = specPaused ? "Unpause" : "Pause";
   held?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
@@ -8113,13 +8136,41 @@ for (const kind of ["pointerdown", "click", "keydown", "change"])
 // A panel's edge, a seam or a slider under a pressed pointer is a hand like the
 // camera's: turns take a third of the time at most until it rests.
 addEventListener("pointermove", event => { if (event.buttons) handDragAt = performance.now(); }, {capture:true, passive:true});
-(function specFrame() {
+// A turn is drawn in two pictures, its map in one and its panels in the next,
+// and the globe turns in both. In one picture it held the page for as long as
+// both take, and on a slow computer the globe moved only when a turn did
+// (docs/VIEWER_SMOOTHNESS.md, "A turn in two pictures"). The second is the
+// turn's complete picture: the turn is acknowledged, and the next asked for,
+// after it. One picture does when the turn is light, and where another moving
+// picture would cost a third of a turn: on a canvas, without a graphics
+// processor. The other pages that watch a world draw on what `render` leaves.
+const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
+let mapFirst = false, panelsOwed = null, turnCost = 0;
+function turnTakesTwoPictures() {
+  return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
+    (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+}
+function completeTurn() {
+  const st = panelsOwed, began = performance.now();
+  panelsOwed = null;
+  try {
+    // A world let go of in between has nothing to complete.
+    if (st === state) paintTurnPanels(st);
+  } catch (e) { tileStore = null; }
+  // `animTick`, next in this same picture, moves the globe whatever its clock says.
+  lastIdleDraw = -Infinity;
+  turnCost += performance.now() - began;
+  turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
+  specFetch(); // acknowledge this complete frame, then ask for the next turn
+}
+(function specFrame(now) {
   requestAnimationFrame(specFrame);
   lastSpecFrameAt = Date.now();
   const st = specPending, answer = answerOwed;
   answerOwed = false;
-  if (st && answer && !turnStoodAside) { turnStoodAside = true; return; }
+  if ((st || panelsOwed) && answer && !turnStoodAside) { turnStoodAside = true; return; }
   turnStoodAside = false;
+  if (panelsOwed) { completeTurn(); return; }
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   const began = performance.now();
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
@@ -8131,8 +8182,14 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
     lastSeed2 = st.seed;
     adoptTiles(st);
-    render(st);
-    turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * (performance.now() - began));
+    mapFirst = turnTakesTwoPictures();
+    try { render(st); } finally { mapFirst = false; }
+    turnCost = performance.now() - began;
+    if (panelsOwed) return;
+    // The globe's clock starts at this picture's start, as `animTick` reads it, and
+    // not when the painting ended: from there the next picture is always too soon.
+    if (turnCost > 3 * drawCost) lastIdleDraw = now;
+    turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
     if (fresh) { sel = null; selCity = null; } // new game
     specFetch(); // acknowledge this complete frame, then ask for the next turn
   } catch (e) {
@@ -8889,8 +8946,9 @@ function chronicle(prev, next) {
 }
 
 function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false) {
-  // A render that threw on its way to its paint owes nothing to this one.
-  renderOwesMapPaint = false;
+  // A render that threw on its way to its paint owes nothing to this one, and
+  // this one has whatever panels the last left for its second picture.
+  renderOwesMapPaint = false; panelsOwed = null;
   // The between-game supervisor may replace the server with a freshly built
   // binary. Reload once so this tab also picks up the new HTML/JavaScript.
   if (!acceptingSupervisedSuccessor && serverInstance !== null && st.server_instance !== undefined &&
@@ -8976,6 +9034,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (newWorld) SKY_SETTLED_SITES.clear();
   // A hand that held the last world still does not hold this one.
   if (newWorld) restoreWorldSpin();
+  if (newWorld && mobiusMap(st) && localStorage.getItem(WORLD_SPIN_STORAGE_KEY) === null)
+    WORLD_SPIN = true;
   // Open on the continent and hold there by default. An explicit Spin still
   // works, and the preference is left intact for the next non-Pangaea world.
   if ((newWorld || viewChanged) && pangaeaOverviewAutoFrame) WORLD_SPIN = false;
@@ -9220,11 +9280,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         <strong class="winner-title">No side wins</strong>
         <span class="winner-verdict">Turn limit reached</span>
         <span class="winner-meta">Turn ${reportedTurn(st)} · Both sides survive</span>
-        ${SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>` : ``}
-        ${SPEC ? `` : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
-          title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>`}
-        ${finaleCountdownChoiceMarkup()}
+        ${SPEC ? watchedResultHold() : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
+          title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
+        ${finaleCountdownChoiceMarkup()}`}
       </div>`;
+      updateSpecPauseButtons();
       recordSimulationResult(st, signature, []);
       armFinaleCountdown(signature);
     }
@@ -9266,16 +9326,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
             onclick="playOnPastVictory('last_civ_standing', false)"
             title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>`
         : ``;
-      // Pause here is the simulation's own pause, asked for where the count
-      // is: a paused result stays up, and its count starts again on Unpause.
-      // The order is the operator's (2026-12-23): "new game on the left, then
-      // unpause, then one more turn, then charts".
+      // Pause stands with the count, over the table: watchedResultHold(), app_standings.js. Under it
+      // (operator 2026-12-23): "charts, then one more turn can remain at the bottom below the table".
       const winnerActions = SPEC
-        ? `<button class="primary winner-again" id="finale-new-game" onclick="startNewSimulation()"
-            title="Start a new game now.">New Game</button>
-          <button class="winner-again winner-playon" id="finale-pause" onclick="toggleSpecPause()"
-            title="Keep this result on screen. The next game waits until you unpause.">Pause here</button>
-          ${oneMoreTurn}${gameStatsButton(st)}`
+        ? `${gameStatsButton(st)}${oneMoreTurn}`
         : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
             title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
           <button class="winner-again winner-playon" id="play-on-look-around"
@@ -9287,10 +9341,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
             title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}`;
-      // A watched result is the count, then two lines (player and civ, star, how; turn and time), then the
-      // final standings: watchedResultHeadline() and finalStandingsMarkup(), app_standings.js.
-      const headline = SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>
-        ${watchedResultHeadline(st, winnerIds, verdict)}`
+      // A watched result is two lines (turn and time; player and civ, star, how), then the count with its
+      // Pause, then the final standings: watchedResultHeadline() and its neighbours, app_standings.js.
+      const headline = SPEC ? watchedResultHeadline(st, winnerIds, verdict) + watchedResultHold()
         : `<span class="winner-kicker">${kicker}</span>
         <span class="winner-mark" aria-hidden="true">✦</span>
         <strong class="winner-title">${winnerName}${!winnerIds.includes(0) ? " wins" : ""}</strong>
@@ -9299,10 +9352,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         ${headline}
         ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
         ${reignSummary(st)}
-        <span class="winner-actions${SPEC ? " winner-actions-sim" : ""}">
-          ${winnerActions}
-        </span>
-        ${finaleCountdownChoiceMarkup()}
+        ${winnerActions && `<span class="winner-actions${SPEC ? " winner-actions-sim" : ""}">${winnerActions}</span>`}
+        ${SPEC ? "" : finaleCountdownChoiceMarkup()}
       </div>`;
       settleResultActions();
       updateSpecPauseButtons();
@@ -9337,6 +9388,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // so clearing it here keeps the reload dedup and frees the replay.
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
+  // A watched turn may take two pictures: this one has its map, and the next,
+  // which is the complete one, has the rest (`specFrame`).
+  if (mapFirst && SPEC && !newWorld && !viewChanged && !gameFinished(st)) { paintTurnMapFirst(st); return; }
   drawSoloHud();
   // The deck and the standings are laid first: the standings fit the map area
   // to the rows they hold, and a refit after the map was painted wiped the
@@ -9351,6 +9405,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // every turn costs the map twice. The chart's clock was missed (PR #6124).
   lastMiniDraw = lastIdleDraw = performance.now();
   dragOwesPaint = false;
+  finishTurnPicture(st, newWorld);
+}
+// What is left of a turn once its map and its panels are painted.
+function finishTurnPicture(st, newWorld) {
   drawLaunchBar(); drawEmpire(); refreshOpenTree();
   drawCityScreen();
   if (newWorld) {
@@ -9369,6 +9427,20 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
                     finished:gameFinished(st),
                     sequence:stateFrameSequence(st)};
   finishWorldTransition(st);
+}
+function paintTurnMapFirst(st) {
+  renderOwesMapPaint = false;
+  draw(); drawMini();
+  lastMiniDraw = lastIdleDraw = performance.now();
+  dragOwesPaint = false;
+  panelsOwed = st;
+}
+// The turn's complete picture: its panels beside the map it already has.
+function paintTurnPanels(st) {
+  drawSoloHud(); drawSide(false); drawPlayerHud();
+  drawUbar(); drawQuickDeals(); drawCaptureChoice();
+  refreshTileTip();
+  finishTurnPicture(st, false);
 }
 
 function drawCaptureChoice() {
@@ -9432,6 +9504,7 @@ function hexPath(x, y, s) {
 // for undiscovered territory.
 function hiddenMapCellAt(q, r, open = chartIsOpen()) {
   if (!state) return false;
+  if (state.map.zones && !portalCell(q, r)) return false;
   if (open) return !chartDrawsGroundAt(q, r);
   const pos = mapWrapsX() || mapWrapsY() ? canonPos([q, r]) : [q, r];
   const col = offsetColumn(pos);
@@ -9461,6 +9534,8 @@ function veilDrawsGroundAt(q, r) {
 function hiddenMapViewport(halfWidth, top, bottom) {
   if (!state) return {open:false, solid:false, cells:[], monsterCells:[],
                       test:hiddenMapCellAt};
+  if (state.map.zones && state.spectate && !Number.isInteger(state.view_player))
+    return {open:false, solid:false, cells:[], monsterCells:[], test:hiddenMapCellAt};
   const open = chartIsOpen();
   // A veiled sheet is covered out to the frame on every side, not out to a
   // fixed margin: a margin has an end and the end can be zoomed out to.
@@ -11342,8 +11417,8 @@ function drawYieldPip(kind, x, y, r, portion, label = "") {
   cx.restore();
 }
 
-function drawTileYields(t, x, y, worked) {
-  if (cam.scale < .5) return;
+function drawTileYields(t, x, y, worked, scale = cam.scale) {
+  if (scale < .5) return;
   const full = tileYieldFull(t);
   // At the far edge of the useful strategic range the pips yield just enough
   // physical room to keep their silhouettes distinct rather than merging into
@@ -13800,6 +13875,7 @@ function cityPlateAt(sx, sy) {
     sy >= box.y && sy <= box.y + box.height) || null;
 }
 function drawCityNameplate(c, x, y, S) {
+  const began = performance.now();
   cx.save();
   cx.textAlign = "center"; cx.textBaseline = "middle";
   // Major-city plates carry both jersey colours, a larger type scale and a
@@ -13829,11 +13905,15 @@ function drawCityNameplate(c, x, y, S) {
     x: (toPage.a * bx + toPage.c * by + toPage.e) / DPR,
     y: (toPage.b * bx + toPage.d * by + toPage.f) / DPR,
     width: tw * toPage.a / DPR, height: bannerHeight * toPage.d / DPR});
+  // With its glow, the bars under it and what is being built at its right end.
+  if (typeof planetGpuOverlayInked === "function") planetGpuOverlayInked(bx - 8, by - 8, tw + 32, bannerHeight + 24);
   const strokeColor = minorPlate ? bannerColor : pcol2(c.owner);
   const nameInk = cityNameInk(c.owner, minorPlate ? "#d8ddd9" : "#fff3cf");
   const plateBlur = !minorPlate && !(typeof leanEffects === "function" && leanEffects());
-  if (!(typeof stampCityNameplateShell === "function" && !plateBlur &&
-        stampCityNameplateShell(cx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, c.pop, name, nameFont, toPage))) {
+  const shell = typeof stampCityNameplateShell === "function" && !plateBlur &&
+        stampCityNameplateShell(cx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, c.pop, name, nameFont, toPage);
+  if (shell === null) { cx.restore(); return; }   // not made yet: it comes a picture or two later
+  if (!shell) {
     // The colour key: painted once and stamped, the fill's under it and the outline's over it (app_setup.js).
     const glow = plateBlur && typeof cityPlateGlow === "function" ? cityPlateGlow(tw, bannerHeight, bannerColor, toPage) : null;
     if (glow) stampCityPlateGlow(cx, glow, 0, bx, by, tw);
@@ -13939,11 +14019,12 @@ function drawCityNameplate(c, x, y, S) {
       drawWorldWonderIcon(it.wonder, mx, my + mr * .18, mr / 29);
     } else {
       cx.fillStyle = it.district ? districtColor(it.district) : "#f0ead8";
-      cx.font = `${minorPlate ? 10 : 12}px 'Segoe UI Symbol', 'Segoe UI Emoji', sans-serif`;
+      cx.font = `${minorPlate ? 10 : 12}px ${CITY_SIGN_FONT}`;
       cx.fillText(prodGlyph(it), mx, my + 0.5);
     }
   }
   cx.restore();
+  if (typeof cityPlateDrawn === "function") cityPlateDrawn(began);
 }
 
 // How wide a town of this size sprawls. Anything that has to stand clear of a
@@ -16219,21 +16300,13 @@ function planetGpuMapDirtyRects(geometry, dirty, size, k) {
     const entry = geometry.byIndex.get(index);
     if (!entry) continue;
     const box = entry.box;
-    let x0 = Math.max(0, Math.floor(size / 2 + (box[0] - pad) * k));
-    let y0 = Math.max(0, Math.floor(size / 2 + (box[1] - pad) * k));
-    let x1 = Math.min(size, Math.ceil(size / 2 + (box[2] + pad) * k));
-    let y1 = Math.min(size, Math.ceil(size / 2 + (box[3] + pad) * k));
+    const x0 = Math.max(0, Math.floor(size / 2 + (box[0] - pad) * k));
+    const y0 = Math.max(0, Math.floor(size / 2 + (box[1] - pad) * k));
+    const x1 = Math.min(size, Math.ceil(size / 2 + (box[2] + pad) * k));
+    const y1 = Math.min(size, Math.ceil(size / 2 + (box[3] + pad) * k));
     if (x1 <= x0 || y1 <= y0) continue;
-    for (let i = 0; i < rects.length;) {
-      const r = rects[i];
-      if (r.x1 < x0 || x1 < r.x0 || r.y1 < y0 || y1 < r.y0) { i++; continue; }
-      x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0);
-      x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1);
-      rects.splice(i, 1);
-      i = 0;
-    }
-    if (rects.length >= 8 || (x1 - x0) * (y1 - y0) > size * size * .35) return [null];
-    rects.push({x0, y0, x1, y1});
+    const r = planetGpuMapJoinRect(rects, {x0, y0, x1, y1});
+    if (rects.length > 8 || (r.x1 - r.x0) * (r.y1 - r.y0) > size * size * .35) return [null];
   }
   return rects;
 }
@@ -16496,7 +16569,9 @@ function planetGpuMapMarks(gl, map, frame) {
   // Zoomed in, a landmark is large and few are on the stage: a size that fits.
   const discCentre = frame.radius * map.inradiusMax / PLANET_STRATEGIC_INRADIUS;
   const texels = 2 * PLANET_GPU_MAP_MARK_HALF * discCentre * DPR;
-  let slot = map.closeOn ? Math.min(288, 16 * Math.ceil(texels / 16))
+  // The ground's squares are on, or on their way: the marks they will want.
+  const close = map.closeOn || Boolean(map.closeAhead);
+  let slot = close ? Math.min(288, 16 * Math.ceil(texels / 16))
     : Math.max(16, Math.min(128, 2 ** Math.round(Math.log2(Math.max(1, texels * PLANET_GPU_MAP_MARK_QUALITY)))));
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
                  shouldDrawResourceBadges()].join("|"), seenBy = `${about}|${frame.spectator}|${state.view_player ?? ""}`;
@@ -16528,18 +16603,21 @@ function planetGpuMapMarks(gl, map, frame) {
   const looks = wanted => new Set(wanted.map(item => item.markKey)).size;
   const fit = count => {
     const side = Math.ceil(Math.sqrt(count * 1.3 + 16));
-    for (let size = slot; size >= 16; size = map.closeOn ? size - 16 : size / 2)
+    for (let size = slot; size >= 16; size = close ? size - 16 : size / 2)
       if (side * size <= map.maxTexture) return {size, atlas:side * size, capacity:side * side};
     return null;
   };
   const lay = () => {
     const wanted = keys.wanted, plan = fit(keys.looks ??= looks(wanted));
-    if (plan && (plan.size < slot || map.closeOn && plan.atlas > 2048)) {
-      // A crowded map zoomed in asks for more than one texture holds, or for a
-      // large one. Only part of it is on the stage then: keep those marks, and a
-      // margin round them, at the size asked, instead of every mark on the globe.
+    if (plan && (plan.size < slot || close || marks?.stage && marks.signature === signature && marks.asked === slot)) {
+      // Zoomed in, only part of the globe is on the stage: paint those marks, and
+      // a margin round them, not every mark a turn changes. The sheet has room
+      // for them all while it is not a large one. A crowded map asks for more
+      // than one texture holds, or for a large one, and gets a sheet for those.
+      // A sheet begun like that stays so until another takes its place.
       const around = planetGpuMapStage(frame);
       const near = wanted.filter(item => item.center && planetGpuMapOnStage(around, item.center));
+      if (plan.size === slot && plan.atlas <= 2048) return {wanted:near, plan, stage:around};
       const nearPlan = fit(looks(near));
       if (nearPlan && (nearPlan.size - plan.size || plan.atlas - nearPlan.atlas) > 0) return {wanted:near, plan:nearPlan, stage:around};
     }
@@ -16551,15 +16629,26 @@ function planetGpuMapMarks(gl, map, frame) {
   if (ahead?.about === about && signature !== marks?.signature && planetGpuMapSettling(map)) ({signature, scale, asked:slot} = ahead);
   let {wanted, plan, stage} = lay();
   if (!plan) return "too many marks for one atlas";
-  // Another size or another detail: a sheet of its own, a few rows a frame,
-  // while the marks there are still serve (none yet, if none were shown).
-  if (marks ? marks.about === about && (marks.signature !== signature || marks.asked !== slot) : map.ahead || planetGpuMapSettling(map)) {
+  // Another size, another detail or more looks than there is room for: a sheet of
+  // its own, a few rows a frame, while the marks there are still serve (none yet,
+  // if none were shown).
+  const same = () => marks?.signature === signature && marks.asked === slot;
+  const small = () => marks.slot !== plan.size || (stage ? looks(wanted) : keys.looks) > marks.capacity;
+  const moving = planetGpuMapSettling(map);
+  let waits = false;
+  if (marks ? marks.about === about && (!same() || small()) : map.ahead || moving) {
     if (planetGpuMapMarksAhead(gl, map, {signature, scale, about, asked:slot}, {wanted, plan, stage}, context)) marks = map.marks_;
     else if (!marks) return "";
-    else { ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay()); }
+    else {
+      ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay());
+      waits = small();
+    }
   } else planetGpuMapDropMarksAhead(gl, map);
-  if (!marks || marks.signature !== signature || marks.asked !== slot ||
-      marks.slot !== plan.size || (stage ? looks(wanted) : keys.looks) > marks.capacity) {
+  if (waits || moving && same() && !small()) {
+    const now = planetGpuMapMarkFits(marks, wanted, moving ? PLANET_GPU_MAP_MARKS_MOVING : Infinity);
+    waits = now.length < wanted.length; wanted = now;
+    if (waits) gpuNeedsSettledPaint = true;
+  } else if (!same() || small()) {
     marks = map.marks_ = {signature, scale, about, asked:slot, slot:plan.size, atlas:plan.atlas,
                           capacity:plan.capacity,
                           context:map.markContext, slotOf:new Map(), keyOf:new Map(),
@@ -16604,7 +16693,7 @@ function planetGpuMapMarks(gl, map, frame) {
     gl.generateMipmap(gl.TEXTURE_2D);
     marks.fresh = false;
   }
-  marks.state = state;
+  marks.state = waits ? null : state;
   marks.visible = frame.visible;
   PLANET_GPU_MAP_STATS.markPaints += painted;
   const spent = performance.now() - started;
@@ -25422,10 +25511,16 @@ function drawPlanetMap() {
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
     const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(tileKey)) : null;
-    const wonder = isNaturalWonder(cell.tile.feature);
-    const cut = gpuOverlay && !wonder && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
+    // What the page's canvas holds lies over all the overlay draws, so a unit on
+    // a wonder, a name or a plate that may be there is painted there after it,
+    // with all of its stack; so is a stack whose health bars carry figures.
+    const seat = walking ?? cell.center;
+    const onPage = gpuOverlay && (isNaturalWonder(cell.tile.feature) || (stack.stacked
+      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76)
+      : planetGpuOverlayOnInk(ux, uy, r + outline)));
+    const cut = gpuOverlay && !onPage && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
     const doClip = Boolean(commandTokenClip && clipCell?.points) && !cut;
-    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || wonder);
+    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || onPage);
     if (pauseOverlay) planetGpuOverlayPause(true);
     if (unitAlpha !== 1 || doClip) {
       cx.save();
@@ -26385,6 +26480,7 @@ function drawFlatOverGround(ground, now0) {
   // This is deliberately the final ground pass: when the reader asks for
   // yields, no unit, city plate, route, lens, or combat effect can bury them.
   drawFlatTileYieldOverlay(tiles, workedSet, visSet);
+  if (state.map.zones) drawPortalZones();
   // The sky over the board: above everything standing on the ground, and under
   // the weather and a detonation's glow, which are drawn on the frame rather
   // than in the world.
@@ -27517,7 +27613,8 @@ function drawMini() {
       mx2.translate(-miniWidth / 2, -miniHeight / 2);
     }
   }
-  drawFlatMiniViewportFootprint(layout);
+  if (mobiusMainIsStrip()) mobiusMiniMeridian(layout);
+  else drawFlatMiniViewportFootprint(layout);
   for (const c of state.cities) {
     const [x, y] = miniHexCenter(c.pos, layout);
     const cityState = ownerIsCityState(c.owner);
@@ -27590,6 +27687,12 @@ mini.addEventListener("click", ev => {
     const cos = Math.cos(chart), sin = Math.sin(chart);
     clickX = r.width / 2 + cos * dx + sin * dy;
     clickY = r.height / 2 - sin * dx + cos * dy;
+  }
+  if (mobiusMainIsStrip()) {
+    const pos = axialRound(S * (clickX - layout.originX) / layout.size,
+                           S * (clickY - layout.originY) / layout.size);
+    if (!mobiusOffSheet(pos) && TMAP.has(key(pos))) centerWorld(pos);
+    return;
   }
   let x = wrapX(S * (clickX - layout.originX) / layout.size);
   let y = wrapY(S * (clickY - layout.originY) / layout.size);
@@ -35174,303 +35277,7 @@ function districtLensHasBonus(yields) {
 function districtLensLabel(yields, includeZero = false) {
   return yieldStr(yields, true) || (includeZero ? "+0" : "");
 }
-function districtLensNaturalWonder(feature) {
-  return Boolean(ruleSpec("features", feature)?.natural_wonder);
-}
-function districtLensNeighbors(tile) {
-  if (!tile || !state) return [];
-  if (planetMap()) {
-    const cell = PLANET?.cells?.get(key(tile.pos));
-    return cell ? cell.nbrs.map(neighbor => TMAP.get(neighbor)).filter(Boolean) : [];
-  }
-  return DIRS.map(direction =>
-    TMAP.get(key(worldCanonPos([tile.pos[0] + direction[0], tile.pos[1] + direction[1]]))))
-    .filter(Boolean);
-}
-function districtLensNeighborIndex(tile, position) {
-  if (!tile || !position) return -1;
-  const wanted = key(position);
-  if (planetMap()) return PLANET?.cells?.get(key(tile.pos))?.nbrs?.indexOf(wanted) ?? -1;
-  return DIRS.findIndex(direction =>
-    key(worldCanonPos([tile.pos[0] + direction[0], tile.pos[1] + direction[1]])) === wanted);
-}
-function districtLensWorldDistance(a, b) {
-  if (!a || !b || !state) return Infinity;
-  if (planetMap()) {
-    const from = PLANET?.cells?.get(key(a));
-    const target = key(b);
-    if (from) {
-      const seen = new Set([key(a)]), queue = [{at:key(a), distance:0}];
-      while (queue.length) {
-        const next = queue.shift();
-        if (next.at === target) return next.distance;
-        if (next.distance >= 3) continue;
-        for (const neighbor of PLANET.cells.get(next.at)?.nbrs || []) {
-          if (seen.has(neighbor)) continue;
-          seen.add(neighbor); queue.push({at:neighbor, distance:next.distance + 1});
-        }
-      }
-      return Infinity;
-    }
-  }
-  const columns = worldWrapsX() ? [-state.map.width, 0, state.map.width] : [0];
-  const bColumn = offsetColumn(b);
-  return Math.min(...columns.map(column =>
-    hexDist(a, [bColumn + column - Math.floor(b[1] / 2), b[1]])));
-}
-// The one observed seat's technologies. Above the world there is no observed
-// seat — `state.me` follows the acting major there, so the omniscient lens
-// reads null and skips tech gates entirely rather than flickering through a
-// different empire's laboratory every simulated turn.
-function districtLensKnownTechs() {
-  return districtLensOmniscient() ? null : new Set(state?.me?.techs || []);
-}
-function districtLensPlacementIsVisible(tile, spec, neighbors, cityCenters, city, owner) {
-  if (!tile || !spec || tile.flooded || tile.submerged || tile.district || tile.planned_district ||
-      tile.wonder || cityCenters.has(key(tile.pos)) || tile.improvement === "national_park" ||
-      tile.terrain === "mountain" || tileImpassable(tile) || districtLensNaturalWonder(tile.feature))
-    return false;
-  const knownTechs = districtLensKnownTechs();
-  const civ = state?.players?.[owner]?.civ;
-  const vietnamSpecialty = civ === "Vietnam" && spec.specialty !== false && !spec.water;
-  const removalTech = {forest:"mining", jungle:"bronze_working", marsh:"irrigation"}[tile.feature];
-  if (vietnamSpecialty && !["forest", "jungle", "marsh"].includes(tile.feature)) return false;
-  if (!vietnamSpecialty && removalTech && knownTechs && !knownTechs.has(removalTech)) return false;
-  const resource = ruleSpec("resources", tile.resource);
-  if (resource && !["bonus", "artifact"].includes(resource.class)) return false;
-  const resourceImprovement = ruleSpec("improvements", resource?.improvement);
-  if (resourceImprovement?.tech && knownTechs && !knownTechs.has(resourceImprovement.tech)) return false;
-
-  const water = isWater(tile);
-  const placement = spec.placement || (spec.water ? "water" : "land");
-  const adjacentCity = neighbors.some(neighbor => cityCenters.has(key(neighbor.pos)));
-  const adjacentOwnCity = !!city && neighbors.some(neighbor => key(neighbor.pos) === key(city.pos));
-  const adjacentLand = neighbors.some(neighbor => !isWater(neighbor));
-  let valid;
-  switch (placement) {
-    case "coast":
-    case "water_park":
-      valid = water && ["coast", "lake"].includes(tile.terrain) &&
-        tile.feature !== "reef" && adjacentLand;
-      break;
-    case "flat_land": valid = !water && !tile.hills; break;
-    case "hills": valid = !water && !!tile.hills; break;
-    case "hills_adjacent_city": valid = !water && !!tile.hills && adjacentOwnCity; break;
-    case "not_adjacent_city": valid = !water && !adjacentCity; break;
-    case "forest": valid = !water && ["forest", "jungle"].includes(tile.feature); break;
-    case "vietnam_feature": valid = !water && ["forest", "jungle", "marsh"].includes(tile.feature); break;
-    case "aqueduct": {
-      const cityEdge = districtLensNeighborIndex(tile, city?.pos);
-      const riverSource = (tile.river_edges || []).some((present, edge) => present && edge !== cityEdge);
-      const waterSource = riverSource || neighbors.some(neighbor =>
-        neighbor.terrain === "mountain" || neighbor.feature === "oasis" || neighbor.terrain === "lake");
-      valid = !water && adjacentOwnCity && waterSource;
-      break;
-    }
-    case "dam":
-      valid = !water && ["floodplains", "grassland_floodplains", "plains_floodplains"]
-        .includes(tile.feature) && !!tile.river;
-      break;
-    case "canal": {
-      const connections = neighbors
-        .filter(neighbor => (city && key(neighbor.pos) === key(city.pos)) || isWater(neighbor))
-        .map(neighbor => districtLensNeighborIndex(tile, neighbor.pos))
-        .filter(index => index >= 0);
-      valid = !water && !tile.hills && connections.some(left => connections.some(right => {
-        const difference = Math.abs(left - right);
-        return Math.min(difference, 6 - difference) >= 2;
-      }));
-      break;
-    }
-    case "land":
-    case "": valid = !water && !spec.water; break;
-    default: valid = water === !!spec.water;
-  }
-  return valid && !(civ === "Gaul" && spec.specialty !== false && adjacentOwnCity);
-}
-function districtLensSourceCount(source, tile, neighbors, district, cityCenters, owner, includePlans = false) {
-  switch (source) {
-    case "self": return 1;
-    case "river": return tile.river ? 1 : 0;
-    case "mountain": return neighbors.filter(neighbor => neighbor.terrain === "mountain").length;
-    case "forest":
-    case "woods": return neighbors.filter(neighbor => neighbor.feature === "forest").length;
-    case "rainforest":
-    case "jungle": return neighbors.filter(neighbor => neighbor.feature === "jungle").length;
-    case "natural_wonder": return neighbors.filter(neighbor =>
-      districtLensNaturalWonder(neighbor.feature)).length;
-    case "reef": return neighbors.filter(neighbor =>
-      ["reef", "great_barrier_reef"].includes(neighbor.feature)).length;
-    case "great_barrier_reef": return neighbors.filter(neighbor =>
-      neighbor.feature === "great_barrier_reef").length;
-    case "geothermal_fissure": return neighbors.filter(neighbor =>
-      neighbor.feature === "geothermal_fissure").length;
-    case "pamukkale": return neighbors.filter(neighbor => neighbor.feature === "pamukkale").length;
-    case "district": {
-      const gaul = state?.players?.[owner]?.civ === "Gaul" &&
-        RULES?.districts?.[district]?.specialty !== false;
-      return gaul ? 0 : neighbors.filter(neighbor =>
-        !!neighbor.district || cityCenters.has(key(neighbor.pos)) ||
-        (includePlans && !!neighbor.planned_district)).length;
-    }
-    case "city_center": return neighbors.filter(neighbor => cityCenters.has(key(neighbor.pos))).length;
-    case "wonder": return neighbors.filter(neighbor => !!neighbor.wonder).length;
-    case "coast_resource":
-    case "sea_resource": return neighbors.filter(neighbor => isWater(neighbor) && !!neighbor.resource).length;
-    case "strategic_resource": return neighbors.filter(neighbor =>
-      ruleSpec("resources", neighbor.resource)?.class === "strategic").length;
-    case "luxury_resource": return neighbors.filter(neighbor =>
-      ruleSpec("resources", neighbor.resource)?.class === "luxury").length;
-    case "resource": return neighbors.filter(neighbor => !!neighbor.resource).length;
-    case "mine":
-    case "quarry":
-    case "lumber_mill":
-    case "plantation":
-    case "farm": return neighbors.filter(neighbor => neighbor.improvement === source).length;
-    default:
-      return RULES?.districts?.[source]
-        ? neighbors.filter(neighbor =>
-          (neighbor.district && districtLensIsFamily(neighbor.district, source)) ||
-          (includePlans && neighbor.planned_district?.district &&
-            districtLensIsFamily(neighbor.planned_district.district, source))).length
-        : 0;
-  }
-}
-function districtLensPolicyPercent(district, owner) {
-  // Policies are private. The focused player's cards are the one set the
-  // observation legitimately carries, so only use them for that player's
-  // prospective and existing districts; foreign sites stay at their visible
-  // map-derived amount. The omniscient view has no focused player — `me`
-  // follows the acting major — so every empire stays at the map-derived
-  // figure there rather than one empire's total flickering by turn.
-  if (districtLensOmniscient() || owner !== districtLensViewer()) return 0;
-  const family = districtLensFamily(district);
-  const effect = `${family}_adjacency_pct`;
-  let percent = 0;
-  for (const policy of state?.me?.policies || [])
-    percent += Number(RULES?.policies?.[policy]?.effects?.[effect]) || 0;
-  return percent;
-}
-function districtLensYields(district, tile, neighbors, cityCenters, owner, includePlans = false) {
-  const spec = RULES?.districts?.[district];
-  const yields = districtLensBlankYields();
-  if (!spec) return yields;
-  for (const [source, bonus] of Object.entries(spec.adjacency || {})) {
-    const count = districtLensSourceCount(
-      source, tile, neighbors, district, cityCenters, owner, includePlans);
-    for (const kind of DISTRICT_LENS_YIELDS)
-      yields[kind] += Math.trunc(count * (Number(bonus?.[kind]) || 0));
-  }
-  if (state?.players?.[owner]?.civ === "Gaul" && spec.specialty !== false) {
-    const kind = {
-      campus:"science", holy_site:"faith", commercial_hub:"gold", harbor:"gold",
-      theater_square:"culture", industrial_zone:"production",
-    }[districtLensFamily(district)];
-    if (kind) yields[kind] += Math.trunc(
-      neighbors.filter(neighbor => neighbor.improvement === "mine").length * .5);
-  }
-  const percent = districtLensPolicyPercent(district, owner);
-  if (percent) for (const kind of DISTRICT_LENS_YIELDS)
-    yields[kind] += yields[kind] * percent / 100;
-  return yields;
-}
-function districtLensCityVisibleDistricts(city, visible) {
-  return (state?.map?.tiles || []).filter(tile =>
-    visible.has(key(tile.pos)) && tile.owner_city === city.id &&
-    (tile.district || tile.planned_district?.district));
-}
-function districtLensCityCanBuild(district, city, visible) {
-  const spec = RULES?.districts?.[district];
-  if (!spec || !city) return false;
-  const tiles = districtLensCityVisibleDistricts(city, visible);
-  const familyCount = family => tiles.filter(tile =>
-    districtLensIsFamily(tile.district || tile.planned_district?.district, family)).length;
-  const ownTiles = (state?.map?.tiles || []).filter(tile =>
-    visible.has(key(tile.pos)) && tile.owner === city.owner &&
-    (tile.district || tile.planned_district?.district));
-  const perCity = spec.max_per_city === null ? Infinity
-    : (Number.isFinite(spec.max_per_city) ? spec.max_per_city : 1);
-  if (familyCount(district) >= perCity) return false;
-  if (Number.isFinite(spec.max_per_empire) && ownTiles.filter(tile =>
-    districtLensIsFamily(tile.district || tile.planned_district?.district, district)).length >= spec.max_per_empire)
-    return false;
-  if ((spec.excludes || []).some(excluded => familyCount(excluded) > 0)) return false;
-  if (spec.specialty !== false) {
-    const capacity = 1 + Math.floor((Math.max(1, Number(city.pop) || 1) - 1) / 3);
-    if (tiles.filter(tile => RULES?.districts?.[tile.district || tile.planned_district?.district]?.specialty !== false)
-      .length >= capacity) return false;
-  }
-  return true;
-}
-function districtLensData() {
-  const district = districtLensDistrict();
-  if (!district || !state || !RULES?.districts?.[district])
-    return {values:new Map(), high:1};
-  const planet = planetMap() ? PLANET : null;
-  if (districtLensCache.state === state && districtLensCache.rules === RULES &&
-      districtLensCache.district === district && districtLensCache.planet === planet)
-    return districtLensCache.data;
-
-  const omniscient = districtLensOmniscient();
-  const visible = state._sightFromTiles || Array.isArray(state.visible) ? tileSight().visible : new Set();
-  const cityCenters = new Set((state.cities || [])
-    .filter(city => Array.isArray(city.pos) && visible.has(key(city.pos)))
-    .map(city => key(city.pos)));
-  const viewer = districtLensViewer();
-  // Whose prospective sites this lens forecasts: the observed seat's cities,
-  // or every empire's at once above the world — the omniscient spectator is
-  // entitled to all information, and tying candidates to the acting player
-  // made the lens flash a different empire's plots every simulated turn.
-  const planCities = new Map((state.cities || [])
-    .filter(city => (omniscient
-      ? city.owner !== null && city.owner !== undefined
-      : city.owner === viewer) && Array.isArray(city.pos) && visible.has(key(city.pos)))
-    .map(city => [city.id, city]));
-  const cityBuildable = new Map();
-  const values = new Map();
-  let high = 0;
-  for (const tile of state.map.tiles || []) {
-    const tileKey = key(tile.pos);
-    // Remembered tiles are deliberately excluded, including from the neighbor
-    // sets below. A value can therefore change when a different civilization
-    // looks at the same ground, but it can never disclose fogged information.
-    if (!visible.has(tileKey)) continue;
-    const owner = tile.owner;
-    const neighbors = districtLensNeighbors(tile).filter(neighbor => visible.has(key(neighbor.pos)));
-    if (tile.district) {
-      // Any member of the selected family lights up — a rival's seowon under
-      // the campus lens — and is priced by its own rules, not the lens's.
-      if (!districtLensIsFamily(tile.district, district)) continue;
-      const yields = districtLensYields(tile.district, tile, neighbors, cityCenters, owner);
-      // Existing districts in another empire are the one exception to the
-      // no-foreign-planning rule for a seated viewer: show only when visible
-      // surroundings give it a bonus. The omniscient spectator instead sees
-      // every standing member of the family, +0 included.
-      if (!omniscient && !districtLensHasBonus(yields)) continue;
-      values.set(tileKey, {kind:"existing", yields});
-      high = Math.max(high, Math.abs(districtLensTotal(yields)));
-      continue;
-    }
-    const city = planCities.get(tile.owner_city);
-    if (!city || owner !== city.owner || districtLensWorldDistance(tile.pos, city.pos) > 3) continue;
-    // Each empire plans with the district its civilization actually builds:
-    // the campus family lens prices a seowon on Korean ground.
-    const variant = omniscient
-      ? districtLensCivVariant(district, state.players?.[city.owner]?.civ)
-      : district;
-    if (!RULES.districts[variant]) continue;
-    if (!cityBuildable.has(city.id))
-      cityBuildable.set(city.id, districtLensCityCanBuild(variant, city, visible));
-    if (!cityBuildable.get(city.id) || !districtLensPlacementIsVisible(
-      tile, RULES.districts[variant], neighbors, cityCenters, city, city.owner)) continue;
-    const yields = districtLensYields(variant, tile, neighbors, cityCenters, city.owner, true);
-    values.set(tileKey, {kind:"candidate", yields});
-    high = Math.max(high, Math.abs(districtLensTotal(yields)));
-  }
-  const data = {values, high:Math.max(1, high)};
-  districtLensCache = {state, rules:RULES, district, planet, data};
-  return data;
-}
+// What each tile is worth to a district, `districtLensData`: app_setup.js.
 // Whether anything in this district's family ever pays adjacency. Aerodromes,
 // Encampments, Spaceports and friends legitimately have none — exactly as in
 // Civilization VI — so their lenses show legal sites and say so, rather than
@@ -36562,6 +36369,7 @@ function cameraTargetFor(pos, scale = cam.scale) {
   // nearest the camera.
   const x = wrapX(S * SQ3 * (pos[0] + pos[1] / 2));
   const y = wrapY(S * 1.5 * pos[1]);
+  if (mobiusMainIsStrip()) return [x, y];
   return cameraCenterForWorld(x, y, scale);
 }
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
@@ -36576,6 +36384,7 @@ function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
 function flyCameraTo(pos, scale = cam.scale) {
   if (!Array.isArray(pos) || tetraNetCenterOn(pos)) return;
   if (planetMap()) scale = planetScaleClamp(scale);
+  if (mobiusMainIsStrip()) stopWorldSpin();
   mobiusCameraCut(pos);
   const [x, y] = cameraTargetFor(pos, scale);
   cameraZoom = null; clearCameraInertia();
@@ -36595,6 +36404,12 @@ function flyCameraTo(pos, scale = cam.scale) {
 function orbitCamera(deltaRot = 0, deltaTilt = 0) {
   if (tetraNetIsOpen()) return;
   takeCameraControl();
+  if (mobiusMainIsStrip()) {
+    stopWorldSpin();
+    cam.x += deltaRot * mobiusPeriod() / (2 * Math.PI);
+    mobiusTilt(mobiusStripPitch - deltaTilt);
+    draw(); drawMini(); return;
+  }
   const tilt = clampCameraTilt(cam.tilt + deltaTilt);
   if (REDUCED_MOTION_QUERY.matches) {
     setRot(cam.rot + deltaRot); setTilt(tilt);
@@ -36604,6 +36419,10 @@ function orbitCamera(deltaRot = 0, deltaTilt = 0) {
                   rot:cam.rot + deltaRot, tilt};
 }
 function zoomAt(f, sx, sy, skyAnchor = null) {
+  if (mobiusMainIsStrip()) {
+    mobiusZoomAt(f, sx, sy);
+    return;
+  }
   if (tetraNetIsOpen()) {
     tetraNetZoomTo(TETRA_NET.zoom * f, sx, sy);
     draw(); drawMini();
@@ -36687,7 +36506,10 @@ function advanceUserCameraMotion(now = performance.now()) {
   let active = false;
   if (cameraZoom) {
     const ease = 1 - Math.pow(.012, dt / 1000);
-    if (cameraZoom.kind === "planet" && cameraZoom.path) {
+    if (cameraZoom.kind === "mobius") {
+      mobiusZoomStep(ease);
+      active = true;
+    } else if (cameraZoom.kind === "planet" && cameraZoom.path) {
       // A jump from the sky's own control bar is not an ease toward a target,
       // it is a path with a shape — the pull-back, the crossing and the descent
       // of `skyTravelPath` — so it is walked by the clock rather than by a
@@ -37189,7 +37011,9 @@ function beginTouchTransform() {
   // means halfway through one pinch, and the scale would stop tracking the
   // fingers it is supposed to be following.
   const pace = skyAnchor ? Math.min(SKY_PINCH_PACE, skyZoomPace()) : 1;
+  mobiusStripDragEnd(touchGesture);
   touchGesture = {mode:"transform", mx, my, wx, wy, distance:Math.hypot(dx, dy),
+                  stripZoom:mobiusMainIsStrip() ? mobiusZoom : null,
                   netZoom:tetraNetIsOpen() ? TETRA_NET.zoom : null,
                   angle:Math.atan2(dy, dx), scale:cam.scale, rot:cam.rot,
                   basis:planetBasisNow(), skyAnchor, pace, controlled:false};
@@ -37228,7 +37052,10 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin();
       touchGesture.controlled = true; dragMoved = true;
     }
-    if (touchGesture.controlled && tetraNetIsOpen()) {
+    if (touchGesture.controlled && mobiusMainIsStrip()) {
+      mobiusZoom = mobiusClampZoom(touchGesture.stripZoom * distance / Math.max(12, touchGesture.distance));
+      draw(); drawMini();
+    } else if (touchGesture.controlled && tetraNetIsOpen()) {
       const spread = distance / Math.max(12, touchGesture.distance);
       tetraNetZoomTo((touchGesture.netZoom ?? TETRA_NET.zoom) * spread, mx, my,
                      touchGesture.lastMX ?? touchGesture.mx, touchGesture.lastMY ?? touchGesture.my);
@@ -37270,7 +37097,8 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin(); touchGesture.controlled = true;
       touchGesture.moved = true; dragMoved = true;
     }
-    if (touchGesture.controlled && (tetraNetDrag(touchGesture, dx, dy) || skyDragApply(touchGesture, dx, dy))) {
+    if (touchGesture.controlled && (tetraNetDrag(touchGesture, dx, dy) ||
+        mobiusStripDrag(touchGesture, dx, dy) || skyDragApply(touchGesture, dx, dy))) {
       draw(); drawMini();
     } else if (touchGesture.controlled && touchGesture.basis) {
       const [turnX, turnY] = planetGroundDrag(dx, dy);
@@ -37301,6 +37129,7 @@ cv.addEventListener("pointermove", ev => {
 function endMapTouch(ev) {
   if (ev.pointerType !== "touch" || !mapTouches.has(ev.pointerId)) return;
   const released = touchGesture;
+  mobiusStripDragEnd(released);
   mapTouches.delete(ev.pointerId);
   if (!mapTouches.size) {
     if (released?.mode === "pan" && released.controlled && !tetraNetIsOpen() && WORLD_PAN_INERTIA &&
@@ -37345,6 +37174,14 @@ cv.addEventListener("click", ev => {
   // gesture. Ordinary clicks on a named sky world fly
   // to that world through the same animated route as its navigation button.
   if (!tackMode && !interfaceMode) {
+    if (state?.map?.zones && !sitePick) {
+      const badge = portalBadges.find(b => Math.hypot(sx - b.x, sy - b.y) <= b.radius);
+      if (badge) {
+        takeCameraControl();
+        flyCameraTo(badge.dest, Math.max(.6, cam.scale));
+        return;
+      }
+    }
     const target = skyArrivalHit(sx, sy);
     if (target) { skyGoToWorld(target.id); return; }
   }
@@ -37737,6 +37574,12 @@ function tileTipLines(t, pos, tileKey) {
     const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : "capturable";
     lines.push(`<span class="tip-unit">${civPossessive(civ)} ${titleCase(unit.type)} - ` +
       unitStatus + "</span>");
+  }
+  if (state.map?.zones) {
+    for (const zone of state.map.zones) {
+      const gate = zone.gates.find(g => g.tiles.some(p => key(p) === tileKey));
+      if (gate) lines.push("Portal to Zone " + gate.to + " · Click the number to see the other end");
+    }
   }
   lines.push(...tileBuiltTipLines(t, city));
   const owner = tileOwnershipTipLine(t);
@@ -39019,16 +38862,19 @@ function toggleFullscreenMap() {
     togglePanel(restore.hidden, false);
     takeCameraControl(true);
     cam.x = restore.x; cam.y = restore.y; cam.scale = restore.scale;
+    if (mobiusMainIsStrip() && restore.stripZoom) mobiusZoom = restore.stripZoom;
     draw(); drawMini();
     return;
   }
   fullscreenMapRestore = {
     hidden: document.body.classList.contains("sidebar-hidden"),
+    stripZoom:mobiusMainIsStrip() ? mobiusZoom : null,
     x: cam.x, y: cam.y, scale: cam.scale,
   };
   togglePanel(true, false);
   takeCameraControl(true);
   setFullWorldView();
+  if (mobiusMainIsStrip()) mobiusZoom = 1;
   draw(); drawMini();
 }
 
@@ -39705,7 +39551,9 @@ if (new URL(location.href).searchParams.get("setup") === "1") {
 // stepped even when the frame had plenty of time left.  Presentation now reads
 // the browser's actual refresh rhythm, capped at the requested 240 Hz rather
 // than assuming that every panel is a 60 Hz one.
-let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, gpuNeedsSettledPaint = false;
+let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, drawCosts = 0, gpuNeedsSettledPaint = false;
+// What a moving picture costs: 8 ms is a guess, and the first one timed takes its place.
+function noteDrawCost(ms) { drawCost += (ms - drawCost) * Math.max(.15, 1 / ++drawCosts); }
 // The corner chart redraws the whole world, so following the turning globe at
 // the map's own frame rate cost a tenth of the page's time for a picture that
 // drifts a fraction of a degree between frames. It follows on its own cadence
@@ -39820,7 +39668,7 @@ function animTick(now) {
       // This complete overlay paint also submits the current GPU orientation,
       // so it replaces rather than doubles the direct terrain draw below.
       draw();
-      drawCost = drawCost * .85 + (performance.now() - t0) * .15;
+      noteDrawCost(performance.now() - t0);
       paintMiniWithCamera(now, userCameraMoving);
     } else drawPlanetGpuAnimationFrame();
     return;
@@ -39830,7 +39678,7 @@ function animTick(now) {
     lastIdleDraw = now;
     const t0 = performance.now();
     draw();
-    drawCost = drawCost * .85 + (performance.now() - t0) * .15;
+    noteDrawCost(performance.now() - t0);
     drawMini(); lastMiniDraw = now;
     return;
   }
@@ -39844,7 +39692,7 @@ function animTick(now) {
     gpuNeedsSettledPaint = false;
     const t0 = performance.now();
     drawAnimationFrame(cameraMoving);
-    drawCost = drawCost * 0.85 + (performance.now() - t0) * 0.15;
+    noteDrawCost(performance.now() - t0);
     // A detonation animates on the minimap too, and unlike a camera move it can
     // happen while the camera sits perfectly still — so it has to ask for the
     // repaint itself or the world map would show nothing at all.

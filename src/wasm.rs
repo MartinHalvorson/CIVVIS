@@ -81,7 +81,20 @@ thread_local! {
     /// frame serializations reserve close to the final size on the first try
     /// instead of doubling from 4 KB 7-8 times per turn.
     static LAST_STATE_JSON_LEN: Cell<usize> = const { Cell::new(16 * 1024) };
+    /// Reusable serialization buffer for [`sized_json`]. Returning a `Vec` via
+    /// `into_boxed_slice` forces a shrink-to-fit `realloc`/`memcpy` whenever
+    /// capacity exceeds length (~350 KB per `/state` frame because of the
+    /// headroom added to `LAST_STATE_JSON_LEN`). Holding a single scratch
+    /// buffer across request/free pairs eliminates both the allocation and the
+    /// shrink copy on steady-state frames while falling back to `leak` for
+    /// nested or concurrent responses.
+    static RESPONSE_BUF: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static RESPONSE_OUT: Cell<Option<(*mut u8, usize)>> = const { Cell::new(None) };
 }
+
+/// Cap on the scratch buffer retained in [`RESPONSE_BUF`] so a one-off huge
+/// reply (e.g. a full save export) does not pin excess linear memory forever.
+const MAX_RETAINED_RESPONSE_CAP: usize = 4 * 1024 * 1024;
 
 /// The world a page opens on before anybody has visited the lobby.
 ///
@@ -751,7 +764,18 @@ fn sized_json(
     hint: usize,
     record_state_len: bool,
 ) -> *mut u8 {
-    let mut out = Vec::with_capacity(hint.max(4096) + whole_map.map_or(0, |text| text.len()));
+    let want = hint.max(4096) + whole_map.map_or(0, |text| text.len());
+    let slot_free = RESPONSE_OUT.with(Cell::get).is_none();
+    let mut out = if slot_free {
+        let mut buf = RESPONSE_BUF.with(|held| std::mem::take(&mut *held.borrow_mut()));
+        buf.clear();
+        if buf.capacity() < want {
+            buf.reserve(want);
+        }
+        buf
+    } else {
+        Vec::with_capacity(want)
+    };
     out.extend_from_slice(&[0u8; 4]);
     let written = match whole_map {
         Some(text) => text.write_into(value, &mut out),
@@ -771,7 +795,15 @@ fn sized_json(
             .clamp(4096, 2 * 1024 * 1024);
         LAST_STATE_JSON_LEN.with(|held| held.set(next_hint));
     }
-    leak(out)
+    if slot_free && out.capacity() <= MAX_RETAINED_RESPONSE_CAP {
+        let mut held = std::mem::ManuallyDrop::new(out);
+        let ptr = held.as_mut_ptr();
+        let cap = held.capacity();
+        RESPONSE_OUT.with(|slot| slot.set(Some((ptr, cap))));
+        ptr
+    } else {
+        leak(out)
+    }
 }
 
 /// Reserve `len` zeroed bytes for the caller to write a request into.
@@ -808,6 +840,20 @@ fn install_panic_hook() {
 #[no_mangle]
 pub unsafe extern "C" fn civvis_free(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
+        let reclaimed = RESPONSE_OUT.with(|slot| match slot.get() {
+            Some((out_ptr, cap)) if out_ptr == ptr => {
+                slot.set(None);
+                Some(cap)
+            }
+            _ => None,
+        });
+        if let Some(cap) = reclaimed {
+            // Reclaim the scratch Vec with zero length and its original
+            // capacity so the next `sized_json` reuses the backing buffer.
+            let buf = Vec::from_raw_parts(ptr, 0, cap);
+            RESPONSE_BUF.with(|held| *held.borrow_mut() = buf);
+            return;
+        }
         drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)));
     }
 }
