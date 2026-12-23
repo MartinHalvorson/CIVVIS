@@ -2081,6 +2081,9 @@ struct RegionalSlot {
     building: Name,
     origin: Pos,
     range: i32,
+    /// What Great People added to it, on top of the ruleset's own amounts.
+    production: f64,
+    amenity: f64,
 }
 
 /// Memoized `unit_purchase_cost_for_formation` answers for one `QueryMemo`
@@ -7566,6 +7569,10 @@ pub struct City {
     /// city-bound Great Person effects such as Marco Polo and Zheng He.
     #[serde(default)]
     pub great_person_foreign_route_gold: f64,
+    /// Housing, Amenities, Loyalty and the rest that Great People who retired
+    /// in this city left in it.
+    #[serde(default, skip_serializing_if = "crate::rules::CityKeepsakes::is_empty")]
+    pub keepsakes: crate::rules::CityKeepsakes,
 }
 
 /// Public city information frozen at the moment a player last had sight of

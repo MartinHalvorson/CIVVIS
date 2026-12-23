@@ -199,6 +199,7 @@ impl Game {
             );
         }
         if let Some(city) = owner_city {
+            appeal += i32::from(city.keepsakes.appeal);
             if !city.wonders.is_empty() {
                 for wonder in city.wonders.keys() {
                     let effects = &self.rules.wonders[wonder].effects;
