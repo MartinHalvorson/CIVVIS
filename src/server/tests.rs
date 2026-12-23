@@ -12247,7 +12247,9 @@ fn closed_sidebar_sections_build_their_rows_only_when_opened() {
     let guard = reasoning
         .find("if (inClosedSidebarSection(el)) return;")
         .expect("closed-section guard");
-    let built = reasoning.find("writeListRows(el, thoughts.map").expect("rows");
+    let built = reasoning
+        .find("writeListRows(el, thoughts.map")
+        .expect("rows");
     assert!(absorbed < guard && guard < built);
 
     let events = EMBEDDED_INDEX
