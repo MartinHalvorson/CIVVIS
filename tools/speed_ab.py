@@ -29,6 +29,7 @@ def play(job):
         env = {k: v for k, v in os.environ.items() if k != "CIVVIS_SEAT_GIFT"}
         if X.get("gift", {}).get(arm):
             env["CIVVIS_SEAT_GIFT"] = X["gift"][arm]
+        env.update(X.get("env", {}).get(arm, {}))
         if X.get("stop_at"):
             env["CIVVIS_STOP_AT"] = str(X["stop_at"])
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(5, KILL - (time.time() - T0)), env=env)
@@ -41,6 +42,9 @@ def play(job):
             g = json.loads(line)
         except ValueError:
             continue
+        if g.get("kind") == "rival" and arm == "base" and g.get("trace"):
+            say("RIVAL", json.dumps({"cell": cell, "seed": g.get("seed"), "civ": g.get("civ"), "keys": sorted(g["trace"][0]), "marks": [
+                [x.get(k) for k in ("turn", "cities", "population", "production", "food", "science", "culture", "gold", "techs", "civics", "wonders", "districts")] for x in g["trace"] if x["turn"] <= 100]}, separators=(",", ":")))
         if g.get("kind") == "rival" or "seed" not in g or "trace" not in g:
             continue
         tr = g["trace"] or []
