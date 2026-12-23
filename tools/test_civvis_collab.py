@@ -668,6 +668,37 @@ class ShipResumeTests(unittest.TestCase):
         self.assertFalse(any("--auto" in call.args[0]
                              for call in calls["run"].call_args_list))
 
+    def cancelled_beside(self, status, *, run=5):
+        """The gate with `cargo-test` cancelled and one of its jobs so."""
+        rows = self.gate_at_work("rust-target-tests", "", run=run)
+        next(row for row in rows if row["name"] == "cargo-test").update(
+            status="COMPLETED", conclusion="CANCELLED")
+        rows[-1].update(status=status, conclusion="SUCCESS" if status == "COMPLETED" else "")
+        return rows
+
+    def test_a_check_cancelled_beside_jobs_still_at_work_is_re_run_when_they_end(self):
+        """`cargo-test` ran out of its 45 minutes waiting for two jobs that
+        had waited for a runner (#8702, 2026-12-23)."""
+        for status in ("QUEUED", "IN_PROGRESS"):
+            with self.subTest(status=status):
+                calls = self.run_ship(
+                    rollups=[self.cancelled_beside(status)] * 9
+                    + [self.cancelled_beside("COMPLETED")] * 3
+                    + [self.policy_rows("SUCCESS")],
+                    rerun_ok=True, timeout_seconds=90)
+                calls["rerun_required_check"].assert_called_once()
+                calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_another_runs_jobs_do_not_put_off_a_re_run(self):
+        calls = self.run_ship(rollups=[self.cancelled_beside("IN_PROGRESS", run=6)] * 4
+                              + [self.policy_rows("SUCCESS")], rerun_ok=True)
+        calls["rerun_required_check"].assert_called_once()
+        # Nor is a run that never ends waited for longer than `ship` watches.
+        with mock.patch.object(collab, "SHIP_WATCH_LIMIT_SECONDS", 90):
+            calls = self.run_ship(rollups=[self.cancelled_beside("QUEUED")] * 9,
+                                  timeout_seconds=30, expected_error="timed out")
+        calls["rerun_required_check"].assert_not_called()
+
     def test_a_job_that_reached_no_verdict_or_is_another_runs_is_waited_through(self):
         done = self.policy_rows("SUCCESS")
         for rows in (self.gate_at_work("rust-warnings", "CANCELLED"),
@@ -3660,9 +3691,17 @@ class ShipTests(unittest.TestCase):
             self.assertFalse(collab.rerun_required_check([], "cargo-test"))
         finally:
             collab.gh_api_write = original
+        # The jobs without a verdict, and no job that has one.
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "POST")
-        self.assertTrue(calls[0][1].endswith("/actions/runs/222/rerun"))
+        self.assertTrue(calls[0][1].endswith("/actions/runs/222/rerun-failed-jobs"))
+        # The whole run where GitHub will not start those alone.
+        with mock.patch.object(collab, "gh_api_write", side_effect=[None, {}]) as write:
+            self.assertTrue(collab.rerun_required_check(rows, "cargo-test"))
+        self.assertEqual([call.args[1].rsplit("/", 1)[1] for call in write.call_args_list],
+                         ["rerun-failed-jobs", "rerun"])
+        with mock.patch.object(collab, "gh_api_write", return_value=None):
+            self.assertFalse(collab.rerun_required_check(rows, "cargo-test"))
 
     def test_a_pin_only_edit_is_not_a_real_collision(self):
         """The source-contract pin collides by construction; see SOURCE_CONTRACT_PIN."""

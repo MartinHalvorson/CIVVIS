@@ -2207,6 +2207,11 @@ def rerun_required_check(
 
     Returns whether a re-run was actually requested, so the caller can report
     an un-retryable check rather than silently looping on it.
+
+    Only the jobs of that run without a verdict start again, where GitHub
+    allows it: the gate's other seven had passed when `cargo-test` alone was
+    cancelled on 2026-12-23, and starting them all again is half an hour of
+    runners for nothing.
     """
     if name not in tuple(required):
         return False
@@ -2222,14 +2227,37 @@ def rerun_required_check(
         key=lambda row: str(row.get("startedAt") or row.get("started_at") or ""),
     )
     run_id = check_run_id(latest)
-    return (
+    return any(
         gh_api_write(
             "POST",
-            f"repos/{REPOSITORY}/actions/runs/{run_id}/rerun",
+            f"repos/{REPOSITORY}/actions/runs/{run_id}/{again}",
             {},
             check=False,
         )
         is not None
+        for again in ("rerun-failed-jobs", "rerun")
+    )
+
+
+def run_at_work(rows: Sequence[Dict[str, Any]], name: str) -> bool:
+    """Whether the newest run behind check ``name`` has a job still to finish.
+
+    GitHub starts nothing of a run again before all of it has ended, so a
+    check cancelled beside jobs still at work can only be waited for. At
+    2026-12-23T08:17Z `cargo-test` reached its 45 minutes while two jobs it
+    reads had only just been given a runner, and `ship` gave up a minute
+    later, refused the re-run it asked for.
+    """
+    runs = [
+        (str(row.get("startedAt") or row.get("started_at") or ""), run_id)
+        for row in rows
+        if str(row.get("name") or row.get("context") or "") == name
+        and (run_id := check_run_id(row))
+    ]
+    return bool(runs) and any(
+        check_run_id(row) == max(runs)[1]
+        and str(row.get("status") or "completed").lower() != "completed"
+        for row in rows
     )
 
 
@@ -3614,6 +3642,15 @@ def ship_task(args: argparse.Namespace) -> int:
             # Time in which nothing could be seen is not time the checks took.
             deadline = min(last_deadline, deadline + LIMIT_WAIT_SECONDS)
 
+    def rest(names: List[str]) -> None:
+        """Leave the checks being waited for alone until the next look."""
+        nonlocal waiting_on, waiting_since
+        if names != waiting_on:
+            waiting_on, waiting_since = names, time.monotonic()
+        # Never so long that the budget runs out between two looks.
+        time.sleep(min(next_look(args.poll_seconds, time.monotonic() - waiting_since),
+                       max(0.1, args.poll_seconds, budget / 2)))
+
     def finish_merged(pr: Dict[str, Any]) -> Optional[int]:
         merged_sha = pr_merge_sha(pr)
         if not merged_sha:
@@ -3830,6 +3867,12 @@ def ship_task(args: argparse.Namespace) -> int:
                 for name in names:
                     key = (local_head, name)
                     since = retryable_since.setdefault(key, now)
+                    if run_at_work(rollup, name):
+                        retryable_since[key] = now
+                        deadline = min(last_deadline, now + budget)
+                        print(f"required check {name} was cancelled; its run has jobs "
+                              "still at work, and it is re-run when they end")
+                        continue
                     if now - since < CHECK_REPLACEMENT_GRACE_SECONDS:
                         print(f"waiting for a replacement of required check {name}")
                         continue
@@ -3851,7 +3894,7 @@ def ship_task(args: argparse.Namespace) -> int:
                         + ", ".join(stuck)
                         + " — automatic recovery could not produce a verdict"
                     )
-                time.sleep(max(0.1, args.poll_seconds))
+                rest(names)
                 continue
             if state == "success":
                 if registry_blocker:
@@ -3905,11 +3948,7 @@ def ship_task(args: argparse.Namespace) -> int:
             if checks_at_work(rollup):
                 deadline = min(last_deadline, time.monotonic() + budget)
             print("waiting on: " + ", ".join(names))
-            if names != waiting_on:
-                waiting_on, waiting_since = names, time.monotonic()
-            # Never so long that the budget runs out between two looks.
-            time.sleep(min(next_look(args.poll_seconds, time.monotonic() - waiting_since),
-                           max(0.1, args.poll_seconds, budget / 2)))
+            rest(names)
 
 
 def existing_pr_claims(repo: Path) -> List[Dict[str, Any]]:
