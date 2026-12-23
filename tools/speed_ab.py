@@ -42,7 +42,7 @@ def play(job):
     if X.get("revs") and arm not in BINS:
         return
     cmd = [BINS.get(arm, BIN), "--jobs", "1", "--rivals", "firaxis-faithful", "--handicap", "rivals", "--rival-chairs", "5",
-           "--rival-host-tactics", *FIELDS[c["field"]],
+           "--rival-host-tactics", *X.get("flags", {}).get(arm, FIELDS[c["field"]]),
            "--rival-pace", "--difficulty", c["level"], "--deployment-genome", "--target-mix", c["lane"], "--victories", c.get("victories", VICTORIES),
            "--quiet", "--trace", "--games", str(X["chunk"]), "--start-seed", str(seed), "--live-genome", genome, "--out", name + ".jsonl"]
     try:
@@ -62,9 +62,11 @@ def play(job):
             g = json.loads(line)
         except ValueError:
             continue
-        if g.get("kind") == "rival" and arm == "base" and g.get("trace"):
-            say("RIVAL", json.dumps({"cell": cell, "seed": g.get("seed"), "civ": g.get("civ"), "keys": sorted(g["trace"][0]), "marks": [
-                [x.get(k) for k in ("turn", "cities", "population", "production", "food", "science", "culture", "gold", "techs", "civics", "wonders", "districts")] for x in g["trace"] if x["turn"] <= 100]}, separators=(",", ":")))
+        if g.get("kind") == "rival" and g.get("project_turns"):
+            say("CHAIN", json.dumps({"cell": cell, "arm": arm, "seed": g.get("seed"), "civ": g.get("civ"), "win": g.get("win"), "turn": g.get("turn"), "p": g["project_turns"]}, separators=(",", ":")))
+        if g.get("kind") == "rival" and (arm == "base" or X.get("rivals_every_arm")) and g.get("trace"):
+            say("RIVAL", json.dumps({"cell": cell, "arm": arm, "seed": g.get("seed"), "civ": g.get("civ"), "marks": [
+                [x.get(k) for k in ("turn", "cities", "population", "production", "food", "science", "culture", "gold", "techs", "civics", "wonders", "districts")] for x in g["trace"] if x["turn"] <= X.get("rival_until", 100)]}, separators=(",", ":")))
         if g.get("kind") == "rival" or "seed" not in g or "trace" not in g:
             continue
         tr = g["trace"] or []
@@ -100,7 +102,7 @@ if "EXPERIMENT_BIN" not in os.environ and not X.get("revs"):
 say(f"built after {time.time() - T0:.0f} s")
 for tag in X.get("fires", []):
     out = f"/tmp/fires-{tag}.jsonl"
-    r = subprocess.run([BIN, "--genes", tag, "--games", str(X.get("fires_games", 12)), "--jobs", "4", "--target-mix", X["fires_lane"], "--victories", c.get("victories", VICTORIES),
+    r = subprocess.run([BIN, "--genes", tag, "--games", str(X.get("fires_games", 12)), "--jobs", "4", "--target-mix", X["fires_lane"], "--victories", VICTORIES,
                         "--start-seed", str(X["fires_seed"]), "--out", out], capture_output=True, text=True)
     say("fires", tag, "exit", r.returncode, (r.stdout + r.stderr)[-300:] if r.returncode else "")
     r = subprocess.run([BIN, "--analyze", out, "--json", out + ".json"], capture_output=True, text=True)

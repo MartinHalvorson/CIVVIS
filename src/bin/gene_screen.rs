@@ -1157,7 +1157,15 @@ fn faithful_lane_name(seed: u64, offset: usize) -> &'static str {
 fn faithful_genome(genes: &[Gene]) -> Vec<bool> {
     genes
         .iter()
-        .map(|gene| ledger_default(gene.tag, gene.after_setup_on))
+        .map(|gene| {
+            // Temporary: chairs that play another day's genome.
+            let named = |key: &str| {
+                std::env::var(key)
+                    .is_ok_and(|list| list.split(',').any(|tag| tag == gene.tag))
+            };
+            (ledger_default(gene.tag, gene.after_setup_on) || named("CIVVIS_RIVAL_ON"))
+                && !named("CIVVIS_RIVAL_OFF")
+        })
         .collect()
 }
 
