@@ -467,9 +467,9 @@
      a child: 70% of whatever size the fitter gives the lines above it. */
   .tagline span.tagline-note { margin-top: 3px; }
   .tagline .tagline-note small { font-size: 70%; }
-  /* The site's pages from the top down: Home, Charts, CIVVIS
-     and AI Debugger, under them the game all four are built on, and last
-     the folder of the thought exercises played on the simulator. The block below is how they stand
+  /* The site's pages from the top down: Home, CIVVIS and AI Debugger,
+     the way to battle the agents in Civ 6 and the game itself, then Charts/,
+     and last the folder of the thought exercises played on the simulator. The block below is how they stand
      when there is no room beside the lockup, or no way to ask whether they
      are showing (`:has`): two by two under the tagline. `display: grid`
      outranks the user agent's `[hidden]`, which is why the block has to say
@@ -498,13 +498,13 @@
      tournaments under charts/"), listed third under it on the pages and not
      here, where Charts/ keeps its branch folded. It stood in this list
      before Charts/ from 2026-11-28, HOME in four tenths of the first row
-     and TOURNAMENTS in six. HOME and CHARTS/ now share that row, half
-     each, and CIVVIS, beside a name with a row of its own, takes a whole
-     row (operator, 2026-11-28: "move civvis above the civvis ai debugger
-     in the ordering"). */
+     and TOURNAMENTS in six. Since 2026-12-22 the order is HOME, CIVVIS, AI
+     DEBUGGER, Battle CIVVIS AI, CIV 6, CHARTS/ and THOUGHT EXERCISES/
+     (operator: "lets reorder to: home, civvis, ai debugger, battle
+     civvis..., civ 6, charts/, thought exercises/"), so HOME and CIVVIS
+     share the first row, half each, and CIV 6 and CHARTS/ the fourth. */
   .head-links > .home-link { grid-column: span 5; }
-  .head-links > #watchlink { grid-column: 1 / -1; }
-  /* AI Debugger and Civ 6 keep the rows of their own they had beside
+  /* AI Debugger keeps the row of its own it had beside
      Doctor Strange's CIVVIS, the one name longer than half a row. The three
      games (Moneyball, Doctor Strange's and Edge of Tomorrow) had a row
      each between Charts/ and CIVVIS until 2026-11-28. They are in a folder
@@ -512,7 +512,7 @@
      (operator: "move our minigames into a new folder: minigames/ that can
      sit below civ 6 in the list. the order in the minigames should be edge
      ..., doc...., moneyball..."). */
-  .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }
+  .head-links > #playlink, .head-links > .home-folder { grid-column: 1 / -1; }
   /* Battle CIVVIS AI is two lines, its name over where it is fought, a
      sword each side (operator, 2026-12-04: "fix the spacing and make this
      2 lines please. battle civvis AI on top please. (swords) in Civ 6
@@ -575,7 +575,7 @@
      CIVVIS AI in Civ 6 (swords emoji). Change the color on the button to
      whatever you think best"), in the battle red the pages' lists give
      it: crimson under the name running to a brighter red, edged in the
-     steel of the swords, under Civ 6's Steam blue. */
+     steel of the swords, over Civ 6's Steam blue. */
   #civ6betalink {
     color: #fff3e8; border-color: #c9d1d8;
     background: linear-gradient(135deg, #7c0d14 35%, #cf2f36) border-box;
@@ -7212,13 +7212,15 @@
         <h1>CIVVIS<span class="brand-suffix">.ai</span></h1>
         <div class="tagline"><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, open source, free)</small></span></div>
       </div>
-      <!-- The site is five pages, Home, Charts, Tournaments, CIVVIS and AI
-           Debugger, and every one of them lists all five in that order with
-           the one on screen ringed in white. This page is the last two: `./` is the simulation
+      <!-- Every page of the site carries this list, in this order since
+           2026-12-22 (operator: "lets reorder to: home, civvis, ai
+           debugger, battle civvis..., civ 6, charts/, thought
+           exercises/"), with the one on screen ringed in white. This page
+           is CIVVIS and AI Debugger: `./` is the simulation
            the AIs play and `debugger` the same game with a seat of your
            own. Both are relative, so they stay in whichever lane they were
-           clicked in, and all five leave a split's frame for the whole
-           window. Under them is the game itself, on the shop page that sells
+           clicked in, and every link leaves a split's frame for the whole
+           window. Civ 6 is the game itself, on the shop page that sells
            it. Doctor Strange's CIVVIS, listed just above AI Debugger since 2026-11-23,
            is that same played game shown another way (`doctor-strange`): two
            worlds in the lower quarters of the window and their timeline a
@@ -7255,12 +7257,12 @@
            until then. -->
       <nav class="head-links" id="headlinks" aria-label="CIVVIS sites" hidden>
         <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
-        <a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
-        <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
         <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
 <span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
+        <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
+        <a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>
         <div class="home-folder" id="gamesfolder">
           <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
           <div class="home-menu">

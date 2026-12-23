@@ -2366,6 +2366,9 @@ const planetGpuOverlayState = {
   // The units' flags and their health bars, in the order they are painted: a
   // unit that stands over another covers its bar as well.
   unit: {data: new Float32Array(512 * 12), count: 0},
+  // The tile each of those is cut to, twelve numbers beside its own twelve
+  // (nothing is, until `cuts`), and the tile the next ones will be.
+  cut: {data: new Float32Array(512 * 12), count: 0}, cuts: false, cutTo: null,
   tail: {data: new Float32Array(256 * 11), count: 0},
 };
 function planetGpuOverlayGrow(batch, stride, extra = 1) {
@@ -2380,7 +2383,7 @@ function planetGpuOverlayGrow(batch, stride, extra = 1) {
 function planetGpuOverlayBegin(gpu, spectator) {
   const s = planetGpuOverlayState;
   s.active = false; s.paused = false; s.gpu = null; s.overlay = null;
-  s.city.count = 0; s.unit.count = 0; s.tail.count = 0;
+  s.city.count = 0; s.unit.count = 0; s.tail.count = 0; s.cuts = false; s.cutTo = null;
   s.wonder.count = 0; s.wonderEdge.count = 0; s.wonderOnPage = false;
   s.citySheet = null; s.unitSheet = null; s.wonderSheet = null; s.rim = null;
   if (!leanEffects() || !spectator || !gpu || gpu.lost || !(gpu.width > 0 && gpu.height > 0)) return false;
@@ -2398,6 +2401,34 @@ function planetGpuOverlayActive() {
 }
 function planetGpuOverlayPause(pause) {
   planetGpuOverlayState.paused = !!pause;
+}
+// A unit alone on its tile is cut to the tile where that is narrower than its
+// flag, as tiles are toward the globe's edge: a fifth of the flags in view. The
+// flag and its health bar can be cut here if both are drawn here, which a big
+// flag's figures are not. Answers whether they will be, until told `null`.
+function planetGpuOverlayCutTo(points, r = 0) {
+  const s = planetGpuOverlayState, bar = r * .4;           // `drawStrategicUnitHealth`'s own
+  s.cutTo = points && planetGpuOverlayActive() && points.length > 2 && points.length < 7 &&
+    bar <= 4 && bar * .76 * DPR < HEALTH_FIGURE_MIN_DEVICE_PX ? points : null;
+  return s.cutTo !== null;
+}
+// Beside the one just added to the units' batch.
+function planetGpuOverlayCutLast() {
+  const s = planetGpuOverlayState, points = s.cutTo;
+  if (!points && !s.cuts) return;
+  const at = (s.cut.count = s.unit.count - 1) * 12, data = planetGpuOverlayGrow(s.cut, 12, 1);
+  if (!s.cuts) { s.cuts = true; data.fill(0, 0, at); }   // none before it was cut
+  if (!points) { data.fill(0, at, at + 12); return; }
+  // Clockwise as the page counts, so that inside is the same side of each.
+  let area = 0;
+  for (let i = 0, n = points.length; i < n; i++) {
+    const a = points[i], b = points[(i + 1) % n];
+    area += a.x * b.y - a.y * b.x;
+  }
+  for (let i = 0; i < 6; i++) {
+    const j = Math.min(i, points.length - 1), point = points[area < 0 ? points.length - 1 - j : j];
+    data[at + i * 2] = point.x; data[at + i * 2 + 1] = point.y;
+  }
 }
 function planetGpuOverlayQueueSprite(batch, sheet, picture, x, y, w, h, alpha) {
   const side = sheet.side || sheet.canvas?.width || 1;
@@ -2420,6 +2451,7 @@ function planetGpuOverlayQueueUnitFlag(sheet, picture, x, y, w, h) {
   if (!planetGpuOverlayActive() || !sheet.canvas) return false;
   planetGpuOverlayState.unitSheet = sheet;
   planetGpuOverlayQueueSprite(planetGpuOverlayState.unit, sheet, picture, x, y, w, h, 1);
+  planetGpuOverlayCutLast();
   PLANET_GPU_OVERLAY_STATS.units++;
   return true;
 }
@@ -2456,6 +2488,7 @@ function planetGpuOverlayPushRect(x, y, w, h, rgba, alphaScale = 1) {
   data[at + 4] = 0; data[at + 5] = 0; data[at + 6] = -1; data[at + 7] = 0;
   data[at + 8] = rgba[0]; data[at + 9] = rgba[1]; data[at + 10] = rgba[2]; data[at + 11] = rgba[3] * alphaScale;
   batch.count++;
+  planetGpuOverlayCutLast();
   PLANET_GPU_OVERLAY_STATS.health++;
 }
 function planetGpuOverlayQueueHealth(x, by, bw, bh, frame, frac, color, pulseAlpha) {
@@ -2538,16 +2571,20 @@ function planetGpuOverlaySyncSheet(gl, ov, texState, sheet) {
   texState.serial = sheet.serial; texState.wiped = sheet.wiped; texState.side = side; texState.ready = true;
   return true;
 }
-function planetGpuOverlayDrawQuads(gl, ov, gpu, batch, tex) {
+function planetGpuOverlayDrawQuads(gl, ov, gpu, batch, tex, cut = null) {
   if (!batch.count) return;
   gl.useProgram(ov.quad.program);
-  gl.bindVertexArray(ov.quadVao);
+  gl.bindVertexArray(cut ? ov.cutVao : ov.quadVao);
   gl.uniform2f(ov.quad.at.uViewport, gpu.width, gpu.height);
   gl.uniform1f(ov.quad.at.uMapH, MAPH);
   gl.uniform1f(ov.quad.at.uDpr, DPR);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.uniform1i(ov.quad.at.uSheet, 0);
+  if (cut) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, ov.cutBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, cut.data.subarray(0, batch.count * 12), gl.STREAM_DRAW);
+  }
   gl.bindBuffer(gl.ARRAY_BUFFER, ov.quadBuf);
   gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.count * 12), gl.STREAM_DRAW);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
@@ -2584,7 +2621,7 @@ function planetGpuOverlayFlush() {
   planetGpuOverlayDrawLines(gl, ov, gpu, s.tail);
   // Bars alone, with every flag on the page's own canvas, need no sheet.
   if (s.unit.count && (!s.unitSheet || planetGpuOverlaySyncSheet(gl, ov, ov.unitTex, s.unitSheet)))
-    planetGpuOverlayDrawQuads(gl, ov, gpu, s.unit, ov.unitTex.tex);
+    planetGpuOverlayDrawQuads(gl, ov, gpu, s.unit, ov.unitTex.tex, s.cuts ? s.cut : null);
   if (s.rim) {
     const pad = s.rim.radius * 1.05 + 2;
     const x0 = Math.max(0, s.rim.centerX - pad), y0 = Math.max(0, s.rim.centerY - pad);
