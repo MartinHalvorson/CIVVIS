@@ -87,10 +87,17 @@ impl Game {
                 .is_none_or(|leader| leader == "LEADER_MANSA_MUSA")
     }
 
-    /// `GOLDEN_AGE_TRADE_ROUTE`: a Trade Route more in a Golden or Heroic Age.
+    /// `GOLDEN_AGE_TRADE_ROUTE`: a Trade Route more for every Golden Age
+    /// entered, kept when it ends. In the live logs to 2026-12-21, each of
+    /// Mansa Musa's 25 Golden Ages over 16 games added one, the six in a row
+    /// of `civvis-t11-20261215T172910Z` too, and no end of one took it back.
+    /// Sundiata Keita's 25, over 16 games, added none.
     pub(in crate::game) fn golden_age_trade_routes(&self, pid: usize) -> i64 {
-        (self.has_sahel_merchants(pid)
-            && matches!(self.players[pid].age.as_str(), "golden" | "heroic")) as i64
+        if self.has_sahel_merchants(pid) {
+            self.players[pid].past_golden_ages
+        } else {
+            0
+        }
     }
 
     /// `TRADE_ROUTE_GOLD_DESERT_ORIGIN`: an international route earns a Gold
@@ -300,20 +307,22 @@ mod tests {
     }
 
     #[test]
-    fn mansa_musa_sends_a_route_more_in_a_golden_age() {
+    fn mansa_musa_keeps_a_route_for_every_golden_age_entered() {
         let (mut g, _, _) = city_board();
         g.players[0].civ = "Mali".to_string();
         g.players[0].civics.insert(crate::name!("foreign_trade"));
         let usual = g.trade_capacity(0);
         assert!(usual > 0);
-        for (age, more) in [("dark", 0), ("normal", 0), ("golden", 1), ("heroic", 1)] {
+        // Entered, over, then a second and a third in a row.
+        for (age, entered) in [("golden", 1), ("normal", 1), ("heroic", 2), ("golden", 3)] {
             g.players[0].age = age.to_string();
-            assert_eq!(g.trade_capacity(0), usual + more, "{age}");
+            g.players[0].past_golden_ages = entered;
+            assert_eq!(g.trade_capacity(0), usual + entered, "{age}");
         }
         Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_SUNDIATA_KEITA".to_string());
         assert_eq!(g.trade_capacity(0), usual);
         Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_MANSA_MUSA".to_string());
-        assert_eq!(g.trade_capacity(0), usual + 1);
+        assert_eq!(g.trade_capacity(0), usual + 3);
         g.players[0].civ = "Rome".to_string();
         assert_eq!(g.trade_capacity(0), usual);
     }
