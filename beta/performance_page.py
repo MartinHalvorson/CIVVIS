@@ -445,6 +445,22 @@ def _latency(run: dict) -> dict:
     }
 
 
+#: The games `tools/headless_benchmark.py` times unless it is told otherwise.
+LATENCY_GAMES = 12
+
+
+def _newest(timed: list[dict]) -> dict:
+    """The newest of a game's latency runs that played every seed, or of any
+    of them where none did.
+
+    The run with the fastest single game stood here, and that game is a lucky
+    one: of the two runs of 2026-12-23 it kept the first for the standard game
+    (1.86 s, median 3.21) over a build whose median was 2.84 and whose
+    fastest was 2.14, beside duels of the second."""
+    full = [run for run in timed if len(run.get("games") or []) >= LATENCY_GAMES]
+    return max(full or timed, key=lambda run: str(run.get("taken") or ""))
+
+
 def _throughput(run: dict) -> dict:
     """An every-core run as the page shows it: `games_per_second` and
     `games_per_minute`, the `workers` and the cores of processor time they
@@ -562,9 +578,9 @@ def _then(rows: list[dict], every_core: list[dict]) -> None:
 
 
 def _first(cell: dict | None, timed: list[dict]) -> dict | None:
-    """The first of the latency runs the record `cell` is one of, where it is
+    """The first of the latency runs the newest, `cell`, is one of, where it is
     of an earlier day: its `median` game, its day and its machine, and how
-    many times as fast the record's median game is (`times`) and a turn of
+    many times as fast the newest's median game is (`times`) and a turn of
     it (`a_turn`, empty where a run has no such clock). The two differ where
     the games have grown shorter."""
     runs = [_latency(run) for run in timed]
@@ -586,9 +602,10 @@ def headless(source: pathlib.Path) -> dict | None:
     `rows` are the ledger's games in its order, each with its `key`, `name`
     and `about`, its `latency` in each way of taking a turn (`sequential`,
     `simultaneous`; `None` where none was run) and its every-core
-    `throughput` (`None` likewise). A figure is its game's record among the
-    runs: the latency run whose fastest game took the fewest seconds, the
-    throughput run with the most games a second. The standard game's
+    `throughput` (`None` likewise). A latency is its game's newest full run
+    (`_newest`), so that the bars are of one build and of today's; a
+    throughput is its game's record, the run with the most games a second.
+    The standard game's
     every-core runs are the games-per-minute ledger's as well as this one's,
     since that test is this figure on that game, and the best self-play
     benchmark hour is one more (`_hour`).
@@ -596,11 +613,11 @@ def headless(source: pathlib.Path) -> dict | None:
     `throughput_then` is the standard game's own run of the day the others
     were counted, where its record is newer than all of theirs (`_then`).
 
-    `latency` is the fastest game of all, with the `key` and `name` of its
-    game and its `mode`, and `throughput` the most games a second of all,
+    `latency` is the fastest game of every run, with the `key` and `name` of
+    its game and its `mode`, and `throughput` the most games a second of all,
     with its game's. `behind` is how much faster the simulator has become
     since the latencies were timed (`_behind`), where it has. `first` is the
-    standard game's first latency run, a seat at a time, where the record is
+    standard game's first latency run, a seat at a time, where its newest is
     of a later day (`_first`)."""
     try:
         book = json.loads((source / HEADLESS).read_text(encoding="utf-8"))
@@ -618,11 +635,12 @@ def headless(source: pathlib.Path) -> dict | None:
                 timed = [run for run in runs if run.get("kind") == "latency" and run.get("setup") == key
                          and run.get("mode") == mode and float(run["fastest_seconds"]) > 0]
                 if timed:
-                    row["latency"][mode] = _latency(min(timed, key=lambda run: float(run["fastest_seconds"])))
+                    row["latency"][mode] = _latency(_newest(timed))
                     if key == STANDARD and mode == MODES[0]:
                         first = _first(row["latency"][mode], timed)
-                    if quickest is None or row["latency"][mode]["seconds"] < quickest["seconds"]:
-                        quickest = {"key": row["key"], "name": row["name"], "mode": mode, **row["latency"][mode]}
+                    best = _latency(min(timed, key=lambda run: float(run["fastest_seconds"])))
+                    if quickest is None or best["seconds"] < quickest["seconds"]:
+                        quickest = {"key": row["key"], "name": row["name"], "mode": mode, **best}
             counted = [run for run in runs if run.get("kind") == "throughput" and run.get("setup") == key]
             if key == STANDARD:
                 counted += [run for run in every_core if isinstance(run, dict)]
