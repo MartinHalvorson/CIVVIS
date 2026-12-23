@@ -339,12 +339,19 @@ pub fn combat_pairs(combats: &[LedgerCombat], mirror: &LiveMirror) -> Vec<Pair> 
             let did = board_id(&combat.defender)?;
             let attacker = game.units.get(&uid)?;
             let defender = game.units.get(&did)?;
-            let expected = match exact_strengths(game, combat, uid, did) {
-                Some((att, def)) => expected_damage(att, def),
-                None => expected_damage(
-                    game.unit_strength(attacker, false),
-                    game.unit_strength(defender, true),
-                ),
+            let faithful = |unit: &Unit| game.rules.units[unit.kind].class == "religious";
+            let expected = if faithful(attacker) && faithful(defender) {
+                // Neither has a Combat Strength; they fight with their faith's.
+                game.theological_exchange_with_host_edge(uid, defender.pos)?
+                    .0
+            } else {
+                match exact_strengths(game, combat, uid, did) {
+                    Some((att, def)) => expected_damage(att, def),
+                    None => expected_damage(
+                        game.unit_strength(attacker, false),
+                        game.unit_strength(defender, true),
+                    ),
+                }
             };
             // The host's ledger measures HP actually removed. A blow that
             // would deal 100 to a unit entering combat at 8 HP is recorded as
@@ -371,6 +378,10 @@ fn was_ranged_strike(game: &Game, combat: &LedgerCombat, attacker: &Unit, defend
     }
     if game.unit_ranged_strength(attacker) <= 0.0 {
         return false;
+    }
+    // An Archer has no other blow, however near it stands.
+    if !game.rules.units[attacker.kind].is_melee_capable() {
+        return true;
     }
     let (from, to) = match (combat.attacker_pos, combat.defender_pos) {
         (Some(a), Some(d)) => (
@@ -1052,6 +1063,42 @@ mod tests {
             shot,
             "by ledger positions"
         );
+        // Beside the defender and no verb joined: an Archer still shoots.
+        let mut point_blank = ledger(20.0);
+        point_blank.attacker_pos = Some((4, 3));
+        point_blank.defender_pos = Some((5, 3));
+        assert_eq!(
+            combat_pairs(&[point_blank], &mirror)[0].sim,
+            shot,
+            "point-blank"
+        );
+    }
+
+    #[test]
+    fn a_religious_fight_is_priced_by_faith_or_not_at_all() {
+        let mut mirror = fight("UNIT_APOSTLE", (3, 3), (4, 3));
+        let (uid, did) = (mirror.uid_of[&65536], mirror.foreign_uid_of[&131072]);
+        let row = |mirror: &LiveMirror| {
+            let pairs = combat_pairs(&[ledger(40.0)], mirror);
+            pairs.first().map(|pair| pair.sim)
+        };
+        let set = |mirror: &mut LiveMirror, unit: u32, kind: &str, religion: Option<&str>| {
+            let unit = mirror.game.units.get_mut(&unit).expect("on the board");
+            unit.kind = civvis::name::Name::new(kind);
+            unit.religion = religion.map(str::to_string);
+        };
+        set(&mut mirror, uid, "apostle", Some("islam"));
+        set(&mut mirror, did, "missionary", Some("taoism"));
+        let target = mirror.game.units[&did].pos;
+        let (dealt, received, _) = mirror
+            .game
+            .theological_exchange_with_host_edge(uid, target)
+            .expect("two faiths meet");
+        assert!(dealt > received, "an Apostle is the stronger preacher");
+        assert_eq!(row(&mirror), Some(dealt));
+        // The board does not know the other's faith: no row, and not a guess.
+        set(&mut mirror, did, "missionary", None);
+        assert_eq!(row(&mirror), None);
     }
 
     #[test]

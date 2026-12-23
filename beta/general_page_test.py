@@ -110,6 +110,9 @@ class Counted(unittest.TestCase):
             # Same tag as t13 in results.jsonl: counted once, not twice.
             {"tag": "civvis-t13-20261210T010000Z", "at": ago(days=2, hours=2).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "ended": ago(days=2).strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "defeat"},
+            # Continuation tag (`-cont1`) for the same game as t6 in results.jsonl: deduplicated.
+            {"tag": "civvis-t6-20261121T131243Z-cont1", "at": ago(days=20, hours=3).strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "ended": ago(days=20).strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "victory"},
             # A dedicated hotseat_testing.jsonl game.
             {"tag": "hotseat-20261211T050000Z", "at": ago(days=1, hours=2).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "ended": ago(days=1).strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "victory"},
