@@ -1847,23 +1847,6 @@ def record(source: pathlib.Path) -> dict | None:
     return out
 
 
-def _slim_levels_view(view: dict | None) -> dict | None:
-    if not isinstance(view, dict):
-        return view
-    fx = view.get("firaxis")
-    slim_fx = None
-    if isinstance(fx, dict):
-        slim_fx = {
-            "days": fx.get("days"),
-            "levels": [
-                {"level": lv.get("level"), "name": lv.get("name"), "now": lv.get("now")}
-                for lv in (fx.get("levels") or [])
-                if isinstance(lv, dict)
-            ],
-        }
-    return {"firaxis": slim_fx, "simulator": view.get("simulator")}
-
-
 #: What the graph on ELO Rankings reads of a fit.
 GRAPHED = ("agents", "afresh", "firaxis", "fits")
 #: The six-player fits it draws, beside the four-player record and its `off`.
@@ -1883,17 +1866,11 @@ def for_page(data: dict | None, page: str) -> dict | None:
     """Trim the Elo record to the fields `page` actually reads.
 
     A page with the one Elo table (`beta/scoreboard/`) reads `scoreboard`,
-    and ELO Rankings its graph's fits as well (`#elo-over-time`); Unreviewed
-    Gen AI Charts (`#elo-levels`) only renders the benchmark vs simulator
-    difficulty table. Unknown templates receive `data` whole.
+    and ELO Rankings its graph's fits as well (`#elo-over-time`). Unknown
+    templates receive `data` whole.
     """
     if not isinstance(data, dict):
         return data
-    if 'id="elo-levels"' in page:
-        return {
-            **_slim_levels_view(data),
-            "off": _slim_levels_view(data.get("off")),
-        }
     out = {}
     if any(line in page for line in TABLE_PARTS) or 'class="fair-elo"' in page:
         out["scoreboard"] = data.get("scoreboard")
