@@ -14505,6 +14505,26 @@ CivvisTrade.unpricedLuxury = function(seller, resource, turn)
 	return at ~= nil and at <= turn and turn - at <= 12;
 end;
 
+-- Whether a barter ("RESOURCE_A=1,RESOURCE_B=2") puts up a strategic resource.
+CivvisTrade.paysStrategics = function(barter)
+	for name in string.gmatch(barter or "", "RESOURCE_[%w_]+") do
+		local row = try(function() return GameInfo.Resources[name]; end, nil);
+		if row ~= nil and row.ResourceClassType == "RESOURCECLASS_STRATEGIC" then return true; end
+	end
+	return false;
+end;
+
+-- Whether the retry wait on a rival comes from a luxury ask of an earlier
+-- turn. That ask goes out on turn 4 of the deal week, the sale of our spare
+-- luxuries on turn 5 and the planner's resource sale on turn 0. In 203
+-- six-player live games (2026-12-11 to 12-23) it kept the first from 497 of the
+-- 2,135 rivals who could buy, and refused 516 of the second as
+-- `sell_cooldown`. A sale asks a different question, so it does not wait for it.
+CivvisTrade.heldByLuxury = function(other, turn)
+	local at = CivvisTrade.asked[other];
+	return at ~= nil and at ~= turn and at == CivvisTrade.asked["luxury:" .. tostring(other)];
+end;
+
 CivvisTrade.allLuxuriesUnpriced = function(seller, names, turn)
 	if names == nil or #names == 0 then return nil; end
 	for _, name in ipairs(names) do
@@ -15046,7 +15066,8 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 			or DealManager.HasPendingDeal(pid, other)
 			or DiplomacyManager.FindOpenSessionID(pid, other) ~= nil
 			or (trade.quarantinedUntil(other) or -1) >= turn
-			or turn - (trade.asked[other] or -9999) < retry
+			or (turn - (trade.asked[other] or -9999) < retry
+				and not trade.heldByLuxury(other, turn))
 			or (not commit and turn - (probeAsked[other] or -9999) < retry) then
 		return false;
 	end
@@ -20533,8 +20554,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		local asked = peaceAsked[key];
 		-- A tribute is one whole gift: a second to the same rival inside this
 		-- window bought about +2 for 80 or 120 Gold on the live Deity lane.
+		-- An aid gift goes once a turn: the next turn's scoreboard already
+		-- counts it, so a second order there answers a rival that passed us.
+		-- At two turns, one gift barred the reply on the last turn that counts
+		-- (`civvis-20261223T062036Z`: 401 against 600 at t101 with 265 Gold).
 		local retry = verb == "TRIBUTE" and (cfg.TributeRetryTurns or 30)
-			or (cfg.AidGiftRetryTurns or 2);
+			or (cfg.AidGiftRetryTurns or 1);
 		if asked ~= nil and (turn - asked) < retry then
 			return false, "aid_gift_cooldown";
 		end
@@ -20642,7 +20667,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "sell_host_pending";
 		end
 		local asked = trade.asked[subject];
-		if asked ~= nil and (turn - asked) < (cfg.TradeRetryTurns or 3) then
+		if asked ~= nil and (turn - asked) < (cfg.TradeRetryTurns or 3)
+				and not trade.heldByLuxury(subject, turn) then
 			return false, "sell_cooldown";
 		end
 		local wanted = {};
@@ -20945,6 +20971,24 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "buy_host_pending";
 		end
 		local asked = trade.asked[subject];
+		-- ★ A LUXURY ASK WAITS FOR THE LAST LUXURY ASK, NOT FOR EVERY DEAL. The
+		-- wait is there so one question is not repeated every turn, but it was
+		-- one marker per rival for all of them, and the Favor sale goes out the
+		-- turn before the luxury slot, to the rival likeliest to trade. In 203
+		-- six-player live games (2026-12-11 to 12-23) 423 luxury asks were
+		-- refused here, beside 2,222 sent. civvis-t12-20261222T183345Z offered
+		-- rival 2 its Favor on t93 and t99 (2 Gold bid, declined) and so could
+		-- not ask it for a luxury on t94 and t100; civvis-t12-20261222T181724Z
+		-- lost t136 to a Great Work ask of t135 that opened no session at all. A
+		-- session the turn before does no harm: a rival the Favor market had
+		-- only priced (which sets no marker) closed 226 of 356 luxury asks the
+		-- next turn, against 925 of 1,839 with no session then. One deal a rival
+		-- a turn still holds, and `buy_pending` above still guards a deal in
+		-- flight. An ask that pays in strategics keeps the old wait while its
+		-- rule (`luxury-asks-pay-in-strategics-2`) is on trial.
+		if luxury and asked ~= turn and not trade.paysStrategics(barter) then
+			asked = trade.asked["luxury:" .. tostring(subject)];
+		end
 		if asked ~= nil and (turn - asked) < (cfg.TradeRetryTurns or 3) then
 			return false, "buy_cooldown";
 		end
@@ -21150,6 +21194,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- A cash bid may yet go unasked (`DealAskOnTick`), which puts this back.
 			if offeredCash ~= nil then CivvisTrade.noteAskMarker("buy", subject, asked); end
 			trade.asked[subject] = turn;
+			if luxury then trade.asked["luxury:" .. tostring(subject)] = turn; end
 		elseif trade.pending[subject] ~= nil and trade.pending[subject].turn == turn
 				and trade.pending[subject].direction == "buy" then
 			-- The ask itself threw after registering; nothing is in flight.
@@ -21171,6 +21216,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- lacks on its table; do not re-ask every turn for the same
 			-- answer.
 			trade.asked[subject] = turn;
+			if luxury then trade.asked["luxury:" .. tostring(subject)] = turn; end
 			pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject); end);
 		end
 		emit("deal_offer", {
@@ -37037,12 +37083,14 @@ CivvisCongressAvailable = function(pid, turn)
 		local list = type(category) == "table" and category.ProposalsOfType or nil;
 		for _, prop in pairs(type(list) == "table" and list or {}) do
 			if type(prop) == "table" then
-				local blocker = nil;
-				if prop.ProposalBlockerType ~= nil then
-					blocker = try(function()
-						return GameInfo.ProposalBlockers[prop.ProposalBlockerType].ProposalBlockerType;
-					end, nil) or tostring(prop.ProposalBlockerType);
-				end
+				-- -1 when nothing blocks it, which is no row: read as the shipped
+				-- tab does, `GameInfo.ProposalBlockers[...] or nil`
+				-- (DLC/Expansion2/UI/Additions/WorldCongressPopup.lua:1251).
+				local blocker = try(function()
+					local held = prop.ProposalBlockerType
+						and GameInfo.ProposalBlockers[prop.ProposalBlockerType];
+					return held and held.ProposalBlockerType or nil;
+				end, nil);
 				local target = tonumber(prop.Target) or -1;
 				local row = {
 					type = tostring(prop.TypeName or prop.Type or ""), target = target,
