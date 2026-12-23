@@ -75,6 +75,7 @@
 //!               [--handicap all|rivals] [--rival-chairs N] [--stock-civs] [--trace]
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS]
+//!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
@@ -1191,9 +1192,8 @@ fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
 /// ⭐ `--rival-no-era-boosts` (2026-12-22): on this world the rung hands out no
 /// free Eurekas and Inspirations at a new era, as Gathering Storm does not.
 ///
-/// The engine grants every AI above Prince its rung's
-/// `ai_era_boosts` of each, on any technology or civic of any era. That is the
-/// base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions
+/// The engine grants every AI above Prince its rung's `ai_era_boosts` of each,
+/// on any technology or civic of any era. That is the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions
 /// take both away (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`, `<Delete
 /// TraitType="TRAIT_LEADER_MAJOR_CIV"
 /// ModifierId="HIGH_DIFFICULTY_FREE_TECH_BOOSTS"/>`; no row of the merged
