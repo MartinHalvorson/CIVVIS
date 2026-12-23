@@ -1002,19 +1002,22 @@
   .tour-hyper dt { padding-right: 14px; color: var(--faint); white-space: nowrap; }
   .tour-hyper dd { margin: 0; color: var(--text); }
 
-  /* The kinds of game the benchmark is played in, a line each: the name,
-     the win rate at Lv 8 as a bar with its 95% range over it, and the
-     figures. A line opens on that kind's card, whose title is the line's. */
+  /* The kinds of game the benchmark is played in, each with a line a period:
+     its dates, the win rate at Lv 8 as a bar with its 95% range over it, and
+     the figures. A line opens on the card of the games it counts. */
   .tour-kinds { display: grid; gap: 0; padding: 12px 0 2px; border-top: 1px solid var(--border); }
   .tour-kinds > .tour-legend { margin: 0 0 6px; }
-  .tour-kind { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 34%) 148px; gap: 4px 14px; align-items: center; padding: 6px 0 6px 18px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.35; }
+  .tour-kind { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 34%) 148px; gap: 4px 14px; align-items: center; padding: 4px 0 4px 18px; font-size: 13px; line-height: 1.35; }
   summary.tour-kind { position: relative; cursor: pointer; list-style: none; }
   summary.tour-kind::-webkit-details-marker { display: none; }
-  summary.tour-kind::before { content: ""; position: absolute; left: 3px; top: 10px; border: solid transparent; border-width: 5px 0 5px 7px; border-left-color: var(--muted); }
+  summary.tour-kind::before { content: ""; position: absolute; left: 3px; top: 8px; border: solid transparent; border-width: 5px 0 5px 7px; border-left-color: var(--muted); }
   details[open] > summary.tour-kind::before { transform: rotate(90deg); }
   summary.tour-kind:hover .tour-kind-name { text-decoration: underline; }
   summary.tour-kind:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
-  .tour-kind-name { min-width: 0; color: var(--text); font-weight: 600; }
+  .tour-kind-of { margin: 0; padding: 9px 0 4px; border-top: 1px solid var(--border); color: var(--text); font-size: 13px; font-weight: 700; }
+  .tour-kind-news { margin: 0 0 4px; color: var(--text); font-size: 13px; line-height: 1.45; }
+  .tour-kind-name { min-width: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+  .tour-kind-name small { color: var(--faint); font-size: 11.5px; white-space: nowrap; }
   .tour-kind-track { position: relative; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--border) 70%, transparent); }
   .tour-kind-bar { position: absolute; inset: 0 auto 0 0; min-width: 2px; border-radius: 3px; background: var(--gold); }
   .tour-kind-range { position: absolute; top: 5px; height: 2px; min-width: 2px; background: #fff; }
@@ -1918,48 +1921,57 @@
     // conductor plays as its own, set up with other victories off and
     // counted apart from it. Each, like the benchmark, has no number: its
     // title line is its description.
-    // Each is a line of one chart, its win rate at Lv 8 Deity beside the
-    // benchmark's, and opens on its card. The rate is the one level's because
-    // the kinds of game are dealt their levels in different shares (all Lv 8,
-    // half, four in five): over every game, the one with more easy games
-    // would read as the stronger. Drawn in full they were seven cards, 5,000
+    // Over them, one chart: each kind of game (its players, map and
+    // victories) with its win rate at Lv 8 Deity in every period it was
+    // played, oldest first, so like stands beside like and a change shows.
+    // One bar a series set games of different weeks side by side unsaid, and
+    // blended the benchmark's two kinds in one figure (`kinds` in
+    // `beta/tournaments_page.py`). A period opens on its card; the benchmark's
+    // own card is the one above. Drawn in full the cards were seven, 5,000
     // pixels, and no two could be compared.
     const categories = list(data.categories);
-    if (categories.length) {
-      const TOP = 8;
-      const at = (t) => list(t && t.benchmark && t.benchmark.levels).find((lv) => lv.level === TOP);
-      const kinds = [benchmark, ...categories].filter(Boolean);
-      const most = Math.max(10, ...kinds.map((t) => (at(t) ? list(at(t).range)[1] || 0 : 0)));
-      const scale = Math.ceil(most / 10) * 10;
-      const line = (node, t) => {
-        const lv = at(t);
-        const track = el("span", "tour-kind-track");
-        node.append(el("span", "tour-kind-name", t.description || "Benchmark"), track);
-        if (!lv || !lv.games) { node.append(el("span", "tour-kind-rate", "no Lv " + TOP + " games")); return node; }
-        const rate = 100 * lv.wins / lv.games, [low, high] = lv.range;
-        const bar = el("span", "tour-kind-bar"), range = el("span", "tour-kind-range");
-        bar.style.width = (100 * rate / scale).toFixed(2) + "%";
+    const compared = data.kinds || {}, kinds = list(compared.kinds);
+    if (kinds.length) {
+      const periods = kinds.flatMap((kind) => list(kind.periods));
+      const scale = Math.ceil(Math.max(10, ...periods.map((p) => list(p.range)[1] || 0)) / 10) * 10;
+      const rated = (p) => { const rate = 100 * p.wins / p.games; return rate.toFixed(rate && rate < 10 ? 1 : 0) + "%"; };
+      const line = (node, p) => {
+        const [low, high] = p.range;
+        const name = el("span", "tour-kind-name", p.from === p.to ? p.from : p.from + " to " + p.to);
+        name.append(el("small", "", " " + p.of));
+        const track = el("span", "tour-kind-track"), bar = el("span", "tour-kind-bar"), range = el("span", "tour-kind-range");
+        bar.style.width = (100 * p.wins / p.games / scale * 100).toFixed(2) + "%";
         range.style.left = (100 * low / scale).toFixed(2) + "%";
         range.style.width = (100 * (high - low) / scale).toFixed(2) + "%";
         track.append(bar, range);
         const said = el("span", "tour-kind-rate");
-        said.append(el("b", "", rate.toFixed(rate && rate < 10 ? 1 : 0) + "%"), " " + low + "–" + high + "% · " + lv.wins + "–" + (lv.games - lv.wins));
-        node.append(said);
+        said.append(el("b", "", rated(p)), " " + low + "–" + high + "% · " + p.wins + "–" + (p.games - p.wins));
+        node.append(name, track, said);
         return node;
       };
       const box = el("div", "tour-kinds");
-      box.append(el("p", "tour-latest-title", "Win rate at Lv " + TOP + " Deity, by kind of game"),
-        el("p", "tour-legend", "Bar: the win rate, from 0 to " + scale + "%. White line: its 95% range. Open a kind for its other levels and its games."));
-      if (benchmark) box.append(line(el("div", "tour-kind"), benchmark));
-      for (const t of categories) {
-        const kind = el("details", "tour-kind-more");
-        kind.append(line(el("summary", "tour-kind"), t));
-        kind.addEventListener("toggle", () => {
-          if (!kind.open || kind.children.length > 1) return;
-          kind.append(playing(t));
-          labelled(kind);
-        });
-        box.append(kind);
+      box.append(el("p", "tour-latest-title", "Win rate at Lv " + compared.level + " Deity, by kind of game"));
+      // What moved, where any did by more than chance.
+      for (const kind of kinds.filter((k) => k.moved)) {
+        const first = kind.periods[0], last = kind.periods[kind.periods.length - 1];
+        box.append(el("p", "tour-kind-news", kind.name + ": " + (last.wins / last.games > first.wins / first.games ? "up" : "down")
+          + " from " + rated(first) + " to " + rated(last) + ", more than chance would give."));
+      }
+      box.append(el("p", "tour-legend", "Bar: the win rate, from 0 to " + scale + "%. White line: its 95% range. Open a period for its other levels and its games."));
+      for (const kind of kinds) {
+        box.append(el("p", "tour-kind-of", kind.name));
+        for (const p of list(kind.periods)) {
+          const t = p.card == null ? null : categories[p.card];
+          if (!t) { box.append(line(el("div", "tour-kind"), p)); continue; }
+          const more = el("details", "tour-kind-more");
+          more.append(line(el("summary", "tour-kind"), p));
+          more.addEventListener("toggle", () => {
+            if (!more.open || more.children.length > 1) return;
+            more.append(playing(t));
+            labelled(more);
+          });
+          box.append(more);
+        }
       }
       benchBox.querySelector("[data-cards]").append(box);
       benchBox.hidden = false;

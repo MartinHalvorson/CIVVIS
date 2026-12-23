@@ -61,7 +61,9 @@ victory switches their run summaries report (`victories`,
 victory on and the category's names it off, so a game is in one of the two
 and never both. A category is drawn under the benchmark, the `description`
 of its own definition its title line, and like the benchmark it has no
-number and is never scheduled.
+number and is never scheduled. **kinds** is the chart over them: every kind of
+game the benchmark and its categories hold, with its win rate at one level in
+each period it was played (`kinds`).
 
 Each series carries its games in the order they were played (the civ, how
 the game ended, the turn), the wins by victory type, the losses by how they
@@ -416,6 +418,77 @@ def series_view(row: dict, spec: dict, number: int | None, names: list[str], vid
     }
 
 
+#: The level the benchmark's kinds of game are compared at, Lv 8 Deity: they
+#: are dealt their levels in different shares (all Lv 8, half, four in five),
+#: so over every game the kind with more easy games would read as stronger.
+KIND_LEVEL = 8
+
+#: The victories a game allows, as a kind of game is named, in the order the
+#: kinds are listed.
+RULES = ("every victory", "Diplomatic off", "Diplomatic and Religious off", "Domination and Score only")
+
+
+def rule(on: dict) -> str | None:
+    """Which of `RULES` a run's victories are (`research_page.victories`), or
+    `None` for a set no kind has. One it does not name reads as on, as
+    `home_rankings.played_with` reads it."""
+    diplomatic, religious, science, culture = (
+        on.get(name) is not False for name in ("diplomatic", "religious", "technology", "culture"))
+    if not (diplomatic or religious or science or culture):
+        return RULES[3]
+    if not (science and culture) or (diplomatic and not religious):
+        return None
+    return RULES[0 if diplomatic else 1 if religious else 2]
+
+
+def chance(wins: int, games: int, wins2: int, games2: int) -> float:
+    """How often two records at least this far apart come of one win rate
+    (Fisher's exact test, two-sided), for a comparison on a handful of wins."""
+    total, won = games + games2, wins + wins2
+    ways = [math.comb(games, k) * math.comb(games2, won - k) for k in range(max(0, won - games2), min(games, won) + 1)]
+    seen = ways[wins - max(0, won - games2)]
+    return sum(way for way in ways if way <= seen) / math.comb(total, won)
+
+
+def kinds(series: list[tuple], said: dict, modded: frozenset | set = frozenset()) -> list[dict]:
+    """The benchmark's kinds of game, each with its win rate at `KIND_LEVEL`
+    period by period, oldest first: the players, the map and the victories
+    allowed make a kind, and each series that played it is a period.
+
+    `series` is `(games played, whose they are, the card they open)`. One bar
+    a series set the benchmark's 17% beside kinds played weeks later, and that
+    17% was two kinds in one: 33% with the Diplomatic victory allowed, and 3.7%
+    with it off, which was 15% by 2026-12-16. `moved` is on a kind whose last
+    period is further from its first than one win rate gives one time in
+    twenty, shared among the kinds compared (Bonferroni's)."""
+    found: dict[tuple, dict[int, list]] = {}
+    for place, (played, _, _) in enumerate(series):
+        for key, result in played:
+            tag = result.get("tag") or key
+            if ranks.level(result.get("difficulty")) != KIND_LEVEL or tag in modded or key in modded:
+                continue
+            allowed = rule(said.get(tag, said.get(key)) or {})
+            players, board = result.get("players"), str(result.get("map") or "").removesuffix(".lua")
+            if allowed and players and board:
+                found.setdefault((-players, board, RULES.index(allowed)), {}).setdefault(place, []).append(result)
+    out = []
+    for (players, board, allowed), periods in sorted(found.items()):
+        rows = []
+        for place, results in periods.items():
+            days = sorted(str(result.get("utc") or "")[:10] for result in results)
+            wins = sum(result.get("outcome") == "win" for result in results)
+            rows.append({"of": series[place][1], "card": series[place][2], "from": days[0], "to": days[-1],
+                         "wins": wins, "games": len(results), "range": wilson(wins, len(results))})
+        out.append({"name": f"{-players}P {board}, {RULES[allowed]}",
+                    "periods": sorted(rows, key=lambda row: (row["from"], row["to"]))})
+    compared = [kind for kind in out if len(kind["periods"]) > 1]
+    for kind in compared:
+        first, last = kind["periods"][0], kind["periods"][-1]
+        if chance(first["wins"], first["games"], last["wins"], last["games"]) < 0.05 / len(compared):
+            kind["moved"] = True
+    return out
+
+
 #: How far behind the ledger's newest game a series' last game is once the
 #: series is not being played. A day: a series dealt in turn with others is
 #: never this far behind, and one night's stop reads the same for all.
@@ -515,8 +588,14 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     for row in series:
         if row["category"] is not None:
             newest.setdefault((row["definition"], row["category"]), row)
+    listed_kinds = [row for _, row in sorted(newest.items())]
     categories = [series_view(row, defined(row), None, names, videos, descriptions, listed, None, met(row))
-                  for _, row in sorted(newest.items())]
+                  for row in listed_kinds]
+    # Each category's games are the benchmark's own or a tournament's.
+    whose = {row["definition"]: f"Tournament {numbers[row['id']]}" for row in series if not benched(row)}
+    drawn = [(row["played"], "Benchmark", None) for row in series if benched(row) and row["category"] is None][:1]
+    drawn += [(row["played"], whose.get(row["definition"], "Benchmark"), place) for place, row in enumerate(listed_kinds)]
+    told = sorted({tag for played, _, _ in drawn for key, result in played for tag in (result.get("tag") or key, key)})
     number = len(numbers)
     scheduled = []
     for place, spec in enumerate(specs):
@@ -553,6 +632,7 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
         "finished": [view for view in views if view["end"] is not None],
         "benchmark": bench,
         "categories": categories,
+        "kinds": {"level": KIND_LEVEL, "kinds": kinds(drawn, switches(told) if told else {}, modded)},
         "totals": {
             "tournaments": len(views),
             "games": sum(view["games"] for view in views),
