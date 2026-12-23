@@ -1280,7 +1280,7 @@ impl Game {
         if owner_is_minor || u.levied_from.is_some() {
             s += self.minor_or_levied_combat_strength_bonus(u, owner, tables);
         }
-        s += self.leader_unit_strength(u);
+        s += self.leader_unit_strength(u) + self.commander_strength(u);
         if !owner.strategic_resource_shortages.is_empty() {
             if let Some(resource) = maintenance_resource {
                 s -= self.strategic_shortage_penalty(u.owner, resource) as f64;
