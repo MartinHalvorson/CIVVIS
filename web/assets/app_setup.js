@@ -2325,7 +2325,15 @@ function planetEmpireGroundSpots(cells, spacing) {
 // `PLANET_GPU.canvas` in <= 6 WebGL 2 instanced draw calls (~1 ms GPU), with
 // async `KHR_parallel_shader_compile` (zero boot stall) and incremental dirty-
 // rect atlas sync (zero steady-frame texture uploads).
-// Its programs are in app_palette.js, where a lean page makes them early.
+// Its programs are in app_palette.js, which makes them early.
+//
+// Since 2026-12-23 every page's globe is drawn this way, not only a lean one's,
+// except where `?fx=full` asks for the painters. A page that is not lean has
+// finer pictures (`unitFlagFineness`), and what differed from the painters was
+// put right for both: a small health bar has its round corners, lines meet
+// without a bead, and a unit that stands over a city's name is drawn over it.
+// ("Every page's globe is drawn by the graphics processor" in
+// docs/VIEWER_SMOOTHNESS.md.)
 const PLANET_GPU_OVERLAY_STATS = {
   frames: 0, wonders: 0, badges: 0, tails: 0, units: 0, health: 0, rims: 0, uploads: 0,
 };
@@ -2372,6 +2380,10 @@ const planetGpuOverlayState = {
   // (nothing is, until `cuts`), and the tile the next ones will be.
   cut: {data: new Float32Array(512 * 12), count: 0}, cuts: false, cutTo: null,
   tail: {data: new Float32Array(256 * 11), count: 0},
+  // Where the page's own canvas has a city's name or plate on this frame, four
+  // numbers each. That canvas lies over this one, so what is to stand on one of
+  // them has to be painted there too.
+  ink: [],
 };
 function planetGpuOverlayGrow(batch, stride, extra = 1) {
   const need = (batch.count + extra) * stride;
@@ -2388,7 +2400,8 @@ function planetGpuOverlayBegin(gpu, spectator) {
   s.city.count = 0; s.unit.count = 0; s.tail.count = 0; s.cuts = false; s.cutTo = null;
   s.wonder.count = 0; s.wonderEdge.count = 0; s.wonderOnPage = false;
   s.citySheet = null; s.unitSheet = null; s.wonderSheet = null; s.rim = null;
-  if (!leanEffects() || !spectator || !gpu || gpu.lost || gpu.soft || !(gpu.width > 0 && gpu.height > 0)) return false;
+  s.ink.length = 0;
+  if (!unitFlagFineness() || !spectator || !gpu || gpu.lost || gpu.soft || !(gpu.width > 0 && gpu.height > 0)) return false;
   if (mapLens && (mapLens === "settler" || planetLensWrites(gpu.map))) return false;
   if (sel || mapSearchQuery || mapSearchCivId || state?.arena_flags?.length ||
       unitIntelLayers().length || sitePick || routePreviewNow() || anim.blasts.length)
@@ -2403,6 +2416,16 @@ function planetGpuOverlayActive() {
 }
 function planetGpuOverlayPause(pause) {
   planetGpuOverlayState.paused = !!pause;
+}
+function planetGpuOverlayInked(left, top, width, height) {
+  if (planetGpuOverlayActive()) planetGpuOverlayState.ink.push(left, top, left + width, top + height);
+}
+// Whether the page's canvas holds a name or a plate within `r` of this point.
+function planetGpuOverlayOnInk(x, y, r) {
+  const ink = planetGpuOverlayState.ink;
+  for (let i = 0; i < ink.length; i += 4)
+    if (x + r > ink[i] && x - r < ink[i + 2] && y + r > ink[i + 1] && y - r < ink[i + 3]) return true;
+  return false;
 }
 // A unit alone on its tile is cut to the tile where that is narrower than its
 // flag, as tiles are toward the globe's edge: a fifth of the flags in view. The
@@ -2463,51 +2486,54 @@ function planetGpuOverlayQueueWonder(sheet, picture, x, y, w, h) {
 }
 // The outlines of the natural wonders: `drawPlanetNaturalWonderPerimeters`'
 // own segments and lanes, each segment a line with round ends as the canvas
-// draws it. False when they have to be painted on the page's canvas.
+// draws it, less the end that the one before it has where it starts. False when
+// they have to be painted on the page's canvas.
 function planetGpuOverlayQueueWonderEdges(byWeight, lanes) {
   const s = planetGpuOverlayState;
   if (!planetGpuOverlayActive() || s.wonderOnPage) return false;
+  const joined = new Map();
+  for (const [weight, segments] of byWeight) {
+    const ends = new Set(segments.map(([, , bx, by]) => `${bx},${by}`));
+    joined.set(weight, segments.map(([ax, ay]) => ends.has(`${ax},${ay}`)));
+  }
   for (const [color, width, alpha] of lanes) {
     const c = planetGpuOverlayColor(color);
     for (const [weight, segments] of byWeight) {
-      const data = planetGpuOverlayGrow(s.wonderEdge, 11, segments.length);
-      for (const [ax, ay, bx, by] of segments) {
+      const data = planetGpuOverlayGrow(s.wonderEdge, 11, segments.length), goesOn = joined.get(weight);
+      for (let i = 0; i < segments.length; i++) {
+        const [ax, ay, bx, by] = segments[i];
         const at = s.wonderEdge.count++ * 11;
         data[at] = ax; data[at + 1] = ay; data[at + 2] = bx; data[at + 3] = by;
         data[at + 4] = c[0]; data[at + 5] = c[1]; data[at + 6] = c[2]; data[at + 7] = c[3] * alpha;
-        data[at + 8] = width * weight;
+        data[at + 8] = goesOn[i] ? -width * weight : width * weight;
         data[at + 9] = data[at + 10] = 1;
       }
     }
   }
   return true;
 }
-function planetGpuOverlayPushRect(x, y, w, h, rgba, alphaScale = 1) {
+// A solid rectangle with corners of radius `round`, or its outline alone,
+// `line` wide and inside it.
+function planetGpuOverlayPushRect(x, y, w, h, rgba, alphaScale = 1, round = 0, line = 0) {
   const batch = planetGpuOverlayState.unit;
   const data = planetGpuOverlayGrow(batch, 12, 1);
   const at = batch.count * 12;
   data[at] = x; data[at + 1] = y; data[at + 2] = w; data[at + 3] = h;
-  data[at + 4] = 0; data[at + 5] = 0; data[at + 6] = -1; data[at + 7] = 0;
+  data[at + 4] = Math.min(round, w / 2, h / 2); data[at + 5] = line; data[at + 6] = -1; data[at + 7] = 0;
   data[at + 8] = rgba[0]; data[at + 9] = rgba[1]; data[at + 10] = rgba[2]; data[at + 11] = rgba[3] * alphaScale;
   batch.count++;
   planetGpuOverlayCutLast();
   PLANET_GPU_OVERLAY_STATS.health++;
 }
 function planetGpuOverlayQueueHealth(x, by, bw, bh, frame, frac, color, pulseAlpha) {
-  planetGpuOverlayPushRect(x - bw / 2 - frame, by - frame, bw + frame * 2, bh + frame * 2,
-    planetGpuOverlayColor("#10151dd8"));
+  // The corners are the painter's own (`drawStrategicUnitHealth`).
+  const left = x - bw / 2 - frame, top = by - frame, wide = bw + frame * 2, high = bh + frame * 2;
+  planetGpuOverlayPushRect(left, top, wide, high, planetGpuOverlayColor("#10151dd8"), 1, bh * .55);
   if (bw * frac > 0)
-    planetGpuOverlayPushRect(x - bw / 2, by, bw * frac, bh, planetGpuOverlayColor(color));
+    planetGpuOverlayPushRect(x - bw / 2, by, bw * frac, bh, planetGpuOverlayColor(color), 1, bh * .45);
   if (pulseAlpha > 0) {
-    const lw = Math.min(1, frame);
-    const ox = x - bw / 2 - frame, oy = by - frame, ow = bw + frame * 2, oh = bh + frame * 2;
-    const pulse = planetGpuOverlayColor("#ff7060");
-    planetGpuOverlayPushRect(ox, oy, ow, lw, pulse, pulseAlpha);
-    planetGpuOverlayPushRect(ox, oy + oh - lw, ow, lw, pulse, pulseAlpha);
-    if (oh > lw * 2) {
-      planetGpuOverlayPushRect(ox, oy + lw, lw, oh - lw * 2, pulse, pulseAlpha);
-      planetGpuOverlayPushRect(ox + ow - lw, oy + lw, lw, oh - lw * 2, pulse, pulseAlpha);
-    }
+    const line = Math.min(1, frame);
+    planetGpuOverlayPushRect(left, top, wide, high, planetGpuOverlayColor("#ff7060"), pulseAlpha, bh * .55 + line / 2, line);
   }
 }
 // `segs` is four numbers a step; `joined[i]` says step i starts where the one
@@ -3094,26 +3120,37 @@ drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityS
 // of 1.25 apart, and `planetGpuOverlayFlush` stamps it under the outlines,
 // the cities and the units. The picture is not clipped: the art is laid out to
 // stand inside its hexes and the outline is drawn over what reaches them.
+//
+// A page that is not lean has them as much finer as its flags and as close a
+// ladder, on a sheet twice the side. Asked for more than the sheet holds at
+// once, either kind paints them until it is asked for something else.
 const WONDER_PICTURE_STEP = 1.25;
-const wonderPictureSheet = {canvas: null, context: null, side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
+const wonderPictureSheet = {canvas: null, context: null, over: "", side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 // How far from its middle a wonder's art reaches, in the painters' own units:
 // the tallest silhouette there is, on `hexes` of them (`paintNaturalWonder`).
 function wonderPictureReach(hexes) {
   return 34 * (S / 31) * Math.max(1, Math.sqrt(hexes) * .92) * .66;
 }
+function wonderPictureStep(scale, fine) {
+  const ladder = fine > 1 ? UNIT_FLAG_FULL_STEP : WONDER_PICTURE_STEP;
+  return ladder ** Math.ceil(Math.log(Math.max(.25, scale * DPR)) / Math.log(ladder) - 1e-9);
+}
 // The picture of one wonder at `scale`, or null when the sheet cannot hold it.
 function wonderPicture(feature, entries, scale) {
-  const sheet = wonderPictureSheet;
-  const step = Math.ceil(Math.log(Math.max(.25, scale * DPR)) / Math.log(WONDER_PICTURE_STEP) - 1e-9);
-  const key = `${feature}|${entries.length}|${step}|${LITF}`;
+  const sheet = wonderPictureSheet, fine = Math.max(1, unitFlagFineness());
+  const step = wonderPictureStep(scale, fine);
+  const key = `${feature}|${entries.length}|${step}|${LITF}|${fine}`;
   const held = sheet.places.get(key);
   if (held) return held;
-  const made = WONDER_PICTURE_STEP ** step;
-  const half = Math.ceil(wonderPictureReach(entries.length) * made) + 1, side = half * 2;
-  if (side > CITY_BADGE_SHEET_SIDE || !NATURAL_WONDER_ART[feature]) return null;
+  // Room in eights of a picture's half, so that wonders of a few sizes share a shelf.
+  const made = step * fine;
+  const half = Math.ceil((wonderPictureReach(entries.length) * made + 1) / 8) * 8, side = half * 2;
+  const room = sheet.canvas ? sheet.side : fine > 1 ? CITY_BADGE_FULL_SIDE : CITY_BADGE_SHEET_SIDE;
+  if (side > room || !NATURAL_WONDER_ART[feature]) return null;
   if (!sheet.canvas) {
+    sheet.side = room;
     sheet.canvas = document.createElement("canvas");
-    sheet.canvas.width = sheet.canvas.height = CITY_BADGE_SHEET_SIDE;
+    sheet.canvas.width = sheet.canvas.height = room;
     sheet.context = sheet.canvas.getContext("2d");
   }
   let place = cityBadgeSheetPlace(side, sheet);
@@ -3144,13 +3181,15 @@ function wonderPicture(feature, entries, scale) {
       feature, entries, scale: mean(entries, planetStrategicScale),
       x: mean(entries, entry => entry.center.x), y: mean(entries, entry => entry.center.y)}));
     // A sheet wiped for a later picture has lost the earlier ones: ask again.
-    let pictures, wiped;
-    for (let tries = 0; tries < 2; tries++) {
+    let pictures = [null], wiped = wonderPictureSheet.wiped;
+    const asked = wonders.map(({feature, entries, scale}) => `${feature} ${entries.length} ${wonderPictureStep(scale, unitFlagFineness())}`).join();
+    for (let tries = 0; tries < 2 && wonderPictureSheet.over !== asked; tries++) {
       wiped = wonderPictureSheet.wiped;
       pictures = wonders.map(wonder => wonderPicture(wonder.feature, wonder.entries, wonder.scale));
       if (wiped === wonderPictureSheet.wiped) break;
     }
     if (wiped !== wonderPictureSheet.wiped || pictures.includes(null)) {
+      wonderPictureSheet.over = asked;
       planetGpuOverlayState.wonderOnPage = true;
       return paint(cells, visible, spectator);
     }
@@ -3475,8 +3514,8 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
     const minZ = onSheet ?? .025;
     const cull = !onSheet && typeof planetGroundProjection === "function" && planetGroundProjection() >= .999999 &&
       typeof MAPW === "number" && typeof MAPH === "number";
-    if (typeof leanEffects === "function" && leanEffects() && typeof cx !== "undefined" && cx) {
-      const useGpuTails = typeof planetGpuOverlayQueueTail === "function" && planetGpuOverlayActive();
+    const useGpuTails = typeof planetGpuOverlayQueueTail === "function" && planetGpuOverlayActive();
+    if (typeof leanEffects === "function" && (useGpuTails || leanEffects()) && typeof cx !== "undefined" && cx) {
       if (useGpuTails) {
         const segs = [], joined = [], along = [], run = [];
         // A stretch in sight, which fades from its first point to its last as
@@ -3584,7 +3623,8 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
 {
   const paintHealth = drawStrategicUnitHealth;
   drawStrategicUnitHealth = function (x, y, r, hp, now, style = null) {
-    if (typeof leanEffects !== "function" || !leanEffects() || !Number.isFinite(hp))
+    const onGpu = typeof planetGpuOverlayQueueHealth === "function" && planetGpuOverlayActive();
+    if (typeof leanEffects !== "function" || !(onGpu || leanEffects()) || !Number.isFinite(hp))
       return paintHealth(x, y, r, hp, now, style);
     const health = Math.max(0, Math.min(100, Math.round(hp)));
     if (!(r > 0) || health >= 100) return;
@@ -3595,7 +3635,7 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
     const room = strategicUnitCounterHalfWidth(r, by + bh + frame - y, style);
     const bw = Math.min(r * 1.28, Math.max(0, room - frame) * 2);
     const color = frac > 0.5 ? "#4fd45c" : (frac > 0.25 ? "#f0b429" : "#f04f3f");
-    if (typeof planetGpuOverlayQueueHealth === "function" && planetGpuOverlayActive()) {
+    if (onGpu) {
       planetGpuOverlayQueueHealth(x, by, bw, bh, frame, frac, color,
         frac <= 0.25 ? (0.35 + 0.3 * Math.sin(now / 160)) : 0);
       return;
@@ -4296,6 +4336,7 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
   }
   const shrink = size / sprite.type, dw = sprite.width * shrink, dh = sprite.height * shrink;
   ctx.drawImage(sprite.canvas, x - dw / 2, y - sprite.anchorY * shrink, dw, dh);
+  if (typeof planetGpuOverlayInked === "function" && ctx === cx) planetGpuOverlayInked(x - dw / 2, y - sprite.anchorY * shrink, dw, dh);
   // To here, because the browser puts most of the work off until the first use.
   if (started) cityTextSprites.spent += performance.now() - started;
 }

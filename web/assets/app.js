@@ -13813,6 +13813,8 @@ function drawCityNameplate(c, x, y, S) {
     x: (toPage.a * bx + toPage.c * by + toPage.e) / DPR,
     y: (toPage.b * bx + toPage.d * by + toPage.f) / DPR,
     width: tw * toPage.a / DPR, height: bannerHeight * toPage.d / DPR});
+  // With its glow, the bars under it and what is being built at its right end.
+  if (typeof planetGpuOverlayInked === "function") planetGpuOverlayInked(bx - 8, by - 8, tw + 32, bannerHeight + 24);
   const strokeColor = minorPlate ? bannerColor : pcol2(c.owner);
   const nameInk = cityNameInk(c.owner, minorPlate ? "#d8ddd9" : "#fff3cf");
   const plateBlur = !minorPlate && !(typeof leanEffects === "function" && leanEffects());
@@ -25406,10 +25408,16 @@ function drawPlanetMap() {
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
     const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(tileKey)) : null;
-    const wonder = isNaturalWonder(cell.tile.feature);
-    const cut = gpuOverlay && !wonder && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
+    // What the page's canvas holds lies over all the overlay draws, so a unit on
+    // a wonder, a name or a plate that may be there is painted there after it,
+    // with all of its stack; so is a stack whose health bars carry figures.
+    const seat = walking ?? cell.center;
+    const onPage = gpuOverlay && (isNaturalWonder(cell.tile.feature) || (stack.stacked
+      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76)
+      : planetGpuOverlayOnInk(ux, uy, r + outline)));
+    const cut = gpuOverlay && !onPage && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
     const doClip = Boolean(commandTokenClip && clipCell?.points) && !cut;
-    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || wonder);
+    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || onPage);
     if (pauseOverlay) planetGpuOverlayPause(true);
     if (unitAlpha !== 1 || doClip) {
       cx.save();

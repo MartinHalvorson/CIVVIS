@@ -887,6 +887,56 @@ and compared: all 881 are the same to the last bit, at 64 and at 128 pixels.
 `PLANET_GPU_MARK_UNREAD` must not be read by one, or tiles will show each
 other's picture. `beta/globe_patches_test.py` looks for that.
 
+### Every page's globe is drawn by the graphics processor (2026-12-23)
+
+The overlay ("WebGL 2 batched globe overlays", app_setup.js) draws the globe's
+wonders, badges, trails, flags, health bars and rim in a few calls, under the
+page's own canvas. It ran on lean pages only, and any other page painted all of
+that. It runs on every page now, once its programs are made (the first script
+makes them, as on a lean page), except where a unit is selected, a search or a
+lens writes on the map, somebody plays, or `?fx=full` asks for the painters.
+
+All of it by the page's own code and art on a turning globe (200 units, 55 cities,
+150 trails, 7 wonders), 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a
+bench page, the arms in both orders, each twice in a run:
+
+| page that is not lean | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| painted (flags and badges stamped on the canvas) | +23.6, +22.9 | 29 to 54 | 5.1 to 8.9 |
+| **the overlay** | +4.9, +5.3 | 60 | 2.7 to 4.7 |
+
+What is left is the flags', most of it painting a new size of one on about every
+frame of a turn (a flag's picture is one of a ladder of sizes).
+
+The painters' look was the measure. Mean difference (of 255) from the same thing
+painted at three or four times the resolution and averaged down:
+
+| | 1 pixel to one | 1.25 | 2 |
+|---|---|---|---|
+| wonders, painted / overlay | 8.2 / 7.1 | 6.6 / 5.5 | 4.6 / 4.0 |
+| trails | 3.0 / 1.9 | 2.7 / 1.7 | 2.2 / 1.5 |
+| health bars | 3.7 / 1.8 | 3.2 / 1.4 | 2.6 / 0.9 |
+| badges, flags, rim | the same | the same | the same |
+
+Four things had to be put right for that, and a lean page has them too:
+
+- A small health bar was a plain rectangle; it has the painter's round corners.
+- A line's edge was a pixel and a half of ramp, and a line thinner than a pixel
+  was inked as if it were one: the light along a wonder's outline. Each pixel now
+  has the share of ink the line covers.
+- Lines that meet inked their shared end twice, or left a faint seam there.
+- **A unit was under the names.** The page's canvas lies over the overlay, so a
+  flag left to the overlay came out beneath any city's name or plate it stood on;
+  the painters lay the unit over it. Names and plates now say where they are
+  (`planetGpuOverlayInked`), and a unit on one is stamped on the page's canvas, with
+  the whole of its stack. So is a stack whose bars carry figures.
+
+The corners of a wonder's outline are a little brighter than they should be, on a
+pixel each (1 to 4% of the outline's pixels are more than 32 of 255 off).
+
+It costs graphics memory: a second copy of each sheet, 24 MB at most on a page that
+is not lean. Not measured: a whole game on the site.
+
 ### Every page stamps its cities (2026-12-23)
 
 A city on the globe is a glow, a disc, a skyline, a gate, a pennant and a ring.
