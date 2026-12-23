@@ -47,6 +47,8 @@ use host_move_audit::*;
 use host_refusals::*;
 use verification::*;
 
+#[path = "civvis_orders/build_audit.rs"]
+mod build_audit;
 #[path = "civvis_orders/builder_diagnostics.rs"]
 mod builder_diagnostics;
 #[path = "civvis_orders/builder_operation_refusals.rs"]
@@ -10630,7 +10632,7 @@ fn main() {
     let Some(dir) = arg_text(&args, "--mirror") else {
         eprintln!(
             "usage: civvis-orders --mirror <run-dir> [--turn N] [--serve] \\
-             [--audit-orders <orders.jsonl>] [--audit-host-moves] [--audit-previews] \\
+             [--audit-orders <orders.jsonl>] [--audit-host-moves] [--audit-previews] [--audit-builds] \\
              [--capture-inputs <new-directory>]"
         );
         std::process::exit(2);
@@ -10819,6 +10821,11 @@ fn main() {
     // The same for a blow: the host's strengths for both sides beside ours.
     if args.iter().any(|arg| arg == "--audit-previews") {
         preview_audit::audit_previews(&events, players, max_turns, frontier);
+        return;
+    }
+    // And for a build: the turns the host's menu names beside ours.
+    if args.iter().any(|arg| arg == "--audit-builds") {
+        build_audit::audit_builds(&events, players, max_turns, frontier);
         return;
     }
     let serve = args.iter().any(|a| a == "--serve");
