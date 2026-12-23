@@ -967,3 +967,28 @@ correlation is 0.001, and the few that do repeat all involve
 target gains an unassigned seat +0.3 points (standard error 0.7). Choosing
 genes one at a time, for every target at once, loses nothing that can be
 measured.
+
+### The Statue's city is a weak one, and a trade route feeds it (2026-12-23)
+
+The Statue of Liberty needs a Harbor beside its coast tile, so the city that can
+build it is seldom a strong one. In 60 live Deity games (2026-12-04 to 12-23) it
+made a median 22 Production, fourth of nine cities, and spent 21 turns on the
+Statue. A route pays its Production to the city it starts from. The seat ran 5
+to 6 routes and none started there.
+
+`statue-city-starts-the-routes` starts them there while a wonder that pays
+Diplomatic points is being built. Paired maps at Deity, every victory open,
+against the field calibrated to stock Civilization VI
+(`docs/CHEAT_SCALE.md`):
+
+| 800 maps, seeds 905551000 to 905551799 | Without | With |
+|---|---:|---:|
+| Games won | 441 (55.1%) | 499 (62.4%), z +6.3 |
+| The city's Production on the Statue | 18.4 | 23.0 |
+| Turns spent on the Statue | 26.6 | 21.9 |
+| Lost to a rival's Science victory | 348 | 291 |
+
+Live, an idle Trader reaches the city by `TELEPORT_TO_CITY` and loses one turn.
+The engine has no such order, so both arms of the table ran with a scratch copy
+of it. Without it only a Trader already standing in the Statue's city follows
+the rule, and 11 of 48 paired games differ.
