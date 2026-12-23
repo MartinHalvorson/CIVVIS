@@ -3458,7 +3458,7 @@ impl Game {
         tables: &MovementTables,
         owner: usize,
         unit_is_religious: bool,
-        unit_is_military: bool,
+        can_capture_here: bool,
         occ: &[u32],
     ) -> bool {
         for oid in occ {
@@ -3470,7 +3470,7 @@ impl Game {
             if (oflags & MOV_U_AIR) != 0 || unit_is_religious != ((oflags & MOV_U_RELIGIOUS) != 0) {
                 continue;
             }
-            if (oflags & MOV_U_MILITARY) != 0 || !unit_is_military {
+            if (oflags & MOV_U_MILITARY) != 0 || !can_capture_here {
                 return true;
             }
         }
@@ -3579,6 +3579,7 @@ impl Game {
         };
         let unit_is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
         let unit_is_military = (uflags & MOV_U_MILITARY) != 0;
+        let unit_is_sea = (uflags & MOV_U_SEA) != 0;
         let uid = u.id;
         move |_from_index, to_index, from_tile, to_tile| {
             let Some(class) = traversal else {
@@ -3668,6 +3669,15 @@ impl Game {
                 if mask != 0 {
                     let occ = self.occ.get_index(to_index);
                     if !occ.is_empty() {
+                        // A land military unit cannot enter a water tile held
+                        // by an enemy civilian or support unit (0 of 16 live
+                        // land-to-water CAPTURE orders landed across 40 Deity
+                        // games, 2026-12); naval units can capture on water,
+                        // and embarked land units can disembark onto land.
+                        let can_capture_here = unit_is_military
+                            && (unit_is_sea
+                                || !tables.is_water(to_tile)
+                                || to_tile.wonder == Some(tables.golden_gate_bridge));
                         for oid in occ {
                             let o = &self.units[oid];
                             if (mask & (1u64 << o.owner)) == 0 {
@@ -3679,7 +3689,7 @@ impl Game {
                             {
                                 continue;
                             }
-                            if (oflags & MOV_U_MILITARY) != 0 || !unit_is_military {
+                            if (oflags & MOV_U_MILITARY) != 0 || !can_capture_here {
                                 return false;
                             }
                         }
@@ -3687,16 +3697,20 @@ impl Game {
                 }
             } else {
                 let occ = self.occ.get_index(to_index);
-                if !occ.is_empty()
-                    && self.enemy_occ_blocks_slow(
+                if !occ.is_empty() {
+                    let can_capture_here = unit_is_military
+                        && (unit_is_sea
+                            || !tables.is_water(to_tile)
+                            || to_tile.wonder == Some(tables.golden_gate_bridge));
+                    if self.enemy_occ_blocks_slow(
                         tables,
                         u.owner,
                         unit_is_religious,
-                        unit_is_military,
+                        can_capture_here,
                         occ,
-                    )
-                {
-                    return false;
+                    ) {
+                        return false;
+                    }
                 }
             }
             true
@@ -4053,7 +4067,7 @@ impl Game {
         if occ.is_empty() && self.great_person_plots.is_empty() {
             return Entry::Stop;
         }
-        self.entry_from_occupants(u, tables, pos, occ)
+        self.entry_from_occupants(u, tables, to_tile, occ)
     }
 
     #[inline(never)]
@@ -4061,12 +4075,16 @@ impl Game {
         &self,
         u: &crate::game::Unit,
         tables: &MovementTables,
-        pos: Pos,
+        to_tile: &Tile,
         occ: &[u32],
     ) -> Entry {
+        let pos = to_tile.pos;
         let uflags = tables.unit_flags(u.kind);
         let u_religious = (uflags & MOV_U_RELIGIOUS) != 0;
-        let u_military = (uflags & MOV_U_MILITARY) != 0;
+        let can_capture_here = (uflags & MOV_U_MILITARY) != 0
+            && ((uflags & MOV_U_SEA) != 0
+                || !tables.is_water(to_tile)
+                || to_tile.wonder == Some(tables.golden_gate_bridge));
         // One of our own on the layer we would finish on: the step is legal
         // and the arrival is not.
         let mut stacked = false;
@@ -4113,7 +4131,7 @@ impl Game {
                     stacked = true;
                     continue;
                 }
-                if (oflags & MOV_U_MILITARY) != 0 || !u_military {
+                if (oflags & MOV_U_MILITARY) != 0 || !can_capture_here {
                     return Entry::Blocked;
                 }
             } else if tables

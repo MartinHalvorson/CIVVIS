@@ -36,6 +36,9 @@ concurrency:
 
 jobs:
   overwrite-guard:
+    # Not on the empty claim commit that opens every task pull request: see
+    # `test_an_empty_claim_takes_no_runner` in `tools/test_ci_gate.py`.
+    if: github.event.action != 'opened' || github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

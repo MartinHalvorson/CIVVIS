@@ -11,9 +11,12 @@ long — and what changed in the host on the turn a gap opened.
 
 The newest run under ~/civvis-civ6-runs/control is used when none is given.
 `--bin` names the `civvis_orders` binary; without it the tool takes the
-worktree's `target/{release,ci,debug}/civvis_orders`, else the newest
-PUBLISHED decider, the one the live seat actually runs:
-`~/.cache/civvis/live-game-runtime/published/<sha>/civvis_orders`. The dump
+worktree's `target/{release,ci,debug}/civvis_orders`, else the newer of the
+two places a live seat runs one from: `~/CIVVIS/target/release/civvis_orders`
+and `~/.cache/civvis/live-game-runtime/published/<sha>/civvis_orders`. ⚠ The
+second has had nothing published to it since August 2026, and a build from then
+pays our own cities the AI's handicap, so the report prints the build's date.
+The dump
 is asked for with `--victory civvis` and no `--strategy`: the deployed binary
 refuses `--strategy auto` ("names a league genome, and the league is retired",
 #2357), which is what silently emptied every run of this tool after that
@@ -94,6 +97,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import datetime
 import glob
 import json
 import math
@@ -144,12 +148,12 @@ def default_binary() -> str | None:
     ):
         if candidate.is_file():
             return str(candidate)
-    published = sorted(
-        glob.glob(str(Path.home() / ".cache" / "civvis" / "live-game-runtime"
-                      / "published" / "*" / "civvis_orders")),
-        key=os.path.getmtime,
-    )
-    return published[-1] if published else None
+    live = [str(path) for path in (
+        Path.home() / "CIVVIS" / "target" / "release" / "civvis_orders",
+        *(Path.home() / ".cache" / "civvis" / "live-game-runtime"
+          / "published").glob("*/civvis_orders"),
+    ) if path.is_file()]
+    return max(live, key=os.path.getmtime, default=None)
 
 
 def dump_mirror(binary: str, run: str, turn: int, civ: str = "Rome") -> dict:
@@ -205,6 +209,26 @@ def housing_source_delta(host: dict, city: dict) -> dict:
     return out
 
 
+#: Cards the host pays on the empire's total, 5% for each city-state we are
+#: Suzerain of. CIVVIS pays them inside each city, so a city compared raw reads
+#: as an excess that is not there: Khmer's Culture on 2026-12-22 was 252 "over",
+#: and 792.5 in its cities x 1.35 was the 1,069.9 the host's top bar showed.
+SUZERAIN_CARDS = {
+    "POLICY_COLLECTIVE_ACTIVISM": "culture",
+    "POLICY_INTERNATIONAL_SPACE_AGENCY": "science",
+}
+
+
+def host_city_yields(state: dict, yields: dict) -> dict:
+    """A host city's yields with its share of the empire-wide Suzerain cards."""
+    suzerain = sum(1 for m in state.get("minors") or [] if m.get("suzerain") == 0)
+    out = dict(yields)
+    for card, key in SUZERAIN_CARDS.items():
+        if card in (state.get("policies") or []) and isinstance(out.get(key), (int, float)):
+            out[key] *= 1 + 0.05 * suzerain
+    return out
+
+
 def city_comparisons(state: dict, dump: dict) -> list:
     """One record per city present on both sides, keyed by host coordinates.
 
@@ -224,7 +248,7 @@ def city_comparisons(state: dict, dump: dict) -> list:
             "y": city.get("y"),
             "host": host,
             "model": city,
-            "delta": yield_delta(host["yields"], model),
+            "delta": yield_delta(host_city_yields(state, host["yields"]), model),
         }
         housing = host.get("housing")
         if isinstance(housing, (int, float)) and housing >= 0 \
@@ -592,7 +616,8 @@ def run_report(run: str, binary: str, lo: int, hi: int, step: int, min_len: int,
                 tile_reports.append((turn, name, diff))
 
     print(f"run {run}")
-    print(f"decider {binary}")
+    built = datetime.date.fromtimestamp(os.path.getmtime(binary)).isoformat()
+    print(f"decider {binary}, built {built}")
     print(f"turns compared {len(per_turn)} of {len(turns)} requested"
           + (f"; {len(failed)} failed to rebuild: {failed[:3]}" if failed else ""))
     if not per_turn:

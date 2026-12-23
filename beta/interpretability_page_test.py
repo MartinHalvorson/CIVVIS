@@ -72,7 +72,7 @@ def made_plans() -> dict:
     spans, parts, marks = interpretability_page.TURNS // interpretability_page.SPAN, interpretability_page.THROUGH, len(interpretability_page.MARKS)
     # Seats, wins, by which victory, the posture it opens on and the one it
     # turns to, the share on the first at each end of the game, and its
-    # Culture a turn at the last full mark.
+    # Culture a turn at turn 200.
     kinds = {
         "civvis": (905, 216, {"science": 164, "culture": 27, "diplomatic": 25}, "expansion", "science", (0.9, 0.2), 188),
         "science": (897, 174, {"science": 173, "score": 1}, "expansion", "science", (0.95, 0.1), 103),
@@ -96,7 +96,9 @@ def made_plans() -> dict:
             "turns": interpretability_page.SPAN * sum(playing),
             "marks": {"cities": [3 + i + (aim == "civvis") for i in range(marks)], "science": [20 * i + 5 for i in range(marks)],
                       "culture": [culture * (i + 1) // 8 for i in range(marks)], "military": [(120 if aim == "score" else 80) * i + 50 for i in range(marks)]},
-            "at_marks": [seats] * (marks - 2) + [40, 20],
+            # Most seats play past turn 200, but the Culture ones; one in ten
+            # past turn 225.
+            "at_marks": [seats] * (marks - 3) + [round(seats * (0.4 if aim == "culture" else 0.55)), seats // 10, 20],
         }
     targets["diplomatic"]["marks"]["science"] = [30 * i + 5 for i in range(marks)]
 
@@ -835,9 +837,9 @@ class Drawn(unittest.TestCase):
             f"{100 * ends[top] / sum(ends.values()):.0f}% of these games end in a Diplomatic victory, up from "
             f"{100 * held[top] / sum(held.values()):.0f}% in the batch of {self.plans['before']['began']}. "
             f"Above an even share, one seat in six: {listed(above)}. Below: {listed(below)}. "), aims)
-        # The measure the kinds differ most in, at the last mark a hundred
-        # seats of each still play.
-        marks = max(i for i in range(len(self.plans["marks"])) if all(targets[aim]["at_marks"][i] >= 100 for aim in rate))
+        # The measure the kinds differ most in, at the last mark half the
+        # seats of each still play: it read turn 225, where 8 in 100 did.
+        marks = max(i for i in range(len(self.plans["marks"])) if all(2 * targets[aim]["at_marks"][i] >= targets[aim]["seats"] for aim in rate))
         spread = {}
         for measure in self.plans["measures"]:
             held = sorted(targets[aim]["marks"][measure][marks] for aim in rate)
@@ -847,6 +849,28 @@ class Drawn(unittest.TestCase):
         self.assertTrue(empire.startswith(f"At turn {self.plans['marks'][marks]} they differ most in {most.capitalize()} a turn: {spread[most][2]:.0f} for "), empire)
         self.assertIn(f"{spread[most][1]:.0f} for a ", empire)
         self.assertTrue(empire.endswith(f"They differ least in {least}, {spread[least][1]:.0f} to {spread[least][2]:.0f}."), empire)
+
+    def test_an_empire_s_line_is_dashed_where_fewer_than_half_its_seats_still_play(self):
+        # A line ran on through turn 225 as if every seat were in it: the
+        # middle Science seat lost Culture from turn 200, because the games
+        # it was the middle of had ended.
+        self.opened(1440)
+        marks = self.plans["marks"]
+        drawn = json.loads(self.read("""JSON.stringify([...document.querySelectorAll("#int-smalls svg")].map((chart) =>
+            [...chart.querySelectorAll("path[data-aim]")].map((line) => [line.dataset.aim, line.hasAttribute("stroke-dasharray"),
+                line.getAttribute("d").split("L").length])))"""))
+        self.assertEqual(len(drawn), len(self.plans["measures"]))
+        seats = self.plans["targets"]
+        kept = [i for i in range(len(marks)) if seats["all"]["at_marks"][i] >= 0.05 * seats["all"]["seats"]]
+        dashes = {aim: [2 * seats[aim]["at_marks"][i] < seats[aim]["seats"] for i in kept].count(True) for aim in seats if aim != "all"}
+        self.assertEqual((dashes.pop("culture"), set(dashes.values())), (2, {1}))
+        for chart in drawn:
+            self.assertEqual({aim for aim, _, _ in chart}, set(seats) - {"all"})
+            for aim in {aim for aim, _, _ in chart}:
+                shown = [i for i in kept if seats[aim]["at_marks"][i] >= 30]
+                whole = sum(2 * seats[aim]["at_marks"][i] >= seats[aim]["seats"] for i in shown)
+                expected = [(False, whole)] * (whole > 1) + [(True, len(shown) - whole + 1)] * (whole < len(shown))
+                self.assertEqual([(dashed, points) for name, dashed, points in chart if name == aim], expected, aim)
 
     def test_the_same_as_a_table_fits_the_window(self):
         # On a phone 503 px of its eleven columns were off the edge.
@@ -957,6 +981,13 @@ class TheSiteList(unittest.TestCase):
             re.findall(r'<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)</a>', nav),
             [
                 ("site-link", "../../home/", "Home"),
+                # The order asked on 2026-12-22 (operator: "lets reorder to: home,
+                # civvis, ai debugger, battle civvis..., civ 6, charts/, thought
+                # exercises/").
+                ("site-link", "../../", "CIVVIS"),
+                ("site-link", "../../debugger", "AI Debugger"),
+                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
+                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
                 ("site-link", "../general/", "Charts/"),
                 ("site-link sub-link", "../general/", "General"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
@@ -967,10 +998,6 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "../civvis-performance/", "CIVVIS Performance"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
-                ("site-link", "../../", "CIVVIS"),
-                ("site-link", "../../debugger", "AI Debugger"),
-                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
-                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
                 # The folder of the three games ends the list (operator
                 # 2026-11-28: "move our minigames into a new folder:
                 # minigames/ that can sit below civ 6 in the list. the order

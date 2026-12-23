@@ -1961,6 +1961,50 @@ def required_check_state(
     return "success", []
 
 
+#: The longest `ship` watches one pull request, whatever GitHub says of it. A
+#: check can read "queued" for ever: on 2026-12-23 the API still listed a run
+#: queued since 2026-07-24.
+SHIP_WATCH_LIMIT_SECONDS = 6 * 3600.0
+
+
+#: `ship` looks again after a tenth of the time it has already waited for the
+#: same checks, from `--poll-seconds` (10) up to this. It looked every ten
+#: seconds whatever it waited for, two reads a look: about 720 an hour of the
+#: 5,000 GitHub allows the account the computers here share, so seven waiting
+#: `ship`s would spend them all. On 2026-12-23 at 08:11Z they were spent, and
+#: `ship`, then waiting for a runner, stopped with that as its last word. A
+#: wait of 45 minutes takes 64 looks now and took 270; its end is seen a
+#: minute late at most.
+SHIP_SLOWEST_LOOK_SECONDS = 60.0
+
+
+def next_look(poll_seconds: float, waited: float) -> float:
+    """How long to leave the checks `ship` has waited `waited` seconds for."""
+    return max(0.1, poll_seconds, min(SHIP_SLOWEST_LOOK_SECONDS, waited / 10))
+
+
+#: GitHub's words for a request it refused because the hour's are used up.
+#: `gh_json` does not ask again (`WIRE_FAILURE` says why); `ship` has hours to
+#: spend and does, this long after each refusal.
+LIMIT_REACHED = re.compile(
+    r"rate limit (?:already )?exceeded|exceeded a secondary rate limit", re.IGNORECASE)
+LIMIT_WAIT_SECONDS = 300.0
+
+
+def checks_at_work(rows: Sequence[Dict[str, Any]]) -> bool:
+    """Whether GitHub still has a check of this head queued or running.
+
+    `ship` spends `--timeout-seconds` only while the answer is no. The budget
+    was twenty minutes of anything, and a wait for a runner used it up: in the
+    hour from 2026-12-23T06Z, with 140 runs queued, 10 of the 17 pull requests
+    `cargo-test` passed took longer than that (median 25 minutes, 38 at most).
+    `ship` arms auto-merge once the checks pass, so each was left green, open
+    and unwatched.
+    """
+    return any(str(row.get("status") or "completed").lower() != "completed"
+               for row in rows)
+
+
 def doomed_checks(rows: Sequence[Dict[str, Any]]) -> List[str]:
     """Required checks that can no longer pass, each with the job that says so.
 
@@ -2163,6 +2207,11 @@ def rerun_required_check(
 
     Returns whether a re-run was actually requested, so the caller can report
     an un-retryable check rather than silently looping on it.
+
+    Only the jobs of that run without a verdict start again, where GitHub
+    allows it: the gate's other seven had passed when `cargo-test` alone was
+    cancelled on 2026-12-23, and starting them all again is half an hour of
+    runners for nothing.
     """
     if name not in tuple(required):
         return False
@@ -2178,14 +2227,37 @@ def rerun_required_check(
         key=lambda row: str(row.get("startedAt") or row.get("started_at") or ""),
     )
     run_id = check_run_id(latest)
-    return (
+    return any(
         gh_api_write(
             "POST",
-            f"repos/{REPOSITORY}/actions/runs/{run_id}/rerun",
+            f"repos/{REPOSITORY}/actions/runs/{run_id}/{again}",
             {},
             check=False,
         )
         is not None
+        for again in ("rerun-failed-jobs", "rerun")
+    )
+
+
+def run_at_work(rows: Sequence[Dict[str, Any]], name: str) -> bool:
+    """Whether the newest run behind check ``name`` has a job still to finish.
+
+    GitHub starts nothing of a run again before all of it has ended, so a
+    check cancelled beside jobs still at work can only be waited for. At
+    2026-12-23T08:17Z `cargo-test` reached its 45 minutes while two jobs it
+    reads had only just been given a runner, and `ship` gave up a minute
+    later, refused the re-run it asked for.
+    """
+    runs = [
+        (str(row.get("startedAt") or row.get("started_at") or ""), run_id)
+        for row in rows
+        if str(row.get("name") or row.get("context") or "") == name
+        and (run_id := check_run_id(row))
+    ]
+    return bool(runs) and any(
+        check_run_id(row) == max(runs)[1]
+        and str(row.get("status") or "completed").lower() != "completed"
+        for row in rows
     )
 
 
@@ -3542,13 +3614,42 @@ def ship_task(args: argparse.Namespace) -> int:
     if errors:
         raise CommandError("; ".join(errors))
 
-    deadline = time.monotonic() + max(1.0, args.timeout_seconds)
+    budget = max(1.0, args.timeout_seconds)
+    deadline = time.monotonic() + budget
+    last_deadline = time.monotonic() + max(budget, SHIP_WATCH_LIMIT_SECONDS)
     ready_thresholds: Dict[str, str] = {}
     auto_merge_armed = False
     rerun_attempts: Dict[str, int] = {name: 0 for name in REQUIRED_CHECKS}
     resume_ready_head = True
     retryable_since: Dict[Tuple[str, str], float] = {}
     registry_turn_cache: Dict[str, Any] = {}
+    waiting_on: List[str] = []
+    waiting_since = time.monotonic()
+
+    def look() -> Dict[str, Any]:
+        """The pull request now, or once GitHub answers requests again."""
+        nonlocal deadline
+        while True:
+            try:
+                return current_pr(root)
+            except CommandError as error:
+                if (not LIMIT_REACHED.search(str(error))
+                        or time.monotonic() + LIMIT_WAIT_SECONDS >= last_deadline):
+                    raise
+            print("GitHub's hourly limit of requests is used up; asking again in "
+                  f"{LIMIT_WAIT_SECONDS / 60:.0f} minutes", flush=True)
+            time.sleep(LIMIT_WAIT_SECONDS)
+            # Time in which nothing could be seen is not time the checks took.
+            deadline = min(last_deadline, deadline + LIMIT_WAIT_SECONDS)
+
+    def rest(names: List[str]) -> None:
+        """Leave the checks being waited for alone until the next look."""
+        nonlocal waiting_on, waiting_since
+        if names != waiting_on:
+            waiting_on, waiting_since = names, time.monotonic()
+        # Never so long that the budget runs out between two looks.
+        time.sleep(min(next_look(args.poll_seconds, time.monotonic() - waiting_since),
+                       max(0.1, args.poll_seconds, budget / 2)))
 
     def finish_merged(pr: Dict[str, Any]) -> Optional[int]:
         merged_sha = pr_merge_sha(pr)
@@ -3572,7 +3673,7 @@ def ship_task(args: argparse.Namespace) -> int:
         # before comparing commit ancestry: a squash commit deliberately does
         # not contain the task branch's commits, so ancestry cannot identify
         # this successful terminal state.
-        pr = current_pr(root)
+        pr = look()
         if (finished := finish_merged(pr)) is not None:
             return finished
 
@@ -3633,7 +3734,7 @@ def ship_task(args: argparse.Namespace) -> int:
                 # An observation timeout is not evidence that a replacement
                 # run is absent. Re-read the verdict, but do not dispatch a
                 # retry merely because this observer's budget expired.
-                pr = current_pr(root)
+                pr = look()
                 if (finished := finish_merged(pr)) is not None:
                     return finished
                 rollup = pr.get("statusCheckRollup") or []
@@ -3660,7 +3761,7 @@ def ship_task(args: argparse.Namespace) -> int:
                         else "; auto-merge is NOT armed, so this PR needs a look"
                     )
                 )
-            pr = current_pr(root)
+            pr = look()
             if (finished := finish_merged(pr)) is not None:
                 return finished
             if str(pr.get("state") or "").upper() != "OPEN":
@@ -3673,7 +3774,7 @@ def ship_task(args: argparse.Namespace) -> int:
             fetch_main(root)
             # Auto-merge can fire during the fetch itself. Re-read the PR
             # before trying to update a branch GitHub may just have deleted.
-            pr = current_pr(root)
+            pr = look()
             if (finished := finish_merged(pr)) is not None:
                 return finished
             if str(pr.get("state") or "").upper() != "OPEN":
@@ -3766,6 +3867,12 @@ def ship_task(args: argparse.Namespace) -> int:
                 for name in names:
                     key = (local_head, name)
                     since = retryable_since.setdefault(key, now)
+                    if run_at_work(rollup, name):
+                        retryable_since[key] = now
+                        deadline = min(last_deadline, now + budget)
+                        print(f"required check {name} was cancelled; its run has jobs "
+                              "still at work, and it is re-run when they end")
+                        continue
                     if now - since < CHECK_REPLACEMENT_GRACE_SECONDS:
                         print(f"waiting for a replacement of required check {name}")
                         continue
@@ -3787,7 +3894,7 @@ def ship_task(args: argparse.Namespace) -> int:
                         + ", ".join(stuck)
                         + " — automatic recovery could not produce a verdict"
                     )
-                time.sleep(max(0.1, args.poll_seconds))
+                rest(names)
                 continue
             if state == "success":
                 if registry_blocker:
@@ -3838,8 +3945,10 @@ def ship_task(args: argparse.Namespace) -> int:
                     poll_seconds=args.poll_seconds,
                 )
 
+            if checks_at_work(rollup):
+                deadline = min(last_deadline, time.monotonic() + budget)
             print("waiting on: " + ", ".join(names))
-            time.sleep(max(0.1, args.poll_seconds))
+            rest(names)
 
 
 def existing_pr_claims(repo: Path) -> List[Dict[str, Any]]:
@@ -5530,6 +5639,46 @@ MAINTAIN_LOOSE_THRESHOLD = 20_000
 MAINTAIN_LOOSE_FANOUT_TRIGGER = 80
 MAINTAIN_INTERVAL_SECONDS = 7 * 24 * 3600
 MAINTAIN_HEADROOM_BYTES = 10 * 1024 ** 3
+#: New packs that make a scheduled refresh rewrite the combined index.
+INDEX_AFTER_NEW_PACKS = 50
+INDEX_LOCK_GRACE_SECONDS = 3600
+
+
+def index_packs(common: Path) -> Dict[str, Any]:
+    """Keep one index over every pack, so git does not open each of them.
+
+    A blobless clone gains a pack for each blob it reads late, and the repack
+    runs once a week. On 2026-12-23 one Mac went from 826 packs to 10,933 in 22
+    hours, and `git status` took minutes in every worktree. With the combined
+    index it took 0.13 s. This adds one file and removes no pack.
+    """
+    directory = common / "objects" / "pack"
+    index, lock = directory / "multi-pack-index", directory / "multi-pack-index.lock"
+    try:
+        covered = index.stat().st_mtime if index.is_file() else 0.0
+        new = sum(1 for entry in os.scandir(directory)
+                  if entry.name.endswith(".idx") and entry.stat().st_mtime > covered)
+        if new < INDEX_AFTER_NEW_PACKS:
+            return {}
+        if lock.exists() and time.time() - lock.stat().st_mtime > INDEX_LOCK_GRACE_SECONDS:
+            lock.unlink()
+    except OSError as error:
+        return {"error": str(error)}
+    report: Dict[str, Any] = {"new_packs": new}
+    # A pack that lands while git lists the folder can abort the write. The
+    # second try has the files in cache and is over in about a second.
+    for _ in range(2):
+        try:
+            run(("git", "--git-dir", str(common), "multi-pack-index", "write", "--no-progress"))
+        except CommandError as error:
+            report["error"] = str(error)
+            if "File exists" in str(error):
+                break  # another writer holds the lock
+            lock.unlink(missing_ok=True)  # the aborted write left its own
+        else:
+            report.pop("error", None)
+            break
+    return report
 
 
 def maintenance_state_path(repo: Path) -> Path:
@@ -5797,6 +5946,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
     if scheduled and shutil.disk_usage(common).free < SYNC_RESERVE_BYTES:
         return {"fetch_error": "less than 2 GiB free after cleanup; scheduled fetch deferred",
                 "reclaimed_pack_bytes": reclaimed, "attempted_at": utc_now()}
+    indexed = index_packs(common) if scheduled else {}
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
         if not acquired:
             previous = read_freshness_state(root) or {}
@@ -5808,6 +5958,8 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
             "attempted_at": utc_now(),
             "reclaimed_pack_bytes": reclaimed,
         }
+        if indexed:
+            report["pack_index"] = indexed
         try:
             if fetch_ledger_without_logs(root):
                 exclude_ledger_from_default_fetch(root)
@@ -7548,7 +7700,10 @@ def build_parser() -> argparse.ArgumentParser:
         "ship",
         help="push a finished task, wait for green CI, merge it, and verify live",
     )
-    ship.add_argument("--timeout-seconds", type=float, default=1200.0)
+    ship.add_argument(
+        "--timeout-seconds", type=float, default=1200.0,
+        help="give up after this long with no check of the head queued or "
+             "running on GitHub (default %(default)g)")
     ship.add_argument("--poll-seconds", type=float, default=10.0)
     ship.add_argument(
         "--live-timeout-seconds",

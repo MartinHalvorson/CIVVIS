@@ -348,10 +348,10 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
 
         cost = script_of(COST_SCOPE, "base")
         self.assertIn('baseline="$(python3 tools/ci_merged_base.py', cost)
-        self.assertIn('git fetch --no-tags --depth=1 origin "$baseline"', cost)
+        self.assertIn('git fetch --no-tags --depth=1 --filter=blob:none origin "$baseline"', cost)
         self.assertIn('echo "sha=$baseline" >> "$GITHUB_OUTPUT"', cost)
         measure = script_of(COST_SCOPE, "scope")
-        self.assertIn('git diff --name-only "$BASELINE" HEAD', measure)
+        self.assertIn('git diff --name-only --no-renames "$BASELINE" HEAD', measure)
         self.assertNotIn("CIVVIS_BASE_SHA", measure)
         self.assertIn("BASELINE: ${{ steps.base.outputs.sha }}",
                       COST_SCOPE.read_text(encoding="utf-8"))

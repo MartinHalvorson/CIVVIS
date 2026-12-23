@@ -2185,6 +2185,20 @@ function CivvisK.unitLevy(unit, turn)
 	end, nil);
 end
 
+-- Whether the host sells us this city-state's army now, and for how much. It
+-- refuses while an earlier levy runs, even if every hired unit has died, and it
+-- prices units we cannot see.
+function CivvisK.levyQuote(player, target)
+	return try(function()
+		local influence = player:GetInfluence();
+		local allowed = influence:CanLevyMilitary(target);
+		if type(allowed) ~= "boolean" then return nil; end
+		local cost = allowed and influence:GetLevyMilitaryCost(target) or nil;
+		if type(cost) ~= "number" or cost < 0 then cost = nil; end
+		return { can = allowed, cost = cost };
+	end, nil) or {};
+end
+
 -- Facts that decide what a unit may do next. Reconstructing every live unit from
 -- its type defaults reset Apostles to full charges with no promotion and military
 -- units to level one on every turn, so CIVVIS repeatedly chose actions Firaxis had
@@ -2363,7 +2377,8 @@ end;
 -- rival's strategy cannot leak into play.
 -- CIVVIS AI fix (`AiFixSeats`) keeps each seat's plan in a property of the
 -- player (`CivvisRivalsHistory1`, newest first, "61:MOON/-,1:OPEN/-",
--- rivals/CivvisRivals.lua) and says the last turn the game asked it for one.
+-- rivals/CivvisRivals.lua) and says the last turn the game asked it for one;
+-- a trial build (`AiFixTrial`) does the same under names of its own.
 -- A bare global: the main chunk is at its local ceiling.
 CivvisRivalAi = function(turn)
 	if type(turn) ~= "number" or turn % 5 ~= 0 then return nil; end
@@ -2371,13 +2386,14 @@ CivvisRivalAi = function(turn)
 		return ExposedMembers and ExposedMembers.RST and ExposedMembers.RST.Data or nil;
 	end, nil);
 	if type(data) ~= "table" and type(cfg.AiFixSeats) == "string" and cfg.AiFixSeats ~= "" then
+		local own = cfg.AiFixTrial and "CivvisTrialRivals" or "CivvisRivals";
 		local answered = try(function()
-			local _, turnAsked = ExposedMembers.CivvisRivalsStatus();
+			local _, turnAsked = ExposedMembers[own .. "Status"]();
 			return turnAsked;
 		end, nil);
 		data = {};
 		for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
-			local history = try(function() return Players[id]:GetProperty("CivvisRivalsHistory1"); end, nil);
+			local history = try(function() return Players[id]:GetProperty(own .. "History1"); end, nil);
 			local stage = type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
 			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered }; end
 		end
@@ -11418,11 +11434,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 			if civilization == "CIVILIZATION_FREE_CITIES"
 				and #theirCities == 0 and #theirUnits == 0 then return; end
 			local influence = try(function() return minor:GetInfluence(); end);
+			local levy = CivvisK.levyQuote(player, mid);
 			minors[#minors + 1] = {
 				player = mid,
 				civ = civilization,
 				at_war = try(function() return diplomacy:IsAtWarWith(mid); end, false),
 				can_send_envoy = CivvisCanSendEnvoy(player, mid),
+				can_levy = levy.can,
+				levy_cost = levy.cost,
 				score = try(function() return minor:GetScore(); end, -1),
 				military = try(function() return minor:GetStats():GetMilitaryStrength(); end, -1),
 				envoys = influence ~= nil and try(function()
@@ -30660,6 +30679,14 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 		for _, threat in ipairs(threats) do
 			local reaches = threatReaches(threat, x, y);
 			if reaches then
+				-- An unlinked Settler can stay behind in the city. A linked
+				-- guard may take it along, so require a positive host read
+				-- (Base/Assets/UI/Panels/UnitPanel.lua:2239). The matching
+				-- rows of an unsafe departure are still held together below.
+				if CivvisBoard.ownCityShelters(pid, x, y)
+						and try(function() return unit:GetFormationUnitCount(); end, nil) == 1 then
+					return;
+				end
 				exposedSettlers[id] = { x = x, y = y, threat = threat };
 				break;
 			end
@@ -30706,9 +30733,10 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	-- hostile's envelope.  Before falling back to a hold, use the host's own
 	-- one-step path answers to retreat outside every visible combat threat.
 	for settlerId, heldLeg in pairs(held) do
+		heldLeg.sheltered = CivvisBoard.ownCityShelters(pid, heldLeg.fromX, heldLeg.fromY);
 		local currentThreat = false;
 		for _, threat in ipairs(threats) do
-			if not CivvisBoard.ownCityShelters(pid, heldLeg.fromX, heldLeg.fromY)
+			if not heldLeg.sheltered
 					and threatReaches(threat, heldLeg.fromX, heldLeg.fromY) then
 				currentThreat = true;
 				break;
@@ -30865,7 +30893,7 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 			return Map.GetPlotDistance(heldLeg.fromX, heldLeg.fromY,
 				heldLeg.threat.x, heldLeg.threat.y);
 		end, -1)) or -1;
-		if currentDistance >= 0 and currentDistance <= 1 then
+		if not heldLeg.sheltered and currentDistance >= 0 and currentDistance <= 1 then
 			local candidates = {};
 			eachUnit(player, function(candidate)
 				local guardId = tonumber(try(function() return candidate:GetID(); end, nil));
@@ -32506,6 +32534,28 @@ local function applyOrders(player, pid, turn, rows)
 						foundRetry[subject] = nil;
 					end
 				end
+			end
+		end
+	end
+	-- A trade can occupy the leader screen until our turn ends. In
+	-- civvis-t12-20261220T082237Z t111 the sale to 3 opened first and
+	-- the peace with 1 closed unasked. Give the first major peace the
+	-- first session, ahead of independent purchases and sales only.
+	-- Unit orders (including concerts) have already had their turn.
+	if cfg.CivvisDecides == true and cfg.Hotseat ~= true and cfg.DealSessions == true
+			and not CivvisTrade.disabled then
+		local trades;
+		for index, row in ipairs(rows) do
+			if not ordered[index] then
+				local other = tonumber(row.subject);
+				if other == nil then break; end
+				if row.kind == "peace" and trades and not trades[other]
+						and try(function() return Players[other]:IsMajor(); end, false) == true then
+					runOrder(index, row);
+				end
+				if row.kind ~= "buy" and row.kind ~= "sell" then break; end
+				trades = trades or {};
+				trades[other] = true;
 			end
 		end
 	end

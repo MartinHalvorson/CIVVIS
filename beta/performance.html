@@ -255,7 +255,7 @@
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     row like the others, by Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
@@ -666,6 +666,13 @@
   .res-axis-title { fill: var(--faint); font: 11px var(--sans); }
   .res-cross { stroke: var(--muted); stroke-width: 1; shape-rendering: crispEdges; }
   .perf-end { fill: var(--muted); font: 600 11px var(--sans); }
+  .perf-says { display: block; color: var(--text); font-weight: 600; }
+  .perf-says:empty { display: none; }
+  /* A game's steps and what they cost, side by side; one over the other on a phone. */
+  .perf-path-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px 24px; }
+  .perf-path-pair[hidden] { display: none; }
+  .perf-path-pair > div { min-width: 0; }
+  .perf-margin { stroke: var(--text); stroke-width: 1.5; }
   /* A goal's name stands on the chart's own ground, so a line that runs
      behind it does not strike it through. */
   .perf-goal-name { stroke: var(--panel-raised); stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
@@ -1084,6 +1091,10 @@
          the test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
+      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
@@ -1098,10 +1109,6 @@
           <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
         </div>
       </div>
-      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
-      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
@@ -1501,6 +1508,7 @@
           <li id="perf-control-lately" hidden><span class="res-linekey" style="background: var(--series-3)"></span>Median of seven days or more</li>
           <li><span class="res-linekey"></span>The day&#8217;s median</li>
           <li><span class="res-swatch" style="opacity: 0.42"></span><span>Eight games in ten<span id="perf-control-cut" hidden>, cut at the chart&#8217;s edge</span></span></li>
+          <li id="perf-control-busy" hidden><span class="res-swatch" style="width: 10px; height: 10px; background: none; border: 1.5px solid var(--muted); border-radius: 50%"></span>Games on a busy computer, not counted</li>
         </ul>
         <div class="res-plot" id="perf-control-plot"></div>
         <details class="res-details">
@@ -1749,12 +1757,19 @@
            `performance_page.path` reads it. No figure is written here. -->
       <section class="res-section" id="perf-path" aria-labelledby="perf-path-title" hidden>
         <h2 class="rank-title" id="perf-path-title">The path through one game</h2>
-        <p class="rank-sub">Every action of one self-play game, from the first turn to the last: how many steps it is, and how few it could be.</p>
+        <p class="rank-sub"><b class="perf-says" id="perf-path-say"></b>Every action of one self-play game, from the first turn to the last: how many steps it is, and how few it could be.</p>
         <div class="perf-tiles" id="perf-path-tiles"></div>
-        <div class="res-kind" id="perf-path-kind" hidden>
-          <h3 class="res-kind-title">Steps in one game, reading by reading</h3>
-          <ul class="perf-keys" id="perf-path-keys"></ul>
-          <div class="res-plot" id="perf-path-plot"></div>
+        <div class="res-kind perf-path-pair" id="perf-path-kind" hidden>
+          <div>
+            <h3 class="res-kind-title">Steps in one game, build by build</h3>
+            <ul class="perf-keys" id="perf-path-keys"></ul>
+            <div class="res-plot" id="perf-path-plot"></div>
+          </div>
+          <div id="perf-path-work" hidden>
+            <h3 class="res-kind-title">Processor instructions to play it</h3>
+            <ul class="perf-keys" id="perf-path-work-keys"></ul>
+            <div class="res-plot" id="perf-path-work-plot"></div>
+          </div>
         </div>
         <details class="res-details">
           <summary>Every reading as a table</summary>
@@ -1762,7 +1777,7 @@
             <table class="rank-table" id="perf-path-table">
               <thead>
                 <tr>
-                  <th scope="col">Day</th><th scope="col">Build</th><th scope="col">Games</th><th scope="col">Turns</th>
+                  <th scope="col">Built</th><th scope="col">Build</th><th scope="col">Games</th><th scope="col">Turns</th>
                   <th scope="col">Steps</th><th scope="col">A walk as one step</th><th scope="col">Bytes</th>
                   <th scope="col">Instructions to play</th><th scope="col">Instructions for the path alone</th>
                 </tr>
@@ -2906,58 +2921,74 @@
         tile("The path alone", billions(newest.replay_instructions), part(newest.replay_share) + " of playing it", "the same steps with nobody deciding them");
       }
       const KEYS = [["Steps that stay", ""], ["Steps a walk as one step could save", "is-second"]];
-      const keys = document.getElementById("perf-path-keys");
-      for (const [name, cls] of KEYS) {
-        const item = el("li");
-        item.append(el("i", "is-block" + (cls ? " " + cls : "")), name);
-        keys.append(item);
+      const WORK_KEYS = [["The path alone", ""], ["The agents deciding", "is-second"]];
+      for (const [id, names] of [["perf-path-keys", KEYS], ["perf-path-work-keys", WORK_KEYS]]) {
+        for (const [name, cls] of names) {
+          const item = el("li");
+          item.append(el("i", "is-block" + (cls ? " " + cls : "")), name);
+          document.getElementById(id).append(item);
+        }
       }
       const table = document.querySelector("#perf-path-table tbody");
-      for (const r of walked) {
+      for (const r of walked.slice().reverse()) {
         const tr = el("tr");
-        tr.append(el("td", "", day(r.taken)), el("td", "", text(r.build)), el("td", "", fmt(r.games)), el("td", "", fmt(Math.round(r.turns))),
-          el("td", "", fmt(r.steps)), el("td", "", fmt(r.kept)), el("td", "", fmt(r.bytes)),
+        tr.append(el("td", "", day(r.built)), el("td", "", text(r.build)), el("td", "", fmt(r.games)), el("td", "", fmt(Math.round(r.turns))),
+          el("td", "", fmt(r.steps) + (r.steps_error ? " ±" + fmt(2 * r.steps_error) : "")), el("td", "", fmt(r.kept)), el("td", "", fmt(r.bytes)),
           el("td", "", r.instructions ? billions(r.instructions) : "—"), el("td", "", r.replay_instructions ? billions(r.replay_instructions) : "—"));
         table.append(tr);
       }
-      // A column a reading, from the second: one alone is the first tile.
-      document.getElementById("perf-path-kind").hidden = walked.length < 2;
-      if (walked.length > 1) watched(document.getElementById("perf-path-plot"), (width) => {
-        const plot = document.getElementById("perf-path-plot");
-        const height = 230, m = { l: 56, r: 14, t: 22, b: 24 }, n = walked.length;
-        const top = Math.max(...walked.map((r) => r.steps));
+      // The answer: the newest build beside the first. A change is said only
+      // when it is more than the two readings' errors allow by luck.
+      const first = walked[0];
+      const moved = (now, was, nowError, wasError) => {
+        if (Math.abs(now - was) <= 2 * Math.hypot(nowError || 0, wasError || 0)) return "";
+        return part(Math.abs(1 - now / was)) + (now < was ? " fewer" : " more");
+      };
+      const steps = walked.length > 1 ? moved(newest.steps, first.steps, newest.steps_error, first.steps_error) : "";
+      const work = walked.length > 1 && newest.instructions && first.instructions
+        ? moved(newest.instructions, first.instructions, newest.instructions_error, first.instructions_error) : "";
+      if (steps || work) {
+        document.getElementById("perf-path-say").textContent = "Since the build of " + day(first.built) + ", a game takes "
+          + [steps && steps + " steps", work && work + " processor instructions"].filter(Boolean).join(" and ") + ".";
+      }
+      // A column a build, from the second: one alone is the first tile. The
+      // blue part stands on nought and the orange on it, with the margin of
+      // their sum (two standard errors) as a line through its top.
+      const columns = (plot, width, rows, { tick, total, aria, tip }) => {
+        const height = 230, m = { l: 56, r: 14, t: 22, b: 24 }, n = rows.length;
+        const top = Math.max(...rows.map((r) => r.high + 2 * r.error));
         const unit = Math.pow(10, Math.floor(Math.log10(top))), step = [1, 2, 5, 10].map((k) => k * unit / 2).find((s) => top / s <= 5) || unit;
         const ceiling = Math.ceil(top / step) * step;
         const slot = (width - m.l - m.r) / n, bar = Math.min(24, Math.max(6, slot * 0.6));
         const x = (i) => m.l + (i + 0.5) * slot, y = (v) => m.t + (1 - v / ceiling) * (height - m.t - m.b);
         const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
-        root.setAttribute("aria-label", "The steps in one game at each reading: " + fmt(newest.steps) + " on " + day(newest.taken) + ", of which a walk as one step could save "
-          + fmt(newest.saved) + ". Every reading is in the table below.");
+        root.setAttribute("aria-label", aria);
         const grid = svg("g", { class: "res-grid" });
         for (let v = 0; v <= ceiling + 1e-9; v += step) {
           if (v) grid.append(svg("line", { x1: m.l, x2: width - m.r, y1: Math.round(y(v)) + 0.5, y2: Math.round(y(v)) + 0.5 }));
           const label = svg("text", { class: "res-tick", x: m.l - 6, y: y(v) + 3.5, "text-anchor": "end" });
-          label.textContent = fmt(v);
+          label.textContent = tick(v);
           root.append(label);
         }
         root.append(grid);
-        // A date under a column where it has room; the newest column's
-        // total is written over it.
-        let edge = -Infinity;
-        walked.forEach((r, i) => {
-          const words = day(r.taken), half = words.length * 3.1;
-          if (x(i) - half >= edge + 8) {
-            edge = x(i) + half;
-            const label = svg("text", { class: "res-tick", x: x(i), y: height - 7, "text-anchor": "middle" });
-            label.textContent = words;
-            root.append(label);
-          }
+        // A date under a column where it has room, the newest's first; the
+        // newest column's total is written over it.
+        let edge = Infinity;
+        for (let i = n - 1; i >= 0; i--) {
+          const words = day(rows[i].built), half = words.length * 3.1;
+          if (x(i) + half > edge - 8) continue;
+          edge = x(i) - half;
+          const label = svg("text", { class: "res-tick", x: x(i), y: height - 7, "text-anchor": "middle" });
+          label.textContent = words;
+          root.append(label);
+        }
+        rows.forEach((r, i) => {
           // Two parts, a gap of the surface between them, the top rounded.
-          const base = y(0), split = y(r.kept), peak = y(r.steps), gap = r.saved ? 2 : 0;
+          const base = y(0), split = y(r.low), peak = y(r.high), gap = r.high > r.low ? 2 : 0;
           const lower = svg("rect", { x: x(i) - bar / 2, y: split + gap / 2, width: bar, height: Math.max(0, base - split - gap / 2) });
           lower.style.fill = "var(--series)";
           root.append(lower);
-          if (r.saved) {
+          if (r.high > r.low) {
             const tall = Math.max(1, split - gap / 2 - peak), round = Math.min(4, tall, bar / 2);
             const left = x(i) - bar / 2, right = x(i) + bar / 2, foot = split - gap / 2;
             const upper = svg("path", { d: "M" + left + "," + foot + "V" + (peak + round) + "Q" + left + "," + peak + " " + (left + round) + "," + peak
@@ -2965,27 +2996,58 @@
             upper.style.fill = "var(--series-2)";
             root.append(upper);
           }
+          const high = y(r.high + 2 * r.error), low = y(r.high - 2 * r.error);
+          if (r.error && low - high >= 3) root.append(svg("path", { class: "perf-margin", fill: "none", d: "M" + (x(i) - 4) + "," + high + "h8m-4,0V" + low + "m-4,0h8" }));
           if (i === n - 1) {
-            const total = svg("text", { class: "perf-end", x: x(i), y: peak - 6, "text-anchor": "middle" });
-            total.textContent = fmt(r.steps);
-            root.append(total);
+            const label = svg("text", { class: "perf-end", x: x(i), y: high - 6, "text-anchor": "middle" });
+            label.textContent = total(r);
+            root.append(label);
           }
           const hitW = Math.min(slot, Math.max(bar, 24));
           const hit = svg("rect", { x: x(i) - hitW / 2, y: m.t, width: hitW, height: height - m.t - m.b, fill: "transparent" });
-          hit.addEventListener("pointermove", (event) => showTip(event, day(r.taken) + (r.build ? " · build " + r.build : ""), [
-            { value: fmt(r.steps), name: "steps in one game" },
-            { colour: "var(--series-2)", tall: true, value: fmt(r.saved), name: "a walk as one step could save" },
-            { colour: "var(--series)", tall: true, value: fmt(r.kept), name: "steps that stay" },
-          ]));
+          hit.addEventListener("pointermove", (event) => showTip(event, day(r.built) + (r.build ? " · build " + r.build : ""), tip(r)));
           hit.addEventListener("pointerleave", hideTip);
           root.append(hit);
         });
         root.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
         plot.replaceChildren(root);
-      });
-      document.getElementById("perf-path-note").textContent = (trail.setup ? "One game: " + text(trail.setup) + ". " : "")
-        + "A reading is the mean of " + fmt(newest.games) + " games on fixed seeds, so two builds are counted on the same worlds.";
+      };
+      const costs = walked.filter((r) => r.instructions && r.replay_instructions)
+        .map((r) => ({ ...r, low: r.replay_instructions, high: r.instructions, error: r.instructions_error || 0 }));
+      // Both are shown before either is drawn, so each has its width.
       document.getElementById("perf-path").hidden = false;
+      document.getElementById("perf-path-work").hidden = costs.length < 2;
+      document.getElementById("perf-path-kind").hidden = walked.length < 2;
+      if (walked.length > 1) {
+        const taken = walked.map((r) => ({ ...r, low: r.kept, high: r.steps, error: r.steps_error || 0 }));
+        const plot = document.getElementById("perf-path-plot");
+        watched(plot, (width) => columns(plot, width, taken, {
+          tick: fmt, total: (r) => fmt(r.steps),
+          aria: "The steps in one game on each build: " + fmt(newest.steps) + " on " + day(newest.built) + ", of which a walk as one step could save "
+            + fmt(newest.saved) + ". Every reading is in the table below.",
+          tip: (r) => [
+            { value: fmt(r.steps), name: "steps in one game" + (r.error ? ", ±" + fmt(2 * r.error) : "") },
+            { colour: "var(--series-2)", tall: true, value: fmt(r.saved), name: "a walk as one step could save" },
+            { colour: "var(--series)", tall: true, value: fmt(r.kept), name: "steps that stay" },
+          ],
+        }));
+        if (costs.length > 1) {
+          const second = document.getElementById("perf-path-work-plot"), last = costs[costs.length - 1];
+          watched(second, (width) => columns(second, width, costs, {
+            tick: (v) => (v ? fmt(v / 1e9) + " bn" : "0"), total: (r) => +(r.instructions / 1e9).toFixed(1) + " bn",
+            aria: "The processor instructions to play one game on each build: " + billions(last.instructions) + " on " + day(last.built) + ", of which "
+              + billions(last.replay_instructions) + " are the path alone. Every reading is in the table below.",
+            tip: (r) => [
+              { value: billions(r.instructions), name: "instructions to play it" },
+              { colour: "var(--series-2)", tall: true, value: billions(r.instructions - r.replay_instructions), name: "the agents deciding" },
+              { colour: "var(--series)", tall: true, value: billions(r.replay_instructions), name: "the path alone" },
+            ],
+          }));
+        }
+      }
+      document.getElementById("perf-path-note").textContent = (trail.setup ? "One game: " + text(trail.setup) + ". " : "")
+        + "A reading is the mean of " + fmt(newest.games) + " games on fixed seeds, so two builds are counted on the same worlds."
+        + (newest.steps_error ? " The line through a column’s top is the margin luck leaves." : "");
     }
 
     // ---- The fastest game on video.
@@ -3277,6 +3339,9 @@
     const three = (value) => Array.isArray(value) && value.length === 3 && value.every((v) => Number(v) > 0);
     const DAY_ISO = /^\d{4}-\d{2}-\d{2}$/;
     const CDAYS = (control && Array.isArray(control.days) ? control.days : []).filter((d) => d && DAY_ISO.test(String(d.day)) && three(d.p));
+    // The games of a computer with too much other work, by the day
+    // (`control_times.BUSY`): drawn, and in none of the figures.
+    const CBUSY = (control && Array.isArray(control.busy) ? control.busy : []).filter((d) => d && DAY_ISO.test(String(d.day)) && three(d.p));
     let drawControl = null;
     if (CDAYS.length && control.week && three(control.week.p)) {
       const week = control.week, first = control.first && three(control.first.p) ? control.first : null, newest = CDAYS[CDAYS.length - 1];
@@ -3347,6 +3412,7 @@
         + "A game counts when it was played to a victory, ours or a rival’s"
         + (all.games ? ": " + count(all.games) + (all.from && all.to ? ", " + days(all.from, all.to) : "") : "") + ". "
         + (control.min_games ? "A day is drawn from " + fmt(control.min_games) + " games. " : "")
+        + (CBUSY.length ? "The rings are the median of " + count(CBUSY.reduce((sum, d) => sum + Number(d.games), 0)) + " whose computer had at least 2.5 times the work it could do. They time that work, so no figure counts them. " : "")
         + "A game is timed by the harness’s own clock where its runs carry one" + (all.clocked ? " (" + count(all.clocked) + " so far)" : "")
         + ", and otherwise from the launch stamp in its tag to the stamp of its result."
         + (all.untimed ? " " + count(all.untimed) + " reloaded from an autosave before the clock have no time and are left out." : "");
@@ -3372,9 +3438,10 @@
         const points = CDAYS.filter((d) => measure.p(d));
         const n = points.length;
         if (!n) return;
-        const width = Math.max(280, plot.clientWidth), height = 310, m = { l: 48, r: 64, t: 14, b: 44 };
+        const width = Math.max(240, plot.clientWidth), height = 310, m = { l: 48, r: 64, t: 14, b: 44 };
         const inner = width - m.l - m.r, bottom = height - m.b;
-        const t0 = at(points[0].day), reach = Math.max(DAY_MS, at(points[n - 1].day) - t0);
+        const busy = CBUSY.filter((d) => measure.p(d) && d.day >= points[0].day);
+        const t0 = at(points[0].day), reach = Math.max(DAY_MS, at(points[n - 1].day) - t0, ...busy.map((d) => at(d.day) - t0));
         const across = (when) => m.l + ((when - t0) / reach) * inner;
         const x = (d) => across(at(d.day));
         // The axis holds every day's middle game with room to spare, and as
@@ -3464,6 +3531,12 @@
           trend.style.stroke = "var(--series-3)";
           root.append(trend);
         }
+        for (const d of busy) {
+          const ring = svg("circle", { class: "perf-busy", cx: x(d), cy: y(measure.p(d)[1]), r: 3.5, fill: "none", "stroke-width": 1.5 });
+          ring.style.stroke = "var(--muted)";
+          root.append(ring);
+        }
+        document.getElementById("perf-control-busy").hidden = !busy.length;
         // The newest day is the one point marked and named.
         const marker = (d, r) => {
           const dot = svg("circle", { cx: x(d), cy: y(measure.p(d)[1]), r, "stroke-width": 2 });
@@ -3504,6 +3577,8 @@
             ...(lately(d) ? [{ colour: "var(--series-3)", value: measure.words(lately(d)), name: "the median of " + count(d.lately[0]) + (Number(d.lately[3]) ? ", " + fmt(Math.max(d.lately[3], counted)) + " days" : "") }] : []),
             { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[0]), name: "one in ten faster" + (p[0] < loVal ? " (clipped)" : "") },
           ];
+          const slowed = busy.find((other) => other.day === d.day);
+          if (slowed) rows.push({ colour: "var(--muted)", value: measure.words(measure.p(slowed)[1]), name: count(slowed.games) + " on a busy computer, not counted" });
           if (cstate.measure === "turn") rows.push({ value: span(d.p[1]), name: "a game" });
           else if (three(d.a_turn)) rows.push({ value: turnTime(d.a_turn[1]), name: "a turn" });
           if (d.turns) rows.push({ value: fmt(d.turns), name: "turns in the median game" });
