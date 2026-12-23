@@ -961,7 +961,7 @@ impl Game {
             })
             .map(|(name, spec)| (spec.cost, Name::new(name)))
             .collect();
-        choices.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        choices.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         let gift = choices.into_iter().find_map(|(_, building)| {
             let item = Item::Building { building };
             self.can_produce(pid, cid, &item).then_some(item)

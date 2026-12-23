@@ -411,9 +411,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `GovernmentTierRequirement` as `government_tier`.
     // Then the Diplomatic Quarter pays 1 Favor for each foreign mission
     // (`DIPLOMATIC_QUARTER_EMBASSY_FAVOR` and `_DELEGATION_FAVOR`).
+    // Babylon's cities make 50% less Science (`TRAIT_CIVILIZATION_BABYLON`)
+    // in place of an invented +1 a city.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:7118786a26627755"
+        "fnv1a64:ce0f91325f66a237"
     );
 }
 

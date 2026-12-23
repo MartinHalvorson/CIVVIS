@@ -92,6 +92,28 @@ fn finish(game: &mut Game, city: u32, district: &str) {
 fn the_first_district_of_each_kind_brings_a_building_or_an_envoy() {
     let (mut game, city) = babylon("Babylon");
     game.cities.get_mut(&city).unwrap().pop = 12;
+    // Open ground to the third ring: an Encampment keeps off the first.
+    let home = game.cities[&city].pos;
+    let near: Vec<Pos> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| (1..=3).contains(&game.wdist(*pos, home)))
+        .collect();
+    for pos in near {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = "grassland".into();
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.wonder = None;
+        tile.owner_city = Some(city);
+        let owned = &mut game.cities.get_mut(&city).unwrap().owned_tiles;
+        if !owned.contains(&pos) {
+            owned.push(pos);
+        }
+    }
     for tech in ["writing", "astrology", "bronze_working"] {
         game.players[0].techs.insert(Name::new(tech));
     }
