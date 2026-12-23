@@ -4,8 +4,9 @@
 -- as `buy_cooldown`: 423 of them in 203 live games of 2026-12-11 to 12-23.
 --
 -- The orders below are the recorded ones of two games, put through the real
--- sell and buy arms: civvis-t12-20261222T183345Z t93-t106 (rival 2, Favor sale
--- answered with 2 Gold, then the luxury swap) and civvis-t12-20261222T181724Z
+-- sell and buy arms: civvis-t12-20261222T183345Z t93-t108 (rival 2, Favor sale
+-- answered with 2 Gold, then the luxury swap; and the Iron sale of t108 that
+-- the luxury ask of t106 refused) and civvis-t12-20261222T181724Z
 -- t135-t136 (rival 3, a Great Work ask that opened no session, then the swap).
 --
 -- What the wait must still stop: a second luxury ask inside three turns, a
@@ -187,7 +188,8 @@ local function fixture(opts)
 			if owner ~= 7 then
 				return opts.theirTable or { { ForType = 18, MaxAmount = 2, IsValid = true } }
 			end
-			return { { ForType = 31, MaxAmount = 3, IsValid = true } }
+			return { { ForType = 31, MaxAmount = 3, IsValid = true },
+				{ ForType = 43, MaxAmount = 20, IsValid = true } }
 		end,
 		CopyIncomingToOutgoingWorkingDeal = function() state.copied = true end,
 		AreWorkingDealsEqual = function() return state.dealsEqual end,
@@ -266,8 +268,14 @@ settle(2)
 ok, why = order(2, 100, "buy", "LUXURY_ANY;RESOURCE_TRUFFLES=1", 265)
 check("t100: the luxury swap is asked again (was buy_cooldown)", why, "buy_asked")
 settle(2)
-ok, why = order(2, 101, "sell", "FAVOR=130", 234)
-check("the Favor sale still waits after a luxury ask", why, "sell_cooldown")
+ok, why = order(2, 106, "buy", "LUXURY_ANY", 265)
+check("t106: a luxury is asked for again", why, "buy_asked")
+settle(2)
+ok, why = order(2, 108, "sell", "RESOURCE_IRON=10", 200)
+check("t108: ten Iron are offered two turns later (was sell_cooldown)", why, "sell_asked")
+settle(2)
+ok, why = order(2, 109, "sell", "FAVOR=130", 234)
+check("a second sale still waits for the first", why, "sell_cooldown")
 
 -- civvis-t12-20261222T181724Z, rival 3: the marker came from no deal at all.
 reset()
@@ -285,6 +293,12 @@ settle(2)
 ok, why, opened = order(2, 94, "buy", "LUXURY_ANY", 265)
 check("the same turn's second deal waits", why, "buy_cooldown")
 check("and opens nothing", opened, 0)
+
+reset()
+order(2, 94, "buy", "LUXURY_ANY", 265)
+settle(2)
+ok, why = order(2, 94, "sell", "FAVOR=93", 168)
+check("nor does a sale follow a luxury ask in one turn", why, "sell_cooldown")
 
 -- A deal still in flight is never overwritten.
 reset()

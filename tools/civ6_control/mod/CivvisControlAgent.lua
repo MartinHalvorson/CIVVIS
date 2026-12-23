@@ -14515,10 +14515,11 @@ CivvisTrade.paysStrategics = function(barter)
 end;
 
 -- Whether the retry wait on a rival comes from a luxury ask of an earlier
--- turn. That ask goes out on turn 4 of the deal week and the sale of our own
--- spares on turn 5, so it kept the sale from 497 of the 2,135 rivals who could
--- take one in 203 six-player live games (2026-12-11 to 12-23), and 164 of 742
--- sales priced nobody. A spare luxury sold for a median 251 Gold-equivalent.
+-- turn. That ask goes out on turn 4 of the deal week, the sale of our spare
+-- luxuries on turn 5 and the planner's resource sale on turn 0. In 203
+-- six-player live games (2026-12-11 to 12-23) it kept the first from 497 of the
+-- 2,135 rivals who could buy, and refused 516 of the second as
+-- `sell_cooldown`. A sale asks a different question, so it does not wait for it.
 CivvisTrade.heldByLuxury = function(other, turn)
 	local at = CivvisTrade.asked[other];
 	return at ~= nil and at ~= turn and at == CivvisTrade.asked["luxury:" .. tostring(other)];
@@ -15066,7 +15067,7 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 			or DiplomacyManager.FindOpenSessionID(pid, other) ~= nil
 			or (trade.quarantinedUntil(other) or -1) >= turn
 			or (turn - (trade.asked[other] or -9999) < retry
-				and not (market.luxury and trade.heldByLuxury(other, turn)))
+				and not trade.heldByLuxury(other, turn))
 			or (not commit and turn - (probeAsked[other] or -9999) < retry) then
 		return false;
 	end
@@ -20662,7 +20663,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "sell_host_pending";
 		end
 		local asked = trade.asked[subject];
-		if asked ~= nil and (turn - asked) < (cfg.TradeRetryTurns or 3) then
+		if asked ~= nil and (turn - asked) < (cfg.TradeRetryTurns or 3)
+				and not trade.heldByLuxury(subject, turn) then
 			return false, "sell_cooldown";
 		end
 		local wanted = {};
