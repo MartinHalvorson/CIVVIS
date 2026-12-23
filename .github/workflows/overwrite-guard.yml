@@ -49,6 +49,13 @@ jobs:
       # becoming required).
       - uses: actions/checkout@v4
         with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           # Blame needs full ancestry, not every historical native-capture
           # blob. Match quality.yml: fetch blamed contents lazily so a large
           # archive history cannot exhaust the job before the audit runs.
