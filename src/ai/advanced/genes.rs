@@ -3283,7 +3283,9 @@ pub const GENES: &[Gene] = &[
     // opening buys that tile above the upkeep floor once a turn, at peace.
     // See `advanced/gold_buys_the_production_tile.rs`.
     Gene { tag: "gold-buys-the-production-tile", field: "gold_buys_the_production_tile", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_buys_the_production_tile, disable: AdvancedAi::disable_gold_buys_the_production_tile },
-    // The production-first agent's opening; see `advanced/production_first.rs`.
+    // ProdMaxxer's opening (`strategies::ROSTER`, `foundry`): builds, Builders and
+    // research by payback until turn 120, then Science. See
+    // `advanced/production_first.rs`.
     Gene { tag: "production-first", field: "production_first", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first, disable: AdvancedAi::disable_production_first },
     // Refine an existing emergency land defender; see `advanced/spears_answer_the_horse.rs`.
     Gene { tag: "spears-answer-the-horse", field: "spears_answer_the_horse", kind: Kind::OptIn, enable: AdvancedAi::enable_spears_answer_the_horse, disable: AdvancedAi::disable_spears_answer_the_horse },

@@ -2489,7 +2489,9 @@ impl AdvancedAi {
         /// Opt-in gene `gold-buys-the-production-tile`; see
         /// [`Self::gold_buys_the_production_tile`].
         gold_buys_the_production_tile => enable_gold_buys_the_production_tile, disable_gold_buys_the_production_tile;
-        /// Opt-in gene `production-first`; see `advanced/production_first.rs`.
+        /// Until turn 120 of an Online game build, train and study whatever
+        /// pays for itself soonest, counted in Production, then play for
+        /// Science. See `advanced/production_first.rs`.
         production_first => enable_production_first, disable_production_first;
         /// Prefer a timely anti-cavalry defender against a visible mounted threat.
         spears_answer_the_horse => enable_spears_answer_the_horse, disable_spears_answer_the_horse;
