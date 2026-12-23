@@ -102,7 +102,7 @@ impl AdvancedAi {
         }
         let turns = |civic| {
             let boost = if Self::boost_in_hand(g, pid, civic, false) {
-                Self::boost_frac(g, civic, false)
+                Self::boost_frac(g, pid, civic, false)
             } else {
                 0.0
             };

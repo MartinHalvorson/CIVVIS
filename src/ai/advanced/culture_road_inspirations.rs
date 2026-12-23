@@ -290,7 +290,7 @@ impl AdvancedAi {
             .filter(|goal| !g.players[pid].techs.contains(&Name::new(goal)))
             .any(|goal| self.tech_leads_to(g, tech, goal));
         on_lane
-            || Self::boost_frac(g, civic, false) * g.civic_cost(civic)
+            || Self::boost_frac(g, pid, civic, false) * g.civic_cost(civic)
                 >= ROAD_TECH_VALUE_SHARE * g.tech_cost(tech)
     }
 
@@ -326,7 +326,8 @@ impl AdvancedAi {
                     && self.culture_road_tech_due(g, pid, tech, civic.as_str()))
                 .then(|| {
                     (
-                        Self::boost_frac(g, civic.as_str(), false) * g.civic_cost(civic.as_str()),
+                        Self::boost_frac(g, pid, civic.as_str(), false)
+                            * g.civic_cost(civic.as_str()),
                         Name::new(tech),
                         *civic,
                     )

@@ -358,7 +358,7 @@ impl AdvancedAi {
             if short - queued != 1 {
                 continue;
             }
-            let value = Self::boost_frac(g, tech.as_str(), true) * g.tech_cost(tech.as_str());
+            let value = Self::boost_frac(g, pid, tech.as_str(), true) * g.tech_cost(tech.as_str());
             // In research, the step must land before the technology does, or
             // the host never credits the boost.
             let deadline = if g.players[pid].research.as_deref() == Some(tech.as_str()) {

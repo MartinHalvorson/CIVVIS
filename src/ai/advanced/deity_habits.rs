@@ -105,10 +105,15 @@ impl AdvancedAi {
         let reach = g.world_era + EUREKA_CHASE_ERA_REACH;
         let mut chases = Vec::new();
         let trees = [
-            (&g.rules.techs, &player.techs, &player.boosted_techs),
-            (&g.rules.civics, &player.civics, &player.boosted_civics),
+            (&g.rules.techs, &player.techs, &player.boosted_techs, true),
+            (
+                &g.rules.civics,
+                &player.civics,
+                &player.boosted_civics,
+                false,
+            ),
         ];
-        for (specs, known, boosted) in trees {
+        for (specs, known, boosted, techs) in trees {
             for (node, spec) in specs.iter() {
                 let Some(boost) = spec.boost.as_ref() else {
                     continue;
@@ -134,7 +139,7 @@ impl AdvancedAi {
                     continue;
                 }
                 let research =
-                    g.game_speed.scale(spec.cost) * boost.percent.unwrap_or(40.0) / 100.0;
+                    g.game_speed.scale(spec.cost) * g.boost_share(pid, node.as_str(), techs);
                 chases.push(EurekaChase {
                     node: *node,
                     trigger: boost.trigger.clone(),
@@ -338,6 +343,32 @@ mod tests {
         ring.into_iter()
             .next()
             .expect("an owned land tile beside the capital")
+    }
+
+    /// Babylon's Eureka is the whole technology, so a chase for one is worth
+    /// all of its cost; its Inspirations are worth what anyone's are.
+    #[test]
+    fn babylon_chases_a_eureka_for_the_whole_technology() {
+        let (mut game, _cid, _home) = capital_board(41_003);
+        game.players[0].techs.insert(name!("mining"));
+        game.players[0].civ = "Rome".into();
+        let rome = AdvancedAi::new().eureka_chases(&game, 0);
+        game.players[0].civ = "Babylon".into();
+        let babylon = AdvancedAi::new().eureka_chases(&game, 0);
+        assert_eq!(rome.len(), babylon.len());
+        let mut eurekas = 0;
+        let mut inspirations = 0;
+        for (theirs, ours) in rome.iter().zip(babylon.iter()) {
+            assert_eq!(theirs.node, ours.node);
+            if let Some(tech) = game.rules.techs.get(&ours.node) {
+                assert_eq!(ours.research, game.game_speed.scale(tech.cost));
+                eurekas += 1;
+            } else {
+                assert_eq!(ours.research, theirs.research);
+                inspirations += 1;
+            }
+        }
+        assert!(eurekas > 0 && inspirations > 0);
     }
 
     /// The table both eureka genes read: with Mining known and Masonry

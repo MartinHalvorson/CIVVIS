@@ -106,7 +106,7 @@ impl AdvancedAi {
                 if player.research.as_deref() == Some(tech) {
                     (g.tech_cost(tech) - player.research_progress).max(0.0)
                 } else if Self::boost_in_hand(g, pid, tech, true) {
-                    g.tech_cost(tech) * (1.0 - Self::boost_frac(g, tech, true))
+                    g.tech_cost(tech) * (1.0 - Self::boost_frac(g, pid, tech, true))
                 } else {
                     g.tech_cost(tech)
                 }
@@ -463,7 +463,8 @@ impl AdvancedAi {
                     })
                     .map(|(tech, _)| {
                         (
-                            Self::boost_frac(g, tech.as_str(), true) * g.tech_cost(tech.as_str()),
+                            Self::boost_frac(g, pid, tech.as_str(), true)
+                                * g.tech_cost(tech.as_str()),
                             *tech,
                         )
                     })

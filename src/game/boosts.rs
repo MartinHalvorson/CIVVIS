@@ -671,6 +671,23 @@ impl Game {
         (self.civic_cost(civic.as_str()) - progress).max(0.0)
     }
 
+    /// The share of a node's cost its boost pays `pid`, before
+    /// `node_boost_credit`'s recipient bonuses and rounding: the row's own
+    /// percentage, 40 for a node with no boost row, and all of a technology
+    /// for Babylon.
+    pub(crate) fn boost_share(&self, pid: usize, node: &str, techs: bool) -> f64 {
+        if techs && self.eurekas_pay_in_full(pid) {
+            return 1.0;
+        }
+        let tree = if techs {
+            &self.rules.techs
+        } else {
+            &self.rules.civics
+        };
+        let percent = tree[node].boost.as_ref().and_then(|b| b.percent);
+        percent.unwrap_or(40.0) / 100.0
+    }
+
     /// Price a boost for its recipient, including grants from huts and
     /// Great People on nodes with no ordinary boost row.
     pub(crate) fn node_boost_credit(&self, pid: usize, node: Name, techs: bool) -> f64 {

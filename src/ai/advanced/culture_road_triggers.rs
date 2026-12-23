@@ -216,7 +216,7 @@ impl AdvancedAi {
                     continue;
                 }
                 let value =
-                    Self::boost_frac(g, civic.as_str(), false) * g.civic_cost(civic.as_str());
+                    Self::boost_frac(g, pid, civic.as_str(), false) * g.civic_cost(civic.as_str());
                 let choice = g
                     .player_city_ids(pid)
                     .into_iter()

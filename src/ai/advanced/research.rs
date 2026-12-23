@@ -1660,7 +1660,7 @@ impl AdvancedAi {
             .filter(|tech| player.boosted_techs.contains(tech))
             .filter_map(|tech| {
                 let remaining =
-                    g.tech_cost(tech.as_str()) * (1.0 - Self::boost_frac(g, &tech, true));
+                    g.tech_cost(tech.as_str()) * (1.0 - Self::boost_frac(g, pid, &tech, true));
                 (remaining <= science * BOOSTED_BARGAIN_V2_TURNS
                     && self.tech_value(g, pid, &tech, strategy) + f64::EPSILON >= value_floor)
                     .then(|| (self.tech_value(g, pid, &tech, strategy), remaining, tech))

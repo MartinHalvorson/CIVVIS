@@ -177,15 +177,15 @@ impl AdvancedAi {
         if !self.boost_first_research || !Self::boost_in_hand(g, pid, node, techs) {
             return 1.0;
         }
-        Self::boost_discount_scale(g, node, techs)
+        Self::boost_discount_scale(g, pid, node, techs)
     }
 
     /// What a node's boost buys under the `sqrt(cost)` divisor, read without
     /// asking whether it is in hand or whether any gene is on: `1 / (1 -
     /// frac).sqrt()`, capped at `BOOST_SCALE_CAP`. Version one applies it
     /// inside the value functions; version two applies it in the argmax.
-    pub(super) fn boost_discount_scale(g: &Game, node: &str, techs: bool) -> f64 {
-        let frac = Self::boost_frac(g, node, techs).clamp(0.0, 0.99);
+    pub(super) fn boost_discount_scale(g: &Game, pid: usize, node: &str, techs: bool) -> f64 {
+        let frac = Self::boost_frac(g, pid, node, techs).clamp(0.0, 0.99);
         (1.0 / (1.0 - frac).sqrt()).min(BOOST_SCALE_CAP)
     }
 
@@ -200,17 +200,9 @@ impl AdvancedAi {
         }
     }
 
-    /// Nominal fraction before recipient bonuses and rounding in
-    /// `Game::node_boost_credit`. Use the row's own percentage, or the
-    /// shipped 40 for a node with no boost row that was granted one anyway (a
-    /// goody hut, a Great Scientist, a stolen boost).
-    pub(super) fn boost_frac(g: &Game, node: &str, techs: bool) -> f64 {
-        let percent = if techs {
-            g.rules.techs[node].boost.as_ref().and_then(|b| b.percent)
-        } else {
-            g.rules.civics[node].boost.as_ref().and_then(|b| b.percent)
-        };
-        percent.unwrap_or(40.0) / 100.0
+    /// `Game::boost_share` as the planner spells it.
+    pub(super) fn boost_frac(g: &Game, pid: usize, node: &str, techs: bool) -> f64 {
+        g.boost_share(pid, node, techs)
     }
 
     /// `boost_wait_research_2`: what to subtract from a node whose boost is

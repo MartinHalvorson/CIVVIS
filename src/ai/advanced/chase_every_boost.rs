@@ -258,7 +258,7 @@ impl AdvancedAi {
         if study_left <= 0.0 {
             return None;
         }
-        let payout = g.game_speed.scale(base_cost) * boost.percent.unwrap_or(40.0) / 100.0;
+        let payout = g.game_speed.scale(base_cost) * g.boost_share(pid, node, techs);
         let study_turns = study_left / Self::research_rate(g, pid, techs);
         // A boost can only save the research still outstanding. Near the end
         // of a study the nominal 40% is not a reason to buy a costly trigger.
