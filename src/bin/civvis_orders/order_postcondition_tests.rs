@@ -2870,6 +2870,67 @@ fn writing_evacuation_requires_source_empty_and_exact_destination_inventory() {
 }
 
 #[test]
+fn writing_evacuation_survives_capture_only_with_the_work_in_the_requested_slot() {
+    let work = civvis::mirror::StateGreatWork {
+        kind: "GREATWORK_SHELLEY_1".into(),
+        object: "GREATWORKOBJECT_WRITING".into(),
+        building: "BUILDING_AMPHITHEATER".into(),
+        slot: 0,
+        ..Default::default()
+    };
+    let mut before = frame(191);
+    let mut source = city(10, 12, 15, None);
+    source.great_works = Some(vec![work.clone()]);
+    let mut dest = city(20, 9, 14, None);
+    dest.great_works = Some(vec![]);
+    before.cities = vec![source, dest.clone()];
+    let rescue = order(
+        "writing_evacuation",
+        Some(10),
+        Some(&work.kind),
+        Some((20, 1)),
+    );
+    let mut after = frame(192);
+    let mut arrived = work;
+    arrived.slot = 1;
+    dest.great_works = Some(vec![arrived]);
+    after.cities.push(dest);
+    // A city absent from the new frame alone does not prove capture.
+    assert_eq!(
+        check(&rescue, &before, &after, &[]),
+        failed("museum_not_ours")
+    );
+    after.rivals.push(StateRival {
+        cities: vec![city(300, 12, 15, None)],
+        ..Default::default()
+    });
+    assert_eq!(check(&rescue, &before, &after, &[]), Verdict::Verified);
+    let rejected = |snapshot: &StateSnapshot| {
+        assert_ne!(check(&rescue, &before, snapshot, &[]), Verdict::Verified);
+    };
+    let mut other = after.clone();
+    other.rivals[0].cities[0].x += 1;
+    rejected(&other);
+    let mut stale = after.clone();
+    stale.turn += 1;
+    rejected(&stale);
+    let mut ours = after.clone();
+    ours.cities.push(city(11, 12, 15, None));
+    rejected(&ours);
+    let mut wrong = after.clone();
+    wrong.cities[0].great_works.as_mut().unwrap()[0].slot = 0;
+    rejected(&wrong);
+    let mut wrong = after.clone();
+    wrong.cities[0].great_works.as_mut().unwrap()[0].kind = "GREATWORK_SHELLEY_2".into();
+    rejected(&wrong);
+    let mut wrong = after.clone();
+    wrong.cities[0].great_works.as_mut().unwrap()[0].object = "GREATWORKOBJECT_MUSIC".into();
+    rejected(&wrong);
+    after.cities[0].great_works = None;
+    rejected(&after);
+}
+
+#[test]
 fn palace_rehang_is_verified_when_the_work_left_the_palace_for_its_slot() {
     let work = |building: &str, slot: i32| civvis::mirror::StateGreatWork {
         kind: "GREATWORK_BABYLON_RUMI_1".into(),
