@@ -53,7 +53,7 @@ fn coastal_cliffs_are_unmistakable_escarpments_in_both_strategic_views() {
     assert!(cliffs.contains("[[.19, -.34], [.50, .24], [.81, -.27]]"));
 
     let planet = function_source("function drawPlanetStrategicCliffs");
-    assert!(planet.contains("drawCliffEscarpments(groups.byWeight.values());"));
+    assert!(planet.contains("drawCliffEscarpments(planetGroupsInOrder(groups));"));
     assert!(
         INDEX.contains("drawCliffEscarpments([{cliffs: cliffEscarpments, weight:1, alpha:1}]);"),
         "the flat strategic renderer must use the same clear cliff vocabulary"
