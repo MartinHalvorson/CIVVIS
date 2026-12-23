@@ -80,6 +80,15 @@ impl AdvancedAi {
         if eta + 6.0 >= Self::science_support_horizon(g, pid) {
             return None;
         }
+        // Expansion2_Projects.xml:32,72. After the Moon Landing a working
+        // Spaceport cannot quote Mars until Nanotechnology. Use the gap to
+        // prepare the Society in a different city, never to order Mars.
+        let awaiting_mars_tech = g.players[pid]
+            .science_projects
+            .contains("launch_moon_landing")
+            && !g.players[pid]
+                .techs
+                .contains(&crate::name!("nanotechnology"));
         let builders = g.player_unit_ids(pid);
         let (charges, launch) = cities
             .iter()
@@ -92,7 +101,7 @@ impl AdvancedAi {
                     return None;
                 }
                 // A native queue gives an unfinished pad its actual ETA. An
-                // operating pad must expose a real serial project quote.
+                // operating pad needs a launch quote outside the tech gap.
                 let pos = match city.queue.first() {
                     Some(head @ Item::District { district, pos })
                         if g.district_family(*district) == "spaceport" =>
@@ -101,20 +110,24 @@ impl AdvancedAi {
                         *pos
                     }
                     _ => {
-                        if !LAUNCHES.iter().any(|project| {
-                            Self::royal_society_native_turns(
-                                g,
-                                id,
-                                &Item::Project {
-                                    project: Name::new(project),
-                                },
-                                f64::MAX,
-                            )
-                            .is_some()
-                        }) {
+                        let pos =
+                            g.city_district_family_position(city, crate::name!("spaceport"))?;
+                        if !awaiting_mars_tech
+                            && !LAUNCHES.iter().any(|project| {
+                                Self::royal_society_native_turns(
+                                    g,
+                                    id,
+                                    &Item::Project {
+                                        project: Name::new(project),
+                                    },
+                                    f64::MAX,
+                                )
+                                .is_some()
+                            })
+                        {
                             return None;
                         }
-                        g.city_district_family_position(city, crate::name!("spaceport"))?
+                        pos
                     }
                 };
                 if !g.host_observed.contains(&pos)
