@@ -1232,30 +1232,46 @@ pub(super) fn turns_left(
 /// [`LATEST_START_ERA`], a turn limit past the speed's own
 /// ([`LONGER_TURN_LIMIT`]) or short of it ([`SHORTER_TURN_LIMIT`]), a map
 /// [`MAP_SIZES_SMALLER`] sizes smaller or [`MAP_SIZES_LARGER`] larger
-/// (`docs/eval/2026-12-23-victory-clock-live-games.md`). The engine's own
-/// games only: no mirrored game was recorded with any of them.
+/// (`docs/eval/2026-12-23-victory-clock-live-games.md`). One of the three
+/// at a time, as those games were played, and in the engine's own games
+/// only: no mirrored game was recorded with any of them.
 fn stock_setup(g: &Game) -> bool {
-    let own = !is_mirror(g);
     let limit = g.game_speed.turn_limit();
-    let limit_kept = g.max_turns == limit
-        || (own && LONGER_TURN_LIMIT && g.max_turns > limit)
-        || (own && SHORTER_TURN_LIMIT && g.max_turns < limit);
     let sizes = &crate::setup::CIV6_MAP_SIZES;
     let place = |size: &crate::setup::MapSize| sizes.iter().position(|other| other.id == size.id);
     let due = place(crate::setup::MapSize::for_players(seats(g)));
     let dealt = crate::setup::MapSize::from_dimensions(g.map.width, g.map.height).and_then(place);
-    let size_kept = match (dealt, due) {
-        (Some(dealt), Some(due)) if dealt < due => own && due - dealt <= MAP_SIZES_SMALLER,
-        (Some(dealt), Some(due)) => dealt == due || (own && dealt - due <= MAP_SIZES_LARGER),
-        _ => false,
+    let (Some(dealt), Some(due)) = (dealt, due) else {
+        return false;
     };
-    (g.start_era == 0 || (own && g.start_era <= LATEST_START_ERA))
-        && limit_kept
+    // Each thing of the player's own: whether it is set, and whether the
+    // fit is carried as far as it is set.
+    let own = [
+        (g.start_era != 0, g.start_era <= LATEST_START_ERA),
+        (
+            g.max_turns != limit,
+            if g.max_turns > limit {
+                LONGER_TURN_LIMIT
+            } else {
+                SHORTER_TURN_LIMIT
+            },
+        ),
+        (
+            dealt != due,
+            if dealt < due {
+                due - dealt <= MAP_SIZES_SMALLER
+            } else {
+                dealt - due <= MAP_SIZES_LARGER
+            },
+        ),
+    ];
+    let set = own.iter().filter(|(set, _)| *set).count();
+    let carried = own.iter().all(|(set, carried)| !set || *carried);
+    (set == 0 || (set == 1 && carried && !is_mirror(g)))
         && g.required_victory_types <= 1
         && g.mercy_rule.is_none()
         && g.seat_cheat_levels.is_empty()
         && g.players.iter().all(|p| p.team.is_none())
-        && size_kept
 }
 
 /// Whether the fitted clocks speak for this game: one set up as the recorded

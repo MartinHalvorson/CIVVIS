@@ -321,6 +321,25 @@ fn the_fit_speaks_only_for_a_game_set_up_as_the_recorded_ones_were() {
     assert_eq!(played_long.game_speed.turn_limit(), 250);
     assert_eq!(fitted_for(&played_long), LONGER_TURN_LIMIT);
     assert!(!fitted_for(&mirrored(played_long)));
+    // Two things of the player's own at once: no recorded game had both,
+    // so the fit speaks for neither, however far each is carried alone.
+    let larger = &sizes[small + 1];
+    let options = |era: usize, limit: u32, size: &crate::setup::MapSize| GameOptions {
+        speed: "online".into(),
+        difficulty: "prince".into(),
+        start_era: era,
+        ..GameOptions::new(6, size.width, size.height, 914_356_900, limit, 0)
+    };
+    for (era, limit, size) in [
+        (1, 250, larger),
+        (1, 400, &sizes[small]),
+        (0, 400, larger),
+        (1, 400, larger),
+    ] {
+        let both = Game::new_with(options(era, limit, size));
+        assert_eq!((both.start_era, both.max_turns), (era, limit));
+        assert!(!fitted_for(&both), "era {era}, {limit} turns, {}", size.id);
+    }
     let two_victories = Game::new_with(GameOptions {
         required_victory_types: 2,
         ..stock()
