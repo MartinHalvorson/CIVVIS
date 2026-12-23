@@ -2097,6 +2097,35 @@ stretched one is a little soft until the camera rests.
 `beta/frame_budget_test.py` counts the paints: none of the ground in ten frames
 of a walk or four of a drag, and one for everything else that asks.
 
+## Flags at the globe's edge were cut out by the canvas (2026-12-22)
+
+On a lean page the graphics processor draws the globe's units in one go
+(`planetGpuOverlayFlush`), but for a fifth of them. A unit alone on its tile is
+cut to the tile where that is narrower than the flag, as tiles are toward the
+globe's edge, and only the page's canvas could cut. So 23 flags a frame, each
+with its own clip and some with a health bar, were painted there, on every frame
+the globe turned: 55 of the 65 drawings left on that canvas between turns.
+
+The shader cuts them now. The corners of the tile go beside the flag
+(`planetGpuOverlayCutTo`), and a pixel is inked by how far it is inside the
+nearest side, which is what the canvas's own smooth edge comes to: on one frame
+drawn both ways some 800 pixels differ, by 32 levels of 256 at most. A flag of
+over 10 pixels' radius, a tile of over six corners and a unit on a natural
+wonder are still the canvas's.
+
+Lean home page served from disk, the page's thread held to a quarter of an M5
+Max, five pairs over the same turns of two games (the middle page before, and
+the middle of the five differences):
+
+| | before | saved |
+|---|---|---|
+| the map, in a frame between turns | 6.1 ms | 0.3 ms |
+| the map, in a turn's frame | 19.9 ms | 1.8 ms |
+| the graphics process, 6.5 s of play | 609 ms | 61 ms |
+
+The last is what a small laptop waits for. The flags' pictures were also tried
+in coarser sizes, 1.6 times apart for 1.25: a third fewer of them, and no gain.
+
 ## A flat turn waited for its own nameplates (2026-12-22)
 
 A watched flat world plays a turn in one paint, and that paint is most of the
