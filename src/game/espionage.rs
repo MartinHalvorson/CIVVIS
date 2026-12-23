@@ -41,26 +41,15 @@ impl Game {
 
     /// How many espionage agents a player actually has.
     ///
-    /// ⚠ TWO REPRESENTATIONS, AND THE LIVE BRIDGE ONLY EVER FILLS THE SECOND.
-    /// A native CIVVIS Spy is a `self.spies` entry and NOTHING ELSE — the
-    /// production arm inserts it and returns before `place_new_unit`, so
-    /// `self.units` never holds one. Civilization VI has no such split: a Spy
-    /// there is an ordinary `UNIT_SPY`, which is what the mirror imports, so
-    /// `self.spies` stays empty for the whole of a live game.
+    /// Native production adds an entry to `self.spies` and returns before
+    /// `place_new_unit`. The mirror imports `UNIT_SPY` into `self.units`, then
+    /// `seat_live_spies` copies each of our Spies into the agent map so it
+    /// can take missions. Taking the maximum also works before seating and
+    /// counts the two representations of a seated Spy only once.
     ///
-    /// Everything that asks "am I at spy capacity" read only `self.spies`, so
-    /// in a live game the answer was **always zero**. Measured across the 23
-    /// completed Civilization VI runs of 2026-08-07/08: `UNIT_SPY` is the
-    /// **second most-requested production item in the fleet**, 550 of 5,618
-    /// orders (**9.8% of every production decision**), and **458 of them
-    /// (84%) were refused as unplayable** — while the empire visibly held one
-    /// to four Spies at the time. Each refusal throws that city's production
-    /// back to the control mod's fallback ladder, which is the ladder that
-    /// builds warriors.
-    ///
-    /// Taking the maximum is correct in both worlds and cannot over-count: a
-    /// native game contributes 0 from the unit census, a live game
-    /// contributes 0 from the agent map.
+    /// Before the mirror seated agents, an agent-only count missed every
+    /// live Spy. Across 23 games on 2026-08-07/08 the host refused 458 of
+    /// 550 Spy orders while the empire already held one to four Spies.
     pub fn spy_agents(&self, pid: usize) -> usize {
         let agents = self.spies.values().filter(|spy| spy.owner == pid).count();
         let units = self

@@ -5252,13 +5252,14 @@ fn blocked_production_from(
 /// Keep the production block and the AI's count of remaining Spy slots in
 /// agreement, including for leaders who earn a slot outside the civic tree.
 fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>) {
+    use crate::game::MIRRORED_SEAT;
     // Each rebuild and sync replaces blocked_production with the host's
     // current refusals before seating the Spies. Only add a capacity block.
     // Removing a block here would undo an actual refusal in that city.
     let held = game
         .spies
         .values()
-        .filter(|spy| spy.owner == 0 && spy.captured_by.is_none())
+        .filter(|spy| spy.owner == MIRRORED_SEAT && spy.captured_by.is_none())
         .count() as i64;
     game.observed_spy_capacity = capacity.filter(|&limit| limit >= 0);
     if game.observed_spy_capacity.is_some_and(|limit| held < limit) {
@@ -5270,7 +5271,7 @@ fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>
     };
     let key = crate::game::Game::production_block_key(&spy);
     let mut blocked = Arc::unwrap_or_clone(std::mem::take(&mut game.blocked_production));
-    for city in game.player_city_ids(0) {
+    for city in game.player_city_ids(MIRRORED_SEAT) {
         blocked.entry(city).or_default().insert(key.clone());
     }
     // Replacing rather than mutating directly also invalidates a previously cached menu.
