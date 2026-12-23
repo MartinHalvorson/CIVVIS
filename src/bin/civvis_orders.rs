@@ -6958,6 +6958,10 @@ fn decide(
     if let Some(swap) = native_plot_swap::choose(snapshot, state, &orders) {
         orders.push(swap);
     }
+    let retargeted = host_order_refusals.retarget_city_strikes(mirror_state, state, &mut orders);
+    if retargeted > 0 {
+        note_bits.push(format!("city_strike_retargeted={retargeted}"));
+    }
     let (mut orders, refused_before, asks_spared) =
         withhold_refused_orders_sparing(orders, state, host_order_refusals, |order, reason| {
             (friendship_lands && order.kind == "friendship")
