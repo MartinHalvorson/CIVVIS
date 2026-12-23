@@ -1017,6 +1017,45 @@ Tried the same day and left out:
 - WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
   the same worlds. Not worth a browser requirement.
 
+## Watching one civilization repainted the ground it could see (2026-12-22)
+
+"Watch as" a civilization ran a slow computer at 9 frames a second. Of a turn
+of 110 ms, 46 went to the painted ground: 300 cells a turn against 30 in the
+global view, most of them on turns that changed no land at all. Whenever a cell
+came into sight or left it, it was painted again with its six neighbours.
+
+The terrain is not in that picture; the graphics processor dims it. In it are
+the inks above the terrain, and seven of them fade out of sight: roads, coasts,
+cliffs, rivers, ice, volcanic soil and fallout. Each is drawn by one cell with
+that cell's own sight.
+
+**The change** (`planetGpuMapDirtyCells`, `web/assets/app.js`):
+
+- Sight repaints a cell only if it carries such an ink
+  (`planetGpuMapSightShows`), without its neighbours. A cliff takes the water
+  it stands in along (its foot is .3 of a cell out).
+- A tile that is found repaints a neighbour only if that one's ink looks across
+  to it (`planetGpuMapFoundShows`).
+- Two old flaws of a pixel or thirty, seen while comparing: a patch asks .35 of
+  a cell round it for ink, not .25, because of that cliff foot; and groups of
+  roads, cliffs and rivers are laid in one fixed order, since a patch met them
+  in another order than a whole face and put the other cliff on top.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, three
+pairs alternating, five seconds after pressing "Watch as":
+
+| | before | after |
+|---|---|---|
+| cells painted a turn, and the time for it | 305, 46 ms | 62, 21 ms |
+| frames a second | 8.8 | 12.2 |
+| turns a second | 8.7 | 10.8 |
+
+After 25 turns and more of moving sight the globe differs from a fresh painting
+as little as before: edges, 2 of 255 on average.
+
+`beta/globe_patches_test.py` holds which cell each ink takes along, and fails
+when an ink that fades is added without telling `planetGpuMapSightShows`.
+
 ## In a zoom the globe only moved when a turn did (2026-12-22)
 
 A frame counter counts refreshes, not pictures. On a slow computer at Max speed
