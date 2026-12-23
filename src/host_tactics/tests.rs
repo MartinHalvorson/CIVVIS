@@ -627,3 +627,82 @@ fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
     train_siege(&mut g, 1, &host_elsewhere, &mut peace);
     assert_eq!(peace.siege_queued, 0);
 }
+
+#[test]
+fn the_census_counts_city_attacks_by_ships_even_if_a_ship_sinks() {
+    let mut g = field();
+    let city = at(9, 6);
+    g.found_city_for(0, city, None);
+    let ship = g.spawn_unit("galley", 1, at(10, 6));
+    let soldier = g.spawn_unit("warrior", 1, at(8, 6));
+    let host = HostTactics {
+        seed: 7,
+        victims: vec![0],
+        gate: false,
+        rates: RHAI_RATES,
+    };
+    g.turn = 100;
+    let watch = Watch::begin(&g, 1, &host);
+    assert!(watch.rows.iter().all(|row| row.uid != ship));
+    g.log.push(
+        1,
+        Action::Attack {
+            unit: ship,
+            target: city,
+        },
+    );
+    g.remove_unit(ship);
+    g.log.push(
+        1,
+        Action::Attack {
+            unit: soldier,
+            target: city,
+        },
+    );
+    g.log.push(
+        1,
+        Action::Attack {
+            unit: soldier,
+            target: at(7, 6),
+        },
+    );
+    let mut census = TacticsCensus::default();
+    watch.finish(&g, 1, &mut census);
+    // The chair may declare war inside its turn, after the watch opens.
+    g.turn = 101;
+    g.at_war.clear();
+    let watch = Watch::begin(&g, 1, &host);
+    assert!(watch.rows.is_empty());
+    let plane = g.spawn_unit("bomber", 1, at(10, 6));
+    g.log.push(
+        1,
+        Action::AirStrike {
+            unit: plane,
+            target: city,
+        },
+    );
+    let frigate = g.spawn_unit("frigate", 1, at(10, 7));
+    for _ in 0..2 {
+        g.log.push(
+            1,
+            Action::Ranged {
+                unit: frigate,
+                target: city,
+            },
+        );
+    }
+    g.log.push(
+        1,
+        Action::Attack {
+            unit: soldier,
+            target: city,
+        },
+    );
+    watch.finish(&g, 1, &mut census);
+    let report = census.report();
+    assert_eq!(report["naval share of city strikes"], [3.0, 6.0]);
+    assert_eq!(
+        report["naval share of city strikes through turn 100"],
+        [1.0, 2.0]
+    );
+}

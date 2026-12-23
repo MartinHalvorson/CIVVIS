@@ -1311,9 +1311,15 @@ struct Watched {
 /// The census's view of a chair's turn: taken at the start, closed at the end.
 struct Watch {
     rows: Vec<Watched>,
+    /// City attacks are counted across domains, separately from the
+    /// land-only fit. A ship can be lost in the attack it makes.
+    ships: BTreeSet<u32>,
+    turn: u32,
     /// The measured seats' units at the start: tile and id.
     victims_at: BTreeMap<Pos, u32>,
-    victim_cities: BTreeSet<Pos>,
+    /// The measured cities and whether we were at war before acting.
+    /// A chair may declare war and attack in the very same turn.
+    victim_cities: BTreeMap<Pos, bool>,
     victim_plots: Vec<Pos>,
     log_start: usize,
 }
@@ -1349,11 +1355,11 @@ impl Watch {
                 victims_at.insert(unit.pos, unit.id);
             }
         }
-        let victim_cities: BTreeSet<Pos> = g
+        let victim_cities: BTreeMap<Pos, bool> = g
             .cities
             .values()
-            .filter(|c| foes.contains(&c.owner))
-            .map(|c| c.pos)
+            .filter(|c| c.owner != pid && host.victims.contains(&c.owner))
+            .map(|c| (c.pos, foes.contains(&c.owner)))
             .collect();
         let victim_plots: Vec<Pos> = victims_at.keys().copied().collect();
         let struck: Vec<&Unit> = g
@@ -1364,8 +1370,14 @@ impl Watch {
         // The fit saw only what the seat could see.
         let seen: BTreeSet<Pos> = foes.iter().flat_map(|&v| g.player_visibility(v)).collect();
         let mut rows = Vec::new();
+        let mut ships = BTreeSet::new();
         for uid in g.player_unit_ids(pid) {
             let unit = &g.units[&uid];
+            if !victim_cities.is_empty()
+                && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+            {
+                ships.insert(uid);
+            }
             if !land_fighter(g, unit)
                 || !seen.contains(&unit.pos)
                 || !foes.iter().any(|&v| g.unit_visible_to(uid, v))
@@ -1396,6 +1408,8 @@ impl Watch {
         }
         Watch {
             rows,
+            ships,
+            turn: g.turn,
             victims_at,
             victim_cities,
             victim_plots,
@@ -1411,10 +1425,31 @@ impl Watch {
             if *seat != pid {
                 continue;
             }
-            let (Action::Attack { unit, target } | Action::Ranged { unit, target }) = action else {
+            let (Action::Attack { unit, target }
+            | Action::Ranged { unit, target }
+            | Action::AirStrike { unit, target }) = action
+            else {
                 continue;
             };
-            let what = if self.victim_cities.contains(target) {
+            let city = self.victim_cities.get(target);
+            if city.is_some() {
+                // Count every attack, even a second shot or a sortie on the
+                // turn war starts. A ship bought this turn can be new to us.
+                let naval = self.ships.contains(unit)
+                    || g.units
+                        .get(unit)
+                        .is_some_and(|u| g.rules.units[u.kind].domain.as_deref() == Some("sea"));
+                census.add("naval share of city strikes", naval);
+                if self.turn <= 100 {
+                    census.add("naval share of city strikes through turn 100", naval);
+                }
+            }
+            // Preserve the original per-land-unit fit against the enemies
+            // at turn start, regardless of what the all-domain census saw.
+            if matches!(action, Action::AirStrike { .. }) {
+                continue;
+            }
+            let what = if city == Some(&true) {
                 Struck::City
             } else if let Some(vid) = self.victims_at.get(target) {
                 Struck::Unit(*vid)
