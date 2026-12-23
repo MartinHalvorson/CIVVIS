@@ -6477,9 +6477,11 @@ fn met_city_state_is_an_actor_instead_of_anonymous_blocked_land() {
 /// been exported per plot with no phase to read it against, so the Flood
 /// Barrier price, the clean-power premium and the flooding of the bands
 /// were all priced at phase 0 on every live turn. The flooded bands are
-/// the shipped `CoastalLowlands` rows (1 m at rise 2, 2 m at 3, 3 m at 5).
+/// the shipped `CoastalLowlands` rows (1 m at rise 2, 2 m at 3, 3 m at 5),
+/// and rise N comes at level N + 1: of 32 logged games that saw the 1 m band
+/// flood, 31 saw it on the very turn the level read 3.
 #[test]
-fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
+fn the_hosts_climate_level_is_one_above_the_boards_phase_and_floods_the_bands_it_names() {
     let mut one = plot(6, 7, "TERRAIN_PLAINS");
     one.cl = 0;
     let mut two = plot(7, 7, "TERRAIN_PLAINS");
@@ -6496,7 +6498,7 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
     let mut state = StateSnapshot {
         turn: 30,
         climate: Some(StateClimate {
-            level: 3,
+            level: 4,
             co2_ours: Some(1_200.0),
             co2_total: Some(9_000.0),
             storm_pct: Some(12.5),
@@ -6513,10 +6515,10 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
     };
     let recon = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
     assert_eq!(recon.game.climate_phase, 3);
-    assert_eq!(recon.game.players[0].co2_emissions, 1_200.0);
+    assert_eq!(recon.game.players[0].co2_emissions, 1_200_000.0);
     assert_eq!(
         recon.game.global_co2_emissions(),
-        9_000.0,
+        9_000_000.0,
         "the world's CO2 is the host's total, not ours alone"
     );
     assert_eq!(
@@ -6527,11 +6529,11 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
             .and_then(|climate| climate.sea_level_turns),
         Some(17)
     );
-    assert!(flooded(&recon.game, 6, 7), "the 1 m band floods at level 2");
-    assert!(flooded(&recon.game, 7, 7), "the 2 m band floods at level 3");
+    assert!(flooded(&recon.game, 6, 7), "the 1 m band floods at level 3");
+    assert!(flooded(&recon.game, 7, 7), "the 2 m band floods at level 4");
     assert!(
         !flooded(&recon.game, 8, 7),
-        "the 3 m band waits for level 5"
+        "the 3 m band waits for level 6"
     );
 
     // The same on the live path; a later export without the key leaves it.
@@ -6542,6 +6544,20 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
     mirror.sync(&snapshot, &state, 0);
     assert_eq!(mirror.game.climate_phase, 3);
     assert!(flooded(&mirror.game, 7, 7));
+
+    // Past the last rise the level climbs on; the phase does not.
+    for (level, phase) in [(0, 0), (1, 0), (2, 1), (8, 7), (37, 7)] {
+        let state = StateSnapshot {
+            turn: 30,
+            climate: Some(StateClimate {
+                level,
+                ..StateClimate::default()
+            }),
+            ..StateSnapshot::default()
+        };
+        let board = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+        assert_eq!(board.game.climate_phase, phase, "level {level}");
+    }
 
     // And an export that never carried it is the pre-industrial board it was.
     let bare = rebuild_from_state(
@@ -6589,7 +6605,7 @@ fn city_yield_calibration_follows_capital_and_climate_state() {
     let state = StateSnapshot {
         turn: 30,
         climate: Some(StateClimate {
-            level: 2,
+            level: 3,
             ..StateClimate::default()
         }),
         cities: vec![
