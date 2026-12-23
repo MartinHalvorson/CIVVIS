@@ -77,6 +77,13 @@ local function proven(s)
     if s.mode == "strong" and not s.duel and (s.enabled.moonshot or s.enabled.tourist) then return record end
 end
 
+-- Close enough to another victory to finish that one first.
+local function finishing(s, lane)
+    if lane == "swing" then return s.dvp >= 0.7 * s.goal end
+    if lane == "tourist" then return (s.tourOwn or 0) >= 0.7 end
+    return lane == "holy" and s.majors ~= nil and 3 * (s.faithOwn or 0) >= 2 * s.majors
+end
+
 -- JackOfAllTrades compares the opening prior to investments that can still
 -- pay. A faith bank is no longer evidence for religion once founding closes.
 local function choose(s, old)
@@ -114,6 +121,14 @@ local function choose(s, old)
     if score.moonshot and s.launched then return "moonshot", opening end
     if score.swing and s.statueReady and s.statueOpen and s.dvp >= s.goal - 4 then
         return "swing", opening
+    end
+    -- Every win of these rivals in our recorded Deity games was a space win. The
+    -- game's own AI orders a Spaceport one to three turns after Rocketry whatever
+    -- the plan, but under another plan nothing hurries it: the seat with the most
+    -- Science changed its plan twenty turns later and lost to one with half as much.
+    -- Opponents the player picked for one kind of victory keep the rule below.
+    if score.moonshot and s.rocketry and not pressure[s.mode] and not finishing(s, old.lane) then
+        return "moonshot", opening
     end
     if old.lane and score[old.lane] then
         if s.age < old.since + 18 or top < score[old.lane] + 14 then return old.lane, opening end
