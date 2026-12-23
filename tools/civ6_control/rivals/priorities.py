@@ -229,11 +229,6 @@ PRIORITIES = {
         "TriggeredTrees": ("RELIGION_FOUNDED", "RELIGIOUS_CITY_CONVERTED"),
         "Units": {"INQUISITOR": 1},
     },
-    # In a watched game a person's seat went from 14 points to 19 of 20 in one
-    # session. This is the list Firaxis gives one leader personality (False: the
-    # option that takes points away). The game picks the target, the leader.
-    # Votes cost favor: DENY_VOTE saves it too, but gives way to other alarms.
-    "OPPOSE": {"Resolutions": {"DIPLOVICTORY": False}, "PseudoYields": {"DIPLOMATIC_FAVOR": 50}},
     # Somebody else is on the way to a win: do not offer a friendship or alliance,
     # which would keep everybody from attacking. Firaxis' own leaders carry lists
     # like it. Whether an offer is taken depends on the opinion (FEARS below).
@@ -271,7 +266,7 @@ PREFIXES = {
     "Yields": "YIELD_", "PseudoYields": "PSEUDOYIELD_", "UnitPromotionClasses": "PROMOTION_CLASS_",
     "Units": "UNIT_", "Buildings": "BUILDING_", "Districts": "DISTRICT_", "Technologies": "TECH_",
     "Civics": "CIVIC_", "Projects": "PROJECT_", "AiOperationTypes": "",
-    "SettlementPreferences": "SETTLEMENT_", "Resolutions": "WC_RES_", "TriggeredTrees": "TRIGGER_",
+    "SettlementPreferences": "SETTLEMENT_", "TriggeredTrees": "TRIGGER_",
     "DiplomaticActions": "DIPLOACTION_",
 }
 
@@ -330,7 +325,7 @@ UNION
 SELECT ListType, CivUniqueUnitType, Value FROM CivvisItems
 JOIN UnitReplaces ON Item = ReplacesUnitType;
 DROP TABLE CivvisItems;""")
-    # Without Gathering Storm nobody votes. Leave no list of a system the ruleset lacks.
+    # Leave no list behind whose every item the ruleset lacks.
     parts += [f"DELETE FROM {table} WHERE ListType GLOB 'CIVVIS_*' "
               "AND ListType NOT IN (SELECT ListType FROM AiFavoredItems);"
               for table in ("Strategy_Priorities", "AiLists", "AiListTypes")]

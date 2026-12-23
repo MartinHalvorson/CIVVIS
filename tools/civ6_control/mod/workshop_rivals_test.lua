@@ -884,42 +884,18 @@ local function checkPhases()
 end
 checkPhases()
 
--- The vote on two Diplomatic Victory points: against a leader who is somebody
--- else, from 8 of 20 points on, and on the diplomatic path only near the end.
-local function checkVotes()
+-- One session of the World Congress can be worth six points to a leader: save
+-- favor to vote with from twelve of twenty on.
+do
     local row=world("moonshot")
-    local other=row.players[3]
     row.p.met[3]=true
     row:addCity()
-    local function points(own,theirs)
-        row.p.stats.GetDiplomaticVictoryPoints=constant(own)
-        other.stats.GetDiplomaticVictoryPoints=constant(theirs)
+    for points=11,12 do
+        row.players[3].stats.GetDiplomaticVictoryPoints=constant(points)
         row:next()
-        return row:active(1,"OPPOSE"),row:active(1,"DENY_VOTE")
+        assert(row:active(1,"DENY_VOTE")==(points==12))
     end
-    local against,saving=points(0,7)
-    assert(not against and not saving,"seven points threaten nobody")
-    against,saving=points(0,8)
-    assert(against and not saving,"eight do")
-    against,saving=points(9,8)
-    assert(not against,"never against itself")
-    against,saving=points(8,8)
-    assert(not against,"nor while level: the game may pick either")
-    against,saving=points(0,11)
-    assert(against and not saving)
-    against,saving=points(0,12)
-    assert(against and saving,"one session can be worth six points: save favor from twelve on")
-    local s={mode="swing",enabled={swing=true},duel=false,seat=1,seed=0,seats=5,age=150,era=4,goal=20,sites=0,
-        theaters=0,tourism=0,culture=10,science=10,campuses=1,spaceports=0,dvp=6,favor=0,troops=9,cities=4,walkers=0,
-        coast=0,navy=0,tradeGap=0,canSettle=false,nearby=0,enemyNear=0,frontier=false,temples=0,spies=0,rivalDvp=13}
-    local old={lane="swing",opening="swing",since=0}
-    assert(not h.plan(s,old).opposes,"a seat on the diplomatic path votes for itself")
-    s.rivalDvp=14
-    assert(h.plan(s,old).opposes,"until somebody is nearly there")
-    s.rivalDvp=nil
-    assert(not h.plan(s,old).opposes,"nobody met yet")
 end
-checkVotes()
 
 -- Everybody turns on whoever is about to win: no new friendship from a third of
 -- the civilizations won over, war from half, by a seat that can carry it.

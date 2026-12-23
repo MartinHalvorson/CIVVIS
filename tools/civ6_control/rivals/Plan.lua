@@ -234,14 +234,6 @@ local function response(s, lane, job, guardUntil, screen)
     return nil
 end
 
--- How to vote on the resolution that gives or takes two Diplomatic Victory
--- points. "Against" takes them from whoever leads, so never while leading. A
--- seat on the diplomatic path votes for itself until somebody is nearly there.
-local function opposes(s, lane)
-    local leader = s.rivalDvp or 0
-    return leader > s.dvp and leader >= (lane == "swing" and s.goal - 6 or 0.4 * s.goal)
-end
-
 -- Who is about to win, if it is somebody else. In twenty watched games a seat on
 -- its way to a win was the friend or ally of half its rivals from turn 80 to the
 -- end and at war with one in twenty-five. The first answer is early enough to
@@ -308,7 +300,7 @@ local function plan(s, old)
     return {
         fears = rival, urgent = now, attacks = now and attacks(s, rival, support) and rival or nil,
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
-        settling = settling, opposes = opposes(s, lane),
+        settling = settling,
         since = lane == old.lane and old.since or s.age,
     }
 end

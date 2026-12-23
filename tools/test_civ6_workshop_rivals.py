@@ -500,14 +500,14 @@ class NativeLists(unittest.TestCase):
         INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('DefaultCitySettlement','SETTLEMENT_MIN_VALUE_NEEDED',30);
     """
 
-    def test_a_ruleset_without_a_congress_gets_no_list_for_it(self):
+    def test_a_ruleset_gets_no_list_without_an_item(self):
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript(self.TABLES)
             db.execute("INSERT INTO Types(Type) VALUES ('YIELD_PRODUCTION')")
             db.executescript(priorities.sql())
             lists = {system for system, in db.execute("SELECT System FROM AiLists")}
             self.assertIn("Yields", lists)
-            self.assertNotIn("Resolutions", lists)
+            self.assertNotIn("PseudoYields", lists)
             for table in ("Strategy_Priorities", "AiListTypes"):
                 self.assertEqual(db.execute(f"SELECT ListType FROM {table} EXCEPT SELECT ListType FROM AiLists").fetchall(), [], table)
 
@@ -539,11 +539,8 @@ class NativeLists(unittest.TestCase):
             self.assertEqual((items["OP_SETTLE"], items["SETTLEMENT_MIN_VALUE_NEEDED"]), (1, -20))
             self.assertNotIn("SETTLEMENT_DECAY_TURNS", items, "a ruleset without the native default")
             against = db.execute("SELECT Item, Value FROM AiFavoredItems WHERE Favored = 0 AND ListType GLOB 'CIVVIS_*'").fetchall()
-            votes = {item for item, _ in against if item.startswith("WC_RES_")}
-            self.assertEqual(votes, {"WC_RES_DIPLOVICTORY"}, "what a rival is told to vote down")
-            refused = {item for item, _ in against} - votes
-            self.assertEqual(len(refused), 8)
-            self.assertTrue(all(re.search("FRIENDSHIP|ALLIANCE", item) for item in refused), refused)
+            self.assertEqual(len(against), 8, "what a rival does not offer a leader about to win")
+            self.assertTrue(all(re.search("FRIENDSHIP|ALLIANCE", item) for item, _ in against), against)
             self.assertIn("TRIGGER_RELIGION_FOUNDED", items, "a founder launches an Inquisition")
             self.assertNotIn("TRIGGER_RELIGIOUS_CITY_CONVERTED", items, "a trigger this ruleset does not have")
             self.assertNotIn("PROJECT_LAUNCH_EXOPLANET_EXPEDITION", items)
