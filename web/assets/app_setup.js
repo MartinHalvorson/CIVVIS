@@ -2981,12 +2981,19 @@ function wipeUnitFlagSheet() {
 // per city, ~865 calls per frame on a 50-city world). On a lean page each
 // distinct (scale, radius, owner, capital, city-state) badge is painted once
 // into a slot on one compact 512x512 sheet and stamped with a single drawImage.
-const CITY_BADGE_SHEET_SIDE = 512;
+//
+// Since 2026-12-23 a page that is not lean stamps the badges on its globe too,
+// from pictures as much finer as its unit flags' (`unitFlagFineness`) on a
+// sheet twice the side; the ones on its minimap it paints. ("Every page stamps
+// its cities" in docs/VIEWER_SMOOTHNESS.md.) A city-state's is drawn through:
+// that is painted into its picture, a shape at a time as on the page, for a
+// picture faded as a whole comes out greyer.
+const CITY_BADGE_SHEET_SIDE = 512, CITY_BADGE_FULL_SIDE = 1024;
 const cityBadgeSheet = {canvas: null, context: null, side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 function cityBadgeSheetPlace(side, sheet = cityBadgeSheet) {
   let shelf = sheet.shelves.get(side);
-  if (!shelf || shelf.x + side > CITY_BADGE_SHEET_SIDE) {
-    if (side > CITY_BADGE_SHEET_SIDE || sheet.below + side > CITY_BADGE_SHEET_SIDE) return null;
+  if (!shelf || shelf.x + side > sheet.side) {
+    if (side > sheet.side || sheet.below + side > sheet.side) return null;
     shelf = {x: 0, y: sheet.below};
     sheet.below += side;
     sheet.shelves.set(side, shelf);
@@ -3003,28 +3010,31 @@ function wipeCityBadgeSheet(sheet = cityBadgeSheet) {
   sheet.serial++;
   sheet.dirty.length = 0;
   sheet.context.setTransform(1, 0, 0, 1, 0, 0);
-  sheet.context.clearRect(0, 0, CITY_BADGE_SHEET_SIDE, CITY_BADGE_SHEET_SIDE);
+  sheet.context.clearRect(0, 0, sheet.side, sheet.side);
 }
 function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, withAura, badge = true) {
-  if (!leanEffects() || !(radius > 0)) return false;
+  const fine = unitFlagFineness();
+  if (!fine || (fine > 1 && !withAura) || !(radius > 0)) return false;
   const m = context.getTransform();
   const scale = Math.hypot(m.a, m.b) || 1;
   const r = Math.max(.75, radius);
-  const step = Math.max(.5, Math.round(r * scale * 2) / 2);
-  const key = `${withAura ? "b" : (badge ? "m" : "s")}|${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}`;
+  const step = Math.max(.5, Math.round(r * scale * 2) / 2), through = context.globalAlpha ?? 1;
+  const key = `${withAura ? "b" : (badge ? "m" : "s")}|${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}|${fine}|${through}`;
   const sheet = cityBadgeSheet;
   let picture = sheet.places.get(key);
   if (!picture) {
-    const bakeScale = withAura ? scale : scale * 2;
+    const bakeScale = withAura ? scale * fine : scale * 2;
     const r0 = step / scale;
     const half = !withAura || cityState
       ? Math.ceil(r0 * bakeScale * 1.45 + 2)
-      : Math.ceil(Math.max(step * 1.1 + CITY_GLOW_BLUR * 2, (r0 + 3 + 1.2) * scale) + 1);
+      : Math.ceil(Math.max(step * 1.1 + CITY_GLOW_BLUR * 2, (r0 + 3 + 1.2) * scale) * fine + 1);
     const side = half * 2;
-    if (side > CITY_BADGE_SHEET_SIDE) return false;
+    const room = fine > 1 ? CITY_BADGE_FULL_SIDE : CITY_BADGE_SHEET_SIDE;
+    if (side > room) return false;
     if (!sheet.canvas) {
+      sheet.side = room;
       sheet.canvas = document.createElement("canvas");
-      sheet.canvas.width = sheet.canvas.height = CITY_BADGE_SHEET_SIDE;
+      sheet.canvas.width = sheet.canvas.height = sheet.side;
       sheet.context = sheet.canvas.getContext("2d");
     }
     let place = cityBadgeSheetPlace(side);
@@ -3035,11 +3045,12 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.beginPath(); g.rect(place.x, place.y, side, side); g.clip();
     g.setTransform(bakeScale, 0, 0, bakeScale, place.x + half, place.y + half);
+    g.globalAlpha = through;
     if (withAura && !cityState) {
-      const away = CITY_BADGE_SHEET_SIDE * 2;
+      const away = sheet.side * 2;
       g.save();
       g.shadowColor = color;
-      g.shadowBlur = CITY_GLOW_BLUR;
+      g.shadowBlur = CITY_GLOW_BLUR * fine;    // in the picture's pixels
       g.shadowOffsetX = away;
       drawCityIcon(g, -away / bakeScale, 0, r0, color, outline, false, capital, badge);
       g.restore();
@@ -3058,10 +3069,12 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
   const half = picture.half * (r * scale / picture.step);
   if (withAura && typeof planetGpuOverlayQueueCityBadge === "function" &&
       typeof cx !== "undefined" && context === cx &&
-      planetGpuOverlayQueueCityBadge(sheet, picture, x - half, y - half, half * 2, half * 2, context.globalAlpha))
+      planetGpuOverlayQueueCityBadge(sheet, picture, x - half, y - half, half * 2, half * 2, 1))
     return true;
+  context.globalAlpha = 1;
   context.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
                     x - half, y - half, half * 2, half * 2);
+  context.globalAlpha = through;
   return true;
 }
 drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState, capital) {
@@ -3082,7 +3095,7 @@ drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityS
 // the cities and the units. The picture is not clipped: the art is laid out to
 // stand inside its hexes and the outline is drawn over what reaches them.
 const WONDER_PICTURE_STEP = 1.25;
-const wonderPictureSheet = {canvas: null, context: null, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
+const wonderPictureSheet = {canvas: null, context: null, side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 // How far from its middle a wonder's art reaches, in the painters' own units:
 // the tallest silhouette there is, on `hexes` of them (`paintNaturalWonder`).
 function wonderPictureReach(hexes) {

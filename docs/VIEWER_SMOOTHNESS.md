@@ -887,6 +887,40 @@ and compared: all 881 are the same to the last bit, at 64 and at 128 pixels.
 `PLANET_GPU_MARK_UNREAD` must not be read by one, or tiles will show each
 other's picture. `beta/globe_patches_test.py` looks for that.
 
+### Every page stamps its cities (2026-12-23)
+
+A city on the globe is a glow, a disc, a skyline, a gate, a pennant and a ring.
+A lean page has stamped them from a sheet since 2026-12-14; every other page
+painted them on every frame. 55 cities on a turning globe, by the page's own
+painter, 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a bench page,
+each arm twice in a run, four runs, two with the arms in each order (the first
+two from before a city-state's badge was painted through, below):
+
+| arm | graphics ms a frame over an empty page | script ms |
+|---|---|---|
+| painted each frame | +13.2, +12.2, +9.3, +8.4 | 2.2 to 2.6 |
+| **stamped** (`cityBadgeStamp`, app_setup.js) | -0.8, +1.2, +1.0, +0.7 | 1.1 to 1.5 |
+
+As with the flags, a lean page's pictures would not do, so these are 1.8 times
+finer. How far each way is from the same badges painted at three or four times
+the resolution and averaged down (mean difference of 255):
+
+| pixels to one, badge radius | painted | a lean page's | as shipped |
+|---|---|---|---|
+| 1, 5.5 / 8 / 10.5 px | 3.2 / 3.4 / 3.6 | 7.8 / 9.2 / 9.0 | 3.3 / 2.8 / 2.9 |
+| 1.25 | 3.4 / 3.6 / 3.0 | 8.1 / 8.1 / 7.3 | 3.7 / 3.2 / 2.7 |
+| 2 | 3.5 / 2.2 / 2.1 | 8.6 / 7.4 / 6.6 | 2.8 / 2.7 / 2.5 |
+
+A city-state's badge is drawn through (.64). The lean sheet held it solid and
+faded the stamp, and its skyline came out greyer than a painted one, whose
+shapes each let some of the last through. It is now painted through into its
+picture, on lean pages as well, and stamped as it is.
+
+The sheet is 1,024 pixels a side (4 MB); forty kinds of the largest badge, at two
+pixels to one, stand on it together. The minimap of a page that is not lean
+paints its own as before, and `?fx=full` paints all of them. Not measured: a
+whole game on the site.
+
 ### A nameplate's glow is blurred once (2026-12-22)
 
 On a page that is not lean each major city's plate has a soft glow of its
