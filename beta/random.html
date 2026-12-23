@@ -1494,6 +1494,22 @@
             <div class="civ-gap-wide" id="civ-cities-figures"></div>
           </details>
         </section>
+        <section class="res-section" id="civ-districts" aria-labelledby="civ-districts-title">
+          <h3 class="rank-title" id="civ-districts-title">How many districts win</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-districts-says">At the same number of cities, do more districts win?</b> The Science and Religious seats, every week.</p>
+          <div class="civ-gap-grid" id="civ-districts-grid"></div>
+          <p class="civ-none" id="civ-districts-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Districts are those finished at turn 100, Aqueducts and the like included, City Centers and wonders not.
+              The answer weighs each number of cities by its games on both sides, so a wide empire does not decide it; it calls a gap under its 95% margin too close to call.
+              At Deity to December 22 the median was 1.4 a city, and any cut from 1 to 2 gave the same answer, as did each seat and each half of the games. Over 1,014 six-player games, with the cities, citizens, week, victories allowed and victory aimed for held the same, each further district went with 1.15 times the odds of a win.
+              No game was dealt its districts at random, so a game already going well may simply have built more.
+            </p>
+            <div class="civ-gap-wide" id="civ-districts-figures"></div>
+          </details>
+        </section>
         <section class="res-section" id="civ-screens" aria-labelledby="civ-screens-title">
           <h3 class="rank-title" id="civ-screens-title">Live screens, gene by gene</h3>
           <p class="rank-sub" id="civ-screens-sub">What each gene changed, on less off, in live games dealt it at random. Bars are 95% ranges: blue is better for CIVVIS, orange worse, grey could be luck. Dashed: the gain sought.</p>
@@ -4105,6 +4121,107 @@
       );
     };
 
+    // ---- How many districts win: the Science and Religious seats' win rate
+    // by our cities at turn 100, apart for the games with fewer and with more
+    // finished districts a city (`districts100`, every week pooled), and each
+    // week's median. The number of cities is held in each pair of bars, as
+    // more cities win more and hold more districts.
+    const DISTRICTS100 = F("districts100");
+    const BUILT_UP = 1.5;
+    // The two sides' win rates with each band of cities weighed by its games,
+    // and whether the gap is over its 95% margin; null where either has few.
+    const atSameCities = (bands) => {
+      const both = bands.filter((b) => b.sides[0].length && b.sides[1].length);
+      const all = both.reduce((a, b) => a + b.held.length, 0);
+      if ([0, 1].some((i) => both.reduce((a, b) => a + b.sides[i].length, 0) < FEW)) return null;
+      const rate = [0, 0];
+      let spread = 0;
+      for (const b of both) {
+        const weight = b.held.length / all;
+        for (const i of [0, 1]) {
+          const n = b.sides[i].length, won = b.sides[i].filter((r) => r[WON]).length;
+          rate[i] += 100 * weight * won / n;
+          // One more win and one more loss: none in a few games is not certain.
+          const p = (won + 1) / (n + 2);
+          spread += weight * weight * p * (1 - p) / n;
+        }
+      }
+      return { rate, clear: Math.abs(rate[1] - rate[0]) > 196 * Math.sqrt(spread) };
+    };
+    const districts = () => {
+      const grid = document.getElementById("civ-districts-grid");
+      const none = document.getElementById("civ-districts-none");
+      const figures = document.getElementById("civ-districts-figures");
+      answer("civ-districts-says", "");
+      const names = (GAMES && GAMES.targets) || [];
+      const seats = ["Science", "Religious"].map((seat) => [seat, names.indexOf(seat) + 1]).filter(([, lane]) => lane > 0);
+      const rows = pick.games === "self" || !GAMES || CITIES100 < 0 || DISTRICTS100 < 0 ? []
+        : GAMES.rows.filter((r) => r[LEVEL] === Number(pick.games) && seats.some(([, lane]) => r[VICTORY] === lane)
+          && r[CITIES100] > 0 && r[DISTRICTS100] >= 0).filter(allowed);
+      grid.hidden = !rows.length;
+      none.hidden = Boolean(rows.length);
+      if (!rows.length) {
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
+          : "No game aiming at a Science or a Religious victory holds these readings for this pick.";
+        return;
+      }
+      const perCity = (r) => r[DISTRICTS100] / r[CITIES100];
+      const banded = (rs) => CITY_BANDS.map(([label, lo, hi]) => {
+        const held = rs.filter((r) => r[CITIES100] >= lo && r[CITIES100] < hi);
+        const sides = [held.filter((r) => perCity(r) < BUILT_UP), held.filter((r) => perCity(r) >= BUILT_UP)];
+        return { label, held, sides, shares: sides.map(wonShare) };
+      });
+      const bands = banded(rows), told = atSameCities(bands), pct = (v) => Math.round(v) + "%";
+      if (told) {
+        answer("civ-districts-says", "At the same number of cities, games with " + BUILT_UP + " or more districts a city at turn 100 won "
+          + pct(told.rate[1]) + " and those with fewer " + pct(told.rate[0]) + (told.clear ? "." : ": too close to call."));
+      }
+      const first = isoDay(GAMES.first), byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY], monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        return { monday, label: day(new Date(monday * 864e5).toISOString().slice(0, 10)), games: rs.length,
+          districts: middle(rs.map((r) => r[DISTRICTS100])), perCity: middle(rs.map(perCity)) };
+      });
+      const top = Math.ceil(Math.max(2, ...weeks.map((w) => w.perCity[0])));
+      grid.replaceChildren(
+        bars("Our wins, by our cities at turn 100", ["Under " + BUILT_UP + " districts a city", BUILT_UP + " or more"], bands, [NEITHER_INK, CIVVIS_INK],
+          (v) => pct(v) + " won", (b, j) => b.label.toLowerCase() + " cities and " + (j ? BUILT_UP + " or more" : "under " + BUILT_UP) + " districts a city"),
+        panel("Our districts a city at turn 100", weeks, [["The median", CIVVIS_INK, "perCity"]],
+          top, [0, top / 2, top], (v) => v.toFixed(1) + " districts a city"),
+      );
+      // The figures: each seat's bands, then the weeks, newest first.
+      const table = (heads, lines) => {
+        const t = el("table", "civ-gap-table"), thead = el("thead"), tbody = el("tbody"), head = el("tr");
+        for (const h of heads) {
+          const th = el("th", "", h);
+          th.scope = "col";
+          head.append(th);
+        }
+        thead.append(head);
+        for (const line of lines) {
+          const tr = el("tr");
+          for (const text of line) tr.append(el("td", "", text));
+          tbody.append(tr);
+        }
+        t.append(thead, tbody);
+        return t;
+      };
+      const cell = (fig) => (fig ? pct(fig[0]) + " of " + fmt(fig[1]) : "–");
+      figures.replaceChildren(
+        table(["Seat", "Cities at t100", "Won, under " + BUILT_UP + " districts a city", "Won, " + BUILT_UP + " or more"],
+          seats.flatMap(([seat, lane]) => banded(rows.filter((r) => r[VICTORY] === lane)).map((b) => [seat, b.label, ...b.shares.map(cell)]))),
+        table(["Week of", "Games", "Districts at t100", "Districts a city"],
+          [...weeks].reverse().map((w) => [w.label, fmt(w.games), String(Math.round(w.districts[0])), w.perCity[0].toFixed(1)])),
+      );
+    };
+
     // ---- Live screens, gene by gene: every game the live ladder dealt an
     // arm of a screened gene (`docs/LIVE_SCREEN.md`), at the level and under
     // the Diplomatic pick, over every day.
@@ -4436,7 +4553,7 @@
       document.getElementById("civ-victories-says").textContent = aimed.length ? against(aimed) : "";
       list(document.getElementById("civ-victories"), aimed,
         c.beliefs ? "No game here has the victory it aimed for on record." : "A self-play seat records no victory it aimed for.");
-      // Only `#civ-victories` above depends on `pick.days`; the twelve weekly
+      // Only `#civ-victories` above depends on `pick.days`; the thirteen weekly
       // and screen sections below ignore `days`, so skip rebuilding ~55 SVGs
       // when only the `Days` toggle changed.
       if (changedKey !== "days") {
@@ -4451,6 +4568,7 @@
         volume();
         ends();
         cities();
+        districts();
         screens();
       }
       // The finished games at this level that no log gives a row, said over
