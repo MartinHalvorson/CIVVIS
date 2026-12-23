@@ -332,3 +332,30 @@ fn only_a_trader_in_our_city_transfers_and_only_to_our_city() {
     game.relocate(trader, home);
     assert!(game.apply(0, &to(trader, foreign)).is_ok());
 }
+
+#[test]
+fn a_linked_trader_transfers_only_once_its_escort_lets_it_go() {
+    let (mut game, origin, far) = distant_route();
+    game.cities.get_mut(&far).unwrap().owner = 0;
+    game.current = 0;
+    let home = game.cities[&origin].pos;
+    let trader = game.spawn_unit("trader", 0, home);
+    let escort = game.spawn_unit("warrior", 0, home);
+    let order = Action::TransferTrader {
+        unit: trader,
+        city: far,
+    };
+    let link = Action::LinkUnits {
+        unit: escort,
+        with: trader,
+    };
+    game.apply(0, &link).unwrap();
+    assert!(game.apply(0, &order).is_err());
+    assert_eq!(transfers(&game), Vec::new());
+    assert_eq!(game.units[&trader].pos, home);
+    game.apply(0, &Action::UnlinkUnits { unit: escort })
+        .unwrap();
+    assert_eq!(transfers(&game), vec![(trader, far)]);
+    game.apply(0, &order).unwrap();
+    assert_eq!(game.units[&trader].pos, game.cities[&far].pos);
+}

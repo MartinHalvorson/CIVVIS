@@ -529,12 +529,17 @@ impl Game {
     }
 
     /// Whether this idle Trader may transfer to `to`: it stands in one of our
-    /// cities with movement left, and `to` is another of them.
+    /// cities with movement left, and `to` is another of them. A Trader linked
+    /// to an escort may not, as for an airlift: the escort's next step would
+    /// pull it back across the map. Civilians already in `to` do not refuse
+    /// it: recorded live games show Traders on one plot with Builders,
+    /// Settlers and other Traders.
     pub(crate) fn can_transfer_trader(&self, pid: usize, uid: u32, to: u32) -> bool {
         let Some(unit) = self
             .units
             .get(&uid)
             .filter(|unit| unit.owner == pid && unit.kind == "trader" && unit.moves_left > 0.0)
+            .filter(|unit| unit.linked_to.is_none())
         else {
             return false;
         };
@@ -552,7 +557,7 @@ impl Game {
     ) -> Result<(), String> {
         self.own_unit(pid, uid)?;
         if !self.can_transfer_trader(pid, uid, to) {
-            return Err("only a Trader with movement left, in one of your cities, can transfer to another of them".into());
+            return Err("only an unlinked Trader with movement left, in one of your cities, can transfer to another of them".into());
         }
         let there = self.cities[&to].pos;
         self.relocate(uid, there);

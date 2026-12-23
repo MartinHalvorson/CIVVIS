@@ -114,6 +114,11 @@ impl AdvancedAi {
         {
             return None;
         }
+        // Most turns no city of ours builds one: ask that before ranking the
+        // routes from here.
+        g.player_city_ids(pid)
+            .into_iter()
+            .find(|cid| *cid != from && self.points_wonder_at_head(g, pid, *cid).is_some())?;
         let here = self
             .best_trade_route_destination(g, pid, from, strategy)
             .map_or(f64::NEG_INFINITY, |(value, _)| value);
