@@ -1201,6 +1201,14 @@ impl AdvancedAi {
         let mut counter_rescue: Option<(i32, u32, Option<Item>, Item)> = None;
         for city in g.player_city_ids(pid) {
             let committed = g.cities[&city].queue.first().cloned();
+            // A city in ruins has no health for a defender to save: standing
+            // its center up again is its defence.
+            if committed
+                .as_ref()
+                .is_some_and(|head| Self::repairs_the_city_center(g, city, head))
+            {
+                continue;
+            }
             let siege_defence = self.base.besieged_city_item(g, pid, city);
             let native_defence = self.native_emergency_item(g, pid, city);
             let preemptive_defence = self.preemptive_major_war_defense_item(

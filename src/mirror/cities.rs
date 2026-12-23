@@ -491,6 +491,10 @@ pub(super) fn apply_observed_city_infrastructure(
     }
 
     if let Some(city) = game.cities.get_mut(&cid) {
+        // The one district this board keeps on the city and not on its tile.
+        city.center_pillaged = state.districts.iter().any(|district| {
+            district.pillaged && district.kind.eq_ignore_ascii_case("DISTRICT_CITY_CENTER")
+        });
         city.districts.clear();
         city.wonders.clear();
         for (name, pos, _) in &completed {
@@ -534,6 +538,22 @@ pub(super) fn apply_observed_city_infrastructure(
         tile.district_foundation = None;
         tile.wonder = Some(name);
         tile.pillaged = false;
+    }
+}
+
+/// A city at work on its own City Center is repairing it: no city builds a
+/// second one.
+pub(super) fn center_work_is_a_repair(item: crate::game::Item) -> crate::game::Item {
+    match item {
+        crate::game::Item::District { district, pos }
+            if district == crate::name!("city_center") =>
+        {
+            crate::game::Item::Repair {
+                repair: crate::name!("district"),
+                pos,
+            }
+        }
+        item => item,
     }
 }
 

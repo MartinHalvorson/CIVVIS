@@ -17295,6 +17295,9 @@ impl AdvancedAi {
             return;
         };
         let current = g.cities.get(city).and_then(|city| city.queue.first());
+        if current.is_some_and(|item| Self::repairs_the_city_center(g, *city, item)) {
+            return;
+        }
         let fortification = !matches!(defence, Item::Unit { .. } | Item::Formation { .. })
             && Self::active_queue_answers_siege(g, defence);
         if current == Some(defence)
@@ -21172,7 +21175,10 @@ impl AdvancedAi {
                 self.district_production_value(&frame, district, pos)
             }
             Item::Repair { repair, .. } => {
-                if repair == "district" {
+                if Self::repairs_the_city_center(g, cid, item) {
+                    // Nothing else the city could build outlives its fall.
+                    15_000.0
+                } else if repair == "district" {
                     1_500.0 + if threatened { 300.0 } else { 0.0 }
                 } else {
                     1_050.0 + if threatened { 180.0 } else { 0.0 }

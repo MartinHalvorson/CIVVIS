@@ -418,7 +418,7 @@ impl AdvancedAi {
         plan.threatened_city == Some(cid)
             || (city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= ENDGAME_ATTACK_MEMORY)
-            || (!city.districts.is_empty() && !g.producible_repairs(pid, cid).is_empty())
+            || !g.producible_repairs(pid, cid).is_empty()
     }
 
     /// `endgame-army-takes-the-queue`: inside the window, while the land army
