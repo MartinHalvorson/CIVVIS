@@ -1396,7 +1396,11 @@ function animateDiff(prev, next) {
       // authoritative intermediate route, a straight tween can visibly fly
       // across oceans or mountains even though every game step was legal.
       const hasRoute = Array.isArray(route) && route.length > 1;
-      if (!hasRoute && hexDistUI(pu.pos, nu.pos) > 1) {
+      // A portal step leaves one board and appears on another. Never
+      // interpolate it across the boards between the two.
+      const crossesGate = next.map?.zones && hasRoute &&
+        route.some((pos, i) => i && hexDistUI(route[i-1], pos) > 1);
+      if (crossesGate || (!hasRoute && hexDistUI(pu.pos, nu.pos) > 1)) {
         anim.moves.delete(nu.id);
         anim.slotMoves.delete(nu.id);
         adjustStack(pu);
@@ -5091,7 +5095,7 @@ function adoptWorldFacing(st) {
   HOME_ROT_WORLD = st?.seed ?? null;
   FOUND_NORTH = foundNorth(st);
   WENT_AROUND = wentAround(st);
-  HOME_ROT = FOUND_NORTH ? 0 : worldFacing(HOME_ROT_WORLD);
+  HOME_ROT = FOUND_NORTH || st?.map?.zones ? 0 : worldFacing(HOME_ROT_WORLD);
   let kept = NaN;
   try {
     if (localStorage.getItem("civvis-rot-world") === String(HOME_ROT_WORLD))
@@ -5424,6 +5428,7 @@ let MAP_VEIL = null, MAP_VEIL_WORLD = null;
 // A spectator is not a civilization and has nothing to find out, so
 // `wentAround` answering true for one keeps the whole veil off the exhibition.
 function mapEdgeVeiled() {
+  if (state?.map?.zones) return false;
   return !!state && !planetMap() && !wentAround();
 }
 function mapEdgeVeil() {
@@ -9508,6 +9513,7 @@ function hexPath(x, y, s) {
 // for undiscovered territory.
 function hiddenMapCellAt(q, r, open = chartIsOpen()) {
   if (!state) return false;
+  if (state.map.zones && !portalCell(q, r)) return false;
   if (open) return !chartDrawsGroundAt(q, r);
   const pos = mapWrapsX() || mapWrapsY() ? canonPos([q, r]) : [q, r];
   const col = offsetColumn(pos);
@@ -9537,6 +9543,8 @@ function veilDrawsGroundAt(q, r) {
 function hiddenMapViewport(halfWidth, top, bottom) {
   if (!state) return {open:false, solid:false, cells:[], monsterCells:[],
                       test:hiddenMapCellAt};
+  if (state.map.zones && state.spectate && !Number.isInteger(state.view_player))
+    return {open:false, solid:false, cells:[], monsterCells:[], test:hiddenMapCellAt};
   const open = chartIsOpen();
   // A veiled sheet is covered out to the frame on every side, not out to a
   // fixed margin: a margin has an end and the end can be zoomed out to.
@@ -26461,6 +26469,7 @@ function drawFlatOverGround(ground, now0) {
   // This is deliberately the final ground pass: when the reader asks for
   // yields, no unit, city plate, route, lens, or combat effect can bury them.
   drawFlatTileYieldOverlay(tiles, workedSet, visSet);
+  if (state.map.zones) drawPortalZones();
   // The sky over the board: above everything standing on the ground, and under
   // the weather and a detonation's glow, which are drawn on the frame rather
   // than in the world.
@@ -37450,6 +37459,14 @@ cv.addEventListener("click", ev => {
   // gesture. Ordinary clicks on a named sky world fly
   // to that world through the same animated route as its navigation button.
   if (!tackMode && !interfaceMode) {
+    if (state?.map?.zones && !sitePick) {
+      const badge = portalBadges.find(b => Math.hypot(sx - b.x, sy - b.y) <= b.radius);
+      if (badge) {
+        takeCameraControl();
+        flyCameraTo(badge.dest, Math.max(.6, cam.scale));
+        return;
+      }
+    }
     const target = skyArrivalHit(sx, sy);
     if (target) { skyGoToWorld(target.id); return; }
   }
@@ -37842,6 +37859,12 @@ function tileTipLines(t, pos, tileKey) {
     const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : "capturable";
     lines.push(`<span class="tip-unit">${civPossessive(civ)} ${titleCase(unit.type)} - ` +
       unitStatus + "</span>");
+  }
+  if (state.map?.zones) {
+    for (const zone of state.map.zones) {
+      const gate = zone.gates.find(g => g.tiles.some(p => key(p) === tileKey));
+      if (gate) lines.push("Portal to Zone " + gate.to + " · Click the number to see the other end");
+    }
   }
   lines.push(...tileBuiltTipLines(t, city));
   const owner = tileOwnershipTipLine(t);

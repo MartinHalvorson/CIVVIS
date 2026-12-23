@@ -1242,14 +1242,20 @@ function syncTeams() {
   if (select.selectedOptions[0]?.disabled) select.value = "ffa";
 }
 
-// Fixed geography chooses the coastline, not the projection. Keep the shape
-// control available for Earth just as it is for every generated map type.
+// Earth supports both projections. Portals needs the flat sheet that
+// holds its separate boards. Re-enable the choice when leaving Portals.
 function syncEarthShape() {
   const type = document.getElementById("maptype");
   const shape = document.getElementById("mapshape");
   if (!type || !shape) return;
-  shape.disabled = false;
-  shape.title = "";
+  if (type.value === "portals") {
+    shape.value = "flat";
+    shape.disabled = true;
+    shape.title = "Each zone is a flat board linked to every other zone.";
+  } else {
+    shape.disabled = false;
+    shape.title = "";
+  }
 }
 
 // The saves this server is holding. A build without the save endpoints simply
@@ -4128,11 +4134,16 @@ function drawFlatMiniTiles(tiles, layout, visible) {
         if (!Array.isArray(path) || path.length < 2) continue;
         const alpha = 0.6 * (1 - age / UNIT_TAIL_TURNS);
         const color = pcol(trail.owner), trim = pcol2(trail.owner);
-        active.push({path, alpha, color, trim});
         const gk = `${trail.owner}|${age}`;
         let group = groupMap.get(gk);
         if (!group) { group = {color, trim, alpha, paths: []}; groupMap.set(gk, group); }
-        group.paths.push(path);
+        // The sheet ends at a portal. Keep the walk on each side, without
+        // drawing a line through the other boards in between.
+        const paths = state.map?.zones ? portalTrailSegments(path) : [path];
+        for (const segment of paths) {
+          active.push({path:segment, alpha, color, trim});
+          group.paths.push(segment);
+        }
       }
       keptFlat = {trails, turn: state.turn, span: UNIT_TAIL_TURNS, active, groups: [...groupMap.values()]};
     }
