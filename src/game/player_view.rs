@@ -1317,6 +1317,7 @@ impl Game {
                 }
             }
         }
+        self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
         view.spy_dossiers = self.spy_screen(pid, &view);
         view
@@ -1812,7 +1813,9 @@ impl Game {
                 if city.owner < has_view_city.len() {
                     has_view_city[city.owner] = true;
                 }
-                view_cities.insert(city.id, public_city(city));
+                let mut shown = public_city(city);
+                self.show_city_religion(&mut shown);
+                view_cities.insert(city.id, shown);
                 obs_wall.insert(city.id, city.wall_max);
                 if visible.sees_tile(city.pos) {
                     Arc::make_mut(obs_str_arc).insert(city.id, self.city_banner_strength(city.id));
@@ -8129,7 +8132,9 @@ fn public_city(c: &RememberedCity) -> City {
     }
 }
 
+mod city_religion;
 mod concert_halls;
+mod route_quotes;
 mod spy_targets;
 
 #[cfg(test)]
