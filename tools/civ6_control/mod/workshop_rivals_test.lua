@@ -948,6 +948,13 @@ local function checkRunaway()
     assert(#feared==2)
     follow(1,1,3)
     assert(#feared==3)
+    -- Two seats with one leader cannot be told apart by an opinion: neither is feared.
+    local own=row.env.PlayerConfigurations[4].GetLeaderTypeName
+    row.env.PlayerConfigurations[4].GetLeaderTypeName=row.env.PlayerConfigurations[2].GetLeaderTypeName
+    row.turn=row.turn+10
+    follow(1,1,3)
+    assert(#feared==3 and row.p.properties.CivvisRivalsFault1==nil,"an opinion that would hit a bystander too")
+    row.env.PlayerConfigurations[4].GetLeaderTypeName=own
     -- An order that fails is written down, and the next one still goes out.
     local attach,quiet=row.p.AttachModifierByID,row.env.print
     row.p.AttachModifierByID=function() error("no such call\nstack traceback: ...") end
