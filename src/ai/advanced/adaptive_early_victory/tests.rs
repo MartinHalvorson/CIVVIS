@@ -74,7 +74,7 @@ fn enabled_assignments_and_counter_campaigns_take_precedence() {
 
 #[test]
 fn disabled_assignment_yields_to_a_live_race_and_no_disabled_race_is_chosen() {
-    let mut g = opening(6);
+    let mut g = opening(4);
     g.victory_conditions.diplomatic = false;
     let mut ai = adaptive();
     ai.retarget(VictoryTarget::Diplomacy);
@@ -151,7 +151,7 @@ fn the_space_opening_stays_inside_the_adaptive_lobby_and_clock() {
 #[test]
 fn religion_opens_where_diplomacy_is_closed() {
     for players in [2, 3, 4, 5, 6, 8] {
-        for rung in ["prince", "deity"] {
+        for (rung, level) in [("prince", true), ("king", false), ("deity", false)] {
             let mut g = opening(players);
             g.difficulty = rung.to_string();
             assert_eq!(
@@ -160,31 +160,26 @@ fn religion_opens_where_diplomacy_is_closed() {
                 "{players} at {rung}"
             );
             g.victory_conditions.diplomatic = false;
-            assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+            let culture_first = level && players > 4;
+            assert_eq!(
+                choice(&g),
+                Some(if culture_first {
+                    VictoryTarget::Culture
+                } else {
+                    VictoryTarget::Religion
+                }),
+                "{players} at {rung}"
+            );
+            g.players[0].prophet_pending = true;
+            assert_eq!(
+                choice(&g) == Some(VictoryTarget::Culture),
+                culture_first,
+                "a Prophet in hand does not change the lobby"
+            );
+            g.players[0].prophet_pending = false;
             lobby(&mut g, "domination,score,religious");
             assert_eq!(choice(&g), Some(VictoryTarget::Religion));
         }
-    }
-}
-
-#[test]
-fn an_industrial_opening_leaves_prophets_and_tourists_to_others() {
-    for (enabled, expected) in [
-        (
-            "science,culture,religious,diplomatic,domination,score",
-            VictoryTarget::Diplomacy,
-        ),
-        (
-            "science,culture,religious,domination,score",
-            VictoryTarget::Science,
-        ),
-    ] {
-        let mut g = opening(4);
-        lobby(&mut g, enabled);
-        let mut ai = adaptive();
-        ai.enable_production_first();
-        ai.choose_early_victory(&g, 0);
-        assert_eq!(ai.victory_target(), Some(expected));
     }
 }
 

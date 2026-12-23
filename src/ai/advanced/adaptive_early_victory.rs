@@ -18,8 +18,9 @@
 //!   other race. Alone in it a seat won 83 of 100 four-player games; beside a
 //!   second one, 12. So it leaves the race it opened on once a rival it has met
 //!   holds to a faith of its own ([`AdvancedAi::leave_a_contested_religion`]).
-//! - **Culture** next, but beside Science only on level terms: a rival with a
-//!   difficulty bonus piles up the Culture that keeps its people at home.
+//! - **Culture** next, and ahead of Religion with five or more civilizations.
+//!   Both of those on level terms only: a rival with a difficulty bonus piles
+//!   up the Culture that keeps its people at home.
 //! - **Science** after that, from the opening, which gives the first Campuses
 //!   time to pay off.
 //!
@@ -29,6 +30,8 @@ use super::*;
 
 /// The order of Prince, the difficulty that gives no major a bonus.
 const LEVEL_TERMS_ORDER: usize = 3;
+/// The most civilizations a crusade is the better opening among on level terms.
+const CRUSADE_MAJORS: usize = 4;
 
 impl AdvancedAi {
     /// Called after releasing any assignment the lobby disabled, before the
@@ -62,9 +65,9 @@ impl AdvancedAi {
         let Some(majors) = Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) else {
             return;
         };
-        let target = if self.religion_opens(g, pid, majors) {
+        let target = if Self::religion_opens(g, pid, majors) {
             VictoryTarget::Religion
-        } else if let Some(lane) = self.opening_beside_religion(g, majors) {
+        } else if let Some(lane) = Self::opening_beside_religion(g, majors) {
             lane
         } else {
             return;
@@ -91,15 +94,14 @@ impl AdvancedAi {
     }
 
     /// Whether this seat opens on the Prophet race.
-    fn religion_opens(&self, g: &Game, pid: usize, majors: usize) -> bool {
+    fn religion_opens(g: &Game, pid: usize, majors: usize) -> bool {
         let rules = &g.victory_conditions;
         let us = &g.players[pid];
         if !rules.religious || rules.diplomatic || majors < 2 {
             return false;
         }
-        // The industrial opening has its own victory to turn to
-        // (`production-first`), too late to have paid for a crusade.
-        if self.production_first {
+        // More rivals to convert, and more of them with a faith to defend.
+        if majors > CRUSADE_MAJORS && rules.culture && Self::on_level_terms(g) {
             return false;
         }
         if us.religion.is_some() || us.prophet_pending {
@@ -109,22 +111,24 @@ impl AdvancedAi {
         // Prophet goes elsewhere. The model has a civilization but no separate
         // leader identity for Kongo, so do not presume its leader can found
         // without evidence of our own Prophet.
-        self.race_after_religion(g, majors).is_some()
+        Self::race_after_religion(g, majors).is_some()
             && us.civ != "Kongo"
             && !Self::religion_race_lost(g, pid)
     }
 
+    /// No major plays with a difficulty bonus.
+    fn on_level_terms(g: &Game) -> bool {
+        g.difficulty_spec().order <= LEVEL_TERMS_ORDER
+    }
+
     /// The race this lobby favours with Religion left out of it.
-    fn opening_beside_religion(&self, g: &Game, majors: usize) -> Option<VictoryTarget> {
+    fn opening_beside_religion(g: &Game, majors: usize) -> Option<VictoryTarget> {
         let rules = &g.victory_conditions;
-        // The industrial opening turns to Science whatever it opened on.
-        let culture_beside_science =
-            g.difficulty_spec().order <= LEVEL_TERMS_ORDER && !self.production_first;
         if majors < 2 {
             None
         } else if rules.diplomatic {
             Some(VictoryTarget::Diplomacy)
-        } else if rules.culture && (culture_beside_science || !rules.science) {
+        } else if rules.culture && (Self::on_level_terms(g) || !rules.science) {
             Some(VictoryTarget::Culture)
         } else if rules.science {
             (majors >= 4 && rules.score).then_some(VictoryTarget::Science)
@@ -136,9 +140,8 @@ impl AdvancedAi {
     }
 
     /// Where a seat goes when the race it opened on is lost or contested.
-    fn race_after_religion(&self, g: &Game, majors: usize) -> Option<VictoryTarget> {
-        self.opening_beside_religion(g, majors)
-            .or_else(|| Self::religion_handover_lane(g))
+    fn race_after_religion(g: &Game, majors: usize) -> Option<VictoryTarget> {
+        Self::opening_beside_religion(g, majors).or_else(|| Self::religion_handover_lane(g))
     }
 
     /// A seat that chose Religion for itself leaves it when no religion of its
@@ -164,7 +167,7 @@ impl AdvancedAi {
             if *self.religion_race_lost_since.get_or_insert(g.turn) == g.turn {
                 return;
             }
-            self.race_after_religion(g, majors)
+            Self::race_after_religion(g, majors)
         } else {
             self.religion_race_lost_since = None;
             if !(normal / 5..=2 * normal / 5).contains(&g.turn)
@@ -172,7 +175,7 @@ impl AdvancedAi {
             {
                 return;
             }
-            self.opening_beside_religion(g, majors)
+            Self::opening_beside_religion(g, majors)
         };
         let Some(lane) = lane else {
             return;
