@@ -68,12 +68,6 @@
     },
     {
       "table": "Difficulties",
-      "entry": "prince",
-      "field": "ai_combat_strength",
-      "reason": "HIGH_DIFFICULTY_COMBAT_SCALING is Value -1 scaled +1 per rung off Prince and applies to AI seats at Prince and above, so read literally the Prince AI fights at -1. CIVVIS keeps Prince as the rung that hands out nothing (src/lib.rs the_difficulty_ladder_is_ordered_and_neutral_at_prince) until a live Prince game reads an AI unit's strength back; King through Deity match the same formula exactly."
-    },
-    {
-      "table": "Difficulties",
       "entry": "warlord",
       "field": "human_combat_strength",
       "reason": "REQUIRES_LOW_DIFFICULTY is the Inverse of HANDICAP_AT_OR_ABOVE Warlord, which read literally is Settler and Chieftain only; LOW_DIFFICULTY_COMBAT_SCALING would give Warlord +1 if it applied. The Civilopedia ladder and data/difficulties.json say +1. Unverified in a live Warlord game either way; the DLL owns the comparison."

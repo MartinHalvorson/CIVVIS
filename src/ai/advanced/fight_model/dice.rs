@@ -16,8 +16,7 @@
 /// The wound penalty as `game::effective_strength` states it.
 #[inline]
 pub fn effective_strength(base: f32, hp: i32) -> f32 {
-    let wounded = (10.0 - hp.clamp(0, 100) as f32 / 10.0).round();
-    (base - wounded).max(0.0)
+    (base - crate::game::wounded_penalty(hp) as f32).max(0.0)
 }
 
 /// The centre of a blow before the roll, unclamped (`game::damage`).
