@@ -5,6 +5,8 @@
     interpretability_page.py <source_tree> <page.html>  write it into the page
     interpretability_page.py --self-play <batches_dir> <out.json>
                                                 rebuild the plan snapshot
+    interpretability_page.py --votes <with.jsonl> <without.jsonl> <commit> <out.json>
+                                                count the World Congress trial
 
 The Civ AI Interpretability page (`beta/interpretability.html`, served at
 `<lane>/charts/civ-ai-interpretability/`, the address it states itself) is the
@@ -42,6 +44,14 @@ say what changed (`compared`). The sets of victories are read off the batches'
 own reports in `docs/gene_screens/`, published with them. The scheduler that publishes a finished batch
 refreshes the file with it (`refresh_plans` in
 `tools/continuous_batch_scheduler.py`), so it is as new as the gene ranking.
+
+Why nine in ten games that allow the Diplomatic victory end by it, up from
+three: since 2026-12-15 (#7759, #7776) every self-play seat's World Congress
+votes move onto the winning side after the others have voted, as the live host
+moves those of the one seat CIVVIS plays in Civilization VI. The same deals
+played with that and without it (`gene_screen --no-host-join`) say how much is
+its doing. `--votes` counts the two logs into `data/interpretability/
+congress_votes.json`; play them again when the Congress changes.
 
 How a seat's trace becomes turns: a trace holds a point whenever the plan
 changes and at least every 17 turns, so a seat is in a point's posture from
@@ -83,6 +93,10 @@ SLOT = re.compile(r'(<script type="application/json" id="interpretability-data">
 
 #: The snapshot of the seats' plans, in the source tree.
 PLANS = pathlib.Path("data/interpretability/self_play_plans.json")
+#: The World Congress trial, in the source tree.
+VOTES = pathlib.Path("data/interpretability/congress_votes.json")
+#: The day every self-play seat's votes began to move onto the winning side.
+VOTES_SINCE = "2026-12-15"
 #: The published reports of the batches, which split a batch's wins by the
 #: victories its games allowed.
 REPORTS = pathlib.Path("docs/gene_screens")
@@ -584,6 +598,54 @@ def allowed(source: pathlib.Path, batch: str, targets: dict) -> dict | None:
     return sets or None
 
 
+def ended(log: pathlib.Path) -> dict[int, str]:
+    """By which victory each game of a `gene_screen` log ended, by its deal.
+    A log holds a row a seat; a game cut short has fewer than six, and is
+    left out."""
+    seats: dict[int, list[str]] = {}
+    with log.open(encoding="utf-8") as rows:
+        for line in rows:
+            row = json.loads(line)
+            if "seat" in row and "seed" in row:
+                seats.setdefault(row["seed"], []).append(row["victory"])
+    return {seed: said[0] for seed, said in seats.items() if len(said) == 6}
+
+
+def trial(moving: pathlib.Path, still: pathlib.Path, commit: str) -> dict:
+    """The World Congress trial as its file holds it: how the deals both logs
+    played to the end ended, with every seat's votes moving and with none."""
+    one, two = ended(moving), ended(still)
+    deals = sorted(set(one) & set(two))
+    if not deals:
+        raise SystemExit("interpretability_page: the two logs share no finished deal")
+    count = lambda games: {name: sum(games[deal] == name for deal in deals) for name in VICTORIES}
+    return {
+        "about": "How the same self-play deals, every victory allowed, end when each seat's World Congress votes move onto the winning side "
+        "after the others have voted, and when they do not (`gene_screen --no-host-join`). Counted by `beta/interpretability_page.py --votes`; "
+        "read by the Civ AI Interpretability page.",
+        "since": VOTES_SINCE,
+        "played": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+        "commit": commit,
+        "first_seed": deals[0],
+        "games": len(deals),
+        "moving": count(one),
+        "still": count(two),
+    }
+
+
+def votes(source: pathlib.Path, began: str) -> dict | None:
+    """What the page says of the trial: the day the votes began to move and
+    the Diplomatic wins and games each way. `None` for a snapshot from before
+    that day, and when the file cannot be read: the page then says nothing."""
+    try:
+        held = json.loads((source / VOTES).read_text(encoding="utf-8"))
+        if began < held["since"]:
+            return None
+        return {"since": held["since"], **{way: [held[way]["diplomatic"], sum(held[way].values())] for way in ("moving", "still")}}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def plans(source: pathlib.Path) -> dict | None:
     """The snapshot, or `None` when it cannot be read or was taken with
     another span or other names than this script's."""
@@ -602,6 +664,9 @@ def plans(source: pathlib.Path) -> dict | None:
             out["targets"] = {name: {key: counted[key] for key in ("seats", "wins", "won_by")} for name, counted in taken["targets"].items()}
         else:
             out.pop("sets", None)
+        why = votes(source, taken["began"])
+        if why:
+            out["votes"] = why
         before = compared(taken.get("history"), taken["began"])
         if before:
             out["before"] = {**{key: before[key] for key in ("batch", "began", "commit", "games")},
@@ -651,6 +716,11 @@ def main(argv: list[str]) -> int:
             data["history"] = history
         out.write_text(written(data), encoding="utf-8")
         print(f"interpretability_page: the plans of {data['seats']} seats in {data['games']} games of batch {data['batch']} into {out}", file=sys.stderr)
+        return 0
+    if len(argv) == 6 and argv[1] == "--votes":
+        counted = trial(pathlib.Path(argv[2]), pathlib.Path(argv[3]), argv[4])
+        pathlib.Path(argv[5]).write_text(json.dumps(counted, indent=1) + "\n", encoding="utf-8")
+        print(f"interpretability_page: {counted['games']} deals each way into {argv[5]}", file=sys.stderr)
         return 0
     if len(argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
