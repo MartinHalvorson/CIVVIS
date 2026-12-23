@@ -247,6 +247,15 @@ local function sendBuilders(player, taken, atWar)
     end
 end
 
+-- Leave room for Settlers until the fourth city or the equivalent of turn
+-- 45 on Online speed. Count turns since this game's start, as the report does.
+local function pastOpening(player)
+    if player:GetCities():GetCount() >= 4 then return true end
+    local turn = Game.GetCurrentGameTurn() - GameConfiguration.GetStartTurn() + 1
+    local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    return turn * 50 >= 45 * (speed and speed.CostMultiplier or 100)
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
@@ -259,8 +268,7 @@ local function directCities(id, lane, job, support)
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
-    -- Before that, a new city needs its Settlers more than a Campus or a Builder.
-    local settled = player:GetCities():GetCount() >= 4 or Game.GetCurrentGameTurn() >= 45
+    local settled = pastOpening(player)
     if settled and not guard and job ~= "LASER" then sendBuilders(player, taken, atWar) end
     for _, city in player:GetCities():Members() do
         local queue = city:GetBuildQueue()
