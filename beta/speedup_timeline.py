@@ -330,8 +330,8 @@ def benchmark(source: pathlib.Path, stop: dict) -> dict | None:
 
 
 def benchmarked(source: pathlib.Path, stop: dict) -> dict | None:
-    """A benchmark's record as a reading: the middle game of its last seven
-    days, taken the day of its newest game. The benchmark is run end to end
+    """A benchmark's record as a reading: the middle game of its last days
+    (`control_times.reading`), taken the day of its newest game. The benchmark is run end to end
     on every game, so its record is newer than any reading written down;
     the readings in the ledger are what a clone without the record shows."""
     record = benchmark(source, stop)
@@ -343,7 +343,7 @@ def benchmarked(source: pathlib.Path, stop: dict) -> dict | None:
         "taken": week["to"],
         "seconds": middle,
         "from": f"The computer control benchmark (`beta/control_times.py`, docs/CONTROL_GAME_TIME.md): the middle game of the {week['games']:,} games"
-        f" played to a victory in the seven days to {week['to']}, every level, each timed end to end. A tenth took under {clock(low)} and a tenth over {clock(high)}.",
+        f" played to a victory from {week['from']} to {week['to']}, every level, each timed end to end. A tenth took under {clock(low)} and a tenth over {clock(high)}.",
     }
 
 
@@ -1694,9 +1694,11 @@ def weekly(points: list[dict]) -> dict:
 
 
 def _fold(factor: float) -> str:
-    """How many times over, to two places and no trailing nought: `1.66x`,
-    `6.8x`, `2x`."""
-    return f"{factor:.2f}".rstrip("0").rstrip(".") + "x"
+    """How many times over, to the figures a noisy reading bears and no
+    trailing nought: `1.66x`, `2x`, `6.8x`, `11x`."""
+    places = 2 if factor < 1.995 else 1 if factor < 9.95 else 0
+    said = f"{factor:,.{places}f}"
+    return (said.rstrip("0").rstrip(".") if places else said) + "x"
 
 
 def _day(stamp: str):
@@ -1724,7 +1726,7 @@ def history(source: pathlib.Path) -> dict | None:
       the clone holds its record: the middle game of every day of the record
       (`beta/control_times.py` draws a day from three games up). One day is
       a noisy thing to measure a pace by, so its pace is from the middle
-      game of the record's first seven days to that of its last seven.
+      game of the record's first seven days to its reading now.
     - `tournament`, on the stop whose game the self-play tournament plays:
       the middle game of each finished batch, on the day the batch ended
       (`data/performance/self_play_times.json`). It is the same game with

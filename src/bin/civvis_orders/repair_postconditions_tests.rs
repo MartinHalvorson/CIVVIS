@@ -248,7 +248,7 @@ fn a_refused_builder_tile_does_not_put_other_repairs_on_cooldown() {
 }
 
 #[test]
-fn the_live_ledger_only_loads_repair_and_levy_receipts_when_needed() {
+fn the_live_ledger_only_loads_extra_receipts_when_needed() {
     let tmp = std::env::temp_dir().join(format!(
         "civvis-repair-receipt-{}.jsonl",
         std::process::id()
@@ -259,10 +259,24 @@ fn the_live_ledger_only_loads_repair_and_levy_receipts_when_needed() {
         "submitted":true, "repaired":true, "why":"REPAIR"
     });
     let levy = serde_json::json!({"kind":"levy","turn":144,"frame":1,"target":2,"source":"civvis"});
-    std::fs::write(&tmp, format!("{event}\n{levy}\n")).unwrap();
-    let (idle, _, _) = ledger_evidence_and_states(&tmp, &[144, 145], false, false);
-    let (active, _, _) = ledger_evidence_and_states(&tmp, &[144, 145], true, false);
-    let (leases, _, _) = ledger_evidence_and_states(&tmp, &[144, 145], false, true);
+    let cap = serde_json::json!({"kind":"move_capped","turn":144,"unit":8});
+    let guard = serde_json::json!({"kind":"escort_cap_synced","turn":144,"guard":4,"settler":8});
+    std::fs::write(&tmp, format!("{event}\n{levy}\n{cap}\n{guard}\n")).unwrap();
+    let read = |needs| ledger_evidence_and_states(&tmp, &[144, 145], needs).0;
+    let idle = read(ReceiptNeeds::default());
+    let active = read(ReceiptNeeds {
+        repairs: true,
+        ..Default::default()
+    });
+    let leases = read(ReceiptNeeds {
+        levies: true,
+        ..Default::default()
+    });
+    let route = read(ReceiptNeeds {
+        detours: true,
+        ..Default::default()
+    });
+    assert_eq!(route, vec![cap, guard]);
     std::fs::remove_file(&tmp).unwrap();
     assert!(idle.is_empty());
     assert_eq!(active, vec![event]);
