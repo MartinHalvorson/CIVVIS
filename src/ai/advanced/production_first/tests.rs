@@ -399,6 +399,16 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     assigned.production_first_names_its_victory(&game);
     assert_eq!(assigned.victory_target, Some(VictoryTarget::Religion));
 
+    // An opening on Religion or Culture is the seat's own and already paid for.
+    for lane in [VictoryTarget::Religion, VictoryTarget::Culture] {
+        let mut opened = armed();
+        opened.retarget(lane);
+        opened.chose_its_lane = true;
+        opened.production_first_names_its_victory(&game);
+        assert_eq!(opened.victory_target, Some(lane));
+        assert!(opened.chose_its_lane, "it may still leave a contested race");
+    }
+
     let mut undecided = armed();
     undecided.production_first_names_its_victory(&game);
     assert_eq!(undecided.victory_target, Some(VictoryTarget::Science));

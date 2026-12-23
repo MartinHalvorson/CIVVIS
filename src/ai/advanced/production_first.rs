@@ -35,7 +35,8 @@
 //!
 //! When the opening closes the seat turns to Science
 //! ([`AdvancedAi::production_first_names_its_victory`]), the victory that
-//! Production buys most directly, unless a lane was assigned to it. Its queues
+//! Production buys most directly, unless a lane was assigned to it or it opened
+//! on Religion or Culture (`adaptive-early-victory`). Its queues
 //! still go by payback, with Science and Culture counted double; Builders,
 //! citizens and research go back to the shared controller.
 //!
@@ -134,13 +135,19 @@ impl AdvancedAi {
     }
 
     /// The opening is over: a seat that chose its own lane turns to Science.
-    /// An assigned lane and a counter-campaign are left alone.
+    /// An assigned lane and a counter-campaign are left alone, and so is an
+    /// opening on Religion or Culture: with six players and Diplomacy closed,
+    /// seats that kept theirs won 33 of 118 games and seats that turned 9 of 60.
     pub(super) fn production_first_names_its_victory(&mut self, g: &Game) {
         if !self.production_first
             || self.production_first_open(g)
             || self.base.minor
             || self.base.barb
             || (self.victory_target.is_some() && !self.chose_its_lane)
+            || matches!(
+                self.victory_target,
+                Some(VictoryTarget::Religion | VictoryTarget::Culture)
+            )
             || self.forced_target_player.is_some()
             || !g.victory_conditions.science
             || g.is_arena()
