@@ -8755,6 +8755,10 @@ pub struct AdvancedAi {
     /// Engineering goal stands. See
     /// `advanced/statue_civic_before_the_match_point.rs`. Off by default.
     statue_civic_before_the_match_point: bool,
+    /// `statue-city-starts-the-routes`: idle Traders start their routes from
+    /// the city building a wonder that pays Diplomatic points. See
+    /// `advanced/statue_city_starts_the_routes.rs`. Off by default.
+    statue_city_starts_the_routes: bool,
     /// `statue-civic-skips-the-tier-two-wait`: an assigned Diplomatic seat
     /// names Civil Engineering once the Statue of Liberty's Harbor is there,
     /// without a tier-two government civic first and ahead of the decisive
@@ -9735,6 +9739,9 @@ mod diplo_wonder_takes_skyscrapers;
 /// `spies-mass-on-the-leading-racer`; see
 /// `advanced/spies_mass_on_the_leading_racer.rs`.
 mod spies_mass_on_the_leading_racer;
+/// `statue-city-starts-the-routes`; see
+/// `advanced/statue_city_starts_the_routes.rs`.
+mod statue_city_starts_the_routes;
 /// `statue-civic-before-the-match-point`; see
 /// `advanced/statue_civic_before_the_match_point.rs`.
 mod statue_civic_before_the_match_point;
@@ -11387,10 +11394,19 @@ impl AdvancedAi {
     /// and 132. With this chair (40 paired seeds) the chair loses 0.18
     /// Settlers and 2.5 Builders, and our seat makes 61 and 136.
     ///
+    /// It also wants Religious Settlements first (2026-12-23), as RHAI does:
+    /// its rows give that belief the top weight in every strategy. Our seat
+    /// asks for it first too, and in 97 of 103 live Deity games of
+    /// 2026-12-11..22 had to settle for another. The anchor asks for Divine
+    /// Spark first, so against it our seat took Religious Settlements, and
+    /// its free Settler, in 57 of 60 simulated games. Against this chair it
+    /// does in 5 of 60.
+    ///
     /// [`Self::legacy`] itself is untouched: it is the Elo anchor
     /// (`advanced_v1_plays_the_same_game_it_always_did`).
     pub fn oldguard_rival_chair() -> AdvancedAi {
         let mut ai = Self::legacy();
+        ai.enable_expansion_pantheon();
         ai.base.barbarian_tactics = true;
         ai.base.adjacent_camp_clear = true;
         ai.base.precise_evacuation = true;
@@ -14172,7 +14188,7 @@ impl AdvancedAi {
         }
         let demand = g.city_power_demand(city) + spec.power;
         if demand <= 0.0 || g.city_power_supply(city) + 1e-9 >= demand {
-            powered
+            g.with_england_power(city.owner, Yields::default(), powered)
         } else {
             Yields::default()
         }
@@ -21778,7 +21794,10 @@ impl AdvancedAi {
     ) -> f64 {
         let observed =
             origin.and_then(|origin| g.observed_route_options.get(&(origin, city.id)).copied());
-        let yields = observed.unwrap_or_else(|| g.trade_route_yields(pid, city.id));
+        let yields = observed.unwrap_or_else(|| match origin {
+            Some(origin) => g.trade_route_yields_from(pid, origin, city.id),
+            None => g.trade_route_yields(pid, city.id),
+        });
         let mut value = self.yield_value(yields, strategy);
         value += self.trade_growth_to_district_premium(g, pid, origin, yields);
         value += self.trade_production_to_launch_premium(g, pid, origin, yields);
@@ -21821,6 +21840,10 @@ impl AdvancedAi {
         value += self.research_alliance_route_premium(g, pid, city.owner);
         let objective = self.decision_objective(strategy);
         value += self.culture_route_bonus(g, pid, city.owner, objective);
+        // `statue-city-starts-the-routes`: the launch premium, for the city
+        // building a wonder that pays Diplomatic points. Zero with the gene
+        // off. See `advanced/statue_city_starts_the_routes.rs`.
+        value += self.points_wonder_route_premium(g, pid, origin, yields);
         // `commercial-hub-and-traders`: at peace with every major, a route's
         // Gold to a city-state or a rival we are not targeting. Not even a
         // zero is added off. See `advanced/commercial_routes.rs`.

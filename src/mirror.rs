@@ -5259,47 +5259,30 @@ fn blocked_production_from(
     out
 }
 
-/// Civilization VI grants Spies through civics and governments; cities cannot train them.
-///
-/// CIVVIS models Spies as ordinary units for standalone simulations, so keep that model
-/// intact and block the host-only mismatch only on reconstructed live boards.
+/// Keep the production block and the AI's count of remaining Spy slots in
+/// agreement, including for leaders who earn a slot outside the civic tree.
 fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>) {
-    // ★★★★ THE BLANKET BLOCK IS WHY THE SEAT HAS NEVER HELD A SPY, AND WITH
-    // IT THE WHOLE ESPIONAGE LAYER WAS DEAD.
-    //
-    // The block was a fair response to a real number — `UNIT_SPY` was the
-    // second most-requested production item in the fleet, 550 of 5,618 orders
-    // (9.8%), 84% refused as unplayable — but it treats "cannot right now" as
-    // "cannot ever". Civilization VI trains Spies in cities like any other
-    // unit (`Units.xml` gives `UNIT_SPY` a Cost of 225 and no purchase-only
-    // flag); what gates them is CAPACITY, and the refusals are what ordering
-    // past a full or unearned capacity looks like. Measured over twelve
-    // completed live games the seat finished holding the Diplomatic Service
-    // civic in **12 of 12** and fielded **zero** Spies, because this function
-    // refused every order before the host ever saw it.
-    //
-    // With `spy_capacity` on the wire the block becomes what it should always
-    // have been: refuse only when the empire is already at its limit. An older
-    // mod that cannot report capacity keeps the old unconditional behaviour,
-    // so this cannot loosen a bridge that has not been taught to measure it.
+    use crate::game::MIRRORED_SEAT;
+    // Each rebuild and sync replaces blocked_production with the host's
+    // current refusals before seating the Spies. Only add a capacity block.
+    // Removing a block here would undo an actual refusal in that city.
     let held = game
         .spies
         .values()
-        .filter(|spy| spy.owner == 0 && spy.captured_by.is_none())
+        .filter(|spy| spy.owner == MIRRORED_SEAT && spy.captured_by.is_none())
         .count() as i64;
-    let room = capacity.is_some_and(|capacity| held < capacity);
+    game.observed_spy_capacity = capacity.filter(|&limit| limit >= 0);
+    if game.observed_spy_capacity.is_some_and(|limit| held < limit) {
+        return;
+    }
+    // Older exports without a reliable limit keep the unconditional block.
     let spy = crate::game::Item::Unit {
         unit: crate::name!("spy"),
     };
     let key = crate::game::Game::production_block_key(&spy);
     let mut blocked = Arc::unwrap_or_clone(std::mem::take(&mut game.blocked_production));
-    for city in game.player_city_ids(0) {
-        let entry = blocked.entry(city).or_default();
-        if room {
-            entry.remove(&key);
-        } else {
-            entry.insert(key.clone());
-        }
+    for city in game.player_city_ids(MIRRORED_SEAT) {
+        blocked.entry(city).or_default().insert(key.clone());
     }
     // Replacing rather than mutating directly also invalidates a previously cached menu.
     game.replace_blocked_production(blocked);
@@ -7102,6 +7085,16 @@ fn seed_mirrored_suzerainty(
 /// Apply public host measurements after the reconstructed economy and city
 /// roster are complete. Yield differences are stored as corrections so an AI
 /// clone can still measure the effect of a candidate policy or building.
+fn art_object(object: &str) -> Option<crate::name::Name> {
+    match object {
+        "GREATWORKOBJECT_LANDSCAPE" => Some(crate::name!("landscape")),
+        "GREATWORKOBJECT_PORTRAIT" => Some(crate::name!("portrait")),
+        "GREATWORKOBJECT_SCULPTURE" => Some(crate::name!("sculpture")),
+        "GREATWORKOBJECT_RELIGIOUS" => Some(crate::name!("religious")),
+        _ => None,
+    }
+}
+
 fn great_work_kind(object: &str) -> Option<&'static str> {
     match object {
         "GREATWORKOBJECT_WRITING" => Some("writing"),

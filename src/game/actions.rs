@@ -1299,6 +1299,7 @@ impl Game {
                 | Action::LinkUnits { .. }
                 | Action::UnlinkUnits { .. }
                 | Action::TradeRoute { .. }
+                | Action::TransferTrader { .. }
                 | Action::BuildRailroad { .. }
                 | Action::Spread { .. }
                 | Action::TheologicalAttack { .. }
@@ -1339,6 +1340,7 @@ impl Game {
             | Action::Upgrade { unit, .. }
             | Action::UnlinkUnits { unit }
             | Action::TradeRoute { unit, .. }
+            | Action::TransferTrader { unit, .. }
             | Action::Spread { unit }
             | Action::TheologicalAttack { unit, .. }
             | Action::CondemnHeretic { unit, .. }
@@ -1530,6 +1532,7 @@ impl Game {
             Action::SlotPolicy { policy } => self.do_slot_policy(pid, *policy),
             Action::UnslotPolicy { policy } => self.do_unslot_policy(pid, policy),
             Action::TradeRoute { unit, city } => self.do_trade_route(pid, *unit, *city),
+            Action::TransferTrader { unit, city } => self.do_transfer_trader(pid, *unit, *city),
             Action::SendEnvoy { player } => self.do_send_envoy(pid, *player),
             Action::LevyMilitary { player } => self.do_levy_military(pid, *player),
             Action::RecruitGreatPerson { kind } => self.do_recruit_great_person(pid, kind),
@@ -3149,12 +3152,8 @@ impl Game {
         }
         let item = self.cities[&cid].queue[0].clone();
         let cost = self.item_cost_for_city(pid, cid, &item);
-        let percent =
-            if self.units[&uid].kind == "military_engineer" && self.players[pid].civ == "England" {
-                40.0
-            } else {
-                20.0
-            };
+        // District_BuildChargeProductions: 20 for every district and builder.
+        let percent = 20.0;
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
         {
             let engineer = self.units.get_mut(&uid).unwrap();
@@ -5409,9 +5408,9 @@ impl Game {
     }
 
     /// Faith price for a building unlocked by a Worship belief, Jesuit
-    /// Education, or Valletta. A host purchase menu takes precedence. On an
-    /// ordinary board, the latter two allow a different currency for a
-    /// building this city can produce. Worship has its own prerequisites.
+    /// Education, Valletta, or Mali. A host purchase menu takes precedence.
+    /// On an ordinary board, the latter three allow a different currency for
+    /// a building this city can produce. Worship has its own prerequisites.
     pub(crate) fn building_faith_purchase_cost(
         &self,
         pid: usize,
@@ -5429,6 +5428,9 @@ impl Game {
         };
         let valletta = self.grants_city_state_unique_bonus(pid, "Valletta")
             && matches!(district.as_str(), "city_center" | "encampment")
+            && self.can_produce(pid, cid, &item);
+        let mali = district == "commercial_hub"
+            && self.buys_commercial_buildings_with_faith(pid)
             && self.can_produce(pid, cid, &item);
         let religion = self.city_religion(city);
         let worship = religion.is_some_and(|religion| {
@@ -5460,7 +5462,7 @@ impl Game {
                 .requires
                 .iter()
                 .all(|required| self.city_has_building_family(city, *required));
-        if !valletta && !jesuit && !worship {
+        if !valletta && !mali && !jesuit && !worship {
             return None;
         }
         // The halved conversion existed only for the wall tiers above, which
