@@ -28,15 +28,16 @@ def content_version(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def replace_regex_once(text: str, pattern: str, replacement: str, label: str) -> str:
+def replace_regex_once(text: str, pattern: str, replacement, label: str) -> str:
     matches = list(re.finditer(pattern, text))
     if len(matches) != 1:
         raise ValueError(f"expected exactly one unversioned {label}; found {len(matches)}")
     m = matches[0]
-    return text[:m.start()] + replacement + text[m.end():]
+    body = replacement(m) if callable(replacement) else replacement
+    return text[:m.start()] + body + text[m.end():]
 
 
-WORKER_SOURCE_RE = re.compile(r"const WORKER_SOURCE\s*=\s*null;")
+WORKER_SOURCE_RE = re.compile(r"(const\s+|,\s*)WORKER_SOURCE\s*=\s*null(?=[;,])")
 
 
 def carry_worker(shim: str, worker: str) -> str:
@@ -48,14 +49,16 @@ def carry_worker(shim: str, worker: str) -> str:
     the engine's thread starts when the shim runs. `json.dumps` writes a
     JavaScript string literal (every character outside ASCII escaped), and
     `</script` cannot occur in a file served as a script of its own."""
-    if not WORKER_SOURCE_RE.search(shim):
+    matches = list(WORKER_SOURCE_RE.finditer(shim))
+    if not matches:
         return shim
-    return replace_regex_once(
-        shim,
-        WORKER_SOURCE_RE.pattern,
-        f"const WORKER_SOURCE = {json.dumps(worker)};",
-        "worker source slot in shim.js",
-    )
+    if len(matches) != 1:
+        raise ValueError(f"expected exactly one unversioned worker source slot in shim.js; found {len(matches)}")
+    m = matches[0]
+    prefix = m.group(1)
+    space = " " if prefix.startswith("const") else ""
+    replacement = f"{prefix}WORKER_SOURCE{space}={space}{json.dumps(worker)}"
+    return shim[:m.start()] + replacement + shim[m.end():]
 
 
 def replace_once(text: str, needle: str, replacement: str, label: str) -> str:
@@ -118,14 +121,14 @@ def version_lane(lane: pathlib.Path) -> None:
     shim = shim_path.read_text(encoding="utf-8")
     shim = replace_regex_once(
         shim,
-        r'const WASM_URL\s*=\s*new URL\("civvis\.wasm",\s*here\)\.href;',
-        f'const WASM_URL = new URL("civvis.wasm?v={wasm_version}", here).href;',
+        r'(const\s+|,\s*)WASM_URL\s*=\s*new URL\("civvis\.wasm",\s*here\)\.href(?=[;,])',
+        lambda m: f'{m.group(1)}WASM_URL = new URL("civvis.wasm?v={wasm_version}", here).href',
         "WASM URL in shim.js",
     )
     shim = replace_regex_once(
         shim,
-        r'const WORKER_URL\s*=\s*new URL\("worker\.js",\s*here\)\.href;',
-        f'const WORKER_URL = new URL("worker.js?v={worker_version}", here).href;',
+        r'(const\s+|,\s*)WORKER_URL\s*=\s*new URL\("worker\.js",\s*here\)\.href(?=[;,])',
+        lambda m: f'{m.group(1)}WORKER_URL = new URL("worker.js?v={worker_version}", here).href',
         "worker URL in shim.js",
     )
     shim = carry_worker(shim, worker_path.read_text(encoding="utf-8"))

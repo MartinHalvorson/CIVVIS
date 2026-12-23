@@ -7,6 +7,7 @@ import contextlib
 import datetime
 import io
 import json
+import math
 import os
 import pathlib
 import re
@@ -1340,10 +1341,32 @@ class SelfPlayRules(unittest.TestCase):
             dev.evaluate("""document.querySelector('#res-legend [data-victory="diplomatic"]').click()""")
             self.assertEqual(json.loads(dev.evaluate(read))[2], [["Every victory", [40, 90]], ["Diplomatic off", []]])
 
+    def test_the_day_the_votes_began_to_move_is_marked_and_named_as_the_cause(self):
+        # The chart showed a step from 24% to 90% and left the reader to guess.
+        rules = [["none", [["2026-12-01", 60, 0, 40, 0, 0, 0], ["2026-12-20", 5, 5, 90, 0, 0, 0]]], ["diplomatic", [["2026-12-20", 80, 20, 0, 0, 0, 0]]]]
+        record = {"turns": 250, "victories": research_page.VICTORIES, "levels": {}, "self_play_rules": rules,
+                  "self_play": {"name": "CIVVIS self-play", "windows": {"7": {"games": 100, "from": "2026-12-20", "to": "2026-12-20", "victories": {
+                      v: {"games": 100 if v == "science" else 0, "won": 0, "turns": [0] * 199 + [100] if v == "science" else []} for v in research_page.VICTORIES}}}}}
+        cause = " Since Dec 15, the dashed line, every seat moves its World Congress votes to the winning side. Played without it, 33% of the same games do."
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            # A chart that opens after that day has no step to explain.
+            for since, told in (("2026-12-15", cause), ("2026-11-15", "")):
+                page.write_text(research_page.fill(PAGE, {**record, "congress_votes": {"since": since, "moving": [140, 160], "still": [53, 160]}}), encoding="utf-8")
+                opened(dev, f"{page.as_uri()}?{since}", 1280)
+                said, marks = json.loads(dev.evaluate("""JSON.stringify([document.getElementById("res-say-rules").textContent,
+                    [...document.querySelectorAll("#res-rules > div")].map((box) => { const mark = box.querySelector(".res-since"), bars = box.querySelectorAll("g > rect[style]");
+                        return mark ? [bars[0].getBoundingClientRect().right < mark.getBoundingClientRect().left, mark.getBoundingClientRect().left < bars[bars.length - 1].getBoundingClientRect().left] : null; })])"""))
+                self.assertEqual(said, "With every victory allowed, 90% now end in a Diplomatic victory; on Dec 1 it was 40%." + told + " With Diplomatic off, 80% end in Science.")
+                self.assertEqual(marks, [[True, True] if told else None, None])
+
     def test_a_page_with_no_place_for_it_is_not_sent_it(self):
-        record = {"levels": {}, "self_play_rules": [["none", []]]}
+        record = {"levels": {}, "self_play_rules": [["none", []]], "congress_votes": None}
         self.assertIn("self_play_rules", research_page.for_page(PAGE, record))
         self.assertNotIn("self_play_rules", research_page.for_page((BETA / "random.html").read_text(encoding="utf-8"), record))
+        self.assertIn("congress_votes", research_page.for_page(PAGE, record))
+        self.assertNotIn("congress_votes", research_page.for_page((BETA / "random.html").read_text(encoding="utf-8"), record))
 
 
 class Windows(unittest.TestCase):
@@ -2420,8 +2443,8 @@ class Page(unittest.TestCase):
         self.assertNotIn("build_orders", research_page.for_page(globals()["PAGE"], {"levels": {}, "build_orders": {"tree": []}}))
         self.assertIn("build_orders", research_page.for_page(
             research_page.LEVEL_PICKER + research_page.BUILD_TREE, {"levels": {}, "build_orders": {"tree": []}}))
-        # The page's filler takes it from the record Win Analytics' script builds.
-        self.assertIn('(research_page.research(source) or {}).get("build_orders")', (BETA / "civs_page.py").read_text(encoding="utf-8"))
+        # The page's filler reads the build-order tree directly from Win Analytics' helper without recomputing every other chart.
+        self.assertIn("research_page.build_orders_record(source, rows)", (BETA / "civs_page.py").read_text(encoding="utf-8"))
         self.assertIn('fill civs_page.py "$out/$civs_at/index.html"', PUBLISH)
 
     def test_a_level_picks_the_games_against_the_ai(self):
@@ -2652,6 +2675,38 @@ class Page(unittest.TestCase):
                      r'<a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>'),
         ):
             self.assertRegex(page, pattern)
+
+    def test_spread_uses_generalized_cmh_without_inflating_correlated_strata(self):
+        # 2-group exact Mantel-Haenszel check: one stratum with 20 games each,
+        # 12 wins vs 4 wins -> Mantel-Haenszel chi2 = (N-1)*(a*d - b*c)^2 / (n1*n2*m1*m2).
+        a, b, c, d = 12, 8, 4, 16
+        n1, n2, m1, m2, N = a + b, c + d, a + c, b + d, a + b + c + d
+        expected_q = (N - 1) * (a * d - b * c) ** 2 / (n1 * n2 * m1 * m2)
+        expected_p = float(f"{math.erfc(math.sqrt(expected_q / 2.0)):.2g}")
+        res = research_page.spread(
+            {"A": {("s1",): (n1, a)}, "B": {("s1",): (n2, c)}},
+            {("s1",): (N, m1)},
+            least=10,
+        )
+        self.assertEqual(res["tested"], 2)
+        self.assertEqual(res["odds"], expected_p)
+        # Multi-group correlated strata: summing per-group diagonal z^2 would
+        # double-count the shared stratum constraint; CMH keeps df = G - 1 and
+        # matches exact chi2 survival function.
+        owns = {
+            f"C{i}": {("s1",): (12, 6 if i == 0 else 2), ("s2",): (12, 6 if i == 0 else 2)}
+            for i in range(4)
+        }
+        held = {("s1",): (48, 12), ("s2",): (48, 12)}
+        multi = research_page.spread(owns, held, least=10)
+        self.assertEqual(multi["tested"], 4)
+        self.assertEqual(multi["odds"], 0.015)
+        # Untested groups (< least) do not alter the tested-only CMH p-value.
+        with_small = {**owns, "Tiny": {("s1",): (2, 2)}}
+        held_small = {("s1",): (50, 14), ("s2",): (48, 12)}
+        same = research_page.spread(with_small, held_small, least=10)
+        self.assertEqual(same["tested"], 4)
+        self.assertEqual(same["odds"], multi["odds"])
 
 
 if __name__ == "__main__":

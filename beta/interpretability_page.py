@@ -257,16 +257,77 @@ def standard_error(on: str, off: str, diff: float) -> float | None:
     return round(min(arms)[1], 3) if arms and min(arms)[1] > 0 else None
 
 
+def clear_of_chance(looks: int) -> float:
+    """How many standard errors from nought a figure has to stand to be clear
+    of chance when `looks` of them are looked at (Bonferroni's, at
+    `FALSE_ALARM`)."""
+    return round(statistics.NormalDist().inv_cdf(1 - FALSE_ALARM / looks / 2), 2)
+
+
+def agreed(readings: list[tuple[float, float]]) -> tuple[float, float]:
+    """The mean of `(worth, standard error)` readings weighed by their errors,
+    and its error, wider where the readings disagree by more than their errors
+    would have them (DerSimonian and Laird's)."""
+    weights = [error ** -2 for _, error in readings]
+    total = sum(weights)
+    mean = sum(w * worth for w, (worth, _) in zip(weights, readings)) / total
+    apart_by = sum(w * (worth - mean) ** 2 for w, (worth, _) in zip(weights, readings))
+    room = total - sum(w * w for w in weights) / total
+    between = max(0.0, (apart_by - (len(readings) - 1)) / room) if room > 0 else 0.0
+    weights = [1 / (error ** 2 + between) for _, error in readings]
+    return sum(w * worth for w, (worth, _) in zip(weights, readings)) / sum(weights), sum(weights) ** -0.5
+
+
+def weighed(source: pathlib.Path) -> dict | None:
+    """What each rule was worth over the games that decide the best genome:
+    `{"games", "from", "to", "seats", "rules": {tag: [worth, error]}}`, or
+    `None` with no report to read.
+
+    A change to the genome is made on the newest 200,000 games, about twenty
+    batches (`tools/evidence_floor.py`, 2026-12-22); the ranking's table shows
+    the last three. The page read the table, and called 806 of 829 rules too
+    near nought to tell on 2026-12-23, each known to 0.40 points. Over the
+    window each is known to 0.15 and 66 stand clear, not 23. Set against the
+    three batches after it, which it had not seen, a window's worths were off
+    by 0.09 points and three batches' by 0.22; 95% of its ranges held what
+    came next, and 60 of its 62 clear rules kept their sign."""
+    tools = str(pathlib.Path(__file__).resolve().parent.parent / "tools")
+    added = tools not in sys.path
+    if added:
+        sys.path.insert(0, tools)
+    try:
+        import evidence_floor
+    finally:
+        if added and tools in sys.path:
+            sys.path.remove(tools)
+    named = [(at[1], path) for path in (source / REPORTS).glob("*.json") if (at := evidence_floor.BATCH_START.search(path.name))]
+    if not named:
+        return None
+    newest = json.loads(max(named)[1].read_text(encoding="utf-8"))
+    window = evidence_floor.window_of(evidence_floor.published_reports(source / REPORTS, newest))
+    readings, seats, days = {}, 0, []
+    for report in window:
+        timing = report.get("continuous_batch_timing") or {}
+        days += [str(timing[key])[:10] for key in ("started_at", "completed_at") if timing.get(key)]
+        for gene in report["genes"]:
+            if gene.get("win_delta_pp") is not None and gene.get("win_se_pp"):
+                readings.setdefault(gene["tag"], []).append((gene["win_delta_pp"], gene["win_se_pp"]))
+        seats += max((int(gene.get("n_on") or 0) + int(gene.get("n_off") or 0) for gene in report["genes"]), default=0)
+    if not readings:
+        return None
+    return {"games": sum(int(report["games"]) for report in window), "from": min(days, default=None), "to": max(days, default=None), "seats": seats,
+            "rules": {tag: [round(figure, 3) for figure in agreed(found)] for tag, found in readings.items()}}
+
+
 def genes(source: pathlib.Path) -> dict | None:
     """Every ranked gene, best first, each `[tag, on, diff, sure, about, se, subject]`:
     whether the deployed genome has it on, the on-minus-off win rate in
-    percentage points over every seat that priced it, the estimated
-    probability it helps in percent, what it does (`WORDS`, else the ranking's
-    own line), the difference's standard error, and which of `subjects` it is
-    about (-1 for none). With them the most seats any one gene was priced on, and
-    `bar`: how many standard errors from nought a gene has to stand to be
-    clear of chance when this many are looked at (Bonferroni's, at
-    `FALSE_ALARM`)."""
+    percentage points, the estimated probability it helps in percent, what it
+    does (`WORDS`, else the ranking's own line), the difference's standard
+    error, and which of `subjects` it is about (-1 for none). The worths are
+    `weighed`'s, `games` of them; where no report is to be read they are the
+    ranking's own, over its last three batches. With them the most seats any
+    one gene was priced on, and `bar`, `clear_of_chance` of this many."""
     try:
         text = (source / RANKING).read_text(encoding="utf-8")
     except OSError as error:
@@ -292,20 +353,36 @@ def genes(source: pathlib.Path) -> dict | None:
     if not rows:
         print(f"interpretability_page: {RANKING} holds no ranked gene", file=sys.stderr)
         return None
-    bar = statistics.NormalDist().inv_cdf(1 - FALSE_ALARM / len(rows) / 2)
-    return {"seats": seats, "on": sum(row[1] for row in rows), "bar": round(bar, 2), "subjects": list(sorted_), "rows": rows}
+    out = {}
+    try:
+        window = weighed(source)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ImportError, ZeroDivisionError) as error:
+        print(f"interpretability_page: the rules' worths are the ranking's own ({error})", file=sys.stderr)
+        window = None
+    if window:
+        # A rule no report of the window prices keeps the table's figure, and
+        # its wider error with it.
+        for row in rows:
+            if row[0] in window["rules"]:
+                worth, error = window["rules"][row[0]]
+                row[2], row[3], row[5] = worth, round(100 * statistics.NormalDist().cdf(worth / error), 1), error
+        seats = window["seats"]
+        out = {key: window[key] for key in ("games", "from", "to")}
+    return {**out, "seats": seats, "on": sum(row[1] for row in rows), "bar": clear_of_chance(len(rows)), "subjects": list(sorted_), "rows": rows}
 
 
 def apart(source: pathlib.Path) -> dict | None:
-    """What each rule was worth where a Diplomatic victory was allowed and
-    where it was off, over the batches of the last `WEEK` days: `{"from",
-    "to", "games": [allowed, off], "rules": {tag: [worth, error, worth,
-    error]}}`, in percentage points of win rate.
+    """What each rule was worth under each set of victories dealt by the
+    batches of the last `WEEK` days: `{"from", "to", "masks", "games",
+    "rules": {tag: [worth, error, ...]}}`, in percentage points of win rate.
 
     A batch has dealt its games three sets of victories in turn since
-    2026-12-12, two of them with the Diplomatic victory off, and its report
-    prices every rule within each (`genes_by_mask`). A batch alone knows a
-    rule there to a point or so; a week of them to 0.13. They are weighed by
+    2026-12-12 — `"none"` (every victory allowed), `"diplomatic"` (Diplomatic
+    off, Religious allowed) and `"diplomatic+religious"` (both off) — and its
+    report prices every rule within each (`genes_by_mask`). Keeping the three
+    sets separate stops Religious-victory rules from being averaged across
+    games where Religion is on and games where it is off. A batch alone knows
+    a rule there to a point or so; a week of them to 0.13. They are weighed by
     their errors. The ranking (`genes`) adds all three together: a rule worth
     eight points in one kind of game and nothing in the other reads as five
     there, and one that helps in one and hurts in the other as nought."""
@@ -317,7 +394,9 @@ def apart(source: pathlib.Path) -> dict | None:
     if not found:
         return None
     since = max(found.values()) - datetime.timedelta(days=WEEK - 1)
-    sums, games, days = {}, [0, 0], []
+    order = ("none", "diplomatic", "diplomatic+religious")
+    index = {mask: i for i, mask in enumerate(order)}
+    sums, games, days = {}, [0, 0, 0], []
     for path, day in found.items():
         if day < since:
             continue
@@ -327,11 +406,11 @@ def apart(source: pathlib.Path) -> dict | None:
         text = path.read_text(encoding="utf-8")
         opens = PRICED.search(text)
         sets = json.JSONDecoder().raw_decode(text, opens.end())[0] if opens else None
-        if not sets or "none" not in sets or not any("diplomatic" in off.split("+") for off in sets):
+        if not sets or "none" not in sets or not any(mask in sets for mask in order[1:]):
             continue
         days.append(day.isoformat())
         for off, priced in sets.items():
-            side = 0 if off == "none" else 1 if "diplomatic" in off.split("+") else None
+            side = index.get(off)
             if side is None:
                 continue
             games[side] += priced["games"]
@@ -339,26 +418,52 @@ def apart(source: pathlib.Path) -> dict | None:
                 worth, error = gene.get("win_delta_pp"), gene.get("win_se_pp")
                 if worth is None or not error:
                     continue
-                into = sums.setdefault(gene["tag"], [0.0, 0.0, 0.0, 0.0])
+                into = sums.setdefault(gene["tag"], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
                 into[2 * side] += worth / error ** 2
                 into[2 * side + 1] += 1 / error ** 2
     if not days:
         return None
-    return {"from": min(days), "to": max(days), "games": games,
-            "rules": {tag: [round(a / aw, 3), round(aw ** -0.5, 3), round(b / bw, 3), round(bw ** -0.5, 3)]
-                      for tag, (a, aw, b, bw) in sums.items() if aw and bw}}
+    kept = [i for i, count in enumerate(games) if count > 0]
+    if len(kept) < 2:
+        return None
+    return {
+        "from": min(days),
+        "to": max(days),
+        "masks": [order[i] for i in kept],
+        "games": [games[i] for i in kept],
+        "rules": {
+            tag: [
+                val
+                for i in kept
+                for val in (round(vals[2 * i] / vals[2 * i + 1], 3), round(vals[2 * i + 1] ** -0.5, 3))
+            ]
+            for tag, vals in sums.items()
+            if all(vals[2 * i + 1] for i in kept)
+        },
+    }
 
 
 def depending(rows: list, rules: dict, bar: float) -> tuple[list, int]:
-    """`rows` with a rule's two worths (`apart`) after its subject, where they
-    stand further apart than `bar` errors of their difference: further than
-    any of this many rules would by luck. The rest are sent without, and
-    counted: how many of the rows were priced in both kinds of game."""
+    """`rows` with a rule's per-mask worths (`apart`) after its subject, where
+    any pair of masks stands further apart than `bar` errors of their
+    difference: further than any of this many rules would by luck. The rest
+    are sent without, and counted: how many of the rows were priced in every
+    kind of game."""
     out, priced = [], 0
     for row in rows:
         held = rules.get(row[0])
         priced += held is not None
-        out.append([*row, held] if held and abs(held[0] - held[2]) > bar * math.hypot(held[1], held[3]) else row)
+        differs = False
+        if held:
+            count = len(held) // 2
+            for i in range(count):
+                for j in range(i + 1, count):
+                    if abs(held[2 * i] - held[2 * j]) > bar * math.hypot(held[2 * i + 1], held[2 * j + 1]):
+                        differs = True
+                        break
+                if differs:
+                    break
+        out.append([*row, held] if differs else row)
     return out, priced
 
 
@@ -687,8 +792,13 @@ def interpretability(source: pathlib.Path) -> dict | None:
             print(f"interpretability_page: no rule priced by the victories allowed ({error})", file=sys.stderr)
             split = None
         if split:
-            out["genes"]["rows"], priced = depending(out["genes"]["rows"], split.pop("rules"), out["genes"]["bar"])
-            out["genes"]["apart"] = {**split, "priced": priced}
+            # A look for every pair of masks a rule is compared over, three
+            # for three: at the ranking's own bar, one look a rule, 74 rules
+            # were told to depend on them on 2026-12-23, four of them at odds
+            # chance would beat among so many.
+            bar = clear_of_chance(len(out["genes"]["rows"]) * math.comb(len(split["masks"]), 2))
+            out["genes"]["rows"], priced = depending(out["genes"]["rows"], split.pop("rules"), bar)
+            out["genes"]["apart"] = {**split, "priced": priced, "bar": bar}
     return out if any(out.values()) else None
 
 

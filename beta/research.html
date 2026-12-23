@@ -536,6 +536,7 @@
   .res-grid line { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
   .res-base { stroke: var(--border-strong); stroke-width: 1; shape-rendering: crispEdges; }
   .res-tick { fill: var(--muted); font: 11px var(--sans); font-variant-numeric: tabular-nums; }
+  .res-since { stroke: #fff; stroke-width: 1.5; stroke-dasharray: 4 3; shape-rendering: crispEdges; }
   .res-axis-title { fill: var(--faint); font: 11px var(--sans); }
   .res-hover { fill: rgba(255, 255, 255, 0.06); }
 
@@ -1122,7 +1123,7 @@
       for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
       return node;
     };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     // A share as the charts print it: whole percents from 10%, a decimal
     // under, "0%" for none, and "<0.1%" for a share that is not nothing but
     // rounds to it.
@@ -1389,6 +1390,9 @@
       const box = document.getElementById("res-rules-kind"), charts = document.getElementById("res-rules"), node = document.getElementById("res-say-rules");
       box.hidden = !ruleSets.length;
       if (box.hidden) return;
+      const sig = [onlyVictory || "", charts.clientWidth].join("|");
+      if (charts.dataset.sig === sig) return;
+      charts.dataset.sig = sig;
       const at = (iso) => Date.parse(iso + "T00:00:00Z") / 864e5;
       const all = ruleSets.flatMap(([, held]) => held), first = Math.min(...all.map(([d]) => at(d))), last = Math.max(...all.map(([d]) => at(d)));
       const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
@@ -1401,8 +1405,12 @@
         return { off, top, now, then, was, moved: now !== then && Math.abs(top.share - was) >= 0.1 };
       });
       const { top, then, was, moved } = said[0];
+      // The day self-play's games began to end by Diplomacy, and how the same
+      // deals end without what changed that day (Civ AI Interpretability).
+      const votes = data.congress_votes, why = votes && said[0].off === "none" && top.v === "diplomatic" && at(votes.since) > first && at(votes.since) <= last ? votes : null;
       node.replaceChildren(el("b", "", "With " + (said[0].off === "none" ? "every victory allowed" : RULES[said[0].off]) + ", " + pct(top.share) + " now end in a " + NAMES[top.v] + " victory"
         + (moved ? "; on " + day(then) + " it was " + pct(was) : "") + "."),
+        why ? " Since " + day(why.since) + ", the dashed line, every seat moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
         said.slice(1).map((one) => " With " + RULES[one.off] + ", " + pct(one.top.share) + " end in " + NAMES[one.top.v] + ".").join(""));
       charts.replaceChildren(...ruleSets.map(() => el("div")));
       ruleSets.forEach(([off, held], place) => {
@@ -1439,6 +1447,7 @@
           art.append(column);
         }
         art.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
+        if (why && off === "none") art.append(svg("line", { class: "res-since", x1: Math.round(x(at(why.since))) + 0.5, x2: Math.round(x(at(why.since))) + 0.5, y1: m.t - 6, y2: height - m.b }));
         root.append(el("h4", "", RULES[off]), art);
       });
     };
@@ -1461,6 +1470,17 @@
     const drawStacks = (chart, ymax) => {
       const box = document.getElementById("res-kind-" + chart.id);
       const plot = box.querySelector("[data-plot]");
+      const sig = [
+        chart.kind === "ai" ? state.level : state.allowed,
+        state.windows[chart.kind],
+        state.span,
+        onlyVictory || "",
+        turnFrom,
+        ymax,
+        plot.clientWidth,
+      ].join("|");
+      if (plot.dataset.sig === sig) return;
+      plot.dataset.sig = sig;
       const s = stacks(chart);
       plot.replaceChildren();
       // A level nobody has played says so once, under its first title: the
@@ -1719,11 +1739,12 @@
       saySelf();
       drawRules();
       // Each set of victories says the median turn its games end on, so the
-      // four compare without a press.
+      // four compare without a press, and carries its dates in its title.
       for (const button of document.querySelectorAll("#res-allowed-self_play button")) {
         const held = (button.dataset.allowed === "any" ? data.self_play && data.self_play.windows : SETS[button.dataset.allowed]) || {}, w = held[state.windows.self_play];
         const med = w ? medianTurn(w, "all", VICTORIES) : null;
         button.querySelector("small").textContent = med == null ? "" : "med t" + med;
+        button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
       }
       // The legend stands in self-play's panel: beside each name, its share there.
       const own = win("self_play");

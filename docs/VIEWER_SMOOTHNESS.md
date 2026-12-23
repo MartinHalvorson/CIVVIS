@@ -2578,6 +2578,41 @@ under a moving camera the ground differs from one painted from nothing in at mos
 
 `beta/globe_chart_test.py` holds each question to the canvas's own projection.
 
+## The chart pages wrote every number through a formatter (2026-12-23)
+
+A sweep of the site's other pages at quarter speed, each loaded in a fresh browser and
+then scrolled to its end and pressed all over. Nearly all of them showed themselves
+within 0.4 s and scrolled at 60 pictures a second. The slowest was Civ Analytics, and
+two thirds of its script was one line:
+
+```js
+const fmt = (n) => Number(n).toLocaleString("en-US");
+```
+
+In the browser that is about 0.05 ms a number at quarter speed, and the first one of a
+visit 20 to 35 ms while the language data loads. The page writes 4,384 numbers before it
+shows anything. A whole number's digits are grouped by a pattern now, which takes 1 to
+3 ms for all of them and writes the same text; anything else still goes to the browser.
+
+| quarter speed, medians of 5 loads | main content shown | longest freeze | numbers |
+|---|---|---|---|
+| Civ Analytics | 520 → 200 ms | 341 → 69 ms | 4,384 |
+| Tournaments | 604 → 280 ms | 168 → 87 ms | 1,747 |
+| General | 148 → 64 ms | 107 → under 50 ms | 1,330 |
+| Unreviewed charts | 248 → 228 ms | 142 → 117 ms | 1,907 |
+
+Of about 150 buttons, headings and folds pressed on five pages, five took over 50 ms to
+answer and one still does: a level on Unreviewed charts' Civs, 126 → 93 ms.
+
+- **Node does not show it.** There the same call takes 0.5 µs against 0.4 for a shared
+  `Intl.NumberFormat`. Measure in the browser.
+- **The simulator is clear of it.** Over 40 turns of a game nothing there called
+  `toLocaleString`.
+- Interpretability and Performance write 204 and 248 numbers, 8 to 14 ms, and are left
+  as they are.
+
+`beta/pages_draw_test.py` compares the text with the browser's own.
+
 ## Without a graphics processor (2026-12-23)
 
 A browser without graphics acceleration (a virtual machine, a remote desktop, a
@@ -2690,6 +2725,35 @@ to 30.
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.
 
+## A new border repaints its own tile (2026-12-23)
+
+In a spectated game a turn changes about twelve borders and two roads on the painted
+ground, and no land. For a border the tile was painted again together with every
+neighbour of its old and new owner, because a neighbour's edge changes too. That edge
+lies within the margin every patch has round its tile, so the tile's own patch already
+repaints it. On a lean page only the tile that changed hands is painted now
+(`planetGpuMapDirtyCells`); roads and changed land take their neighbours as before.
+
+| lean page, quarter speed | before | now |
+|---|---|---|
+| ground painted a turn, whole globe, worlds 5150 and 77 | .047 and .060 Mpx | .029 and .034 Mpx |
+| ground painted a turn at ×3, world 5150 | .51 Mpx | .28 and .35 Mpx |
+| map moves a second, whole globe, 5150 (5 pairs) and 77 (9 pairs) | 31.8 and 27.9 | 33.5 and 30.1 |
+| map moves a second at ×3, 5150 (5 pairs) and 77 (8 pairs) | 21.8 and 26.8 | 22.9 and 27.3 |
+
+A small gain, 2 to 8%. Four more pairs of world 77 were thrown away because the
+machine's load halved half-way through them.
+
+- **The pixels are the same.** The ground of six turns was compared with the same
+  ground painted afresh, at ×.35, ×.6, ×.85, ×1, ×1.6 and ×3. As many texels differ as
+  before, the soft edges of lines, except at ×.35, where a fifth more do.
+- **Full effects keep the neighbours.** There the graphics process paints the canvas,
+  and in a patch of 43 by 41 texels the thin light line along a border came out
+  fainter than in a large one: 405 texels round one tile at ×.85, in both runs that
+  watched it.
+
+`beta/globe_patches_test.py` holds which tiles are painted, on both kinds of page.
+
 ## A turn in two pictures (2026-12-23)
 
 On a slow computer the globe turned only when a turn was drawn. A turn held the page
@@ -2733,6 +2797,61 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
   the globe still in the picture after a press gained nothing and was dropped.
 
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
+
+## A zoom stalled once, and zoomed in a turn repainted too much (2026-12-23)
+
+A sweep of the views at quarter speed put the zoomed-in ones last, and every zoom had
+one picture that took 200 to 450 ms. The stalls had five causes, each a pile of small
+work that came due in one picture. `drawPlanetMap` and the uploads were timed by
+function for the longest pictures of four zooms (in ×3, out, in ×2, in ×2):
+
+| what the picture was busy with | before | now |
+|---|---|---|
+| every city's name again at a new size: a picture outlasted the 150 ms a hand is remembered for, so the budget for names was off | 153 ms | 6 ms a picture, the camera itself is asked |
+| the first capital's star, district hexagon and building sign: the browser looks for a font that has them | 79 + 25 + 10 ms | looked for 3 s into the visit, each in an idle moment |
+| the plates of the cities (lean pages) | up to 100 ms | they share the names' budget; the others are stretched |
+| the marks' sheet outgrown by two looks: a new one, all 326 looks at once | 248 ms | a few rows a picture beside the old one, as for a new size |
+| out of a close-up, the marks that were not near the stage | 160 ms | the sheet stays one of near marks; a moving camera adds 12 looks a picture |
+
+| longest picture of a zoom, quarter speed, medians of 4 | lean | full effects |
+|---|---|---|
+| in ×3, from the whole globe | 108 → 116 ms (worst 278 → 145) | 154 → 158 ms |
+| out | 155 → 178 ms | 92 → 91 ms |
+| in ×2 | 209 → 100 ms | 213 → 97 ms |
+| in ×2 again, onto the plates | 217 → 96 ms | 186 → 82 ms |
+
+Pictures a second during a zoom did not change (28 to 29). Zooming out is no better:
+its longest picture is the ground of the faces, which waited while the squares were up.
+After ten seconds close up a thousand tiles are behind, and it takes 200 to 300 ms.
+
+**Standing zoomed in**, a turn painted far more than it changed:
+
+- Two changed spots at opposite corners of a 512-pixel square were one box, which was
+  the square. Each spot is a patch of its own now, joined only with those it touches.
+- The marks of the whole globe were kept up to date, on or off the stage. Only those
+  near the stage are painted once the squares are on, or on their way.
+- The marks' sheet was begun at the size for the faces and then again for the squares.
+
+| standing at ×3, quarter speed, lean, medians of 4 | before | now |
+|---|---|---|
+| map moves, a second | 31.9 | 36.8 |
+| 9 in 10 waits under | 54 ms | 45 ms |
+| longest wait | 128 ms | 97 ms |
+| turns a second | 11.1 | 12.4 |
+
+At ×6, and at ×4 with full effects at 1080p, nothing changed.
+
+- **A paused game is left complete.** Nothing draws it again by itself, so what waits
+  asks for another picture (`gpuNeedsSettledPaint`). After eight zooms of a paused game
+  on the globe and the flat map, no name, plate or mark was still waiting.
+- **Single runs mislead here.** The first zoom looked a fifth slower in two series of 4
+  and 5 pairs and was equal (28.6 and 28.4 a second) in 6 more. Compare the totals.
+- **Tried and dropped:** one canvas for all of a turn's marks (16.2 → 14.6 ms, noise).
+  Bringing the faces up to date 6 to 80 tiles a picture on the way out of a long
+  close-up: 247 → 214 ms in 5 pairs that overlap, and nothing with full effects.
+
+`beta/globe_patches_test.py` covers the spots and the sheets, `beta/lean_page_test.py`
+the plates and the signs.
 
 ## A phone opens on the map (2026-12-22)
 

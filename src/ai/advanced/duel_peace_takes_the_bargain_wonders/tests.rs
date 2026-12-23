@@ -1,11 +1,14 @@
 use super::super::tests::{strategic_wonder_fixture, wonder_plan};
 use super::*;
 
-/// The domination wonder tests' board: a two-player game at peace, three
-/// cities, the capital with three buildings and 50 Production, and a Great
-/// Bath whose banked overflow leaves three turns of work (a bargain).
+/// The duel bargain wonder tests' board: a two-player conquest-or-score game
+/// at peace in its victory-specialization half, three cities, the capital with
+/// three buildings and 50 Production, and a Great Bath whose banked overflow
+/// leaves three turns of work (a bargain).
 fn bargain_board() -> (Game, u32, Item) {
     let (mut g, cid) = strategic_wonder_fixture(936032, "great_bath");
+    conquest_or_score_lobby(&mut g);
+    g.turn = g.max_turns.min(g.game_speed.turn_limit()) / 2;
     g.players[0].civ = "Rome".to_string();
     let city = g.cities.get_mut(&cid).unwrap();
     city.pop = 25;
@@ -27,8 +30,8 @@ fn bargain_board() -> (Game, u32, Item) {
     (g, cid, item)
 }
 
-fn domination(gene: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+fn score_duel(gene: bool) -> AdvancedAi {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
     ai.enable_live_wonder_race();
     if gene {
         ai.enable_duel_peace_takes_the_bargain_wonders();
@@ -42,7 +45,7 @@ fn value(ai: &AdvancedAi, g: &Game, cid: u32, item: &Item) -> f64 {
         0,
         cid,
         item,
-        &wonder_plan(GrandStrategy::Conquest, g.turn),
+        &wonder_plan(GrandStrategy::Expansion, g.turn),
         &ai.counts(g, 0),
     )
 }
@@ -71,80 +74,105 @@ fn the_fixture_is_a_peaceful_duel_with_a_bargain_wonder() {
 }
 
 #[test]
-fn a_domination_duel_at_peace_takes_the_bargain_wonder_under_the_gene() {
+fn a_domination_target_or_conquest_plan_stays_out_of_the_bargain_race() {
     let (g, cid, item) = bargain_board();
-    let off = domination(false);
-    assert!(!off.duel_peace_bargain_wonders(&g, 0));
+    let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom.enable_live_wonder_race();
+    dom.enable_duel_peace_takes_the_bargain_wonders();
     assert!(
-        value(&off, &g, cid, &item) <= -10_000.0,
-        "off, the Domination contract refuses the score race"
+        !dom.duel_peace_bargain_wonders(&g, 0),
+        "active Domination target stays out of the score wonder race"
     );
-    let on = domination(true);
+    assert_eq!(dom.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
+    assert!(
+        value(&dom, &g, cid, &item) <= -10_000.0,
+        "the scorer also keeps Domination out of the score race"
+    );
+
+    let on = score_duel(true);
     assert!(on.duel_peace_bargain_wonders(&g, 0));
-    assert!(
-        value(&on, &g, cid, &item) > 0.0,
-        "on, the bargain opens in a duel at peace"
+    assert_eq!(
+        on.duel_bargain_wonder_item(&g, 0, cid, &wonder_plan(GrandStrategy::Conquest, g.turn)),
+        None,
+        "GrandStrategy::Conquest stays out even on a Score seat"
     );
+    let mut threatened = plan();
+    threatened.threatened_city = Some(999);
+    assert_eq!(
+        on.duel_bargain_wonder_item(&g, 0, cid, &threatened),
+        None,
+        "any threatened city pauses the bargain wonder claim"
+    );
+}
+
+#[test]
+fn the_development_half_stays_out_of_the_bargain_race() {
+    let (mut g, cid, _) = bargain_board();
+    g.turn = g.max_turns.min(g.game_speed.turn_limit()) / 2 - 1;
+    let on = score_duel(true);
+    assert!(
+        !on.phase_specialization_active(&g),
+        "fixture: still in development half"
+    );
+    assert!(!on.duel_peace_bargain_wonders(&g, 0));
+    assert_eq!(on.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
 }
 
 #[test]
 fn war_closes_the_bargain() {
     let (mut g, cid, item) = bargain_board();
     g.at_war.insert((0, 1));
-    let on = domination(true);
+    let on = score_duel(true);
     assert!(!on.duel_peace_bargain_wonders(&g, 0));
     assert!(value(&on, &g, cid, &item) <= -10_000.0);
 }
 
 #[test]
 fn a_third_major_closes_the_bargain() {
-    let (mut g, cid, item) = bargain_board();
+    let (mut g, cid, _) = bargain_board();
     let mut third = g.players[1].clone();
     third.id = g.players.len();
     g.players.push(third);
-    let on = domination(true);
+    let on = score_duel(true);
     assert!(!on.duel_peace_bargain_wonders(&g, 0));
-    assert!(value(&on, &g, cid, &item) <= -10_000.0);
+    assert_eq!(on.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
 }
 
 #[test]
 fn a_dear_wonder_stays_closed() {
     let (mut g, cid, item) = bargain_board();
-    // Nothing banked: the Great Bath now takes its full cost at 50 a turn,
-    // and with Production cut to 5 it is well past twelve turns.
+    // Nothing banked: the Great Bath now takes its full cost at 1 a turn,
+    // well past DUEL_WONDER_TURNS.
     g.cities.get_mut(&cid).unwrap().production = 0.0;
     std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
         cid,
         crate::rules::Yields {
-            production: 5.0,
+            production: 1.0,
             ..Default::default()
         },
     );
     let turns = g.item_remaining_cost_for_city(0, cid, &item) / g.city_yields(cid).production;
-    assert!(turns > CHEAPEST_WONDER_TURNS, "fixture: {turns:.1} turns");
-    let on = domination(true);
+    assert!(turns > DUEL_WONDER_TURNS, "fixture: {turns:.1} turns");
+    let on = score_duel(true);
     assert!(on.duel_peace_bargain_wonders(&g, 0));
-    assert!(
-        value(&on, &g, cid, &item) <= -10_000.0,
-        "only the bargain opens, not the ordinary race"
-    );
+    assert_eq!(on.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
 }
 
 #[test]
-fn other_targets_and_the_bargain_genes_are_needed() {
-    let (g, cid, item) = bargain_board();
-    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
-    science.enable_live_wonder_race();
-    science.enable_duel_peace_takes_the_bargain_wonders();
-    assert!(!science.duel_peace_bargain_wonders(&g, 0));
-    let mut bare = AdvancedAi::targeting(VictoryTarget::Domination);
+fn other_lobbies_and_live_wonder_race_are_gated() {
+    let (mut g, cid, _) = bargain_board();
+    g.victory_conditions.science = true;
+    let on = score_duel(true);
+    assert!(
+        !on.duel_peace_bargain_wonders(&g, 0),
+        "another victory is open: not a conquest-or-score duel"
+    );
+    let (g, cid2, _) = bargain_board();
+    let mut bare = AdvancedAi::targeting(VictoryTarget::Score);
     bare.enable_duel_peace_takes_the_bargain_wonders();
     assert!(bare.duel_peace_bargain_wonders(&g, 0));
-    assert!(
-        value(&bare, &g, cid, &item) <= -10_000.0,
-        "without live-wonder-race there is no bargain"
-    );
-    assert_eq!(bare.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
+    assert_eq!(bare.duel_bargain_wonder_item(&g, 0, cid2, &plan()), None);
+    let _ = cid;
 }
 
 #[test]
@@ -159,14 +187,14 @@ fn the_gene_is_a_native_opt_in() {
 }
 
 fn plan() -> StrategicPlan {
-    wonder_plan(GrandStrategy::Conquest, 1)
+    wonder_plan(GrandStrategy::Expansion, 1)
 }
 
 #[test]
 fn the_claim_starts_the_bargain_wonder_in_an_idle_queue() {
     let (mut g, cid, item) = bargain_board();
     g.cities.get_mut(&cid).unwrap().queue.clear();
-    let off = domination(false);
+    let off = score_duel(false);
     assert_eq!(off.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
     let mut before = g.clone();
     off.claim_duel_bargain_wonder(&mut before, 0, &plan());
@@ -174,7 +202,7 @@ fn the_claim_starts_the_bargain_wonder_in_an_idle_queue() {
         before.cities[&cid].queue.is_empty(),
         "off, the claim is a no-op"
     );
-    let on = domination(true);
+    let on = score_duel(true);
     let (offered, turns) = on
         .duel_bargain_wonder_item(&g, 0, cid, &plan())
         .expect("on, the Great Bath is a bargain");
@@ -191,7 +219,7 @@ fn the_claim_starts_the_bargain_wonder_in_an_idle_queue() {
 #[test]
 fn the_claim_displaces_a_building_but_not_a_soldier() {
     let (mut g, cid, _) = bargain_board();
-    let on = domination(true);
+    let on = score_duel(true);
     let university = Item::Building {
         building: crate::name!("university"),
     };
@@ -232,7 +260,7 @@ fn the_claim_displaces_a_building_but_not_a_soldier() {
 fn war_and_a_third_major_close_the_claim() {
     let (mut g, cid, _) = bargain_board();
     g.cities.get_mut(&cid).unwrap().queue.clear();
-    let on = domination(true);
+    let on = score_duel(true);
     let mut at_war = g.clone();
     at_war.at_war.insert((0, 1));
     assert_eq!(on.duel_bargain_wonder_item(&at_war, 0, cid, &plan()), None);
@@ -249,7 +277,7 @@ fn war_and_a_third_major_close_the_claim() {
 fn a_recovery_plan_or_a_dear_wonder_gets_no_claim() {
     let (mut g, cid, item) = bargain_board();
     g.cities.get_mut(&cid).unwrap().queue.clear();
-    let on = domination(true);
+    let on = score_duel(true);
     assert_eq!(
         on.duel_bargain_wonder_item(&g, 0, cid, &wonder_plan(GrandStrategy::Recovery, 1)),
         None
@@ -275,7 +303,7 @@ fn a_recovery_plan_or_a_dear_wonder_gets_no_claim() {
 fn an_older_wonder_opens_when_the_host_offers_it() {
     let (mut g, cid, item) = bargain_board();
     g.world_era = 3;
-    let mut lone = AdvancedAi::targeting(VictoryTarget::Domination);
+    let mut lone = AdvancedAi::targeting(VictoryTarget::Score);
     lone.enable_live_wonder_race();
     lone.enable_duel_peace_takes_the_bargain_wonders();
     assert_eq!(
@@ -283,7 +311,6 @@ fn an_older_wonder_opens_when_the_host_offers_it() {
         None,
         "two eras behind and not offered by the host"
     );
-    assert!(value(&lone, &g, cid, &item) <= -10_000.0);
     std::sync::Arc::make_mut(&mut g.host_buildable)
         .entry(cid)
         .or_default()
@@ -298,16 +325,6 @@ fn an_older_wonder_opens_when_the_host_offers_it() {
         lone.duel_bargain_wonder_item(&g, 0, cid, &plan()),
         Some((item.clone(), 3.0)),
         "the host offers it: the host's turns price it"
-    );
-    assert!(
-        value(&lone, &g, cid, &item) > 0.0,
-        "the scorer agrees with the claim"
-    );
-    let mut off = AdvancedAi::targeting(VictoryTarget::Domination);
-    off.enable_live_wonder_race();
-    assert!(
-        value(&off, &g, cid, &item) <= -10_000.0,
-        "without the gene a Domination seat still refuses it"
     );
 }
 
@@ -328,22 +345,24 @@ fn with_rule(mut ai: AdvancedAi) -> AdvancedAi {
 }
 
 /// `stalled-conquest-takes-science` turns a quiet Domination duel to Score at
-/// turn 62, and a lane the lobby switched off leaves no target at all. Both
-/// need the tally's wonders as much as the Domination seat did.
+/// turn 62, and a lane the lobby switched off leaves no target at all. Once
+/// the empire enters its victory-specialization half, both claim bargain
+/// wonders when only Conquest and Score can end the game.
 #[test]
 fn a_score_or_untargeted_seat_claims_the_wonder_when_only_the_tally_is_left() {
     let (mut g, cid, item) = bargain_board();
     g.cities.get_mut(&cid).unwrap().queue.clear();
+    let mut open_lobby = g.clone();
+    open_lobby.victory_conditions.science = true;
     for ai in [
         with_rule(AdvancedAi::targeting(VictoryTarget::Score)),
         with_rule(AdvancedAi::new()),
     ] {
         assert!(
-            !ai.duel_peace_bargain_wonders(&g, 0),
-            "another victory is open: the Domination target is still needed"
+            !ai.duel_peace_bargain_wonders(&open_lobby, 0),
+            "another victory is open: bargain duel race stays closed"
         );
         let mut duel = g.clone();
-        conquest_or_score_lobby(&mut duel);
         assert!(ai.duel_peace_bargain_wonders(&duel, 0));
         ai.claim_duel_bargain_wonder(&mut duel, 0, &plan());
         assert_eq!(duel.cities[&cid].queue.first(), Some(&item));
@@ -353,7 +372,6 @@ fn a_score_or_untargeted_seat_claims_the_wonder_when_only_the_tally_is_left() {
 #[test]
 fn war_closes_the_claim_for_a_score_seat_too() {
     let (mut g, cid, _) = bargain_board();
-    conquest_or_score_lobby(&mut g);
     g.cities.get_mut(&cid).unwrap().queue.clear();
     g.at_war.insert((0, 1));
     let ai = with_rule(AdvancedAi::targeting(VictoryTarget::Score));
@@ -367,7 +385,7 @@ fn war_closes_the_claim_for_a_score_seat_too() {
 #[test]
 fn a_second_city_may_race_beside_the_first() {
     let (mut g, cid, item) = bargain_board();
-    let on = domination(true);
+    let on = score_duel(true);
     let other = g
         .player_city_ids(0)
         .into_iter()
