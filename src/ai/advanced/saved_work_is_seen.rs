@@ -26,7 +26,20 @@
 //! while the host still offered the wonder. Hagia Sophia stood two turns from done
 //! for 69 turns (`civvis-t11-20261211T192702Z`), a Stonehenge two turns from done
 //! for 63 (`civvis-t12-20261220T090235Z`).
+//!
+//! A wonder goes ahead of everything the resume path weighs, so one the host
+//! reported takes an idle queue only when it is close to done, no enemy soldier
+//! is near its city and the city has no launch to start
+//! ([`AdvancedAi::host_paused_wonder_may_resume`]). Replayed without those three,
+//! `civvis-t12-20261214T191336Z` finished a Colosseum at t184 where it had ordered
+//! its Mars colony, and at t201 where it had ordered a Mobile SAM with a Bombard
+//! three tiles away.
 use super::*;
+
+/// Turns from done within which a wonder the host reports as paused is finished.
+const PAUSED_WONDER_FINISH_TURNS: f64 = 5.0;
+/// An enemy soldier in sight this close to a city keeps its queue for defence.
+const PAUSED_WONDER_DANGER_RADIUS: i32 = 5;
 
 /// The wonder a bank key (`wonder:NAME:x,y`) holds work for. The work is the
 /// wonder's on whatever plot it is keyed under ([`Game::saved_item_progress`]).
@@ -35,6 +48,43 @@ fn wonder_of(key: &str) -> Option<&str> {
 }
 
 impl AdvancedAi {
+    /// Whether `item`, `turns` from done, may be resumed into `cid`'s idle queue:
+    /// always, unless it is a wonder whose paid work the host reported. No board
+    /// of the engine's own reports any, so its games are untouched.
+    pub(super) fn host_paused_wonder_may_resume(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        turns: f64,
+    ) -> bool {
+        let Item::Wonder { wonder, .. } = item else {
+            return true;
+        };
+        let reported = g.host_saved_work.get(&cid).is_some_and(|rows| {
+            rows.keys()
+                .any(|key| wonder_of(key) == Some(wonder.as_str()))
+        });
+        if !reported {
+            return true;
+        }
+        let city = g.cities[&cid].pos;
+        let vision = g.player_vision_frame(pid);
+        turns <= PAUSED_WONDER_FINISH_TURNS
+            && !g.units.values().any(|unit| {
+                g.is_at_war(pid, unit.owner)
+                    && g.rules.units[unit.kind].class == "military"
+                    && g.wdist(city, unit.pos) <= PAUSED_WONDER_DANGER_RADIUS
+                    && g.sees(&vision, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
+            })
+            && !g
+                .producible_items(pid, cid)
+                .iter()
+                .any(|item| matches!(item, Item::Project { .. }) && Self::space_race_item(g, item))
+    }
+
     pub(super) fn see_host_saved_work(&self, g: &mut Game, pid: usize) {
         if !self.saved_work_is_seen || g.host_saved_work.is_empty() {
             return;

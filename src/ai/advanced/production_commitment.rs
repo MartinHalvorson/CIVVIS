@@ -165,6 +165,9 @@ impl AdvancedAi {
                     if !score.is_finite() || score <= 0.0 || !turns.is_finite() {
                         return None;
                     }
+                    if !self.host_paused_wonder_may_resume(g, pid, cid, &item, turns) {
+                        return None;
+                    }
                     Some((
                         matches!(&item, Item::Wonder { .. }),
                         turns,
