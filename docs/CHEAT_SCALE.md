@@ -348,7 +348,7 @@ Still off:
 - Whether RHAI itself would answer a new rule this way is not shown here. Only a
   live game shows that.
 
-### `--rival-lanes`: rivals that also win on Culture
+### `--rival-lanes` and `--rival-no-era-boosts`: rivals that also win on Culture
 
 **Use this field to test victory timing and rival openings** (2026-12-23).
 
@@ -356,20 +356,25 @@ Still off:
 gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
   --rival-pace --rival-host-tactics --rival-mod rhai-5 --rival-war-pace 1500 \
   --rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175 \
-  --rival-rung -1 --rival-lanes culture:40,science:50,own-choice:10
+  --rival-rung -1 --rival-no-era-boosts \
+  --rival-lanes culture:40,science:50,own-choice:10
 ```
 
 **No rival gets free boosts any more** (2026-12-23). Until then the engine gave
 every AI above Prince 1 to 4 free Eurekas and as many Inspirations at each new
 era. That is a base game rule that both expansions remove. The rows are gone
 from `data/difficulties.json` and `data/cheat_scale.json`, so every field below
-plays as if `--rival-no-era-boosts` were given. The flag is still accepted and
-changes nothing. **A King or higher result from an older build that did not pass
-it is not comparable with a newer one**, in any field: `oldguard`, `rhai-5`,
-`rhai-5-live`, `rhai-5-moods` or all seats alike. That covers the
-`oldguard` and `rhai-5` columns below and the tables above. Files played with
-the flag still merge with new ones; files without it are refused. Prince games
-are the same as before.
+plays as if `--rival-no-era-boosts` were given: the switch is still there and has
+nothing left to take away. **A King or higher result from an older build that did
+not pass it is not comparable with a newer one**, in any field: `oldguard`,
+`rhai-5`, `rhai-5-live`, `rhai-5-moods` or all seats alike. That covers the
+`oldguard` and `rhai-5` columns below and the tables above. Prince games are the
+same as before.
+
+**Keep passing the flag with `--handicap rivals`.** A file records the flag, not
+the data it was played on. So a new file without it would merge with an old file
+whose rivals had the boosts, and is refused beside an old file played with the
+flag, which it matches.
 
 Live RHAI v5 wins about as often on Culture as on Science. The fields above win
 on Science nine times in ten, for two reasons:
@@ -450,9 +455,9 @@ The chairs also hold about eight cities at turn 125 where live rivals hold
 thirteen. Like the other fields but `rhai-5-live`, this one plays the defaults of
 the day, so check the turns again after a publication moves many of them.
 
-`--rival-lanes` does not change a game that does not name it: 6 games on a build
-of the base commit gave the same 36 rows. The standing tournament does not pass
-it, and its Prince games never granted era boosts.
+Neither switch changes a game that does not name it: 6 games on a build of the
+base commit gave the same 36 rows. The standing tournament passes neither, and
+its Prince games never granted era boosts.
 
 #### A second check for the size of Deity rival economies
 
@@ -465,7 +470,7 @@ the yield bonus one more level and draw one Culture rival on average.
 gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
   --rival-host-tactics --rival-mod rhai-5 --rival-war-pace 1500 \
   --rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175 \
-  --rival-rung -2 \
+  --rival-rung -2 --rival-no-era-boosts \
   --rival-lanes culture:20,science:70,own-choice:10
 ```
 

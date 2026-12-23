@@ -572,7 +572,7 @@ fn combinations(items: &[&'static str], k: usize) -> Vec<Vec<&'static str>> {
 /// 2026-08-25).
 ///
 /// The difficulty is the AI handicap every major seat plays with — the yield,
-/// combat and experience bonuses of `data/difficulties.json` —
+/// combat, experience and era-boost bonuses of `data/difficulties.json` —
 /// and the live Civilization VI verification ladder plays Emperor and above,
 /// while every screen so far played at the Prince default. A weighted list of
 /// rungs is drawn per game from the seed: the weights are laid end to end
@@ -1199,6 +1199,24 @@ fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// ⭐ `--rival-no-era-boosts` (2026-12-22): on this world the rung hands out no
+/// free Eurekas and Inspirations at a new era, as Gathering Storm does not.
+///
+/// The engine grants every AI above Prince its rung's `ai_era_boosts` of each,
+/// on any technology or civic of any era. That is the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions
+/// take both away (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`, `<Delete
+/// TraitType="TRAIT_LEADER_MAJOR_CIV"
+/// ModifierId="HIGH_DIFFICULTY_FREE_TECH_BOOSTS"/>`; no row of the merged
+/// `TraitModifiers` attaches either). An Inspiration for a late civic credits
+/// 40% of its cost to lifetime Culture, so the chairs hold two to three times
+/// the live rivals' home tourists, and no Culture victory gets past them.
+fn without_era_boosts(world: &mut Game, difficulty: &str) {
+    let rules = std::sync::Arc::make_mut(&mut world.rules);
+    if let Some(rung) = rules.difficulties.get_mut(difficulty) {
+        rung.ai_era_boosts = 0;
+    }
+}
+
 /// The genome of a [`RHAI_LIVE`] chair, frozen: live RHAI stays as it is when
 /// our defaults move. The 91 defaults that moved on 2026-12-22 alone took our
 /// seat's survival to turn 100 from 75% to 63% (240 paired games). A gene the
@@ -1276,7 +1294,7 @@ const RIVAL_PACE_BEST_EXTRA: usize = 2;
 /// chairs play (`GameOptions::ai_yield_rung`), named outright (`king`) or as
 /// rungs below the game's own (`-2`), so a `--difficulty-rotate` batch keeps
 /// the gap on every rung. Every discrete grant — the bonus start units, the
-/// combat strength and experience — stays on the game's rung.
+/// era boosts, combat strength and experience — stays on the game's rung.
 #[derive(Clone, Debug, PartialEq)]
 enum RivalRung {
     Named(String),
@@ -2848,11 +2866,9 @@ struct Header {
     /// which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     rival_lanes: String,
-    /// ⭐ The handicapped rival chairs entered a new era without free Eurekas
-    /// and Inspirations. No shipped rung has granted any since 2026-12-23, so
-    /// every later file with `--handicap rivals` says so. Before that only a
-    /// batch run with `--rival-no-era-boosts` did: a file without this played
-    /// rivals that had them, and does not merge with one that did not.
+    /// ⭐ `--rival-no-era-boosts` (2026-12-22): the rival chairs enter a new
+    /// era without the free Eurekas and Inspirations of
+    /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rival_no_era_boosts: bool,
     /// ⭐ `--seat-civ` (2026-11-05): the civilization every measured seat
@@ -3309,6 +3325,9 @@ struct Profile {
     /// ⭐ `--rival-lanes`: the weights each rival chair's lane is drawn from
     /// ([`rival_lanes`]). `None` is the field's own draw.
     rival_lanes: Option<rival_lanes::RivalLanes>,
+    /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
+    /// ([`without_era_boosts`]).
+    rival_no_era_boosts: bool,
     /// ⭐ `--chair-tactics-census`: read how the chairs fight (the same table
     /// as `tools/fit_host_enemy.py rates`) onto each measured row, without
     /// changing anything they do.
@@ -3739,6 +3758,9 @@ fn play_game_with_target(
         if let Some(rung) = rules.difficulties.get_mut(difficulty.as_str()) {
             rung.ai_combat_strength += RHAI_LIVE_EDGE;
         }
+    }
+    if profile.rival_no_era_boosts {
+        without_era_boosts(&mut world, &difficulty);
     }
     let pinned = pinned_seats(profile.players, game, &profile.field);
     let kind = batch_rival_mode_kind(profile.faithful, profile.oldguard, seed);
@@ -8943,7 +8965,7 @@ fn usage() -> ! {
          so add only --difficulty immortal|deity --handicap rivals --rival-chairs 5 \
          (the Lv 7 corpus of 2026-10-30 was 4p Tiny: --players 4 --width 60 --height 38 --city-states 6 --map pangaea)\n       \
          the calibrated faithful field: [--rival-rung RUNG|-N] the rival chairs play a lower rung's \
-         YIELD bonus (bonus start units, combat strength and XP stay on the game's rung), \
+         YIELD bonus (bonus start units, era boosts, combat strength and XP stay on the game's rung), \
          named or N rungs below each game's, needs --handicap rivals; [--rival-pace] every faithful chair's \
          city horizon follows the live Immortal field's curve (4/5/6/7/9/10/11 at t40/60/80/100/150/175/225, \
          the King field's 2/4/4/5/7/8/10 at --difficulty king, one chair per game +2); both need --rivals \
@@ -9433,9 +9455,15 @@ fn main() {
             std::process::exit(2);
         }
     }
-    // `--rival-no-era-boosts` is accepted and changes nothing: the rungs of
-    // `data/difficulties.json` no longer hand out free boosts at a new era.
-    let _ = present(&args, "--rival-no-era-boosts");
+    // ⭐ `--rival-no-era-boosts`: see `without_era_boosts`.
+    let rival_no_era_boosts = present(&args, "--rival-no-era-boosts");
+    if rival_no_era_boosts && (!rivals || handicap_arg.as_deref() != Some(HANDICAP_RIVALS)) {
+        eprintln!(
+            "--rival-no-era-boosts acts on the handicapped rival chairs, so it needs --rivals and \
+             --handicap rivals"
+        );
+        std::process::exit(2);
+    }
     if (rival_host_tactics || chair_tactics_census) && !rivals {
         eprintln!(
             "--rival-host-tactics and --chair-tactics-census act on the rival chairs, so they need --rivals"
@@ -9922,7 +9950,7 @@ fn main() {
             .as_ref()
             .map(rival_lanes::RivalLanes::id)
             .unwrap_or_default(),
-        rival_no_era_boosts: handicap_rivals,
+        rival_no_era_boosts,
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
         design: "independent".to_string(),
@@ -10004,6 +10032,7 @@ fn main() {
         rival_host_tactics,
         rival_mod,
         rival_lanes,
+        rival_no_era_boosts,
         chair_tactics_census,
         seat_civ,
         rival_chairs,
@@ -12633,6 +12662,27 @@ mod tests {
             }
         }
         assert!((0u64..200).any(|seed| faithful_lane(seed, 0).is_none()));
+    }
+
+    /// The switch takes the free boosts from the rung the game plays and
+    /// leaves the rest of its handicap.
+    #[test]
+    fn chairs_without_era_boosts_keep_the_rest_of_the_handicap() {
+        let mut world = Game::new_full(2, 24, 16, 77_000_001, 250, 0, false);
+        // The shipped rungs grant none since 2026-12-23; a mod's may.
+        for rung in ["immortal", "deity"] {
+            let rules = std::sync::Arc::make_mut(&mut world.rules);
+            let spec = rules.difficulties.get_mut(rung).unwrap();
+            assert_eq!(spec.ai_era_boosts, 0, "{rung} ships none");
+            spec.ai_era_boosts = 4;
+        }
+        let before = world.rules.difficulties["deity"].clone();
+        without_era_boosts(&mut world, "deity");
+        let after = &world.rules.difficulties["deity"];
+        assert_eq!(after.ai_era_boosts, 0);
+        assert_eq!(after.ai_combat_strength, before.ai_combat_strength);
+        assert_eq!(after.ai_xp_pct, before.ai_xp_pct);
+        assert!(world.rules.difficulties["immortal"].ai_era_boosts > 0);
     }
 
     /// The `rhai-5-live` chairs' frozen genome is the list it was matched with,
