@@ -1779,12 +1779,12 @@ class LevelsApart(InChrome):
         table: [...document.querySelectorAll("#elo-levels-table tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent)),
         wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth] })()"""
 
-    def look(self, tables: dict, width: int = 1440) -> dict:
+    def look(self, tables: dict, width: int = 1440, launches: list | None = None) -> dict:
         if not self.chrome:
             self.skipTest("no Chrome on this machine to open the page in")
         import research_page
         page, name = self.stage / "levels.html", f"{width}-{time.time_ns()}"
-        page.write_text(research_page.fill(PAGE, {"simulated_levels": {"days": 30, "taken": "2026-12-23", "tables": tables}}), encoding="utf-8")
+        page.write_text(research_page.fill(PAGE, {"simulated_levels": {"days": 30, "taken": "2026-12-23", "tables": tables, "launches": launches or []}}), encoding="utf-8")
         self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
         self.dev.call("Page.navigate", {"url": page.as_uri() + "?" + name})
         deadline = time.time() + 20
@@ -1831,14 +1831,31 @@ class LevelsApart(InChrome):
             self.assertAlmostEqual(share(real), wanted[0], delta=0.5)
             self.assertAlmostEqual(share(sim), wanted[1], delta=0.5)
 
+    def test_the_turn_a_rival_launches_stands_on_the_same_rows(self):
+        launches = [{"level": 8, "name": "Lv 8 Deity", "real": [273, 186, 185, 188], "sim": [374, 173, 173, 174]},
+                    {"level": 7, "name": "Lv 7 Immortal", "real": [39, 199, 193, 202], "sim": [166, 189, 188, 191]},
+                    {"level": 6, "name": "Lv 6 Emperor", "real": [22, 205, 200, 214], "sim": [71, 208, 205, 209]}]
+        for width in (1440, 320):
+            seen = self.look({"on": self.table(self.ON)}, width, launches)
+            self.assertEqual(seen["panels"][-1], ["When a rival wins by Science", "Median turn. In the simulator, 13 turns sooner at Deity, 10 at Immortal.",
+                             [["Lv 8 Deity", "t186", "t173", 1], ["Lv 7 Immortal", "t199", "t189", 1], ["Lv 6 Emperor", "t205", "t208", 0]]], width)
+            self.assertLessEqual(seen["wide"][0], seen["wide"][1], width)
+        # The later turn stands to the right, on both sides.
+        real, sim = zip(*seen["dots"][-3:])
+        self.assertEqual((list(real), list(sim)), (sorted(real), sorted(sim)))
+        level = self.look({"on": self.table(self.ON)}, launches=launches[2:])
+        self.assertEqual(level["panels"][-1][1], "Median turn. No clear gap between the two.")
+        later = self.look({"on": self.table(self.ON)}, launches=[{**launches[0], "sim": [374, 195, 194, 196]}])
+        self.assertEqual(later["panels"][-1][1], "Median turn. In the simulator, 9 turns later at Deity.")
+
     def test_a_gap_inside_the_margins_is_too_close_to_call(self):
         near = {8: {"MoonshotMaven": ([20, 4, 0], [40, 6, 0])}}
         self.assertEqual(self.look({"on": self.table(near)})["says"],
                          "As far as the games can tell: CIVVIS wins 20% of real Deity games and 15% of simulated ones.")
         easier = {8: {"MoonshotMaven": ([100, 10, 0], [100, 50, 0])}}
         seen = self.look({"on": self.table(near), "off": self.table(easier)})
-        self.assertEqual(seen["says"], "Not quite. Every victory allowed: too close to call. Diplomatic victory off: easier, "
-                                       "CIVVIS wins 10% of real Deity games and 50% of simulated ones.")
+        self.assertEqual(seen["says"], "No clear gap with every victory allowed: CIVVIS wins 20% of real Deity games and 15% of simulated ones. "
+                                       "Easier with the Diplomatic victory off: 10% and 50%.")
 
 
 class ScreensDrawn(InChrome):
