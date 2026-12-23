@@ -30,12 +30,14 @@ local info = {
         {BuildingType = "BUILDING_BARRACKS", PrereqDistrict = "DISTRICT_ENCAMPMENT"}, {BuildingType = "BUILDING_GRANARY", OuterDefenseHitPoints = 0}}),
     BuildingReplaces = rows("CivUniqueBuildingType", {{CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY"}}),
     Districts = rows("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
-        {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_ENCAMPMENT"}, {DistrictType = "DISTRICT_HARBOR"}}),
+        {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_ENCAMPMENT"}, {DistrictType = "DISTRICT_HARBOR"},
+        {DistrictType = "DISTRICT_SPACEPORT"}}),
     DistrictReplaces = rows("CivUniqueDistrictType", {{CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS"}}),
     Projects = rows("ProjectType", {{ProjectType = "PROJECT_ORBITAL_LASER", SpaceRace = true},
-        {ProjectType = "PROJECT_TERRESTRIAL_LASER", SpaceRace = true}, {ProjectType = "PROJECT_ENHANCE_DISTRICT_CAMPUS", SpaceRace = false}}),
+        {ProjectType = "PROJECT_TERRESTRIAL_LASER", SpaceRace = true}, {ProjectType = "PROJECT_ENHANCE_DISTRICT_CAMPUS", SpaceRace = false},
+        {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20}}),
-    Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}},
+    Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}},
 }
 local function find(name)
     for kind, list in pairs({BUILDING = info.Buildings, DISTRICT = info.Districts, PROJECT = info.Projects, UNIT = info.Units}) do
@@ -53,9 +55,16 @@ local function city(id, spec)
     local can, ever, districts = {}, {}, {}
     for _, name in ipairs(spec.can or {}) do can[find(name).Hash], ever[find(name).Hash] = true, true end
     for _, name in ipairs(spec.ever or {}) do ever[find(name).Hash] = true end
-    for _, name in ipairs(spec.has or {}) do districts[#districts+1] = {GetType = constant(find(name).Index)} end
+    for _, name in ipairs(spec.has or {}) do
+        districts[#districts+1] = {GetType = constant(find(name).Index), IsComplete = constant(not spec.open)}
+    end
+    local function done(index, list) for name, amount in pairs(spec.done or {}) do if list[name] and list[name].Index == index then return amount end end return 0 end
     return {spec = spec, GetID = constant(id), GetDistricts = constant({Members = function() return ipairs(districts) end}),
+        GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
+            GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
+            GetProjectProgress = function(_, index) return done(index, info.Projects) end,
+            GetDistrictProgress = function(_, index) return done(index, info.Districts) end,
             CanProduce = function(_, hash, first, second)
                 if first == true then return ever[hash] == true end
                 assert(first == false and second == true, "the panel's second question")
@@ -69,6 +78,7 @@ local function direct(cities, options)
     local list, orders = {}, {}
     for i, spec in ipairs(cities) do list[i] = city(i, spec) end
     local player = {GetID = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
+        GetStats = constant({GetNumProjectsAdvanced = function(_, index) return (options.flown or {})[info.Projects[index].ProjectType] and 1 or 0 end}),
         GetDiplomacy = constant({IsAtWarWith = function(_, id) assert(id ~= 1, "never asks about itself") return options.war == id end})}
     local env = setmetatable({GameInfo = info, Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(options.turn or 60)},
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
@@ -77,7 +87,8 @@ local function direct(cities, options)
             return {GetIndex = constant(index), GetX = constant(index * 10), GetY = constant(index * 10 + 1),
                 GetAdjacencyYield = function(_, owner, town, district, yield)
                     assert(owner == 1 and list[town] and info.Districts[district])
-                    return yield == (info.Districts[district].DistrictType == "DISTRICT_THEATER" and 12 or 11) and tiles[index] or 99
+                    local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13}
+                    return yield == (wanted[info.Districts[district].DistrictType] or 11) and tiles[index] or 99
                 end}
         end},
         CityManager = {
@@ -92,10 +103,10 @@ local function direct(cities, options)
                 local row = info.Buildings[hash] or info.Districts[hash] or info.Projects[hash]
                 assert(info.Buildings[hash] and params.building or info.Districts[hash] and params.district or info.Projects[hash] and params.project)
                 local name = row.BuildingType or row.DistrictType or row.ProjectType
-                if params.district then
-                    assert(params.y == params.x + 1)
+                if params.x then
+                    assert(params.district and params.y == params.x + 1)
                     name = name .. " " .. params.x / 10
-                else assert(not params.x) end
+                else assert(not params.district or town.spec.placed) end
                 orders[town:GetID()] = name
             end},
         read = function(object, method, fallback, ...) if object[method] then return object[method](object, ...) end return fallback end}, {__index = _G})
@@ -162,6 +173,39 @@ gets({now = "BUILDING_TEMPLE", can = {GROUND, LIBRARY}}, {job = "LASER"}, GROUND
 gets({now = ORBITAL, can = {GROUND, LIBRARY}}, {job = "LASER"}, nil)
 gets({now = GROUND, can = {GROUND, LIBRARY}}, {job = "LASER"}, nil)
 gets({now = "BUILDING_TEMPLE", can = {GROUND, ORBITAL}}, {job = "LAUNCH"}, nil)
+
+-- The space race runs where it ends first: a spaceport costs 200 here, a launch 100.
+local PORT, EARTH, MOON = "DISTRICT_SPACEPORT", "PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING"
+local function race(cities, options, want)
+    options.count = 5
+    local got = direct(cities, options)
+    for i in ipairs(cities) do assert(got[i] == want[i], "city " .. i .. ": " .. tostring(got[i]) .. " instead of " .. tostring(want[i])) end
+end
+local weak, strong = {can = {PORT, LIBRARY}, tiles = {1}, pace = 10}, {can = {PORT, LIBRARY}, tiles = {1, 4}, pace = 20}
+race({weak, strong}, {job = "PORT"}, {LIBRARY, PORT .. " 4"})
+race({weak, strong}, {job = "PORT", support = "GUARD"}, {nil, PORT .. " 4"})
+race({weak, strong}, {job = "RESEARCH", support = "GUARD"}, {nil, PORT .. " 4"})
+race({weak, strong}, {job = "CAMPUS"}, {LIBRARY, LIBRARY})
+-- One that is under way goes on, unless another city saves more than three turns.
+race({{now = PORT, can = {LIBRARY}, pace = 10}, strong}, {job = "PORT"}, {nil, PORT .. " 4"})
+race({{now = PORT, can = {LIBRARY}, pace = 10, done = {[PORT] = 180}}, strong}, {job = "PORT"}, {nil, LIBRARY})
+race({weak, {now = PORT, can = {LIBRARY}, pace = 20}}, {job = "PORT"}, {LIBRARY, nil})
+-- One that was placed before is taken up again on its own tile.
+race({weak, {can = {PORT}, placed = true, pace = 20}}, {job = "PORT"}, {LIBRARY, PORT})
+-- With two spaceports the faster one launches, and is not sent back to school.
+local port = {has = {PORT}, can = {EARTH, LIBRARY}, pace = 10}
+race({port, {has = {PORT}, can = {EARTH, LIBRARY}, pace = 20}}, {job = "LAUNCH"}, {LIBRARY, EARTH})
+race({{has = {PORT}, can = {EARTH, LIBRARY}, pace = 10, done = {[EARTH] = 60}}, {has = {PORT}, can = {EARTH, LIBRARY}, pace = 20}},
+    {job = "LAUNCH"}, {EARTH, LIBRARY})
+race({port, {now = EARTH, has = {PORT}, can = {LIBRARY}, pace = 20}}, {job = "LAUNCH"}, {LIBRARY, nil})
+race({{has = {PORT}, open = true, can = {EARTH, LIBRARY}}}, {job = "LAUNCH"}, {LIBRARY})
+-- A launch that was made is over. The next one counts, and a stronger city still gets a port of its own.
+race({{has = {PORT}, can = {EARTH, MOON, LIBRARY}, pace = 10}}, {job = "LAUNCH", flown = {[EARTH] = true}}, {MOON})
+race({port, {can = {PORT, LIBRARY}, tiles = {1}, pace = 40}}, {job = "LAUNCH"}, {EARTH, PORT .. " 1"})
+race({port, {can = {PORT, LIBRARY}, tiles = {1}, pace = 20}}, {job = "LAUNCH"}, {EARTH, LIBRARY})
+race({weak, strong}, {job = "LAUNCH", flown = {[EARTH] = true, [MOON] = true}}, {LIBRARY, LIBRARY})
+gets({now = "BUILDING_TEMPLE", can = {GROUND, LIBRARY}}, {job = "LASER", support = "GUARD"}, GROUND)
+gets({can = {LIBRARY}}, {job = "LASER", support = "GUARD"}, nil)
 
 -- Every city gets its own order.
 local all = direct({{can = {LIBRARY}}, {now = "UNIT_SETTLER", can = {LIBRARY}}, {can = {CAMPUS}, tiles = {3}}}, {turn = 50})

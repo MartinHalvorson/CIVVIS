@@ -102,12 +102,83 @@ local function canWait(hash, atWar)
     return row ~= nil and not atWar and (row.Combat or 0) > 0
 end
 
+-- The space race goes to the city that finishes it first. In 61 of 144 recorded
+-- programs the launches were in the rival's strongest city. In 40 another city
+-- made half as much Production again, or more.
+local launchNames = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE",
+    "PROJECT_LAUNCH_MARS_REACTOR", "PROJECT_LAUNCH_MARS_HABITATION", "PROJECT_LAUNCH_MARS_HYDROPONICS",
+    "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
+local function spaceProgram(player, taken)
+    local stats, port = player:GetStats(), GameInfo.Districts.DISTRICT_SPACEPORT
+    if not (stats and port) then return end
+    local open, rows, left = {}, {}, 0
+    for _, name in ipairs(launchNames) do
+        local project = GameInfo.Projects[name]
+        if project and read(stats, "GetNumProjectsAdvanced", 0, project.Index) == 0 then open[#open+1] = project end
+    end
+    for _, city in player:GetCities():Members() do
+        local queue = city:GetBuildQueue()
+        local row = {city = city, queue = queue, now = queue:GetCurrentProductionTypeHash(),
+            pace = math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))}
+        for _, district in city:GetDistricts():Members() do
+            if district:GetType() == port.Index and read(district, "IsComplete", true) then row.port = true end
+        end
+        rows[#rows+1] = row
+    end
+    if #open == 0 or #rows == 0 then return end
+    for _, project in ipairs(open) do left = left + read(rows[1].queue, "GetProjectCost", 0, project.Index) end
+    -- The launch at hand goes to the spaceport that finishes it first.
+    local ends
+    for _, row in ipairs(rows) do
+        if row.port then ends = math.min(ends or math.huge, left / row.pace) end
+    end
+    for _, project in ipairs(open) do
+        local best, turns
+        for _, row in ipairs(rows) do
+            if row.port and (row.now == project.Hash or canMake(row.queue, project)) then
+                local need = (read(row.queue, "GetProjectCost", 0, project.Index)
+                    - read(row.queue, "GetProjectProgress", 0, project.Index)) / row.pace
+                if not best or need < turns then best, turns = row, need end
+            end
+        end
+        if best then
+            taken[best.city:GetID()] = true
+            if best.now ~= project.Hash then
+                CityManager.RequestOperation(best.city, CityOperationTypes.BUILD, buildOrder(project, "PROJECT"))
+            end
+            break
+        end
+    end
+    -- A spaceport goes where the whole program would end first, also beside one in
+    -- a weak city if that saves more than three turns.
+    local site, soonest
+    for _, row in ipairs(rows) do
+        if not row.port and not taken[row.city:GetID()] and (row.now == port.Hash or canMake(row.queue, port)) then
+            local need = (read(row.queue, "GetDistrictCost", 0, port.Index) - read(row.queue, "GetDistrictProgress", 0, port.Index)
+                + left) / row.pace
+            if row.now == port.Hash then ends = math.min(ends or math.huge, need) end
+            if not site or need < soonest then site, soonest = row, need end
+        end
+    end
+    if not site or soonest + 3 >= (ends or math.huge) then return end
+    local order = buildOrder(port, "DISTRICT")
+    if not read(site.queue, "HasBeenPlaced", false, port.Hash) then
+        order = districtOrder(player, site.city, port, "YIELD_PRODUCTION")
+    end
+    if order then
+        taken[site.city:GetID()] = true
+        CityManager.RequestOperation(site.city, CityOperationTypes.BUILD, order)
+    end
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
-    -- A rival that must defend itself keeps its own choices.
-    if support == "GUARD" then return end
     cityTypes()
+    local taken = {}
+    if job == "PORT" or job == "LAUNCH" or job == "RESEARCH" then spaceProgram(player, taken) end
+    -- A rival that must defend itself keeps its own choices, all but the space race.
+    local guard = support == "GUARD"
     local diplo, atWar = player:GetDiplomacy(), false
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
@@ -126,7 +197,7 @@ local function directCities(id, lane, job, support)
                 if row and canMake(queue, row) then order = buildOrder(row, "PROJECT") break end
             end
         end
-        if not order and (idle or canWait(current, atWar)) then
+        if not order and not guard and not taken[city:GetID()] and (idle or canWait(current, atWar)) then
             order = nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled)
         end
         if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end
