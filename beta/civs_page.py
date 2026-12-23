@@ -1264,10 +1264,10 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict], i
     meta = research_page.summaries(
         source,
         tags_needed,
-        lambda summary: (research_page.diplomatic(summary), bool(summary.get("rival_mods")), research_page.rate_table(summary)),
+        lambda summary: (research_page.diplomatic(summary), bool(summary.get("rival_mods")), research_page.rate_table(summary), research_page.aimed(summary)),
     )
-    switched = {tag: on for tag, (on, _, _) in meta.items() if on is not None}
-    modded_tags = {tag for tag, (_, modded, _) in meta.items() if modded}
+    switched = {tag: on for tag, (on, *_) in meta.items() if on is not None}
+    modded_tags = {tag for tag, (_, modded, *_) in meta.items() if modded}
     # A game against AI mods is on no table: its log is not read for one.
     games = [game for game in games if not any(tag in modded_tags for tag in game[1])]
     known = {**summary_policy_tech(source, [game for game in games if game[0] not in held]), **held}
@@ -1290,8 +1290,8 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict], i
         if not found or not day:
             continue
         on = next((switched[tag] for tag in tags if tag in switched), None)
-        table = next((meta[tag][2] for tag in tags if tag in meta and meta[tag][2]), None)
-        by_level.setdefault(level, []).append({"won": won, "day": day, "rules": "religion_off" if table == "religion_off" else {True: "on", False: "off"}.get(on), "cohort": cohort(table, day), "invaded": invaded.get(key), **found})
+        table, aim = (next((meta[tag][at] for tag in tags if tag in meta and meta[tag][at]), None) for at in (2, 3))
+        by_level.setdefault(level, []).append({"won": won, "day": day, "rules": "religion_off" if table == "religion_off" else {True: "on", False: "off"}.get(on), "cohort": cohort(table, day, aim), "invaded": invaded.get(key), **found})
     if not by_level:
         return None
     techs = sorted({tech for level in by_level.values() for game in level for tech in game["techs"]}, key=lambda t: (tree.get(t, 999), t))
@@ -1470,7 +1470,7 @@ def game_rows(
                 )
             )
         ):
-            tally = settled.setdefault((turn, (level, *cohort(table, day))), [0, 0])
+            tally = settled.setdefault((turn, (level, *cohort(table, day, reached.get("victory")))), [0, 0])
             tally[0] += 1
             tally[1] += int(won)
         religion = found.get("religion") or {}

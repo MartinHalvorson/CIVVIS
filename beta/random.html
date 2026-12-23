@@ -1226,7 +1226,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              A choice&#8217;s edge is its odds of winning in self-play. Each game against Lv 8 Deity AI is set beside those begun the same week with the same victories on.
+              A choice&#8217;s edge is its odds of winning in self-play. Each game against Lv 8 Deity AI is set beside those begun the same week with the same victories on and the same one aimed for.
               Cities and religion read all of self-play, civs its newest week. These are what winners did, which does not prove it won them the game.
             </p>
           </details>
@@ -1299,17 +1299,17 @@
              the games were 2+ behind. -->
         <section class="res-section" id="civ-gap" aria-labelledby="civ-gap-title">
           <h3 class="rank-title" id="civ-gap-title">The early gap, week by week</h3>
-          <p class="rank-sub" id="civ-gap-sub"><b class="civ-gap-says" id="civ-gap-says">Is CIVVIS closing on the best rival?</b> By the Monday each week began. Beside a name, its first and last point; grey could be luck. Thin bar: 95% range.</p>
+          <p class="rank-sub" id="civ-gap-sub"><b class="civ-gap-says" id="civ-gap-says">Is CIVVIS closing on the best rival?</b> By the Monday each week began. Beside a name, its first and last point; grey could be luck, or other kinds of games. Thin bar: 95% range.</p>
           <div class="civ-gap-grid" id="civ-gap-grid"></div>
           <p class="civ-none" id="civ-gap-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              A week of under ten games is counted with the week before it; what is still under ten is a faint dot, off the line. A change is grey when it is inside its own 95% margin, made of the two points&#8217; ranges; of the others, expect about one for every twenty lines on the page by luck alone; a count of games, or a share of cities or people pooled over the week, has no range, and its change is in plain type. The weeks differ in the victories switched on as well as in CIVVIS, so CIVVIS&#8217;s wins are drawn apart for games with the Diplomatic victory on, with it off, and with the Religious victory off too; pick a Diplomatic setting to read every chart so. Days does not apply.
+              A week of under ten games is counted with the week before it; what is still under ten is a faint dot, off the line. A change is grey when it is inside its own 95% margin, made of the two points&#8217; ranges, or when games alike do not show it: those with the same victories allowed and the same one aimed for are compared with one another, each kind counting by the games it has at both ends, and under ten games against ten say nothing. Of the 31 changes past their margin on December 23, 2026, over every level, 8 held among games alike and 20 had too few. Of the changes not in grey, expect about one for every twenty lines on the page by luck alone; a count of games, or a share of cities or people pooled over the week, has no range, and its change is in plain type. The weeks differ in the victories switched on as well as in CIVVIS, so CIVVIS&#8217;s wins are drawn apart for games with the Diplomatic victory on, with it off, and with the Religious victory off too; pick a Diplomatic setting to read every chart so. Days does not apply.
               Cities at turn 50 and science at turn 100 are read on the first board of that turn, in the first of a game&#8217;s runs whose summary holds it; the rival is the most cities any rival we had met held, and the best science of any. A week&#8217;s figure counts only its games that hold that reading.
               Invaded is the first turn another civilization&#8217;s unit fought us on our own ground: an attack on a city or district of ours, or on a unit of ours where it or its attacker stood on our land; a barbarian or city-state is not another civilization.
               A city that cannot grow freely is housing-capped (the game slows its growth: one under its housing or more) or short of Amenities (fewer than it needs), each a share of our cities at turn 100, recorded from December 7, 2026.
-              A bar of games won, here and in the charts below, has a gold line at its par: what the games begun the same weeks with the same victories on won, none under ten games.
+              A bar of games won, here and in the charts below, has a gold line at its par: what the games begun the same weeks with the same victories on and the same one aimed for won, none under ten games.
               The lead at turn 50 is our cities less the most any rival we had met held, over every week&#8217;s games that hold both; its table splits the wins by the victory each game aimed for.
             </p>
             <div class="civ-gap-wide" id="civ-gap-figures"></div>
@@ -2377,21 +2377,25 @@
       t[1] += won;
     };
     // The games one is fairly read against: those of its level begun the same
-    // week (its Monday) with the same victories on, as Civ Analytics'
-    // cards are (`research_page.cohort`).
-    const cohort = (r) => {
+    // week (its Monday) with the same victories on and the same one aimed
+    // for, as Civ Analytics' cards are (`research_page.cohort`). The chart of
+    // the victories aimed for sets those beside the week's games of any aim.
+    const sameWeek = (r) => {
       const d = isoDay(GAMES.first) + r[DAY];
       return r[LEVEL] + "/" + r[DIPLO] + "/" + r[RULES] + "/" + (d - ((d + 3) % 7));
     };
-    let cohorts = null;
-    const parOf = (r) => {
-      if (!cohorts) {
-        cohorts = {};
-        for (const row of GAMES.rows) add(cohorts, cohort(row), row[WON]);
-      }
-      const [games, wins] = cohorts[cohort(r)];
-      return wins / games;
+    const parAmong = (keyOf) => {
+      let cohorts = null;
+      return (r) => {
+        if (!cohorts) {
+          cohorts = {};
+          for (const row of GAMES.rows) add(cohorts, keyOf(row), row[WON]);
+        }
+        const [games, wins] = cohorts[keyOf(r)];
+        return wins / games;
+      };
     };
+    const parOf = parAmong((r) => sameWeek(r) + "/" + r[VICTORY]), parOfAnyAim = parAmong(sameWeek);
     // The games `rs` won, in percent, over how many, with their par: null for
     // no game.
     const wonShare = (rs) => (rs.length ? Object.assign([100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
@@ -2419,7 +2423,7 @@
         out.wins += won;
         if (VICTORY >= 0 && r[VICTORY] > 0) {
           add(out.victory, r[VICTORY], won);
-          out.par[r[VICTORY]] = (out.par[r[VICTORY]] || 0) + parOf(r);
+          out.par[r[VICTORY]] = (out.par[r[VICTORY]] || 0) + parOfAnyAim(r);
         }
       }
       if (rows.length) {
@@ -2538,22 +2542,37 @@
         .filter(([key]) => weeks.reduce((n, w) => n + (w[key] ? w[key][1] : 0), 0) >= FEW);
       return held.length > 1 ? held.map(([key, name, ink]) => [name, ink, key]) : [["Share of the games", CIVVIS_INK, "won"]];
     };
+    // Rows put in the week each began, oldest first, each with what `made`
+    // reads off its games; `keep` drops a week that read nothing. `alike`
+    // is the same weeks once more for each kind of game among them, the
+    // victories allowed and the one aimed for (worked out when a step asks).
+    const kindOf = (r) => r[DIPLO] + "/" + r[RULES] + "/" + r[VICTORY];
+    const grouped = (rows, keyOf) => {
+      const out = new Map();
+      for (const r of rows) {
+        const key = keyOf(r);
+        if (!out.has(key)) out.set(key, []);
+        out.get(key).push(r);
+      }
+      return out;
+    };
+    const weekByWeek = (rows, made, keep = () => true) => {
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      // 1970-01-01 was a Thursday: day 4 of a Monday week.
+      const mondayOf = (r) => first + r[DAY] - ((first + r[DAY] + 3) % 7);
+      const weeksOf = (some) => [...grouped(some, mondayOf)].sort(([a], [b]) => a - b)
+        .map(([monday, rs]) => ({ monday, label: day(new Date(monday * 864e5).toISOString().slice(0, 10)), games: rs.length, ...made(rs, monday) })).filter(keep);
+      const weeks = weeksOf(rows);
+      let kinds = null;
+      weeks.alike = () => kinds || (kinds = [...grouped(rows, kindOf).values()].map(weeksOf));
+      return weeks;
+    };
     const weekly = () => {
       const lv = Number(pick.games);
       let rows = GAMES.rows.filter((r) => r[LEVEL] === lv);
       rows = rows.filter(allowed);
-      const first = isoDay(GAMES.first);
-      const byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY];
-        // 1970-01-01 was a Thursday: day 4 of a Monday week.
-        const monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
       const read = (rs, at, keep) => (at < 0 ? [] : rs.map((r) => r[at]).filter(keep));
-      return [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
+      return weekByWeek(rows, (rs) => {
         const cities = read(rs, CITIES, (v) => v >= 0);
         const rival = read(rs, RIVAL, (v) => v >= 0);
         const science = read(rs, SCIENCE, (v) => v >= 0);
@@ -2561,9 +2580,6 @@
         const capped = read(rs, CAPPED, (v) => v >= 0);
         const short = read(rs, SHORT, (v) => v >= 0);
         return {
-          monday,
-          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
-          games: rs.length,
           wins: rs.reduce((a, r) => a + r[WON], 0),
           cities: average(cities),
           rival: average(rival),
@@ -2642,6 +2658,53 @@
       return out.map((p) => ({ ...p, monday: p.at.monday, label: p.at.label,
         weeks: p.from === p.to ? p.from.label : p.from.label + "–" + p.to.label.replace(p.from.label.split(" ")[0] + " ", "") }));
     };
+    // ⭐ Whether the step from one point to another holds among games alike.
+    // A week's games are a mix, and the mix moves: to 2026-12-23 a religion
+    // by turn 35 read "90% → 67%", when with every victory allowed it had
+    // held and the newest weeks had more games with some off. Each kind of
+    // game is compared with itself and the kinds are weighed together, by
+    // the games there are at both ends (Cochran, Mantel and Haenszel's test
+    // for shares and means, van Elteren's on ranks for medians). "few" is
+    // less than ten games against ten: nothing to judge it by.
+    const alike = (weeks, key, from, to) => {
+      let gained = 0, noise = 0, weight = 0;
+      for (const kind of weeks.alike()) {
+        const [a, b] = [from, to].map((p) => kind.filter((w) => w[key] && w.monday >= p.from.monday && w.monday <= p.to.monday).map((w) => w[key]));
+        const [m, n] = [a, b].map((figs) => figs.reduce((sum, fig) => sum + fig[1], 0));
+        if (!m || !n) continue;
+        const all = m + n;
+        let sums, spare;
+        if (a[0].xs) {
+          let sides = [a, b].map((figs) => figs.flatMap((fig) => fig.xs));
+          if (a[0].by === middle) {
+            const sorted = sides.flat().sort((x, y) => x - y);
+            sides = sides.map((xs) => xs.map((x) => (sorted.indexOf(x) + sorted.lastIndexOf(x)) / 2));
+          }
+          const xs = sides.flat(), centre = mean(xs);
+          sums = sides.map(mean);
+          spare = all > 1 ? xs.reduce((sum, x) => sum + (x - centre) ** 2, 0) / (all - 1) : 0;
+          // A rank is a place among this kind's games: said as a share of them.
+          if (a[0].by === middle) [sums, spare] = [sums.map((v) => v / all), spare / all ** 2];
+        } else {
+          sums = [[a, m], [b, n]].map(([figs, games]) => figs.reduce((sum, fig) => sum + fig[0] * fig[1], 0) / games);
+          const p = (sums[0] * m + sums[1] * n) / all;
+          spare = p * (100 - p) * all / Math.max(1, all - 1);
+        }
+        const w = m * n / all;
+        gained += w * (sums[1] - sums[0]);
+        noise += w * spare;
+        weight += w;
+      }
+      return weight < FEW / 2 ? "few" : gained * (to.fig[0] - from.fig[0]) > 0 && Math.abs(gained) > 1.96 * Math.sqrt(noise) ? "clear" : "mix";
+    };
+    // What a step is: "clear", "luck" (inside its margin), "mix" (it does
+    // not hold among games alike), "few" (too few games alike to say) or
+    // "bare" (no range to judge it by).
+    const verdict = (weeks, key, ranged, from, to) => (byLuck(from.fig, to.fig, ranged) ? "luck"
+      : !spread(from.fig, ranged) || !spread(to.fig, ranged) ? "bare" : alike(weeks, key, from, to));
+    const VERDICTS = { clear: ".", luck: ": the change could be luck.", bare: ": no range to judge the change by.",
+      mix: ": games with the same victories allowed and the same one aimed for show no clear change.",
+      few: ": their games allowed or aimed for other victories, which may be the whole change." };
     const weeksOf = (p) => (p.from === p.to ? "eek of " : "eeks of ") + p.weeks;
     // ⭐ The answer over a group of small charts, in the place of the
     // question the markup asks there, which stands while the games picked
@@ -2654,11 +2717,12 @@
     };
     // The two figures a panel names beside a line, its first point of ten
     // games or more and its last, so that an answer says what its charts do.
-    // `was` words the first, where the step is outside its 95% margin.
+    // `was` words the first, where games alike show the step too.
     const ran = (weeks, key, ranged = false) => {
       const full = points(weeks, key, ranged).filter((p) => p.fig[1] >= FEW);
       if (!full.length) return null;
-      const from = full[0].fig, to = full[full.length - 1].fig, clear = full.length > 1 && !byLuck(from, to, ranged);
+      const from = full[0].fig, to = full[full.length - 1].fig;
+      const clear = full.length > 1 && ["clear", "bare"].includes(verdict(weeks, key, ranged, full[0], full[full.length - 1]));
       return { from: from[0], to: to[0], fig: to, clear, many: full.length > 1, was: (say) => (clear ? ", from " + say(from[0]) : "") };
     };
     // One small chart: `series` are [name, ink, key] over the weeks, on one
@@ -2668,22 +2732,21 @@
     // `ranged`: the figures are shares of the games (`shares`), whose 95%
     // range is worked out here. It runs from its first point to its last.
     const panel = (name, every, series, top, ticks, say, unit = "", floor = 0, ranged = false) => {
-      const lines = series.map(([label, ink, key]) => [label, ink, points(every, key, ranged)]);
+      const lines = series.map(([label, ink, key]) => [label, ink, points(every, key, ranged), key]);
       const weeks = [...new Map(lines.flatMap(([, , line]) => line.map((p) => [p.monday, p]))).values()].sort((a, b) => a.monday - b.monday);
       const fig = el("figure", "civ-gap-panel");
       fig.append(el("p", "civ-gap-name", name));
       // Two series carry a key; one is named in words, without a swatch.
       const key = el("p", "civ-gap-key" + (series.length > 1 ? "" : " is-plain"));
-      for (const [label, ink, line] of lines) {
+      for (const [label, ink, line, field] of lines) {
         const s = el("span", "", label);
         s.style.setProperty("--key", ink);
         const full = line.filter((p) => p.fig[1] >= FEW);
         if (full.length > 1) {
           const [from, to] = [full[0], full[full.length - 1]];
-          const luck = byLuck(from.fig, to.fig, ranged);
-          const judged = spread(from.fig, ranged) && spread(to.fig, ranged);
-          const moved = el("b", luck ? "is-luck" : judged ? "" : "is-bare", step(say(from.fig[0]), say(to.fig[0])));
-          moved.title = "The w" + weeksOf(from) + " and the w" + weeksOf(to) + (luck ? ": the change could be luck." : judged ? "." : ": no range to judge the change by.");
+          const is = verdict(every, field, ranged, from, to);
+          const moved = el("b", { luck: "is-luck", mix: "is-luck is-mix", few: "is-luck is-few", bare: "is-bare" }[is] || "", step(say(from.fig[0]), say(to.fig[0])));
+          moved.title = "The w" + weeksOf(from) + " and the w" + weeksOf(to) + VERDICTS[is];
           s.append(": ", moved);
         }
         key.append(s);
@@ -2893,21 +2956,9 @@
       const lv = Number(pick.games);
       answer("civ-statue-says", "");
       const rows = pick.games === "self" || !GAMES || OFFERED < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[DIPLO] === 1 && r[OFFERED] >= 0);
-      const first = GAMES ? isoDay(GAMES.first) : 0;
-      const byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY];
-        const monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
       const share = (rs, at) => [100 * rs.filter((r) => r[at] > 0).length / rs.length, rs.length];
-      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
+      const weeks = weekByWeek(rows, (rs) => {
         return {
-          monday,
-          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
-          games: rs.length,
           won: [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
           offered: share(rs, OFFERED),
           started: share(rs, STARTED),
@@ -3041,24 +3092,12 @@
       let rows = pick.games === "self" || !GAMES || FOLLOW100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === RELIGIOUS);
       rows = rows.filter(allowed);
-      const first = GAMES ? isoDay(GAMES.first) : 0;
-      const byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY];
-        const monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
       const share = (rs, at) => {
         const read = rs.filter((r) => r[at] >= 0);
         return read.length ? [100 * read.filter((r) => r[at] > 0).length / read.length, read.length] : null;
       };
-      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
+      const weeks = weekByWeek(rows, (rs) => {
         return {
-          monday,
-          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
-          games: rs.length,
           won: [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
           faith50: middle(rs.map((r) => r[FAITH50]).filter((v) => v >= 0)),
           faith100: middle(rs.map((r) => r[FAITH100]).filter((v) => v >= 0)),
@@ -3071,7 +3110,7 @@
             : [100 * rs.filter((r) => r[RELIGION_TURN] > 0 && r[RELIGION_TURN] <= FOUNDED_BY).length / rs.length, rs.length],
           founded: middle(RELIGION_TURN < 0 ? [] : rs.map((r) => r[RELIGION_TURN]).filter((v) => v > 0)),
         };
-      }).filter((w) => w.faith50 || w.faith100 || w.follow100 || w.follow150 || w.progress || w.offered || w.by35);
+      }, (w) => w.faith50 || w.faith100 || w.follow100 || w.follow150 || w.progress || w.offered || w.by35);
       // Every week of the pick together, by the turn our religion was founded.
       const founding = RELIGION_TURN < 0 ? [] : FOUNDING_BANDS.map(([label, lo, hi]) => {
         const g = rows.filter((r) => r[RELIGION_TURN] >= lo && r[RELIGION_TURN] < hi);
@@ -3100,7 +3139,9 @@
       // nearly all are of weeks in which nothing was won (par 3%).
       const costs = withOne && without && Math.min(withOne[1], without[1]) >= FEW && rangeOf(without[0], without[1])[1] < without.par;
       answer("civ-faith-says", [
-        lately && "CIVVIS has a religion by turn " + FOUNDED_BY + " in " + whole(lately.to) + " of its newest games" + lately.was(whole) + ".",
+        // A dozen games with no change to tell are a count: 8 of 12 read "67%".
+        lately && "CIVVIS has a religion by turn " + FOUNDED_BY + " in " + (!lately.clear && lately.fig[1] < 3 * FEW ? Math.round(lately.to * lately.fig[1] / 100) + " of its newest " + lately.fig[1]
+          : whole(lately.to) + " of its newest") + " games" + lately.was(whole) + ".",
         lately && costs && "With one it won " + whole(withOne[0]) + ", without " + whole(without[0]) + ".",
       ].filter(Boolean).join(" "));
       grid.replaceChildren(
@@ -3171,16 +3212,7 @@
       let rows = pick.games === "self" || !GAMES || SPACEPORT < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE);
       rows = rows.filter(allowed);
-      const first = GAMES ? isoDay(GAMES.first) : 0;
-      const byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY];
-        const monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
-      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
+      const weeks = weekByWeek(rows, (rs) => {
         const read = rs.filter((r) => r[SPACEPORT] >= 0);
         const stages = rs.map((r) => r[LAUNCHES]).filter((v) => v >= 0);
         // A field the record lacks reads as no game.
@@ -3189,9 +3221,6 @@
         const offeredPeople = reads(SPACE_OFFERED).filter((r) => r[SPACE_OFFERED] > 0);
         const offeredCount = offeredPeople.reduce((a, r) => a + r[SPACE_OFFERED], 0);
         return {
-          monday,
-          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
-          games: rs.length,
           ...winning(rs),
           built: read.length ? [100 * read.filter((r) => r[SPACEPORT] > 0).length / read.length, read.length] : null,
           builtAt: middle(read.filter((r) => r[SPACEPORT] > 0).map((r) => r[SPACEPORT])),
@@ -3207,7 +3236,7 @@
           peopleOurs: pooled(offeredPeople.reduce((a, r) => a + Math.max(r[SPACE_OURS], 0), 0), offeredCount, offeredPeople.length),
           peopleBank: middle(reads(SPACE_SHARE).map((r) => r[SPACE_SHARE])),
         };
-      }).filter((w) => w.built || w.stages);
+      }, (w) => w.built || w.stages);
       if (!weeks.length) {
         grid.hidden = true;
         grid.replaceChildren();
@@ -3294,27 +3323,15 @@
       let rows = pick.games === "self" || !GAMES || CITIES100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE);
       rows = rows.filter(allowed);
-      const first = GAMES ? isoDay(GAMES.first) : 0;
-      const byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY];
-        const monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
-      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
+      const weeks = weekByWeek(rows, (rs) => {
         const held = rs.filter((r) => r[CITIES100] > 0);
         return {
-          monday,
-          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
-          games: rs.length,
           science: SCIENCE_OURS100 >= 0 ? middle(rs.filter((r) => r[SCIENCE_OURS100] >= 0).map((r) => r[SCIENCE_OURS100])) : null,
           cities: middle(held.map((r) => r[CITIES100])),
           campuses: middle(held.filter((r) => r[CAMPUSES100] >= 0).map((r) => r[CAMPUSES100])),
           citizens: middle(held.filter((r) => r[POPULATION100] >= 0).map((r) => r[POPULATION100] / r[CITIES100])),
         };
-      }).filter((w) => w.science || w.cities);
+      }, (w) => w.science || w.cities);
       if (!weeks.length) {
         grid.hidden = true;
         grid.replaceChildren();
@@ -3391,21 +3408,9 @@
       let rows = pick.games === "self" || !GAMES || TECHS100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE && r[TECHS100] >= 0 && r[RIVAL_TECHS100] > 0);
       rows = rows.filter(allowed);
-      const first = GAMES ? isoDay(GAMES.first) : 0;
-      const byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY];
-        const monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
-      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
+      const weeks = weekByWeek(rows, (rs) => {
         const late = rs.filter((r) => r[TECHS150] >= 0 && r[RIVAL_TECHS150] > 0);
         return {
-          monday,
-          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
-          games: rs.length,
           ours100: middle(rs.map((r) => r[TECHS100])),
           rival100: middle(rs.map((r) => r[RIVAL_TECHS100])),
           ours150: middle(late.map((r) => r[TECHS150])),
@@ -3566,7 +3571,7 @@
           const wide = slot / inks.length;
           const hit = svg("rect", { class: "hit", x: mid - slot / 2 + wide * j + 1, y: T, width: wide - 2, height: base - T });
           tipped(hit, say(value), name + ": " + about(b, j) + ", over " + plural(n, "game", "games") + ", " + ranging(value, n) + "."
-            + (par === undefined ? "" : " Par " + pct(par / 100) + ", what the same weeks’ games with the same victories on won."));
+            + (par === undefined ? "" : " Par " + pct(par / 100) + ": the win rate of the same weeks’ games with the same victories allowed and aimed for."));
           root.append(hit);
         }
       }
@@ -3581,26 +3586,14 @@
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || ARMY50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
       rows = rows.filter(allowed);
-      const first = GAMES ? isoDay(GAMES.first) : 0;
-      const byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY];
-        const monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
-      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
+      const weeks = weekByWeek(rows, (rs) => {
         return {
-          monday,
-          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
-          games: rs.length,
           army50: middle(rs.filter((r) => r[ARMY50] >= 0).map((r) => r[ARMY50])),
           army100: middle(rs.filter((r) => r[ARMY100] >= 0).map((r) => r[ARMY100])),
           invaded: invadedMid(rs),
           settler: settlerDropped(rs),
         };
-      }).filter((w) => w.invaded || w.army50 || w.army100 || w.settler);
+      }, (w) => w.invaded || w.army50 || w.army100 || w.settler);
       if (!weeks.length) {
         grid.hidden = true;
         grid.replaceChildren();
@@ -3706,27 +3699,15 @@
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || MET50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
       rows = rows.filter(allowed);
-      const first = GAMES ? isoDay(GAMES.first) : 0;
-      const byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY];
-        const monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
       // A field the record lacks reads as no game.
       const reads = (rs, field) => (field < 0 ? [] : rs.filter((r) => r[field] >= 0));
       const some = (rs, field) => {
         const read = reads(rs, field);
         return read.length ? [100 * read.filter((r) => r[field] > 0).length / read.length, read.length] : null;
       };
-      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
+      const weeks = weekByWeek(rows, (rs) => {
         const passed = reads(rs, SOFT_SEEN).map((r) => r[SOFT_SEEN]);
         return {
-          monday,
-          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
-          games: rs.length,
           met: middle(reads(rs, MET50).map((r) => r[MET50])),
           seen: citiesSeen(rs),
           wars: some(rs, RAID_WARS),
@@ -3734,7 +3715,7 @@
           edge: middle(reads(rs, EDGE_TURNS).map((r) => r[EDGE_TURNS])),
           passed: average(passed),
         };
-      }).filter((w) => w.met || w.seen || w.wars || w.edge || w.passed);
+      }, (w) => w.met || w.seen || w.wars || w.edge || w.passed);
       if (!weeks.length) {
         grid.hidden = true;
         grid.replaceChildren();
@@ -3835,19 +3816,11 @@
       grid.hidden = false;
       none.hidden = true;
       const first = isoDay(GAMES.first);
-      const byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY];
-        const monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
-      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
+      const weeks = weekByWeek(rows, (rs, monday) => {
         // Games a day over the days of the week on record, so the newest
         // week, still being played, reads like the others.
         const days = Math.min(monday + 6, first + newest) - Math.max(monday, first) + 1;
-        const week = { monday, label: day(new Date(monday * 864e5).toISOString().slice(0, 10)), games: rs.length, days };
+        const week = { days };
         for (const [name, lane] of seats) {
           const mine = rs.filter((r) => r[VICTORY] === lane);
           // A seat dealt nothing that week reads 0; the faint rule follows
@@ -3913,23 +3886,11 @@
       let rows = pick.games === "self" || !GAMES || ENDED < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && [SCI, REL, DOM].includes(r[VICTORY]));
       rows = rows.filter(allowed);
-      const first = GAMES ? isoDay(GAMES.first) : 0;
       const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
       const weekly = (seat) => {
-        const byWeek = new Map();
-        for (const r of rows.filter((r) => r[VICTORY] === seat)) {
-          const d = first + r[DAY];
-          const monday = d - ((d + 3) % 7);
-          if (!byWeek.has(monday)) byWeek.set(monday, []);
-          byWeek.get(monday).push(r);
-        }
-        return [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-          const rs = byWeek.get(monday);
+        return weekByWeek(rows.filter((r) => r[VICTORY] === seat), (rs) => {
           const lost = (kind) => (r) => !r[WON] && r[ENDED] === kind;
           return {
-            monday,
-            label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
-            games: rs.length,
             own: share(rs, (r) => r[WON] && r[ENDED] === seat),
             diplomatic: share(rs, (r) => r[WON] && r[ENDED] === DIP),
             science: share(rs, lost(SCI)),
@@ -4042,17 +4003,8 @@
       }
       grid.hidden = false;
       none.hidden = true;
-      const first = isoDay(GAMES.first);
-      const byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY];
-        const monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
-      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
-        const week = { monday, label: day(new Date(monday * 864e5).toISOString().slice(0, 10)), games: rs.length };
+      const weeks = weekByWeek(rows, (rs) => {
+        const week = {};
         for (const { seat, lane } of seats) week[seat] = share(rs.filter((r) => r[VICTORY] === lane), (r) => r[CITIES100] >= ENOUGH);
         return week;
       });
@@ -4178,16 +4130,8 @@
         answer("civ-districts-says", "At the same number of cities, games with " + BUILT_UP + " or more districts a city at turn 100 won "
           + pct(told.rate[1]) + " and those with fewer " + pct(told.rate[0]) + (told.clear ? "." : ": too close to call."));
       }
-      const first = isoDay(GAMES.first), byWeek = new Map();
-      for (const r of rows) {
-        const d = first + r[DAY], monday = d - ((d + 3) % 7);
-        if (!byWeek.has(monday)) byWeek.set(monday, []);
-        byWeek.get(monday).push(r);
-      }
-      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
-        const rs = byWeek.get(monday);
-        return { monday, label: day(new Date(monday * 864e5).toISOString().slice(0, 10)), games: rs.length,
-          districts: middle(rs.map((r) => r[DISTRICTS100])), perCity: middle(rs.map(perCity)) };
+      const weeks = weekByWeek(rows, (rs) => {
+        return { districts: middle(rs.map((r) => r[DISTRICTS100])), perCity: middle(rs.map(perCity)) };
       });
       const top = Math.ceil(Math.max(2, ...weeks.map((w) => w.perCity[0])));
       grid.replaceChildren(

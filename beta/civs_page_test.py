@@ -1126,8 +1126,8 @@ class TheSnapshots(unittest.TestCase):
         # Ten games of a week that lost nearly all, ten of one that won half.
         # Chivalry was slotted in the first week alone, and Raid in half of
         # the second's games, all of them won.
-        self.assertEqual(civs_page.cohort("on", "2026-12-20"), ("on", "2026-12-14"))
-        self.assertEqual(civs_page.cohort("off", "2026-12-21"), ("off", "2026-12-21"))
+        self.assertEqual(civs_page.cohort("on", "2026-12-20"), ("on", "2026-12-14", None))
+        self.assertEqual(civs_page.cohort("off", "2026-12-21", "science"), ("off", "2026-12-21", "science"))
         early, late = civs_page.cohort("on", "2026-11-09"), civs_page.cohort("on", "2026-11-23")
         both = {"POLICY_CHIVALRY": [[1, 10]], "POLICY_RAID": [[1, 10]]}
         games = [{"won": i == 0, "first": 1, "last": 10, "cohort": early, "techs": {"TECH_POTTERY": 5, "TECH_MINING": 9},
@@ -1140,6 +1140,24 @@ class TheSnapshots(unittest.TestCase):
         # Mining came first in the week that won half and second in the other,
         # and each half won its par: the week's edge is not the tech's.
         self.assertEqual(self.mining(games), [10, 5, 10, 1, 500, 100])
+
+    def test_a_card_and_a_tech_are_read_against_games_aimed_at_the_same_victory(self):
+        # One week, one set of victories: of the twenty games told to aim for
+        # the Religious victory ten won, and none of the twenty told to aim
+        # for Science. Scripture was slotted in all the religious games and
+        # Raid in five of the others, and neither did better than its own.
+        card = lambda name: {"offers": {"POLICY_SCRIPTURE": [[1, 40]], "POLICY_RAID": [[1, 40]]}, "policies": {name: [[1, 40]]} if name else {}}
+        runs = [(aim, i < won, f"civvis-20261124T{at:02}{i:02}00Z", card(name if i < games else None))
+                for at, (aim, won, name, games) in enumerate((("religious", 10, "POLICY_SCRIPTURE", 20), ("science", 0, "POLICY_RAID", 5))) for i in range(20)]
+        summaries = {tag: ([], {"victory_target": aim, "seat": {"victories": {"diplomatic": False, "religious": True}},
+                                "policy_tech_marks": {"first": 1, "last": 40, "techs": {"TECH_POTTERY": 4}, **marks}}) for aim, _, tag, marks in runs}
+        rows = [run(tag, "win" if won else "defeat") for _, won, tag, _ in runs]
+        with tempfile.TemporaryDirectory() as scratch:
+            found = civs_page.policy_tech(ledger(scratch, rows, summaries), rows, {})
+        table = found["tables"]["8/any/all"]
+        table = found["tables"].get(table.get("same"), table)["cards"]
+        self.assertEqual({found["cards"][row[0]]: (row[1], row[2], pars[0]) for row, pars in zip(table["rows"], table["pars"])},
+                         {"Scripture": (20, 10, 500), "Raid": (5, 0, 0)})
 
     def mining(self, games: list[dict]) -> list[int]:
         """The games that took Mining early and late, their wins and pars."""
@@ -1510,9 +1528,9 @@ def made_record() -> dict:
     return {
         "build_orders": None, "self_play": None, "civs": None,
         "games": {"fields": ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
-                             "cities50", "rival_cities50", "science100", "cities100", "victories_on"],
+                             "cities50", "rival_cities50", "science100", "cities100", "victories_on", "victory"],
                   "first": "2026-11-01", "names": ["Tithe", "Pilgrimage"], "screens": [], "finished": {"8": 2000}, "capital_settlement": {},
-                  "level": 8, "targets": [], "rows": [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1, 1] for i in range(24)]
+                  "level": 8, "targets": [], "rows": [[*row, 1][:16] for row in [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1, 1] for i in range(24)]
                   # Wide and won half, narrow and won none; and at turn 50
                   # five cities or two, which won 5 of 20 each.
                   + [[8, 1, int(i < 10), 10, 15, 30, 0, 0, 0, 60, 5 if i < 5 or i > 24 else 2, 4, 40, 10 if i < 20 else 2, 1] for i in range(40)]
@@ -1524,7 +1542,11 @@ def made_record() -> dict:
                   # At Lv 5, one week with the Diplomatic victory off: 20 games
                   # won 10, and 20 with the Religious victory off too won none.
                   # Tithe was picked in ten of those.
-                  + [[5, 0, int(i < 10), 15, 18, 30 if i < 20 else 0, 1, 1 if 20 <= i < 30 else 0, 0, -1, -1, -1, -1, -1, 2 if i < 20 else 3] for i in range(40)]},
+                  + [[5, 0, int(i < 10), 15, 18, 30 if i < 20 else 0, 1, 1 if 20 <= i < 30 else 0, 0, -1, -1, -1, -1, -1, 2 if i < 20 else 3] for i in range(40)]
+                  # At Lv 4, one week with every victory on: 20 games aimed at
+                  # the Religious victory won 10 and 20 at Science none. Tithe
+                  # was picked in ten of the second.
+                  + [[4, 1, int(i < 10), 15, 18, 30 if i < 20 else 0, 1, 1 if 20 <= i < 30 else 0, 0, -1, -1, -1, -1, -1, 1, 4 if i < 20 else 1] for i in range(40)]]},
         "policy_tech": {"span": 10, "spans": 25, "cards": ["Professional Army of the Long Name", "Raid"], "slots": ["military", "wildcard"],
                         "techs": ["Clear", "Small", "Luck", "Worse"], "tree_places": [2, 3, 4, 5], "tree": 8,
                         "finished": {"8": 2000}, "tables": tables},
@@ -1727,6 +1749,16 @@ class Drawn(unittest.TestCase):
         # won. Beside the week's other games as well, par would say 25%.
         self.opened(1440)
         self.press("civ-f-games", "5")
+        told = self.dev.evaluate("document.querySelector('#civ-founders .civ-row').dataset.tipText")
+        self.assertIn("Tithe", told)
+        self.assertTrue(told.endswith(". Par 0% (0.0 points)."), told)
+
+    def test_games_aimed_at_the_same_victory_are_their_own_par(self):
+        # One week with every victory on: Tithe's ten games were all aimed at
+        # Science, and none of those twenty was won. Beside the twenty aimed
+        # at the Religious victory as well, par would say 25%.
+        self.opened(1440)
+        self.press("civ-f-games", "4")
         told = self.dev.evaluate("document.querySelector('#civ-founders .civ-row').dataset.tipText")
         self.assertIn("Tithe", told)
         self.assertTrue(told.endswith(". Par 0% (0.0 points)."), told)

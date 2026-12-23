@@ -18,12 +18,13 @@ LAN and Play by Cloud games are outside this beta.
 3. Leave **Choose AI** on **CIVVIS - Mixed AI Strategies**, choose your
    difficulty and start. Leave opponents set to **Computer**.
 
-In Gathering Storm, look below **Game Modes** on the regular Create Game
-screen. If **Choose AI** is missing, check **Additional
-Content → Mods** and make sure CIVVIS AI fix is enabled. For all five
-specialties, try Gathering Storm with five computer opponents and all
-victories enabled. If a leader cannot recruit a Great Prophet, an eligible
-opponent can take the religion opening instead. Play Now also uses the default mix.
+In Gathering Storm, look for **Choose AI** below **Game Modes** on
+the regular Create Game screen or above difficulty in Advanced Setup.
+If it is missing, check **Additional Content → Mods** and make sure
+CIVVIS AI fix is enabled. For all five specialties, try Gathering Storm
+with five computer opponents and all victories enabled. If a leader
+cannot recruit a Great Prophet, an eligible opponent can take the
+religion opening instead. Play Now also uses the default mix.
 
 Version 6 lets rivals prioritize science buildings, choose policy cards
 and move space projects to cities that can finish them sooner. A rival can
@@ -200,11 +201,15 @@ relations. Verify in-game execution separately.
    new match with the default mix, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. For version 5 (build
-   `928ac38fd9dc`), use a clean checkout of
-   [`edf7013974`](https://civvis.ai/github/commit/edf7013974535f7767c79426fd95c9b441949a9b).
-   A newer checkout can produce a file mismatch even when Steam installed
-   the correct version. The command finds the manifest
+   from the revision that built the item. For version 6 (build
+   `bec9c8c8c981`), use a clean checkout of
+   [`1ac99b3108`](https://civvis.ai/github/commit/1ac99b3108b812ec62ae6480129219b54457289c).
+   The merge into the development branch already included a later Builder
+   change. Checking from that merge reports a file mismatch even if Steam
+   installed version 6 correctly. For version 5 (build `928ac38fd9dc`),
+   use [`edf7013974`](https://civvis.ai/github/commit/edf7013974535f7767c79426fd95c9b441949a9b).
+
+   The command finds the manifest
    or, on a cached launch, the active gameplay script in `Modding.log`.
    It compares the downloaded files, checks the applied components and
    matches `Following` records in `AI_Victories.csv`
@@ -284,6 +289,42 @@ science 105 (median turn 185), score 18, culture 17 (173), diplomacy 3, religion
 paths by CIVVIS strategies in the simulator. The record shows what an unsteered
 AI wins with, not that steering it helps, so Mixed stays the default until the
 strength test says otherwise.
+
+### Single Player check for version 6
+
+Steam updated all six files in an existing macOS subscription. We started
+a Gathering Storm game on Deity at Online speed with the default
+**CIVVIS - Mixed AI Strategies**. A test controller played the human slot.
+On turn one, that slot had one land unit and each computer had five.
+Civ VI recorded one opening each for religion, culture, science, diplomacy
+and domination.
+
+All five opponents reported current priorities at each of the 31 checks,
+five turns apart. Each changed priorities during the game. India opened
+with diplomacy and prioritized a Spaceport on turn 97. Delhi finished the
+Exoplanet Expedition on turn 146 and India won by science on turn 156.
+This Mac produced no separate `Lua.log`. We still need a full game with
+a human playing the first slot.
+
+### Three private comparisons
+
+We replayed three turn-four saves with two development builds. Each game
+ended in a science victory. The table shows the turn of the first victory
+on each map. The second build included the version 6 strategy changes.
+We ran all six games before the Steam release.
+
+| Development build | Map A | Map B | Map C |
+| --- | ---: | ---: | ---: |
+| Earlier (`8bee174a8e8a`) | 165 | 180 | 179 |
+| With strategy changes (`724c0e677ea1`) | 163 | 161 | 161 |
+
+On one map the Māori were absent from both endgame counts. The controller
+logged errors reading an unused comparison slot. We replayed those reads
+after a fix and confirmed the recorded choices stayed the same.
+
+Games ended 2, 19 and 18 turns earlier on these maps. The two builds
+played separate games, so these results cannot tell us how often CIVVIS
+would beat Firaxis or a human player.
 
 ### Single Player checks for version 5
 
