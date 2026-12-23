@@ -2783,13 +2783,12 @@ function leanFxWatcher() {
 // flags on it. `?fx=full` paints them all, to be compared with.
 //
 // A picture is painted on a small canvas the processor paints, and laid on the
-// sheet from there. Painted on the sheet itself, some forty of them or more in one
-// frame, up to one in eleven came out without its outline on a 4 GB laptop: its
-// graphics processor lost it, and the picture was kept that way (2026-12-23, "A
-// flag keeps its outline" in docs/VIEWER_SMOOTHNESS.md). That takes a third of a
-// millisecond of the page's own time each, so they are made as the time allows
-// (`unitFlagTimeLeft`). Until its own is made a flag is stamped from the picture it
-// had at the last size, or painted if it had none.
+// sheet from there. Painted on the sheet itself, forty or more in a frame, as many
+// as one in nine came out without its outline on a 4 GB laptop, and was kept that
+// way (2026-12-23, "A flag keeps its outline" in docs/VIEWER_SMOOTHNESS.md). A
+// picture takes about a third of a millisecond of the page's time there, so they
+// are made as the time allows (`unitFlagTimeLeft`). Until its own is made a flag is
+// stamped from the picture it had at the last size, or painted if it had none.
 const UNIT_FLAG_PICTURE_STEP = 1.25;
 const UNIT_FLAG_SHEET_START = 512;
 const UNIT_FLAG_SHEET_SIDE = 2048;
@@ -2798,13 +2797,13 @@ const UNIT_FLAG_FULL_STEP = 1.118;
 const UNIT_FLAG_FULL_BOX = 128;
 const UNIT_FLAG_MAKING_MS = 3;
 const UNIT_FLAG_MAKING_SHARE = .2;
-const unitFlagMaking = {spent: 0, at: 0, canvas: null, context: null};
+const unitFlagMaking = {spent: 0, asOf: 0, canvas: null, context: null};
 // Whether another picture may be made: three milliseconds' worth at a go, and
 // then a fifth of the time that passes.
 function unitFlagTimeLeft(now) {
   const making = unitFlagMaking;
-  making.spent = Math.max(0, making.spent - Math.max(0, now - making.at) * UNIT_FLAG_MAKING_SHARE);
-  making.at = now;
+  making.spent = Math.max(0, making.spent - Math.max(0, now - making.asOf) * UNIT_FLAG_MAKING_SHARE);
+  making.asOf = now;
   return making.spent < UNIT_FLAG_MAKING_MS;
 }
 // An empty canvas of at least `box` pixels a side that is not the graphics
