@@ -738,6 +738,15 @@ pub struct DistrictSpec {
     pub effects: BTreeMap<String, f64>,
 }
 
+impl DistrictSpec {
+    /// The districts Vietnam must place on Woods, Rainforest or Marsh. The
+    /// shipped text of Nine Dragon River Delta says "all land specialty
+    /// districts", so a Harbor or a Water Park goes on the open coast.
+    pub fn is_land_specialty(&self) -> bool {
+        self.specialty && !self.water
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct BuildingSpec {
     pub cost: f64,

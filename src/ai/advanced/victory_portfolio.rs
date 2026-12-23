@@ -324,6 +324,13 @@ impl AdvancedAi {
         clocks
     }
 
+    /// Whether [`Self::victory_clocks`] publishes the fitted clocks for this
+    /// game, or the forecaster's own.
+    #[cfg(test)]
+    pub(crate) fn victory_clocks_are_fitted(g: &Game) -> bool {
+        learned_clock::fitted_for(g)
+    }
+
     /// Every lane's clock with income rising by the power `k`. For replay
     /// audits of the growth a published clock should assume.
     #[cfg(feature = "developer-tools")]

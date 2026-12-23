@@ -202,3 +202,29 @@ fn an_observed_strike_counts_as_owned() {
     std::sync::Arc::make_mut(&mut g.observed_city_ranged_strength).clear();
     assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 1);
 }
+
+#[test]
+fn wartime_city_lift_reserves_gold_and_tolerates_mild_deficit() {
+    let Fixture { mut g, ai, .. } = fixture(true);
+    let price = crossbow_price(&g);
+    assert!(price > 0.0);
+
+    // At peace without threat, no upgrade Gold is held back from peacetime buys.
+    assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), 0.0);
+    assert_eq!(ai.purchase_upkeep_floor(&g, 0, 0.0), 0.0);
+
+    // At war with a major, the exact city-lifting upgrade cost is held in the
+    // discretionary purchase floor so peacetime buys do not spend it first.
+    g.at_war.insert((0, 1));
+    assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), price);
+    assert_eq!(ai.purchase_upkeep_floor(&g, 0, 0.0), price);
+
+    // At war, a mild deficit (-3.0 GPT) still takes the city-lifting upgrade
+    // when treasury covers the price, whereas a deep deficit (-6.0 GPT) waits.
+    g.players[0].gold = price;
+    g.players[0].gold_per_turn = -6.0;
+    assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 0);
+    g.players[0].gold_per_turn = -3.0;
+    assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 1);
+    assert_eq!(crossbowmen(&g), 1);
+}

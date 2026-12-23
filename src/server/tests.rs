@@ -2505,27 +2505,33 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
 /// them down in that order and opens the first of them itself, and each
 /// keeps the address it had. The same day AI Debugger, named CIVVIS AI
 /// Debugger since 2026-11-26, took its shorter name back (operator: "change
-/// civvis ai debugger to AI Debugger").
+/// civvis ai debugger to AI Debugger"). Since 2026-12-22 the list reads
+/// Home, CIVVIS, AI Debugger, Battle CIVVIS AI in Civ 6, Civ 6, Charts/,
+/// Thought exercises/ (operator: "lets reorder to: home, civvis, ai
+/// debugger, battle civvis..., civ 6, charts/, thought exercises/").
 #[test]
 fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(concat!(
         "<nav class=\"head-links\" id=\"headlinks\" aria-label=\"CIVVIS sites\" hidden>\n",
         "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
-        // Tournaments is a page of Charts/ since 2026-12-20 (operator: "lets
-        // move tournaments under charts/"), so it is not in this list, and
-        // Charts/ opens General, its first page now.
-        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/general\" target=\"_top\">Charts/</a>\n",
+        // The order asked on 2026-12-22 (operator: "lets reorder to: home,
+        // civvis, ai debugger, battle civvis..., civ 6, charts/, thought
+        // exercises/").
         "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
         "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
-        "        <a class=\"home-link\" id=\"civ6link\" ",
-        "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
-        "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
         "href=\"/battle-civvis-ai-in-civ-6\" ",
         "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
         "against CIVVIS AI agents: the setup steps for Mac and Windows.\" ",
         "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
+        "        <a class=\"home-link\" id=\"civ6link\" ",
+        "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
+        "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
+        // Tournaments is a page of Charts/ since 2026-12-20 (operator: "lets
+        // move tournaments under charts/"), so it is not in this list, and
+        // Charts/ opens General, its first page now.
+        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/general\" target=\"_top\">Charts/</a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
         "title=\"Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.\">Thought exercises/</a>\n",
@@ -2768,145 +2774,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
             "the masthead still carries CIVVIS's old branch: {gone}"
         );
     }
-    let performance = include_str!("../../beta/performance.html");
-    // Charts/'s pages in the operator's order (2026-11-24: "move ai
-    // interpretablity to the top of the charts/ then civ analytics, win
-    // analytics. elo rankings.. civvis performanc"; AI Insights stood over
-    // them from later that day, "we want a new ai insights", until it left
-    // the list on 2026-12-04, "move ai inishgt chart into unreviewed gen ai
-    // charts. scra the title and notes"), and Charts/ opens the first of
-    // them.
-    // Since 2026-12-20 the order is the operator's again ("lets move
-    // tournaments under charts/. please reorder: general, elo rankings,
-    // tournaments, win analytics, civ analytics, civvis ai interpretability,
-    // civvis performance, project chronology, less refined gen ai charts"):
-    // Tournaments, a name of the list's own until then, is the third page
-    // under Charts/, at charts/tournaments as the list has it (/tournaments
-    // forwards there), and Charts/ opens General.
-    assert!(performance.contains(concat!(
-        "      <div class=\"site-folder\">\n",
-        "        <a class=\"site-link\" href=\"../general/\" ",
-        "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
-        "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../general/\" ",
-        "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, ",
-        "Firaxis Hotseat Testing and Dev Playtesting.\">General</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../elo-rankings/\" ",
-        "title=\"The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, ",
-        "now and over time.\">ELO Rankings</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../tournaments/\" ",
-        "title=\"Series of verification games against Civilization VI&#8217;s own AI: ",
-        "running, scheduled and finished.\">Tournaments</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../win-analytics/\" ",
-        "title=\"Who wins, how and when: the games against Civilization VI&#8217;s own AI ",
-        "beside the CIVVIS self-play games.\">Win Analytics</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../civ-analytics/\" ",
-        "title=\"How CIVVIS does as each civ, and the early build orders that win against ",
-        "Deity.\">Civ Analytics</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
-        "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
-        "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">CIVVIS Performance</a>\n",
-        // The project's milestones along a timeline (2026-11-28: "add a
-        // project chronology to charts/ at the end for now").
-        "          <a class=\"site-link sub-link\" href=\"../project-chronology/\" ",
-        "title=\"The project&#8217;s milestones along a timeline: AI capability, ",
-        "simulator performance, new features.\">Project Chronology</a>\n",
-        // And, last again, the charts an agent added on its own (2026-11-26:
-        // "please add another chart to the end of charts/ called random ai
-        // charts").
-        "          <a class=\"site-link sub-link\" href=\"../unreviewed-gen-ai-charts/\" ",
-        "title=\"Charts the AI agents added on their own, kept here until they are asked for ",
-        "or talked over.\">Unreviewed Gen AI Charts</a>\n",
-        "        </div>\n",
-    )));
-    assert!(include_str!("../../beta/research.html").contains(concat!(
-        "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">Win Analytics</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../civ-analytics/\" ",
-    )));
-    for page in [
-        include_str!("../../beta/elo.html"),
-        include_str!("../../beta/civs.html"),
-    ] {
-        assert!(page.contains(concat!(
-            "\">Civ Analytics</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
-        )));
-    }
-    assert!(performance
-        .contains("<script type=\"application/json\" id=\"performance-data\">null</script>"));
-    assert!(performance.contains("/blob/main/docs/SIMULATOR_PERFORMANCE.md\""));
-    assert!(std::path::Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/docs/SIMULATOR_PERFORMANCE.md"
-    ))
-    .is_file());
-    let publish = include_str!("../../beta/publish.sh");
-    // Each page is put at the address it states itself (its canonical
-    // link), so a lane pinned to a revision from before the addresses moved
-    // keeps the layout its links were written for.
-    assert!(performance.contains(
-        "<link rel=\"canonical\" href=\"https://civvis.ai/charts/civvis-performance/\">"
-    ));
-    assert!(publish.contains("performance_at=\"$(address \"$performance_page\" performance)\""));
-    assert!(publish.contains("cp \"$performance_page\" \"$out/$performance_at/index.html\""));
-    // AI Interpretability was added at the bottom of Charts/ (operator
-    // 2026-11-22: "Add a new chart to the bottom of Charts/ called AI
-    // Interpretablity"), moved to its top on 2026-11-24 and named Civ AI
-    // Interpretability later that day (operator: "please change AI
-    // interpretability to "Civ AI Interpretability""), its address with
-    // it; AI Insights was put over it the same day and left the list on
-    // 2026-12-04: each page of Charts/ lists them all in the list Charts/
-    // drops down, with itself ringed, and Charts/ opens Civ AI
-    // Interpretability, the first again. From 2026-12-10 the page stood
-    // under ELO Rankings and Charts/ opened Civ Analytics; since 2026-12-20
-    // it stands under Civ Analytics and Charts/ opens General.
-    let interpretability = include_str!("../../beta/interpretability.html");
-    let listed = concat!(
-        "Deity.\">Civ Analytics</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
-        "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
-        "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
-    );
-    assert!(performance.contains(listed));
-    assert!(include_str!("../../beta/research.html").contains(listed));
-    assert!(interpretability.contains(concat!(
-        "        <a class=\"site-link\" href=\"../general/\" ",
-        "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
-        "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../general/\" ",
-    )));
-    // AI Insights is gone from the tree since 2026-12-04, its one chart on
-    // Unreviewed Gen AI Charts without its title and notes, with the slot
-    // `beta/insights_page.py` fills. A lane pinned to a revision from
-    // before still has the page, and the publish still places it there.
-    assert!(
-        !std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/beta/insights.html")).exists()
-    );
-    let unreviewed = include_str!("../../beta/random.html");
-    assert!(
-        unreviewed.contains("<script type=\"application/json\" id=\"insights-data\">null</script>")
-    );
-    assert!(
-        unreviewed.contains("<p class=\"rnd-from\" id=\"rnd-insights-from\">From AI Insights</p>")
-    );
-    // The chart came without its title and notes, which only its comments name.
-    for gone in [
-        "class=\"ins-title\"",
-        "class=\"ins-kicker\"",
-        "class=\"ins-note\"",
-    ] {
-        assert!(!unreviewed.contains(gone), "{gone}");
-    }
-    assert!(publish.contains("cp \"$insights_page\" \"$out/$insights_at/index.html\""));
-    assert!(interpretability
-        .contains("<script type=\"application/json\" id=\"interpretability-data\">null</script>"));
-    assert!(interpretability.contains(
-        "<link rel=\"canonical\" href=\"https://civvis.ai/charts/civ-ai-interpretability/\">"
-    ));
-    assert!(
-        publish.contains("cp \"$interpretability_page\" \"$out/$interpretability_at/index.html\"")
-    );
+    // What the site's own pages say, this list among it, their tests hold
+    // (`beta/site_pages_test.py`): a word on a page is not the server's.
     // The old label named the destination twice over.
     assert!(!EMBEDDED_INDEX.contains("Open sim debugger"));
     // A list that draws itself as a grid outranks the user agent's
@@ -2918,14 +2787,6 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(".head-links[hidden] { display: none; }"));
     assert!(EMBEDDED_INDEX
         .contains("#side[data-type-size=\"compact\"] .head-links {\n    grid-column: 1 / -1;"));
-    // The viewer's links to the other pages leave the lane-relative rewrite
-    // to `beta/publish.sh`, which turns a root link to any page the lane
-    // carries (`/home`, `/charts/win-analytics`, `/tournaments`) into the
-    // lane's own page and refuses to publish a root link it does not know.
-    assert!(include_str!("../../beta/publish.sh").contains(concat!(
-        "for address in dict.fromkeys([*carried, *former]):\n",
-        "    needle, replacement = f'href=\"/{address}\"', f'href=\"{address}/\"'\n",
-    )));
     // Two by two, a link is half its row, except on the second row: there
     // EXPERIMENTS takes six tenths and CIVVIS four, the room AUTO-TOURNEYS (its
     // name from 2026-11-22 to 2026-11-24) needed. Measured in Chrome in
@@ -2938,34 +2799,34 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // ordering"): HOME took four tenths beside TOURNAMENTS' six, and
     // CHARTS/ and CIVVIS whole rows. Since 2026-12-20 Tournaments is a
     // page of Charts/ and not in this list ("lets move tournaments under
-    // charts/"): HOME and CHARTS/ share the first row, half each, and
-    // CIVVIS keeps its whole row.
-    assert!(EMBEDDED_INDEX.contains(concat!(
-        "  .head-links > .home-link { grid-column: span 5; }\n",
-        "  .head-links > #watchlink { grid-column: 1 / -1; }\n",
-    )));
+    // charts/"). Since 2026-12-22 HOME and CIVVIS share the first row, half
+    // each, and CIV 6 and CHARTS/ the fourth, after AI DEBUGGER and Battle
+    // CIVVIS AI (operator: "lets reorder to: home, civvis, ai debugger,
+    // battle civvis..., civ 6, charts/, thought exercises/").
+    assert!(EMBEDDED_INDEX.contains("  .head-links > .home-link { grid-column: span 5; }\n"));
     for gone in [
         "tourlink",
         ">Tournaments</a>",
         ".head-links > #homelink",
         ".head-links > #chartslink",
+        ".head-links > #watchlink",
+        ".head-links > #civ6link",
     ] {
         assert!(
             !EMBEDDED_INDEX.contains(gone),
             "the masthead's list still carries {gone}"
         );
     }
-    // AI Debugger and Civ 6 keep the rows of their own they had beside
+    // AI Debugger keeps the row of its own it had beside
     // Doctor Strange's CIVVIS, the one name longer than half a row, and the
     // folder the three games went into on 2026-11-28, Thought exercises/, has a row
     // of its own after them.
     assert!(EMBEDDED_INDEX.contains(
-        "  .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }\n"
+        "  .head-links > #playlink, .head-links > .home-folder { grid-column: 1 / -1; }\n"
     ));
     for gone in [
         ".head-links > :last-child:nth-child(odd)",
         ".head-links > #playlink { grid-column: span 6; }",
-        ".head-links > #civ6link { grid-column: span 4; }",
     ] {
         assert!(
             !EMBEDDED_INDEX.contains(gone),
@@ -3085,18 +2946,6 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
             "the viewer still carries the Tactics chip's {gone}"
         );
     }
-    let landing = include_str!("../../beta/landing.html");
-    for gone in [
-        "map=battlefield",
-        "Tactics",
-        "id=\"battle-catalog\"",
-        "class=\"row-nav\"",
-    ] {
-        assert!(
-            !landing.contains(gone),
-            "the home page still offers Tactics through {gone}"
-        );
-    }
     // The setup drawer keeps the mode select for a world that is already
     // an arena — a hand-typed `?map=battlefield…`, or a batch tool driving
     // this viewer — and `tactics-only` is what keeps it out of the way of
@@ -3132,192 +2981,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     );
 }
 
-/// The home page is one of the site's five pages and lists all five from
-/// its header, Home, Charts, Tournaments, CIVVIS and AI Debugger, with itself ringed in white
-/// and the Civ 6 link under them, as the viewer's masthead does; below that
-/// it is one paragraph, the Firaxis Civ 6 AI benchmark and six videos, two
-/// by two (operator, 2026-11-22 and 2026-11-24;
-/// `beta/home_rankings_test.py` pins them). The speed timeline that stood
-/// over them went to CIVVIS Performance on 2026-11-24 (operator: "move the
-/// civvis performance timeline thing from home/ to the civvis performance
-/// section"; `beta/speedup_timeline_test.py` pins it there). The rankings that stood there
-/// moved to Win Analytics under Charts/ the same day, and the Tournaments
-/// table that stood above them to the Tournaments page (operator, 2026-11-21;
-/// `beta/tournaments_page_test.py` pins that page). The two-card game menu that stood there, the
-/// world picker the cards opened and the photographs they carried are gone,
-/// and so is everything the Tactics row took with it before them.
-///
-/// The links are pinned by their destinations: CIVVIS is the lane's stock
-/// exhibition and the AI Debugger, at /debugger, seats the visitor through
-/// the shim (once `?mode=play`). Both are lane-relative (`../` from the
-/// lane's /home), so the test lane's home page opens the test lane's viewer.
+/// What the viewer and the shim say of the pages that open them. The home
+/// page itself, its list, its pictures and what left it, is held by its own
+/// tests (`beta/site_pages_test.py`, `beta/home_rankings_test.py`).
 #[test]
-fn the_home_page_lists_the_sites_with_itself_ringed() {
-    let landing = include_str!("../../beta/landing.html");
-    for piece in [
-        // The site's pages in the viewer's order, this one marked as the
-        // page on screen, Tournaments saying what it lists and the other
-        // two saying in the viewer's own words what they open, then the
-        // game itself. They stand in one row across the top, over the title
-        // (operator, 2026-11-24: "try putting the vertical menu from home...
-        // civ across the top instead"; from 2026-11-21 they were a column to
-        // the left of it), so the row is the first thing in the header, and
-        // Charts/ drops its pages down ("charts/ can drop down folder style
-        // and the user can pick the right chart").
-        concat!(
-            "<header class=\"shell site-header\">\n",
-            "    <!-- The site's pages,",
-        ),
-        concat!(
-            "<nav class=\"site-nav\" aria-label=\"CIVVIS sites\">\n",
-            "      <a class=\"site-link\" href=\"./\" aria-current=\"page\">Home</a>\n",
-            "      <div class=\"site-folder\">\n",
-            "        <a class=\"site-link\" href=\"../charts/general/\" ",
-            "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
-            "        <div class=\"site-menu\">\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/general/\" ",
-        ),
-        // Tournaments is the third page under Charts/ since 2026-12-20,
-        // saying what it lists, at its address under charts/.
-        concat!(
-            "now and over time.\">ELO Rankings</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/tournaments/\" ",
-            "title=\"Series of verification games against Civilization VI&#8217;s own AI: ",
-            "running, scheduled and finished.\">Tournaments</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/win-analytics/\" ",
-        ),
-        concat!(
-            "CIVVIS Performance</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/project-chronology/\" ",
-            "title=\"The project&#8217;s milestones along a timeline: AI capability, ",
-            "simulator performance, new features.\">Project Chronology</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/unreviewed-gen-ai-charts/\" ",
-            "title=\"Charts the AI agents added on their own, kept here until they are asked for ",
-            "or talked over.\">Unreviewed Gen AI Charts</a>\n",
-            "        </div>\n",
-            "      </div>\n",
-            "      <a class=\"site-link\" href=\"../\" ",
-            "title=\"Every civilization is played by a CIVVIS AI agent.\">CIVVIS</a>\n",
-            "      <a class=\"site-link\" href=\"../debugger\" ",
-            "title=\"You play one civilization. CIVVIS AI agents play the rest.\">AI Debugger</a>\n",
-            // The way to play the agents in Civilization VI itself is a
-            // name of the row like the others, after Civ 6 (operator,
-            // 2026-12-01: "fix the positioning of the new 'Play against
-            // CIVVIS.ai Agents in Civ 6' (and update wording)"); in a box
-            // with Civ 6, on two lines under it, it lifted Civ 6 out of
-            // the row. Its name is a call to battle since 2026-12-03
-            // ("Change button wording to: Battle CIVVIS AI in Civ 6
-            // (swords emoji)"), and it opens the site's own setup page the
-            // same day ("this will be our canonical setup instructions").
-            "      <a class=\"site-link\" ",
-            "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
-            "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
-            "      <a class=\"site-link\" ",
-            "href=\"../battle-civvis-ai-in-civ-6/\" ",
-            "title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-            "against CIVVIS AI agents: the setup steps for Mac and Windows.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
-            // The three games, in a folder that ends the row and drops them
-            // down (operator, 2026-11-28: "move our minigames into a new
-            // folder: minigames/ that can sit below civ 6 in the list. the
-            // order in the minigames should be edge ..., doc....,
-            // moneyball..."). Thought exercises/ opens the first of them.
-            "      <div class=\"site-folder game-folder\">\n",
-            "        <a class=\"site-link\" href=\"../edge-of-tomorrow\" ",
-            "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Thought exercises/</a>\n",
-            "        <div class=\"site-menu\">\n",
-            "          <a class=\"site-link sub-link\" href=\"../edge-of-tomorrow\" ",
-            "title=\"You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.\">CIVVIS: Edge of Tomorrow</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../doctor-strange\" ",
-            "title=\"One world, two timelines: the same game played two ways, side by side, on a timeline that branches.\">Doctor Strange's CIVVIS</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../moneyball\" ",
-            "title=\"Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.\">CIVVIS: Moneyball</a>\n",
-            "        </div>\n",
-            "      </div>\n",
-            "    </nav>\n",
-        ),
-        // The folder's own link does not wear the colours of the game it
-        // opens: a rule after the games', of the same weight, gives it the
-        // simulator's black.
-        "  .game-folder > .site-link { background: #050607; color: #c9cecb; box-shadow: inset 0 0 0 1px #30363a; }\n",
-        concat!(
-            "    </script>\n    <div class=\"site-brand\">\n      <div class=\"site-lockup\">\n",
-            "        <h1 class=\"site-title\">CIVVIS<span>.ai</span></h1>",
-        ),
-        // They read as the viewer's links do, in capitals, one row across
-        // the page, and the page on screen is ringed in white: gold is
-        // CIVVIS's (operator, 2026-11-24: "lets give civvis a gold
-        // background on the button, rather than black"; white for a day
-        // from 2026-11-25, gold again since 2026-11-26: "return civvis to a
-        // gold highlight").
-        "    text-transform: uppercase;\n  }\n  .site-link:hover,",
-        ".site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 5px; }",
-        concat!(
-            ".site-link[aria-current=\"page\"],\n",
-            "  .site-folder:has([aria-current=\"page\"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }",
-        ),
-        ".site-link[href$=\"../\"] { background: linear-gradient(145deg, #dec176, #aa7d30); color: #17130c;",
-        // The project's own links follow, under the label the publish
-        // check finds the page by (`beta/verify.py`).
-        "<nav class=\"utility-nav\" aria-label=\"CIVVIS links\">",
-        "id=\"report-open\"",
-        // And the six videos, two by two by two (four until 2026-11-24),
-        // with the slot the fastest game's is written into when the site is
-        // published. They have no
-        // heading over them (operator, 2026-11-22: "Drop "watch" title or
-        // whatever from this section"), and each has its title over it. The
-        // two rankings that stood here are on Win Analytics, under Charts/
-        // (operator, 2026-11-22: "move 2 charts on home/ to charts/").
-        "<section class=\"watch\" id=\"watch\" aria-label=\"Videos\">",
-        ".watch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; }",
-        // The channel's top playlists are a list beside the YouTube button.
-        "<ul class=\"utility-lists\" aria-label=\"Top playlists\">",
-        "<script type=\"application/json\" id=\"home-videos\">null</script>",
-    ] {
-        assert!(landing.contains(piece), "the home page lost {piece}");
-    }
-    // The speed timeline moved to CIVVIS Performance on 2026-11-24 and the
-    // Firaxis Civ 6 AI benchmark moved to the bottom of Tournaments on
-    // 2026-12-13, with their slots.
-    for gone in [
-        "id=\"speed\"",
-        "id=\"home-speedup\"",
-        "id=\"bench\"",
-        "id=\"home-benchmark\"",
-    ] {
-        assert!(!landing.contains(gone), "the home page kept {gone}");
-    }
-    // Every name stands on one line (operator, 2026-11-21: "make sure it
-    // fits on one line"): the row wraps between names on a narrow screen,
-    // and no rule narrows a name to its longest word, which put STRATEGY
-    // DEBUGGER on two lines in the column the list was until 2026-11-24.
-    // The pages of Charts/ are in the list Charts/ drops down, here as on
-    // every page.
-    assert!(
-        !landing.contains("min-content"),
-        "the home page narrows its site list again, which puts a name on two lines"
-    );
-    for gone in [
-        "Strat Debugger",
-        "Strategy Debugger",
-        ">Research</a>",
-        ">Musings</a>",
-        ">Auto-Tourneys</a>",
-        // Named Experiments on 2026-11-25 (operator: "rename tournaments to
-        // experiments") and Tournaments again on 2026-11-26 (operator:
-        // "change experiments back to tournaments"), linked at the address
-        // that follows the name.
-        ">Experiments</a>",
-        "../experiments/",
-        ">Performance</a>",
-        ">Charts</a>",
-        "rankings-data",
-        // Set aside on 2026-11-24 (operator: "lets set aside wizard chess
-        // right now. please remove from civvis.ai"): the list ends at Civ 6.
-        "Wizard Chess",
-        "wizard-chess",
-    ] {
-        assert!(!landing.contains(gone), "the home page still says {gone}");
-    }
+fn the_viewer_and_the_shim_agree_with_the_home_page_on_what_opens() {
     // The tooltips are the turn plate's own sentences, so the home page
     // and the page it opens describe a site the same way.
     for sentence in [
@@ -3329,86 +2997,6 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "the turn plate lost {sentence:?}"
         );
     }
-    // What the game menu took with it: the cards, their verbs and tags,
-    // the world picker with its lenses and catalogs, and the page-wide column
-    // the rankings stood in beside them. The page carries YouTube video
-    // thumbnails plus the two Home `#games` comparison screenshots in
-    // `beta/assets/` (`firaxis-civ6.webp` on the left margin and
-    // `civvis-sim.webp` on the right side to illustrate the simulator's
-    // zoomed-out abstraction).
-    for gone in [
-        "class=\"quadrants\"",
-        "class=\"mode-card\"",
-        "card-thumb",
-        "card-btn",
-        "card-tags",
-        "Watch CIVVIS",
-        ">Play CIVVIS<",
-        "Customize",
-        "id=\"game-picker\"",
-        "data-pick=",
-        "data-lens=",
-        "picker-",
-        "?setup=1",
-        "has-rankings",
-    ] {
-        assert!(
-            !landing.contains(gone),
-            "the home page still carries {gone}"
-        );
-    }
-    let home_assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("beta/assets");
-    for asset in ["firaxis-civ6.webp", "civvis-sim.webp"] {
-        assert!(
-            home_assets.join(asset).is_file(),
-            "beta/assets/{asset} is missing"
-        );
-        assert!(
-            landing.contains(&format!("src=\"assets/{asset}\"")),
-            "the home page no longer references assets/{asset}"
-        );
-    }
-    let youtube_imgs = landing
-        .matches("<img alt=\"\" width=\"1280\" height=\"720\" decoding=\"async\" referrerpolicy=\"no-referrer\" src=\"https://i.ytimg.com/vi_webp/")
-        .count();
-    let local_imgs = landing
-        .matches("<img src=\"assets/firaxis-civ6.webp\"")
-        .count()
-        + landing
-            .matches("<img src=\"assets/civvis-sim.webp\"")
-            .count();
-    assert_eq!(
-        local_imgs, 2,
-        "expected the Firaxis Civ 6 and CIVVIS Home visuals"
-    );
-    assert_eq!(
-        landing.matches("<img").count(),
-        youtube_imgs + local_imgs,
-        "the home page shows an unexpected picture"
-    );
-    // What the Tactics row took with it. The battle catalog was a copy of
-    // `historical_scenarios::all()` kept in step by `tools/landing_battles.py`
-    // and pinned here row for row; with no picker to browse it, the copy,
-    // the tool and the pin all went rather than drift together in silence.
-    for gone in [
-        "id=\"battle-catalog\"",
-        "id=\"battle-picker\"",
-        "id=\"row-tactics\"",
-        "class=\"row-nav\"",
-        "class=\"row-label\"",
-        "map=battlefield",
-    ] {
-        assert!(
-            !landing.contains(gone),
-            "the home page still carries {gone}"
-        );
-    }
-    assert!(
-        !std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tools/landing_battles.py")
-            .exists(),
-        "tools/landing_battles.py regenerates a block the home page no longer carries"
-    );
     // And the shim knows what the Debugger's page means: `play` (its
     // address, /debugger, or an old link's `mode=play`) seats the visitor,
     // `mode=watch` leaves the world to its AIs.
@@ -13613,6 +13201,18 @@ fn state_identifies_the_running_server_instance() {
     assert!(state["me"]["resources"].is_array());
 }
 
+/// The game a first visit to the site opens on is one the fitted victory
+/// clocks were recorded at, so its Closest victory column reads them. A
+/// change to the opening world that takes it off the recorded tables puts
+/// the column back on the forecaster, and should be seen here first.
+#[test]
+fn a_first_visits_game_reads_the_fitted_victory_clocks() {
+    let session = Session::new(stock_opening_params(20_261_223));
+    assert!(crate::ai::AdvancedAi::victory_clocks_are_fitted(
+        &session.game
+    ));
+}
+
 /// The standings' Closest victory column reads `victory_eta`: every road to a
 /// win the victory planner can put a clock on, as `[victory, turns]` pairs,
 /// soonest first. The spectator is owed every major's; a seated player is
@@ -16158,7 +15758,7 @@ fn browser_seats_a_person_in_the_civ_six_arrangement() {
     // lives there; a phone keeps the map, and a player's own choice survives.
     // Applying the default does not persist a choice.
     assert!(EMBEDDED_INDEX.contains(
-        "togglePanel(chosen ? chosen === \"closed\" : window.matchMedia(\"(max-width: 720px)\").matches, false);"
+        "togglePanel(chosen ? chosen === \"closed\" : window.CIVVIS_PHONE || window.matchMedia(\"(max-width: 720px)\").matches, false);"
     ));
     // The debugger opens straight onto the game: no card stands in front of
     // it (operator, 2026-11-21: "remove the warning on the AI debugger").
@@ -17120,7 +16720,7 @@ fn the_world_turns_about_its_own_poles_until_a_hand_stops_it() {
         js.contains(r#"let WORLD_SPIN = localStorage.getItem(WORLD_SPIN_STORAGE_KEY) === "1";"#)
     );
     assert!(EMBEDDED_INDEX.contains(
-        r#"<button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn">"#
+        r#"<button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn" data-phone-label="Spin">"#
     ));
     // The poles, not the camera's up and not the screen's sideways.
     assert!(js.contains("const WORLD_POLE = [0, 0, 1];"));

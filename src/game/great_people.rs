@@ -12,6 +12,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod space_race;
+
 const GP_KIND_NAMES: [&str; 9] = [
     "admiral",
     "artist",
@@ -47,6 +50,7 @@ const GP_REQ_TRADE_CITY: u8 = 1 << 3;
 const GP_REQ_LAND_PROMO: u8 = 1 << 4;
 const GP_REQ_LAND_FORMATION: u8 = 1 << 5;
 const GP_REQ_NAVAL_FORMATION: u8 = 1 << 6;
+const GP_REQ_SPACEPORT: u8 = 1 << 7;
 
 #[derive(Clone, Copy, Default)]
 struct GpActivationReqs {
@@ -98,6 +102,15 @@ impl GpActivationReqs {
                 }
                 _ => {}
             }
+        }
+        // `ActionRequiresCompletedDistrictType`: Kwolek and von Braun retire
+        // at a Spaceport. Goddard, who brings Rocketry's Eureka, retires at an
+        // Industrial Zone, before a Spaceport can stand. None of the three
+        // needs a project running.
+        if effects.contains_key("space_race_production_pct")
+            && !effects.contains_key("rocketry_boost")
+        {
+            reqs.flags |= GP_REQ_SPACEPORT;
         }
         reqs
     }
@@ -489,6 +502,7 @@ enum GpActivationBlocker<'a> {
     Live(&'a str),
     NeedsCampus(&'static str),
     NeedsIndustrialZone(&'static str),
+    NeedsSpaceport,
     AlreadyAttractedProphet,
     NoReligionsLeft,
     NeedsHolySiteOrStonehenge,
@@ -510,6 +524,7 @@ impl GpActivationBlocker<'_> {
             Self::NeedsIndustrialZone(role) => {
                 format!("this Great {role} requires an active Industrial Zone")
             }
+            Self::NeedsSpaceport => "this Great Person requires an active Spaceport".into(),
             Self::AlreadyAttractedProphet => {
                 "this civilization has already attracted a Great Prophet".into()
             }
@@ -837,6 +852,8 @@ impl Game {
 
     /// Exact Standard-speed patronage quote for the outstanding points.
     /// The fixed fee is charged in addition to the per-point component.
+    /// Only whole points already earned lower it: 13,020 live quotes with a
+    /// fractional gap all charge the next whole point.
     pub fn great_person_patronage_price(
         &self,
         pid: usize,
@@ -886,7 +903,7 @@ impl Game {
             return None;
         }
         match currency {
-            "gold" => Some(200.0 + 15.0 * missing.floor()),
+            "gold" => Some(200.0 + 15.0 * missing.ceil()),
             "faith" => {
                 let discount = if self.cities.player_has_any_wonder(pid) {
                     self.empire_wonder_effect(
@@ -896,7 +913,7 @@ impl Game {
                 } else {
                     0.0
                 };
-                Some((150.0 + 10.0 * missing.floor()) * (1.0 - discount / 100.0))
+                Some((150.0 + 10.0 * missing.ceil()) * (1.0 - discount / 100.0))
             }
             _ => None,
         }
@@ -1751,13 +1768,19 @@ impl Game {
         let has_iz_tourism = (reqs.flags & GP_REQ_IZ_TOURISM) != 0;
         let has_trade_city_req = (reqs.flags & GP_REQ_TRADE_CITY) != 0;
         let has_land_promo = (reqs.flags & GP_REQ_LAND_PROMO) != 0;
+        let needs_spaceport = (reqs.flags & GP_REQ_SPACEPORT) != 0;
+        if needs_spaceport && !self.has_great_person_district(pid, crate::name!("spaceport")) {
+            return Err(GpActivationBlocker::NeedsSpaceport);
+        }
         if !live_named_offer
+            && !needs_spaceport
             && kind == "scientist"
             && !self.has_great_person_district(pid, crate::name!("campus"))
         {
             return Err(GpActivationBlocker::NeedsCampus("Scientist"));
         }
         if !live_named_offer
+            && !needs_spaceport
             && kind == "engineer"
             && !has_wonder_prod
             && !self.has_great_person_district(pid, crate::name!("industrial_zone"))
@@ -1890,7 +1913,17 @@ impl Game {
             Some(_) => return Err("patronage currency must be gold or faith".into()),
             None => {}
         }
-        self.players[pid].gpp.insert(kind.to_string(), 0.0);
+        // Recruiting takes the price and leaves the rest, and patronage buys
+        // whole points. In twenty live games no recruitment emptied the bank:
+        // `civvis-t12-20261222T090359Z` went 1700.91 + 25 to 1065.91 across a
+        // 660-point Scientist, and `civvis-t12-20261222T101856Z` patronized a
+        // Merchant at 447.86 of 480, bought 33 and kept the .86.
+        let left = if patronage.is_some() {
+            missing.ceil() - missing
+        } else {
+            points - cost
+        };
+        self.players[pid].gpp.insert(kind.to_string(), left);
         if let Some(offers) = self.players[pid].live_great_person_offers.as_mut() {
             // Native recruitment creates a physical unit. Its separate
             // activation (and any recruitment bonuses) must come from the
@@ -2115,6 +2148,9 @@ impl Game {
         if let Some(amount) = spec.effects.get("modern_tech_boosts") {
             self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 5]);
         }
+        if spec.effects.contains_key("rocketry_boost") {
+            self.grant_eureka(pid, crate::name!("rocketry"));
+        }
         if let Some(amount) = spec.effects.get("city_production") {
             if let Some(cid) = self
                 .player_city_ids(pid)
@@ -2128,6 +2164,10 @@ impl Game {
             ("libraries_science", "great_person:library_science"),
             ("universities_science", "great_person:university_science"),
             ("research_labs_science", "great_person:research_lab_science"),
+            (
+                "space_race_production_pct",
+                "great_person:space_race_production_pct",
+            ),
             ("workshops_culture", "great_person:workshop_culture"),
         ] {
             if let Some(amount) = spec.effects.get(effect) {

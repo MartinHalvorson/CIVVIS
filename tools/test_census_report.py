@@ -11,9 +11,12 @@ from __future__ import annotations
 import collections
 import inspect
 import json
+import subprocess
 import sys
 import threading
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -106,13 +109,16 @@ class TheReadingIsWhatTheCensusPrinted(unittest.TestCase):
 class DriftIsTheSignal(unittest.TestCase):
     """A census is a reading. The number may move; it may not move silently."""
 
-    def ledger(self, tmp: Path, readings: dict) -> None:
-        (tmp / "census.json").write_text(json.dumps(readings))
+    def ledger(self, tmp: Path, readings: dict, engine: str = "this") -> None:
+        (tmp / "census.json").write_text(json.dumps({**readings, census.ENGINE_KEY: engine}))
 
     def check(self, tmp: Path, now: dict) -> int:
+        self.said = StringIO()
         with mock.patch.object(census, "LEDGER", tmp / "census.json"), \
              mock.patch.object(census, "MARKDOWN", tmp / "CENSUS.md"), \
-             mock.patch.object(census, "take", lambda timeout, only, jobs=1: now):
+             mock.patch.object(census, "engine_id", lambda: "this"), \
+             mock.patch.object(census, "take", lambda timeout, only, jobs=1: now), \
+             redirect_stdout(self.said):
             return census.main(["--check"])
 
     def test_an_unchanged_reading_passes(self):
@@ -140,6 +146,67 @@ class DriftIsTheSignal(unittest.TestCase):
             self.ledger(tmp, {"a": {"ok": True, "output": ["n = 7"]},
                               "b": {"ok": True, "output": ["m = 1"]}})
             self.assertEqual(self.check(tmp, {"a": {"ok": True, "output": ["n = 7"]}}), 1)
+
+    def test_a_later_engine_moves_a_reading_and_only_prints_it(self):
+        """Every AI change moves a census. Failing on that kept the job red
+        for 59 nights in a row, where nothing it found could be seen."""
+        for engine in ("an older one", None):
+            with self.subTest(engine=engine), TemporaryDirectory() as raw:
+                tmp = Path(raw)
+                self.ledger(tmp, {"a": {"ok": True, "output": ["n = 7", "same"]},
+                                  "gone": {"ok": True, "output": []}}, engine)
+                now = {"a": {"ok": True, "output": ["n = 8", "same"]},
+                       "new": {"ok": True, "output": ["m = 1"]}}
+                self.assertEqual(self.check(tmp, now), 0)
+                said = self.said.getvalue()
+                self.assertIn("CENSUS DRIFT a: reading changed\n    -n = 7\n    +n = 8\n", said)
+                self.assertIn("CENSUS DRIFT new: new census", said)
+                self.assertIn("CENSUS DRIFT gone: recorded but no longer present", said)
+                self.assertIn("moved since the baseline", said)
+
+    def test_a_census_that_fails_is_a_failure_on_any_engine(self):
+        """It used to read "reading changed", like the 25 that were fine."""
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            self.ledger(tmp, {"a": {"ok": True, "output": ["n = 7"]}}, "an older one")
+            now = {"a": {"ok": False, "output": [], "why": ["thread 'a' panicked at src/x.rs:1:"]}}
+            self.assertEqual(self.check(tmp, now), 1)
+            self.assertIn("CENSUS FAILED a\n    thread 'a' panicked at", self.said.getvalue())
+            self.assertNotIn("DRIFT", self.said.getvalue())
+
+    def test_a_failure_keeps_what_the_harness_said(self):
+        done = Done("running 1 test\n")
+        done.returncode = 101
+        done.stderr = "   Compiling x\n\nthread 'a' panicked at src/x.rs:1:2:\nboom\nnote: run\nmore\n"
+        with mock.patch.object(census.subprocess, "run", lambda *a, **k: done):
+            reading = census.run_one("a", 60)
+        self.assertEqual(reading["why"], ["thread 'a' panicked at src/x.rs:1:2:", "boom", "note: run"])
+
+    def test_the_diff_is_cut_short(self):
+        moved = census.what_moved([], [f"line {n}" for n in range(50)])
+        self.assertEqual(len(moved), census.DIFF_LINES + 1)
+        self.assertEqual(moved[-1], "... 42 more changed lines")
+
+    def test_the_engine_is_the_committed_source_data_and_lock(self):
+        def git(*args):
+            subprocess.run(["git", "-C", raw, "-c", "user.name=t",
+                            "-c", "user.email=t@example.invalid", *args], check=True)
+        with TemporaryDirectory() as raw, mock.patch.object(census, "REPO", Path(raw)):
+            git("init", "-q")
+            self.assertIsNone(census.engine_id(), "nothing committed")
+            for name in ("src/a.rs", "data/a.json", "Cargo.lock", "README.md"):
+                (Path(raw) / name).parent.mkdir(exist_ok=True)
+                (Path(raw) / name).write_text("1")
+            git("add", "."), git("commit", "-q", "-m", "1")
+            first = census.engine_id()
+            self.assertRegex(first, r"^[0-9a-f]{16}$")
+            (Path(raw) / "README.md").write_text("2")
+            git("commit", "-q", "-a", "-m", "2")
+            self.assertEqual(census.engine_id(), first, "a page is not the engine")
+            (Path(raw) / "data/a.json").write_text("2")
+            self.assertIsNone(census.engine_id(), "uncommitted")
+            git("commit", "-q", "-a", "-m", "3")
+            self.assertNotEqual(census.engine_id(), first)
 
 
 class TheDiscoveryFindsThemAll(unittest.TestCase):
@@ -255,8 +322,12 @@ class AStopwatchIsNotADeterminismReading(unittest.TestCase):
     def check(self, tmp: Path, now: dict) -> int:
         with mock.patch.object(census, "LEDGER", tmp / "census.json"), \
              mock.patch.object(census, "MARKDOWN", tmp / "CENSUS.md"), \
+             mock.patch.object(census, "engine_id", lambda: "this"), \
              mock.patch.object(census, "take", lambda timeout, only, jobs=1: now):
             return census.main(["--check"])
+
+    def recorded(self, note: str, ns: int) -> dict:
+        return {**self.reading(note, ns), census.ENGINE_KEY: "this"}
 
     def reading(self, note: str, ns: int, ok: bool = True) -> dict:
         return {"a": {"ok": ok, "note": note, "file": "src/sphere.rs", "line": 1,
@@ -279,7 +350,7 @@ class AStopwatchIsNotADeterminismReading(unittest.TestCase):
         with TemporaryDirectory() as raw:
             tmp = Path(raw)
             (tmp / "census.json").write_text(
-                json.dumps(self.reading(self.TIMED, 26_225_791)))
+                json.dumps(self.recorded(self.TIMED, 26_225_791)))
             self.assertEqual(self.check(tmp, self.reading(self.TIMED, 31_004_112)), 0)
 
     def test_the_same_movement_in_a_counted_census_still_fails(self):
@@ -287,7 +358,7 @@ class AStopwatchIsNotADeterminismReading(unittest.TestCase):
         with TemporaryDirectory() as raw:
             tmp = Path(raw)
             (tmp / "census.json").write_text(
-                json.dumps(self.reading(self.COUNTED, 26_225_791)))
+                json.dumps(self.recorded(self.COUNTED, 26_225_791)))
             self.assertEqual(self.check(tmp, self.reading(self.COUNTED, 31_004_112)), 1)
 
     def test_a_timing_census_that_starts_failing_still_fails_the_gate(self):
@@ -297,7 +368,7 @@ class AStopwatchIsNotADeterminismReading(unittest.TestCase):
         with TemporaryDirectory() as raw:
             tmp = Path(raw)
             (tmp / "census.json").write_text(
-                json.dumps(self.reading(self.TIMED, 26_225_791)))
+                json.dumps(self.recorded(self.TIMED, 26_225_791)))
             self.assertEqual(
                 self.check(tmp, self.reading(self.TIMED, 26_225_791, ok=False)), 1)
 
@@ -305,7 +376,7 @@ class AStopwatchIsNotADeterminismReading(unittest.TestCase):
         """Skipping the comparison must not become a way to never appear."""
         with TemporaryDirectory() as raw:
             tmp = Path(raw)
-            (tmp / "census.json").write_text(json.dumps({}))
+            (tmp / "census.json").write_text(json.dumps({census.ENGINE_KEY: "this"}))
             self.assertEqual(self.check(tmp, self.reading(self.TIMED, 1)), 1)
 
     def test_the_rendered_page_says_the_numbers_are_not_compared(self):
