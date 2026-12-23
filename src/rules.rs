@@ -905,6 +905,8 @@ pub struct GreatPersonSpec {
     /// Restricts `tech_boosts` when the action names an era or technology.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boost_targets: Option<Box<GreatPersonBoostTargets>>,
+    #[serde(default)]
+    pub gifts: Option<Box<GreatPersonGifts>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -919,6 +921,22 @@ pub struct GreatPersonBoostTargets {
     pub eras: Option<[usize; 2]>,
     #[serde(default)]
     pub inspirations: usize,
+}
+
+/// What a Great Person hands over that an amount alone cannot name.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GreatPersonGifts {
+    /// `ActionRequiresCompletedDistrictType`, when it is not the City Center.
+    pub district: Option<Name>,
+    /// A unit, in the owner's own version of it.
+    pub unit: Option<Name>,
+    /// The newest unit of a promotion class the owner can train.
+    pub unit_class: Option<String>,
+    /// Whether that unit has its first promotion earned.
+    pub unit_promoted: bool,
+    /// Building families one city gets, where it lacks them.
+    pub buildings: Vec<Name>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1990,6 +2008,9 @@ pub enum AdjacencyCount {
     Pamukkale,
     /// `district`: every standing district or City Center.
     District,
+    /// Coast and lake tiles, which Civilization VI calls one terrain. No
+    /// district lists it; Indonesia's own rule counts it.
+    Coast,
     CityCenter,
     Wonder,
     /// `coast_resource` or `sea_resource`.
@@ -3673,7 +3694,7 @@ impl Rules {
     /// The base family `district` replaces, following the chain. The
     /// ruleset-side twin of `Game::district_family`, which cannot be used here
     /// because no `Game` exists while the ruleset is still being built.
-    fn district_family_of(&self, district: Name) -> Name {
+    pub(crate) fn district_family_of(&self, district: Name) -> Name {
         let mut current = district;
         for _ in 0..self.districts.len() {
             let Some(parent) = self

@@ -6958,6 +6958,10 @@ fn decide(
     if let Some(swap) = native_plot_swap::choose(snapshot, state, &orders) {
         orders.push(swap);
     }
+    let retargeted = host_order_refusals.retarget_city_strikes(mirror_state, state, &mut orders);
+    if retargeted > 0 {
+        note_bits.push(format!("city_strike_retargeted={retargeted}"));
+    }
     let (mut orders, refused_before, asks_spared) =
         withhold_refused_orders_sparing(orders, state, host_order_refusals, |order, reason| {
             (friendship_lands && order.kind == "friendship")
@@ -8002,6 +8006,14 @@ fn translate(
                     destination.pos.0,
                     destination.pos.1,
                 )),
+            })
+        }),
+        Action::TransferTrader { unit, city } => civ6_of.get(unit).and_then(|civ6| {
+            mirror_state.game.cities.get(city).map(|origin| Order {
+                kind: "unit",
+                subject: Some(*civ6),
+                verb: Some("TELEPORT_TO_CITY".to_string()),
+                pos: Some(civvis::hex::axial_to_offset(origin.pos.0, origin.pos.1)),
             })
         }),
         // A builder improving the tile it stands on. Dropping this is what kept the

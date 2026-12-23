@@ -10551,6 +10551,26 @@ const TOMORROW_STYLE = `
     #tmr-wake { height: 36px; padding: 0 6px; }
     #tomorrowbar #autoplaybtn { height: 36px; padding: 0 6px; font-size: 12px; }
   }
+  /* On a phone, one under the other: the name and loop, the line, what it
+     says, and the pickers over the buttons as before. In the columns above,
+     the buttons took more than the window: the name lay over Jump back, and
+     the CIVVIS AI picker, Checkpoint here and the sentence ran off its edge.
+     A button's words may take two lines and the sentence always has room for
+     two, so nothing moves as they change. */
+  @media (max-width: 720px) {
+    #tomorrowbar { grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px)); border-left: 0; }
+    #tomorrowbar .tmr-name { justify-content: space-between; }
+    #tomorrowbar .tmr-track { grid-row: auto; }
+    #tomorrowbar .tmr-acts { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 7px; }
+    #tomorrowbar .autoplay-field { gap: 5px; }
+    #tomorrowbar .autoplay-field > span { font-size: 10px; letter-spacing: .06em; }
+    #tomorrowbar .autoplay-field select { padding: 0 4px; }
+    #tomorrowbar .tmr-acts #tmr-jump, #tomorrowbar .tmr-acts #tmr-wake, #tomorrowbar .tmr-acts #autoplaybtn {
+      height: 42px; margin: 0; padding: 0 5px; white-space: normal; line-height: 1.2;
+    }
+    #tmr-jump span { letter-spacing: 0; }
+    #tomorrowbar .tmr-said { min-height: 28px; line-height: 14px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  }
   /* The card of a lost loop: the result card's own shape, with the jump
      where a new game was offered. */
   #winner .tmr-card .winner-actions { grid-template-columns: minmax(0, 1fr); justify-items: center; }
@@ -10623,12 +10643,6 @@ const TOMORROW_STYLE = `
      They stood in a column beside the tracker from 2026-11-26 ("move the
      menu with quick deals and other stuff inside, to the left of the victory
      tracker"). */
-  /* The standings open short here (\`measureTurnPlateNeed\`, below), so the
-     turn box is shorter than what it lists. Its rows down to the turn count
-     keep their own height rather than giving way (the age, which hides its
-     overflow, would fold to nothing and the turn's numeral ride up over it),
-     and the box's own edge covers the rest. */
-  html.tomorrow #playerhud .victory-turn > :not(.turn-settings) { min-height: min-content; }
 `;
 
 const tomorrow = {

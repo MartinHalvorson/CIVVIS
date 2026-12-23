@@ -3035,7 +3035,8 @@ function syncPlayerHudEloFloor() {
       moved = true;
     }
   }
-  if (moved) syncPlayerHudColumns(false);
+  // Every other column gives or takes what a floor does, by parts of a pixel.
+  if (moved) { bumpResponsiveTypeEpoch(hud); syncPlayerHudColumns(false); }
   return moved;
 }
 
@@ -3796,16 +3797,19 @@ function responsiveFitHolds(element, rule, skipBox = false) {
 
 // A column fitted `together` has one size, so one cell of it going stale puts
 // the whole column back on the bench: the size the others hold may have been
-// the stale cell's doing.
+// the stale cell's doing. So may the room of the turn plate's lines: they stand
+// on one track as wide as the widest of them, whatever its size at the time.
 function responsiveFitWithColumns(stale, targets) {
-  const columns = new Set();
+  const columns = new Set(), plates = new Set();
   for (const element of stale) {
-    const rule = targets.get(element);
+    const rule = targets.get(element), plate = element.closest?.(".victory-turn");
     if (rule.together) columns.add(rule);
+    if (plate) plates.add(plate);
   }
-  if (!columns.size) return stale;
+  if (!columns.size && !plates.size) return stale;
   const all = new Set(stale);
-  for (const [element, rule] of targets) if (columns.has(rule)) all.add(element);
+  for (const [element, rule] of targets)
+    if (columns.has(rule) || (plates.size && plates.has(element.closest?.(".victory-turn")))) all.add(element);
   return [...all];
 }
 
@@ -3908,25 +3912,35 @@ function fitResponsiveType() {
       if (fromNothing) whole.add(element);
     }
   }
-  responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear();
+  responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear(); hudColumnsThisPass.clear();
   const hasEpoch = typeof responsiveTypeRootEpoch !== "undefined";
-  let stale = [];
+  let stale = [], moved = false;
   for (const [element, rule] of targets) {
     const r = rootOf.get(element), skipBox = hasEpoch && r && responsiveTypeFits.get(element)?.epoch === (responsiveTypeRootEpoch.get(r) || 0);
     if (whole.has(element) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
-      stale.push(element);
       if (!whole.has(element) && r) responsiveTypeSettling.add(r);
+      if (whole.has(element) || !recallHudFit(element, rule, r, targets)) stale.push(element);
+      moved = true;
     }
   }
-  for (let round = 0; stale.length && round < 3; round++) {
-    stale = responsiveFitWithColumns(stale, targets);
-    responsiveFit(stale, targets);
+  // Words that moved can move the box beside them, whether or not their own size
+  // had to be measured: the boxes are gone over either way.
+  for (let round = 0; (stale.length || (moved && !round)) && round < 3; round++) {
+    if (stale.length) {
+      stale = responsiveFitWithColumns(stale, targets);
+      responsiveFit(stale, targets);
+    }
     const fresh = new Set(stale); stale = [];
     for (const element of targets.keys()) {
       const fit = responsiveTypeFits.get(element);
       if (!fit) continue;
       const box = responsiveFitBox(element);
-      if (fresh.has(element)) { fit.box = box; if (hasEpoch) { const r = rootOf.get(element); fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0; } }
+      if (fresh.has(element)) {
+        fit.box = box;
+        const r = rootOf.get(element);
+        if (hasEpoch) fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0;
+        rememberHudFit(element, fit, r, targets);
+      }
       else if (fit.box !== box) stale.push(element);
     }
   }
@@ -27963,9 +27977,10 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
   if (!tracks.length) return;
   const {rows, type, focusRank, width, columns, trackEntries} =
     fitVictoryTracker(victoryHud, tracks, DEDICATED_DISPLAY ? DEDICATED_VICTORY_LEADERS : null);
-  const names = [];
+  const names = [], shown = [];
   for (let t = 0; t < tracks.length; t++) {
     const entries = trackEntries ? trackEntries[t] : tracks[t].querySelectorAll(".victory-entry");
+    const from = names.length;
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       const hidden = index >= rows &&
@@ -27976,10 +27991,11 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
         if (civ) names.push(civ);
       }
     }
+    // Two names of one path that change places are as wide as they were.
+    shown.push(names.slice(from).map(name => name.textContent).sort().join());
   }
   if (type === null) return;
-  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}|` +
-    names.map(name => name.textContent).join();
+  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}|` + shown.join("|");
   if (key !== victoryTypeGuard.key) {
     applyVictoryType(victoryHud, type, rows, focusRank);
     const stretch = Math.max(1, ...names.map(name => name.scrollWidth / Math.max(1, name.clientWidth)));
@@ -30864,12 +30880,15 @@ function empireTrade() {
     title: `${cityName(route.origin)} → ${cityName(route.dest)}`, kind: "Active route",
     cls: "filled", note: `Runs until turn ${route.ends}.`,
   }));
+  const traderHome = unit => {
+    const trader = state.units.find(candidate => candidate.id === unit);
+    const home = trader ? state.cities.find(city =>
+      city.pos[0] === trader.pos[0] && city.pos[1] === trader.pos[1]) : null;
+    return home ? home.name : null;
+  };
   const offers = legalFor("trade_route").map(a => {
-    const trader = state.units.find(unit => unit.id === a.unit);
-    const home = trader ? (state.cities.find(city =>
-      city.pos[0] === trader.pos[0] && city.pos[1] === trader.pos[1]) || {}).name : null;
     return empireCard({
-      title: `${home || `Trader #${a.unit}`} → ${cityName(a.city)}`, kind: "New route",
+      title: `${traderHome(a.unit) || `Trader #${a.unit}`} → ${cityName(a.city)}`, kind: "New route",
       note: "A Trader is standing by.",
       actions: [empireAct(a, "Establish", "primary")],
     });
@@ -30883,6 +30902,14 @@ function empireTrade() {
     `${(me.routes || []).length} of ${me.trade_capacity || 0} capacity used`,
     empireGrid(active, "No route is running."));
   if (offers.length) out += empireGroup("Available routes", "", empireGrid(offers, ""));
+  const transfers = new Map();
+  for (const a of legalFor("transfer_trader")) transfers.set(a.unit, (transfers.get(a.unit) || []).concat(a));
+  if (transfers.size) out += empireGroup("Move a Trader", "A route pays the city it starts from",
+    empireGrid([...transfers].map(([unit, moves]) => empireCard({
+      title: `Trader in ${traderHome(unit) || "a city"}`, kind: "Change home city",
+      note: "Moving takes the rest of the Trader's turn.",
+      actions: moves.map(a => empireAct(a, cityName(a.city))),
+    })), ""));
   if (corporations.length) out += empireGroup("Corporations", "", empireGrid(corporations, ""));
   return out;
 }

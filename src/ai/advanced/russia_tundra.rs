@@ -21,10 +21,9 @@
 //! lost the Woods and paid 2 Food, 2 Production and 1 Faith. The shortlist
 //! and the growth forecast both credit the center and the worked ring.
 //!
-//! `data/civs.json` still models Mother Russia as a flat +1 Faith and +1
-//! Production per city, so a headless read of a Russian seat can show this
-//! gene's harm but not its benefit. Off, and for any other civilization,
-//! nothing here runs.
+//! The engine does not model Mother Russia's Tundra yields yet, so a
+//! headless read of a Russian seat can show this gene's harm but not its
+//! benefit. Off, and for any other civilization, nothing here runs.
 
 use super::AdvancedAi;
 use crate::game::Game;

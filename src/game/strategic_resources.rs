@@ -354,13 +354,10 @@ impl Game {
         } else {
             0.0
         };
-        let great_person = if resource == names.oil && !player.counters.rules().is_empty() {
-            player
-                .counters
-                .rules()
-                .get("great_person:oil_per_turn")
-                .copied()
-                .unwrap_or(0) as f64
+        let great_person = if resource == names.oil {
+            self.great_person_bonus(pid, "great_person:oil_per_turn")
+        } else if resource == names.coal {
+            self.great_person_bonus(pid, "great_person:coal_per_turn")
         } else {
             0.0
         };
@@ -725,13 +722,10 @@ impl Game {
             } else {
                 0.0
             };
-            let great_person = if resource == names.oil && !player.counters.rules().is_empty() {
-                player
-                    .counters
-                    .rules()
-                    .get("great_person:oil_per_turn")
-                    .copied()
-                    .unwrap_or(0) as f64
+            let great_person = if resource == names.oil {
+                self.great_person_bonus(pid, "great_person:oil_per_turn")
+            } else if resource == names.coal {
+                self.great_person_bonus(pid, "great_person:coal_per_turn")
             } else {
                 0.0
             };

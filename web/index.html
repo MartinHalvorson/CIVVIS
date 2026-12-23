@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CIVVIS · Civ VI Simulator</title>
+<meta name="description" content="Watch or play whole games of Civilization VI in your browser. CIVVIS is an open source Civ VI simulator for fixing the Civ AI (fan project, free, nothing to install).">
+<!-- What a shared link shows, and a search engine: neither runs a script. -->
+<meta property="og:site_name" content="CIVVIS.ai">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CIVVIS · Civ VI Simulator">
+<meta property="og:description" content="Watch or play whole games of Civilization VI in your browser. CIVVIS is an open source Civ VI simulator for fixing the Civ AI (fan project, free, nothing to install).">
+<meta property="og:image" content="https://civvis.ai/home/assets/civvis-sim.webp">
+<meta property="og:image:width" content="900">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <script>
   (() => {
     const channel = location.pathname.split("/").find(part => ["rust", "wasm", "beta"].includes(part));
@@ -20,6 +30,9 @@
     // is in beta/shim.js and beta/_worker.js (`SIMULATOR_PAGES`).
     const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "doctor-strange-debugger": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"};
     const page = location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
+    // Its tab is named for it, as the site's list names it.
+    const PAGE_TITLES = {debugger: "AI Debugger · CIVVIS.ai", "doctor-strange": "Doctor Strange's CIVVIS", "doctor-strange-debugger": "Doctor Strange's Debugger · CIVVIS.ai", "edge-of-tomorrow": "CIVVIS: Edge of Tomorrow", moneyball: "CIVVIS: Moneyball", "three-fronts": "CIVVIS: Three Fronts", "at-worlds-end": "CIVVIS: At World's End"};
+    if (Object.hasOwn(PAGE_TITLES, page)) document.title = PAGE_TITLES[page];
     window.CIVVIS_PAGE_MODE = (Object.hasOwn(SIMULATOR_PAGES, page) ? SIMULATOR_PAGES[page] : null) ||
       new URLSearchParams(location.search).get("mode");
     // Whether this page runs app_debugger.js before its first frame: one of
@@ -1308,8 +1321,13 @@
   .hud-rail::-webkit-scrollbar-thumb { background: #476057; border-radius: 4px; }
   .hud-rail:focus-visible { outline: 1px solid #d7b66a70; outline-offset: -1px; border-radius: 6px; }
   .victory-turn, .victory-track { min-width: 0; border-radius: 8px; }
+  /* The rows down to the turn count are as tall as what they hold, and the
+     settings under them take what is left. Where the standings are shorter
+     than all that (one seat's row, or a panel pulled short) an `auto` row
+     gives way: the age, which hides its overflow, folded to nothing and the
+     turn's numeral stood on top of it. */
   .victory-turn {
-    display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); align-items: start;
+    display: grid; grid-template-rows: repeat(4, max-content) minmax(0, 1fr); align-items: start;
     padding: 6px 7px 7px; overflow: hidden; color: var(--gold-bright);
     background: linear-gradient(155deg, #d7b66a1c, #d7b66a08);
     border: 1px solid #d7b66a30; text-align: center;
@@ -1338,7 +1356,7 @@
   .turn-count.turn-count-long .turn-progress { column-gap: .15em; }
   .turn-count.turn-count-long .turn-label { letter-spacing: .04em; }
   /* The live stopwatch, the plate's top section when the world is watched. */
-  .victory-turn.has-live-time { grid-template-rows: auto auto auto auto auto minmax(0, 1fr); }
+  .victory-turn.has-live-time { grid-template-rows: repeat(5, max-content) minmax(0, 1fr); }
   /* The label, the clock and its hundredths are one reading and scale as one:
      every part is sized in em from this row, and the type fitter sizes the
      row. The row ends short of the fold button in the plate's corner, and
@@ -1478,7 +1496,7 @@
      has wide-monitor room, while a viewer's dragged width remains decisive. */
   #playerhud.turn-plate-wide .victory-turn {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-rows: repeat(3, max-content) minmax(0, 1fr);
     column-gap: 10px; align-items: center;
   }
   #playerhud.turn-plate-wide .turn-pace-line { grid-column: 1 / -1; grid-row: 1; }
@@ -1492,7 +1510,7 @@
     grid-column: 1 / -1; grid-row: 4; align-self: start;
     grid-template-columns: repeat(2, minmax(max-content, 1fr)); column-gap: 14px;
   }
-  #playerhud.turn-plate-wide .victory-turn.has-live-time { grid-template-rows: auto auto auto auto minmax(0, 1fr); }
+  #playerhud.turn-plate-wide .victory-turn.has-live-time { grid-template-rows: repeat(4, max-content) minmax(0, 1fr); }
   #playerhud.turn-plate-wide .turn-live { grid-column: 1 / -1; grid-row: 1; margin: 0 0 4px; padding: 0 16px; }
   #playerhud.turn-plate-wide .turn-live .turn-label { font-size: 1em; }
   #playerhud.turn-plate-wide .has-live-time .turn-pace-line { grid-row: 2; }
@@ -5722,7 +5740,9 @@
   #maparea.player-hud-narrow #playerhud {
     --hud-watch-column: 68px; --hud-ident-min: 21px; --hud-stat-min: 30px; --hud-stat-gap: 2px;
   }
-  #maparea.player-hud-tiny #playerhud { --hud-ident-min: 18.5px; --hud-stat-min: 28px; }
+  /* 68px holds a civilization's name and its mark: a row that cannot say whose
+     it is says nothing. The table scrolls sideways for the rest. */
+  #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 28px; }
   #maparea.player-hud-tiny #playerhud .ribbon-stat b { font-size: var(--type-label); }
   @media (max-width: 720px) {
     #playerhud { --hud-ident-min: 21px; }
