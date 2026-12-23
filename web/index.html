@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CIVVIS · Civ VI Simulator</title>
+<meta name="description" content="Watch or play whole games of Civilization VI in your browser. CIVVIS is an open source Civ VI simulator for fixing the Civ AI (fan project, free, nothing to install).">
+<!-- What a shared link shows, and a search engine: neither runs a script. -->
+<meta property="og:site_name" content="CIVVIS.ai">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CIVVIS · Civ VI Simulator">
+<meta property="og:description" content="Watch or play whole games of Civilization VI in your browser. CIVVIS is an open source Civ VI simulator for fixing the Civ AI (fan project, free, nothing to install).">
+<meta property="og:image" content="https://civvis.ai/home/assets/civvis-sim.webp">
+<meta property="og:image:width" content="900">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <script>
   (() => {
     const channel = location.pathname.split("/").find(part => ["rust", "wasm", "beta"].includes(part));
@@ -20,6 +30,9 @@
     // is in beta/shim.js and beta/_worker.js (`SIMULATOR_PAGES`).
     const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "doctor-strange-debugger": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"};
     const page = location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
+    // Its tab is named for it, as the site's list names it.
+    const PAGE_TITLES = {debugger: "AI Debugger · CIVVIS.ai", "doctor-strange": "Doctor Strange's CIVVIS", "doctor-strange-debugger": "Doctor Strange's Debugger · CIVVIS.ai", "edge-of-tomorrow": "CIVVIS: Edge of Tomorrow", moneyball: "CIVVIS: Moneyball", "three-fronts": "CIVVIS: Three Fronts", "at-worlds-end": "CIVVIS: At World's End"};
+    if (Object.hasOwn(PAGE_TITLES, page)) document.title = PAGE_TITLES[page];
     window.CIVVIS_PAGE_MODE = (Object.hasOwn(SIMULATOR_PAGES, page) ? SIMULATOR_PAGES[page] : null) ||
       new URLSearchParams(location.search).get("mode");
     // Whether this page runs app_debugger.js before its first frame: one of
