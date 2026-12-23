@@ -330,7 +330,7 @@ impl Game {
         }
         // A city with one plant in reach has no choice, so it goes first and
         // the others find what it leaves over.
-        short.sort_by_key(|(_, _, reach)| reach.len());
+        short.sort_by_key_shared(|(_, _, reach)| reach.len());
 
         // Units of each fuel burnt this turn, beside `fuel_specs`.
         let mut burnt = vec![0.0; fuel_specs.len()];
