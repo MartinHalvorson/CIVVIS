@@ -1104,10 +1104,12 @@
         const hiVal = Math.max(...all.map((p) => p.elo + (showBands ? Math.min(Number(p.margin) || 0, 260) : 0)));
         const lo = Math.floor((loVal - 40) / 100) * 100;
         const hi = Math.ceil((hiVal + 40) / 100) * 100;
-        const width = Math.max(280, plot.clientWidth);
+        const width = Math.max(240, plot.clientWidth);
         const narrow = width < 560;
         const height = narrow ? 300 : 380;
-        const m = { top: 24, right: narrow ? 100 : 150, bottom: 28, left: 44 };
+        const named = (line) => narrow ? (line.short || line.name).replace(" AI Firaxis", "") : (line.short || line.name);
+        // Room at the right for the longest name, at 7 px a letter.
+        const m = { top: 24, right: narrow ? Math.max(100, 18 + 7 * Math.max(...lines.map((line) => named(line).length))) : 150, bottom: 28, left: 44 };
         const w = width - m.left - m.right, h = height - m.top - m.bottom;
         const x = (t) => m.left + (t1 === t0 ? w / 2 : (t - t0) / (t1 - t0) * w);
         const y = (v) => m.top + (hi - v) / (hi - lo) * h;
@@ -1204,7 +1206,7 @@
             root.append(svg("line", { class: "elo-leader", x1: e.x + 2, y1: e.at, x2: lx - 3, y2: e.y }));
           }
           const label = svg("text", { class: "elo-label" + (e.line.agent ? "" : " is-level"), x: lx, y: e.y + 4 });
-          label.textContent = narrow ? (e.line.short || e.line.name).replace(" AI Firaxis", "") : (e.line.short || e.line.name);
+          label.textContent = named(e.line);
           root.append(label);
           e.line.label = label;
         }
