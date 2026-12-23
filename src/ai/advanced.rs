@@ -10505,12 +10505,12 @@ mod stacked_soldiers_step_apart;
 /// `statue-claim-counts-to-twenty`: see
 /// `advanced/statue_claim_counts_to_twenty.rs`.
 mod statue_claim_counts_to_twenty;
-/// `statue-starts-the-day-it-can`: see
-/// `advanced/statue_starts_the_day_it_can.rs`.
-mod statue_starts_the_day_it_can;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;
+/// `statue-starts-the-day-it-can`: see
+/// `advanced/statue_starts_the_day_it_can.rs`.
+mod statue_starts_the_day_it_can;
 /// `stranded-scientist-passes-the-claim`: see
 /// `advanced/stranded_scientist_passes_the_claim.rs`.
 mod stranded_scientist_passes_the_claim;

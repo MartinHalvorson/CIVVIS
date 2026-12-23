@@ -22,7 +22,8 @@ def play(job):
     genome = name + ".genome"
     json.dump({"genome_treatments": X["arms"][arm]}, open(genome, "w"))
     cmd = [BIN, "--jobs", "1", "--rivals", "firaxis-faithful", "--handicap", "rivals", "--rival-chairs", "5",
-           "--rival-host-tactics", "--rival-war-pace", str(X.get("pace", {}).get(arm, 1200)), *(["--rival-mod", "rhai-5-live"] if c["field"] == "rhai" else []),
+           "--rival-host-tactics", "--rival-war-pace", "1200" if c["field"] == "rhai" else "100", *(["--rival-mod", "rhai-5-live"] if c["field"] == "rhai" else
+           ["--rival-rung", "-2", "--rival-late-science", "75", "--rival-space-floor", "62", "--rival-victory-pace", "175"]),
            "--rival-pace", "--difficulty", c["level"], "--deployment-genome", "--target-mix", c["lane"], "--victories", VICTORIES,
            "--quiet", "--trace", "--games", str(X["chunk"]), "--start-seed", str(seed), "--live-genome", genome, "--out", name + ".jsonl"]
     try:
