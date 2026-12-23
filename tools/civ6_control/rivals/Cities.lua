@@ -55,15 +55,26 @@ local function buildOrder(row, kind)
         [CityOperationTypes.PARAM_QUEUE_DESTINATION_LOCATION] = 0}
 end
 
--- Of the tiles the game offers, the one with the best neighbors.
+-- Gathering Storm's coastal warning, available on a player's own plots
+-- (SettlerWarningIconManager.lua:65-72). A higher band floods later. A dry
+-- or protected site is preferable to any of them for a Spaceport.
+local function lowland(plot)
+    if not (plot and GameInfo.Buildings.BUILDING_FLOOD_BARRIER and TerrainManager
+        and TerrainManager.GetCoastalLowlandType and TerrainManager.IsProtected) then return nil end
+    local band = TerrainManager.GetCoastalLowlandType(plot)
+    if band and band >= 0 and TerrainManager.IsProtected(plot) == false then return band end
+end
 local function districtOrder(player, city, row, yield)
     local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_DISTRICT_TYPE] = row.Hash})
-    local best, most
+    local best, highest, most
     for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
         local plot = Map.GetPlotByIndex(index)
         if plot then
             local worth = read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, GameInfo.Yields[yield].Index)
-            if not best or worth > most or worth == most and index < best:GetIndex() then best, most = plot, worth end
+            local height = row.DistrictType == "DISTRICT_SPACEPORT" and lowland(plot) or math.huge
+            if not best or height > highest or height == highest and (worth > most or worth == most and index < best:GetIndex()) then
+                best, highest, most = plot, height, worth
+            end
         end
     end
     if not best then return nil end
@@ -108,7 +119,7 @@ end
 local launchNames = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE",
     "PROJECT_LAUNCH_MARS_REACTOR", "PROJECT_LAUNCH_MARS_HABITATION", "PROJECT_LAUNCH_MARS_HYDROPONICS",
     "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
-local function spaceProgram(player, taken)
+local function spaceProgram(player, taken, ports)
     local stats, port = player:GetStats(), GameInfo.Districts.DISTRICT_SPACEPORT
     if not (stats and port) then return end
     local open, rows, left = {}, {}, 0
@@ -121,7 +132,9 @@ local function spaceProgram(player, taken)
         local row = {city = city, queue = queue, now = queue:GetCurrentProductionTypeHash(),
             pace = math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))}
         for _, district in city:GetDistricts():Members() do
-            if district:GetType() == port.Index and read(district, "IsComplete", true) then row.port = true end
+            if district:GetType() == port.Index and read(district, "IsComplete", true) then
+                row.port, ports[city:GetID()] = true, district
+            end
         end
         rows[#rows+1] = row
     end
@@ -286,12 +299,22 @@ local function soldiers(player)
     return count
 end
 
+-- A Spaceport the rival already built can be on low ground. On one map
+-- the first coastal flood coincided with an expedition stopping at 900 of
+-- 1,050 Production. Use a gap between launches to protect that district.
+local function portBarrier(port, queue)
+    local barrier = GameInfo.Buildings.BUILDING_FLOOD_BARRIER
+    if not (barrier and Map.GetPlot and canMake(queue, barrier)) then return end
+    local x, y = read(port, "GetX"), read(port, "GetY")
+    if x and y and lowland(Map.GetPlot(x, y)) then return buildOrder(barrier, "BUILDING") end
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
     cityTypes()
-    local taken = {}
-    if job == "PORT" or job == "LAUNCH" or job == "RESEARCH" then spaceProgram(player, taken) end
+    local taken, ports = {}, {}
+    if job == "PORT" or job == "LAUNCH" or job == "RESEARCH" then spaceProgram(player, taken, ports) end
     -- A rival that must defend itself keeps its own choices, all but the space race.
     local guard = support == "GUARD"
     local diplo, atWar = player:GetDiplomacy(), false
@@ -321,7 +344,9 @@ local function directCities(id, lane, job, support)
             end
         end
         if not order and not guard and not taken[city:GetID()] and (idle or canWait(current, atWar)) then
-            order = nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled)
+            local port = ports[city:GetID()]
+            order = port and portBarrier(port, queue)
+                or nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled)
         end
         if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
             and (idle or canWait(current, atWar) and (safe or not GameInfo.Units[current])) then
