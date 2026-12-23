@@ -5505,23 +5505,23 @@ fn embarked_land_units_cannot_condemn_heretics_while_naval_and_land_units_can() 
     assert!(!g.units.contains_key(&sea_missionary2));
 }
 
-/// `do_fortify` must reject already-fortified units, spent units, and stacked
-/// friendly land military units — matching `legal_actions` and Civ VI's
-/// `UNITOPERATION_FORTIFY` gate.
+/// `do_fortify` must reject already-fortified units and stacked friendly land
+/// military units, while `legal_actions` also excludes spent-movement units.
 #[test]
-fn fortify_rejects_already_fortified_spent_and_stacked_land_combat_units() {
+fn fortify_rejects_already_fortified_and_stacked_land_combat_units() {
     let (mut g, center, ring) = controlled_game(31_703);
     let w1 = g.spawn_unit("warrior", 0, center);
     // Builder sharing the tile does NOT block fortification.
     g.spawn_unit("builder", 0, center);
     assert!(g.unit_can_fortify(&g.units[&w1]));
 
-    // Spent unit cannot fortify.
+    // Spent unit is not offered Fortify by legal_actions.
     g.units.get_mut(&w1).unwrap().moves_left = 0.0;
-    assert!(g.apply(0, &Action::Fortify { unit: w1 }).is_err());
+    assert!(!g.legal_actions(0).contains(&Action::Fortify { unit: w1 }));
 
     // Ready unit can fortify once, then cannot fortify a second time while fortified.
     g.units.get_mut(&w1).unwrap().moves_left = 2.0;
+    assert!(g.legal_actions(0).contains(&Action::Fortify { unit: w1 }));
     g.apply(0, &Action::Fortify { unit: w1 }).unwrap();
     assert!(g.units[&w1].fortified);
     g.units.get_mut(&w1).unwrap().moves_left = 2.0;

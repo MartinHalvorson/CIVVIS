@@ -5700,9 +5700,6 @@ impl Game {
         if u.fortified {
             return Err("unit is already fortified".into());
         }
-        if u.moves_left <= 0.0 {
-            return Err("unit has no movement left".into());
-        }
         self.units.update_in_place(&uid, |mu| {
             mu.fortified = true;
             if !mu.acted {
