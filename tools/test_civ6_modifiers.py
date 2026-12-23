@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -292,6 +293,16 @@ class CatalogImport(unittest.TestCase):
         modifiers = civ6_modifiers.Modifiers()
         apply_xml(modifiers, xml)
         return civ6_modifiers.build_catalog(modifiers, civ6_modifiers.REPO / "data")
+
+    def test_the_opponent_mods_bundles_survive_an_import(self):
+        """`--emit-catalog` writes the whole file, so it has to carry them."""
+        data = civ6_modifiers.REPO / "data"
+        committed = (data / "modifiers.json").read_text(encoding="utf-8")
+        kept = civ6_modifiers.hand_written(data)
+        self.assertIn("unit_purchase_discount_pct", kept["rhai5"])
+        imported = {name: spec for name, spec in json.loads(committed).items()
+                    if name not in kept}
+        self.assertEqual(civ6_modifiers.catalog_json(imported, kept), committed)
 
     def test_a_declared_effect_on_a_modelled_owner_is_translated(self):
         catalog, wiring, skipped = self.build("""\

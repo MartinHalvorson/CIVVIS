@@ -957,6 +957,13 @@ class TheSiteList(unittest.TestCase):
             re.findall(r'<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)</a>', nav),
             [
                 ("site-link", "../../home/", "Home"),
+                # The order asked on 2026-12-22 (operator: "lets reorder to: home,
+                # civvis, ai debugger, battle civvis..., civ 6, charts/, thought
+                # exercises/").
+                ("site-link", "../../", "CIVVIS"),
+                ("site-link", "../../debugger", "AI Debugger"),
+                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
+                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
                 ("site-link", "../general/", "Charts/"),
                 ("site-link sub-link", "../general/", "General"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
@@ -967,10 +974,6 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "../civvis-performance/", "CIVVIS Performance"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
-                ("site-link", "../../", "CIVVIS"),
-                ("site-link", "../../debugger", "AI Debugger"),
-                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
-                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
                 # The folder of the three games ends the list (operator
                 # 2026-11-28: "move our minigames into a new folder:
                 # minigames/ that can sit below civ 6 in the list. the order

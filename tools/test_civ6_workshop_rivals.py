@@ -62,16 +62,27 @@ class RivalsBuild(unittest.TestCase):
                 ET.parse(path)
         gameplay = (self.content / "CivvisRivals.lua").read_text(encoding="utf-8")
         changes = re.findall(r"[:.]((?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*)\(", gameplay)
-        # Choosing what to research is a move every player has. It is the one
-        # order the script gives, in one place, and only for a technology the
-        # game says this rival can research now. Everything else that changes a
-        # game (yields, units, technologies, boosts) stays out.
-        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech"})
+        # Choosing what to research or progress is a move every player has.
+        # Those are the only gameplay orders the script gives, each in one
+        # place, and only for a technology or civic the game says this rival
+        # can take now. Everything else that changes a game (yields, units,
+        # technologies, civics, boosts) stays out.
+        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic"})
         self.assertEqual(changes.count("SetResearchingTech"), 1)
+        self.assertEqual(changes.count("SetProgressingCivic"), 1)
         self.assertRegex(gameplay, r"local order = researchOrder\(player:GetID\(\), techs\)\n"
                                    r"    if order then techs:SetResearchingTech\(order\) end")
         chosen = re.search(r"local function researchOrder\(.*?\nend\n", gameplay, re.S).group()
         self.assertIn("and techs:CanResearch(index) and", chosen)
+        self.assertRegex(gameplay, r"local order = civicOrder\(player:GetID\(\), lane, culture\)\n"
+                                   r"    if order then culture:SetProgressingCivic\(order\) end")
+        chosen_civic = re.search(r"local function civicOrder\(.*?\nend\n", gameplay, re.S).group()
+        self.assertIn("and culture:CanProgress(index) and", chosen_civic)
+        civics_data = json.loads((rivals.DATA / "civics.json").read_text(encoding="utf-8"))
+        known_civics = {"CIVIC_" + key.upper() for key in civics_data}
+        referenced = set(re.findall(r'"(CIVIC_[A-Z0-9_]+)"', (rivals.SOURCE / "Civics.lua").read_text(encoding="utf-8")))
+        self.assertTrue(referenced, "expected civic goals in Civics.lua")
+        self.assertEqual(referenced - known_civics, set(), "unknown civic name in Civics.lua")
 
     def test_players_see_one_name_everywhere(self):
         # Operator 2026-12-22: "lets call the mod "CIVVIS AI fix"". Only the
