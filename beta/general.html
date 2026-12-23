@@ -983,8 +983,8 @@
       for (let value = 0; value <= top; value += step) ticks.push(value);
       return { top, ticks, label, wide: 10 + 6.3 * Math.max(...ticks.map(value => label(value).length)) };
     };
-    const draw = (c, left) => {
-      const width = Math.max(260, Math.floor(c.plot.clientWidth)), height = c.few ? 118 : width < 480 ? 210 : 250;
+    const draw = (c, left, width) => {
+      const height = c.few ? 118 : width < 480 ? 210 : 250;
       const days = c.daily.length, { shown, start, own } = extent(c), from = c.lead + own - start, week = summed(c);
       // A value a day of the kind's own, the first at `from` on the plot.
       const values = (week ? c.rolling : c.daily).slice(own);
@@ -1018,6 +1018,8 @@
       };
       if (shown <= 45) {
         for (let at = shown - 1; at >= 0; at -= 7) named(at, short(origin + (start + at) * DAY));
+      } else if (shown <= 90) {
+        for (let at = shown - 1; at >= 0; at -= 14) named(at, short(origin + (start + at) * DAY));
       } else {
         const every = Math.max(1, Math.ceil(46 / (plotW / (shown / 30.44))));
         let months = 0;
@@ -1146,10 +1148,12 @@
     }
 
     // Every chart leaves its figures the width the widest need, so that a
-    // day stands at one place down the page.
+    // day stands at one place down the page. Batch all clientWidth reads
+    // before mutating SVGs so rendering all six cards triggers one layout pass.
     const render = () => {
       const left = Math.max(...dated.map(c => axis(c).wide));
-      for (const c of dated) draw(c, left);
+      const widths = dated.map(c => Math.max(260, Math.floor(c.plot.clientWidth)));
+      for (let i = 0; i < dated.length; i++) draw(dated[i], left, widths[i]);
     };
     for (const [id, name] of [["gen-view", "view"], ["gen-range", "range"]]) {
       const group = document.getElementById(id);
