@@ -1274,6 +1274,9 @@ local function resolveActions()
 		-- InterfaceMode. Before these rows civvis_orders sent a chop as an
 		-- Improvements row the host does not have (`IMPROVEMENT_CHOP_WOODS`).
 		"UNITOPERATION_REMOVE_FEATURE", "UNITOPERATION_PLANT_FOREST",
+		-- Parameterless too (Base/Assets/Gameplay/Data/UnitOperations.xml has no
+		-- InterfaceMode for it): one build charge ends the fallout on the tile.
+		"UNITOPERATION_CLEAR_CONTAMINATION",
 		"UNITOPERATION_MAKE_TRADE_ROUTE", "UNITOPERATION_SPREAD_RELIGION",
 		-- This begins the Apostle's native belief-selection prompt. The order
 		-- handler keeps CIVVIS's selected belief and completes that prompt with
@@ -13189,6 +13192,26 @@ function CivvisTiles.floodState(plot, accessor)
     end, nil);
 end
 
+-- The turn a plot's fallout is gone, or nil. PlotToolTip.lua:648 reads the
+-- turns left; the turn they run out stays the same from one export to the next,
+-- so a contaminated plot is sent once and not every turn. Read only in sight:
+-- fog keeps the last reading until its time is up.
+CivvisTiles.fallout = {};
+function CivvisTiles.falloutEnds(manager, plot, pid, x, y, turn, visible)
+    local key = pid * 1000000 + y * 1000 + x;
+    if visible and manager ~= nil then
+        local left = try(function() return manager:GetFalloutTurnsRemaining(plot:GetIndex()); end, nil);
+        if type(left) == "number" then
+            CivvisTiles.fallout[key] = left > 0 and turn + left or nil;
+        end
+    end
+    local ends = CivvisTiles.fallout[key];
+    if ends ~= nil and ends <= turn then
+        ends = nil; CivvisTiles.fallout[key] = nil;
+    end
+    return ends;
+end
+
 -- The existing plot `p` bit also describes a district. Rival city records
 -- do not carry districts, so without this observation every fresh board
 -- treats an already-bombed Campus as another profitable bombing mission.
@@ -13503,6 +13526,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- One scratch record per sweep, refilled for every revealed plot.
 	-- The delta signature and its payload must use the same host reading.
 	local shared, batchScalars = {}, true;
+	local falloutManager = try(function() return Game.GetFalloutManager(); end, nil);
 	for y = 0, height - 1 do
 		for x = 0, width - 1 do
 			local plot = try(function() return Map.GetPlot(x, y); end);
@@ -13546,6 +13570,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					shared.city = CivvisTiles.owningCity(plot, pid);
 					shared.flooded = CivvisTiles.floodState(plot, "IsFlooded");
 					shared.submerged = CivvisTiles.floodState(plot, "IsSubmerged");
+					shared.fallout = CivvisTiles.falloutEnds(falloutManager, plot, pid, x, y, turn, shared.visible);
 					shared.improvementOwner = CivvisTiles.improvementOwner(plot, pid, x, y);
 					shared.pillaged = CivvisTiles.pillageState(plot, pid, x, y);
 					local healthMark = CivvisTiles.healthMark(plot, pid, x, y);
@@ -13562,6 +13587,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						.. tostring(shared.city) .. ":"
 						.. tostring(shared.flooded) .. ":"
 						.. tostring(shared.submerged) .. ":"
+						.. (shared.fallout or 0) .. ":"
 						.. (shared.improvement or -1) .. ":"
 						.. tostring(shared.improvementOwner) .. ":"
 						.. (shared.pillaged and 1 or 0) .. ":"
@@ -13690,6 +13716,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						end, -1),
 						flooded = shared.flooded,
 						submerged = shared.submerged,
+						-- The turn its fallout is gone; absent on clean ground.
+						fo = shared.fallout,
 						-- ★★★ APPEAL, AS THE HOST COUNTS IT. The board derived appeal
 						-- from its own six neighbours and could not see a wonder's
 						-- +2 in fog, a Governor's promotion or a rival's district;
@@ -22527,7 +22555,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		local unit = liveUnit(pid, subject);
 		if unit == nil then return false, "unit_gone:" .. tostring(subject); end
 		if x ~= nil and y ~= nil and (verb == "REPAIR" or verb == "REMOVE_FEATURE"
-				or verb == "HARVEST_RESOURCE" or verb == "PLANT_FOREST")
+				or verb == "HARVEST_RESOURCE" or verb == "PLANT_FOREST"
+				or verb == "CLEAR_CONTAMINATION")
 				and (unit:GetX() ~= x or unit:GetY() ~= y) then
 			return false, "builder_work_position_changed";
 		end

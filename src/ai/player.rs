@@ -545,6 +545,7 @@ fn action_cannot_explore(action: &Action) -> bool {
             | Action::DisbandUnit { .. }
             | Action::BuyBuilding { .. }
             | Action::RepairImprovement { .. }
+            | Action::ClearContamination { .. }
             | Action::ContributeProject { .. }
             | Action::ContributeDistrict { .. }
             | Action::PromoteSpy { .. }

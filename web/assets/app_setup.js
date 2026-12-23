@@ -2613,8 +2613,10 @@ function planetGpuOverlaySyncSheet(gl, ov, texState, sheet) {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   try {
+    // Up to eight squares are copied off the sheet; those that bring their pixels cost next to nothing.
     const full = !texState.ready || texState.wiped !== sheet.wiped || texState.side !== side ||
-      !sheet.dirty?.length || sheet.dirty.length > 8;
+      !sheet.dirty?.length || sheet.dirty.length > PICTURE_SHEET_DIRTY ||
+      sheet.dirty.filter(rect => !rect.pixels).length > 8;
     if (full) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet.canvas);
     } else {
@@ -2624,6 +2626,10 @@ function planetGpuOverlaySyncSheet(gl, ov, texState, sheet) {
       }
       const sc = ov.scratch, sg = ov.scratchCtx;
       for (const rect of sheet.dirty) {
+        if (rect.pixels) {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, rect.x, rect.y, gl.RGBA, gl.UNSIGNED_BYTE, rect.pixels);
+          continue;
+        }
         sc.width = rect.w; sc.height = rect.h;
         sg.clearRect(0, 0, rect.w, rect.h);
         sg.drawImage(sheet.canvas, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
@@ -2876,7 +2882,8 @@ function unitFlagTimeLeft(now) {
   return making.spent < UNIT_FLAG_MAKING_MS;
 }
 // An empty canvas of at least `box` pixels a side that is not the graphics
-// processor's to paint.
+// processor's to paint. What is drawn on it has to be in memory too, an image or a
+// canvas like it: anything else is fetched back, 5 ms each on a 4 GB laptop.
 function unitFlagMakingContext(box) {
   const making = unitFlagMaking;
   if (!making.canvas || making.canvas.width < box) {
@@ -2899,6 +2906,18 @@ function unitFlagPictureRadius(r, dpr, ladder = UNIT_FLAG_PICTURE_STEP) {
 function unitFlagFineness() {
   if (leanEffects()) return 1;
   return window.CIVVIS_LEAN_FX === "full" ? 0 : UNIT_FLAG_FULL_FINE;
+}
+// A picture was laid on a sheet: the copy of it that the overlay stamps from lacks
+// that square (`planetGpuOverlaySyncSheet`). `making`: the canvas in memory that it
+// was painted on, whose pixels are sent as they are. Copied off the sheet instead,
+// all of the sheet is copied before the next is laid on it. With more new squares
+// than `PICTURE_SHEET_DIRTY` the sheet is sent whole.
+const PICTURE_SHEET_DIRTY = 32;
+function pictureSheetLaid(sheet, x, y, side, making = null) {
+  sheet.serial++;
+  if (sheet.dirty.length > PICTURE_SHEET_DIRTY) return;
+  const there = typeof planetGpuOverlayState !== "undefined" && planetGpuOverlayState.active;
+  sheet.dirty.push({x, y, w: side, h: side, pixels: making && there ? making.getImageData(0, 0, side, side) : null});
 }
 // Whether a full sheet has to wait for the next frame (`planetGpuOverlayHolds`).
 function pictureSheetHeld(sheet) {
@@ -2987,8 +3006,7 @@ function wipeUnitFlagSheet() {
     if (!own) sheet.context.drawImage(unitFlagMaking.canvas, 0, 0, box, box, place.x, place.y, box, box);
     const picture = {x: place.x, y: place.y, side: box, half: half / scale, made, own};
     sheet.places.set(key, picture);
-    sheet.serial++;
-    if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: box, h: box});
+    pictureSheetLaid(sheet, place.x, place.y, box, own ? null : g);
     return picture;
   };
   drawPlanetUnitFlag = function (unit, x, y, r, outline) {
@@ -3202,8 +3220,7 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
     g.restore();
     picture = {x: place.x, y: place.y, side, half: half / bakeScale, step};
     sheet.places.set(key, picture);
-    sheet.serial++;
-    if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: side, h: side});
+    pictureSheetLaid(sheet, place.x, place.y, side);
   }
   const half = picture.half * (r * scale / picture.step);
   if (withAura && typeof planetGpuOverlayQueueCityBadge === "function" &&
@@ -3278,8 +3295,7 @@ function wonderPicture(feature, entries, scale, through = 1) {
   try { paintNaturalWonder(feature, 0, 0, entries); } finally { cx = page; g.restore(); }
   const picture = {x: place.x, y: place.y, side, half: half / made};
   sheet.places.set(key, picture);
-  sheet.serial++;
-  if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: side, h: side});
+  pictureSheetLaid(sheet, place.x, place.y, side);
   return picture;
 }
 {
@@ -3561,8 +3577,7 @@ const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, place
     try { piece.draw(fine * Math.sqrt(step)); } finally { cx = page; g.restore(); }
     if (!own) {
       sheet.context.drawImage(unitFlagMaking.canvas, 0, 0, side, side, place.x, place.y, side, side);
-      sheet.serial++;
-      if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: side, h: side});
+      pictureSheetLaid(sheet, place.x, place.y, side, g);
     }
     return {x: place.x, y: place.y, side, half: half / scale, own};
   };

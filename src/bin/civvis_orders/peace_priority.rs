@@ -25,10 +25,16 @@ pub(super) fn prioritize(
 
     let mut leader = 0;
     let mut largest = 1;
+    let retry_limit = super::peace_tribute_cap(state, true);
     for (i, offer) in batch[..len].iter().enumerate() {
-        // Keep the complete batch intact around tribute, a city request,
-        // a city-state, or any order whose counterpart cannot be checked.
-        if offer.verb.as_deref() != Some("MAKE_PEACE") || !matches!(offer.pos, None | Some((0, 0)))
+        // In the Fukushima replay both orders carry a 30 Gold retry limit.
+        // The host still asks for free on first contact. Rotate the whole
+        // order so each rival keeps its own limit, including a zero limit.
+        // Preserve the batch around a city request or unfamiliar terms.
+        let (cap, ask_city) = offer.pos.unwrap_or_default();
+        if offer.verb.as_deref() != Some("MAKE_PEACE")
+            || ask_city != 0
+            || (cap != 0 && cap != retry_limit)
         {
             return None;
         }

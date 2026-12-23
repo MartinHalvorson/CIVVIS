@@ -2941,6 +2941,9 @@ impl Game {
             if self.can_repair_improvement(pid, uid) {
                 acts.push(Action::RepairImprovement { unit: uid });
             }
+            if self.can_clear_contamination(pid, uid) {
+                acts.push(Action::ClearContamination { unit: uid });
+            }
             if self.can_unit_pillage(pid, u) {
                 acts.push(Action::Pillage { unit: uid });
             }
