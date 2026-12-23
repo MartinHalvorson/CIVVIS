@@ -11286,7 +11286,7 @@ pub struct HostMirror {
     /// What the host answers for a levy by (actor, city-state), with the
     /// observed turn: its price, or `None` when it refuses one. Only that turn
     /// uses the answer.
-    pub host_levy_quotes: Arc<BTreeMap<(usize, usize), (u32, Option<f64>)>>,
+    pub host_levy_quotes: Arc<BTreeMap<(usize, usize), ObservedLevyQuote>>,
     /// ★★★ THE HOST'S OWN PRICE OF A STRIKE, asked for this turn and answered
     /// without fighting it. Keyed `(attacker, target, ranged)` in CIVVIS unit
     /// ids and axial tiles; the value is Civilization VI's
@@ -12017,6 +12017,9 @@ pub struct Storm {
     /// The turn the system dissipates.
     pub ends: u32,
 }
+
+/// The turn a host answered on, and its levy price: `None` is a refusal.
+pub type ObservedLevyQuote = (u32, Option<f64>);
 
 /// One target's current native declaration observations. Unknown types are not
 /// permissions; a snapshot without this record retains legacy model semantics.
