@@ -41,6 +41,18 @@ class RatingRun(unittest.TestCase):
         self.assertEqual({(step[1][:-len(step[1].lstrip("abcdefghijklmnopqrstuvwxyz"))], count(step, "--add-games"))
                           for step in steps}, {("continents", 720), ("pangaea", 2160)})
 
+    def test_every_setup_meets_the_upper_rungs(self):
+        # A six-player setup's Prince reference wins nothing, so a fit without
+        # them says only that our agents stand above it.
+        source = (elo_run.ROOT / "src/strategies.rs").read_text(encoding="utf-8")
+        for step in elo_run.plays("x", 1, 1):
+            if "--setup" in step:
+                rungs = step[step.index("--rungs") + 1].split(",")
+                self.assertEqual(rungs, ["emperor", "immortal", "deity"])
+                self.assertEqual(count(step, "--add-rung-games"), 240)
+                for rung in rungs:
+                    self.assertIn(f'("{rung}"', source)
+
     def test_the_rater_knows_every_setup_and_flag(self):
         source = (elo_run.ROOT / "src/bin/strategy_elo.rs").read_text(encoding="utf-8")
         steps = elo_run.plays("x", 1, 1) + elo_run.fits(1)
