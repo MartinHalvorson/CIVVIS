@@ -1133,14 +1133,15 @@ decided by whose city it is:
 
 | What the host names | Previews | Wrong here | After |
 |---|---|---|---|
-| "Intel on opponent's movements", +3 a level of Diplomatic Visibility | 40 | 40 | 0 |
+| "Intel on opponent's movements", +3 a level of Diplomatic Visibility | 40 | 40 | 1, a battleship short of Coal |
 | Wars of Religion, +4 | 4 | 4 | 0 |
 
 `matchup_bonus` had both, and the rest of its kind (an Emergency's target loses
 2 or 3, Cyber Warfare's +10), but takes a unit as its opponent, so a city or an
 Encampment was fought without them. `matchup_bonus_against_player` is the part
 that asks only for the owner, and every attack on a city or an Encampment reads
-it: melee, ranged and from the air, the fight model's bases included. No log has
+it: melee, ranged and from the air, the fight model's bases included. The
+attacker's figure is the host's own in 147 of the 158, from 104. No log has
 a preview of an aircraft over a city; its bonuses are the ones the same
 abilities give every other unit.
 
