@@ -561,6 +561,8 @@ mod great_commanders;
 pub use great_commanders::{GreatCommander, Leads};
 /// Leaders' own Combat Strength. See `game/leader_combat.rs`.
 mod leader_combat;
+/// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
+mod leader_comforts;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;

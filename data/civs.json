@@ -209,7 +209,7 @@
   "Maya": {
     "leader": "Lady Six Sky",
     "ability": "mayab",
-    "note": "Mayab: its Farm and Luxury bonuses are not modelled yet; the Observatory is",
+    "note": "Mayab: no Housing from fresh water or the coast, +0.5 Housing from each Farm, and +1 Amenity for each luxury beside the City Center; its Farm Gold is not modelled yet; the Observatory is",
     "agenda": "solitary_observer",
     "traits": [
       "science_major_civ"
@@ -787,7 +787,7 @@
     "effects": {
       "unit_production_pct": 15
     },
-    "note": "Great Turkish Bombard: Siege units +5 combat strength against districts. Legacy unit production proxy: +15%",
+    "note": "Great Turkish Bombard: Siege units +5 combat strength against districts. Legacy unit production proxy: +15%. Cities the Ottomans did not found get +1 Amenity",
     "traits": [
       "aggressive_military"
     ]
@@ -1054,7 +1054,7 @@
     "leader": "Gandhi",
     "ability": "dharma",
     "agenda": "peacekeeper",
-    "note": "Dharma: its follower beliefs are not modelled yet; the Stepwell is",
+    "note": "Dharma: +1 Amenity in a city for each religion with a follower there; its follower beliefs are not modelled yet; the Stepwell is",
     "traits": [
       "religious_major_civ"
     ]
@@ -1166,7 +1166,7 @@
     "leader": "Jayavarman VII",
     "ability": "baray",
     "agenda": "temple_builder",
-    "note": "Baray: its Aqueduct bonuses are not modelled yet; the Prasat is",
+    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, and Holy Sites on a river +2 Housing; its Farm bonuses are not modelled yet; the Prasat is",
     "traits": [
       "religious_major_civ"
     ]
@@ -1226,7 +1226,7 @@
     "leader": "Abraham Lincoln",
     "ability": "founding_fathers",
     "agenda": "manifest_destiny",
-    "note": "Founding Fathers converts all Diplomatic policy slots to Wildcards and grants +1 Diplomatic Favor per Wildcard slot each turn.",
+    "note": "Founding Fathers converts all Diplomatic policy slots to Wildcards and grants +1 Diplomatic Favor per Wildcard slot each turn. Lincoln's Industrial Zones give +2 Amenities each.",
     "traits": [
       "expansionist"
     ]
@@ -1337,7 +1337,7 @@
     "ability": "mana",
     "unique_unit": "toa",
     "agenda": "kaitiakitanga",
-    "note": "Mana: units embark and cross Ocean from the first turn",
+    "note": "Mana: units embark and cross Ocean from the first turn. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; its head start before the first city is not modelled yet",
     "traits": [
       "cultural_major_civ"
     ]
@@ -1385,7 +1385,7 @@
     "leader": "Gitarja",
     "ability": "great_nusantara",
     "agenda": "archipelagic_state",
-    "note": "Great Nusantara: naval units can be bought with Faith; its Coast adjacency is not modelled yet",
+    "note": "Great Nusantara: naval units can be bought with Faith, and Entertainment Complexes on the coast give +1 Amenity; its Coast adjacency is not modelled yet",
     "traits": [
       "religious_major_civ"
     ]
