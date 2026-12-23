@@ -131,12 +131,11 @@ impl AdvancedAi {
         // commitment therefore never sees a Settler the early rule moves.
         // Finish a quick founding we actually reached. A blocked site, a
         // new threat or a failing value or Loyalty check still vetoes it.
-        let arrived = (self.live_settler_capture_lessons
+        let arrived = self.live_settler_capture_lessons
             && g.host_observed.contains(&here)
             && self.settler_targets.get(&uid) == Some(&here)
-            && self.settler_relaxed_targets.get(&uid) == Some(&here))
-        .then_some(here);
-        let (site, worth) = self.stalled_settler_site_preferring(g, pid, uid, arrived)?;
+            && self.settler_relaxed_targets.get(&uid) == Some(&here);
+        let (site, worth) = self.stalled_settler_site_with_arrival(g, pid, uid, arrived)?;
         let why = if homeward {
             "the home corridor would turn it back toward the capital".to_string()
         } else {

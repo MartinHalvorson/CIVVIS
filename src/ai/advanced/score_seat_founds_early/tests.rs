@@ -343,3 +343,35 @@ fn finish_an_accepted_early_site_only_while_it_still_passes_the_guards() {
         assert_eq!(g.city_at(here).is_some(), case == 0, "case {case}");
     }
 }
+
+#[test]
+fn a_better_site_still_wins_when_the_settler_can_found_this_turn() {
+    let here = (12, 8);
+    let richer = (13, 8);
+    let mut game = early_sites(&[here, richer]);
+    for tile in game.map.tiles.values_mut() {
+        tile.river_edges = [false; 6];
+        tile.riverside = false;
+    }
+    game.host_observed = std::sync::Arc::new(game.map.tiles.keys().copied().collect());
+    let uid = game.spawn_test_unit("settler", 0, here);
+    assert_eq!(game.step_cost_for(uid, here, richer), 1.0);
+    for moves in [1.0, 2.0] {
+        let mut g = game.clone();
+        g.units.get_mut(&uid).unwrap().moves_left = moves;
+        let mut ai = seat(VictoryTarget::Science, true);
+        ai.enable_live_settler_capture_lessons();
+        set_out(&mut ai, &g, uid, 12);
+        ai.settler_targets.insert(uid, here);
+        ai.settler_relaxed_targets.insert(uid, here);
+        assert_eq!(ai.stalled_settler_site(&g, 0, uid).unwrap().0, richer);
+        assert_eq!(ai.score_seat_founds_early_step(&mut g, 0, uid), Some(true));
+        if moves == 2.0 {
+            assert_eq!(g.units[&uid].pos, richer);
+            assert_eq!(ai.score_seat_founds_early_step(&mut g, 0, uid), Some(true));
+            assert!(g.city_at(richer).is_some());
+        } else {
+            assert!(g.city_at(here).is_some());
+        }
+    }
+}
