@@ -3,6 +3,7 @@
 local memoryKey = "CivvisRivalsMemory1"
 local historyKey = "CivvisRivalsHistory1"
 local statueKey = "CivvisRivalsLiberty1"
+local faultKey = "CivvisRivalsFault1"
 local cache, exclusions = {}, {}
 local settings
 -- Session only. A saved decision predating a reload cannot prove that the
@@ -112,6 +113,17 @@ local function remember(player, turn, choice)
     player:SetProperty(historyKey, table.concat(entries, ","))
 end
 
+-- One order that fails must not cost the seat the next one. Not every computer
+-- writes what a gameplay script prints to Lua.log, so the seat keeps the reason
+-- too, where a test game reads it (`CivvisSelfPlay.measure`).
+local function order(player, turn, what, give, ...)
+    local ok, why = pcall(give, ...)
+    if ok then return end
+    -- The first line: the game adds a list of the calls under way.
+    player:SetProperty(faultKey, turn .. ": could not " .. what .. ": " .. tostring(why):match("^[^\n]*"))
+    print("CIVVIS AI fix could not " .. what, player:GetID(), tostring(why))
+end
+
 local function assess(player, turn)
     local id = player:GetID()
     local config = getSettings()
@@ -183,14 +195,11 @@ if civvisGame then
         local choice = current(id)
         if not choice then return end
         remember(Players[id], Game.GetCurrentGameTurn(), choice)
-        local ok, why = pcall(directResearch, Players[id], choice, getSettings().enabled)
-        if not ok then print("CIVVIS AI fix could not direct research", id, tostring(why)) end
-        local okC, whyC = pcall(directCivics, Players[id], choice, getSettings().enabled)
-        if not okC then print("CIVVIS AI fix could not direct civics", id, tostring(whyC)) end
-        local okF, whyF = pcall(fear, Players[id], choice, Game.GetCurrentGameTurn())
-        if not okF then print("CIVVIS AI fix could not fear a winner", id, tostring(whyF)) end
-        local okW, whyW = pcall(joinWar, Players[id], choice)
-        if not okW then print("CIVVIS AI fix could not go to war", id, tostring(whyW)) end
+        local player, enabled, turn = Players[id], getSettings().enabled, Game.GetCurrentGameTurn()
+        order(player, turn, "direct research", directResearch, player, choice, enabled)
+        order(player, turn, "direct civics", directCivics, player, choice, enabled)
+        order(player, turn, "fear a winner", fear, player, choice, turn)
+        order(player, turn, "go to war", joinWar, player, choice)
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.

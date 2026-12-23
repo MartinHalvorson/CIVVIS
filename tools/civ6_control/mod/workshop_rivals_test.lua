@@ -44,7 +44,8 @@ local function player(id, human, minor)
     function p:GetDiplomacy() return self end
     function p:HasMet(other) return self.met[other] end
     function p:IsAtWarWith(other) return self.atWar[other] end
-    function p:GetProperty(k) return self.properties[k] end
+    -- Civ VI returns nothing at all, not nil, for a property nobody has set.
+    function p:GetProperty(k) if self.properties[k] ~= nil then return self.properties[k] end end
     function p:SetProperty(k,v) assert(not human and not minor) self.properties[k] = v end
     function p:AttachModifierByID(name) assert(not human and not minor) self.opinions[#self.opinions+1] = name end
     function p:GetStats() return self.stats end

@@ -37545,6 +37545,9 @@ function CivvisSelfPlay.measure(row, player)
 	end
 	row.fix_job = job(cfg.AiFixTrial and "CivvisTrialRivalsHistory1" or "CivvisRivalsHistory1");
 	row.fix_rest_job = cfg.AiFixRest and job("CivvisRivalsHistory1") or nil;
+	-- The last order of the mod's that failed, and why ("74: could not go to war: ...").
+	row.fix_fault = try(function()
+		return player:GetProperty(cfg.AiFixTrial and "CivvisTrialRivalsFault1" or "CivvisRivalsFault1"); end, nil);
 	if cfg.AiFixLevers then
 		row.levers = try(function() return player:GetProperty("CivvisTrialLevers"); end, nil);
 		-- How many of the technologies on the way to Mars it has, and what became

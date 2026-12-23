@@ -7,7 +7,8 @@ local fearKey = "CivvisRivalsFears1_"
 local function fear(player, choice, turn)
     local target = choice.fears
     if not target then return end
-    local last = tonumber(player:GetProperty(fearKey .. target))
+    -- Nothing at all comes back, not nil, before the first one: tonumber() of that fails.
+    local last = player:GetProperty(fearKey .. target)
     if last and turn - last < (choice.urgent and 10 or 20) then return end
     local opinion = "CIVVIS_FEARS_" .. tostring(PlayerConfigurations[target]:GetLeaderTypeName())
     -- A leader added by a mod that loads after this one has no such row.
