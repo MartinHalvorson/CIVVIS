@@ -1,5 +1,6 @@
 use super::super::*;
 use super::through;
+use crate::game::PreviewedCard::{self, OligarchicLegacy, WarsOfReligion};
 use std::collections::BTreeSet;
 
 const LINE: &str = "PROMOTION_CLASS_MELEE";
@@ -27,7 +28,7 @@ fn preview(x: i32, named: bool) -> String {
 }
 
 /// What the last state row of the log is told.
-fn told(rows: &[String]) -> BTreeSet<usize> {
+fn told(rows: &[String]) -> BTreeSet<(usize, PreviewedCard)> {
     let raw = rows.join("\n");
     let start = raw.rfind(r#"{"kind":"state""#).unwrap();
     let now = state_from_json(raw[start..].lines().next().unwrap()).unwrap();
@@ -37,7 +38,7 @@ fn told(rows: &[String]) -> BTreeSet<usize> {
 #[test]
 fn the_last_preview_of_a_rival_says_whether_it_holds_the_card() {
     let communist = |turn| state(turn, "COMMUNISM", LINE, "");
-    let held = BTreeSet::from([3]);
+    let held = BTreeSet::from([(3, OligarchicLegacy)]);
     let (yes, no) = (preview(6, true), preview(6, false));
     for (rows, says) in [
         (vec![communist(9), yes.clone(), communist(10)], true),
@@ -117,7 +118,11 @@ fn a_unit_the_bonus_cannot_reach_says_nothing() {
             no.clone(),
             now.clone(),
         ];
-        assert_eq!(told(&rows), BTreeSet::from([3]), "{between}");
+        assert_eq!(
+            told(&rows),
+            BTreeSet::from([(3, OligarchicLegacy)]),
+            "{between}"
+        );
     }
 }
 
@@ -142,7 +147,7 @@ fn the_card_is_on_the_units_it_reaches_on_rebuild_and_on_sync() {
     let guns = r#",{"id":8,"x":8,"y":6,"kind":"UNIT_FIELD_CANNON","class":"PROMOTION_CLASS_RANGED","combat":50,"ranged":60,"hp":100}"#;
     let board = |turn, held: bool| {
         let mut state = state_from_json(&state(turn, "COMMUNISM", LINE, guns)).unwrap();
-        state.rivals_with_oligarchic_legacy = held.then_some(3).into_iter().collect();
+        state.previewed_cards = held.then_some((3, OligarchicLegacy)).into_iter().collect();
         state
     };
     let strength = |mirror: &LiveMirror| {
@@ -161,8 +166,35 @@ fn the_card_is_on_the_units_it_reaches_on_rebuild_and_on_sync() {
     assert_eq!(strength(&mirror), with);
     let saved = serde_json::to_string(&mirror.game).unwrap();
     let again: crate::game::Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(again.observed_rival_cards, mirror.game.observed_rival_cards);
+}
+
+#[test]
+fn wars_of_religion_is_read_from_any_class_and_beside_the_other_card() {
+    let guns = |turn| state(turn, "OLIGARCHY", "PROMOTION_CLASS_SIEGE", "");
+    let text = |named: &str| {
+        format!(
+            r#"{{"kind":"preview","unit":1,"x":6,"y":6,"verb":"ATTACK","preview":{{"defender_modifier_text":{{"PREVIEW_TEXT_MODIFIER":[{named}]}}}}}}"#
+        )
+    };
+    let wars = "\"Wars of Religion: +4 [ICON_Strength] Combat Strength vs. civilizations following another Religion.\"";
+    let rows = [guns(9), text(wars), guns(10)];
+    assert_eq!(told(&rows), BTreeSet::from([(3, WarsOfReligion)]));
+    // Philip II's trait has the same words without the card's name.
+    let philip =
+        "\"+5 [ICON_Strength] Combat Strength vs. civilizations following another Religion.\"";
+    let rows = [guns(8), text(wars), guns(9), text(philip), guns(10)];
+    assert!(told(&rows).is_empty());
+
+    let line = |turn| state(turn, "FASCISM", LINE, "");
+    let both = format!("{wars},\"+4 [ICON_Strength] Combat Strength from Oligarchy\"");
+    let rows = [line(9), text(&both), line(10)];
     assert_eq!(
-        again.observed_oligarchic_legacies,
-        mirror.game.observed_oligarchic_legacies
+        told(&rows),
+        BTreeSet::from([(3, OligarchicLegacy), (3, WarsOfReligion)])
     );
+    // The gunner that comes after says nothing of Oligarchy's.
+    let gunner = state(10, "FASCISM", "PROMOTION_CLASS_SIEGE", "");
+    let rows = [line(9), text(&both), gunner, text("\"\""), line(11)];
+    assert_eq!(told(&rows), BTreeSet::from([(3, OligarchicLegacy)]));
 }

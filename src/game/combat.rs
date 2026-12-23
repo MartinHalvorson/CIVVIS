@@ -450,7 +450,7 @@ impl Game {
         }
     }
 
-    fn oligarchy_applies(spec: &crate::rules::UnitSpec) -> bool {
+    pub(super) fn oligarchy_applies(spec: &crate::rules::UnitSpec) -> bool {
         matches!(
             spec.promotion_class.as_str(),
             "melee" | "anti_cavalry" | "naval_melee" | "warrior_monk"
@@ -471,20 +471,6 @@ impl Game {
             _ => bonus,
         };
         government + self.oligarchic_legacy_strength(u)
-    }
-
-    /// Oligarchy's bonus on a unit whose owner has left it and holds its legacy
-    /// card. Only a live board has such a rival
-    /// ([`Game::observed_oligarchic_legacies`]).
-    #[inline]
-    pub(super) fn oligarchic_legacy_strength(&self, u: &Unit) -> f64 {
-        if self.observed_oligarchic_legacies.is_empty()
-            || !self.observed_oligarchic_legacies.contains(&u.owner)
-            || !Self::oligarchy_applies(&self.rules.units[u.kind])
-        {
-            return 0.0;
-        }
-        self.rules.governments["oligarchy"].effects.combat_strength
     }
 
     /// Garrison Commander: +5 for the owner's units in a fight inside the

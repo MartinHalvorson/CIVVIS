@@ -970,27 +970,34 @@ Generals' +5 (the engine has no aura for them), Support and Flanking counted on
 units a turn-start board no longer has in place, Comandante Generals, and
 rivals short of Oil or Coal.
 
-## A rival's Oligarchic Legacy (2026-12-23)
+## The cards a preview shows a rival to hold (2026-12-23)
 
 "+4 Combat Strength from Oligarchy" was the commonest bonus missing on a rival
 defender in 60 logged games, where the rival had another government. Each
 leaves a policy card behind (`POLICY_GOV_OLIGARCHY`), so a Communist, a Fascist
-or a Monarch can hold the +4. The host does not show a rival's cards.
+or a Monarch can hold the +4. Wars of Religion, +4 against another religion, was
+the next. The host does not show a rival's cards.
 
-The preview of a blow names the bonus on the unit that would take it. What the
-last preview of a rival said, `src/mirror/oligarchic_legacy.rs` takes to hold
-until the next one or the rival's next government. Over 1,635 previews of units
-the bonus reaches, whose owner was no Oligarchy:
+The preview of a blow names a card's bonus on the unit that would take it. What
+the last preview of a rival said, `src/mirror/previewed_cards.rs` takes to hold
+until the next one or the rival's next government:
 
-| We say | Host has it | Host has not |
+| | Oligarchy's card | Wars of Religion |
 |---|---:|---:|
-| It has the card | 333 | 11 |
-| It has not | 44 | 1,247 |
+| Previews that named it | 377 | 182 |
+| The one before had said so | 333 | 163 |
+| We say so and the host does not | 11 | 6 |
 
-Past governments are no guide: one in four units of a former Oligarchy had it.
-Replayed on the logs, 206 defenders that were wrong are the host's and 8 that
-were right are wrong. An embarked unit never has the bonus, with the card or the
-government.
+Past governments are no guide: one in four units of a former Oligarchy had its
+bonus. An embarked unit never has either. `Game::observed_rival_cards` keeps the
+cards with the other host facts, because a planning view blanks a rival's own
+deck.
+
+**Whose religion is another.** "Civilizations following another Religion" asked
+here that both sides had founded one. In the host a player's religion is the one
+it founded or, if it founded none, the one most of its cities follow. All 305
+previews under Philip II's trait or our own Wars of Religion agree; founded alone
+gets 35 wrong and majority alone 31. None had a player with both, and different.
 
 The other legacy cards are not modelled, but for the Classical Republic's. The
 host offered our own seat Monarchy's in 6 of the 60 games, the Merchant

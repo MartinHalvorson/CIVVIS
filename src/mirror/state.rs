@@ -2514,11 +2514,11 @@ pub struct StateSnapshot {
     /// their gift in one city.
     #[serde(default)]
     pub great_people_used_at: Vec<(String, crate::Pos)>,
-    /// The host players whose units a preview last showed with Oligarchy's
-    /// bonus under the other government they have now, from the run's `preview`
-    /// events. Merged in by [`state_from_events`].
+    /// The policy cards a preview last showed each host player to hold, under
+    /// the government it still has, from the run's `preview` events. Merged in
+    /// by [`state_from_events`].
     #[serde(default)]
-    pub rivals_with_oligarchic_legacy: std::collections::BTreeSet<usize>,
+    pub previewed_cards: std::collections::BTreeSet<(usize, crate::game::PreviewedCard)>,
     /// Tiles Civilization VI refused to improve, AXIAL, from `improve_refused`
     /// events that do not name the improvement.
     #[serde(default)]
