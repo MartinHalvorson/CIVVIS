@@ -2144,9 +2144,9 @@ fn lumber_mills_reach_rainforest_only_at_mercantilism() {
 }
 
 #[test]
-fn governor_promotions_speed_their_district_buildings() {
-    // Connoisseur, Divine Architect and Provision each pair a headline
-    // effect with a Production bonus for one district's buildings.
+fn the_three_governor_promotions_keep_their_listed_effects_only() {
+    // Gathering Storm GovernorPromotionModifiers has one attachment on
+    // each of these promotions. None accelerates district buildings.
     let mut game = Game::new_full(1, 24, 16, 91_951, 200, 0, false);
     let city = found_capital(&mut game, 0);
     let sites: Vec<Pos> = game.cities[&city]
@@ -2178,9 +2178,21 @@ fn governor_promotions_speed_their_district_buildings() {
     appoint_established(&mut game, 0, "pingala", city, &["connoisseur"]);
     appoint_established(&mut game, 0, "moksha", city, &["divine_architect"]);
     appoint_established(&mut game, 0, "magnus", city, &["provision"]);
-    assert_eq!(speed(&game, "amphitheater"), before[0] + 0.2);
-    assert_eq!(speed(&game, "shrine"), before[1] + 0.2);
-    assert_eq!(speed(&game, "workshop"), before[2] + 0.2);
+    for effect in [
+        "culture_per_pop",
+        "faith_purchase_districts",
+        "settler_no_population",
+    ] {
+        assert_eq!(game.governor_effect(0, city, effect), 1.0, "{effect}");
+    }
+    let prices = |g: &Game| {
+        [
+            speed(g, "amphitheater"),
+            speed(g, "shrine"),
+            speed(g, "workshop"),
+        ]
+    };
+    assert_eq!(prices(&game), before);
 }
 
 #[test]

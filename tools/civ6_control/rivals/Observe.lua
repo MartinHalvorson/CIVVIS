@@ -117,6 +117,11 @@ end
 
 local function cities(s, player, teamFaiths)
     local converted = 0
+    -- Isolationism bars Settlers. A missing policy or query leaves the
+    -- population check in force (BlackDeathScenario.lua:320).
+    local policy = GameInfo.Policies and GameInfo.Policies.POLICY_ISOLATIONISM
+    local blocked = policy and policy.Index
+        and read(player:GetCulture(), "IsPolicyActive", false, policy.Index) == true
     local trader, spy = GameInfo.Units.UNIT_TRADER, GameInfo.Units.UNIT_SPY
     -- ProductionPanel.lua:2119-2125 checks listing and availability for
     -- the standard formation. Only inspect our own queues in a space race.
@@ -129,11 +134,11 @@ local function cities(s, player, teamFaiths)
     local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
     for _, city in player:GetCities():Members() do
         s.cities = s.cities + 1
-        if city:GetPopulation() >= 2 then s.canSettle = true end
         local plot = Map.GetPlot(city:GetX(), city:GetY())
         if read(plot, "IsCoastalLand", false) then s.coast = s.coast + 1 end
         local queue = read(city, "GetBuildQueue")
-        if city:GetPopulation() >= 2 then
+        if not blocked and city:GetPopulation() >= 2 then
+            s.canSettle = true
             local cost = read(queue, "GetUnitCost", 0, GameInfo.Units.UNIT_SETTLER.Index)
             if cost > 0 then s.settlerCost = math.min(s.settlerCost or cost, cost) end
         end

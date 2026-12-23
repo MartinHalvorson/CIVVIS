@@ -627,7 +627,7 @@
   .sp-table td { color: var(--muted); }
   .sp-table .is-num { text-align: right; }
   /* A long name wraps, so the table keeps to the width it has. */
-  .sp-table tbody th { min-width: 150px; color: var(--text); font-weight: 600; white-space: normal; }
+  .sp-table tbody th { min-width: 130px; color: var(--text); font-weight: 600; white-space: normal; }
   .sp-table tr.is-probe th { color: var(--muted); font-weight: 500; }
   .sp-table tr.is-now th, .sp-table tr.is-now td { background: var(--panel-raised); color: #fff; }
   .sp-tag { margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 3px; color: var(--faint); font-size: 10.5px; font-weight: 500; }
@@ -665,7 +665,7 @@
     .sp-list tr.sp-more { padding: 0 10px 10px; border-top: 0; background: var(--bg); }
     .sp-list th, .sp-list td, .sp-list tr.sp-more td { padding: 0; border: 0; }
     .sp-list td:empty, .sp-list td.is-same { display: none; }
-    .sp-list tbody th { order: 1; flex: 1 1 calc(100% - 100px); min-width: 0; }
+    .sp-list tbody th { order: 1; flex: 1 1 calc(100% - 140px); min-width: 0; }
     .sp-list .sp-day { order: 2; }
     .sp-list .sp-won-cell { order: 3; flex: 1 0 100%; }
     .sp-list .sp-won .sp-ends { flex: 1; width: auto; }
@@ -1474,7 +1474,7 @@
       <div class="sp-scroll" tabindex="0" role="region" aria-labelledby="self-play-title">
         <table class="sp-table sp-list" data-tournaments>
           <thead><tr>
-            <th scope="col">Reported</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Genes</th>
+            <th scope="col" title="UTC. A tournament of August that did not record it: the day it was reported">Began</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Genes</th>
             <th scope="col" class="is-num">On by default</th><th scope="col">Genome change</th><th scope="col" title="Of the games that allow every victory: a third of a batch since 2026-12-12, all of it before">Won by</th><th scope="col">Table</th><th scope="col" class="is-num">Wall time</th>
           </tr></thead>
           <tbody></tbody>
@@ -2732,7 +2732,7 @@
     };
     const searchHay = (t) => {
       const g = t.genome || {};
-      return [t.date, t.title, t.map, t.level, t.scope, t.design,
+      return [t.started || t.date, t.title, t.map, t.level, t.scope, t.design,
         ...list(g.turned_on), ...list(g.turned_off), ...list(g.upgraded).flat()].filter(Boolean).join(" ").toLowerCase();
     };
     const row = (t, cls) => {
@@ -2763,7 +2763,7 @@
       }
       const table = [t.players ? t.players + " on " + t.map : t.map, t.level, t.turns && t.turns !== 250 ? t.turns + " turns" : ""].filter(Boolean).join(" · ");
       const moves = el("td", "sp-moves");
-      tr.append(el("td", "sp-day", t.date || ""), name, el("td", "is-num sp-games", num(t.games)), el("td", "is-num sp-pool", num(t.genes)),
+      tr.append(el("td", "sp-day", t.started || t.date || ""), name, el("td", "is-num sp-games", num(t.games)), el("td", "is-num sp-pool", num(t.genes)),
         el("td", "is-num sp-on", t.genome ? num(t.genome.on) : ""), moves, ends, el("td", "sp-setup", table), el("td", "is-num sp-wall", lasted(t.hours)));
       body.append(tr);
       const extra = change(moves, t.genome, tr);
@@ -2900,7 +2900,7 @@
         tbody.append(tr);
       }
       laneBox.querySelector("[data-lanes-sub]").textContent =
-        "Batch of " + String(dealt.file).slice(0, 10) + ", " + num(dealt.games) + " games. A bar is the victories those wins came by. An even share is 16.7%: \u25B2 is above it and \u25BC below, beyond a 95% margin; no mark could be luck.";
+        "Batch of " + (dealt.started || String(dealt.file).slice(0, 10)) + ", " + num(dealt.games) + " games. A bar is the victories those wins came by. An even share is 16.7%: \u25B2 is above it and \u25BC below, beyond a 95% margin; no mark could be luck.";
       // Whether a plan is what wins: of the wins of seats told to aim for
       // one victory, how many came by the one that ends most games.
       const open = list((dealt.masks || {}).none), ways = {};

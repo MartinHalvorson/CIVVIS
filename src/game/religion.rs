@@ -1222,6 +1222,27 @@ impl Game {
         }
     }
 
+    /// Pressure added and fraction of rival pressure removed by one spread.
+    /// Successive host banners at Évora (9 HP Apostle, +129) and Skedsmo
+    /// (72 HP Translator, +576) show that damage costs one pressure per
+    /// point before the foreign bonus. It does not reduce eviction.
+    pub(crate) fn religious_spread_effect(&self, unit: &Unit, foreign: bool) -> (f64, f64) {
+        let damage = 100 - unit.hp.clamp(0, 100);
+        let base = self.rules.units[unit.kind].religious_spread;
+        let mut pressure = (base - f64::from(damage)).max(0.0);
+        if foreign {
+            pressure *=
+                1.0 + self.promotion_effect(unit, crate::name!("foreign_spread_pct")) / 100.0;
+        }
+        let eviction: f64 = match unit.kind.as_str() {
+            "apostle" => 0.25,
+            "missionary" => 0.10,
+            _ => 0.0,
+        };
+        let promoted = self.promotion_effect(unit, crate::name!("rival_pressure_removed_pct"));
+        (pressure, eviction.max(promoted / 100.0))
+    }
+
     pub(super) fn theological_strength(&self, unit: &Unit) -> f64 {
         let mut strength = self.rules.units[unit.kind].religious_strength
             + self.promotion_effect(unit, crate::name!("religious_strength"));
