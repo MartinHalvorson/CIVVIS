@@ -1,10 +1,35 @@
 -- A new Reports button, no replacement of a stock UI script. This context
 -- also exposes the current seat's own measurements to its gameplay callback.
 if not civvisGame then
-    if ExposedMembers then ExposedMembers.CivvisRivalsObserve = nil end
+    if ExposedMembers then
+        ExposedMembers.CivvisRivalsObserve = nil
+        ExposedMembers.CivvisRivalsBeyond = nil
+    end
     return
 end
-if ExposedMembers then ExposedMembers.CivvisRivalsObserve = observe end
+
+-- The technologies a rival still needs past Mars, as far as the tree shows them
+-- to that rival (TechTree.lua:1248, :1423). Plain indexes only.
+local function beyond(id)
+    local techs, needs, list, seen = Players[id]:GetTechs(), {}, {}, {}
+    for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do needs[node.TechType] = node.PrereqTechTypes end
+    local function need(index)
+        if seen[index] or techs:HasTech(index) or not techs:IsTechRevealed(index) then return end
+        seen[index] = true
+        list[#list+1] = index
+        for _, prereq in ipairs(needs[index] or {}) do need(prereq) end
+    end
+    for _, name in ipairs({"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}) do
+        local info = GameInfo.Technologies[name]
+        if info then need(info.Index) end
+        if #list > 0 then break end
+    end
+    return list
+end
+if ExposedMembers then
+    ExposedMembers.CivvisRivalsObserve = observe
+    ExposedMembers.CivvisRivalsBeyond = beyond
+end
 
 local books = {
     {"HolyRoller", "Religion", "Rush a Prophet, establish a second Holy Site, then send Apostles.",
