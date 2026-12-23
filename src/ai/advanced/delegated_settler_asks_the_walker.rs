@@ -27,15 +27,16 @@
 //! the gate's own inputs and verdict. The governor's ordinary Settler arm
 //! and the capital's after-completion Settler start one only while the
 //! empire's Settlers are under that city's cap. A city with no cap (one with
-//! a full queue, a seat with the gene off, any call outside the delegation)
-//! reads only its own gates. Off, nothing changes.
+//! a full queue, a seat with the gene off or already at its city target, any
+//! call outside the delegation) reads only its own gates. Off, nothing
+//! changes.
 
 use super::*;
 
 impl AdvancedAi {
     /// Per city of ours with an empty queue, the Settler count below which
     /// the site gate admits one more Settler from it. `None` with the gene
-    /// off and for a minor or barbarian seat.
+    /// off, for a minor or barbarian seat, and for an empire at its target.
     pub(super) fn delegated_settler_seat_caps(
         &self,
         g: &Game,
@@ -44,8 +45,20 @@ impl AdvancedAi {
         if !self.delegated_settler_asks_the_walker || self.base.minor || self.base.barb {
             return None;
         }
+        let cities = g.player_city_ids(pid);
+        // Both Settler arms want room under the city target before they read a
+        // cap. Settlers alive only add up while the governor queues, so an
+        // empire already at its target starts none and needs no site scan.
+        let settlers = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|unit| g.units[unit].kind == "settler")
+            .count();
+        if (cities.len() + settlers) as f64 >= self.base.w.city_target {
+            return None;
+        }
         Some(
-            g.player_city_ids(pid)
+            cities
                 .into_iter()
                 .filter(|cid| g.cities[cid].queue.is_empty())
                 .map(|cid| (cid, self.settler_site_gate_cap(g, pid, g.cities[&cid].pos)))
