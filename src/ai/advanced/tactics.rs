@@ -1230,8 +1230,7 @@ impl AdvancedAi {
                         });
                         value -= self.base.w.mv_threat
                             * threat_caution
-                            * 30.0
-                            * ((attack - defense) / 25.0).exp();
+                            * crate::game::blow_centre(attack, defense);
                     }
                 }
             }

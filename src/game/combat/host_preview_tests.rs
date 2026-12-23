@@ -40,8 +40,9 @@ fn promoted(game: &mut Game, kind: &str, promotion: &str, owner: usize, at: Pos)
 }
 
 #[test]
-fn wounds_cost_a_point_for_ten_hit_points_and_halves_round_down() {
-    for (hp, points) in [
+fn a_hit_point_lost_costs_a_tenth_of_a_point_and_the_preview_prints_it_whole() {
+    // `(hit points, the penalty the host prints)`.
+    for (hp, printed) in [
         (100, 0.0),
         (95, 0.0),
         (94, 1.0),
@@ -53,9 +54,97 @@ fn wounds_cost_a_point_for_ten_hit_points_and_halves_round_down() {
         (4, 10.0),
         (1, 10.0),
     ] {
-        assert_eq!(crate::game::wounded_penalty(hp), points, "{hp}");
-        assert_eq!(effective_strength(30.0, hp), 30.0 - points, "{hp}");
+        let penalty = crate::game::wounded_penalty(hp);
+        assert!((penalty - f64::from(100 - hp) / 10.0).abs() < 1e-9, "{hp}");
+        assert_eq!(effective_strength(30.0, hp), 30.0 - penalty, "{hp}");
+        // Its totals are whole numbers, a half going to the unit.
+        assert_eq!(effective_strength(30.0, hp).round(), 30.0 - printed, "{hp}");
     }
+}
+
+#[test]
+fn a_blow_is_one_and_four_hundredths_a_point_as_the_host_previews_it() {
+    // `(attacker less defender, damage)` of live previews, both sides unhurt:
+    // the host previews the middle of its roll as 30.
+    for (gap, previewed) in [
+        (-40, 6),
+        (-30, 9),
+        (-20, 14),
+        (-10, 20),
+        (0, 30),
+        (5, 36),
+        (10, 44),
+        (15, 54),
+        (20, 66),
+        (25, 80),
+        (28, 90),
+        (30, 97),
+    ] {
+        let ours = 30.0 * crate::game::blow_scale(f64::from(gap), 0.0);
+        assert_eq!(ours.round() as i32, previewed, "{gap}");
+    }
+}
+
+#[test]
+fn a_melee_that_would_kill_both_kills_the_one_carried_further_past_its_last_hit_point() {
+    // `(attacker's hit points, defender's, dealt, taken)` as the formula has
+    // them in live previews where both would die, and who stood in the host's.
+    for (attacker, defender, dealt, taken, defender_stands) in [
+        (25, 14, 24, 38, true),
+        (25, 8, 18, 51, true),
+        (9, 14, 21, 42, true),
+        (10, 21, 35, 26, true),
+        (12, 15, 31, 29, true),
+        (16, 4, 38, 24, false),
+        (23, 12, 34, 27, false),
+        (44, 13, 20, 44, false),
+        (26, 27, 32, 28, false),
+        (12, 37, 49, 18, false),
+        (15, 4, 28, 32, false),
+        (100, 5, 7, 100, false),
+    ] {
+        let settled = crate::game::settle_melee(dealt, defender, taken, attacker);
+        let expected = if defender_stands {
+            (defender - 1, taken)
+        } else {
+            (dealt, attacker - 1)
+        };
+        assert_eq!(settled, expected, "{attacker} against {defender}");
+    }
+    // One death, or none, is left as it was rolled.
+    assert_eq!(crate::game::settle_melee(30, 30, 30, 31), (30, 30));
+    assert_eq!(crate::game::settle_melee(29, 30, 31, 31), (29, 31));
+}
+
+#[test]
+fn two_wounded_warriors_never_kill_each_other_in_one_blow() {
+    let mut fell = [0, 0];
+    for seed in 0..24 {
+        let mut game = board();
+        game.at_war.insert((0, 1));
+        game.rng = crate::rng::Rng::new(seed);
+        let ours = game.spawn_test_unit("warrior", 0, OURS);
+        let theirs = game.spawn_test_unit("warrior", 1, THEIRS);
+        for uid in [ours, theirs] {
+            game.units.get_mut(&uid).unwrap().hp = 5;
+        }
+        game.current = 0;
+        game.apply(
+            0,
+            &Action::Attack {
+                unit: ours,
+                target: THEIRS,
+            },
+        )
+        .unwrap();
+        let standing = [ours, theirs].map(|uid| game.units.get(&uid).map(|unit| unit.hp));
+        assert!(
+            matches!(standing, [Some(_), None] | [None, Some(_)]),
+            "{standing:?}"
+        );
+        fell[usize::from(standing[1].is_none())] += 1;
+    }
+    assert!(fell[0] > 0 && fell[1] > 0, "{fell:?}");
 }
 
 #[test]

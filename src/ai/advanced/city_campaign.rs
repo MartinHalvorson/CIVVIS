@@ -24,7 +24,7 @@
 //! 1. **Science.** `military_power` sums the strength of the units a rival
 //!    HAS; it says nothing about the units their next fifty turns of research
 //!    field, and nothing about ours. Tech count is public (the score
-//!    breakdown), and `damage` is `30·e^((att−def)/25)`: ten points of
+//!    breakdown), and `damage` is `29.5·1.04^(att−def)`: ten points of
 //!    strength — one unit tier, six to eight techs — is a 1.5× blow each
 //!    way. A neighbour ahead in science is a neighbour whose walls and
 //!    garrison get stronger while we march; one behind is the weaker enemy
