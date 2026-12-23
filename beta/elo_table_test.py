@@ -606,7 +606,7 @@ class Drawn(unittest.TestCase):
         # The mods' games are among them, and it says so.
         self.assertEqual(read["sub"], "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven. "
                                       "Lv 4 Prince is 1000 in every column. Rated from 270 games in Civilization VI over the last 30 days, "
-                                      "against the Firaxis AI and AI mods. Each level’s games also help place the levels next to it.")
+                                      "against the Firaxis AI and AI mods. Each level’s games help place its neighbors too.")
         # Before it, which strategy leads the column it is ranked by, and
         # whether the games can tell: the medals cannot say, nor can the ±,
         # which is measured from Prince.
