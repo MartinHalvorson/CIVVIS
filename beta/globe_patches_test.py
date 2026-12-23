@@ -56,12 +56,14 @@ base[3].owner = 2;
 base[4].road = 2;
 const cells = base.map(t => ({nbrs:base.filter(n=>n!==t).map(n=>key(n.pos))}));
 const map = {cells, cellIndex:new Map(base.map((t,i) => [key(t.pos),i]))};
+let lean = false; const leanEffects = () => lean;
 function dirty(changes, expected, options={}) {
   const first = {...base[0], ...options.old};
   const old = [first, ...base.slice(1)];
   const tiles = options.tiles ?? [changes ? {...first, ...changes} : first, ...base.slice(1)];
   const [was, now] = options.sight ?? ["1,0", "2,0"];
   const bake = {tiles:options.found ? base.slice(1) : old, turn:30, visible:new Set([was])};
+  map.soft = options.soft; lean = Boolean(options.lean);
   state = {map:{tiles}, turn:31};
   TMAP = new Map(tiles.map(t => [key(t.pos),t]));
   const frame = {spectator:!options.fog, visible:new Set([now])};
@@ -84,6 +86,16 @@ dirty({owner:null}, [0,1]);
 dirty({road:1}, [0,4]);
 dirty({owner:1, road:2}, [0,1,2,4]);
 dirty({road:0}, [0,4], {old:{road:1}});
+// A page that paints its ground itself: a new border is in the margin of the tile
+// that changed hands; the roads round it and everything else are as they were.
+for (const own of [{lean:true}, {soft:{}}]) {
+  dirty({owner:1}, [0], own);
+  dirty({owner:null}, [0], own);
+  dirty({owner:1, road:2}, [0,4], own);
+  dirty({road:1}, [0,4], own);
+  dirty({terrain:"coast"}, all, own);
+  dirty(null, [0,4], {...own, found:true, old:{owner:null, road:1}});
+}
 for (const feature of ["ice", "volcanic_soil", "volcano", "vesuvius"]) {
   dirty({feature}, all);
   dirty({feature:null}, all, {old:{feature}});
@@ -1156,7 +1168,7 @@ assert.equal(planetGpuOverlayBegin(gpu), false); assert.deepEqual(draws.splice(0
 mapLens = "political"; assert.equal(planetGpuOverlayBegin(gpu), true); mapLens = null;
 assert.equal(planetGpuOverlayBegin(gpu), true);
 assert.equal(linkChecks, 3); assert.equal(fences, 0); assert.deepEqual(draws, []);
-assert.deepEqual(uploads.splice(0), [["seed", 1, 1], ["seed", 1, 1], ["seed", 1, 1]]);
+assert.deepEqual(uploads.splice(0), [["seed", 1, 1], ["seed", 1, 1], ["seed", 1, 1], ["seed", 1, 1]]);
 
 const citySheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 48, h: 48 }] };
 const unitSheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 32, h: 32 }] };
@@ -1474,7 +1486,7 @@ lean=false; assert.equal(planetMarkStamper(cells, VISIBLE, true), null);
     def test_a_wonder_is_painted_once_and_stamped_on_every_frame_after(self):
         setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
         sheet = between(setup, "const CITY_BADGE_SHEET_SIDE", "function cityBadgeStamp(")
-        pictures = between(setup, "const WONDER_PICTURE_STEP", "// ---- Active movement tails resolve their planet cells once per turn")
+        pictures = between(setup, "const WONDER_PICTURE_STEP", "// ---- Tile yields are stamped from a sheet")
         self.check_js("""
 const S = 36, DPR = 1.25, UNIT_FLAG_FULL_STEP = 1.118; let LITF = 1, active = true, mapLens = null, fine = 1;
 const unitFlagFineness = () => fine;
@@ -1589,7 +1601,7 @@ console.log(JSON.stringify({seen, past}));
         self.assertEqual(found["past"], [])
 
     def test_a_lens_tints_the_ground_the_globe_already_has(self):
-        lens = between(SETUP, "// ---- A lens on this globe", "// ---- Zoomed in, a lean page stamps")
+        lens = between(SETUP, "// ---- A lens on this globe", "// ---- Tile yields are stamped from a sheet")
         whole = lambda name: between(APP, f"function {name}(", "\n}\n") + "\n}\n"
         rgb = "const rgbOf = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));\n"
         self.check_js(rgb + "".join(map(whole, (

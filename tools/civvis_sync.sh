@@ -63,8 +63,16 @@ run_is_live_in() {
   # One `ps` and two greps, on purpose: a `while read` over pgrep output runs in a
   # subshell, so a `return` inside it cannot set this function's exit status --
   # the guard would silently never fire, which is worse than not having it.
+  #
+  # ⚠ A shell given its script with `-c` carries the whole text as its command
+  # line. On 2026-12-23 one that waited in a queue to build `civvis_orders`, and
+  # named a file of this checkout, read as a live game: the checkout stood 38
+  # commits behind with no game on the Mac. What such a shell runs has a line of
+  # its own here, so the shell's is dropped, and a program must be named whole:
+  # `src/bin/civvis_orders.rs` is no decider.
   ps -axo command= 2>/dev/null \
-    | grep -E 'civ6_play\.py|civ6_brain\.py|civvis_orders' \
+    | grep -vE '^-?([^ ]*/)?(ba|z|da)?sh( -[[:alnum:]]+)* -[[:alnum:]]*c ' \
+    | grep -E '(^|[ /])(civ6_play\.py|civ6_brain\.py|civvis_orders)( |$)' \
     | grep -q -- "$dir"
 }
 

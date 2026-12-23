@@ -26,15 +26,23 @@
 //! - an Apostle keeps its last charge. Its strength does not depend on its
 //!   charges, so it hunts rival religious units it can beat, and with none in
 //!   sight it escorts our spreaders abroad;
-//! - an Apostle with Debater hunts before it spreads;
-//! - any Apostle of ours hunts a rival religious unit within [`HOME_GROUND`]
-//!   tiles of a city of ours before it spreads. Live, 2026-11-10: rival
-//!   Apostles killed 7 Missionaries within 4 tiles of our Lavras in one game
-//!   while our 8 Apostles started 4 fights;
+//! - an Apostle with charges to spend fights a rival religious unit that
+//!   stands beside it before it spreads: a Debater anywhere, any other within
+//!   [`HOME_GROUND`] tiles of a city of ours. It walks after none
+//!   ([`SPREADER_HUNT_RADIUS`]);
 //! - a Missionary keeps its last charge and walks the fog, which is how the
 //!   seat finds the rival cities it has never seen;
 //! - neither counts against the corps caps, so the next spreader is still
 //!   bought.
+//!
+//! **Until 2026-12-23 an Apostle with charges also walked after prey within
+//! [`HUNT_RADIUS`].** In four live Deity games that was about 800 unit-turns
+//! after turn 80, against 435 spreads ordered on the same boards. In the
+//! simulator a hunt whose step was refused also ended the turn, often beside
+//! the city the Apostle had come to convert. Over 864 paired six-player Deity
+//! maps (Russia, Religion), stopping the walks converted 18% more rival cities
+//! by turn 125 (z 6.0 and 6.4 on two sets of maps) with wins level (414 to
+//! 418).
 //!
 //! The first [`ARMY_CEILING`] Apostles and [`SCOUT_CEILING`] Missionaries are
 //! kept; later ones spend the charge as before. A city of ours that needs
@@ -58,6 +66,10 @@ const HUNT_RADIUS: i32 = 10;
 
 /// This turn's reach for an Apostle on open ground.
 const HUNT_REACH: i32 = 4;
+
+/// How far an Apostle that still has charges to spread looks for prey: it
+/// takes a fight beside it and walks after nothing.
+const SPREADER_HUNT_RADIUS: i32 = 1;
 
 /// How near a city of ours a rival religious unit is on home ground, where
 /// every Apostle hunts it: the range a kill's pressure carries in Civ VI's
@@ -497,10 +509,17 @@ impl AdvancedAi {
     }
 
     /// The rival religious unit this hunter goes for: visible, of another
-    /// faith, within [`HUNT_RADIUS`], outside hostile land and one it beats.
+    /// faith, within `radius`, outside hostile land and one it beats.
     /// The weakest of those in this turn's reach, else the nearest. A home
     /// guard takes only prey on home ground.
-    fn army_prey(&self, g: &Game, pid: usize, uid: u32, home_only: bool) -> Option<Pos> {
+    fn army_prey(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        home_only: bool,
+        radius: i32,
+    ) -> Option<Pos> {
         let hunter = g.units.get(&uid)?;
         let faith = hunter.religion.as_deref()?;
         g.units
@@ -510,7 +529,7 @@ impl AdvancedAi {
                     && other.hp > 0
                     && g.rules.units[other.kind].class == "religious"
                     && other.religion.as_deref().is_some_and(|r| r != faith)
-                    && g.wdist(hunter.pos, other.pos) <= HUNT_RADIUS
+                    && g.wdist(hunter.pos, other.pos) <= radius
                     && !Self::hostile_land(g, pid, other.pos)
                     && (!home_only || Self::home_ground(g, pid, other.pos))
                     && self.battlefront_unit_visible(g, pid, other.id)
@@ -556,8 +575,9 @@ impl AdvancedAi {
 
     /// `last-charge-joins-the-army`, the Apostle: hunt, else escort. `None`
     /// for any unit the doctrine does not hold, and for an Apostle with
-    /// charges to spend and no prey, which spreads as usual: a Debater hunts
-    /// anywhere, any other Apostle of our faith only on home ground. An
+    /// charges to spend and no prey beside it, which spreads as usual: a
+    /// Debater takes that fight anywhere, any other Apostle of our faith only
+    /// on home ground. An
     /// Apostle on its kept charge always gets `Some`, so it never reaches
     /// the spread.
     pub(super) fn army_apostle_step(&self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
@@ -572,8 +592,13 @@ impl AdvancedAi {
             return None;
         }
         let home_only = !keeps && !debater;
+        let radius = if keeps {
+            HUNT_RADIUS
+        } else {
+            SPREADER_HUNT_RADIUS
+        };
         let here = unit.pos;
-        if let Some(prey) = self.army_prey(g, pid, uid, home_only) {
+        if let Some(prey) = self.army_prey(g, pid, uid, home_only, radius) {
             if g.wdist(here, prey) <= 1 {
                 let fought = g
                     .apply(

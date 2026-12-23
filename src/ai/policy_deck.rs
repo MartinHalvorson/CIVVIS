@@ -444,6 +444,7 @@ pub(crate) fn choose_conquest_dedications(
 /// this expensive counterfactual batch on worker-private game snapshots while
 /// retaining the serial candidate order and deck commit below.
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(super) fn policy_card_score(
     g: &mut Game,
     pid: usize,
@@ -663,7 +664,7 @@ impl CandidateEffectIndex {
         let mut mask = 0u128;
         let mut overflow = Vec::new();
         for effect in reads.effects() {
-            let id = Name::new(effect).id();
+            let id = effect.id();
             if let Some(&bit) = self.bit_by_id.get(&id) {
                 mask |= 1u128 << bit;
             } else if !self.overflow_ids.is_empty() && self.overflow_ids.contains(&id) {
@@ -1343,6 +1344,7 @@ fn score_classified_candidate(
 /// The trace costs one interned-name or one string comparison per policy
 /// question of one sweep the review runs anyway, and it is what lets
 /// [`policy_card_score`] answer a card without running a second one.
+#[cfg(test)]
 pub(super) fn reading_with_policy_trace(
     g: &Game,
     pid: usize,
@@ -1458,6 +1460,10 @@ pub(super) fn revise_policy_deck_with_bonus(
                     .threads()
                     .min(candidates.len())
                     .min(POLICY_SCORE_MAX_WORKERS);
+                let (effect_index, compiled_candidates) =
+                    CandidateEffectIndex::build(&g.rules, &candidates);
+                let effect_index = std::sync::Arc::new(effect_index);
+                let compiled_candidates = std::sync::Arc::new(compiled_candidates);
                 let states = (0..active).map(|_| g.clone()).collect::<Vec<_>>();
                 let weights = w.clone();
                 pool.map_stateful_limited(
@@ -1465,35 +1471,44 @@ pub(super) fn revise_policy_deck_with_bonus(
                     POLICY_SCORE_MAX_WORKERS,
                     states,
                     move |mut branch, indices| {
-                        // The branch is reused for all indices claimed by this
-                        // worker.  Compute the unchanged slate once, before the
-                        // candidate mutations begin, rather than once per card.
-                        // The trace is taken on the branch, so each worker records
-                        // its own and nothing crosses a thread.
-                        let (current_reading, reads) = reading_with_policy_trace(
-                            &branch,
-                            pid,
-                            &weights,
-                            net_maintenance,
-                            player_income,
-                        );
-                        indices
-                            .map(|index| {
-                                (
-                                    index,
-                                    policy_card_score(
-                                        &mut branch,
-                                        pid,
-                                        &weights,
-                                        &candidates[index],
-                                        current_reading,
-                                        &reads,
-                                        net_maintenance,
-                                        player_income,
-                                    ),
-                                )
-                            })
-                            .collect()
+                        let effect_index = std::sync::Arc::clone(&effect_index);
+                        let compiled_candidates = std::sync::Arc::clone(&compiled_candidates);
+                        branch.keeping_yields_across(|branch| {
+                            // The branch is reused for all indices claimed by this
+                            // worker. Compute the compiled baseline parts once per
+                            // worker before candidate mutations begin, matching the
+                            // sequential path bit-for-bit.
+                            let parts = ReadingParts::build(
+                                branch,
+                                pid,
+                                &weights,
+                                net_maintenance,
+                                player_income,
+                            );
+                            let current_reading = parts.reading(&weights);
+                            let compiled_parts = CompiledReadingParts::build(&parts, &effect_index);
+                            let mut stages = Vec::with_capacity(parts.cities.len());
+                            indices
+                                .map(|index| {
+                                    (
+                                        index,
+                                        policy_card_score_by_parts_compiled(
+                                            branch,
+                                            pid,
+                                            &weights,
+                                            &candidates[index],
+                                            &compiled_candidates[index],
+                                            &parts,
+                                            &compiled_parts,
+                                            current_reading,
+                                            net_maintenance,
+                                            player_income,
+                                            &mut stages,
+                                        ),
+                                    )
+                                })
+                                .collect()
+                        })
                     },
                 )
             }

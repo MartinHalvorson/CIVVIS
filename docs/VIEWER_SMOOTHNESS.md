@@ -1040,9 +1040,9 @@ at four zooms and at 1, 1.25 and 2 device pixels to one, ten in all are more tha
 6% of scale, so a zoom makes one in some thirty frames and not one a frame. A
 flat map turned under its camera is still blurred by the page.
 
-Left: the yield icons cast one blurred shadow a group (`drawYieldPlate`) when
-they are shown, which is not the default. The rule: no `shadowBlur` on the page's
-canvas in anything drawn every frame. Not measured: a whole game on the site.
+The yield icons cast one blurred shadow a group (`drawYieldPlate`) when they were
+shown, until "Tile yields are stamped" below. The rule: no `shadowBlur` on the
+page's canvas in anything drawn every frame. Not measured: a whole game on the site.
 
 ### Measuring on Windows
 
@@ -2615,6 +2615,41 @@ under a moving camera the ground differs from one painted from nothing in at mos
 
 `beta/globe_chart_test.py` holds each question to the canvas's own projection.
 
+## The chart pages wrote every number through a formatter (2026-12-23)
+
+A sweep of the site's other pages at quarter speed, each loaded in a fresh browser and
+then scrolled to its end and pressed all over. Nearly all of them showed themselves
+within 0.4 s and scrolled at 60 pictures a second. The slowest was Civ Analytics, and
+two thirds of its script was one line:
+
+```js
+const fmt = (n) => Number(n).toLocaleString("en-US");
+```
+
+In the browser that is about 0.05 ms a number at quarter speed, and the first one of a
+visit 20 to 35 ms while the language data loads. The page writes 4,384 numbers before it
+shows anything. A whole number's digits are grouped by a pattern now, which takes 1 to
+3 ms for all of them and writes the same text; anything else still goes to the browser.
+
+| quarter speed, medians of 5 loads | main content shown | longest freeze | numbers |
+|---|---|---|---|
+| Civ Analytics | 520 → 200 ms | 341 → 69 ms | 4,384 |
+| Tournaments | 604 → 280 ms | 168 → 87 ms | 1,747 |
+| General | 148 → 64 ms | 107 → under 50 ms | 1,330 |
+| Unreviewed charts | 248 → 228 ms | 142 → 117 ms | 1,907 |
+
+Of about 150 buttons, headings and folds pressed on five pages, five took over 50 ms to
+answer and one still does: a level on Unreviewed charts' Civs, 126 → 93 ms.
+
+- **Node does not show it.** There the same call takes 0.5 µs against 0.4 for a shared
+  `Intl.NumberFormat`. Measure in the browser.
+- **The simulator is clear of it.** Over 40 turns of a game nothing there called
+  `toLocaleString`.
+- Interpretability and Performance write 204 and 248 numbers, 8 to 14 ms, and are left
+  as they are.
+
+`beta/pages_draw_test.py` compares the text with the browser's own.
+
 ## Without a graphics processor (2026-12-23)
 
 A browser without graphics acceleration (a virtual machine, a remote desktop, a
@@ -2726,6 +2761,35 @@ to 30.
 
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.
+
+## A new border repaints its own tile (2026-12-23)
+
+In a spectated game a turn changes about twelve borders and two roads on the painted
+ground, and no land. For a border the tile was painted again together with every
+neighbour of its old and new owner, because a neighbour's edge changes too. That edge
+lies within the margin every patch has round its tile, so the tile's own patch already
+repaints it. On a lean page only the tile that changed hands is painted now
+(`planetGpuMapDirtyCells`); roads and changed land take their neighbours as before.
+
+| lean page, quarter speed | before | now |
+|---|---|---|
+| ground painted a turn, whole globe, worlds 5150 and 77 | .047 and .060 Mpx | .029 and .034 Mpx |
+| ground painted a turn at ×3, world 5150 | .51 Mpx | .28 and .35 Mpx |
+| map moves a second, whole globe, 5150 (5 pairs) and 77 (9 pairs) | 31.8 and 27.9 | 33.5 and 30.1 |
+| map moves a second at ×3, 5150 (5 pairs) and 77 (8 pairs) | 21.8 and 26.8 | 22.9 and 27.3 |
+
+A small gain, 2 to 8%. Four more pairs of world 77 were thrown away because the
+machine's load halved half-way through them.
+
+- **The pixels are the same.** The ground of six turns was compared with the same
+  ground painted afresh, at ×.35, ×.6, ×.85, ×1, ×1.6 and ×3. As many texels differ as
+  before, the soft edges of lines, except at ×.35, where a fifth more do.
+- **Full effects keep the neighbours.** There the graphics process paints the canvas,
+  and in a patch of 43 by 41 texels the thin light line along a border came out
+  fainter than in a large one: 405 texels round one tile at ×.85, in both runs that
+  watched it.
+
+`beta/globe_patches_test.py` holds which tiles are painted, on both kinds of page.
 
 ## A turn in two pictures (2026-12-23)
 
@@ -2911,3 +2975,61 @@ in the first frame.
 
 `beta/lean_page_test.py` holds that no picture is painted on the sheet, that each
 is laid in its own place, how many are made in a frame, and what stands in.
+
+## Tile yields are stamped (2026-12-23)
+
+With tile yields shown (Y, or the lens menu), every tile in view had its signs
+painted again on every frame: a plate for each kind with a blurred shadow of its
+own, the icons on it, a ring where the tile is worked, all cut to the tile. On the
+4 GB laptop a standard map seen whole, 1,757 tiles, was a slideshow. A turning
+globe, 1280 by 720 at 1.25, two passes in opposite orders; graphics is over an
+empty page:
+
+| tiles in view | page | before: graphics ms, frames a second, script ms | after |
+|---|---|---|---|
+| 1,757 | ordinary | +560, 1 to 2, 138 to 171 | +4.9, 60, 11 |
+| 1,757 | small computer | +229, 4, 144 to 158 | +4.9, 60, 11 |
+| 341 | ordinary | +180, 4 to 8, 25 to 55 | +4.3, 60, 5 |
+| 341 | small computer | +37, 21 to 23, 21 to 29 | +3.7, 60, 7 |
+
+The last row's "after" is on the page's own canvas, as it is for somebody playing;
+the other three are in the overlay, which runs for anyone watching. On the page's
+canvas the 341 tiles are +4.1 and 60 frames a second, and the 1,757 are +7.5 and
+33: there the page's own time, 20 ms, is what is left.
+
+There are only so many different clusters of signs on a map: a kind and how many
+of it. Each is painted once at a size, by the page's own painter, and laid on a
+sheet, and the tiles stamp it (`tileYieldSheet` in `web/assets/app_setup.js`). So
+is a ring of each size. What had to be got right:
+
+- **A clip a tile was four fifths of what was left.** 900 small clips are 31 ms of
+  the graphics process. A tile is cut only where its signs would leave it by more
+  than a pixel.
+- **Made as the time allows**, as flags are, all but the first of each cluster. That
+  one is made at the size of the nearest tile and stands in for the others. After
+  Y is pressed the first frame takes 35 to 80 ms with the whole map in view, and
+  the ones after it 8 to 46 until all are made, about a second.
+- **A small sheet was begun again on every frame.** At 1,024 pixels a side the
+  zoomed-in pictures did not fit, because a shelf was kept for every height. Heights
+  are now rounded, so there are few shelves, and the sheet grows to 2,048 once if it
+  must. A zoom from far to near in two seconds holds 52 to 56 frames a second.
+- **The rings are as fine as the signs.** Their line is a fifth of a pixel from far
+  out. At the page's own fineness they were blurred, and further from the reference
+  in every row.
+
+Against the same tiles painted at three times the resolution, the mean difference
+of an inked pixel in levels of 255, the painter's and then the stamps':
+
+| globe's radius | at 1 | at 1.25 | at 2 |
+|---|---|---|---|
+| 430 | 15.5, 8.3 | 12.8, 7.4 | 8.0, 5.8 |
+| 700 | 8.8, 8.1 | 8.8, 6.2 | 5.0, 5.1 |
+| 1,100 | 9.1, 5.1 | 5.0, 5.3 | 5.2, 3.4 |
+
+(At 2, twice the resolution.) The overlay's picture is the page canvas's to the
+level. One ring in some, from far out, is a little uneven round its line.
+
+The sheet takes 4 MB, or 16 once it has grown, twice where the overlay holds a
+copy, and is let go when yields are switched off. `?fx=full` paints them as before.
+`beta/tile_yield_sheet_test.py` holds all of this but the pixels. Not measured: a
+whole game on the site with yields shown.

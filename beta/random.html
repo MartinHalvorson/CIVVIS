@@ -1905,7 +1905,7 @@
       for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
       return node;
     };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     const pct1 = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(1) + "%");
     const games = (n) => fmt(n) + (n === 1 ? " game" : " games");
 
@@ -2245,7 +2245,7 @@
       if (text != null) node.textContent = text;
       return node;
     };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     // A share as Win Analytics prints it: whole percents from 10%, a
     // decimal under, "0%" for none, and "<0.1%" for a share that is not
     // nothing but rounds to it.
@@ -4817,7 +4817,7 @@
       for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
       return node;
     };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     // A share as the charts print it: whole percents from 10%, a decimal
     // under, "0%" for none, and "<0.1%" for a share that is not nothing but
     // rounds to it.
@@ -5204,7 +5204,7 @@
       return node;
     };
     const text = (value) => (value == null ? "" : String(value));
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     const pct1 = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(1) + "%");
     // A time in seconds, the unit the five percentiles are compared in: a
     // tenth under 100 seconds, whole seconds from there.

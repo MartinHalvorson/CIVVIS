@@ -11324,12 +11324,12 @@ function traceYieldPlate(signs, dx, dy) {
   cx.closePath();
 }
 
-function drawYieldPlate(signs, dx, dy) {
+function drawYieldPlate(signs, dx, dy, shadow = 1) {
   let r = 0;
   for (let i = 0; i < signs.length; i++) if (signs[i].r > r) r = signs[i].r;
   const lean = typeof leanEffects === "function" && leanEffects();
   cx.save(); cx.beginPath(); traceYieldPlate(signs, dx, dy);
-  if (!lean) { cx.shadowColor = YIELD_PLATE_SHADOW; cx.shadowBlur = Math.max(1.1, r * .3); cx.shadowOffsetY = Math.max(.35, r * .12); }
+  if (!lean) { cx.shadowColor = YIELD_PLATE_SHADOW; cx.shadowBlur = Math.max(1.1, r * .3) * shadow; cx.shadowOffsetY = Math.max(.35, r * .12) * shadow; }
   cx.fillStyle = YIELD_PLATE_FILL; cx.fill();
   if (!lean) { cx.shadowBlur = 0; cx.shadowOffsetY = 0; }
   cx.restore();
@@ -11417,43 +11417,49 @@ function drawYieldPip(kind, x, y, r, portion, label = "") {
   cx.restore();
 }
 
-function drawTileYields(t, x, y, worked, scale = cam.scale) {
-  if (scale < .5) return;
-  const full = tileYieldFull(t);
-  // At the far edge of the useful strategic range the pips yield just enough
-  // physical room to keep their silhouettes distinct rather than merging into
-  // a coloured barcode. Close in, ordinary yields remain small map signs;
-  // only the five-plus summary is intentionally a larger numbered badge.
-  const r = 4.4 * Math.pow(UI_K(), .24);
-  const rows = yieldPipLayout(full, r);
-  if (!rows.length) return;
-
+// Where a tile's signs go about its middle, each kind's cluster of them by its
+// own, and the room they take together; null where there are none.
+function tileYieldPlan(yields, r) {
+  const rows = yieldPipLayout(yields, r);
+  if (!rows.length) return null;
   // The first semantic row is Food/Production/Gold. Draw in reverse so the
   // optional science/culture/faith row sits immediately above that foundation.
   const visualRows = rows.slice().reverse();
   const rowGap = 2.7 * r / 4.4;
-  const totalHeight = visualRows.reduce((height, row, index) => height + row.height +
+  const height = visualRows.reduce((total, row, index) => total + row.height +
     (index ? rowGap : 0), 0);
-  const centerY = strategicYieldCenterY(y);
-  const widestRow = Math.max(...visualRows.map(row => row.width));
-  let top = centerY - totalHeight / 2;
-  cx.save();
-  if (worked) drawWorkedYieldRing(x, centerY, widestRow, totalHeight, r);
+  const middle = strategicYieldCenterY(0);
+  const clusters = [];
+  let top = middle - height / 2;
   for (const row of visualRows) {
-    let px = x - row.width / 2;
-    const cy = top + row.height / 2;
-    for (let index = 0; index < row.clusters.length; index++) {
-      const cluster = row.clusters[index];
-      const clusterX = px + cluster.width / 2;
-      drawYieldPlate(cluster.signs, clusterX, cy);
-      for (const sign of cluster.signs) {
-        drawYieldPip(sign.kind, clusterX + sign.x, cy + sign.y,
-          sign.r, sign.portion, sign.label);
-      }
-      px += cluster.width + (index + 1 < row.clusters.length ? row.gap : 0);
+    let px = -row.width / 2;
+    for (const cluster of row.clusters) {
+      clusters.push({kind:cluster.kind, signs:cluster.signs, x:px + cluster.width / 2, y:top + row.height / 2});
+      px += cluster.width + row.gap;
     }
     top += row.height + rowGap;
   }
+  return {clusters, middle, height, width:Math.max(...visualRows.map(row => row.width))};
+}
+// At the far edge of the useful strategic range the pips yield just enough
+// physical room to keep their silhouettes distinct rather than merging into
+// a coloured barcode. Close in, ordinary yields remain small map signs;
+// only the five-plus summary is intentionally a larger numbered badge.
+function tileYieldRadius() { return 4.4 * Math.pow(UI_K(), .24); }
+// A kind's plate and the signs on it. `shadow`: see `tileYieldSheet` (app_setup.js).
+function drawYieldCluster(signs, x, y, shadow = 1) {
+  drawYieldPlate(signs, x, y, shadow);
+  for (const sign of signs)
+    drawYieldPip(sign.kind, x + sign.x, y + sign.y, sign.r, sign.portion, sign.label);
+}
+function drawTileYields(t, x, y, worked, scale = cam.scale) {
+  if (scale < .5) return;
+  const r = tileYieldRadius(), plan = tileYieldPlan(tileYieldFull(t), r);
+  if (!plan) return;
+  cx.save();
+  if (worked) drawWorkedYieldRing(x, y + plan.middle, plan.width, plan.height, r);
+  for (const cluster of plan.clusters)
+    drawYieldCluster(cluster.signs, x + cluster.x, y + cluster.y);
   cx.restore();
 }
 
@@ -16215,8 +16221,11 @@ function planetGpuMapFaceSize(radius) {
 // A changed coast or a newly known tile can affect all its neighbours.
 // Two changes are much more common: a new border only changes the edges
 // of the old and new owners, and a road only connects to other roads.
+// The margin round the tile that changed hands takes in those edges, so a page
+// that paints its ground on the processor paints no more. With full effects the
+// neighbours stay: their thinnest lines came out fainter in a patch that small.
 function planetGpuMapDirtyCells(map, bake, frame) {
-  const tiles = state.map.tiles;
+  const tiles = state.map.tiles, exact = Boolean(map.soft) || typeof leanEffects === "function" && leanEffects();
   const dirty = new Set();
   const touch = (tileKey, tile, old) => {
     const index = map.cellIndex.get(tileKey);
@@ -16229,7 +16238,7 @@ function planetGpuMapDirtyCells(map, bake, frame) {
     for (const neighbour of map.cells[index].nbrs) {
       if (!all) {
         const across = TMAP.get(neighbour);
-        const sharesBorder = border && across?.owner != null &&
+        const sharesBorder = border && !exact && across?.owner != null &&
           (across.owner === tile.owner || across.owner === old.owner);
         if (!sharesBorder && !(road && hasRoad(across))) continue;
       }
@@ -22986,8 +22995,9 @@ function planetStrategicWeight(entry) {
   return Math.max(.125, Math.round(planetStrategicScale(entry) * 8) / 8);
 }
 
+const TILE_OUT_OF_SIGHT = .52;
 function planetStrategicAlpha(entry, visible, spectator) {
-  return spectator || visible.has(key(entry.tile.pos)) ? 1 : .52;
+  return spectator || visible.has(key(entry.tile.pos)) ? 1 : TILE_OUT_OF_SIGHT;
 }
 
 // A strategic glyph belongs to its ground even at the limb. Clipping it to the

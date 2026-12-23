@@ -310,6 +310,7 @@ impl Game {
         self.unit_unembarked_strength(unit)
             + self.ground_strength(unit, ground)
             + self.vs_bonus(unit.owner, owner)
+            + self.matchup_bonus_against_player(unit.owner, owner)
             + if unit.kind == "gaesatae" { 5.0 } else { 0.0 }
     }
 
