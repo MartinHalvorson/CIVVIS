@@ -561,6 +561,21 @@ def _then(rows: list[dict], every_core: list[dict]) -> None:
         record["throughput_then"] = _throughput(max(before, key=lambda run: str(run["taken"])))
 
 
+def _first(cell: dict | None, timed: list[dict]) -> dict | None:
+    """The first of the latency runs the record `cell` is one of, where it is
+    of an earlier day: its `median` game, its day and its machine, and how
+    many times as fast the record's median game is (`times`) and a turn of
+    it (`a_turn`, empty where a run has no such clock). The two differ where
+    the games have grown shorter."""
+    runs = [_latency(run) for run in timed]
+    first = min(runs, key=lambda run: run["taken"], default=None)
+    if not cell or not first or first["taken"] >= cell["taken"] or not first["median"] > cell["median"] > 0:
+        return None
+    turn = first["ms_per_turn"] / cell["ms_per_turn"] if first["ms_per_turn"] and cell["ms_per_turn"] else 0
+    return {**{key: first[key] for key in ("median", "taken", "machine")}, "times": speedup_timeline.times(first["median"] / cell["median"]),
+            "a_turn": speedup_timeline.times(turn) if turn > 1 else ""}
+
+
 def headless(source: pathlib.Path) -> dict | None:
     """The headless benchmark, for the page (operator 2026-12-09: "we should
     visibly benchmark headless game fastest latency and highest
@@ -584,7 +599,9 @@ def headless(source: pathlib.Path) -> dict | None:
     `latency` is the fastest game of all, with the `key` and `name` of its
     game and its `mode`, and `throughput` the most games a second of all,
     with its game's. `behind` is how much faster the simulator has become
-    since the latencies were timed (`_behind`), where it has."""
+    since the latencies were timed (`_behind`), where it has. `first` is the
+    standard game's first latency run, a seat at a time, where the record is
+    of a later day (`_first`)."""
     try:
         book = json.loads((source / HEADLESS).read_text(encoding="utf-8"))
         runs = [run for run in book["runs"] if isinstance(run, dict)]
@@ -592,7 +609,7 @@ def headless(source: pathlib.Path) -> dict | None:
             every_core = json.loads((source / GAMES_PER_MINUTE).read_text(encoding="utf-8"))["runs"]
         except (OSError, ValueError, KeyError, TypeError):
             every_core = []
-        rows, quickest, most, standard = [], None, None, []
+        rows, quickest, most, standard, first = [], None, None, [], None
         for setup in book["setups"]:
             key = setup["key"]
             row: dict = {"key": str(key), "name": str(setup["name"]), "about": str(setup.get("about") or ""),
@@ -602,6 +619,8 @@ def headless(source: pathlib.Path) -> dict | None:
                          and run.get("mode") == mode and float(run["fastest_seconds"]) > 0]
                 if timed:
                     row["latency"][mode] = _latency(min(timed, key=lambda run: float(run["fastest_seconds"])))
+                    if key == STANDARD and mode == MODES[0]:
+                        first = _first(row["latency"][mode], timed)
                     if quickest is None or row["latency"][mode]["seconds"] < quickest["seconds"]:
                         quickest = {"key": row["key"], "name": row["name"], "mode": mode, **row["latency"][mode]}
             counted = [run for run in runs if run.get("kind") == "throughput" and run.get("setup") == key]
@@ -623,6 +642,8 @@ def headless(source: pathlib.Path) -> dict | None:
         behind = _behind(rows, standard)
         if behind:
             shown["behind"] = behind
+        if first:
+            shown["first"] = first
         return shown
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
