@@ -1185,7 +1185,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         stand_in = (
             "const CITY_GLOW_BLUR = 7;\n"
             "let lean = true;\n"
-            "const leanEffects = () => lean;\n"
+            "const leanEffects = () => lean, unitFlagFineness = () => lean ? 1 : 0;\n"
             "let drawPlanetCityStamp = () => false;\n"
             "const painted = [], arcs = [], stamps = [];\n"
             "const makeCtx = (canvas) => { const stack = []; return {\n"
@@ -1287,7 +1287,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         stand_in = (
             "const CITY_GLOW_BLUR = 7;\n"
             "let lean = true;\n"
-            "const leanEffects = () => lean;\n"
+            "const leanEffects = () => lean, unitFlagFineness = () => lean ? 1 : 0;\n"
             "let drawPlanetCityStamp = () => false;\n"
             "let drawPlanetMiniCityStamp = () => false;\n"
             "const painted = [], arcs = [], stamps = [];\n"
