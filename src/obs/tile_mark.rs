@@ -265,14 +265,14 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    #[derive(Serialize, Clone)]
+    #[derive(serde::Serialize, Clone)]
     struct Yields {
         food: f64,
         gold: f64,
     }
 
     /// Each kind of field a tile has, the ones that are left out included.
-    #[derive(Serialize, Clone)]
+    #[derive(serde::Serialize, Clone)]
     struct Doc {
         sources: Option<Vec<f64>>,
         edges: [bool; 2],
