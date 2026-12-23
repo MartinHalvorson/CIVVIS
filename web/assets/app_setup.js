@@ -4485,6 +4485,7 @@ function planetGpuCloseShows(square, frame, margin = 0) {
 }
 function planetGpuCloseMake(gl, map, stage, want, radius) {
   const across = Math.floor(map.maxClose / PLANET_GPU_CLOSE_SLOT), lean = typeof leanEffects === "function" && leanEffects();
+  if (!(across > 0)) return null;
   const frame = {...stage, radius}, most = Math.min(lean ? PLANET_GPU_CLOSE_MOST_LEAN : PLANET_GPU_CLOSE_MOST, across * across), shown = side =>
     planetGpuMapSquares(side * PLANET_GPU_MAP_SQUARE).filter(square => planetGpuCloseShows(square, frame)).length;
   let side = planetGpuCloseSide(radius), count = shown(side);
