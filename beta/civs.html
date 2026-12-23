@@ -1229,7 +1229,7 @@
           </section>
           <section class="res-section rank-card" id="rank-civs-self" hidden aria-labelledby="rank-civs-self-title">
             <h3 class="rank-title" id="rank-civs-self-title">CIVVIS self-play</h3>
-            <p class="rank-sub">Win rate as each civ, every seat a CIVVIS AI agent. Par: 16.7%, one seat in six.</p>
+            <p class="rank-sub">Win rate as each civ<span data-rank-days></span>, every seat a CIVVIS AI agent. Par: 16.7%, one seat in six.</p>
             <ol class="rank-list"></ol>
             <button type="button" class="rank-more" hidden></button>
             <details class="fine">
@@ -2472,6 +2472,11 @@
         + plural(Math.round(selfCivs.seats / 6), "game", "games") + " sampled" + (selfCivs.from && selfCivs.to ? ", " + days(selfCivs) : "")
         + ". One seat in six wins, so a civ\u2019s par is 16.7%.";
       card.hidden = false;
+      // The newest week alone (`civs_page.recent_civs`).
+      if (selfCivs.from && selfCivs.to) {
+        card.querySelector("[data-rank-days]").textContent = ", " + days(selfCivs);
+        card.querySelector("[data-rank-note]").append(" Earlier games are left out: civs\u2019 rules and the AI have changed since.");
+      }
     }
     if (!document.getElementById("rank-civs").hidden || selfCivs) {
       document.getElementById("civ-civs").hidden = false;

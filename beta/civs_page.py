@@ -90,7 +90,8 @@ From the top:
   snapshot, `data/research/self_play_seats.json`, which `--self-play`
   rebuilds from the batch directories, and after the snapshot from the
   self-play hours on the ledger branch (`hour_batches`), a batch a week. A
-  self-play seat has no record of its pantheon or beliefs.
+  self-play seat has no record of its pantheon or beliefs. Its civs are
+  ranked on the newest week alone (`recent_civs`).
 - **civs**, the winningest civs against Deity: `home_rankings.civs`, off
   `results.jsonl` on the ledger branch, and beside it the self-play seats'
   civs (`self_play_civs`), at the bottom.
@@ -1709,8 +1710,9 @@ def self_play_snapshot(batches: pathlib.Path) -> dict:
     }
 
 
-def hour_batches(hours: list[dict], after: str | None) -> list[dict]:
-    """The self-play hours' seats past the snapshot, a batch a week.
+def hour_batches(hours: list[dict], after: str | None, by_day: bool = False) -> list[dict]:
+    """The self-play hours' seats past the snapshot, a batch a week, or a
+    batch a day with `by_day`.
 
     ⭐ WHY (2026-12-09). The snapshot is rebuilt by hand on the machine that
     plays the tournament, and was last on 2026-11-24: two weeks of about a
@@ -1736,7 +1738,7 @@ def hour_batches(hours: list[dict], after: str | None) -> list[dict]:
             continue
         if after and day.isoformat() <= after:
             continue
-        monday = (day - datetime.timedelta(days=day.weekday())).isoformat()
+        monday = (day if by_day else day - datetime.timedelta(days=day.weekday())).isoformat()
         week = weeks.setdefault(monday, {"batch": "hours-" + monday, "began": day.isoformat(), "ended": day.isoformat(), "seats": 0})
         week["began"], week["ended"] = min(week["began"], day.isoformat()), max(week["ended"], day.isoformat())
         week["seats"] += seats
@@ -1768,14 +1770,46 @@ def written_self_play(data: dict) -> str:
     return json.dumps(head, indent=1)[:-2] + ',\n "batches": [\n' + ",\n".join(lines) + "\n ]\n}\n"
 
 
-def self_play(snapshot: dict) -> dict | None:
+#: How far back the self-play civs are ranked, in days of the record, and the
+#: seats the ranking reaches further back for when those days hold fewer: a
+#: thousand a civ, 2.3 points either side of par.
+CIVS_DAYS = 7
+CIVS_SEATS = 50_000
+
+
+def recent_civs(batches: list[dict]) -> list[dict]:
+    """The batches the self-play civs are ranked on, oldest first: those that
+    ended in the record's last `CIVS_DAYS` days, and older ones one by one
+    until they hold `CIVS_SEATS` seats.
+
+    ⭐ WHY (2026-12-23). The ranking pooled every batch since 2026-10-09, and
+    a correction of a civ's rules is a step in its win rate: Mali won 19% of
+    its seats until its Mines followed Gathering Storm (#7326, 2026-12-13)
+    and 4% since, Gaul 20% then 10%, America 22% then 13% (#7119). Pooled,
+    the page said 8.3%, 13% and 15.5%, rates of no simulator that ever ran.
+    The days are the record's own, so a tournament that stops leaves its last
+    week standing, under its dates."""
+    held = sorted((b for b in batches if b.get("civs")), key=lambda b: (b["ended"], b["began"]), reverse=True)
+    if not held:
+        return []
+    first = (datetime.date.fromisoformat(held[0]["ended"]) - datetime.timedelta(days=CIVS_DAYS - 1)).isoformat()
+    kept: list[dict] = []
+    for batch in held:
+        if batch["ended"] < first and sum(seats for b in kept for seats, _ in b["civs"].values()) >= CIVS_SEATS:
+            break
+        kept.append(batch)
+    return kept[::-1]
+
+
+def self_play(snapshot: dict, by_day: list[dict] | None = None) -> dict | None:
     """What the page draws of the self-play seats: each batch's days and its
-    tallies of cities and religion, and the civs over every batch, best win
-    rate first (`[name, seats, wins]`, a tie going to the civ with more
-    seats). `None` when no batch has a tally."""
+    tallies of cities and religion, and the civs over the newest batches
+    (`recent_civs`, off `by_day` when the caller holds the hours a day at a
+    time), best win rate first (`[name, seats, wins]`, a tie going to the civ
+    with more seats). `None` when no batch has a tally."""
     batches = [b for b in snapshot.get("batches") or [] if any(k in b for k in ("city2", "city3", "religion"))]
     civs: dict[str, list[int]] = {}
-    held = [b for b in snapshot.get("batches") or [] if b.get("civs")]
+    held = recent_civs(by_day if by_day is not None else snapshot.get("batches") or [])
     for batch in held:
         for civ, (seats, wins) in batch["civs"].items():
             tally = civs.setdefault(civ, [0, 0])
@@ -1794,7 +1828,6 @@ def self_play(snapshot: dict) -> dict | None:
             "seats": sum(seats for seats, _ in civs.values()),
             "from": min((b["began"] for b in held), default=None),
             "to": max((b["ended"] for b in held), default=None),
-            "batches": len(held),
         }
         if civs
         else None,
@@ -1844,8 +1877,9 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
         snapshot = json.loads((source / SELF_PLAY).read_text(encoding="utf-8"))
         held = snapshot.get("batches") or []
         after = max((b["ended"] for b in held if isinstance(b.get("ended"), str)), default=None)
-        snapshot = {**snapshot, "batches": held + hour_batches(self_play_hours.lines(source) or [], after)}
-        out["self_play"] = self_play(snapshot)
+        hours = self_play_hours.lines(source) or []
+        out["self_play"] = self_play({**snapshot, "batches": held + hour_batches(hours, after)},
+                                     held + hour_batches(hours, after, by_day=True))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"civs_page: no self-play seats ({error})", file=sys.stderr)
     try:

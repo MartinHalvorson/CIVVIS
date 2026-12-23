@@ -155,11 +155,15 @@ class TheOrderOfThePage(unittest.TestCase):
             return json.loads(dev.evaluate("""(() => { const sort = {}, rows = () => [...document.querySelectorAll("#rank-civs .rank-row")].map((r) => [r.querySelector(".rank-n").textContent, r.querySelector(".rank-name").textContent]);
               for (const b of document.querySelectorAll("#rank-civs .civ-seg button")) { b.click(); sort[b.textContent] = [rows()[0], rows().pop()]; }
               return JSON.stringify({ say: document.querySelector("#rank-civs .civ-says").textContent, self: document.querySelector("#rank-civs-self .civ-says").textContent,
+                sub: document.querySelector("#rank-civs-self .rank-sub").textContent, note: document.querySelector("#rank-civs-self [data-rank-note]").textContent,
                 sort, first: document.querySelector("#rank-civs .rank-value").textContent, few: document.querySelectorAll("#rank-civs .is-few").length,
                 over: document.documentElement.scrollWidth - document.documentElement.clientWidth }); })()"""))
         seen = drawn(odds=0.0065, clear=[])
         self.assertEqual(seen["say"], "Some civs win more: the rates spread wider than luck gives. No one civ clearly leads.")
         self.assertEqual(seen["self"], "Poland wins most, 27%; Mali least, 8.3%.")
+        self.assertIn("as each civ, Dec 1\u20132, every seat", seen["sub"])
+        self.assertIn(" sampled, Dec 1\u20132. One seat in six wins", seen["note"])
+        self.assertTrue(seen["note"].endswith("Earlier games are left out: civs\u2019 rules and the AI have changed since."))
         # One game won is 100%, and leads no order: it stands last, unplaced.
         self.assertEqual(set(seen["sort"]), {"Win rate", "Surest", "Games"})
         for order, (first, last) in seen["sort"].items():
@@ -1223,9 +1227,9 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual(taken["batches"][0]["religion"], {"0": [1, 0], "1": [1, 1]})
         drawn = civs_page.self_play(taken)
         self.assertEqual([b["from"] for b in drawn["batches"]], ["2026-11-15", "2026-11-21"])
-        # The civs over every batch, best win rate first.
+        # The civs of both, best win rate first: too few seats to leave one out.
         self.assertEqual(drawn["civs"]["rows"], [["Rome", 3, 2], ["Greece", 2, 0]])
-        self.assertEqual((drawn["civs"]["seats"], drawn["civs"]["batches"]), (5, 2))
+        self.assertEqual(drawn["civs"]["seats"], 5)
 
     def test_the_self_play_hours_carry_the_seats_past_the_snapshot_a_batch_a_week(self):
         """2026-12-09: the snapshot stopped at 2026-11-24 while the
@@ -1259,8 +1263,39 @@ class TheSnapshots(unittest.TestCase):
                                                   "seats": 6, "religion": {"1": [6, 1]}, "civs": {"Rome": [6, 1]}}, *weeks]})
         self.assertEqual([(b["from"], b["to"]) for b in drawn["batches"]], [("2026-11-23", "2026-11-24"), ("2026-12-09", "2026-12-13")])
         self.assertIn(["Maya", 6, 1], drawn["civs"]["rows"])
-        self.assertEqual((drawn["civs"]["batches"], drawn["civs"]["to"]), (3, "2026-12-14"))
+        self.assertEqual((drawn["civs"]["from"], drawn["civs"]["to"]), ("2026-11-23", "2026-12-14"))
         self.assertEqual(civs_page.hour_batches([], after=None), [])
+        # A day at a time, for the civs.
+        days = civs_page.hour_batches(hours, after="2026-11-24", by_day=True)
+        self.assertEqual([(d["began"], d["ended"], d["seats"]) for d in days],
+                         [("2026-12-09", "2026-12-09", 12), ("2026-12-11", "2026-12-11", 6), ("2026-12-13", "2026-12-13", 6), ("2026-12-14", "2026-12-14", 6)])
+
+    def test_the_self_play_civs_are_ranked_on_the_newest_week(self):
+        """2026-12-23: pooled since October, the page said Mali won 8.3% of
+        its seats, ten days after a correction of its Mines took it from
+        about 19% to 4%."""
+        def batch(began, ended, seats, mali):
+            return {"batch": ended, "began": began, "ended": ended, "seats": seats, "religion": {"1": [seats, 1]},
+                    "civs": {"Mali": [seats // 2, mali], "Rome": [seats // 2, 5]}}
+        old, eve, first, last = (batch("2026-12-01", "2026-12-13", 40_000, 9000), batch("2026-12-16", "2026-12-16", 40_000, 7000),
+                                 batch("2026-12-17", "2026-12-17", 30_000, 600), batch("2026-12-23", "2026-12-23", 30_000, 500))
+        told = lambda *batches: [b["ended"] for b in civs_page.recent_civs(list(batches))]
+        # Seven days, the newest among them, whatever order they come in.
+        self.assertEqual(told(last, old, first, eve), ["2026-12-17", "2026-12-23"])
+        # Too few seats in them: back a batch at a time until there are enough.
+        thin = batch("2026-12-23", "2026-12-23", 6000, 100)
+        self.assertEqual(told(old, eve, thin), ["2026-12-13", "2026-12-16", "2026-12-23"])
+        self.assertEqual(told(old, eve, batch("2026-12-23", "2026-12-23", 10_000, 100)), ["2026-12-16", "2026-12-23"])
+        # The record's days and not the clock's: a stopped tournament keeps its last week.
+        self.assertEqual(told(old), ["2026-12-13"])
+        self.assertEqual(civs_page.recent_civs([]), [])
+        self.assertEqual(civs_page.recent_civs([{"batch": "x", "began": "2026-12-23", "ended": "2026-12-23", "seats": 6}]), [])
+        # The cities and the religions keep every batch.
+        drawn = civs_page.self_play({"batches": [old, eve, first, last]})
+        self.assertEqual(len(drawn["batches"]), 4)
+        self.assertEqual(drawn["civs"], {"rows": [["Mali", 30_000, 1100], ["Rome", 30_000, 10]], "seats": 60_000, "from": "2026-12-17", "to": "2026-12-23"})
+        # Off the days, when the caller holds them.
+        self.assertEqual(civs_page.self_play({"batches": [old]}, [last, first])["civs"], drawn["civs"])
 
     def test_the_committed_snapshots_hold_what_the_page_reads(self):
         marks = json.loads((ROOT / civs_page.MARKS).read_text(encoding="utf-8"))
