@@ -78,7 +78,7 @@ pub(super) struct HostMoveRefusals {
     /// `sell`/`buy` in a later frame therefore cannot be a new deal request.
     same_turn_deal_orders: std::collections::BTreeSet<i64>,
     /// `CivvisMuseumSwaps.lastTurn` allows at most one Great Work transfer
-    /// (`museum_swap` or `palace_rehang`) per turn across all replan frames.
+    /// per turn across all replan frames, including an evacuation.
     same_turn_museum_swap_sent: bool,
     /// A release on the opening board can reflect changes since last turn.
     /// Only a focus tried and released in this turn tests today's workers.
@@ -291,7 +291,10 @@ impl HostMoveRefusals {
                 }
             }
 
-            if matches!(order.kind, "museum_swap" | "palace_rehang") {
+            if matches!(
+                order.kind,
+                "writing_evacuation" | "museum_swap" | "palace_rehang"
+            ) {
                 if self.same_turn_museum_swap_sent {
                     dropped += 1;
                     return false;
@@ -969,6 +972,51 @@ mod prophet_tests;
 #[cfg(test)]
 mod museum_swap_tests {
     use super::*;
+
+    #[test]
+    fn writing_evacuation_shares_the_turn_with_art_and_palace_moves() {
+        let mut refusals = HostMoveRefusals::default();
+        let mut ours = std::collections::BTreeMap::new();
+        let mut state = civvis::mirror::StateSnapshot {
+            turn: 191,
+            ..Default::default()
+        };
+        let transfer = |kind, city| Order {
+            kind,
+            subject: Some(10),
+            verb: Some("GREATWORK_A".to_string()),
+            pos: Some((city, 0)),
+        };
+        let mut batch = vec![
+            transfer("writing_evacuation", 20),
+            transfer("writing_evacuation", 30),
+            transfer("palace_rehang", 40),
+            transfer("museum_swap", 50),
+        ];
+        assert_eq!(
+            refusals.suppress_same_turn_replays(&mut batch, &state, &mut ours),
+            3
+        );
+        assert_eq!(batch[0].kind, "writing_evacuation");
+        assert_eq!(batch[0].pos, Some((20, 0)));
+        state.frame = 1;
+        let mut later = vec![transfer("writing_evacuation", 30)];
+        assert_eq!(
+            refusals.suppress_same_turn_replays(&mut later, &state, &mut ours),
+            1
+        );
+        state.turn += 1;
+        state.frame = 0;
+        let mut next = vec![
+            transfer("museum_swap", 50),
+            transfer("writing_evacuation", 20),
+        ];
+        assert_eq!(
+            refusals.suppress_same_turn_replays(&mut next, &state, &mut ours),
+            1
+        );
+        assert_eq!(next[0].kind, "museum_swap");
+    }
 
     #[test]
     fn suppress_same_turn_replays_caps_museum_transfers_to_one_per_turn() {
