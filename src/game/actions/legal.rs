@@ -729,24 +729,14 @@ impl Game {
                     .iter()
                     .any(|player| player.religion_beliefs.contains(&belief))
             };
-            let has_enhancer = p
-                .religion_beliefs
-                .iter()
-                .any(|belief| self.rules.beliefs.enhancer.contains_key(belief));
-            let has_worship = p
-                .religion_beliefs
-                .iter()
-                .any(|belief| self.rules.beliefs.worship.contains_key(belief));
-            for &belief in self
-                .rules
-                .beliefs
+            let beliefs = &self.rules.beliefs;
+            for &belief in beliefs
                 .enhancer
                 .keys()
-                .chain(self.rules.beliefs.worship.keys())
+                .chain(beliefs.worship.keys())
+                .chain(beliefs.founder.keys())
                 .filter(|belief| {
-                    !taken(**belief)
-                        && ((!has_enhancer && self.rules.beliefs.enhancer.contains_key(*belief))
-                            || (!has_worship && self.rules.beliefs.worship.contains_key(*belief)))
+                    !taken(**belief) && self.belief_class_open(&p.religion_beliefs, belief)
                 })
             {
                 acts.push(Action::EvangelizeBelief { unit: uid, belief });
@@ -3482,7 +3472,14 @@ impl Game {
                     .any(|o| o.religion_beliefs.iter().any(|x| x == b))
             };
             for fo in self.rules.beliefs.follower.keys().filter(|b| !taken(b)) {
-                for fu in self.rules.beliefs.founder.keys().filter(|b| !taken(b)) {
+                let beliefs = &self.rules.beliefs;
+                for fu in beliefs
+                    .founder
+                    .keys()
+                    .chain(beliefs.enhancer.keys())
+                    .chain(beliefs.worship.keys())
+                    .filter(|b| !taken(b))
+                {
                     acts.push(Action::FoundReligion {
                         follower: *fo,
                         founder: *fu,
