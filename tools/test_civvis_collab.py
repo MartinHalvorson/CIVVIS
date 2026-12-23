@@ -690,6 +690,30 @@ class ShipResumeTests(unittest.TestCase):
             expected_error="required checks failed: collaboration-policy")
         calls["explain_failed_checks"].assert_called_once_with(failed)
 
+    def test_a_wait_for_a_runner_does_not_use_up_the_budget(self):
+        """10 of 17 green pull requests outlasted it on 2026-12-23."""
+        for status in ("QUEUED", "IN_PROGRESS"):
+            with self.subTest(status=status):
+                waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+                next(row for row in waiting if row["name"] == "cargo-test")["status"] = status
+                calls = self.run_ship(rollups=[waiting] * 5 + [self.policy_rows("SUCCESS")],
+                                      timeout_seconds=30)
+                self.assertEqual(calls["elapsed"], 100)
+                calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_a_check_nobody_started_still_uses_up_the_budget(self):
+        absent = [row for row in self.policy_rows("SUCCESS") if row["name"] != "cargo-test"]
+        calls = self.run_ship(rollups=[absent] * 4, timeout_seconds=30,
+                              expected_error=r"timed out waiting for required checks \(cargo-test\)")
+        self.assertEqual(calls["elapsed"], 40)
+
+    def test_a_check_that_is_queued_for_ever_is_not_watched_for_ever(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        with mock.patch.object(collab, "SHIP_WATCH_LIMIT_SECONDS", 90):
+            calls = self.run_ship(rollups=[waiting] * 7, timeout_seconds=30,
+                                  expected_error="timed out waiting for required checks")
+        self.assertEqual(calls["elapsed"], 100)
+
     def test_observation_timeout_does_not_dispatch_a_retry(self):
         calls = self.run_ship(rollups=[self.policy_rows()] * 2, timeout_seconds=10,
             expected_error="timed out")
