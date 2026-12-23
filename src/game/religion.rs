@@ -1361,7 +1361,7 @@ impl Game {
     /// It also takes the attacker's Holy Ground back out: in 346 previews
     /// from 2026-11-05 to 11-09 the term appears on 79 defenders and on no
     /// attacker, including attackers standing on their own faith's land.
-    pub(crate) fn theological_exchange_with_host_edge(
+    pub fn theological_exchange_with_host_edge(
         &self,
         uid: u32,
         target: Pos,
