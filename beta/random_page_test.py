@@ -1079,13 +1079,13 @@ class Drawn(InChrome):
             const table = document.getElementById("res-summary"), box = table.closest(".res-scroll");
             for (let at = box; at; at = at.parentElement) at.hidden = false;
             const row = table.tBodies[0].insertRow();
-            for (const text of ["Science", "634", "73.5%", "619", "15", "186", "191\u2013195", "\u2014", "55.0%", "210", "\u2014"]) row.insertCell().textContent = text;
+            for (const text of ["Science", "634", "73.5%", "619", "186", "15", "190", "\u2014", "55.0%", "210", "\u2014"]) row.insertCell().textContent = text;
             {self.SETTLED}
             return JSON.stringify(({self.TABLE})(box)); }})()"""))
         self.assertLessEqual(hidden, 1)
         self.assertTrue(stacked)
         self.assertEqual([[group, name] for group, name, _ in rows[0]], [
-            ["", ""], ["CIVVIS vs Lv 8 Deity AI", "Games"], ["", "Share"], ["", "Deity AI won"], ["", "CIVVIS won"], ["", "Median turn"], ["", "Busiest span"],
+            ["", ""], ["CIVVIS vs Lv 8 Deity AI", "Games"], ["", "Share"], ["", "Deity AI won"], ["", "Median turn"], ["", "CIVVIS won"], ["", "Median turn"],
             # Its own first figure is one there is nothing to say of.
             ["CIVVIS self-play", "Share"], ["", "Median turn"]])
 
@@ -1214,6 +1214,92 @@ class CitiesSaid(InChrome):
             time.sleep(0.1)
         self.assertEqual(said, ["With 8 or more cities at turn 100, the Science seat won 25% and the Religious seat won 25%;"
                                 " with under six, 5% and 5%.", "is-bare"])
+
+
+class VictoryTiming(InChrome):
+    """When each side's victories land. Until 2026-12-23 one line held
+    CIVVIS's wins against the AI and the AI's own: at Deity 434 of its 442
+    Science victories were the AI's, and 58 of its 59 Diplomatic ones ours."""
+
+    @classmethod
+    def record(cls) -> dict:
+        return {"games": None, "self_play": None}
+
+    @staticmethod
+    def endings() -> dict:
+        import research_page
+        ai = {"day": "2026-12-20", "games": 100,
+              "turns": {"science": {180: 30, 190: 28, 195: 2}, "diplomatic": {150: 10, 171: 20}, "culture": {120: 1, 168: 1}, "religious": {160: 8}},
+              "won": {"science": {195: 2}, "diplomatic": {150: 10, 171: 20}, "religious": {160: 5}}}
+        # Four Science wins in a thousand of self-play's come at turn 40: too
+        # few to open every panel there.
+        own = {"day": "2026-12-20", "games": 1000, "turns": {"science": {40: 4, 210: 996}}}
+        return {"turns": 250, "victories": research_page.VICTORIES, "level": 8, "self_play_taken": "2026-12-20",
+                "self_play": {"windows": {"7": research_page.window([own], 7)}},
+                "levels": {"8": {"windows": {"30": research_page.window([ai], 30), "all": research_page.window([ai], None)}}}}
+
+    LOOK = """(() => { const panels = [...document.querySelectorAll("#res-timing .res-panel")];
+      return document.readyState !== "complete" || !location.href.endsWith("timing.html?%d") || panels.length < 6 ? null : {
+        says: document.getElementById("res-each-says").textContent,
+        panels: Object.fromEntries(panels.map((panel) => [panel.querySelector("h3").textContent, {
+          facts: [...panel.querySelectorAll("dd")].map((line) => line.textContent),
+          lines: [...panel.querySelectorAll('path[fill="none"]')].map((line) => Boolean(line.getAttribute("stroke-dasharray"))),
+          marks: panel.querySelectorAll(".res-game").length, turns: [...panel.querySelectorAll("text")].map((label) => label.textContent).filter((said) => !said.endsWith("%%")) }])),
+        table: [...document.querySelectorAll("#res-summary tbody tr")].map((row) => [...row.cells].slice(0, 7).map((cell) => cell.textContent)),
+        wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth] }; })()"""
+
+    def look(self, width: int) -> dict:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        import research_page
+        page = self.stage / "timing.html"
+        page.write_text(research_page.fill(PAGE, self.endings()), encoding="utf-8")
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        self.dev.call("Page.navigate", {"url": page.as_uri() + f"?{width}"})
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(self.LOOK % width)
+                if seen:
+                    return seen
+            time.sleep(0.05)
+        self.fail(f"the page never drew its victories ({self.dev.console[-5:]})")
+
+    def test_each_side_s_wins_are_its_own_line(self):
+        for width in (1440, 320):
+            seen = self.look(width)
+            self.assertEqual(seen["says"], "Median turn of a win: CIVVIS Diplomatic 171; Deity AI Science 180.", width)
+            science, diplomatic = seen["panels"]["Science"], seen["panels"]["Diplomatic"]
+            self.assertEqual(science["facts"], ["CIVVIS won: 2 (2.0%) \u00b7 median turn 195", "Deity AI won: 58 (58%) \u00b7 median turn 180",
+                                                "Self-play: 1,000 (100%) \u00b7 median turn 210"], width)
+            # Self-play's line and the AI's, dashed; our two wins are two marks.
+            self.assertEqual((science["lines"], science["marks"]), ([False, True], 2), width)
+            self.assertEqual(diplomatic["facts"], ["CIVVIS won: 30 (30%) \u00b7 median turn 171", "Deity AI won: none in 100 games",
+                                                   "Self-play: none in 1,000 games"], width)
+            self.assertEqual((diplomatic["lines"], diplomatic["marks"]), ([False], 0), width)
+            self.assertEqual(seen["panels"]["Score"]["facts"][0], "CIVVIS won: none in 100 games", width)
+            self.assertLessEqual(seen["wide"][0], seen["wide"][1], width)
+
+    def test_a_side_with_few_games_is_never_a_line(self):
+        religious = self.look(1440)["panels"]["Religious"]
+        # Five of ours and three of theirs, all on turn 160: four marks of a
+        # turn's games at most, then the count in words.
+        self.assertEqual((religious["lines"], religious["marks"]), ([], 7))
+        self.assertEqual(religious["facts"][:2], ["CIVVIS won: 5 (5.0%) \u00b7 median turn 160", "Deity AI won: 3 (3.0%) \u00b7 median turn 160"])
+
+    def test_the_panels_share_an_axis_that_opens_where_games_end(self):
+        # The first marked game ended on turn 120; four games of self-play's
+        # thousand on turn 40 do not empty half of every panel.
+        panels = self.look(1440)["panels"]
+        for name in ("Science", "Diplomatic", "Culture", "Religious"):
+            self.assertEqual([turn for turn in panels[name]["turns"] if turn != "0"][0], "100", name)
+            self.assertEqual(panels[name]["turns"][-1], "250", name)
+
+    def test_the_table_s_medians_stand_by_the_side_they_are_of(self):
+        rows = {row[0]: row[1:] for row in self.look(1440)["table"]}
+        self.assertEqual(rows["Science"], ["60", "60.0%", "58", "180", "2", "195"])
+        self.assertEqual(rows["Diplomatic"], ["30", "30.0%", "0", "\u2014", "30", "171"])
+        self.assertEqual(rows["Domination"], ["0", "0.0%", "\u2014", "\u2014", "\u2014", "\u2014"])
 
 
 class ScreensDrawn(InChrome):
