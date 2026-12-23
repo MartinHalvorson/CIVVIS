@@ -698,7 +698,7 @@
   .rnd-civs .car-row.is-better { --ink: #7fb8f5; }
   .rnd-civs .car-row.is-worse { --ink: #e8906a; }
   @media (max-width: 520px) { .rnd-civs .car-row { grid-template-columns: minmax(0, 1fr) 48px; } .rnd-civs .car-row .scr-name { grid-column: 1 / -1; } .rnd-civs .car-row.is-head > span:first-child { display: none; } }
-  .rnd-civs .scr-luck, .rnd-civs .scr-few { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  .rnd-civs .scr-few { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
   .rnd-civs .scr-few b { color: var(--text); font-weight: 600; }
   .rnd-civs .scr-all { display: none; margin: 10px 0 0; padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px/1.2 var(--sans); cursor: pointer; }
   /* On a phone the newest six, and the rest at a press. */
@@ -1493,7 +1493,7 @@
         </section>
         <section class="res-section" id="civ-screens" aria-labelledby="civ-screens-title">
           <h3 class="rank-title" id="civ-screens-title">Live screens, gene by gene</h3>
-          <p class="rank-sub" id="civ-screens-sub">What each gene changed, on less off, in live games dealt it at random. Bars are 95% ranges: blue is better for CIVVIS, orange worse, grey could be luck. Dashed: the gain sought.</p>
+          <p class="rank-sub" id="civ-screens-sub"><b class="civ-gap-says" id="civ-screens-says">Did any gene help?</b> What each changed, on less off, in live games dealt it at random. Bar: 95% range, blue better for CIVVIS, orange worse. Dashed: the gain sought.</p>
           <div id="civ-screens-grid"></div>
           <p class="civ-none" id="civ-screens-none" hidden></p>
           <details class="fine">
@@ -4228,7 +4228,15 @@
     // +0.5 (-10 to +11).
     const SEAT_GENES = [["religion-seat-", "Religious"], ["science-seat-", "Science"], ["culture-seat-", "Culture"],
       ["diplo-seat-", "Diplomatic"], ["domination-seat-", "Domination"], ["score-seat-", "Score"]];
+    // How many standard errors out one of `n` ranges must stand to be clear
+    // with all of them compared at once, a twentieth shared among them (the
+    // normal's quantile, Abramowitz and Stegun 26.2.23; civs.html has it too).
+    const clearOf = (n) => {
+      const t = Math.sqrt(-2 * Math.log(0.025 / n));
+      return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
+    };
     const screens = () => {
+      answer("civ-screens-says", "");
       const grid = document.getElementById("civ-screens-grid");
       const none = document.getElementById("civ-screens-none");
       const figures = document.getElementById("civ-screens-figures");
@@ -4406,10 +4414,10 @@
       // each arm was drawn by itself and the reader took one from the other,
       // four of the six rows shown being screens of a few games.
       const FIGURES = [
-        { name: "Games won", key: "won", unit: " points", good: 1, step: 10, digits: 1, worth: WORTH, say: (f) => Math.round(f.value) + "% of " + fmt(f.n) },
-        { name: "Invaded before turn 100", key: "invaded", unit: " points", good: -1, step: 10, digits: 1, say: (f) => Math.round(f.value) + "% of " + fmt(f.n) },
-        { name: "Cities at turn 50", key: "cities", unit: "", good: 1, step: 0.5, digits: 1, say: (f) => f.value.toFixed(1) + " over " + plural(f.n, "game", "games") },
-        { name: "Science at turn 100", key: "science", unit: " a turn", good: 1, step: 10, digits: 1, say: (f) => Math.round(f.value) + " over " + plural(f.n, "game", "games") },
+        { name: "Games won", key: "won", unit: " points", good: 1, step: 10, digits: 1, worth: WORTH, say: (f) => Math.round(f.value) + "% of " + fmt(f.n), did: ["won more", "won less"] },
+        { name: "Invaded before turn 100", key: "invaded", unit: " points", good: -1, step: 10, digits: 1, say: (f) => Math.round(f.value) + "% of " + fmt(f.n), did: ["was invaded more", "was invaded less"] },
+        { name: "Cities at turn 50", key: "cities", unit: "", good: 1, step: 0.5, digits: 1, say: (f) => f.value.toFixed(1) + " over " + plural(f.n, "game", "games"), did: ["had more cities", "had fewer cities"] },
+        { name: "Science at turn 100", key: "science", unit: " a turn", good: 1, step: 10, digits: 1, say: (f) => Math.round(f.value) + " over " + plural(f.n, "game", "games"), did: ["had more science", "had less science"] },
       ];
       const signed = (v, digits) => { const s = Math.abs(v).toFixed(digits); return Number(s) === 0 ? s : (v > 0 ? "+" : "−") + s; };
       const read = (g) => g.seat || g;
@@ -4432,7 +4440,7 @@
         list.push(head);
       }
       let ranges = 0, clear = 0;
-      const older = [], NEWEST = 6;
+      const seen = [], older = [], NEWEST = 6;
       for (const [place, g] of told.entries()) {
         const r = read(g), line = row(false), name = el("div", "scr-name", g.name), said = verdict(r);
         name.append(el("small", /^won more|^invaded less/.test(said) ? "is-better" : /^won less|^invaded more/.test(said) ? "is-worse" : "", said),
@@ -4452,6 +4460,7 @@
             ranges += 1;
             const side = f.lo > 0 ? fig.good : f.hi < 0 ? -fig.good : 0;
             if (side) { clear += 1; cell.classList.add(side > 0 ? "is-better" : "is-worse"); }
+            seen.push({ gene: g.name, did: fig.did[f.value > 0 ? 0 : 1], z: 1.96 * Math.abs(f.value) / (f.hi - f.value) });
             const range = el("u"), dot = el("em");
             range.style.setProperty("--from", at(f.lo) + "%");
             range.style.setProperty("--wide", at(f.hi) - at(f.lo) + "%");
@@ -4476,9 +4485,17 @@
         });
         list.push(all);
       }
+      // The answer. One range in twenty leaves zero by luck, so a gene is
+      // named only for one that would stand out were every range here luck
+      // (a twentieth shared among them all), and the rest are counted
+      // against what luck gives.
       if (ranges) {
-        list.push(el("p", "scr-luck", "Of the " + fmt(ranges) + " ranges drawn, " + fmt(clear) + (clear === 1 ? " leaves" : " leave") + " zero. With no gene doing anything, about "
-          + fmt(Math.max(1, Math.round(ranges / 20))) + " would."));
+        const out = clearOf(ranges), sure = seen.filter((one) => one.z > out).sort((a, b) => b.z - a.z);
+        const lucky = fmt(Math.max(1, Math.round(ranges / 20)));
+        const counts = fmt(clear) + " of " + fmt(ranges) + " ranges " + (clear === 1 ? "leaves" : "leave") + " zero, and luck alone gives about " + lucky + ".";
+        answer("civ-screens-says", (sure.length
+          ? "Beyond luck: " + sure.slice(0, 3).map((one) => one.gene + " " + one.did).join(", ") + (sure.length > 3 ? " and " + fmt(sure.length - 3) + " more" : "") + ". "
+          : "No gene has clearly helped or hurt. ") + counts.charAt(0).toUpperCase() + counts.slice(1));
       }
       if (thin.length) {
         const few = el("p", "scr-few");

@@ -1910,7 +1910,7 @@ class ScreensDrawn(InChrome):
               cells: [...row.querySelectorAll(".scr-cell")].map((cell) => ({ value: cell.querySelector("span").textContent,
                 side: cell.classList.contains("is-better") ? 1 : cell.classList.contains("is-worse") ? -1 : 0,
                 tip: cell.querySelector(".scr-track").dataset.tipValue, text: cell.querySelector(".scr-track").dataset.tipText })) })),
-            luck: box.querySelector(".scr-luck").textContent, few: box.querySelector(".scr-few").textContent,
+            says: document.getElementById("civ-screens-says").textContent, few: box.querySelector(".scr-few").textContent,
             wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth] }; })()""" % width
         deadline = time.time() + 20
         while time.time() < deadline:
@@ -1970,8 +1970,9 @@ class ScreensDrawn(InChrome):
         self.assertEqual((war["cells"][1]["value"], war["cells"][1]["side"], war["said"][0]), ("+37.5", -1, "invaded more"))
         ranges = [cell for row in seen["rows"] for cell in row["cells"] if cell["tip"]]
         clear = sum(cell["side"] != 0 for cell in ranges)
-        self.assertEqual(seen["luck"], f"Of the {len(ranges)} ranges drawn, {clear} leave zero. "
-                                       f"With no gene doing anything, about {round(len(ranges) / 20)} would.")
+        # The answer stands over the chart, the widest from zero first.
+        self.assertEqual(seen["says"], "Beyond luck: helps had more science, invites-war was invaded more, helps won more. "
+                                       f"{clear} of {len(ranges)} ranges leave zero, and luck alone gives about {round(len(ranges) / 20)}.")
         self.assertEqual(seen["few"], "Too few games to tell: a-few-games (4 off, 6 on).")
 
     def test_a_phone_shows_the_newest_six_and_the_rest_at_a_press(self):
@@ -1983,6 +1984,29 @@ class ScreensDrawn(InChrome):
         self.drawn(390)
         self.dev.evaluate("document.querySelector('#civ-screens-grid .scr-all').click()")
         self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-screens-grid .scr-row')].filter((row) => row.offsetHeight).length"), 7)
+
+
+class ScreensOfLuck(InChrome):
+    """One range in twenty leaves zero by luck, and is no gene's doing."""
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = [[8, 1, 1, int(i < 6), 20, 0, 60 if i < (32 if arm and not place else 20) else 0, 3 + i % 3, place + 1, arm, 50 + i % 5]
+                for place in range(5) for arm in (0, 1) for i in range(80)]
+        return {"games": {"fields": ScreensDrawn.FIELDS, "first": "2026-11-02", "names": [], "screens": [f"nothing-{i}" for i in range(5)], "rows": rows,
+                          "finished": {"8": len(rows)}, "level": 8, "targets": ["Science", "Religious"]}, "self_play": None}
+
+    def test_the_answer_names_no_gene_for_one_range_in_twenty(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Page.navigate", {"url": self.address})
+        deadline, seen = time.time() + 20, None
+        while time.time() < deadline and not seen:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate("""(() => { const orange = document.querySelectorAll("#civ-screens-grid .scr-cell.is-worse").length;
+                  return document.readyState === "complete" && orange ? [orange, document.getElementById("civ-screens-says").textContent] : null; })()""")
+            time.sleep(0.05)
+        self.assertEqual(seen, [1, "No gene has clearly helped or hurt. 1 of 20 ranges leaves zero, and luck alone gives about 1."])
 
 
 if __name__ == "__main__":
