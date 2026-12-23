@@ -1,26 +1,33 @@
 -- What a space race needs. The game's own AI researches everything: 16 of 19
 -- recorded science winners held all 77 technologies when they won, and the
 -- launches up to Mars rest on 55 of them, half the total cost. So a rival on an
--- expensive technology that no launch needs is put on the cheapest one that a
--- launch does. This is the choice a player makes on the research screen: only a
--- technology the game lets this rival research now, and nothing is given.
-local marsTechs
+-- expensive technology that the next launch does not need is put on the cheapest
+-- one that it does. This is the choice a player makes on the research screen:
+-- only a technology the game lets this rival research now, and nothing is given.
+--
+-- One launch at a time, Rocketry first: the spaceport takes about 14 turns, and
+-- the later launches' technologies are finished meanwhile.
+local launches
 local function toMars()
-    if marsTechs then return marsTechs end
-    local before, found = {}, {}
+    if launches then return launches end
+    local before, stages = {}, {}
     for row in GameInfo.TechnologyPrereqs() do
         before[row.Technology] = before[row.Technology] or {}
         table.insert(before[row.Technology], row.PrereqTech)
     end
-    local function need(name)
-        local info = GameInfo.Technologies[name]
-        if not info or found[info.Index] then return end
-        found[info.Index] = info
-        for _, prereq in ipairs(before[name] or {}) do need(prereq) end
+    for _, launch in ipairs({"TECH_ROCKETRY", "TECH_SATELLITES", "TECH_NANOTECHNOLOGY"}) do
+        local found = {}
+        local function need(name)
+            local info = GameInfo.Technologies[name]
+            if not info or found[info.Index] then return end
+            found[info.Index] = info
+            for _, prereq in ipairs(before[name] or {}) do need(prereq) end
+        end
+        need(launch)
+        table.insert(stages, found)
     end
-    for _, name in ipairs({"TECH_ROCKETRY", "TECH_SATELLITES", "TECH_NANOTECHNOLOGY"}) do need(name) end
-    marsTechs = found
-    return found
+    launches = stages
+    return stages
 end
 
 -- The Future Era's prerequisites are drawn for each game and hidden until a
@@ -33,15 +40,19 @@ local function pastMars(id)
     return found
 end
 
+local function nextLaunch(id, techs)
+    for _, stage in ipairs(toMars()) do
+        for index in pairs(stage) do
+            if not techs:HasTech(index) then return stage end
+        end
+    end
+    return pastMars(id)
+end
+
 -- Early technologies are cheap and feed growth. They stay the AI's own choice.
 local expensiveTech = 1000
 local function researchOrder(id, techs)
-    local needed, missing = toMars(), false
-    for index in pairs(needed) do
-        if not techs:HasTech(index) then missing = true break end
-    end
-    if not missing then needed = pastMars(id) end
-    local now = techs:GetResearchingTech()
+    local needed, now = nextLaunch(id, techs), techs:GetResearchingTech()
     local current = now and now >= 0 and GameInfo.Technologies[now]
     if current and (needed[now] or current.Cost < expensiveTech) then return nil end
     local best
@@ -49,7 +60,7 @@ local function researchOrder(id, techs)
         if not techs:HasTech(index) and techs:CanResearch(index) and (not best or info.Cost < best.Cost
             or info.Cost == best.Cost and index < best.Index) then best = info end
     end
-    return best and (best.Cost >= expensiveTech or not missing) and best.Index or nil
+    return best and (current or best.Cost >= expensiveTech) and best.Index or nil
 end
 
 local function directResearch(player, choice, enabled)

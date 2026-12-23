@@ -8,7 +8,7 @@ file:close()
 local world, constant, report = assert(loadstring(setup .. "\nreturn world, constant, report"))()
 
 -- Mining, Flight, Rocketry, Satellites and Nanotechnology lead to Mars. Astrology
--- and Lasers do not. Flight and Satellites open together, and Flight is cheaper.
+-- and Lasers do not. Satellites opens early, but only the Moon needs it.
 -- The static tree says nothing about the Future Era: in this game Smart Materials
 -- needs Lasers and Seasteads, Seasteads needs Stealth, and each shows once one of
 -- its own is done. Robotics and Cybernetics lead nowhere.
@@ -98,7 +98,10 @@ h:start(1)
 assert(techs.now == ROCKETRY, "an idle rival gets the next one")
 assert(turn(ASTROLOGY, {true}).now == ASTROLOGY, "a cheap technology stays the AI's own choice")
 assert(turn(-1, {}).now == -1, "and so does a cheap next step")
-assert(turn(ROCKETRY, upTo(FLIGHT)).orders == 0, "one a launch needs is left alone")
+assert(turn(ROCKETRY, upTo(FLIGHT)).orders == 0, "one the next launch needs is left alone")
+assert(turn(SATELLITES, upTo(FLIGHT)).now == ROCKETRY, "Rocketry first: the spaceport takes longest")
+assert(turn(NANO, upTo(ROCKETRY)).now == SATELLITES, "then the Moon, then Mars")
+assert(turn(LASERS, {}).now == MINING, "off an expensive one even when the next step is cheap")
 for _, mode in ipairs({"holy", "tourist", "swing", "mixed", "strong"}) do
     assert(turn(LASERS, {true}, {mode=mode}).now == FLIGHT, mode .. ": any rival can win the space race")
 end
