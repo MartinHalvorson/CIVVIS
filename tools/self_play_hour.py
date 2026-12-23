@@ -61,7 +61,8 @@ one's, and both are read. A game is a seed, and its first row is the game.
   or not (`0`) and per civ (`civs`), the seats and their wins, `[seats,
   wins]`; and per victory, the games that ended on each turn (`endings`),
   the same again for each set of victories the games allowed
-  (`endings_allowed`, under the ones that were off) when a game had one off.
+  (`endings_allowed`, under the ones that were off) when a game had one off,
+  and with it the seats' tallies too (`seats_allowed`, from 2026-12-23).
   Only batches of the charts' own table (`SETUP`) count. Civ Analytics read
   its self-play seats off a snapshot rebuilt by hand on this machine, last
   on 2026-11-24, while the tournament played on: the hours keep the charts
@@ -498,6 +499,11 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
     # 2026-12-12 deals three sets in turn, and Diplomatic, off in two of the
     # three, ends 30% of all of them and 89% of those that allow it.
     allowed: dict[str, dict[str, dict[str, int]]] = {}
+    # And the seats: over the same 500 deals a third city by turn 40 was worth
+    # 1.4 in log odds with Diplomatic off and 0.6 with every victory allowed
+    # (2026-12-23), and a religion 0.5, 0.7 or 1.1 by the set. A seat of a
+    # batch that deals one set only is in the tallies above alone.
+    apart: dict[str, dict] = {}
     masked = False
     games: set = set()
     seats = 0
@@ -531,23 +537,25 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
                 "religion": ("1" if row["founded_religion"] else "0") if isinstance(row.get("founded_religion"), bool) else None,
                 "civs": row.get("civ") if isinstance(row.get("civ"), str) and row.get("civ") else None,
             }
+            dealt = apart.setdefault("+".join(row.get("victories_off") or []) or "none", {"seats": 0})
+            dealt["seats"] += 1
             for field, value in marks.items():
                 if value is not None:
-                    tally = tallies[field].setdefault(value, [0, 0])
-                    tally[0] += 1
-                    tally[1] += won
+                    for tally in (tallies[field].setdefault(value, [0, 0]), dealt.setdefault(field, {}).setdefault(value, [0, 0])):
+                        tally[0] += 1
+                        tally[1] += won
     if not seats and not allowed:
         return None
-    if not recorded:
-        del tallies["city2"], tallies["city3"]
-    out: dict = {"seats": seats}
-    for field, tally in tallies.items():
-        if tally:
-            out[field] = dict(sorted(tally.items(), key=lambda item: (int(item[0]), item[0]) if field in ("city2", "city3") else (0, item[0])))
+    # In turn order, and civs by name.
+    placed = lambda held: {field: dict(sorted(held[field].items(), key=lambda item: (int(item[0]), item[0]) if field in ("city2", "city3") else (0, item[0])))
+                           for field in tallies if held.get(field) and (recorded or field not in ("city2", "city3"))}
+    out: dict = {"seats": seats, **placed(tallies)}
     if allowed:
         out["endings"] = in_order(allowed.values())
     if masked:
         out["endings_allowed"] = {off: in_order([held]) for off, held in sorted(allowed.items())}
+        if apart:
+            out["seats_allowed"] = {off: {"seats": held["seats"], **placed(held)} for off, held in sorted(apart.items())}
     return out
 
 
