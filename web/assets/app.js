@@ -1396,7 +1396,11 @@ function animateDiff(prev, next) {
       // authoritative intermediate route, a straight tween can visibly fly
       // across oceans or mountains even though every game step was legal.
       const hasRoute = Array.isArray(route) && route.length > 1;
-      if (!hasRoute && hexDistUI(pu.pos, nu.pos) > 1) {
+      // A portal step leaves one board and appears on another. Never
+      // interpolate it across the boards between the two.
+      const crossesGate = next.map?.zones && hasRoute &&
+        route.some((pos, i) => i && hexDistUI(route[i-1], pos) > 1);
+      if (crossesGate || (!hasRoute && hexDistUI(pu.pos, nu.pos) > 1)) {
         anim.moves.delete(nu.id);
         anim.slotMoves.delete(nu.id);
         adjustStack(pu);
@@ -5071,7 +5075,8 @@ function updateCompass() {
   // where having been round the world squares the chart to its axis.
   const unlocks = !found && !!state && !state.spectate;
   compassButton.disabled = !found && !around && !unlocks;
-  const title = found ? "Face north"
+  const title = mobiusMainIsStrip() ? "Fit the Möbius strip and face north"
+    : found ? "Face north"
     : unlocks ? `Face north · unlocks north-up for this game (${northTechLabel()} would find it)`
     : around ? `Square the chart to the world's axis · ${northTechLabel()} finds north`
     : `Bearing unknown · a way round the world squares the chart · ${northTechLabel()} finds north`;
@@ -5090,7 +5095,7 @@ function adoptWorldFacing(st) {
   HOME_ROT_WORLD = st?.seed ?? null;
   FOUND_NORTH = foundNorth(st);
   WENT_AROUND = wentAround(st);
-  HOME_ROT = FOUND_NORTH ? 0 : worldFacing(HOME_ROT_WORLD);
+  HOME_ROT = FOUND_NORTH || st?.map?.zones ? 0 : worldFacing(HOME_ROT_WORLD);
   let kept = NaN;
   try {
     if (localStorage.getItem("civvis-rot-world") === String(HOME_ROT_WORLD))
@@ -5112,14 +5117,20 @@ function syncFoundNorth(st) {
     FOUND_NORTH = found;
     WENT_AROUND = around;
     const resting = found ? 0 : around ? axisRot() : HOME_ROT;
-    if (learned && Math.abs(cam.rot - resting) > .001) orbitCamera(resting - cam.rot);
+    if (learned && Math.abs(cam.rot - resting) > .001) {
+      if (mobiusMainIsStrip()) setRot(resting);
+      else orbitCamera(resting - cam.rot);
+    }
     if (learned) drawMini();
   }
   updateCompass();
 }
 if (compassButton) compassButton.onclick = () => {
   // Unlocking turns the map itself (syncFoundNorth settles it onto north).
-  if (!foundNorth() && state && !state.spectate) unlockNorth();
+  if (mobiusMainIsStrip()) {
+    if (!foundNorth()) unlockNorth();
+    mobiusResetView();
+  } else if (!foundNorth() && state && !state.spectate) unlockNorth();
   else resetMapFacing();
 };
 
@@ -5154,6 +5165,8 @@ function spinAvailable() {
   if (state && !SPEC) return false;
   if (REDUCED_MOTION_QUERY.matches) return false;
   if (Number.isInteger(state?.view_player)) return false;
+  // The sheet has no ordinary wrap. Only its 3D projection can turn.
+  if (state?.map?.shape === "mobius") return mobiusMainIsStrip();
   return !state || mapWrapsX();
 }
 // On civvis.ai a first visit's world is on screen before the engine that will
@@ -5189,6 +5202,9 @@ function updateSpinButton() {
     : tetraNetIsOpen() ? "Fold the map to turn the tetrahedron"
     : Number.isInteger(state?.view_player)
     ? "The world holds still while you watch one civilization"
+    : state?.map?.shape === "mobius"
+    ? !available ? "Swap to the 3D strip to spin the world"
+      : WORLD_SPIN ? "Pause the Möbius strip" : "Spin the Möbius strip · two laps return north to the top"
     : !available
     ? "This world does not come back on itself, so it has nothing to turn about"
     : WORLD_SPIN ? "Stop the world turning" : "Let the world turn";
@@ -5249,6 +5265,11 @@ function restoreWorldSpin() {
 // returning half a world away.
 function advanceWorldSpin(dt) {
   if (!spinRunning()) return false;
+  if (mobiusMainIsStrip()) {
+    cam.x -= mobiusPeriod() * dt / worldSpinPeriodMs;
+    mobiusSettleCamera();
+    return true;
+  }
   if (planetMap()) {
     const basis = planetBasisNow();
     if (!basis) return false;
@@ -5344,7 +5365,8 @@ function updateZoomOut() {
   if (!button) return;
   const unknownChart = planetMap() && !knowsGlobe();
   const swappedChart = mapProjectionsSwapped();
-  const title = tetraNetIsOpen() ? "Zoom out · fit all four faces" : unknownChart
+  const title = mobiusMainIsStrip() ? "Zoom out · fit the Möbius strip"
+    : tetraNetIsOpen() ? "Zoom out · fit all four faces" : unknownChart
     ? `Zoom out · held to what is charted, widening as you explore — ${globeDiscoveryLabel()} proves the world round`
     : swappedChart ? "Zoom out · at the azimuthal chart limit" : "Zoom out";
   if (button.title === title) return;
@@ -5406,6 +5428,7 @@ let MAP_VEIL = null, MAP_VEIL_WORLD = null;
 // A spectator is not a civilization and has nothing to find out, so
 // `wentAround` answering true for one keeps the whole veil off the exhibition.
 function mapEdgeVeiled() {
+  if (state?.map?.zones) return false;
   return !!state && !planetMap() && !wentAround();
 }
 function mapEdgeVeil() {
@@ -8113,13 +8136,41 @@ for (const kind of ["pointerdown", "click", "keydown", "change"])
 // A panel's edge, a seam or a slider under a pressed pointer is a hand like the
 // camera's: turns take a third of the time at most until it rests.
 addEventListener("pointermove", event => { if (event.buttons) handDragAt = performance.now(); }, {capture:true, passive:true});
-(function specFrame() {
+// A turn is drawn in two pictures, its map in one and its panels in the next,
+// and the globe turns in both. In one picture it held the page for as long as
+// both take, and on a slow computer the globe moved only when a turn did
+// (docs/VIEWER_SMOOTHNESS.md, "A turn in two pictures"). The second is the
+// turn's complete picture: the turn is acknowledged, and the next asked for,
+// after it. One picture does when the turn is light, and where another moving
+// picture would cost a third of a turn: on a canvas, without a graphics
+// processor. The other pages that watch a world draw on what `render` leaves.
+const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
+let mapFirst = false, panelsOwed = null, turnCost = 0;
+function turnTakesTwoPictures() {
+  return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
+    (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+}
+function completeTurn() {
+  const st = panelsOwed, began = performance.now();
+  panelsOwed = null;
+  try {
+    // A world let go of in between has nothing to complete.
+    if (st === state) paintTurnPanels(st);
+  } catch (e) { tileStore = null; }
+  // `animTick`, next in this same picture, moves the globe whatever its clock says.
+  lastIdleDraw = -Infinity;
+  turnCost += performance.now() - began;
+  turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
+  specFetch(); // acknowledge this complete frame, then ask for the next turn
+}
+(function specFrame(now) {
   requestAnimationFrame(specFrame);
   lastSpecFrameAt = Date.now();
   const st = specPending, answer = answerOwed;
   answerOwed = false;
-  if (st && answer && !turnStoodAside) { turnStoodAside = true; return; }
+  if ((st || panelsOwed) && answer && !turnStoodAside) { turnStoodAside = true; return; }
   turnStoodAside = false;
+  if (panelsOwed) { completeTurn(); return; }
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   const began = performance.now();
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
@@ -8131,8 +8182,14 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
     lastSeed2 = st.seed;
     adoptTiles(st);
-    render(st);
-    turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * (performance.now() - began));
+    mapFirst = turnTakesTwoPictures();
+    try { render(st); } finally { mapFirst = false; }
+    turnCost = performance.now() - began;
+    if (panelsOwed) return;
+    // The globe's clock starts at this picture's start, as `animTick` reads it, and
+    // not when the painting ended: from there the next picture is always too soon.
+    if (turnCost > 3 * drawCost) lastIdleDraw = now;
+    turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
     if (fresh) { sel = null; selCity = null; } // new game
     specFetch(); // acknowledge this complete frame, then ask for the next turn
   } catch (e) {
@@ -8889,8 +8946,9 @@ function chronicle(prev, next) {
 }
 
 function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false) {
-  // A render that threw on its way to its paint owes nothing to this one.
-  renderOwesMapPaint = false;
+  // A render that threw on its way to its paint owes nothing to this one, and
+  // this one has whatever panels the last left for its second picture.
+  renderOwesMapPaint = false; panelsOwed = null;
   // The between-game supervisor may replace the server with a freshly built
   // binary. Reload once so this tab also picks up the new HTML/JavaScript.
   if (!acceptingSupervisedSuccessor && serverInstance !== null && st.server_instance !== undefined &&
@@ -8976,6 +9034,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (newWorld) SKY_SETTLED_SITES.clear();
   // A hand that held the last world still does not hold this one.
   if (newWorld) restoreWorldSpin();
+  if (newWorld && mobiusMap(st) && localStorage.getItem(WORLD_SPIN_STORAGE_KEY) === null)
+    WORLD_SPIN = true;
   // Open on the continent and hold there by default. An explicit Spin still
   // works, and the preference is left intact for the next non-Pangaea world.
   if ((newWorld || viewChanged) && pangaeaOverviewAutoFrame) WORLD_SPIN = false;
@@ -9337,6 +9397,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // so clearing it here keeps the reload dedup and frees the replay.
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
+  // A watched turn may take two pictures: this one has its map, and the next,
+  // which is the complete one, has the rest (`specFrame`).
+  if (mapFirst && SPEC && !newWorld && !viewChanged && !gameFinished(st)) { paintTurnMapFirst(st); return; }
   drawSoloHud();
   // The deck and the standings are laid first: the standings fit the map area
   // to the rows they hold, and a refit after the map was painted wiped the
@@ -9351,6 +9414,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // every turn costs the map twice. The chart's clock was missed (PR #6124).
   lastMiniDraw = lastIdleDraw = performance.now();
   dragOwesPaint = false;
+  finishTurnPicture(st, newWorld);
+}
+// What is left of a turn once its map and its panels are painted.
+function finishTurnPicture(st, newWorld) {
   drawLaunchBar(); drawEmpire(); refreshOpenTree();
   drawCityScreen();
   if (newWorld) {
@@ -9369,6 +9436,20 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
                     finished:gameFinished(st),
                     sequence:stateFrameSequence(st)};
   finishWorldTransition(st);
+}
+function paintTurnMapFirst(st) {
+  renderOwesMapPaint = false;
+  draw(); drawMini();
+  lastMiniDraw = lastIdleDraw = performance.now();
+  dragOwesPaint = false;
+  panelsOwed = st;
+}
+// The turn's complete picture: its panels beside the map it already has.
+function paintTurnPanels(st) {
+  drawSoloHud(); drawSide(false); drawPlayerHud();
+  drawUbar(); drawQuickDeals(); drawCaptureChoice();
+  refreshTileTip();
+  finishTurnPicture(st, false);
 }
 
 function drawCaptureChoice() {
@@ -9432,6 +9513,7 @@ function hexPath(x, y, s) {
 // for undiscovered territory.
 function hiddenMapCellAt(q, r, open = chartIsOpen()) {
   if (!state) return false;
+  if (state.map.zones && !portalCell(q, r)) return false;
   if (open) return !chartDrawsGroundAt(q, r);
   const pos = mapWrapsX() || mapWrapsY() ? canonPos([q, r]) : [q, r];
   const col = offsetColumn(pos);
@@ -9461,6 +9543,8 @@ function veilDrawsGroundAt(q, r) {
 function hiddenMapViewport(halfWidth, top, bottom) {
   if (!state) return {open:false, solid:false, cells:[], monsterCells:[],
                       test:hiddenMapCellAt};
+  if (state.map.zones && state.spectate && !Number.isInteger(state.view_player))
+    return {open:false, solid:false, cells:[], monsterCells:[], test:hiddenMapCellAt};
   const open = chartIsOpen();
   // A veiled sheet is covered out to the frame on every side, not out to a
   // fixed margin: a margin has an end and the end can be zoomed out to.
@@ -11342,8 +11426,8 @@ function drawYieldPip(kind, x, y, r, portion, label = "") {
   cx.restore();
 }
 
-function drawTileYields(t, x, y, worked) {
-  if (cam.scale < .5) return;
+function drawTileYields(t, x, y, worked, scale = cam.scale) {
+  if (scale < .5) return;
   const full = tileYieldFull(t);
   // At the far edge of the useful strategic range the pips yield just enough
   // physical room to keep their silhouettes distinct rather than merging into
@@ -13829,6 +13913,8 @@ function drawCityNameplate(c, x, y, S) {
     x: (toPage.a * bx + toPage.c * by + toPage.e) / DPR,
     y: (toPage.b * bx + toPage.d * by + toPage.f) / DPR,
     width: tw * toPage.a / DPR, height: bannerHeight * toPage.d / DPR});
+  // With its glow, the bars under it and what is being built at its right end.
+  if (typeof planetGpuOverlayInked === "function") planetGpuOverlayInked(bx - 8, by - 8, tw + 32, bannerHeight + 24);
   const strokeColor = minorPlate ? bannerColor : pcol2(c.owner);
   const nameInk = cityNameInk(c.owner, minorPlate ? "#d8ddd9" : "#fff3cf");
   const plateBlur = !minorPlate && !(typeof leanEffects === "function" && leanEffects());
@@ -25422,10 +25508,16 @@ function drawPlanetMap() {
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
     const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(tileKey)) : null;
-    const wonder = isNaturalWonder(cell.tile.feature);
-    const cut = gpuOverlay && !wonder && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
+    // What the page's canvas holds lies over all the overlay draws, so a unit on
+    // a wonder, a name or a plate that may be there is painted there after it,
+    // with all of its stack; so is a stack whose health bars carry figures.
+    const seat = walking ?? cell.center;
+    const onPage = gpuOverlay && (isNaturalWonder(cell.tile.feature) || (stack.stacked
+      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76)
+      : planetGpuOverlayOnInk(ux, uy, r + outline)));
+    const cut = gpuOverlay && !onPage && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
     const doClip = Boolean(commandTokenClip && clipCell?.points) && !cut;
-    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || wonder);
+    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || onPage);
     if (pauseOverlay) planetGpuOverlayPause(true);
     if (unitAlpha !== 1 || doClip) {
       cx.save();
@@ -26385,6 +26477,7 @@ function drawFlatOverGround(ground, now0) {
   // This is deliberately the final ground pass: when the reader asks for
   // yields, no unit, city plate, route, lens, or combat effect can bury them.
   drawFlatTileYieldOverlay(tiles, workedSet, visSet);
+  if (state.map.zones) drawPortalZones();
   // The sky over the board: above everything standing on the ground, and under
   // the weather and a detonation's glow, which are drawn on the frame rather
   // than in the world.
@@ -27517,7 +27610,8 @@ function drawMini() {
       mx2.translate(-miniWidth / 2, -miniHeight / 2);
     }
   }
-  drawFlatMiniViewportFootprint(layout);
+  if (mobiusMainIsStrip()) mobiusMiniMeridian(layout);
+  else drawFlatMiniViewportFootprint(layout);
   for (const c of state.cities) {
     const [x, y] = miniHexCenter(c.pos, layout);
     const cityState = ownerIsCityState(c.owner);
@@ -27590,6 +27684,12 @@ mini.addEventListener("click", ev => {
     const cos = Math.cos(chart), sin = Math.sin(chart);
     clickX = r.width / 2 + cos * dx + sin * dy;
     clickY = r.height / 2 - sin * dx + cos * dy;
+  }
+  if (mobiusMainIsStrip()) {
+    const pos = axialRound(S * (clickX - layout.originX) / layout.size,
+                           S * (clickY - layout.originY) / layout.size);
+    if (!mobiusOffSheet(pos) && TMAP.has(key(pos))) centerWorld(pos);
+    return;
   }
   let x = wrapX(S * (clickX - layout.originX) / layout.size);
   let y = wrapY(S * (clickY - layout.originY) / layout.size);
@@ -36562,6 +36662,7 @@ function cameraTargetFor(pos, scale = cam.scale) {
   // nearest the camera.
   const x = wrapX(S * SQ3 * (pos[0] + pos[1] / 2));
   const y = wrapY(S * 1.5 * pos[1]);
+  if (mobiusMainIsStrip()) return [x, y];
   return cameraCenterForWorld(x, y, scale);
 }
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
@@ -36576,6 +36677,7 @@ function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
 function flyCameraTo(pos, scale = cam.scale) {
   if (!Array.isArray(pos) || tetraNetCenterOn(pos)) return;
   if (planetMap()) scale = planetScaleClamp(scale);
+  if (mobiusMainIsStrip()) stopWorldSpin();
   mobiusCameraCut(pos);
   const [x, y] = cameraTargetFor(pos, scale);
   cameraZoom = null; clearCameraInertia();
@@ -36595,6 +36697,12 @@ function flyCameraTo(pos, scale = cam.scale) {
 function orbitCamera(deltaRot = 0, deltaTilt = 0) {
   if (tetraNetIsOpen()) return;
   takeCameraControl();
+  if (mobiusMainIsStrip()) {
+    stopWorldSpin();
+    cam.x += deltaRot * mobiusPeriod() / (2 * Math.PI);
+    mobiusTilt(mobiusStripPitch - deltaTilt);
+    draw(); drawMini(); return;
+  }
   const tilt = clampCameraTilt(cam.tilt + deltaTilt);
   if (REDUCED_MOTION_QUERY.matches) {
     setRot(cam.rot + deltaRot); setTilt(tilt);
@@ -36604,6 +36712,10 @@ function orbitCamera(deltaRot = 0, deltaTilt = 0) {
                   rot:cam.rot + deltaRot, tilt};
 }
 function zoomAt(f, sx, sy, skyAnchor = null) {
+  if (mobiusMainIsStrip()) {
+    mobiusZoomAt(f, sx, sy);
+    return;
+  }
   if (tetraNetIsOpen()) {
     tetraNetZoomTo(TETRA_NET.zoom * f, sx, sy);
     draw(); drawMini();
@@ -36687,7 +36799,10 @@ function advanceUserCameraMotion(now = performance.now()) {
   let active = false;
   if (cameraZoom) {
     const ease = 1 - Math.pow(.012, dt / 1000);
-    if (cameraZoom.kind === "planet" && cameraZoom.path) {
+    if (cameraZoom.kind === "mobius") {
+      mobiusZoomStep(ease);
+      active = true;
+    } else if (cameraZoom.kind === "planet" && cameraZoom.path) {
       // A jump from the sky's own control bar is not an ease toward a target,
       // it is a path with a shape — the pull-back, the crossing and the descent
       // of `skyTravelPath` — so it is walked by the clock rather than by a
@@ -37189,7 +37304,9 @@ function beginTouchTransform() {
   // means halfway through one pinch, and the scale would stop tracking the
   // fingers it is supposed to be following.
   const pace = skyAnchor ? Math.min(SKY_PINCH_PACE, skyZoomPace()) : 1;
+  mobiusStripDragEnd(touchGesture);
   touchGesture = {mode:"transform", mx, my, wx, wy, distance:Math.hypot(dx, dy),
+                  stripZoom:mobiusMainIsStrip() ? mobiusZoom : null,
                   netZoom:tetraNetIsOpen() ? TETRA_NET.zoom : null,
                   angle:Math.atan2(dy, dx), scale:cam.scale, rot:cam.rot,
                   basis:planetBasisNow(), skyAnchor, pace, controlled:false};
@@ -37228,7 +37345,10 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin();
       touchGesture.controlled = true; dragMoved = true;
     }
-    if (touchGesture.controlled && tetraNetIsOpen()) {
+    if (touchGesture.controlled && mobiusMainIsStrip()) {
+      mobiusZoom = mobiusClampZoom(touchGesture.stripZoom * distance / Math.max(12, touchGesture.distance));
+      draw(); drawMini();
+    } else if (touchGesture.controlled && tetraNetIsOpen()) {
       const spread = distance / Math.max(12, touchGesture.distance);
       tetraNetZoomTo((touchGesture.netZoom ?? TETRA_NET.zoom) * spread, mx, my,
                      touchGesture.lastMX ?? touchGesture.mx, touchGesture.lastMY ?? touchGesture.my);
@@ -37270,7 +37390,8 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin(); touchGesture.controlled = true;
       touchGesture.moved = true; dragMoved = true;
     }
-    if (touchGesture.controlled && (tetraNetDrag(touchGesture, dx, dy) || skyDragApply(touchGesture, dx, dy))) {
+    if (touchGesture.controlled && (tetraNetDrag(touchGesture, dx, dy) ||
+        mobiusStripDrag(touchGesture, dx, dy) || skyDragApply(touchGesture, dx, dy))) {
       draw(); drawMini();
     } else if (touchGesture.controlled && touchGesture.basis) {
       const [turnX, turnY] = planetGroundDrag(dx, dy);
@@ -37301,6 +37422,7 @@ cv.addEventListener("pointermove", ev => {
 function endMapTouch(ev) {
   if (ev.pointerType !== "touch" || !mapTouches.has(ev.pointerId)) return;
   const released = touchGesture;
+  mobiusStripDragEnd(released);
   mapTouches.delete(ev.pointerId);
   if (!mapTouches.size) {
     if (released?.mode === "pan" && released.controlled && !tetraNetIsOpen() && WORLD_PAN_INERTIA &&
@@ -37345,6 +37467,14 @@ cv.addEventListener("click", ev => {
   // gesture. Ordinary clicks on a named sky world fly
   // to that world through the same animated route as its navigation button.
   if (!tackMode && !interfaceMode) {
+    if (state?.map?.zones && !sitePick) {
+      const badge = portalBadges.find(b => Math.hypot(sx - b.x, sy - b.y) <= b.radius);
+      if (badge) {
+        takeCameraControl();
+        flyCameraTo(badge.dest, Math.max(.6, cam.scale));
+        return;
+      }
+    }
     const target = skyArrivalHit(sx, sy);
     if (target) { skyGoToWorld(target.id); return; }
   }
@@ -37737,6 +37867,12 @@ function tileTipLines(t, pos, tileKey) {
     const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : "capturable";
     lines.push(`<span class="tip-unit">${civPossessive(civ)} ${titleCase(unit.type)} - ` +
       unitStatus + "</span>");
+  }
+  if (state.map?.zones) {
+    for (const zone of state.map.zones) {
+      const gate = zone.gates.find(g => g.tiles.some(p => key(p) === tileKey));
+      if (gate) lines.push("Portal to Zone " + gate.to + " · Click the number to see the other end");
+    }
   }
   lines.push(...tileBuiltTipLines(t, city));
   const owner = tileOwnershipTipLine(t);
@@ -39019,16 +39155,19 @@ function toggleFullscreenMap() {
     togglePanel(restore.hidden, false);
     takeCameraControl(true);
     cam.x = restore.x; cam.y = restore.y; cam.scale = restore.scale;
+    if (mobiusMainIsStrip() && restore.stripZoom) mobiusZoom = restore.stripZoom;
     draw(); drawMini();
     return;
   }
   fullscreenMapRestore = {
     hidden: document.body.classList.contains("sidebar-hidden"),
+    stripZoom:mobiusMainIsStrip() ? mobiusZoom : null,
     x: cam.x, y: cam.y, scale: cam.scale,
   };
   togglePanel(true, false);
   takeCameraControl(true);
   setFullWorldView();
+  if (mobiusMainIsStrip()) mobiusZoom = 1;
   draw(); drawMini();
 }
 
@@ -39705,7 +39844,9 @@ if (new URL(location.href).searchParams.get("setup") === "1") {
 // stepped even when the frame had plenty of time left.  Presentation now reads
 // the browser's actual refresh rhythm, capped at the requested 240 Hz rather
 // than assuming that every panel is a 60 Hz one.
-let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, gpuNeedsSettledPaint = false;
+let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, drawCosts = 0, gpuNeedsSettledPaint = false;
+// What a moving picture costs: 8 ms is a guess, and the first one timed takes its place.
+function noteDrawCost(ms) { drawCost += (ms - drawCost) * Math.max(.15, 1 / ++drawCosts); }
 // The corner chart redraws the whole world, so following the turning globe at
 // the map's own frame rate cost a tenth of the page's time for a picture that
 // drifts a fraction of a degree between frames. It follows on its own cadence
@@ -39820,7 +39961,7 @@ function animTick(now) {
       // This complete overlay paint also submits the current GPU orientation,
       // so it replaces rather than doubles the direct terrain draw below.
       draw();
-      drawCost = drawCost * .85 + (performance.now() - t0) * .15;
+      noteDrawCost(performance.now() - t0);
       paintMiniWithCamera(now, userCameraMoving);
     } else drawPlanetGpuAnimationFrame();
     return;
@@ -39830,7 +39971,7 @@ function animTick(now) {
     lastIdleDraw = now;
     const t0 = performance.now();
     draw();
-    drawCost = drawCost * .85 + (performance.now() - t0) * .15;
+    noteDrawCost(performance.now() - t0);
     drawMini(); lastMiniDraw = now;
     return;
   }
@@ -39844,7 +39985,7 @@ function animTick(now) {
     gpuNeedsSettledPaint = false;
     const t0 = performance.now();
     drawAnimationFrame(cameraMoving);
-    drawCost = drawCost * 0.85 + (performance.now() - t0) * 0.15;
+    noteDrawCost(performance.now() - t0);
     // A detonation animates on the minimap too, and unlike a camera move it can
     // happen while the camera sits perfectly still — so it has to ask for the
     // repaint itself or the world map would show nothing at all.

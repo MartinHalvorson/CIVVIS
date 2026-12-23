@@ -18,7 +18,7 @@
     "leader": "Cleopatra",
     "ability": "iteru",
     "unique_unit": "maryannu_chariot_archer",
-    "note": "Iteru: +15% production toward wonders in cities on a river",
+    "note": "Iteru: +15% production toward districts and wonders on a river",
     "agenda": "queen_of_the_nile",
     "traits": [
       "mediterranean"
@@ -99,7 +99,7 @@
     "leader": "Amanitore",
     "ability": "ta_seti",
     "unique_unit": "pitati_archer",
-    "note": "Ta-Seti: +50% production toward ranged units",
+    "note": "Ta-Seti: +30% production toward ranged units, which earn +50% experience. Kandake of Meroe: +20% production toward districts, +40% with a Nubian Pyramid beside the City Center",
     "agenda": "city_planner",
     "traits": [
       "science_major_civ"
@@ -162,15 +162,12 @@
   "Germany": {
     "leader": "Frederick Barbarossa",
     "ability": "free_imperial_cities",
-    "note": "Free Imperial Cities: +20% production toward districts",
+    "note": "Free Imperial Cities: one more specialty district in every city than its Population allows",
     "agenda": "iron_crown",
     "traits": [
       "expansionist",
       "low_religious_preference"
-    ],
-    "effects": {
-      "district_production_pct": 20
-    }
+    ]
   },
   "Russia": {
     "leader": "Peter",
@@ -272,16 +269,13 @@
   "Phoenicia": {
     "leader": "Dido",
     "ability": "mediterranean_colonies",
-    "note": "Mediterranean Colonies: +50% production toward settlers",
+    "note": "Founder of Carthage (Dido alone): +50% production toward districts in the city with the Government Plaza",
     "agenda": "sea_lanes",
     "unique_unit": "bireme",
     "traits": [
       "expansionist",
       "mediterranean"
-    ],
-    "effects": {
-      "settler_production_pct": 50
-    }
+    ]
   },
   "Byzantium": {
     "leader": "Basil II",
@@ -392,7 +386,7 @@
     "leader": "Catherine de Medici",
     "ability": "grand_tour",
     "agenda": "black_queen",
-    "note": "Grand Tour: its mid-game wonder bonus is not modelled yet; the Chateau is",
+    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders",
     "traits": [
       "cultural_major_civ"
     ]
@@ -404,7 +398,7 @@
     "effects": {
       "naval_formation_civic_mercantilism": 1
     },
-    "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, plus current trade-economy bonuses",
+    "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, +25% production toward districts off the Capital's continent, plus current trade-economy bonuses",
     "traits": [
       "religious_major_civ"
     ]
@@ -426,7 +420,7 @@
     "effects": {
       "dam_district_production_pct": 50
     },
-    "note": "Grootscheepsvaart: +50% production toward Dams",
+    "note": "Grootscheepsvaart: +50% production toward Dams and Flood Barriers",
     "traits": [
       "pursue_diplomatic_victory"
     ]
@@ -444,7 +438,7 @@
     "leader": "Harald Hardrada",
     "ability": "knarr",
     "agenda": "last_viking_king",
-    "note": "Knarr: naval melee units can raid the coast",
+    "note": "Knarr: naval melee units can raid the coast. Thunderbolt of the North (Harald Hardrada): +50% production toward them",
     "traits": [
       "aggressive_military"
     ]
@@ -477,11 +471,10 @@
     "ability": "pearl_of_the_danube",
     "agenda": "raven_king",
     "effects": {
-      "building_production_pct": 15,
       "levied_unit_combat_strength": 5,
       "levied_unit_movement": 2
     },
-    "note": "Pearl of the Danube: +15% production toward buildings. Raven King: levied units gain +2 movement and +5 combat strength.",
+    "note": "Pearl of the Danube: +50% production toward districts across a river from the City Center and the buildings in them. Raven King: levied units gain +2 movement and +5 combat strength.",
     "traits": [
       "aggressive_military"
     ]
@@ -784,10 +777,7 @@
     "leader": "Suleiman",
     "ability": "great_bombard",
     "agenda": "lawgiver",
-    "effects": {
-      "unit_production_pct": 15
-    },
-    "note": "Great Turkish Bombard: Siege units +5 combat strength against districts. Legacy unit production proxy: +15%",
+    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them",
     "traits": [
       "aggressive_military"
     ]
@@ -834,7 +824,7 @@
       "golden_dedication_era_score": 1,
       "same_religion_envoy_bonus": 1
     },
-    "note": "Strength is in Unity: Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
+    "note": "Strength is in Unity: +50% production toward defensive buildings, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
     "traits": [
       "religious_major_civ"
     ]
@@ -1063,12 +1053,7 @@
     "leader": "Hojo Tokimune",
     "ability": "divine_wind",
     "agenda": "bushido",
-    "effects": {
-      "encampment_district_production_pct": 100,
-      "holy_site_district_production_pct": 100,
-      "theater_square_district_production_pct": 100
-    },
-    "note": "Divine Wind: +100% production toward Encampment, Holy Site, and Theater Square districts; +5 combat strength on the coast and in shallow water",
+    "note": "Divine Wind (Hojo Tokimune alone): +100% production toward Encampment, Holy Site, and Theater Square districts; +5 combat strength on the coast and in shallow water",
     "traits": [
       "aggressive_military"
     ]
@@ -1078,10 +1063,7 @@
     "ability": "yam_riders",
     "unique_unit": "keshig",
     "agenda": "horde",
-    "effects": {
-      "unit_production_pct": 15
-    },
-    "note": "Legacy unit production proxy: +15%. Combat models Ortoo's additional +3 per positive diplomatic visibility level and Genghis Khan's +3 for light/heavy cavalry and Keshigs; a host alternate leader does not inherit Genghis's bonus.",
+    "note": "Combat models Ortoo's additional +3 per positive diplomatic visibility level and Genghis Khan's +3 for light/heavy cavalry and Keshigs; a host alternate leader does not inherit Genghis's bonus.",
     "traits": [
       "aggressive_military"
     ]
@@ -1394,11 +1376,7 @@
     "leader": "Alexander",
     "ability": "hellenistic_fusion",
     "agenda": "short_life_of_glory",
-    "effects": {
-      "unit_production_pct": 20,
-      "unit_xp_pct": 25
-    },
-    "note": "Hellenistic Fusion: +20% production toward units and +25% combat experience",
+    "note": "Hellenistic Fusion: the Eurekas and Inspirations it takes from a conquered city are not modelled yet; the Hypaspist, Hetairoi and Basilikoi Paides are",
     "traits": [
       "aggressive_military"
     ]

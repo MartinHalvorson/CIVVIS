@@ -208,7 +208,7 @@ pub fn start_bias_score(rules: &Rules, wm: &WorldMap, pos: Pos, civ: &str) -> i3
 /// seats, and the strong Tier 2 pulls are what actually matter.
 pub fn assign_starts_by_bias(rules: &Rules, wm: &WorldMap, sites: &mut [Pos], civs: &[String]) {
     let seats = sites.len().min(civs.len());
-    if seats < 2 {
+    if seats < 2 || wm.portal_zones().is_some() {
         return;
     }
     let mut pairs: Vec<(i32, usize, usize)> = Vec::new();
@@ -2091,7 +2091,7 @@ fn can_place_goody_at(
 /// `AddGoodies`: walk the map a column at a time, and on each legal plot flip
 /// a coin if the villages so far are fewer than one per `TILES_PER_GOODY`
 /// plots walked.
-fn add_goodies(rules: &Rules, wm: &mut WorldMap, starts: &[Pos], rng: &mut Rng) {
+pub(super) fn add_goodies(rules: &Rules, wm: &mut WorldMap, starts: &[Pos], rng: &mut Rng) {
     let Some(village) = rules.improvements.get(&crate::name!("goody_hut")) else {
         return;
     };

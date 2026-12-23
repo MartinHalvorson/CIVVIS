@@ -659,6 +659,110 @@ class TournamentWinRates(unittest.TestCase):
         self.assertEqual(research_page.TOURNAMENTS, pathlib.Path("data/tournaments.json"))
 
 
+class SimulatedLevels(unittest.TestCase):
+    """The simulator's levels beside the real ones: games won by the same
+    strategy at the same table, on Unreviewed Gen AI Charts."""
+
+    RECORD = {"taken": "2026-12-23", "launches": [], "games": [
+        ["on", "moonshot", 8, 96, 5, 0], ["on", "holy", 8, 96, 1, 0], ["off", "moonshot", 8, 96, 4, 0], ["on", "moonshot", 5, 48, 48, 0]]}
+
+    def test_each_strategy_s_games_stand_beside_its_simulated_ones(self):
+        day = lambda n: datetime.datetime(2026, 12, 22) - datetime.timedelta(days=n)
+        games = [
+            (day(0), 8, True, "on", "moonshot", True), (day(1), 8, True, "on", "moonshot", False), (day(29), 8, False, "on", "moonshot", True),
+            (day(30), 8, True, "on", "moonshot", True),  # out of the 30 days before the newest
+            (day(2), 8, True, "on", "holy", True), (day(3), 8, True, "on", None, False),  # another aim, played by neither
+            (day(2), 7, True, "on", "moonshot", False),  # a level nobody simulated
+            # A table counts back from its own newest game.
+            (day(40), 8, False, "off", "moonshot", False), (day(69), 8, True, "off", "moonshot", False),
+            (day(0), 8, True, "religion_off", "moonshot", False),
+        ]
+        games = [(*game, None) for game in games]
+        found = research_page.simulated_levels(self.RECORD, games)
+        seat = lambda name, aim, real, sim: {"name": name, "aim": aim, "real": real, "sim": sim}
+        self.assertEqual(found, {"days": 30, "taken": "2026-12-23", "tables": {
+            "on": [{"level": 8, "name": "Lv 8 Deity", "seats": [
+                seat("MoonshotMaven", "Science", [3, 2, 1], [96, 5, 0]), seat("HolyRoller", "Religious", [1, 1, 1], [96, 1, 0])]}],
+            "off": [{"level": 8, "name": "Lv 8 Deity", "seats": [seat("MoonshotMaven", "Science", [2, 1, 0], [96, 4, 0])]}]}, "launches": []})
+        self.assertIsNone(research_page.simulated_levels(self.RECORD, []))
+
+    def test_a_rival_s_launch_is_the_middle_turn_of_both_tables(self):
+        day = lambda n: datetime.datetime(2026, 12, 22) - datetime.timedelta(days=n)
+        lost = lambda n, turn, level=8, table="on", seat="moonshot": (day(n), level, False, table, seat, False, turn)
+        games = [*(lost(1, 180 + i) for i in range(6)), *(lost(1, 190 + i, table="off", seat="holy") for i in range(5)),
+                 lost(31, 100), lost(1, 100, seat=None), lost(1, None),  # too old, another aim, no launch
+                 *(lost(1, 200 + i, 7) for i in range(9)), *(lost(1, 200 + i, 6) for i in range(12))]
+        record = {**self.RECORD, "launches": [["on", 8, [170] * 6], ["on", 7, [190] * 20], ["on", 6, [200] * 9], ["off", 8, [172] * 5]]}
+        self.assertEqual(research_page.simulated_levels(record, games)["launches"],
+                         [{"level": 8, "name": "Lv 8 Deity", "real": [11, 185, 181, 193], "sim": [11, 170, 170, 172]}])
+
+    def test_a_real_game_s_strategy_is_the_aim_it_was_told(self):
+        seat = {"players": 6, "victories": {"VICTORY_DIPLOMATIC": True}}
+        runs = {"a": ("science", "VICTORY_DIPLOMATIC", True), "b": ("religious", "VICTORY_RELIGIOUS", False), "c": ("culture", None, True), "d": (None, None, True)}
+        rows, said = [], {}
+        for at, (name, (aim, by, diplo)) in enumerate(runs.items()):
+            tag = f"civvis-t7-2026112{at + 1}T100000Z"
+            rows.append(run(tag, "win" if by else "rival_victory", 200, by))
+            said[tag] = {"victory_target": aim, "outcome": {"victory_type": by, "victory": 3}, "seat": seat, "victories_off": [] if diplo else ["VICTORY_DIPLOMATIC"]}
+        # The last game is the one a rival launched in.
+        said[tag]["outcome"] = {"victory_type": "VICTORY_TECHNOLOGY", "victory": 1, "won": False, "turn": 187}
+        with mock.patch.object(research_page, "summaries", lambda _, tags, read: {tag: read(said[tag]) for tag in tags}), \
+                mock.patch.object(research_page, "rate_table", lambda summary: "off" if summary["victories_off"] else "on"):
+            games = research_page.seated_games(ROOT, rows)
+        self.assertEqual(sorted((at.day, level, won, *stands) for at, level, won, *stands in games), [
+            (21, 8, True, "on", "moonshot", True, None), (22, 8, True, "off", "holy", False, None), (23, 8, False, "on", None, False, None), (24, 8, False, "on", None, False, 187)])
+
+    @staticmethod
+    def game(index: int, winner: int, **more) -> dict:
+        own = index % 6
+        return {"index": index, "players": 6, "turns": 250, "setup": "continents6", "diplomatic": True, "rung": "deity", "challengers": [own],
+                "seats": ["moonshot" if seat == own else "civ6:deity" for seat in range(6)], "rules": 517, "congress": "live", "winner": winner, "victory": "science",
+                "end_turn": 170 + index, **more}
+
+    def counted(self, *games: dict) -> dict:
+        with tempfile.TemporaryDirectory() as scratch:
+            log = pathlib.Path(scratch) / "log.jsonl"
+            log.write_text("".join(json.dumps(game) + "\n" for game in games), encoding="utf-8")
+            return research_page.count_simulated([log], "2026-12-23")
+
+    def test_a_log_is_counted_by_table_strategy_and_level(self):
+        off = {"setup": "continents6-no-diplo", "diplomatic": False}
+        found = self.counted(self.game(0, 0), self.game(1, 1, victory="diplomatic"), self.game(2, 5, victory="diplomatic"), self.game(2, 5), self.game(0, 3, **off))
+        self.assertEqual(found["games"], [["on", "moonshot", 8, 3, 2, 1], ["off", "moonshot", 8, 1, 0, 0]])
+        # The turns a rival launched, each game once.
+        self.assertEqual(found["launches"], [["on", 8, [172]], ["off", 8, [170]]])
+        self.assertEqual((found["taken"], found["rules"]), ("2026-12-23", {"moonshot": 517}))
+        self.assertEqual(json.loads(research_page.written_simulated(found)), found)
+
+    def test_a_table_of_another_kind_is_refused(self):
+        wrong = [self.game(0, 0, seats=["moonshot", "holy", *["civ6:deity"] * 4]), self.game(0, 0, seats=["jack", *["civ6:deity"] * 5]),
+                 self.game(0, 0, rung="king"), self.game(0, 0, setup="continents6-no-diplo"), self.game(0, 0, turns=100),
+                 # The bare strategy is not the live seat, which plays its rules on top.
+                 self.game(0, 0, rules=0), {key: value for key, value in self.game(0, 0).items() if key != "rules"},
+                 # Nor is one that sits out the World Congress.
+                 {key: value for key, value in self.game(0, 0).items() if key != "congress"}]
+        for game in wrong:
+            with self.subTest(game=game), self.assertRaises(ValueError):
+                self.counted(game)
+        with self.assertRaises(ValueError):
+            self.counted(self.game(0, 0), self.game(1, 1, rules=400))
+
+    def test_the_record_holds_every_level_of_both_tables(self):
+        record = json.loads((ROOT / research_page.SIMULATED).read_text(encoding="utf-8"))
+        self.assertEqual([row[:3] for row in record["games"]],
+                         [[table, agent, level] for table in ("on", "off") for agent in ("moonshot", "holy") for level in (8, 7, 6, 5, 4)])
+        for *_, games, won, diplomatic in record["games"]:
+            self.assertGreaterEqual(games, 48)
+            self.assertTrue(0 <= diplomatic <= won <= games)
+        self.assertEqual(sorted(record["rules"]), ["holy", "moonshot"])
+
+    def test_only_the_page_that_draws_them_is_sent_them(self):
+        data = {"levels": {}, "simulated_levels": {"days": 30}}
+        self.assertNotIn("simulated_levels", research_page.for_page(PAGE, data))
+        random = (BETA / "random.html").read_text(encoding="utf-8")
+        self.assertEqual(research_page.for_page(random, data)["simulated_levels"], {"days": 30})
+
+
 class BuildOrders(unittest.TestCase):
     """Operator 2026-11-23: "add a tree for the early build order win rates
     for deity games. meaning, when scout was built first, what percentage of

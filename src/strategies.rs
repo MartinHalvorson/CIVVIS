@@ -355,10 +355,9 @@ pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
 }
 
 /// The planner `build_named` seats for a name, as itself rather than behind
-/// the seat's interface, so a test can read its flags. A scripted row is
+/// the seat's interface, so its flags can be read and set. A scripted row is
 /// refused.
-#[cfg(test)]
-fn planner_named(name: &str) -> Result<(AdvancedAi, String), String> {
+pub fn planner_named(name: &str) -> Result<(AdvancedAi, String), String> {
     let named = Named::parse(name)?;
     Ok((named.planner()?, named.written()))
 }

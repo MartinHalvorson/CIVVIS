@@ -51,9 +51,7 @@ GROUPS = [
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
      ["civ-carried", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
-     ["res-each", "res-table"]),
-    ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
-     ["elo-levels"]),
+     ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
      ["perf-path-steps", "perf-spans-plot", "perf-batches"]),
 ]
@@ -254,7 +252,6 @@ class TheLeadAtFifty(unittest.TestCase):
     def test_chart_bounds_use_left_side_inequalities(self):
         self.assertIn('const RACE_BANDS = [["Behind", -Infinity, 0], ["Level", 0, 1], ["1–3 ahead", 1, 4], ["≥4 ahead", 4, Infinity]];', PAGE)
         self.assertIn('const FAVOR_BANDS = [["Under 4", 0, 4], ["4–5", 4, 6], ["6–7", 6, 8], ["≥8", 8, Infinity]];', PAGE)
-        self.assertIn('const elo = (r) => (r.bound === "upper" ? "≤" : r.bound === "lower" ? "≥" : "") + Math.round(r.elo);', PAGE)
 
     def test_it_counts_games_holding_both_readings_under_the_picks(self):
         script = PAGE[PAGE.index("const gap = () =>"):PAGE.index("// ---- The Statue of Liberty, week by week")]
@@ -708,17 +705,20 @@ class TheLiveScreens(unittest.TestCase):
         self.assertIn('id="civ-screens-figures"', group("civs"))
 
 
-class TheEloLevels(unittest.TestCase):
-    def test_each_reading_has_its_benchmark_and_simulator_side_by_side(self):
-        # As it stood on ELO Rankings beside the strategies until 2026-11-26.
+class TheLevelsBeside(unittest.TestCase):
+    def test_each_table_has_its_real_and_simulated_games_side_by_side(self):
         levels = PAGE[PAGE.index('id="elo-levels-table"'):PAGE.index("</thead>", PAGE.index('id="elo-levels-table"'))]
-        self.assertEqual(re.findall(r"<span>(Diplo o\w+)</span>", levels), ["Diplo on", "Diplo off"])
-        self.assertEqual(re.findall(r'<th scope="col"[^>]*>(\w+)</th>', levels),
-                         ["Level", "Benchmark", "Simulator", "Benchmark", "Simulator"])
+        self.assertEqual(re.findall(r'class="is-group">([^<]+)</th>', levels), ["Every victory allowed", "Diplomatic victory off"])
+        self.assertEqual(re.findall(r'<th scope="col"[^>]*>(\w+)</th>', levels), ["Level", "Strategy", "Real", "Simulated", "Real", "Simulated"])
         # Folded under the chart that says what it comes to.
         section = PAGE[PAGE.index('id="elo-levels"'):PAGE.index('id="elo-levels-note"')]
         self.assertLess(section.index('id="elo-levels-says"'), section.index('id="elo-levels-charts"'))
         self.assertLess(section.index("<summary>How it is counted</summary>"), section.index('id="elo-levels-table"'))
+
+    def test_no_rating_is_read(self):
+        # Two scales are not one: the simulator's levels stood at the newest
+        # fit and the real ones at the fits of the days their games were played.
+        self.assertNotIn("elo-data", PAGE)
 
 
 def wilson(wins: int, games: int) -> tuple[float, float]:
@@ -1752,42 +1752,39 @@ class VictoryTiming(InChrome):
 
 
 class LevelsApart(InChrome):
-    """Each level of the real AI beside the simulator's setting of that name.
-    Until 2026-12-23 it was a table of ten figures, whose finding (the
-    simulator's Deity 900 points over the real one) nothing said."""
-
-    NAMES = {8: "Deity", 7: "Immortal", 6: "Emperor", 5: "King", 4: "Prince"}
+    """Each level of the real AI beside the simulator's of that name, by the
+    games one strategy wins against it. Until 2026-12-23 the two were ratings
+    on two scales, and the page said the simulator was far harder at every
+    level: at King its games are won more often."""
 
     @classmethod
     def record(cls) -> dict:
         return {"games": None, "self_play": None}
 
-    @classmethod
-    def ratings(cls, real: dict, sim: dict) -> dict:
-        """One switch's ratings: a level's `(elo, margin)`, a level with no
-        win over us `(elo, margin, "upper")`."""
-        return {"firaxis": {"days": 30, "levels": [
-                    {"level": n, "name": cls.NAMES[n], "now": {"elo": elo, "margin": margin, "bound": "".join(bound), "games": 40, "wins": 20}}
-                    for n, (elo, margin, *bound) in real.items()]},
-                "simulator": [{"level": n, "name": cls.NAMES[n], "elo": elo, "margin": margin} for n, (elo, margin) in sim.items()]}
+    @staticmethod
+    def table(rows: dict) -> list:
+        """One table: a level's strategies, each its real and its simulated
+        games as `[played, won, by Diplomacy]`."""
+        names = {8: "Lv 8 Deity", 7: "Lv 7 Immortal", 6: "Lv 6 Emperor", 5: "Lv 5 King", 4: "Lv 4 Prince"}
+        aims = {"MoonshotMaven": "Science", "HolyRoller": "Religious"}
+        return [{"level": level, "name": names[level], "seats": [{"name": name, "aim": aims[name], "real": real, "sim": sim}
+                                                                 for name, (real, sim) in seats.items()]} for level, seats in rows.items()]
 
     LOOK = """(() => document.readyState !== "complete" || !location.href.endsWith("levels.html?%s") || !document.querySelector(".lev-row") ? null : {
         says: document.getElementById("elo-levels-says").textContent,
-        panels: [...document.querySelectorAll("#elo-levels-charts > div")].map((panel) => [panel.querySelector("h3").textContent,
-          [...panel.querySelectorAll(".lev-row:not(.is-axis)")].map((row) => [row.firstChild.textContent, row.lastChild.textContent, row.querySelectorAll(".is-range").length])]),
+        panels: [...document.querySelectorAll("#elo-levels-charts > div")].map((panel) => [panel.querySelector("h3").textContent, panel.querySelector("p").textContent,
+          [...panel.querySelectorAll(".lev-row:not(.is-axis)")].map((row) => [row.firstChild.textContent, ...[...row.querySelectorAll("b")].map((b) => b.textContent), row.querySelectorAll(".is-gap").length])]),
         dots: [...document.querySelectorAll(".lev-row:not(.is-axis)")].map((row) => [...row.querySelectorAll(".is-dot")].map((dot) => { const box = dot.getBoundingClientRect(); return box.left + box.width / 2; })),
-        ticks: [...document.querySelectorAll("#elo-levels-charts > div:first-child .is-tick")].map((tick) => { const box = tick.getBoundingClientRect(); return [Number(tick.textContent), box.left + box.width / 2]; }),
+        ticks: [...document.querySelectorAll("#elo-levels-charts > div:first-child .is-tick")].filter((tick) => tick.offsetWidth).map((tick) => { const box = tick.getBoundingClientRect(); return [parseInt(tick.textContent), box.left + box.width / 2, box.left, box.right]; }),
+        table: [...document.querySelectorAll("#elo-levels-table tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent)),
         wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth] })()"""
 
-    REAL = {8: (1030, 60), 7: (1050, 140), 4: (250, 350, "upper")}
-    SIM = {8: (1934, 90), 7: (1670, 100), 5: (1170, 140), 4: (1000, 0)}
-
-    def look(self, on: dict, off: dict | None, width: int = 1440) -> dict:
+    def look(self, tables: dict, width: int = 1440, launches: list | None = None) -> dict:
         if not self.chrome:
             self.skipTest("no Chrome on this machine to open the page in")
-        import elo_page
+        import research_page
         page, name = self.stage / "levels.html", f"{width}-{time.time_ns()}"
-        page.write_text(elo_page.fill(PAGE, {**on, "off": off}), encoding="utf-8")
+        page.write_text(research_page.fill(PAGE, {"simulated_levels": {"days": 30, "taken": "2026-12-23", "tables": tables, "launches": launches or []}}), encoding="utf-8")
         self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
         self.dev.call("Page.navigate", {"url": page.as_uri() + "?" + name})
         deadline = time.time() + 20
@@ -1799,34 +1796,66 @@ class LevelsApart(InChrome):
             time.sleep(0.05)
         self.fail(f"the page never drew its levels ({self.dev.console[-5:]})")
 
-    def test_it_says_how_far_apart_the_two_deities_are(self):
-        off = self.ratings({8: (1461, 77)}, {8: (2136, 139), 6: (1626, 160), 5: (1206, 210)})
-        for width in (1440, 390, 320):
-            seen = self.look(self.ratings(self.REAL, self.SIM), off, width)
-            self.assertEqual(seen["says"], "No, it is far harder: by 900 points, or 680 with the Diplomatic victory off. The real Deity falls "
-                                           "between the simulator\u2019s Lv 4 and Lv 5, or between Lv 5 and Lv 6 with it off.", width)
-            # A level in one of the two readings alone is in no row, and a
-            # level that never won has no range of its own.
-            self.assertEqual(seen["panels"], [
-                ["Every victory allowed", [["Lv 8 Deity", "+904", 2], ["Lv 7 Immortal", "+620", 2], ["Lv 4 Prince", "\u2265750", 0]]],
-                ["Diplomatic victory off", [["Lv 8 Deity", "+675", 2]]]], width)
-            self.assertLessEqual(seen["wide"][0], seen["wide"][1], width)
+    ON = {8: {"MoonshotMaven": ([120, 48, 40], [100, 4, 0]), "HolyRoller": ([40, 12, 6], [100, 0, 0])},
+          7: {"MoonshotMaven": ([40, 24, 5], [50, 10, 0])},
+          6: {"MoonshotMaven": ([40, 20, 10], [50, 45, 0]), "HolyRoller": ([20, 12, 2], [50, 10, 0])},
+          5: {"MoonshotMaven": ([40, 28, 8], [50, 50, 0])}, 4: {"HolyRoller": ([10, 10, 1], [50, 49, 0])}}
+    OFF = {8: {"MoonshotMaven": ([150, 6, 0], [100, 5, 0]), "HolyRoller": ([150, 30, 0], [100, 1, 0])}}
 
-    def test_a_dot_stands_at_its_rating_on_the_axis(self):
-        seen = self.look(self.ratings(self.REAL, self.SIM), None)
-        (low, left), (high, right) = seen["ticks"][0], seen["ticks"][-1]
-        rating = lambda x: low + (x - left) * (high - low) / (right - left)
-        for (real, sim), wanted in zip(seen["dots"], ((1030, 1934), (1050, 1670), (250, 1000))):
-            self.assertAlmostEqual(rating(real), wanted[0], delta=5)
-            self.assertAlmostEqual(rating(sim), wanted[1], delta=5)
+    def test_it_says_which_is_harder_and_for_whom(self):
+        for width in (1440, 390, 320):
+            seen = self.look({"on": self.table(self.ON), "off": self.table(self.OFF)}, width)
+            # 60 of 160, and 4% and none of the simulated ones weighed three
+            # to one, as the real games were. One strategy's Emperor is easier
+            # and the other's harder, so the answer says nothing of Emperor.
+            self.assertEqual(seen["says"], "No, it is harder: CIVVIS wins 38% of real Deity games and 3% of simulated ones, or 12% and 3% with the "
+                                           "Diplomatic victory off. In the simulator, Immortal is harder; King is easier; Prince shows no clear gap.", width)
+            self.assertEqual(seen["panels"], [
+                ["MoonshotMaven (Science)", "Every victory allowed. By Diplomacy: 63 of 120 real wins, 0 of 109 simulated",
+                 [["Lv 8 Deity", "40%", "4%", 1], ["Lv 7 Immortal", "60%", "20%", 1], ["Lv 6 Emperor", "50%", "90%", 1], ["Lv 5 King", "70%", "100%", 1]]],
+                ["MoonshotMaven (Science)", "Diplomatic victory off", [["Lv 8 Deity", "4%", "5%", 0]]],
+                ["HolyRoller (Religious)", "Every victory allowed. By Diplomacy: 9 of 34 real wins, 0 of 59 simulated",
+                 [["Lv 8 Deity", "30%", "0%", 1], ["Lv 6 Emperor", "60%", "20%", 1], ["Lv 4 Prince", "100%", "98%", 0]]],
+                ["HolyRoller (Religious)", "Diplomatic victory off", [["Lv 8 Deity", "20%", "1%", 1]]]], width)
+            self.assertLessEqual(seen["wide"][0], seen["wide"][1], width)
+            for (_, _, _, right), (_, _, left, _) in zip(seen["ticks"], seen["ticks"][1:]):
+                self.assertLess(right, left, width)
+        self.assertEqual(seen["table"][0], ["Lv 8 Deity", "MoonshotMaven", "40%48/120", "4%4/100", "4%6/150", "5%5/100"])
+        self.assertEqual(seen["table"][4], ["Lv 6 Emperor", "HolyRoller", "60%12/20", "20%10/50", "–", "–"])
+
+    def test_a_dot_stands_at_its_share_on_the_axis(self):
+        seen = self.look({"on": self.table(self.ON)})
+        (low, left, *_), (high, right, *_) = seen["ticks"][0], seen["ticks"][-1]
+        share = lambda x: low + (x - left) * (high - low) / (right - left)
+        for (real, sim), wanted in zip(seen["dots"], ((40, 4), (60, 20), (50, 90), (70, 100))):
+            self.assertAlmostEqual(share(real), wanted[0], delta=0.5)
+            self.assertAlmostEqual(share(sim), wanted[1], delta=0.5)
+
+    def test_the_turn_a_rival_launches_stands_on_the_same_rows(self):
+        launches = [{"level": 8, "name": "Lv 8 Deity", "real": [273, 186, 185, 188], "sim": [374, 173, 173, 174]},
+                    {"level": 7, "name": "Lv 7 Immortal", "real": [39, 199, 193, 202], "sim": [166, 189, 188, 191]},
+                    {"level": 6, "name": "Lv 6 Emperor", "real": [22, 205, 200, 214], "sim": [71, 208, 205, 209]}]
+        for width in (1440, 320):
+            seen = self.look({"on": self.table(self.ON)}, width, launches)
+            self.assertEqual(seen["panels"][-1], ["When a rival wins by Science", "Median turn. In the simulator, 13 turns sooner at Deity, 10 at Immortal.",
+                             [["Lv 8 Deity", "t186", "t173", 1], ["Lv 7 Immortal", "t199", "t189", 1], ["Lv 6 Emperor", "t205", "t208", 0]]], width)
+            self.assertLessEqual(seen["wide"][0], seen["wide"][1], width)
+        # The later turn stands to the right, on both sides.
+        real, sim = zip(*seen["dots"][-3:])
+        self.assertEqual((list(real), list(sim)), (sorted(real), sorted(sim)))
+        level = self.look({"on": self.table(self.ON)}, launches=launches[2:])
+        self.assertEqual(level["panels"][-1][1], "Median turn. No clear gap between the two.")
+        later = self.look({"on": self.table(self.ON)}, launches=[{**launches[0], "sim": [374, 195, 194, 196]}])
+        self.assertEqual(later["panels"][-1][1], "Median turn. In the simulator, 9 turns later at Deity.")
 
     def test_a_gap_inside_the_margins_is_too_close_to_call(self):
-        near = self.ratings({8: (1900, 80)}, {8: (1950, 90)})
-        self.assertEqual(self.look(near, None)["says"], "As far as the games can tell. Every victory allowed: too close to call.")
-        easier = self.ratings({8: (1900, 80)}, {8: (1500, 90)})
-        seen = self.look(near, easier)
-        self.assertEqual(seen["says"], "Not quite. Every victory allowed: too close to call. Diplomatic victory off: 400 points easier.")
-        self.assertEqual(seen["panels"][1][1], [["Lv 8 Deity", "\u2212400", 2]])
+        near = {8: {"MoonshotMaven": ([20, 4, 0], [40, 6, 0])}}
+        self.assertEqual(self.look({"on": self.table(near)})["says"],
+                         "As far as the games can tell: CIVVIS wins 20% of real Deity games and 15% of simulated ones.")
+        easier = {8: {"MoonshotMaven": ([100, 10, 0], [100, 50, 0])}}
+        seen = self.look({"on": self.table(near), "off": self.table(easier)})
+        self.assertEqual(seen["says"], "No clear gap with every victory allowed: CIVVIS wins 20% of real Deity games and 15% of simulated ones. "
+                                       "Easier with the Diplomatic victory off: 10% and 50%.")
 
 
 class ScreensDrawn(InChrome):

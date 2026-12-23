@@ -1432,7 +1432,9 @@ flat out float vCut;
 flat out vec4 vCutA;
 flat out vec4 vCutB;
 flat out vec4 vCutC;
+flat out vec2 vRound;
 void main() {
+  vRound = aUv.xy * uDpr;                                  // a solid one's: its corners, and its line's width
   vCut = aCutA != aCutB ? 1.0 : 0.0;
   vCutA = aCutA * uDpr; vCutB = aCutB * uDpr; vCutC = aCutC * uDpr;
   vTextured = aUv.z >= 0.0 ? 1.0 : 0.0;
@@ -1458,7 +1460,16 @@ flat in float vCut;
 flat in vec4 vCutA;
 flat in vec4 vCutB;
 flat in vec4 vCutC;
+flat in vec2 vRound;
 out vec4 fragColor;
+// How much of this pixel a rectangle with corners of radius r is on: a health
+// bar's frame is half a pixel wide.
+float covered(vec4 box, float r) {
+  vec2 on = clamp(min(vAt + 0.5, box.zw) - max(vAt - 0.5, box.xy), 0.0, 1.0);
+  vec2 past = abs(vAt - (box.xy + box.zw) * 0.5) - (box.zw - box.xy) * 0.5 + r;
+  float corner = past.x > 0.0 && past.y > 0.0 ? clamp(0.5 + r - length(past), 0.0, 1.0) : 1.0;
+  return min(on.x * on.y, corner);
+}
 // How far inside the side from a to b this pixel is. A side of no length is a
 // corner given twice, by a tile that has five.
 float inside(vec2 a, vec2 b) {
@@ -1470,10 +1481,9 @@ void main() {
   if (vTextured > 0.5) {
     fragColor = texture(uSheet, vUv) * vColor.a;
   } else {
-    // How much of this pixel the rectangle is on: a health bar's frame is
-    // half a pixel wide.
-    vec2 on = clamp(min(vAt + 0.5, vBox.zw) - max(vAt - 0.5, vBox.xy), 0.0, 1.0);
-    float a = vColor.a * on.x * on.y;
+    float a = covered(vBox, vRound.x), line = vRound.y;
+    if (line > 0.0) a -= covered(vBox + vec4(line, line, -line, -line), max(0.0, vRound.x - line));
+    a *= vColor.a;
     fragColor = vec4(vColor.rgb * a, a);
   }
   if (vCut > 0.5)
@@ -1532,17 +1542,26 @@ flat in float vHalfW;
 flat in float vJoined;
 flat in vec2 vFade;
 out vec4 fragColor;
+// How much of a pixel this far from the middle of the line is on it. The light
+// along a wonder's outline is half a pixel wide where the globe is small.
+float covered(float away) {
+  float at = away * uDpr, half_ = vHalfW * uDpr;
+  return clamp(min(at + 0.5, half_) - max(at - 0.5, -half_), 0.0, 1.0);
+}
 void main() {
   float dx = vLocal.x - clamp(vLocal.x, 0.0, vLen);
-  float dist = length(vec2(dx, vLocal.y)) - vHalfW;
-  float aa = 0.75 / max(1.0, uDpr);
-  float cov = 1.0 - smoothstep(-aa, aa, dist);
-  // The step before this one has inked the round end they share. A trail is
-  // drawn through, so inked twice it is a bead at every turn.
-  if (vJoined > 0.5) cov *= smoothstep(-aa, aa, length(vLocal) - vHalfW);
-  if (cov <= 0.001) discard;
+  float cov = covered(length(vec2(dx, vLocal.y)));
   // As a canvas gradient does it: a straight ramp, held past its two ends.
   float fade = clamp(mix(vFade.x, vFade.y, vLocal.x / max(vLen, 1e-4)), ${TRAIL_FADE_FROM.toFixed(4)}, 1.0);
+  // The step before this one inks the round end they share. A trail is drawn
+  // through, so inked twice it is a bead at every turn. What this one adds
+  // where that end covers a pixel in part makes the two come out as one line's
+  // ink, whichever is drawn first.
+  if (vJoined > 0.5) {
+    float inked = covered(length(vLocal));
+    cov *= (1.0 - inked) / max(1e-3, 1.0 - vColor.a * fade * inked);
+  }
+  if (cov <= 0.001) discard;
   float a = vColor.a * fade * cov;
   fragColor = vec4(vColor.rgb * a, a);
 }`;
@@ -1749,8 +1768,8 @@ function planetGpuOverlayResources(gpu) {
 }
 // The early surface: null where there is to be none, and then the globe makes
 // its own as it always did. `ask` draws once both programs have linked, which
-// it finds out without waiting, and on a lean page then sees to the overlay's
-// three, a step each time it is called. A page that never shows a globe gives
+// it finds out without waiting, and then sees to the overlay's three, a step
+// each time it is called, unless the page was asked to paint (`?fx=full`). A page that never shows a globe gives
 // the surface back after `PLANET_GPU_EARLY_KEPT_MS`.
 const PLANET_GPU_EARLY_KEPT_MS = 120000;
 const PLANET_GPU_EARLY = (() => {
@@ -1769,7 +1788,7 @@ const PLANET_GPU_EARLY = (() => {
     const [ground, ocean] = [...early.links.values()].map(held => held.linked.program);
     // Until the globe takes the surface: it sees to the rest by itself.
     const waiting = () => early.links.size === 2 && !gl.isContextLost() &&
-      (!early.drawn || (!antialias && !/ready|failed/.test(early.overlay?.state)));
+      (!early.drawn || (lean !== "full" && !/ready|failed/.test(early.overlay?.state)));
     early.ask = () => {
       if (!parallel || !waiting()) return;
       if (early.drawn) { planetGpuOverlayResources(early); return; }
