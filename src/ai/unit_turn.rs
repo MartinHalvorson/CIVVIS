@@ -1815,9 +1815,18 @@ impl BasicAi {
             let pressure: f64 = enemies
                 .iter_mut()
                 .filter(|(enemy, _)| g.wdist(enemy.pos, city.pos) <= GARRISON_ALERT_RADIUS)
-                // An outpost's stationary guard alone must not keep an
-                // arrived soldier in the city instead of clearing the camp.
-                .filter(|(enemy, _)| !held || Self::is_barbarian_raider(g, enemy))
+                // Observed boards retain visible camps but omit guard IDs.
+                // A sentry alone must not pin an arrived soldier, nor should
+                // a ship spend the response slot its matching hull needs.
+                .filter(|(enemy, _)| {
+                    if !held {
+                        return true;
+                    }
+                    let pos = enemy.pos;
+                    !g.barb_camps.contains_key(&pos)
+                        && g.map.get(pos).is_some_and(|tile| !g.rules.is_water(tile))
+                        && Self::is_barbarian_raider(g, enemy)
+                })
                 .filter(|(enemy, _)| {
                     Some(enemy.owner) != g.barb_pid
                         || self.barbarian_raider_counts_as_threat(g, pid, enemy)

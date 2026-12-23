@@ -78,6 +78,24 @@ fn an_occupied_city_neither_displaces_recovery_nor_calls_an_extra_guard() {
 }
 
 #[test]
+fn an_observed_camp_sentry_does_not_pin_a_defender_but_a_nearby_raider_does() {
+    let (mut g, ai, barb, guard) = raided_city();
+    let uid = g.spawn_test_unit("warrior", 0, HOME);
+    let camp = g.units[&guard].pos;
+    g.barb_camps.insert(camp, g.turn);
+    g.barb_camp_guards.insert(camp, guard);
+    let view = g.player_decision_view(0);
+    assert!(view.units.contains_key(&guard));
+    assert!(view.barb_camps.contains_key(&camp));
+    assert!(view.barb_camp_guards.is_empty());
+    assert!(ai.garrison_assignments(&view, 0, &[barb]).is_empty());
+
+    g.spawn_test_unit("warrior", barb, (11, 10));
+    let view = g.player_decision_view(0);
+    assert_eq!(ai.garrison_assignments(&view, 0, &[barb]), [(uid, HOME)]);
+}
+
+#[test]
 fn the_bounded_garrison_goes_to_the_more_damaged_city_at_equal_pressure() {
     let (mut g, ai, barb, _) = raided_city();
     let cid = g.place_city(0, FRONT, None);
