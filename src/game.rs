@@ -16987,6 +16987,16 @@ impl Game {
                         bonus -= 0.5;
                     }
                 }
+                // The Great People rows test `Projects.SpaceRace`, even at the
+                // speeds where the older estimate above reads the district.
+                if !player.counters.is_empty() && Self::is_space_race_project(project.as_str()) {
+                    bonus += player
+                        .counters
+                        .get("great_person:space_race_production_pct")
+                        .copied()
+                        .unwrap_or(0) as f64
+                        / 100.0;
+                }
                 if space_race {
                     if !player.governor_roster.is_empty() {
                         bonus += self.governor_effect(

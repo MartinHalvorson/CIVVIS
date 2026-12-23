@@ -409,9 +409,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Vampire Castle builds outside borders, as its shipped row says.
     // 2026-12-23: the Government Plaza's ten buildings carry their
     // `GovernmentTierRequirement` as `government_tier`.
+    // 2026-12-23: Goddard and Kwolek join the roster, and von Braun adds Space
+    // Race production where he had carried a Wonder's.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ad24599e8f61e691"
+        "fnv1a64:de7b0be09332178c"
     );
 }
 
