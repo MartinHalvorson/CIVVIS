@@ -241,9 +241,10 @@ PROFILES: dict[str, Profile] = {
             "--rival-chairs", "5",
             "--rival-rung", "-2",
             "--rival-pace",
-            "--rival-late-science", "75",
-            "--rival-space-floor", "62",
-            "--rival-victory-pace", "175",
+            "--rival-live-yields",
+            "--rival-space-floor", "57",
+            "--rival-victory-pace", "700",
+            "--rival-lanes", "science:85,culture:5,own-choice:10",
             "--rival-host-tactics",
             "--rival-war-pace", "100",
             "--victories", "domination,science,culture,score",
@@ -260,8 +261,9 @@ PROFILES: dict[str, Profile] = {
         ),
         default_turns=250,
         reference_note=(
-            "Calibrated Firaxis Deity field with Diplomatic and Religious lanes closed "
-            "(ROADMAP Objective #1/#5)."
+            "Deity field with Diplomatic and Religious lanes closed, refitted 2026-12-23: "
+            "real rivals' yields a citizen, launch at a median turn 189 (195 real; "
+            "docs/GENE_SCREEN.md, 'Rivals on the real economy')."
         ),
     ),
     "deity-duel-domination": Profile(
