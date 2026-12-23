@@ -627,10 +627,13 @@ pub use power::TERRESTRIAL_LASER_POWER;
 mod religion;
 pub(crate) use religion::BeliefEffectTable;
 pub use religion::ObservedCityFaith;
+/// What a Great Work pays beyond its kind's flat rate: Art Museum repeats and
+/// theming, and the works worth more than others. See `game/art_museum.rs`.
+mod art_museum;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
-/// Tourism and Great Works: tourism, tourists, slots and theming. See
+/// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
 pub(crate) use tourism::TourismRuleTables;
@@ -1238,6 +1241,17 @@ pub struct GreatWorkPiece {
     pub era: usize,
     /// The creating Great Person, or a source tag for relics and artifacts.
     pub creator: String,
+    /// What a work of art is: a sculpture, portrait, landscape or religious
+    /// piece. An Art Museum is themed by three of one type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<Name>,
+    /// Whether the host keeps this work in an Art Museum. `None` where the
+    /// model decides which slot it takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_art_museum: Option<bool>,
+    /// Works by a few people carry twice the Tourism of their kind.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub doubles_tourism: bool,
 }
 
 /// The Great Person a kill by this unit feeds under Wolin, by the class lists

@@ -6827,14 +6827,14 @@ impl Game {
             }
             if city.buildings.contains(&names.art_museum)
                 || city.buildings.contains(&names.archaeological_museum)
+                || self.players[city.owner]
+                    .great_work_pieces
+                    .iter()
+                    .any(|piece| piece.doubles_tourism)
             {
-                let pieces = self.housed_great_work_pieces(city.owner);
-                let (_, theming_culture, _) = self.city_theming(
-                    city.owner,
-                    cid,
-                    pieces.get(&cid).map(Vec::as_slice).unwrap_or(&[]),
-                );
-                ys.culture += theming_culture;
+                if let Some(pieces) = self.housed_great_work_pieces(city.owner).get(&cid) {
+                    ys.culture += self.great_work_extras(city.owner, cid, pieces).culture;
+                }
             }
         }
     }
