@@ -74,7 +74,34 @@
 //! queue ([`AdvancedAi::plaza_city_owes_its_first_campus`]). Once the Campus
 //! stands, or with anything else at the head, nothing changes.
 
+//!
+//! ## A Diplomatic seat's Plaza
+//!
+//! Version 3 also serves a seat aiming at the Diplomatic Victory, with its own
+//! second tier: the Ancestral Hall, then the Foreign Ministry
+//! ([`DIPLOMAT_PLAZA_TIERS`]). The Ministry pays 3 Diplomatic Favor a turn
+//! (`Expansion2_Buildings.xml`, `BUILDING_GOV_CITYSTATES`; the live favor
+//! breakdown reads it as "extra Diplomatic Favor"), and the Plaza and each
+//! tier building award a Governor title.
+//!
+//! No rule built that Plaza. In the live six-player games of 2026-12-04..22 on
+//! Emperor and above that ran past turn 90, 99 of 114 Science seats held one by
+//! turn 70, against 2 of 11 Diplomatic seats. Six of those 11 never built one,
+//! though the host offered it from a median turn 35. Deity
+//! `civvis-t11-20261222T211604Z` (won t132) had it on the menu from t24, at one
+//! turn's work at best, and never built it. One of the 11 built the Ministry,
+//! at t145.
+//!
+//! Every rule above holds for this seat too: the capital's Campus first, no
+//! first Campus displaced, only routine work displaced (never the Statue of
+//! Liberty or any other wonder), and never in a threatened or lately attacked
+//! city.
+
 use super::*;
+
+/// The Plaza tier buildings of a seat aiming at the Diplomatic Victory, in
+/// order. The Hall has no drawback; the Ministry is 3 Favor a turn.
+const DIPLOMAT_PLAZA_TIERS: [&str; 2] = ["ancestral_hall", "foreign_ministry"];
 
 /// Turns since a city was last attacked under which it keeps its queue.
 const PLAZA_TIER_ATTACK_MEMORY: u32 = 4;
@@ -84,6 +111,33 @@ impl AdvancedAi {
     /// Science aim.
     pub(super) fn plaza_serves_science_on(&self) -> bool {
         self.plaza_serves_the_scientist_3 && self.victory_target == Some(VictoryTarget::Science)
+    }
+
+    /// Whether the claims below run for a seat aiming at the Diplomatic
+    /// Victory. See the module's last section.
+    pub(super) fn plaza_serves_the_diplomat_on(&self) -> bool {
+        self.plaza_serves_the_scientist_3 && self.victory_target == Some(VictoryTarget::Diplomacy)
+    }
+
+    /// The lane whose Plaza the claims build, for the journal; `None` when
+    /// neither claim runs.
+    fn plaza_lane(&self) -> Option<&'static str> {
+        if self.plaza_serves_science_on() {
+            Some("Science")
+        } else if self.plaza_serves_the_diplomat_on() {
+            Some("Diplomatic")
+        } else {
+            None
+        }
+    }
+
+    /// The lane's second tier building and what it is for, for the journal.
+    fn plaza_second_tier(&self) -> &'static str {
+        if self.plaza_serves_the_diplomat_on() {
+            "Foreign Ministry (3 Diplomatic Favor a turn)"
+        } else {
+            "Intelligence Agency (a Spy slot and a level on every operation)"
+        }
     }
 
     /// Whether a city may give the head of its queue to the Plaza: not the
@@ -103,18 +157,18 @@ impl AdvancedAi {
 
     /// Version 3 (see the module): the Government Plaza district claims the
     /// capital's queue once its Campus stands, else the most productive city
-    /// with a site. Exact no-op with version 3 off or off a Science aim.
+    /// with a site. Exact no-op with version 3 off, or off a Science or
+    /// Diplomatic aim.
     pub(super) fn claim_queue_for_the_plaza_district(
         &self,
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.plaza_serves_the_scientist_3
-            || self.victory_target != Some(VictoryTarget::Science)
-            || !BasicAi::plaza_absent(g, pid)
-            || self.base.plaza_prophet_race_open(g, pid)
-        {
+        let Some(lane) = self.plaza_lane() else {
+            return;
+        };
+        if !BasicAi::plaza_absent(g, pid) || self.base.plaza_prophet_race_open(g, pid) {
             return;
         }
         let city_ids = g.player_city_ids(pid);
@@ -172,10 +226,10 @@ impl AdvancedAi {
                 .entry("plaza_district_claims".to_string())
                 .or_insert(0) += 1;
             think!(self.journal(), Economy, Decision,
-                   "{} starts the Government Plaza for the Science plaza", g.cities[&city].name;
+                   "{} starts the Government Plaza for the {lane} plaza", g.cities[&city].name;
                    "plaza-serves-the-scientist-3: the Plaza goes ahead of {displaced}; its \
-                    Ancestral Hall and Intelligence Agency (a Spy slot and a level on every \
-                    operation) wait on it");
+                    Ancestral Hall and {} wait on it",
+                   self.plaza_second_tier());
         }
     }
 
@@ -189,20 +243,25 @@ impl AdvancedAi {
                 if g.district_family(*district) == "campus")
     }
 
-    /// See the module: the Plaza city's next Science tier building claims its
-    /// queue. Exact no-op with version 2 off or off a Science aim.
+    /// See the module: the Plaza city's next tier building, from the lane's
+    /// own list, claims its queue. Exact no-op with version 3 off, or off a
+    /// Science or Diplomatic aim.
     pub(super) fn claim_queue_for_the_plaza_tier(
         &self,
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.plaza_serves_the_scientist_3 || self.victory_target != Some(VictoryTarget::Science)
-        {
+        let Some(lane) = self.plaza_lane() else {
             return;
-        }
+        };
+        let diplomat = self.plaza_serves_the_diplomat_on();
         let claim = g.player_city_ids(pid).into_iter().find_map(|cid| {
-            let item = BasicAi::plaza_building_item_for(g, pid, cid, true)?;
+            let item = if diplomat {
+                BasicAi::plaza_tier_from(g, pid, cid, DIPLOMAT_PLAZA_TIERS)
+            } else {
+                BasicAi::plaza_building_item_for(g, pid, cid, true)
+            }?;
             let city = &g.cities[&cid];
             let attacked = city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY;
@@ -244,10 +303,10 @@ impl AdvancedAi {
                 .entry("plaza_tier_claims".to_string())
                 .or_insert(0) += 1;
             think!(self.journal(), Economy, Decision,
-                   "{} starts {} for the Science plaza", g.cities[&city].name, Self::plain_item(&item);
+                   "{} starts {} for the {lane} plaza", g.cities[&city].name, Self::plain_item(&item);
                    "plaza-serves-the-scientist-2: the Plaza's next tier building goes ahead of {displaced}; \
-                    the Intelligence Agency is a Spy slot and a level on every operation, and a plaza \
-                    building cannot be bought");
+                    a plaza building cannot be bought, and the second tier is the {}",
+                   self.plaza_second_tier());
         }
     }
 }
