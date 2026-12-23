@@ -2506,6 +2506,19 @@ pub struct StateSnapshot {
     /// events. Merged in by [`state_from_events`] for the same reason as `seat`.
     #[serde(default)]
     pub refused_sites: std::collections::BTreeSet<crate::Pos>,
+    /// The Great People this seat has activated, by CIVVIS's name for each, from
+    /// the run's `gp` events. Merged in by [`state_from_events`].
+    #[serde(default)]
+    pub great_people_used: std::collections::BTreeSet<String>,
+    /// Where each of them was used, AXIAL, once for every charge: some leave
+    /// their gift in one city.
+    #[serde(default)]
+    pub great_people_used_at: Vec<(String, crate::Pos)>,
+    /// The policy cards a preview last showed each host player to hold, under
+    /// the government it still has, from the run's `preview` events. Merged in
+    /// by [`state_from_events`].
+    #[serde(default)]
+    pub previewed_cards: std::collections::BTreeSet<(usize, crate::game::PreviewedCard)>,
     /// Tiles Civilization VI refused to improve, AXIAL, from `improve_refused`
     /// events that do not name the improvement.
     #[serde(default)]

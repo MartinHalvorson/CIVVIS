@@ -5,7 +5,9 @@ The graph sets the agents' self-play ratings beside the Firaxis AI's, which
 are measured in Civilization VI. Until 2026-12-22 nothing said so, nor that
 the best agent's lead over Lv 8 Deity by self-play (456 points with the
 Diplomatic victory on) is 82 ±228 where the two have met; and on a phone 630
-px of the table under the graph stood off the edge.
+px of the table under the graph stood off the edge. Until the 23rd it led with
+the gap by self-play, "at least 45 above", which is 23 below when the same
+games are read at that day's ratings.
 
     python3 beta/elo_graph_test.py
 """
@@ -28,7 +30,8 @@ DAYS = [f"2026-12-{day:02d}T00:00:00Z" for day in range(10, 17)]
 def reading(agents: dict, levels: dict, met: dict) -> dict:
     """One side of the graph: each agent's and level's newest rating and its
     margin, an agent's holding from its one fit, a level's a point a day; and
-    the agents' ratings in Civilization VI."""
+    the table's figures in Civilization VI, each agent's with how well its
+    distance to Deity is known, and Deity's (`met`)."""
     return {
         "agents": [{"id": key, "name": name, "tilt": "", "series": [[DAYS[0], elo - 50, 90, ""], [DAYS[3], elo, margin, ""]]}
                    for key, (name, elo, margin) in agents.items()],
@@ -37,39 +40,57 @@ def reading(agents: dict, levels: dict, met: dict) -> dict:
             "to": "2026-12-16T12:00:00Z", "days": 30, "games": 90, "all_games": 90, "rivals": 5,
             "levels": [{"level": level, "name": name, "now": {"elo": elo, "margin": margin, "bound": bound, "games": 30, "wins": 5},
                         "series": [[day, elo, margin, bound, 9] for day in DAYS]} for level, (name, elo, margin, bound) in levels.items()],
-            "agents": [{"id": key, "name": key, "tilt": "", "now": {"elo": elo, "margin": margin, "bound": bound, "games": 9, "wins": 3}, "levels": []}
-                       for key, (elo, margin, bound) in met.items()],
         },
+        "met": met,
     }
 
 
 OURS = {"moonshot": ("MoonshotMaven", 1500.0, 80), "holy": ("HolyRoller", 1900.4, 110)}
 THEIRS = {8: ("Deity", 1799.6, 170, ""), 4: ("Prince", 500.0, 380, "upper")}
 SIDES = {
-    # A gap inside the margin, one outside it, an agent never met, and a
-    # hardest level that is only a bound: nothing to be above.
-    ("6p", "off"): (reading(OURS, THEIRS, {"holy": (1761.7, 196, ""), "moonshot": (1900.0, 90, "")}),
-                    "HolyRoller is 100 above Lv 8 Deity by self-play and 38 below it in Civilization VI itself. Its margin there is ±196, so either could be the stronger."),
-    ("6p", "on"): (reading(OURS, THEIRS, {"holy": (2150.0, 196, "")}),
-                   "HolyRoller is 100 above Lv 8 Deity by self-play and 350 above it in Civilization VI itself. That is clear of its ±196 margin."),
-    ("4p", "off"): (reading(OURS, THEIRS, {"holy": (1200.0, 400, "upper")}),
-                    "HolyRoller is 100 above Lv 8 Deity by self-play. It has too few games in Civilization VI to be placed there."),
+    # A gap inside its margin and one outside it. The table is the one place
+    # they are read from, whichever board's self-play is drawn: on the
+    # four-player board a hardest level that is only a bound has nothing said.
+    ("6p", "off"): (reading(OURS, THEIRS, {"holy": (1970.2, 61, ""), "deity": (1983.4, "")}),
+                    "HolyRoller, our best by self-play, is 13 below Lv 8 Deity in Civilization VI itself. The gap is known to ±61, so either could be the stronger."),
+    ("6p", "on"): (reading(OURS, THEIRS, {"holy": (1822.0, 70, ""), "deity": (1674.0, "")}),
+                   "HolyRoller, our best by self-play, is 148 above Lv 8 Deity in Civilization VI itself. That is clear of its ±70 margin."),
+    ("4p", "off"): (reading(OURS, THEIRS, {}),
+                    "HolyRoller, our best by self-play, is 13 below Lv 8 Deity in Civilization VI itself. The gap is known to ±61, so either could be the stronger."),
     ("4p", "on"): (reading(OURS, {8: ("Deity", 2400.0, 400, "lower"), 4: THEIRS[4]}, {}), None),
 }
 
 
+def table(sides: dict) -> dict:
+    """The one Elo table's record, as far as the graph reads it."""
+    met = {"continents6": sides["6p", "on"]["met"], "continents6_no_diplo": sides["6p", "off"]["met"]}
+    figure = lambda elo, bound: {"elo": elo, "margin": 220, "bound": bound, "games": 90, "wins": 30}  # noqa: E731
+    return {
+        "days": 30,
+        "columns": [{"key": key, "hardest": {"level": 8, "margins": {"holy": m["holy"][1]}} if "holy" in m else None} for key, m in met.items()],
+        "rows": [{"kind": "agent", "id": "holy", "cheat": 2, "name": "HolyRoller", "note": "", "elo": {key: figure(2500.0, "") for key in met}, "self": {}},
+                 {"kind": "agent", "id": "holy", "cheat": 0, "name": "HolyRoller", "note": "",
+                  "elo": {key: figure(m["holy"][0], m["holy"][2]) if "holy" in m else None for key, m in met.items()}, "self": {}},
+                 {"kind": "level", "level": 8, "cheat": 4, "name": "Firaxis AI", "note": "Lv 8 Deity",
+                  "elo": {key: figure(*m["deity"]) if "deity" in m else None for key, m in met.items()}, "self": {}}],
+    }
+
+
 class Graph(unittest.TestCase):
     def setUp(self):
+        self.address = self.written({side: data for side, (data, _) in SIDES.items()})
+        self.dev = browser(self)
+
+    def written(self, view: dict) -> str:
+        """The page with these four sides on its graph: its address."""
         stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-elo-graph-"))
         self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
-        view = {side: data for side, (data, _) in SIDES.items()}
-        record = {**view["4p", "on"], "people": [], "simulator": [], "strategies": None, "control": {}, "unlisted": [],
+        record = {**view["4p", "on"], "scoreboard": table(view), "people": [], "simulator": [], "strategies": None, "control": {}, "unlisted": [],
                   "off": {**view["4p", "off"], "people": [], "simulator": [], "strategies": None},
                   "setups": {"continents6": {**view["6p", "on"], "strategies": None}, "continents6_no_diplo": {**view["6p", "off"], "strategies": None}}}
         page = stage / "index.html"
         page.write_text(elo_page.fill(PAGE, record), encoding="utf-8")
-        self.address = page.as_uri()
-        self.dev = browser(self)
+        return page.as_uri()
 
     def picked(self, board: str, side: str, read: str):
         return json.loads(self.dev.evaluate(f"""(() => {{
@@ -83,8 +104,75 @@ class Graph(unittest.TestCase):
         for (board, side), (_, said) in SIDES.items():
             sub, shown, line = self.picked(board, side, """[document.getElementById("elo-over-time-sub").textContent,
                 !document.getElementById("elo-over-time-say").hidden, document.getElementById("elo-over-time-say").textContent]""")
-            self.assertEqual(sub, "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI, the last on Dec 16.", (board, side))
+            self.assertEqual(sub, "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI, the last on Dec 16. "
+                                  "Compare solid with solid, dashed with dashed; the table above has a scale of its own, Lv 4 Prince at 1000.", (board, side))
             self.assertEqual((shown, line), (said is not None, said or ""), (board, side))
+
+    def test_a_gap_the_table_cannot_give_is_not_made_up(self):
+        # Never met there, or met and always beaten: the table has no figure,
+        # or a bound, and a gap from either would be a number about nothing.
+        few = "HolyRoller, our best by self-play, has too few games in Civilization VI to be set against Lv 8 Deity."
+        for met in ({"deity": (1983.4, "")}, {"holy": (1200.0, 300, "upper"), "deity": (1983.4, "")}, {"holy": (1970.2, 61, ""), "deity": (2400.0, "lower")}):
+            opened(self.dev, self.written({**{side: data for side, (data, _) in SIDES.items()}, ("6p", "off"): reading(OURS, THEIRS, met)}), 1280)
+            self.assertEqual(self.picked("6p", "off", 'document.getElementById("elo-over-time-say").textContent'), few, met)
+
+    def test_a_rating_that_is_a_floor_is_said_and_drawn_as_one(self):
+        """On 2026-12-23 Prince won no table of the six-player runs, so every
+        agent's rating there became "at least". The graph drew HolyRoller's
+        1903 falling to 1844, a floor, and said it stood "45 above" Deity."""
+        def floored(holy: float) -> dict:
+            side = reading({**OURS, "holy": ("HolyRoller", holy, 35)}, THEIRS, {"holy": (1970.2, 61, ""), "deity": (1983.4, "")})
+            for agent in side["agents"]:
+                agent["series"][-1][3] = "lower"
+            return side
+        view = {side: data for side, (data, _) in SIDES.items()}
+        # One agent unbeaten in a fit Prince did win in: its own mark, no more.
+        one = reading(OURS, THEIRS, {})
+        one["agents"][0]["series"][-1][3] = "lower"
+        address = self.written({**view, ("6p", "off"): floored(1844.5), ("4p", "off"): floored(1780.0), ("4p", "on"): one})
+        opened(self.dev, address, 1280)
+        read = """(() => { const said = document.getElementById("elo-over-time-floor"), svg = document.querySelector("#elo-plot svg");
+            return [document.querySelector("#elo-over-time-say b").textContent, said.hidden ? null : said.textContent, svg.querySelectorAll(".elo-floor").length,
+                // The newest fit's level has room of its own before the edge.
+                [...svg.querySelectorAll(".elo-line:not(.is-level)")].map((line) => { const [, from, to] = line.getAttribute("d").match(/H([\\d.]+)V[\\d.]+H([\\d.]+)$/);
+                    return Math.round(to - from); })]; })()"""
+        met = "HolyRoller, our best by self-play, is 13 below Lv 8 Deity in Civilization VI itself."
+        most = "↓ Lv 4 Prince is a ceiling (“at most”): no win over us."
+        why = "↑ The solid lines are floors (“at least”) since Dec 13: the simulator’s Lv 4 Prince, which sets the scale, won no table. " + most
+        said, floor, arrows, room = self.picked("6p", "off", read)
+        self.assertEqual((said, floor, arrows), (met, why, 2))
+        self.assertGreater(min(room), 20)
+        self.assertEqual(self.picked("4p", "off", read)[:3], [met, why, 2])
+        self.assertEqual(self.picked("4p", "on", read)[1:3], [most, 1])
+        self.assertEqual(self.picked("6p", "on", read)[1:3], [most, 0])
+        # A level with no win over us is rated "at most": Prince's line fell
+        # from 823 to 503 as those games added up, with nothing to say why.
+        self.assertEqual(self.picked("6p", "off", "document.querySelectorAll('#elo-plot .elo-ceiling').length"), 1)
+        # Every margin inside its bounds: nothing to say, and no line for it.
+        level = {side: reading(OURS, {8: THEIRS[8]}, {}) for side in SIDES}
+        opened(self.dev, self.written(level), 1280)
+        self.assertEqual(self.picked("6p", "off", read)[1:3], [None, 0])
+
+    def test_a_fit_from_new_games_only_is_marked_where_every_line_steps(self):
+        """On 2026-12-23 every agent was rated from one new run, after fits
+        that pooled up to ten: 209 points at once for HolyRoller, unexplained."""
+        view = {side: dict(data) for side, (data, _) in SIDES.items()}
+        view["6p", "off"]["afresh"] = [[DAYS[3], 10]]
+        address = self.written(view)
+        said = "The fit of Dec 13 is from new games only; the one before it pooled 10 older runs. The step there is every change since those runs."
+        for width, words in ((1280, "rated from new games only"), (320, "new games only")):
+            opened(self.dev, address, width)
+            read = """(() => { const svg = document.querySelector("#elo-plot svg"), line = svg.querySelector(".elo-afresh");
+                const mark = [...svg.querySelectorAll("text")].find((text) => text.textContent.endsWith("new games only"));
+                const step = svg.querySelector(".elo-line:not(.is-level)").getAttribute("d").match(/H([\\d.]+)V/);
+                return [!!line, mark ? mark.textContent : null, line ? Math.round(line.getAttribute("x1") - step[1]) : 0,
+                    mark ? mark.getBoundingClientRect().left >= svg.getBoundingClientRect().left : true, document.getElementById("elo-over-time-note").textContent]; })()"""
+            *drawn, note = self.picked("6p", "off", read)
+            self.assertEqual(drawn, [True, words, 0, True], width)
+            self.assertIn(said, note)
+            *drawn, note = self.picked("6p", "on", read)
+            self.assertEqual(drawn, [False, None, 0, True], width)
+            self.assertNotIn("new games only", note)
 
     def test_every_point_is_in_the_table_and_the_table_in_the_window(self):
         for width in (360, 390, 800, 1159, 1280):

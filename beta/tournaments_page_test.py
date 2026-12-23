@@ -32,7 +32,7 @@ from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
-PAGE = (BETA / "tournaments.html").read_text(encoding="utf-8")
+PAGE = elo_page.with_scoreboard((BETA / "tournaments.html").read_text(encoding="utf-8"))
 LANDING = (BETA / "landing.html").read_text(encoding="utf-8")
 VIEWER = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
@@ -362,6 +362,30 @@ class TournamentsPage(unittest.TestCase):
         # A kind the record does not name reads as every victory on.
         self.assertEqual(tournaments_page.rule({}), "every victory")
         self.assertEqual(tournaments_page.rule({"diplomatic": False, "religious": False}), "Diplomatic and Religious off")
+
+    def test_a_game_of_no_tournament_opens_no_finished_one(self):
+        """A single seat's games are tagged by the moment they were launched,
+        so a definition of them that ends at a prefix ends never. Tournament
+        5's ended at `civvis-t`: on 2026-12-23 a game against the CIVVIS AI
+        Fix mod became its fiftieth, a month after its last, and the next one
+        a "Tournament 9" under the name of the tournament still waiting."""
+        specs = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))["tournaments"]
+        moment = re.compile(r"civvis-\d{8}T\d{6}Z")
+        untagged = [spec for spec in specs if moment.fullmatch(spec["start"])]
+        self.assertGreaterEqual(len(untagged), 4)
+        for spec in untagged:
+            self.assertRegex(spec.get("end") or "", moment, spec["name"])
+        seat = {"difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua"}
+        rows = [
+            run("civvis-20261121T125957Z", "rival_victory", "CIVILIZATION_ROME", 0, utc="2026-11-21T13:11:00Z", **seat),
+            run("civvis-t6-20261121T211000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-11-21T21:30:00Z", **seat),
+            run("civvis-20261223T052403Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-23T05:40:42Z", **seat),
+        ]
+        record = tournaments_page.record(rows, specs, [])
+        self.assertEqual([(view["name"], view["games"], view["wins"], view["end"]) for view in record["finished"]],
+                         [("Lv 8 Deity 50-game series, best strategy per civ", 1, 0, "2026-11-21 13:11")])
+        self.assertEqual([view["name"] for view in record["running"]], ["Level ladder Lv 4-8, 1 CIVVIS agent + 5 AI"])
+        self.assertEqual(record["elsewhere"], {"games": 1, "through": "2026-12-23 05:40"})
 
     def test_the_benchmark_is_not_an_experiment(self):
         # Operator 2026-11-25: "tourney 7 is benchmark. please remove from
@@ -751,9 +775,8 @@ class TournamentsPage(unittest.TestCase):
         # Since 2026-12-13 the table is a copy of Home's, its scoreboard
         # (operator: "change the elo table in tournaments to be a copy of the
         # elo table on home/"): the title that table's script writes, who is
-        # listed, the way to ELO Rankings, and the block itself, which
-        # `beta/elo_table_test.py` holds to Home's byte for byte. From
-        # 2026-11-28 it was the one table ELO Rankings shows.
+        # listed, the way to ELO Rankings, and the block itself, from the one
+        # source all three pages take it from (`beta/elo_table_test.py`).
         section = record[record.index('id="tour-elo"'):]
         section = section[:section.index("</section>")]
         self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
@@ -859,7 +882,7 @@ class TournamentsPage(unittest.TestCase):
             '      <a class="site-link" href="../../debugger" '
             'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
             '      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" '
-            'title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">'
+            'title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">'
             'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
             '      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" '
             'target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>\n'
@@ -1491,10 +1514,16 @@ class Drawn(unittest.TestCase):
         return self.dev.evaluate(REEL)
 
     def on(self, place: str) -> dict:
-        """The row, once it says it is on `place` ("6 of 7") and has come to rest."""
+        """The row, once it says it is on `place` ("6 of 7") and has come to rest.
+
+        Each reading waits for the browser to draw. An overloaded computer
+        leaves half a second and more between two frames, and a glide stands
+        still there: read by the clock alone it was taken for at rest 25 px
+        short (2026-12-23, about 1 step in 80), and the next frame ended it."""
+        drawn = "(async () => { for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done)); return %s; })()" % REEL.strip().rstrip(";")
         deadline, seen, last = time.time() + 8, None, None
         while time.time() < deadline:
-            seen = self.dev.evaluate(REEL)
+            seen = self.dev.evaluate(drawn)
             if seen["at"] == place and last is not None and seen["left"] == last:
                 return seen
             last = seen["left"]
@@ -1631,7 +1660,7 @@ class Drawn(unittest.TestCase):
         # top of the right, over the benchmark; its table drawn, Home's
         # scoreboard (operator 2026-12-13: "change the elo table in
         # tournaments to be a copy of the elo table on home/";
-        # `beta/elo_table_test.py` holds what it says, and to Home's copy).
+        # `beta/elo_table_test.py` holds what it says).
         self.rows(1500)
         drawn = self.dev.evaluate("""(() => { const card = document.getElementById('tour-elo');
           const box = id => document.getElementById(id).getBoundingClientRect();
@@ -1778,9 +1807,18 @@ class Drawn(unittest.TestCase):
         self.assertFalse(tournaments_page.resting("2026-12-16T12:33", "2026-12-17T12:32:59Z"))
         self.assertTrue(tournaments_page.resting("2026-12-16T12:33", "2026-12-17T12:33:00Z"))
         self.assertFalse(tournaments_page.resting("", "2026-12-17T12:33:00Z"))   # never a guess from a line with no time
+        self.assertTrue(tournaments_page.resting("2026-12-16T12:33", "2026-12-16T14:00:00Z", tournaments_page.RESTING_GAMES))
         spec = {"name": "Open", "conditions": "c", "start": "civvis-t11-", "end": "civvis-t12-", "indefinite": True, "match": MATCH}
         rows = [run("civvis-t11-20261216T100000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-16T12:33:00Z")]
         read = lambda more: tournaments_page.record(rows + more, [spec], ["Rome"])
+        # Within the day it is the games in between that say so (2026-12-23:
+        # "being played now", 22 games and 12 hours after its last). Dealt in
+        # turn with others, a series has fewer between two of its own.
+        between = [run(f"civvis-t12-20261216T1{hour}0000Z", "win", "CIVILIZATION_ROME", 0, utc=f"2026-12-16T1{hour}:50:00Z") for hour in range(3, 8)]
+        self.assertFalse(read(between[:4])["running"][0]["resting"])
+        self.assertTrue(read(between)["running"][0]["resting"])
+        again = run("civvis-t11-20261216T180000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-16T18:40:00Z")
+        self.assertFalse(read(between + [again])["running"][0]["resting"])
         alone = read([])
         self.assertEqual((alone["running"][0]["resting"], alone["elsewhere"]), (False, None))
         # Another series' game, a launch that never reached a board (no

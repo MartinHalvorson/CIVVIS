@@ -1185,7 +1185,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         stand_in = (
             "const CITY_GLOW_BLUR = 7;\n"
             "let lean = true;\n"
-            "const leanEffects = () => lean;\n"
+            "const leanEffects = () => lean, unitFlagFineness = () => lean ? 1 : 0;\n"
             "let drawPlanetCityStamp = () => false;\n"
             "const painted = [], arcs = [], stamps = [];\n"
             "const makeCtx = (canvas) => { const stack = []; return {\n"
@@ -1287,7 +1287,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         stand_in = (
             "const CITY_GLOW_BLUR = 7;\n"
             "let lean = true;\n"
-            "const leanEffects = () => lean;\n"
+            "const leanEffects = () => lean, unitFlagFineness = () => lean ? 1 : 0;\n"
             "let drawPlanetCityStamp = () => false;\n"
             "let drawPlanetMiniCityStamp = () => false;\n"
             "const painted = [], arcs = [], stamps = [];\n"
@@ -1421,8 +1421,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
     def test_lean_gpu_memory_guards(self):
         gpu = function("app.js", "createPlanetGpu")
         self.assertIn("const antialias = !(typeof leanEffects === \"function\" && leanEffects());", gpu)
-        res = function("app.js", "planetGpuMapResources")
-        self.assertIn('const bakeOpts = typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;', res)
+        res = function("app.js", "planetGpuMapHolds")
+        self.assertIn('const bakeOpts = made.soft || typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;', res)
         self.assertIn('faceCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('patchCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('markCanvas.getContext("2d", bakeOpts)', res)
@@ -1765,7 +1765,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["measuresAfter4"], 1)
         self.assertEqual(out["boxes"], 4)
         planet = function("app.js", "drawPlanetMap")
-        self.assertIn("const cullScreen = !camera.chart && planetGroundProjection() >= .999999;", planet)
+        self.assertIn("const cullScreen = (!camera.chart || gpuMap) && planetGroundProjection() >= .999999;", planet)
         self.assertIn("if (cullScreen && (hit.center.x < -200 || hit.center.x > MAPW + 200 ||", planet)
         self.assertIn("if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;", planet)
 
@@ -1797,6 +1797,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const responsiveFitWithColumns = s => s;\n"
             + function("app.js", "responsiveFit") + "\n}\n"
             + function("app.js", "fitResponsiveType") + "\n}\n"
+            "const hudColumnsThisPass = new Map(), recallHudFit = () => false, rememberHudFit = () => {};\n"
             "responsiveFit(cells, targets);\n"
             "const fitStats = {styleReads, fontWrites};\n"
             "const root = { isConnected: true };\n"
@@ -2301,6 +2302,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const planetCellEntryOld = planetCellEntry;\n"
             "const planetCellEntryHit = t => ({tile: t, center: {z: 0.9}, points: [{id: t.pos[0]}]});\n"
             "let fullScans = 0; const planetCells = () => { fullScans++; return []; };\n"
+            "function planetEdge() { return -.03; }\n"
             + function("app.js", "planetHitCellAt").replace("planetCellEntry(", "planetCellEntryHit(") + "\n}\n"
             "const targetU = Math.sin(10 * 0.05);\n"
             "const hit1 = planetHitCellAt(200 + targetU * 100, 200);\n"
@@ -2511,7 +2513,11 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const syncMiniCanvas = () => ({width: 120, height: 80}), miniViewportScreenCorners = () => [[0,0],[10,0],[10,10],[0,10]];\n"
             "const screenToWorld = (x, y) => [x, y], paintMiniViewportFootprint = () => {};\n"
             + mobius_src + "\n"
-            "mobiusSync(state);\n"
+            "const mapLens = null, mapSearchMatches = () => new Set(), tacks = [], SHOW_GRID = false, SHOW_YIELDS = false;\n"
+            "state.camps = []; const districtBuildingsByTile = () => new Map();\n"
+            "const cx = mx2; cx.translate = cx.scale = () => {};\n"
+            "const drawPlanetStrategicMark = () => {}, drawStrategicTerrainMark = () => {};\n"
+            "mobiusSync(state); MOBIUS_MAIN_STRIP = false; // exercise the swapped minimap clock\n"
             "const c1 = mobiusStripCells(state.map.tiles);\n"
             "const keysAfter1 = keyCalls;\n"
             "const nextTiles = [{pos:[0,0], v:2}, {pos:[1,0], v:2}, {pos:[2,0], v:2}];\n"
@@ -3324,20 +3330,23 @@ const animationRefreshInterval = () => 1000 / 60, requestAnimationFrame = frame 
 const samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {};
 const specFetch = () => { specPending ||= {seed: 7}; };
 const render = () => { turns++; clock += 50; };
-""" + cut("app.js", "(function specFrame() {", "// Take over a replacement server process") + """
+const heard = {}, addEventListener = (kind, act) => { heard[kind] = act; };
+""" + cut("app.js", "let answerOwed = false", "// Take over a replacement server process") + """
 // A second of refreshes with a turn always ready, each picture of the camera taking 10 ms.
-const second = hand => {
+const second = (hand, edge = null) => {
   const before = turns, end = clock + 1000; let camera = 0;
   while (clock < end) {
     if (hand) cameraHandAt = clock;
-    const had = turns; clock = (Math.floor(clock / 16.7) + 1) * 16.7; next();
+    if (edge) heard.pointermove(edge);
+    const had = turns; clock = (Math.floor(clock / 16.7 + 1e-6) + 1) * 16.7; next();
     if (turns === had && animationPaintInterval(clock, false) < 16) { camera++; clock += 10; }
   }
   return {turns: turns - before, camera};
 };
 specPending = {seed: 7};
 const still = second(false), held = second(true), after = second(false);
-console.log(JSON.stringify({still, held, after}));
+const edge = second(false, {buttons: 1}), passing = second(false, {buttons: 0});
+console.log(JSON.stringify({still, held, after, edge, passing}));
 """)
         # Fifty milliseconds a turn: as many as fit when nobody touches the globe, before and after.
         self.assertGreaterEqual(out["still"]["turns"], 14)
@@ -3346,11 +3355,16 @@ console.log(JSON.stringify({still, held, after}));
         # A third of the time at most under a hand, and the camera has every refresh in between.
         self.assertTrue(4 <= out["held"]["turns"] <= 7, out)
         self.assertGreaterEqual(out["held"]["camera"], 30)
+        # The same for a panel's edge or a slider dragged, and nothing for a pointer only passing by.
+        self.assertTrue(4 <= out["edge"]["turns"] <= 7, out)
+        self.assertEqual(out["edge"]["camera"], 0, "the camera's own rate is left alone")
+        self.assertGreaterEqual(out["passing"]["turns"], 14)
 
     def test_a_turn_never_waits_longer_than_the_cap(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
-        self.assertIn("turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, "
-                      "HAND_TURN_WAIT * (performance.now() - began));", app)
+        # Whether the turn was drawn in one picture or in two.
+        self.assertEqual(app.count("turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, "
+                                   "HAND_TURN_WAIT * turnCost);"), 2)
         self.assertIn("const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;", app)
 
     def test_a_drag_is_painted_once_a_refresh_however_many_moves_it_sent(self):
@@ -3399,7 +3413,10 @@ const picture = (size, names) => {
 const first = picture(11, 40);
 hand = true; const zooming = picture(14, 40), more = picture(14, 40), fresh = picture(14, 60);
 hand = false; const settled = picture(14, 60), rest = picture(14, 60);
-console.log(JSON.stringify({first, zooming, more, fresh, settled, rest}));
+// A cut to another view on turn 5: named over the next pictures, or with the next turn's.
+let state = {turn: 5}, viewChanging = true; cityTextSprites.cutTurn = 5;
+const cutTo = picture(17, 60); viewChanging = false; const after = picture(17, 60); state = {turn: 6}; const turned = picture(17, 60);
+console.log(JSON.stringify({first, zooming, more, fresh, settled, rest, cutTo, after, turned}));
 """)
         self.assertEqual((out["first"]["drawn"], out["first"]["made"]), (40, 40))
         # Every name is there at once, four of them new; the others stretched to the size asked.
@@ -3413,6 +3430,11 @@ console.log(JSON.stringify({first, zooming, more, fresh, settled, rest}));
         self.assertEqual(out["settled"]["drawn"], 60)
         self.assertFalse(out["settled"]["again"])
         self.assertEqual(out["rest"]["made"], 0)
+        # "Watch as" is answered with a few new names, twice as many follow, and a turn has them all.
+        self.assertEqual((out["cutTo"]["made"], out["cutTo"]["drawn"], out["cutTo"]["again"]), (9, 60, True))
+        self.assertEqual((out["after"]["made"], out["after"]["again"]), (17, True))
+        self.assertEqual((out["turned"]["made"], out["turned"]["drawn"], out["turned"]["again"]), (34, 60, False))
+        self.assertIn("cityTextSprites.cutTurn = seen.turn;\n    render(seen, false);", (ASSETS / "app_setup.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

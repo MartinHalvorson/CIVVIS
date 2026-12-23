@@ -1,0 +1,153 @@
+"""How much of what self-play shows is there in Civilization VI too.
+
+Self-play and the games against the Firaxis AI both say which choices win:
+an early second city, an early third, a religion, one civ or another. The
+self-play figures come off a thousand times the seats, so they are the ones
+that look settled. Whether they hold in the game itself is a question the
+games there can answer, a choice at a time:
+
+    log odds(a game is won) = its cohort's own level + share × edge
+
+where `edge` is the choice's log odds in self-play, and a cohort is the
+games of one week with the same victories on and the same one aimed for
+(`research_page.cohort`). A
+share of 0 says the choice's edge in self-play tells nothing of the game; 1
+says all of it is there.
+
+⭐ WHY (2026-12-23). Civ Analytics stands self-play's ranking of the civs
+beside the one against Lv 8 Deity AI, with nothing to say how far the first
+can be believed. Over 1,072 Deity games the share was 0.3 ± 0.4: the ranking
+was not shown to hold at all, where an early second city's was 0.9 ± 0.6.
+"""
+
+from __future__ import annotations
+
+import datetime
+import math
+
+#: The fewest self-play seats a span of founding turns is read off: turns are
+#: joined until they hold as many.
+SPAN_SEATS = 10_000
+#: The widest margin a share is told with: past it the games are too few.
+WIDEST = 1.5
+
+
+def share(tallies: dict) -> tuple[float, float] | None:
+    """The share and its 95% margin, or `None` when the games cannot say.
+
+    `tallies` is each cohort's `[edge, games, wins]`. A cohort's own level is
+    fitted with the share, so a week won often is not read as a choice that
+    wins; one with no win, or nothing else, says nothing and is left out."""
+    cohorts = [rows for rows in tallies.values()
+               if 0 < sum(wins for _, _, wins in rows) < sum(games for _, games, _ in rows)]
+    if not cohorts:
+        return None
+    found = 0.0
+    for _ in range(50):
+        slope = weight = 0.0
+        for rows in cohorts:
+            level = _level(rows, found)
+            middle = spread = total = 0.0
+            for edge, games, wins in rows:
+                rate = 1 / (1 + math.exp(-(level + found * edge)))
+                held = games * rate * (1 - rate)
+                slope += edge * (wins - games * rate)
+                total, middle, spread = total + held, middle + held * edge, spread + held * edge * edge
+            weight += spread - middle * middle / total
+        if weight <= 1e-9:
+            return None
+        step = slope / weight
+        found += max(-1.0, min(1.0, step))
+        if abs(step) < 1e-7:
+            return found, 1.96 / math.sqrt(weight)
+    return None
+
+
+def _level(rows: list, found: float) -> float:
+    """The log odds at which a cohort's games would win as often as they did,
+    each choice's edge counted at `found`. Halved to: the wins expected only
+    grow with it."""
+    won, low, high = sum(wins for _, _, wins in rows), -40.0, 40.0
+    for _ in range(60):
+        middle = (low + high) / 2
+        if sum(games / (1 + math.exp(-(middle + found * edge))) for edge, games, _ in rows) < won:
+            low = middle
+        else:
+            high = middle
+    return (low + high) / 2
+
+
+def log_odds(wins: int, seats: int) -> float | None:
+    return math.log(wins / (seats - wins)) if 0 < wins < seats else None
+
+
+def edges_by_turn(tally: dict) -> dict[int, float]:
+    """Each founding turn's log odds in self-play, off `{turn: [seats,
+    wins]}`; `0` is never, which no turn is."""
+    out, turns, seats, wins = {}, [], 0, 0
+    for turn in sorted(int(key) for key in tally if int(key) > 0):
+        n, won = tally[str(turn)]
+        turns, seats, wins = [*turns, turn], seats + n, wins + won
+        if seats >= SPAN_SEATS:
+            edge = log_odds(wins, seats)
+            if edge is not None:
+                out.update(dict.fromkeys(turns, edge))
+            turns, seats, wins = [], 0, 0
+    if turns and out:  # the last few turns, with the span before them
+        out.update(dict.fromkeys(turns, out[max(out)]))
+    return out
+
+
+def lessons(games: dict, batches: list[dict], civs: dict[str, dict], seats: list) -> list[dict]:
+    """Each choice both records hold, with its games, and its share and margin
+    when they are enough to say.
+
+    `games` is `civs_page.game_rows`' record and `batches` its self-play
+    tallies; `civs` is each civ's games against Lv 8 Deity AI by cohort
+    (`home_rankings.civs`) and `seats` self-play's `[civ, seats, wins]`."""
+    at = {field: i for i, field in enumerate(games["fields"])}
+    first = datetime.date.fromisoformat(games["first"])
+    rows = []
+    for row in games["rows"]:
+        if row[at["level"]] == games["level"]:
+            day = first + datetime.timedelta(days=row[at["day"]])
+            rows.append((row, (row[at["victories_on"]], day - datetime.timedelta(days=day.weekday()), row[at["victory"]] if "victory" in at else None)))
+    pooled: dict[str, dict] = {"city2": {}, "city3": {}, "religion": {}}
+    for batch in batches:
+        for field, tally in pooled.items():
+            for key, (n, won) in (batch.get(field) or {}).items():
+                held = tally.setdefault(key, [0, 0])
+                held[0] += n
+                held[1] += won
+    religion = {key: log_odds(won, n) for key, (n, won) in pooled["religion"].items()}
+    second, third = edges_by_turn(pooled["city2"]), edges_by_turn(pooled["city3"])
+    read = [
+        ("city2", lambda row: second.get(row[at["city2"]])),
+        ("city3", lambda row: third.get(row[at["city3"]])),
+        ("religion", lambda row: religion.get(str(int(row[at["religion"]] > 0))) if row[at["religion"]] >= 0 else None),
+    ]
+    out = []
+    for name, edge_of in read:
+        tallies: dict = {}
+        for row, among in rows:
+            edge = edge_of(row)
+            if edge is not None:
+                held = tallies.setdefault(among, {}).setdefault(edge, [0, 0])
+                held[0] += 1
+                held[1] += row[at["won"]]
+        out.append((name, {among: [(edge, n, won) for edge, (n, won) in held.items()] for among, held in tallies.items()}))
+    edges = {civ: log_odds(won, n) for civ, n, won in seats}
+    tallies = {}
+    for civ, own in civs.items():
+        if edges.get(civ) is not None:
+            for among, (n, won) in own.items():
+                tallies.setdefault(among, []).append((edges[civ], n, won))
+    out.append(("civ", tallies))
+    told = []
+    for name, tallies in out:
+        held = sum(n for rows in tallies.values() for _, n, _ in rows)
+        if held:
+            found = share(tallies)
+            told.append({"name": name, "games": held, **({"share": round(found[0], 3), "margin": round(found[1], 3)}
+                                                         if found and found[1] <= WIDEST else {})})
+    return told

@@ -457,9 +457,9 @@ fn the_tourism_multipliers_are_the_ones_the_parameters_name() {
 
 #[test]
 fn the_damage_curve_is_the_one_the_parameters_describe() {
-    // COMBAT_BASE_DAMAGE 24 with COMBAT_MAX_EXTRA_DAMAGE 12 is a roll of
-    // 24 to 36, which is what 30 * U(0.8, 1.2) gives. COMBAT_POWER_SCALING
-    // 0.04 is the 1/25 the strength difference is divided by, and
+    // COMBAT_BASE_DAMAGE 24 with COMBAT_MAX_EXTRA_DAMAGE 12 is a whole number
+    // from 24 to 35: twelve faces, and the live host never rolls a 36.
+    // COMBAT_POWER_SCALING 0.04 is 4% more damage a point, compounding, and
     // COMBAT_MINIMUM_DAMAGE 1 and COMBAT_MAX_HIT_POINTS 100 are the clamp.
     let mut rng = crate::rng::Rng::new(4_165);
     let mut lowest = i32::MAX;
@@ -470,10 +470,10 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
         highest = highest.max(rolled);
     }
     // An even fight rolls the base band itself.
-    assert_eq!((lowest, highest), (24, 36));
+    assert_eq!((lowest, highest), (24, 35));
 
-    // Every 25 points of advantage multiplies the roll by e, so a
-    // twenty-five point edge is worth about 2.718 times the damage.
+    // Twenty-five points of advantage are 1.04 to the twenty-fifth, 2.67
+    // times the damage.
     let mut even = 0.0;
     let mut ahead = 0.0;
     for _ in 0..20_000 {
@@ -481,8 +481,8 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
         ahead += f64::from(damage(75.0, 50.0, &mut rng));
     }
     assert!(
-        (ahead / even - std::f64::consts::E).abs() < 0.05,
-        "25 strength should be worth e times the damage, got {}",
+        (ahead / even - 1.04_f64.powi(25)).abs() < 0.02,
+        "25 strength should be worth 2.67 times the damage, got {}",
         ahead / even
     );
 
@@ -1205,9 +1205,9 @@ fn military_tradition_flanking_and_support_follow_provider_rules() {
     );
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
 
-    // Rivers block flanking but not support.
+    // A river blocks neither: the host counts the flanker beyond it.
     assert!(g.map.set_river_edge(ring[1], target, true));
-    assert_eq!(g.flanking_bonus(attacker, target), 0.0);
+    assert_eq!(g.flanking_bonus(attacker, target), 2.0);
     assert!(g.map.set_river_edge(ring[2], target, true));
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
 
@@ -1219,6 +1219,33 @@ fn military_tradition_flanking_and_support_follow_provider_rules() {
     g.map.tiles.get_mut(&ring[2]).unwrap().terrain = crate::name!("coast");
     assert!(g.is_embarked(&g.units[&support_archer]));
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
+}
+
+#[test]
+fn barbarians_and_city_states_have_support_with_half_the_known_civilizations() {
+    let (mut g, target, ring) = controlled_game_of(5, 303);
+    let defender = g.spawn_unit("warrior", 4, target);
+    g.spawn_unit("archer", 4, ring[2]);
+    let civic = |name: &str| BTreeSet::from([crate::name::Name::new(name)]);
+    // Seat 3 has not been met: a live board knows none of its civics.
+    for (barbarian, minor) in [(true, false), (false, true)] {
+        g.players[4].is_barbarian = barbarian;
+        g.players[4].is_minor = minor;
+        for (with, bonus) in [(0, 0.0), (1, 0.0), (2, 2.0), (3, 2.0)] {
+            for seat in 0..3 {
+                g.players[seat].civics = civic(if seat < with {
+                    "military_tradition"
+                } else {
+                    "code_of_laws"
+                });
+            }
+            assert_eq!(g.support_bonus(&g.units[&defender]), bonus, "{with} of 3");
+        }
+    }
+    for seat in 0..3 {
+        g.players[seat].civics.clear();
+    }
+    assert_eq!(g.support_bonus(&g.units[&defender]), 0.0, "none known");
 }
 
 #[test]
@@ -5035,6 +5062,36 @@ fn proselytizer_evicts_the_half_its_row_ships() {
 }
 
 #[test]
+fn spread_loses_one_pressure_per_damage_before_the_translator_bonus() {
+    for (kind, hp, translator, owner, added, rival) in [
+        ("missionary", 43, false, 1, 143.0, 360.0),
+        ("apostle", 9, false, 1, 129.0, 300.0),
+        ("apostle", 72, true, 1, 576.0, 300.0),
+        ("apostle", 72, true, 0, 192.0, 300.0),
+    ] {
+        let (mut g, center, ring) = controlled_game(318);
+        let cid = g.found_city_for(owner, center, None);
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pressure.insert("Rival".into(), 400.0);
+        city.pressure.insert("Our".into(), 50.0);
+        let uid = g.spawn_unit(kind, 0, ring[0]);
+        let unit = g.units.get_mut(&uid).unwrap();
+        unit.religion = Some("Our".into());
+        unit.hp = hp;
+        if translator {
+            unit.promotions.insert(crate::name!("translator"));
+        }
+        g.apply(0, &Action::Spread { unit: uid }).unwrap();
+        assert_eq!(
+            g.cities[&cid].pressure["Our"],
+            50.0 + added,
+            "{kind} at {hp} HP"
+        );
+        assert_eq!(g.cities[&cid].pressure["Rival"], rival);
+    }
+}
+
+#[test]
 fn religious_spreads_combat_and_guru_healing_follow_gathering_storm() {
     let (mut g, city_pos, ring) = controlled_game(318);
     let cid = g.found_city_for(1, city_pos, None);
@@ -5372,4 +5429,171 @@ fn a_forecast_answers_only_for_a_strike_on_offer() {
     assert!(g.combat_forecast(0, attacker, target, true).is_none());
     g.units.get_mut(&attacker).unwrap().moves_left = 0.0;
     assert!(g.combat_forecast(0, attacker, target, false).is_none());
+}
+
+/// Embarked land military units cannot capture enemy civilians on water (0 of
+/// 16 live land-to-water CAPTURE orders succeeded across 40 Deity games,
+/// 2026-12), while naval units can capture on water and embarked land units
+/// can disembark onto land to capture there.
+#[test]
+fn land_military_cannot_enter_water_held_by_an_enemy_civilian() {
+    let (mut g, center, ring) = controlled_game(31_701);
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    g.players[1].techs.insert(crate::name!("sailing"));
+    let land = ring[0];
+    let coast_a = center;
+    let coast_b = ring[1];
+    g.map.tiles.get_mut(&coast_a).unwrap().terrain = crate::name!("coast");
+    g.map.tiles.get_mut(&coast_b).unwrap().terrain = crate::name!("coast");
+
+    let far: Vec<Pos> = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|p| g.wdist(*p, center) >= 4)
+        .take(2)
+        .collect();
+    let _p0_settler = g.spawn_unit("settler", 0, far[0]);
+    let _p1_settler = g.spawn_unit("settler", 1, far[1]);
+    let embarked_builder = g.spawn_unit("builder", 1, coast_a);
+    let embarked_knight = g.spawn_unit("knight", 0, coast_b);
+    let coastal_warrior = g.spawn_unit("warrior", 0, land);
+
+    assert!(
+        !g.can_move(embarked_knight, coast_a),
+        "an embarked land unit cannot enter water occupied by an enemy civilian"
+    );
+    assert!(!g.paths_to(embarked_knight).contains_key(&coast_a));
+    assert!(g
+        .apply(
+            0,
+            &Action::Move {
+                unit: embarked_knight,
+                to: coast_a
+            }
+        )
+        .is_err());
+    assert!(
+        !g.can_move(coastal_warrior, coast_a),
+        "a land unit on shore cannot embark onto an enemy civilian on water"
+    );
+    assert!(!g.paths_to(coastal_warrior).contains_key(&coast_a));
+    assert_eq!(g.units[&embarked_builder].owner, 1);
+
+    // A naval unit CAN enter water and capture the embarked civilian.
+    let galley_pos = ring[2];
+    g.map.tiles.get_mut(&galley_pos).unwrap().terrain = crate::name!("coast");
+    let galley = g.spawn_unit("galley", 0, galley_pos);
+    assert!(g.can_move(galley, coast_a));
+    g.apply(
+        0,
+        &Action::Move {
+            unit: galley,
+            to: coast_a,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        g.units[&embarked_builder].owner, 0,
+        "a naval military unit captures an embarked civilian on water"
+    );
+
+    // An embarked land unit CAN disembark onto land to capture a land civilian.
+    let adjacent_land = g
+        .nbrs(coast_b)
+        .into_iter()
+        .find(|p| !g.rules.is_water(&g.map.tiles[p]) && g.unit_ids_at(*p).is_empty())
+        .expect("land tile adjacent to coast_b");
+    let shore_builder = g.spawn_unit("builder", 1, adjacent_land);
+    assert!(g.can_move(embarked_knight, adjacent_land));
+    g.apply(
+        0,
+        &Action::Move {
+            unit: embarked_knight,
+            to: adjacent_land,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        g.units[&shore_builder].owner, 0,
+        "an embarked land unit disembarking onto land still captures a civilian"
+    );
+}
+
+/// Embarked land units cannot Condemn Heretic in Civ VI (6 of 6 live frames
+/// refused with `loose CanStartCommand refused`), while unembarked land units
+/// and naval units on water can.
+#[test]
+fn embarked_land_units_cannot_condemn_heretics_while_naval_and_land_units_can() {
+    let (mut g, center, ring) = controlled_game(31_702);
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    g.players[1].techs.insert(crate::name!("shipbuilding"));
+    g.players[1].religion = Some("Buddhism".to_string());
+    let water = center;
+    let water2 = ring[0];
+    g.map.tiles.get_mut(&water).unwrap().terrain = crate::name!("coast");
+    g.map.tiles.get_mut(&water2).unwrap().terrain = crate::name!("coast");
+
+    let embarked_scout = g.spawn_unit("scout", 0, water);
+    let sea_missionary = g.spawn_unit("missionary", 1, water);
+    g.units.get_mut(&sea_missionary).unwrap().religion = Some("Buddhism".to_string());
+    let condemn_embarked = Action::CondemnHeretic {
+        unit: embarked_scout,
+        target_unit: sea_missionary,
+    };
+    assert!(
+        !g.legal_actions(0).contains(&condemn_embarked),
+        "legal_actions must not offer CondemnHeretic to an embarked land unit"
+    );
+    assert!(g.apply(0, &condemn_embarked).is_err());
+    assert!(g.units.contains_key(&sea_missionary));
+
+    // A naval unit on water CAN condemn an embarked religious unit.
+    let galley = g.spawn_unit("galley", 0, water2);
+    let sea_missionary2 = g.spawn_unit("missionary", 1, water2);
+    g.units.get_mut(&sea_missionary2).unwrap().religion = Some("Buddhism".to_string());
+    let condemn_naval = Action::CondemnHeretic {
+        unit: galley,
+        target_unit: sea_missionary2,
+    };
+    assert!(g.legal_actions(0).contains(&condemn_naval));
+    g.apply(0, &condemn_naval).unwrap();
+    assert!(!g.units.contains_key(&sea_missionary2));
+}
+
+/// `do_fortify` must reject already-fortified units and stacked friendly land
+/// military units, while `legal_actions` also excludes spent-movement units.
+#[test]
+fn fortify_rejects_already_fortified_and_stacked_land_combat_units() {
+    let (mut g, center, ring) = controlled_game(31_703);
+    let w1 = g.spawn_unit("warrior", 0, center);
+    // Builder sharing the tile does NOT block fortification.
+    g.spawn_unit("builder", 0, center);
+    assert!(g.unit_can_fortify(&g.units[&w1]));
+
+    // Spent unit is not offered Fortify by legal_actions.
+    g.units.get_mut(&w1).unwrap().moves_left = 0.0;
+    assert!(!g.legal_actions(0).contains(&Action::Fortify { unit: w1 }));
+
+    // Ready unit can fortify once, then cannot fortify a second time while fortified.
+    g.units.get_mut(&w1).unwrap().moves_left = 2.0;
+    assert!(g.legal_actions(0).contains(&Action::Fortify { unit: w1 }));
+    g.apply(0, &Action::Fortify { unit: w1 }).unwrap();
+    assert!(g.units[&w1].fortified);
+    g.units.get_mut(&w1).unwrap().moves_left = 2.0;
+    assert!(
+        g.apply(0, &Action::Fortify { unit: w1 }).is_err(),
+        "an already-fortified unit must not accept Action::Fortify"
+    );
+
+    // Two friendly land combat units stacked on the same tile cannot fortify.
+    let s1 = g.spawn_unit("spearman", 0, ring[0]);
+    let s2 = g.spawn_unit("warrior", 0, ring[0]);
+    assert!(!g.unit_can_fortify(&g.units[&s1]));
+    assert!(!g.unit_can_fortify(&g.units[&s2]));
+    assert!(g.apply(0, &Action::Fortify { unit: s1 }).is_err());
+    g.relocate(s2, ring[1]);
+    assert!(g.unit_can_fortify(&g.units[&s1]));
+    g.apply(0, &Action::Fortify { unit: s1 }).unwrap();
 }

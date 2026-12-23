@@ -75,6 +75,7 @@
 //!               [--handicap all|rivals] [--rival-chairs N] [--stock-civs] [--trace]
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS]
+//!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
@@ -154,6 +155,10 @@ mod one_upgrade_lifts_every_city_tests;
 mod replay;
 #[path = "gene_screen/rival_army.rs"]
 mod rival_army;
+#[path = "gene_screen/rival_lanes.rs"]
+mod rival_lanes;
+#[path = "gene_screen/rival_moods.rs"]
+mod rival_moods;
 #[path = "gene_screen/rival_war_pace.rs"]
 mod rival_war_pace;
 #[path = "gene_screen/seat_fit.rs"]
@@ -1157,9 +1162,11 @@ fn faithful_genome(genes: &[Gene]) -> Vec<bool> {
 }
 
 /// The AI mods `--rival-mod` can seat in the rival chairs.
-const RIVAL_MODS: &[&str] = &["rhai-5", RHAI_LIVE];
+const RIVAL_MODS: &[&str] = &["rhai-5", RHAI_LIVE, RHAI_MOODS];
 /// RHAI v5's rules, and its army, assaults and strength as live games show them.
 const RHAI_LIVE: &str = "rhai-5-live";
+/// [`RHAI_LIVE`] with wars and friendships that follow the relationship.
+const RHAI_MOODS: &str = "rhai-5-moods";
 /// Combat Strength a `rhai-5-live` chair's soldiers carry over the rung's own:
 /// RHAI's extra level of Diplomatic Visibility (audit: `docs/CHEAT_SCALE.md`).
 const RHAI_LIVE_EDGE: f64 = 3.0;
@@ -1179,10 +1186,34 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 /// does. They keep its army (`rival_army`), attack our cities at its rates
 /// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`] and play a
 /// frozen genome ([`rhai_live_genome`]). It needs `--rival-host-tactics` and `--rival-war-pace`.
+///
+/// ⭐ `rhai-5-moods` (2026-12-22): `rhai-5-live` whose wars and friendships
+/// follow what each chair thinks of our seat (`rival_moods`). Its
+/// `--rival-war-pace` counts from RHAI's own fit: 100 is the live rate.
 fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
     match name {
-        "rhai-5" | RHAI_LIVE => Some(&["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"]),
+        "rhai-5" | RHAI_LIVE | RHAI_MOODS => {
+            Some(&["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"])
+        }
         _ => None,
+    }
+}
+
+/// ⭐ `--rival-no-era-boosts` (2026-12-22): on this world the rung hands out no
+/// free Eurekas and Inspirations at a new era, as Gathering Storm does not.
+///
+/// The engine grants every AI above Prince its rung's `ai_era_boosts` of each,
+/// on any technology or civic of any era. That is the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions
+/// take both away (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`, `<Delete
+/// TraitType="TRAIT_LEADER_MAJOR_CIV"
+/// ModifierId="HIGH_DIFFICULTY_FREE_TECH_BOOSTS"/>`; no row of the merged
+/// `TraitModifiers` attaches either). An Inspiration for a late civic credits
+/// 40% of its cost to lifetime Culture, so the chairs hold two to three times
+/// the live rivals' home tourists, and no Culture victory gets past them.
+fn without_era_boosts(world: &mut Game, difficulty: &str) {
+    let rules = std::sync::Arc::make_mut(&mut world.rules);
+    if let Some(rung) = rules.difficulties.get_mut(difficulty) {
+        rung.ai_era_boosts = 0;
     }
 }
 
@@ -1214,7 +1245,7 @@ fn rival_seat_on(
     // `AdvancedAi::rival_leaves_the_statue`.
     ai.set_rival_leaves_the_statue();
     // ...and votes on World Leader the way the live field does: `A` on
-    // itself until a rival holds 16 points. See
+    // itself until a rival nears twenty points. See
     // `AdvancedAi::set_rival_votes_host_world_leader`.
     ai.set_rival_votes_host_world_leader();
     // ...and races for the Great Prophet on every lane, as the live Deity
@@ -1757,6 +1788,16 @@ struct Row {
     /// [`rival_war_pace`]). Empty — and absent — without the flag.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rival_friend_census: Vec<[u32; 2]>,
+    /// ⭐ `--rival-mod`: the rivals' turns at peace with this seat by what they
+    /// were to it, with the wars that opened out of each state, and every war
+    /// as it opened ([`rival_moods::Census`]). Empty, and absent, without it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rival_moods: Vec<rival_moods::MoodRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rival_openings: Vec<rival_moods::Opening>,
+    /// When this seat met each chair, and when the two became friends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rival_contacts: Vec<rival_moods::Contact>,
     /// ⭐ `--trace` or `--rival-war-pace`: the turns this seat entered a war
     /// with another major, whoever declared it — the live ladder's war
     /// census, for calibrating the knob. Empty — and absent — otherwise.
@@ -2054,6 +2095,13 @@ struct Row {
     statue_build_turns: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     statue_city_production: Option<f64>,
+    /// The Aid Requests of the game, two Diplomatic points each to first
+    /// place, with this seat's score and the best rival's at the last reading
+    /// (one round before the close). In 94 finished live requests
+    /// (2026-12-12 to 12-23) our seat led 64 and a rival had scored in 29.
+    /// Empty in older batches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aid_requests: Vec<AidRequest>,
     /// Techs at RAW game turn `LIVE_PACE_GAME_TURN`, the mark the live ladder
     /// reads. Only `civ6_trajectory_fidelity.py` consumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2813,6 +2861,16 @@ struct Header {
     /// empty for none, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     rival_mod: String,
+    /// ⭐ `--rival-lanes` (2026-12-22): the weights the rival chairs' lanes
+    /// were drawn from ([`rival_lanes`]), or empty for the field's own draw,
+    /// which every earlier file played.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    rival_lanes: String,
+    /// ⭐ `--rival-no-era-boosts` (2026-12-22): the rival chairs enter a new
+    /// era without the free Eurekas and Inspirations of
+    /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rival_no_era_boosts: bool,
     /// ⭐ `--seat-civ` (2026-11-05): the civilization every measured seat
     /// plays, or empty for the shuffled draw, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -3264,6 +3322,12 @@ struct Profile {
     /// ⭐ `--rival-mod`: the AI mod whose AI-only rules every rival chair
     /// plays under (`rival_mod_bundles`). `None`: Civilization VI's own.
     rival_mod: Option<String>,
+    /// ⭐ `--rival-lanes`: the weights each rival chair's lane is drawn from
+    /// ([`rival_lanes`]). `None` is the field's own draw.
+    rival_lanes: Option<rival_lanes::RivalLanes>,
+    /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
+    /// ([`without_era_boosts`]).
+    rival_no_era_boosts: bool,
     /// ⭐ `--chair-tactics-census`: read how the chairs fight (the same table
     /// as `tools/fit_host_enemy.py rates`) onto each measured row, without
     /// changing anything they do.
@@ -3437,6 +3501,48 @@ fn note_statue_marks(roads: &mut [StatueRoad], game: &Game, seats: &[usize]) {
             }
         }
     }
+}
+
+/// One Aid Request of a game, as the measured seat saw it; see
+/// `Row::aid_requests`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+struct AidRequest {
+    /// The turn it was first seen running, and the turn it ends.
+    opened: u32,
+    ends: u32,
+    /// The player it helps, who cannot score.
+    target: Option<usize>,
+    /// This seat's score and the best other major's at the last reading.
+    ours: f64,
+    best_rival: f64,
+}
+
+/// Follow the Aid Request that is running, for one seat: a new entry the turn
+/// it opens, and its scores every turn after.
+fn note_aid_request(requests: &mut Vec<AidRequest>, game: &Game, seat: usize) {
+    let Some(running) = game
+        .competition
+        .as_ref()
+        .filter(|running| running.target.is_some())
+    else {
+        return;
+    };
+    if requests.last().is_none_or(|last| last.ends != running.ends) {
+        requests.push(AidRequest {
+            opened: game.turn,
+            ends: running.ends,
+            target: running.target,
+            ..AidRequest::default()
+        });
+    }
+    let request = requests.last_mut().expect("just pushed");
+    request.ours = running.scores.get(&seat).copied().unwrap_or(0.0);
+    request.best_rival = running
+        .scores
+        .iter()
+        .filter(|(pid, _)| **pid != seat)
+        .map(|(_, score)| *score)
+        .fold(0.0, f64::max);
 }
 
 fn note_city_milestones(
@@ -3643,7 +3749,8 @@ fn play_game_with_target(
                 .unwrap_or_else(|why| panic!("--rival-mod: {why}"));
         }
     }
-    let rhai_live = profile.rival_mod.as_deref() == Some(RHAI_LIVE);
+    let rhai_moods = profile.rival_mod.as_deref() == Some(RHAI_MOODS);
+    let rhai_live = rhai_moods || profile.rival_mod.as_deref() == Some(RHAI_LIVE);
     if rhai_live {
         // The measured seats are off the handicap, so the rung's bonus is the
         // chairs' alone.
@@ -3651,6 +3758,9 @@ fn play_game_with_target(
         if let Some(rung) = rules.difficulties.get_mut(difficulty.as_str()) {
             rung.ai_combat_strength += RHAI_LIVE_EDGE;
         }
+    }
+    if profile.rival_no_era_boosts {
+        without_era_boosts(&mut world, &difficulty);
     }
     let pinned = pinned_seats(profile.players, game, &profile.field);
     let kind = batch_rival_mode_kind(profile.faithful, profile.oldguard, seed);
@@ -3676,6 +3786,9 @@ fn play_game_with_target(
                         } else {
                             rival_seat(kind, rival_lane_seed(seed, offset), genes, &genomes[index])
                         };
+                        if let Some(lanes) = &profile.rival_lanes {
+                            lanes.assign(&mut ai, seed, offset);
+                        }
                         if oldguard_settles_like_deity(kind, &difficulty) {
                             ai.enable_rapid_city_expansion_2();
                         }
@@ -3751,6 +3864,8 @@ fn play_game_with_target(
     // Every major's road to the Statue, the pinned live seat's included. See
     // `note_statue_marks`.
     let mut statue_marks: Vec<StatueRoad> = vec![StatueRoad::default(); world.players.len()];
+    // Each seat's `AidRequest`s; see `note_aid_request`.
+    let mut aid_requests: Vec<Vec<AidRequest>> = vec![Vec::new(); world.players.len()];
     let mut trajectories = vec![Vec::new(); world.players.len()];
     let mut traces: Vec<Vec<TraceSample>> = vec![Vec::new(); world.players.len()];
     // ⭐ The edge ledger's marks (`edge_ledger::MARKS`), on this game's clock.
@@ -3782,8 +3897,14 @@ fn play_game_with_target(
         .filter(|(index, _)| rival_chair(*index).is_some())
         .map(|(_, &pid)| pid)
         .collect();
+    let mut mood_census = rival_moods::Census::with_opinions(rhai_moods.then_some(seed));
     let mut observe = |g: &Game| {
         test_observe(g);
+        if profile.rival_mod.is_some() {
+            for &seat in &measured {
+                mood_census.note(g, seat, chairs.iter().copied());
+            }
+        }
         if war_census {
             for &seat in &measured {
                 for &other in &majors {
@@ -3875,6 +3996,9 @@ fn play_game_with_target(
             g.turn,
         );
         note_statue_marks(&mut statue_marks, g, &majors);
+        for &seat in &majors {
+            note_aid_request(&mut aid_requests[seat], g, seat);
+        }
     };
     let mut rival_war_turns: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
     let mut rival_friend_census: Vec<Vec<[u32; 2]>> = vec![Vec::new(); world.players.len()];
@@ -3907,6 +4031,7 @@ fn play_game_with_target(
                     // An oldguard chair declares for itself after it.
                     own_wars: profile.oldguard && difficulty == "deity",
                     live_army: rhai_live,
+                    moods: rhai_moods,
                 });
                 rival_war_pace::PacedSeat::new(ai, pace)
             })
@@ -4004,6 +4129,7 @@ fn play_game_with_target(
             row.project_turns = std::mem::take(&mut project_turns[seat]);
             row.rival_war_turns = std::mem::take(&mut rival_war_turns[seat]);
             row.rival_friend_census = std::mem::take(&mut rival_friend_census[seat]);
+            (row.rival_moods, row.rival_openings, row.rival_contacts) = mood_census.take(seat);
             if war_census && this_rival.is_none() {
                 row.war_starts = std::mem::take(&mut war_starts[seat]);
                 row.cities_lost_100 = marks_100.as_ref().map(|marks| marks[seat].0);
@@ -4044,6 +4170,7 @@ fn play_game_with_target(
                 row.statue_started_turn,
                 row.statue_built_turn,
             ] = statue_marks[seat].marks;
+            row.aid_requests = std::mem::take(&mut aid_requests[seat]);
             let road = statue_marks[seat];
             if road.building_turns > 0 {
                 row.statue_build_turns = Some(road.building_turns);
@@ -4110,7 +4237,9 @@ fn play_game_with_target(
                     // filters on, so the fixed opponent prices no gene.
                     row.kind = "rival".to_string();
                     row.rival_mix = kind.to_string();
-                    if kind == "firaxis-mix" {
+                    if let Some(lanes) = &profile.rival_lanes {
+                        row.rival_target = lanes.name(seed, offset).to_string();
+                    } else if kind == "firaxis-mix" {
                         row.rival_target = firaxis_mix_target(rival_lane_seed(seed, offset))
                             .as_str()
                             .to_string();
@@ -4182,6 +4311,9 @@ fn row_for_seat(
         project_turns: BTreeMap::new(),
         rival_war_turns: Vec::new(),
         rival_friend_census: Vec::new(),
+        rival_moods: Vec::new(),
+        rival_openings: Vec::new(),
+        rival_contacts: Vec::new(),
         war_starts: Vec::new(),
         cities_lost_100: None,
         cities_taken_100: None,
@@ -4344,6 +4476,7 @@ fn row_for_seat(
         statue_built_turn: None,
         statue_build_turns: None,
         statue_city_production: None,
+        aid_requests: Vec::new(),
         techs_at_game_turn_150: None,
         districts: None,
         specialty_districts: None,
@@ -7031,6 +7164,8 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_walls != found.rival_walls
                                 || first.rival_host_tactics != found.rival_host_tactics
                                 || first.rival_mod != found.rival_mod
+                                || first.rival_lanes != found.rival_lanes
+                                || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
                                 || first.design != found.design
@@ -7135,6 +7270,8 @@ fn shape_of(header: &Header) -> &'static str {
         && header.contested_field.is_empty()
         && header.turn_structure.is_empty()
         && header.rival_mod.is_empty()
+        && header.rival_lanes.is_empty()
+        && !header.rival_no_era_boosts
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
         && header.baseline == "best";
@@ -8118,6 +8255,12 @@ fn calibration_read(header: &Header) -> String {
             ", the chairs play {}'s AI-only rules",
             header.rival_mod
         ));
+    }
+    if header.rival_no_era_boosts {
+        line.push_str(", no free boosts for the chairs at a new era");
+    }
+    if !header.rival_lanes.is_empty() {
+        line.push_str(&format!(", the chairs' lanes at {}", header.rival_lanes));
     }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
@@ -9280,16 +9423,46 @@ fn main() {
             eprintln!("--rival-mod sets the rival chairs' rules, so it needs --rivals");
             std::process::exit(2);
         }
-        if name == RHAI_LIVE
+        if (name == RHAI_LIVE || name == RHAI_MOODS)
             && !(rival_host_tactics
                 && present(&args, "--rival-war-pace")
                 && handicap_arg.as_deref() == Some(HANDICAP_RIVALS))
         {
             eprintln!(
-                "--rival-mod {RHAI_LIVE} needs --handicap rivals, --rival-host-tactics and --rival-war-pace"
+                "--rival-mod {name} needs --handicap rivals, --rival-host-tactics and --rival-war-pace"
             );
             std::process::exit(2);
         }
+    }
+    // ⭐ `--rival-lanes LANE:WEIGHT,…`: the victories the faithful chairs play
+    // for, in place of the field's own draw. See `rival_lanes`.
+    let rival_lanes = text(&args, "--rival-lanes").map(|spec| {
+        rival_lanes::RivalLanes::parse(&spec).unwrap_or_else(|why| {
+            eprintln!("--rival-lanes: {why}");
+            std::process::exit(2);
+        })
+    });
+    if let Some(lanes) = &rival_lanes {
+        if !faithful {
+            eprintln!("--rival-lanes sets the faithful chairs' lanes, so it needs --rivals {FAITHFUL_KIND}");
+            std::process::exit(2);
+        }
+        if let Some(off) = lanes.targets().find(|t| !victories.is_enabled(t.as_str())) {
+            eprintln!(
+                "--rival-lanes {}: --victories leaves that victory off, so its chairs could not win",
+                off.as_str()
+            );
+            std::process::exit(2);
+        }
+    }
+    // ⭐ `--rival-no-era-boosts`: see `without_era_boosts`.
+    let rival_no_era_boosts = present(&args, "--rival-no-era-boosts");
+    if rival_no_era_boosts && (!rivals || handicap_arg.as_deref() != Some(HANDICAP_RIVALS)) {
+        eprintln!(
+            "--rival-no-era-boosts acts on the handicapped rival chairs, so it needs --rivals and \
+             --handicap rivals"
+        );
+        std::process::exit(2);
     }
     if (rival_host_tactics || chair_tactics_census) && !rivals {
         eprintln!(
@@ -9773,6 +9946,11 @@ fn main() {
         rival_walls: rival_walls.unwrap_or(0),
         rival_host_tactics,
         rival_mod: rival_mod.clone().unwrap_or_default(),
+        rival_lanes: rival_lanes
+            .as_ref()
+            .map(rival_lanes::RivalLanes::id)
+            .unwrap_or_default(),
+        rival_no_era_boosts,
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
         design: "independent".to_string(),
@@ -9853,6 +10031,8 @@ fn main() {
         rival_walls,
         rival_host_tactics,
         rival_mod,
+        rival_lanes,
+        rival_no_era_boosts,
         chair_tactics_census,
         seat_civ,
         rival_chairs,
@@ -10185,6 +10365,8 @@ mod tests {
             rival_walls: 0,
             rival_host_tactics: false,
             rival_mod: String::new(),
+            rival_lanes: String::new(),
+            rival_no_era_boosts: false,
             seat_civ: String::new(),
             design: "independent".into(),
             prior: vec![0.5; genes.len()],
@@ -10296,6 +10478,9 @@ mod tests {
             project_turns: BTreeMap::new(),
             rival_war_turns: Vec::new(),
             rival_friend_census: Vec::new(),
+            rival_moods: Vec::new(),
+            rival_openings: Vec::new(),
+            rival_contacts: Vec::new(),
             war_starts: Vec::new(),
             cities_lost_100: None,
             cities_taken_100: None,
@@ -10339,6 +10524,7 @@ mod tests {
             statue_built_turn: None,
             statue_build_turns: None,
             statue_city_production: None,
+            aid_requests: Vec::new(),
             techs_at_game_turn_150: None,
             districts: None,
             specialty_districts: None,
@@ -12476,6 +12662,21 @@ mod tests {
             }
         }
         assert!((0u64..200).any(|seed| faithful_lane(seed, 0).is_none()));
+    }
+
+    /// The switch takes the free boosts from the rung the game plays and
+    /// leaves the rest of its handicap.
+    #[test]
+    fn chairs_without_era_boosts_keep_the_rest_of_the_handicap() {
+        let mut world = Game::new_full(2, 24, 16, 77_000_001, 250, 0, false);
+        let before = world.rules.difficulties["deity"].clone();
+        assert!(before.ai_era_boosts > 0, "the engine still grants them");
+        without_era_boosts(&mut world, "deity");
+        let after = &world.rules.difficulties["deity"];
+        assert_eq!(after.ai_era_boosts, 0);
+        assert_eq!(after.ai_combat_strength, before.ai_combat_strength);
+        assert_eq!(after.ai_xp_pct, before.ai_xp_pct);
+        assert!(world.rules.difficulties["immortal"].ai_era_boosts > 0);
     }
 
     /// The `rhai-5-live` chairs' frozen genome is the list it was matched with,

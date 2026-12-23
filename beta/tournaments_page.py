@@ -26,9 +26,9 @@ played, and the games are counted off the ledger's `results.jsonl` exactly
 as `home_rankings.tournament_series` counts them for the live mirror's Mode
 line. The record holds three lists of tournaments:
 
-- **running**: a series that has games and no end yet. One whose last game
-  is `RESTING_HOURS` or more behind the newest game on the ledger is
-  `resting`: the agents have moved on to other games, so the page calls it
+- **running**: a series that has games and no end yet. One since whose last
+  game the agents have finished `RESTING_GAMES` others, or `RESTING_HOURS`
+  have passed on the ledger, is `resting`: the agents have moved on to other games, so the page calls it
   paused and not being played. An `indefinite` series never ends, so having
   no end does not say it is being played.
 - **scheduled**: a definition none of whose games has finished, in the order
@@ -493,6 +493,13 @@ def kinds(series: list[tuple], said: dict, modded: frozenset | set = frozenset()
 #: series is not being played. A day: a series dealt in turn with others is
 #: never this far behind, and one night's stop reads the same for all.
 RESTING_HOURS = 24
+#: And how many other games the agents finish in between before that. A series
+#: is dealt in turn with others, so one or two mean nothing: of the 460 times
+#: Tournament 8 went on to its next game by 2026-12-22, 148 were after another
+#: game and 18 after five or more, each of them hours spent on something else.
+#: On 2026-12-23 it stood as being played now, 22 games and 12 hours after
+#: its last.
+RESTING_GAMES = 5
 
 
 def finished(rows: list[dict]) -> dict[str, str]:
@@ -507,14 +514,15 @@ def finished(rows: list[dict]) -> dict[str, str]:
     return ended
 
 
-def resting(last: str, newest: str) -> bool:
+def resting(last: str, newest: str, others: int = 0) -> bool:
     """Whether a series whose last game ended at `last` is not being played:
-    the ledger's newest game, at `newest`, is `RESTING_HOURS` or more later."""
+    the agents have finished `others` games since, `RESTING_GAMES` or more, or
+    the newest of them, at `newest`, is `RESTING_HOURS` or more later."""
     try:
         gap = clock(newest) - clock(last)
     except ValueError:
         return False
-    return gap >= datetime.timedelta(hours=RESTING_HOURS)
+    return others >= RESTING_GAMES or gap >= datetime.timedelta(hours=RESTING_HOURS)
 
 
 def clock(utc: str) -> datetime.datetime:
@@ -623,7 +631,9 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     listed_games = {key for row in series for key, _ in row["played"]}
     since = sorted(utc for key, utc in ended.items() if key not in listed_games and utc > last) if last else []
     for view in views + [bench] * bool(bench) + categories:
-        view["resting"] = view["end"] is None and resting((view["last"] or "").replace(" ", "T"), newest)
+        ending = (view["last"] or "").replace(" ", "T")
+        # To the minute, as `last` is: a game of the same minute is its own.
+        view["resting"] = view["end"] is None and resting(ending, newest, sum(utc[:16] > ending for utc in ended.values()))
     return {
         "through": last[:16].replace("T", " ") if last else None,
         "elsewhere": {"games": len(since), "through": since[-1][:16].replace("T", " ")} if since else None,

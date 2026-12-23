@@ -2990,7 +2990,8 @@ fn one_native_damage_roll_does_not_prove_a_live_finishing_kill() {
         game.units.get_mut(&uid).unwrap().hp = 100;
         game.units.get_mut(&target).unwrap().hp = hp;
         let (attack, defense) = game.melee_exchange_strengths(uid, target).unwrap();
-        let low_damage = (civvis::game::expected_damage(attack, defense) * 0.8)
+        let low_damage = (civvis::game::expected_damage(attack, defense)
+            * civvis::game::BLOW_LOW_SHARE)
             .round()
             .clamp(1.0, 100.0) as i32;
         let candidates = live_finishing_candidates(
@@ -3335,7 +3336,7 @@ fn finishing_survival_policy_does_not_restore_the_unsafe_wounded_followup() {
             .game
             .melee_exchange_strengths(*ours, defender)
             .unwrap();
-        let upper_damage = (30.0 * ((att - def) / 25.0).exp() * 1.2)
+        let upper_damage = (civvis::game::blow_centre(att, def) * civvis::game::BLOW_HIGH_SHARE)
             .round()
             .clamp(1.0, 100.0);
         assert!(
@@ -12268,4 +12269,103 @@ fn tribute_and_friendship_land_spares_the_struck_friendship_ask() {
     assert_eq!(allowed.len(), 1);
     assert_eq!(allowed[0].kind, "friendship");
     assert_eq!((withheld.len(), spared), (1, 1));
+}
+
+#[test]
+fn found_religion_waits_for_en_route_prophet_and_allows_on_site_or_confirmation() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 66,
+        width: 16,
+        height: 16,
+        chunk: 1,
+        plots: (0..16)
+            .flat_map(|x| (0..16).map(move |y| grass(x, y)))
+            .collect(),
+    }]);
+    let make_prophet = |x: i32, y: i32, moves: f64, distance: i32| StateUnit {
+        id: 1_572_873,
+        kind: "UNIT_GREAT_PROPHET".to_string(),
+        x,
+        y,
+        hp: 100.0,
+        moves,
+        max_moves: Some(4.0),
+        great_person: Some(StateGreatPerson {
+            class: Some("GREAT_PERSON_CLASS_PROPHET".to_string()),
+            individual: Some("GREAT_PERSON_INDIVIDUAL_LAOZI".to_string()),
+            charges: 0,
+            can_activate: false,
+            activation_plots: vec![civvis::mirror::StateActivationPlot {
+                x: 7,
+                y: 9,
+                distance,
+                slot_open: None,
+            }],
+            ..StateGreatPerson::default()
+        }),
+        ..StateUnit::default()
+    };
+    let mut state = StateSnapshot {
+        turn: 66,
+        pantheon: Some("BELIEF_RELIGIOUS_SETTLEMENTS".to_string()),
+        prophet_pending: true,
+        cities: vec![StateCity {
+            id: 7,
+            name: "Krakow".to_string(),
+            x: 6,
+            y: 9,
+            pop: 3,
+            capital: true,
+            districts: vec![StateDistrict {
+                kind: "DISTRICT_HOLY_SITE".to_string(),
+                x: 7,
+                y: 9,
+                pillaged: false,
+                complete: true,
+                ..StateDistrict::default()
+            }],
+            ..StateCity::default()
+        }],
+        units: vec![make_prophet(13, 11, 4.0, 7)],
+        ..StateSnapshot::default()
+    };
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 6, 1, 250, 0);
+    let action = Action::FoundReligion {
+        follower: "work_ethic".into(),
+        founder: "tithe".into(),
+    };
+
+    assert!(
+        translate(&action, &mirror, &state).is_none(),
+        "an en-route Prophet 7 tiles away must not emit a doomed religion order"
+    );
+
+    state.units = vec![make_prophet(7, 9, 0.0, 0)];
+    assert!(
+        translate(&action, &mirror, &state).is_none(),
+        "a Prophet with zero movement left cannot execute UNITOPERATION_FOUND_RELIGION"
+    );
+
+    state.units = vec![make_prophet(7, 9, 3.0, 0)];
+    state.pantheon = None;
+    assert!(
+        translate(&action, &mirror, &state).is_none(),
+        "founding a religion requires a Pantheon first"
+    );
+
+    state.pantheon = Some("BELIEF_RELIGIOUS_SETTLEMENTS".to_string());
+    let on_site = translate(&action, &mirror, &state)
+        .expect("a Prophet standing on a Holy Site with moves and a Pantheon must emit religion");
+    assert_eq!(on_site.kind, "religion");
+    assert_eq!(
+        on_site.verb.as_deref(),
+        Some("BELIEF_WORK_ETHIC,BELIEF_TITHE")
+    );
+
+    // After activation consumes the Prophet, the host keeps `prophet_pending`
+    // true until the earned-belief confirmation succeeds.
+    state.units.clear();
+    let confirm = translate(&action, &mirror, &state)
+        .expect("post-activation confirmation phase must still emit religion");
+    assert_eq!(confirm.kind, "religion");
 }

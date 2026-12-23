@@ -78,7 +78,7 @@ CLEANUP_OWNERSHIP_FILE = "cleanup-ownership.json"
 
 sys.path.insert(0, str(HERE))
 from civ6_control import rival_mods  # noqa: E402
-from civ6_control import (game_speed, gamelock, install, launcher,  # noqa: E402
+from civ6_control import (game_speed, gamelock, host_health, install, launcher,  # noqa: E402
                           live_pause, macos_input, macos_window, popup_clear,
                           restart_handoff)
 import civ6_env as env  # noqa: E402
@@ -116,6 +116,15 @@ import civ6_native_log_snapshot  # noqa: E402
 import civ6_save_snapshot  # noqa: E402
 import genes  # noqa: E402
 import live_screen  # noqa: E402
+import self_play_hour  # noqa: E402
+
+#: Poll interval while waiting for retired helper processes (mirror / popup
+#: clearer) to exit after SIGTERM. Tighter than 0.25s so fast exits do not
+#: burn a quarter-second dead wait on every game boundary.
+RETIRE_POLL_SECONDS = 0.05
+#: Poll interval while waiting between attempts for a reserved self-play
+#: benchmark hour hold to clear.
+RESERVED_HOLD_POLL_SECONDS = 15.0
 
 # Backoff between blocked starts. The first steps are short because the usual cause
 # is a Steam client that is coming back up on its own; the last is long because if
@@ -234,18 +243,20 @@ def refresh_orders_binary(orders_bin: Path, enabled: bool = True) -> str:
     return f"decider: release build current for {code_state()}"
 
 
-def decider_provenance_line(orders_bin: Path) -> str:
+def decider_provenance_line(orders_bin: Path, *, digest: str | None = None) -> str:
     """Describe the executable that the next attempt will actually run.
 
     ``code_state()`` identifies this Python harness, not a ``--orders-bin``
     supplied from another worktree.  Keep the old line for the harness pin, but
     add the binary's source revision and digest after the last possible rebuild
     so a climb log cannot attribute an experiment to the wrong checkout.
+    Accepts an already-computed ``digest`` to avoid re-hashing the ~30 MB
+    frozen binary on every attempt start.
     """
     revision, source = binary_provenance(orders_bin)
-    digest = binary_sha256(orders_bin)
+    resolved_digest = binary_sha256(orders_bin) if digest is None else digest
     return (f"decider binary: revision={revision or 'unknown'} source={source} "
-            f"sha256={digest or 'unknown'} path={orders_bin}")
+            f"sha256={resolved_digest or 'unknown'} path={orders_bin}")
 
 
 def _clone_attempt_binary(source: Path, destination: Path) -> bool:
@@ -1038,7 +1049,7 @@ def retire_popup_clearers(pids: list[int], reason: str) -> None:
             pass
     deadline = time.monotonic() + 10.0
     while any(process_running(pid) for pid in pids) and time.monotonic() < deadline:
-        time.sleep(0.25)
+        time.sleep(RETIRE_POLL_SECONDS)
 
 
 def retire_stale_wedge_watchdog() -> list[int]:
@@ -1297,7 +1308,7 @@ def retire_mirror() -> list[int]:
     deadline = time.monotonic() + MIRROR_RETIRE_SECONDS
     remaining = [pid for pid in pids if process_running(pid)]
     while remaining and time.monotonic() < deadline:
-        time.sleep(0.25)
+        time.sleep(RETIRE_POLL_SECONDS)
         remaining = [pid for pid in remaining if process_running(pid)]
     if remaining:
         print("[mirror] stale helper(s) did not exit before the new follower "
@@ -1439,6 +1450,32 @@ def _tree_fingerprint(root: Path) -> str:
     return digest.hexdigest()[:8]
 
 
+def reserved_self_play_hold_description(path: Path | None = None) -> str | None:
+    """Human-readable active reserved self-play hour hold, or None when clear."""
+    held = self_play_hour.active_hold(path)
+    return self_play_hour.describe_hold(held) if held is not None else None
+
+
+def wait_for_reserved_self_play_hold(
+    path: Path | None = None, *, poll_s: float = RESERVED_HOLD_POLL_SECONDS, sleep=time.sleep
+) -> int:
+    """Wait cleanly between games while a reserved self-play benchmark hour holds the lane.
+
+    Never interrupts a game in play and never spends `blocked_streak`; returns
+    the number of poll sleeps performed (0 when no hold is active).
+    """
+    waits = 0
+    while True:
+        held = reserved_self_play_hold_description(path)
+        if held is None:
+            return waits
+        if waits == 0 or waits % 20 == 0:
+            print(f"[self-play-hour] waiting between games while reserved benchmark hour "
+                  f"holds the lane ({held})", flush=True)
+        sleep(poll_s)
+        waits += 1
+
+
 def blocked_reason() -> str | None:
     """Why an attempt cannot BEGIN, or None if it can. Checked before spending a rung.
 
@@ -1463,7 +1500,7 @@ def blocked_reason() -> str | None:
     binary = launcher.game_binary()
     if not binary.is_file():
         return f"game binary not found: {binary}"
-    return None
+    return host_health.too_busy()
 
 
 def wake_steam() -> None:
@@ -2647,10 +2684,9 @@ def play_firaxis_self_play(args, logs: Path, request: dict) -> int | None:
     # The supervisor's pause between two games, before the attempt that
     # follows in this same batch: Civilization VI out of the process table
     # (bounded), then a moment for Steam to register the exit.
-    for _ in range(10):
-        if not env.game_pids():
-            break
-        time.sleep(1.0)
+    exit_deadline = time.monotonic() + 10.0
+    while env.game_pids() and time.monotonic() < exit_deadline:
+        time.sleep(0.25)
     time.sleep(2.0)
     print(f"=== FIRAXIS SELF-PLAY ended (exit {status}); {record} ===", flush=True)
     return status
@@ -3220,15 +3256,14 @@ def deal_counter_refuse_mode(requested: bool | None, environ=None,
 def luxury_quote_proposals_mode(requested: bool | None, environ=None,
                                 path: Path | None = None) -> bool:
     """Whether a luxury ask the rival refuses with its own price inside our
-    ceiling is proposed back once (`civ6_play.py --luxury-quote-proposals`,
-    `CivvisTrade.luxuryQuote`).
+    ceiling waits for the quote behind the refusal and takes it
+    (`civ6_play.py --luxury-quote-proposals`, `CivvisTrade.luxuryQuote`).
 
     `--luxury-quote-proposals` / `--no-luxury-quote-proposals`, else
     `CIVVIS_LUXURY_QUOTE_PROPOSALS` (see `policy_switch`). Opt-in: 58 Lv 8
-    games on 2026-11-19 walked away from 140 such answers; whether the
-    re-proposal closes them as it closes Great Work and Open Borders quotes
-    is what turning it on measures (ledger: `deal_reproposed` then
-    `deal_closed` with a `RESOURCES:` want; `loaded.luxury_quote_proposals`).
+    games on 2026-11-19 walked away from 140 such answers (ledger:
+    `deal_quote_wait` then `deal_closed` with a `RESOURCES:` want;
+    `loaded.luxury_quote_proposals`).
     """
     return policy_switch("CIVVIS_LUXURY_QUOTE_PROPOSALS", requested, environ, path)
 
@@ -4301,6 +4336,9 @@ def _main(resources: ExitStack) -> int:
     batch_decider_sha = None
 
     while played < args.attempts:
+        # Respect any reserved self-play benchmark hour strictly between games
+        # without interrupting a game in play or burning `blocked_streak`.
+        wait_for_reserved_self_play_hold()
         # ⚠ Gate BEFORE the tag, the mod sync and the log files. A blocked start that
         # gets that far leaves a run directory and two empty logs behind, which is
         # what made the dead-Steam batch look like eleven real attempts on disk.
@@ -4389,7 +4427,7 @@ def _main(resources: ExitStack) -> int:
         batch_decider_sha = attempt_sha
         # The bridge checkout and a supplied binary may be different trees.
         # Report the exact copied image that will drive every continuation.
-        print(decider_provenance_line(attempt_bin), flush=True)
+        print(decider_provenance_line(attempt_bin, digest=attempt_sha), flush=True)
         if not check_attempt_decider(args, tag, attempt_bin):
             print("refusing to launch: the frozen decider rejected this attempt's arm",
                   flush=True)

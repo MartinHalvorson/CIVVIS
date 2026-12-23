@@ -124,6 +124,13 @@
 //! Read it back per game from the run summary's
 //! `diplo_wonder_marks.mahabodhi_temple` (`offered`, `started`, `built`).
 //!
+//! **The Mahabodhi Temple needs a religion** (2026-12-23). Only a founder may
+//! build it, so in a lobby of four or more majors with Diplomatic Victory open
+//! a Diplomatic seat under this gene also enters the Prophet race
+//! ([`AdvancedAi::prophet_race_enabled_for`]). Until then it did so only under
+//! `enter-the-prophet-race-2`, which is off by default because it earns nothing
+//! in the other lobbies.
+//!
 //! Off, or for a seat not assigned Diplomacy, nothing changes.
 
 use super::*;
@@ -358,8 +365,13 @@ impl AdvancedAi {
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || g.player_city_ids(pid).len() < DIPLO_WONDER_MIN_CITIES
         {
+            return None;
+        }
+        // `statue-starts-the-day-it-can`: the four points alone are claimed
+        // in a smaller empire too.
+        let small = g.player_city_ids(pid).len() < DIPLO_WONDER_MIN_CITIES;
+        if small && !self.statue_starts_the_day_it_can {
             return None;
         }
         let refused = g.blocked_wonders.get(&cid);
@@ -392,7 +404,9 @@ impl AdvancedAi {
         candidates
             .into_iter()
             .filter_map(|(item, points)| {
-                if held.iter().any(|kept| same_wonder(kept, &item)) {
+                if held.iter().any(|kept| same_wonder(kept, &item))
+                    || (small && points < DIPLO_FINISHER_POINTS)
+                {
                     return None;
                 }
                 let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
@@ -404,7 +418,8 @@ impl AdvancedAi {
                 // bar for every seat the claim serves, when the wonder's
                 // points make twenty as it lands. False with the gene off.
                 let early = (finisher_on && points >= DIPLO_FINISHER_POINTS && turns <= clock)
-                    || self.statue_counts_to_twenty(g, pid, points, turns, clock);
+                    || self.statue_counts_to_twenty(g, pid, points, turns, clock)
+                    || self.statue_starts_today(g, points, turns, clock);
                 (early || turns <= DIPLO_WONDER_MAX_TURNS).then_some((item, points, turns))
             })
             .max_by(|a, b| {
@@ -851,8 +866,14 @@ impl AdvancedAi {
             ("its two Apostles", "religion-seat-claims-the-mahabodhi")
         } else if turns > DIPLO_WONDER_MAX_TURNS && !self.diplo_finisher_on(g) {
             // `statue-claim-counts-to-twenty`: only it starts a wonder past
-            // the bar for a seat the finisher does not serve.
-            ("the Diplomatic victory", "statue-claim-counts-to-twenty")
+            // the bar for a seat the finisher does not serve, or
+            // `statue-starts-the-day-it-can` whatever the points.
+            let gene = if self.statue_starts_the_day_it_can {
+                "statue-starts-the-day-it-can"
+            } else {
+                "statue-claim-counts-to-twenty"
+            };
+            ("the Diplomatic victory", gene)
         } else {
             ("the Diplomatic victory", "diplo-seat-wonder-claim")
         };

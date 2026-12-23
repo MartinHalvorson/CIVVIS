@@ -139,36 +139,85 @@ fn the_tables_published_to_are_the_records() {
     assert_eq!(named, TABLE_READINGS);
 }
 
+fn shapes(listed: &Value) -> Vec<(usize, u32, usize)> {
+    listed
+        .as_array()
+        .expect("a list of shapes")
+        .iter()
+        .map(|shape| {
+            let shape = numbers(shape);
+            (shape[0] as usize, shape[1] as u32, shape[2] as usize)
+        })
+        .collect()
+}
+
+fn dealt((seats, limit, level): (usize, u32, usize)) -> Game {
+    let difficulty = crate::civ6::DIFFICULTIES[level].civvis;
+    Game::new_with(table(seats, speed_of(limit), limit, difficulty))
+}
+
 /// A board is a mirror when it carries anything a host showed its seat, and
-/// a mirror is read by the fit made on mirrored games and by no other: at a
-/// shape only the engine's own games were recorded at, it keeps the
-/// forecaster's clocks.
+/// a mirror is read by the fit made on mirrored games, or at a table that
+/// fit is not published at by the fit of the engine's own games where the
+/// record shows it the closer on mirrored games. At any other shape a mirror
+/// keeps the forecaster's clocks.
 #[test]
 fn a_mirrored_game_is_read_by_the_fit_of_mirrored_games() {
     let stock_game = Game::new_with(stock());
     assert_eq!(Fit::of(&stock_game), Fit::Played);
-    let shown = mirrored(Game::new_with(stock()));
+    let own = MIRROR_TABLES[0];
+    assert_eq!(Fit::of(&dealt(own)), Fit::Played);
+    let shown = mirrored(dealt(own));
     assert_eq!(Fit::of(&shown), Fit::Mirrored);
-    let mut scored = Game::new_with(stock());
+    let mut scored = dealt(own);
     std::sync::Arc::make_mut(&mut scored.observed_score).insert(1, 40);
     assert_eq!(Fit::of(&scored), Fit::Mirrored);
-    let mut seen = Game::new_with(stock());
+    let mut seen = dealt(own);
     std::sync::Arc::make_mut(&mut seen.host_observed).insert((3, 3));
     assert_eq!(Fit::of(&seen), Fit::Mirrored);
     for &shape in TABLES.iter() {
-        let (seats, limit, level) = shape;
-        let difficulty = crate::civ6::DIFFICULTIES[level].civvis;
-        let g = mirrored(Game::new_with(table(
-            seats,
-            speed_of(limit),
-            limit,
-            difficulty,
-        )));
+        let g = mirrored(dealt(shape));
+        let lent = MIRROR_BORROWED_TABLES.contains(&shape);
+        assert_eq!(
+            Fit::of(&g),
+            if lent { Fit::Played } else { Fit::Mirrored },
+            "{shape:?}"
+        );
         assert_eq!(
             fitted_for(&g),
-            MIRROR_TABLES.contains(&shape),
-            "{seats} seats, {limit} turns, {difficulty}"
+            lent || MIRROR_TABLES.contains(&shape),
+            "{shape:?}"
         );
+    }
+}
+
+/// The tables a mirror borrows the played fit at are the record's: each one
+/// the played fit is published at and the mirror's own fit is not, where at
+/// least the rule's fewest mirrored games were recorded and the whole
+/// interval of what the borrowed clocks took off the forecaster's, on the
+/// winner's own clock and on the soonest clock, is above zero.
+#[test]
+fn a_mirror_borrows_the_played_fit_only_where_the_record_shows_it_closer() {
+    let record = record();
+    let lent = &record["mirror"]["borrowed"];
+    assert_eq!(MIRROR_BORROWED_TABLES.to_vec(), shapes(&lent["tables"]));
+    assert!(MIRROR_BORROWED_TABLES
+        .windows(2)
+        .all(|pair| pair[0] < pair[1]));
+    let fewest = lent["fewest_games"].as_u64().expect("fewest games");
+    assert!(fewest >= 15);
+    for &(seats, limit, level) in MIRROR_BORROWED_TABLES.iter() {
+        assert!(TABLES.contains(&(seats, limit, level)));
+        assert!(!MIRROR_TABLES.contains(&(seats, limit, level)));
+        let held = &lent["held_out"][format!("{seats},{limit},{level}")];
+        assert!(held["games"].as_u64().expect("games") >= fewest);
+        for clock in ["winner_mean", "soonest_mean"] {
+            let gain = numbers(&held["interval"][clock]["gain"]);
+            assert!(gain[0] > 0.0, "{clock}: {gain:?}");
+        }
+        let g = mirrored(dealt((seats, limit, level)));
+        assert!(fitted_for(&g));
+        assert_eq!(Fit::of(&g), Fit::Played);
     }
 }
 
@@ -192,34 +241,223 @@ fn the_fit_speaks_only_for_a_game_set_up_as_the_recorded_ones_were() {
             assert!(!fitted_for(&unlisted), "{}", rung.civvis);
         }
     }
-    let other_map = Game::new_with(GameOptions {
+    // A setup of the player's own: read by the fit only as far as the
+    // record shows games set up so reading closer by it, and never on a
+    // mirror, where none was recorded.
+    let record = record();
+    let carried = &record["setups"]["carried"];
+    let far = |kind: &str| carried[kind].as_u64().expect("how far") as usize;
+    assert_eq!(MAP_SIZES_SMALLER, far("map_size_smaller"));
+    assert_eq!(MAP_SIZES_LARGER, far("map_size_larger"));
+    assert_eq!(LATEST_START_ERA, far("start_era"));
+    assert_eq!(
+        LONGER_TURN_LIMIT,
+        carried["longer_turn_limit"]
+            .as_bool()
+            .expect("carried or not")
+    );
+    assert_eq!(
+        SHORTER_TURN_LIMIT,
+        carried["shorter_turn_limit"]
+            .as_bool()
+            .expect("carried or not")
+    );
+    let sizes = &crate::setup::CIV6_MAP_SIZES;
+    let small = sizes
+        .iter()
+        .position(|size| size.id == crate::setup::MapSize::for_players(6).id)
+        .expect("the size six majors are dealt");
+    assert_eq!(sizes[small].id, "small");
+    let on = |size: &crate::setup::MapSize| {
+        Game::new_with(GameOptions {
+            speed: "online".into(),
+            difficulty: "prince".into(),
+            ..GameOptions::new(6, size.width, size.height, 914_356_900, 250, 0)
+        })
+    };
+    let prince = (6, 250, 3);
+    let mirror_read = MIRROR_TABLES.contains(&prince) || MIRROR_BORROWED_TABLES.contains(&prince);
+    for (place, size) in sizes.iter().enumerate().take(small + 4) {
+        if size.max_players < 6 {
+            continue;
+        }
+        let kept = if place < small {
+            small - place <= MAP_SIZES_SMALLER
+        } else {
+            place - small <= MAP_SIZES_LARGER
+        };
+        let g = on(size);
+        assert_eq!(fitted_for(&g), kept, "six majors on {}", size.id);
+        assert_eq!(
+            fitted_for(&mirrored(g)),
+            mirror_read && place == small,
+            "{}",
+            size.id
+        );
+    }
+    let no_size = Game::new_with(GameOptions {
         speed: "online".into(),
-        ..GameOptions::new(6, 60, 38, 914_356_900, 250, 0)
+        ..GameOptions::new(6, 58, 36, 914_356_900, 250, 0)
     });
-    assert!(!fitted_for(&other_map), "six majors on a Tiny map");
-    let later_start = Game::new_with(GameOptions {
-        start_era: 4,
-        ..stock()
-    });
-    assert!(!fitted_for(&later_start));
+    assert!(!fitted_for(&no_size), "a map of none of the game's sizes");
+    for era in 1..=crate::setup::last_start_era() {
+        let later_start = Game::new_with(GameOptions {
+            start_era: era,
+            ..stock()
+        });
+        assert_eq!(later_start.start_era, era);
+        assert_eq!(
+            fitted_for(&later_start),
+            era <= LATEST_START_ERA,
+            "era {era}"
+        );
+        assert!(!fitted_for(&mirrored(later_start)));
+    }
     let cut_short = Game::new_with(table(6, "online", 120, "prince"));
     assert_eq!(cut_short.game_speed.turn_limit(), 250);
-    assert!(!fitted_for(&cut_short), "a turn limit of its own");
-    let two_victories = Game::new_with(GameOptions {
+    assert_eq!(fitted_for(&cut_short), SHORTER_TURN_LIMIT);
+    assert!(!fitted_for(&mirrored(cut_short)));
+    let played_long = Game::new_with(table(6, "online", 400, "prince"));
+    assert_eq!(played_long.game_speed.turn_limit(), 250);
+    assert_eq!(fitted_for(&played_long), LONGER_TURN_LIMIT);
+    assert!(!fitted_for(&mirrored(played_long)));
+    // Several things of the player's own at once, each carried alone: read
+    // by the fit as many at a time as the record shows games set up so
+    // reading closer by it.
+    assert_eq!(
+        OWN_SETTINGS_TOGETHER as u64,
+        record["setups"]["together"]["carried"]
+            .as_u64()
+            .expect("how many at once")
+    );
+    assert!((1..=3).contains(&OWN_SETTINGS_TOGETHER));
+    let options = |era: usize, limit: u32, size: &crate::setup::MapSize| GameOptions {
+        speed: "online".into(),
+        difficulty: "prince".into(),
+        start_era: era,
+        ..GameOptions::new(6, size.width, size.height, 914_356_900, limit, 0)
+    };
+    let larger = &sizes[small + MAP_SIZES_LARGER.min(1)];
+    let smaller = &sizes[small - MAP_SIZES_SMALLER.min(1)];
+    let era = LATEST_START_ERA.min(1);
+    let limit = if LONGER_TURN_LIMIT { 400 } else { 250 };
+    for (era, limit, size) in [
+        (era, 250, larger),
+        (era, 250, smaller),
+        (era, limit, &sizes[small]),
+        (0, limit, larger),
+        (0, limit, smaller),
+        (era, limit, larger),
+        (era, limit, smaller),
+    ] {
+        let set = usize::from(era != 0)
+            + usize::from(limit != 250)
+            + usize::from(size.id != sizes[small].id);
+        let several = Game::new_with(options(era, limit, size));
+        assert_eq!((several.start_era, several.max_turns), (era, limit));
+        assert_eq!(
+            fitted_for(&several),
+            set <= OWN_SETTINGS_TOGETHER,
+            "era {era}, {limit} turns, {}",
+            size.id
+        );
+        if set > 0 {
+            assert!(!fitted_for(&mirrored(several)));
+        }
+    }
+    // One of them past where it is carried alone keeps the forecaster,
+    // however many at once are carried.
+    let too_late = Game::new_with(options(LATEST_START_ERA + 1, limit, larger));
+    assert!(!fitted_for(&too_late));
+    let too_large = &sizes[small + MAP_SIZES_LARGER + 1];
+    assert!(!fitted_for(&Game::new_with(options(era, 250, too_large))));
+    // The rules a setup can change. Each is read by the fit as far as the
+    // record shows games played under it reading closer, on a board set
+    // up as recorded, and never on a mirror.
+    let rules = &record["setups"];
+    assert_eq!(
+        MOST_VICTORIES_NEEDED as u64,
+        rules["carried"]["required_victories"]
+            .as_u64()
+            .expect("how many victories needed")
+    );
+    assert_eq!(
+        TEAMS,
+        rules["carried"]["teams"].as_bool().expect("teams or not")
+    );
+    assert_eq!(
+        MERCY_RULE,
+        rules["mercy_rule"]["carried"]
+            .as_bool()
+            .expect("the Mercy Rule or not")
+    );
+    assert!(MOST_VICTORIES_NEEDED >= 1);
+    for needed in 2..=4 {
+        let several = Game::new_with(GameOptions {
+            required_victory_types: needed,
+            ..stock()
+        });
+        assert_eq!(several.effective_required_victories(), needed);
+        assert_eq!(
+            fitted_for(&several),
+            needed <= MOST_VICTORIES_NEEDED,
+            "{needed} victories needed"
+        );
+        assert!(!fitted_for(&mirrored(several)));
+    }
+    let dealt = vec![Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)];
+    let teams = Game::new_with(GameOptions {
+        teams: dealt.clone(),
+        ..stock()
+    });
+    assert_eq!(fitted_for(&teams), TEAMS);
+    assert!(!fitted_for(&mirrored(teams)));
+    // A rule of the player's own on a board of the player's own: no game
+    // was played so.
+    let teams_on_a_larger_map = Game::new_with(GameOptions {
+        teams: dealt.clone(),
+        ..options(0, 250, larger)
+    });
+    assert!(!fitted_for(&teams_on_a_larger_map));
+    let two_from_a_later_era = Game::new_with(GameOptions {
+        required_victory_types: 2,
+        ..options(era, 250, &sizes[small])
+    });
+    assert_eq!(
+        fitted_for(&two_from_a_later_era),
+        era == 0 && MOST_VICTORIES_NEEDED >= 2
+    );
+    let teams_needing_two = Game::new_with(GameOptions {
+        teams: dealt,
         required_victory_types: 2,
         ..stock()
     });
-    assert!(!fitted_for(&two_victories));
+    assert!(!fitted_for(&teams_needing_two));
+    // The Mercy Rule ends a game and changes nothing before: a game under
+    // it is read as the same game without it is, whatever else is set.
     let mercy = Game::new_with(GameOptions {
         mercy_rule: Some(0.9),
         ..stock()
     });
-    assert!(!fitted_for(&mercy));
-    let teams = Game::new_with(GameOptions {
-        teams: vec![Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)],
-        ..stock()
-    });
-    assert!(!fitted_for(&teams));
+    assert_eq!(fitted_for(&mercy), MERCY_RULE);
+    assert!(!fitted_for(&mirrored(mercy)));
+    for (era, limit, size) in [
+        (era, 250, larger),
+        (0, limit, smaller),
+        (2, 250, &sizes[small]),
+    ] {
+        let plain = Game::new_with(options(era, limit, size));
+        let under_the_rule = Game::new_with(GameOptions {
+            mercy_rule: Some(0.9),
+            ..options(era, limit, size)
+        });
+        assert_eq!(
+            fitted_for(&under_the_rule),
+            MERCY_RULE && fitted_for(&plain),
+            "era {era}, {limit} turns, {}",
+            size.id
+        );
+    }
     let handicapped = Game::new_with(GameOptions {
         seat_cheat_levels: [(1, 5)].into_iter().collect(),
         ..stock()

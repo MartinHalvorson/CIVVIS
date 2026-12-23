@@ -58,6 +58,10 @@ impl AdvancedAi {
         // city that can hold one. Exact no-op while the gene is off. See
         // `advanced/score_builds_the_bath.rs`.
         self.claim_score_bath(g, pid, plan);
+        // `production-first`: the Builder the bare worked tiles pay back,
+        // ahead of every Settler claim. Exact no-op while the gene is off.
+        // See `advanced/production_first.rs`.
+        self.claim_production_first_builder(g, pid, plan);
         self.claim_early_settler_floor(g, pid, plan);
         // `banked-settler-resumes`: an idle queue with Settler work banked
         // takes the Settler back before the growth claims below. Exact no-op
@@ -118,6 +122,10 @@ impl AdvancedAi {
         // claims. Exact no-op while the gene is off. See
         // `advanced/backlog_builder_takes_the_queue.rs`.
         self.claim_backlog_builder(g, pid, plan);
+        // `production-first`: every other idle, safe city builds what pays for
+        // itself soonest. Exact no-op while the gene is off. See
+        // `advanced/production_first.rs`.
+        self.claim_production_first_queues(g, pid, plan);
         // `aqueduct-claims-the-capped-queue`: the most capped city's legal
         // Aqueduct, after the backlog Builder and ahead of the Prophet race
         // and the routine claims. Exact no-op while the gene is off. See

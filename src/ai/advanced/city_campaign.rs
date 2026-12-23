@@ -24,7 +24,7 @@
 //! 1. **Science.** `military_power` sums the strength of the units a rival
 //!    HAS; it says nothing about the units their next fifty turns of research
 //!    field, and nothing about ours. Tech count is public (the score
-//!    breakdown), and `damage` is `30·e^((att−def)/25)`: ten points of
+//!    breakdown), and `damage` is `29.5·1.04^(att−def)`: ten points of
 //!    strength — one unit tier, six to eight techs — is a 1.5× blow each
 //!    way. A neighbour ahead in science is a neighbour whose walls and
 //!    garrison get stronger while we march; one behind is the weaker enemy
@@ -899,7 +899,20 @@ impl AdvancedAi {
         if !self.war_in_hand_rival(g, pid, rival) {
             return None;
         }
+        // Do not plan an offensive siege while in Recovery defending our own
+        // cities or while heavily outgunned by the opponent empire-wide: mark
+        // the war no-go so our defenders stay home and peace stays open.
+        if self
+            .plan
+            .as_ref()
+            .is_some_and(|plan| plan.strategy == GrandStrategy::Recovery)
+        {
+            return None;
+        }
         let appraisal = self.appraise_neighbour(g, pid, rival)?;
+        if appraisal.power_ratio < 0.75 {
+            return None;
+        }
         let army = self.campaign_field_army(g, pid);
         if !army
             .iter()
@@ -1257,6 +1270,9 @@ impl AdvancedAi {
         pid: usize,
         target: usize,
     ) -> bool {
+        if !g.victory_conditions.diplomatic {
+            return false;
+        }
         if self.diplomatic_contender_to_eliminate(g, pid) == Some(target) {
             return true;
         }
@@ -1294,9 +1310,7 @@ impl AdvancedAi {
         // falls. Do not sue for peace before the army can see its next
         // objective: the ordinary war desk already handles a stalled front,
         // a rout, or a secured capital.
-        if self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && self.holds_bleeding_capital_of(g, pid, campaign.target)
-        {
+        if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
             return;
         }
         // Nor with a Diplomatic Victory contender we outgun: only its
@@ -1902,6 +1916,101 @@ mod tests {
         assert_eq!(fresh.taken, 0);
         assert_eq!(fresh.cities, vec![next]);
         assert!(!ai.campaign_withholds_the_siege(&game, 0, next));
+    }
+
+    /// A Domination seat does not sue for white peace just because its
+    /// one-city campaign foothold fell; non-Domination seats still do,
+    /// including when a rival holds high DVP in a lobby with Diplomatic
+    /// Victory disabled.
+    #[test]
+    fn domination_keeps_the_war_after_a_foothold_and_ignores_phantom_dvp() {
+        // Domination seat: taking the planned border city keeps the war going.
+        let mut game = war_in_hand_board(80_335);
+        let theirs = game.player_city_ids(1)[0];
+        let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+        dom.enable_city_campaign_2();
+        dom.campaign = Some(CampaignPlan {
+            target: 1,
+            cities: vec![],
+            requirement: 60.0,
+            bodies: 3,
+            planned: 55,
+            declared: Some(58),
+            taken: 1,
+        });
+        game.cities.get_mut(&theirs).unwrap().owner = 0;
+        dom.city_campaign_diplomacy(&mut game, 0);
+        assert!(
+            !dom.peace_offers.contains(&1),
+            "a Domination seat keeps advancing after taking a foothold"
+        );
+
+        // Non-Domination seat: a rival with 16 DVP blocks peace when
+        // Diplomatic Victory is enabled, but not when it is disabled.
+        let mut game = war_in_hand_board(80_335);
+        let theirs = game.player_city_ids(1)[0];
+        game.cities.get_mut(&theirs).unwrap().owner = 0;
+        game.players[1].dvp = super::super::one_war::ELIMINATION_CONTENDER_DVP + 2;
+        let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+        sci.enable_city_campaign_3();
+        sci.campaign = Some(CampaignPlan {
+            target: 1,
+            cities: vec![],
+            requirement: 60.0,
+            bodies: 3,
+            planned: 55,
+            declared: Some(58),
+            taken: 1,
+        });
+        assert!(game.victory_conditions.diplomatic);
+        sci.city_campaign_diplomacy(&mut game, 0);
+        assert!(
+            !sci.peace_offers.contains(&1),
+            "live Diplomatic contender stays at war"
+        );
+
+        game.victory_conditions.diplomatic = false;
+        sci.city_campaign_diplomacy(&mut game, 0);
+        assert!(
+            sci.peace_offers.contains(&1),
+            "with Diplomatic Victory off, passive DVP does not block peace"
+        );
+    }
+
+    /// `city-campaign-3`: do not plan an offensive war-in-hand siege while
+    /// the empire is in Recovery defending its own cities or heavily
+    /// outgunned empire-wide (`power_ratio < 0.75`).
+    #[test]
+    fn war_in_hand_does_not_plan_while_in_recovery_or_outgunned() {
+        let mut game = war_in_hand_board(80_336);
+        let theirs = game.player_city_ids(1)[0];
+        let mut ai = AdvancedAi::new();
+        ai.enable_city_campaign_3();
+        assert!(
+            ai.war_in_hand_pick(&game, 0, 1).is_some(),
+            "baseline: ready to plan"
+        );
+
+        // In Recovery: no offensive plan, and Siege is withheld as no-go.
+        ai.plan = Some(StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: Some(theirs),
+            threatened_city: Some(game.player_city_ids(0)[0]),
+            desired_cities: 4,
+            assessed_turn: game.turn,
+        });
+        assert_eq!(ai.war_in_hand_pick(&game, 0, 1), None);
+        ai.maintain_city_campaign(&mut game, 0);
+        assert_eq!(ai.campaign, None);
+        assert!(ai.campaign_withholds_the_siege(&game, 0, theirs));
+
+        // Out of Recovery, but outgunned empire-wide (< 0.75x): still no-go.
+        ai.plan = None;
+        let ours = game.military_power(0);
+        std::sync::Arc::make_mut(&mut game.observed_military_power).insert(0, ours);
+        std::sync::Arc::make_mut(&mut game.observed_military_power).insert(1, ours * 2.0);
+        assert_eq!(ai.war_in_hand_pick(&game, 0, 1), None);
     }
 }
 

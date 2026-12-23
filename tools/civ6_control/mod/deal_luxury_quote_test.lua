@@ -1,16 +1,15 @@
 -- Offline regression for `LuxuryQuoteProposals` (opt-in, off unless set): a
 -- luxury ask the rival answers REJECTED with its own price on our side of the
--- deal is proposed back once, the way a Great Work or Open Borders quote is,
--- and the rival's verdict is then accepted by the existing closer. 58 live
--- Lv 8 Deity games from 2026-11-19 02:01Z walked away from 140 such answers
--- inside our own ceiling. The asks are made by the real buy arm, inside a
--- real `MAKE_DEAL` session, answered through the real statement handler.
+-- deal waits for the ADJUSTED quote behind that refusal, the way a Great Work
+-- or Open Borders ask does, and accepts it once. 58 live Lv 8 Deity games from
+-- 2026-11-19 02:01Z walked away from 140 such answers inside our own ceiling.
+-- The asks are made by the real buy arm, inside a real `MAKE_DEAL` session,
+-- answered through the real statement handler.
 --
--- It also pins what must never happen: an unpriced or over-budget answer, a
--- second item on either side, a pending engine deal, EQUALIZE_FAILED, a
--- strategic or cash-bid ask, and a second proposal for the same ask. Native
--- 131031Z and 135842Z stalled after re-proposing an unpriced resource quote
--- and closing under its late EQUALIZE_FAILED.
+-- It also pins what must never happen: any proposal sent back (it bought the
+-- luxury twice, see `deal_paid_once_test.lua`), an unpriced or over-budget
+-- answer, a second item on either side, EQUALIZE_FAILED, and a strategic or
+-- cash-bid ask taking this path.
 --
 -- Run: lua5.1 tools/civ6_control/mod/deal_luxury_quote_test.lua
 
@@ -306,8 +305,8 @@ check("the ask barters our spare", trade.pending[3] and trade.pending[3].gave
 	and trade.pending[3].gave["RESOURCES:31"], 1)
 check("the question is EQUALIZE", off.sends[1] and off.sends[1][1], "equalize")
 answer(DealProposalAction.REJECTED)
-check("off: a priced luxury refusal is not proposed", #off.sends, 1)
-check("off: nothing is re-proposed", lastEvent("deal_reproposed"), nil)
+check("off: a priced luxury refusal is not waited on", lastEvent("deal_quote_wait"), nil)
+check("off: nothing is sent", #off.sends, 1)
 check("off: it is declined", eventField(lastEvent("deal_declined"), "want"), "RESOURCES:18")
 check("off: the ask settles", trade.pending[3], nil)
 check("off: the session closes once", #sessions.closed, 1)
@@ -317,44 +316,27 @@ local offFalse = luxurySession()
 answer(DealProposalAction.REJECTED)
 check("an explicit false is off too", #offFalse.sends, 1)
 
--- ─── on: proposed once, then the rival's verdict is accepted ───────────────
+-- ─── on: the quote behind the refusal is accepted once ─────────────────────
 onFlag(true)
 local lux = luxurySession()
 answer(DealProposalAction.REJECTED)
-check("on: a priced in-budget luxury refusal is PROPOSED", lux.sends[2] and lux.sends[2][1], "proposed")
-check("on: the rival's quote is copied, never rebuilt", lux.copied, true)
-check("on: no acceptance before the rival's verdict", #lux.sends, 2)
-check("on: the proposal ledger names the luxury", eventField(lastEvent("deal_reproposed"), "want"), "RESOURCES:18")
-check("on: the proposal ledger carries the price", eventField(lastEvent("deal_reproposed"), "pay"), "100")
+check("on: a priced in-budget luxury refusal sends nothing back", #lux.sends, 1)
+check("on: the wait names the luxury", eventField(lastEvent("deal_quote_wait"), "want"), "RESOURCES:18")
+check("on: the wait carries the price", eventField(lastEvent("deal_quote_wait"), "pay"), "100")
 check("on: no decline is filed", lastEvent("deal_declined"), nil)
 check("on: the ask stays pending", trade.pending[3] ~= nil, true)
-check("on: the ask is marked proposed", trade.pending[3] and trade.pending[3].purchase_quote_proposed, true)
+check("on: the ask is marked as waiting", trade.pending[3] and trade.pending[3].quote_awaited, true)
 check("on: the session stays open", #sessions.closed, 0)
 check("on: the answer hold is renewed", holds[#holds] and holds[#holds].seconds, 30)
-check("on: the hold precedes the proposal", lux.sends[2] and lux.sends[2].holds, #holds)
-lux.pending = true
-answer(DealProposalAction.REJECTED)
-check("on: the old refusal while the engine holds our proposal sends nothing", #lux.sends, 2)
-check("on: …and waits", eventField(lastEvent("deal_proposal_wait"), "reason"), "engine_pending")
-check("on: …with the session open", #sessions.closed, 0)
-lux.pending = false
 answer(DealProposalAction.ADJUSTED)
-check("on: the rival's ADJUSTED is accepted", lux.sends[3] and lux.sends[3][1], "accepted")
+check("on: the rival's quote is accepted", lux.sends[2] and lux.sends[2][1], "accepted")
+check("on: the quote is copied, never rebuilt", lux.copied, true)
 check("on: the closed luxury is on the ledger", eventField(lastEvent("deal_closed"), "want"), "RESOURCES:18")
 check("on: the closed luxury paid the quoted price", eventField(lastEvent("deal_closed"), "pay"), "100")
 check("on: acceptance settles the ask", trade.pending[3], nil)
 check("on: acceptance closes the session once", #sessions.closed, 1)
 answer(DealProposalAction.ADJUSTED)
-check("on: a late echo after the close sends nothing", #lux.sends, 3)
-
-local sync
-sync = luxurySession({ onSend = function(action)
-	if action == DealProposalAction.PROPOSED then answer(DealProposalAction.ACCEPTED) end
-end })
-answer(DealProposalAction.REJECTED)
-check("on: a verdict inside the send is accepted once", sync.sends[3] and sync.sends[3][1], "accepted")
-check("on: …and closes once", #sessions.closed, 1)
-check("on: …leaving nothing pending", trade.pending[3], nil)
+check("on: a late echo after the close sends nothing", #lux.sends, 2)
 
 -- A Gold-only ask (no spare to swap): the luxury against Gold alone.
 local goldOnly = luxurySession({ verb = "LUXURY_ANY", incoming = {
@@ -363,47 +345,32 @@ local goldOnly = luxurySession({ verb = "LUXURY_ANY", incoming = {
 } })
 check("a Gold-only luxury ask barters nothing", trade.pending[3] and trade.pending[3].gave, nil)
 answer(DealProposalAction.REJECTED)
-check("on: a priced Gold-only luxury refusal is PROPOSED", goldOnly.sends[2] and goldOnly.sends[2][1], "proposed")
+answer(DealProposalAction.ADJUSTED)
+check("on: a Gold-only luxury quote is accepted", goldOnly.sends[2] and goldOnly.sends[2][1], "accepted")
 
--- ─── never a second proposal ───────────────────────────────────────────────
+-- ─── a refusal in place of the quote ───────────────────────────────────────
 local twice = luxurySession()
 answer(DealProposalAction.REJECTED)
 answer(DealProposalAction.REJECTED)
-check("a second refusal sends no second proposal", #twice.sends, 2)
+check("a second refusal sends nothing", #twice.sends, 1)
 check("a second refusal is declined", eventField(lastEvent("deal_declined"), "action"), "rejected")
 check("a second refusal settles the ask", trade.pending[3], nil)
 check("a second refusal closes the session once", #sessions.closed, 1)
 answer(DealProposalAction.REJECTED)
 answer(DealProposalAction.ADJUSTED)
-check("nothing after the close revives the ask", #twice.sends, 2)
+check("nothing after the close revives the ask", #twice.sends, 1)
 
 -- ─── EQUALIZE_FAILED ───────────────────────────────────────────────────────
 local failed = luxurySession()
 answer(DealProposalAction.EQUALIZE_FAILED)
-check("EQUALIZE_FAILED is never proposed", #failed.sends, 1)
+check("EQUALIZE_FAILED sends nothing", #failed.sends, 1)
 check("EQUALIZE_FAILED is declined", eventField(lastEvent("deal_declined"), "action"), "equalize_failed")
 check("EQUALIZE_FAILED closes the session once", #sessions.closed, 1)
 
--- The 135842Z order: our proposal out, then the original EQUALIZE's late
--- failure. While the engine holds our proposal, the session is not closed
--- under it; the rival's verdict still closes the deal.
-local late = luxurySession()
-answer(DealProposalAction.REJECTED)
-late.pending = true
-answer(DealProposalAction.EQUALIZE_FAILED)
-check("a late EQUALIZE_FAILED sends nothing", #late.sends, 2)
-check("a late EQUALIZE_FAILED over our pending proposal waits",
-	eventField(lastEvent("deal_proposal_wait"), "reason"), "late_equalize_failed")
-check("…keeping the session open", #sessions.closed, 0)
-check("…and the ask", trade.pending[3] ~= nil, true)
-late.pending = false
-answer(DealProposalAction.ADJUSTED)
-check("the verdict after a late failure is accepted", late.sends[3] and late.sends[3][1], "accepted")
-check("…and closes once", #sessions.closed, 1)
 local lateIdle = luxurySession()
 answer(DealProposalAction.REJECTED)
 answer(DealProposalAction.EQUALIZE_FAILED)
-check("a late EQUALIZE_FAILED with no engine deal sends nothing", #lateIdle.sends, 2)
+check("a late EQUALIZE_FAILED sends nothing", #lateIdle.sends, 1)
 check("…and is declined", eventField(lastEvent("deal_declined"), "action"), "equalize_failed")
 check("…closing the session once", #sessions.closed, 1)
 
@@ -435,26 +402,17 @@ for _, case in ipairs({
 }) do
 	local guarded = luxurySession(case[2])
 	answer(DealProposalAction.REJECTED)
-	check(case[1] .. ": not proposed", #guarded.sends, 1)
-	check(case[1] .. ": nothing re-proposed", lastEvent("deal_reproposed"), nil)
+	check(case[1] .. ": not waited on", lastEvent("deal_quote_wait"), nil)
+	check(case[1] .. ": nothing sent", #guarded.sends, 1)
 	check(case[1] .. ": declined", eventField(lastEvent("deal_declined"), "want"), "RESOURCES:18")
 	check(case[1] .. ": closes once", #sessions.closed, 1)
 end
 
-local busy = luxurySession()
-busy.pending = true
-answer(DealProposalAction.REJECTED)
-check("an engine already holding a deal: not proposed", #busy.sends, 1)
-check("…and declined", eventField(lastEvent("deal_declined"), "want"), "RESOURCES:18")
-local unread = luxurySession()
-DealManager.HasPendingDeal = function() return nil end
-answer(DealProposalAction.REJECTED)
-check("unreadable pending state: not proposed", #unread.sends, 1)
 local unequal = luxurySession({ dealsEqual = false })
 answer(DealProposalAction.REJECTED)
-check("unequal copied working deals: not proposed", #unequal.sends, 1)
-check("…and declined", eventField(lastEvent("deal_declined"), "want"), "RESOURCES:18")
-check("…closing once", #sessions.closed, 1)
+answer(DealProposalAction.ADJUSTED)
+check("an unequal copy of the quote is not accepted", #unequal.sends, 1)
+check("…and closes once", #sessions.closed, 1)
 
 -- ─── strategic asks keep their own protocol ────────────────────────────────
 local ironQuote = {
@@ -466,7 +424,8 @@ local iron = luxurySession({ verb = "RESOURCE_IRON=2", ceiling = 34, incoming = 
 check("a strategic block is asked", iron.ordered, true)
 check("…as a strategic want", trade.pending[3] and trade.pending[3].strategic, true)
 answer(DealProposalAction.REJECTED)
-check("a priced strategic refusal is not proposed", #iron.sends, 1)
+check("a priced strategic refusal is not waited on", lastEvent("deal_quote_wait"), nil)
+check("…nothing is sent", #iron.sends, 1)
 check("…and declined", eventField(lastEvent("deal_declined"), "want"), "RESOURCES:43")
 
 CivvisControlConfig.StrategicCashCeilingBid = true
@@ -478,26 +437,26 @@ check("…as its one PROPOSED question", cash.sends[1] and cash.sends[1][1], "pr
 check("…marked as a cash bid", trade.pending[3] and trade.pending[3].cash_bid_requested, true)
 answer(DealProposalAction.REJECTED)
 check("a refused cash bid is never proposed again", #cash.sends, 1)
-check("…nothing re-proposed", lastEvent("deal_reproposed"), nil)
+check("…nor waited on as a quote", lastEvent("deal_quote_wait"), nil)
 check("…it keeps its counter wait", eventField(lastEvent("deal_session"), "phase"), "counter_wait")
 answer(DealProposalAction.EQUALIZE_FAILED)
 check("…and a late failure sends nothing", #cash.sends, 1)
 CivvisControlConfig.StrategicCashCeilingBid = nil
 CivvisControlConfig.VictoryLane = nil
 
--- ─── Great Work and Open Borders quotes are unchanged by the switch ───────
+-- ─── Great Work and Open Borders quotes need no switch ─────────────────────
+onFlag(nil)
 local work = luxurySession({ incoming = {
 	{ kind = DealItemTypes.AGREEMENTS, from = 3, subType = DealAgreementTypes.OPEN_BORDERS },
 	{ kind = DealItemTypes.GOLD, from = 7, amount = 14 },
 } })
 trade.pending[3].want, trade.pending[3].gave, trade.pending[3].ceiling = "OPEN_BORDERS", nil, 28
 answer(DealProposalAction.REJECTED)
-check("an Open Borders quote is still proposed", work.sends[2] and work.sends[2][1], "proposed")
-work.pending = true
+check("an Open Borders price is waited on without the switch", eventField(lastEvent("deal_quote_wait"), "want"), "OPEN_BORDERS")
 answer(DealProposalAction.EQUALIZE_FAILED)
-check("its late EQUALIZE_FAILED keeps the old lifecycle (declined)",
+check("its late EQUALIZE_FAILED is declined",
 	eventField(lastEvent("deal_declined"), "action"), "equalize_failed")
-check("…and closes as before", #sessions.closed, 1)
+check("…and closes once", #sessions.closed, 1)
 
 onFlag(nil)
 if failures > 0 then

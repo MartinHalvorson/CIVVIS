@@ -36,6 +36,9 @@ concurrency:
 
 jobs:
   overwrite-guard:
+    # Not on the empty claim commit that opens every task pull request: see
+    # `test_an_empty_claim_takes_no_runner` in `tools/test_ci_gate.py`.
+    if: github.event.action != 'opened' || github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -46,6 +49,13 @@ jobs:
       # becoming required).
       - uses: actions/checkout@v4
         with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           # Blame needs full ancestry, not every historical native-capture
           # blob. Match quality.yml: fetch blamed contents lazily so a large
           # archive history cannot exhaust the job before the audit runs.

@@ -5,6 +5,9 @@
     research_page.py <source_tree> <page.html>  write it into the page
     research_page.py --self-play <batches_dir> <out.json>
                                                 rebuild the self-play snapshot
+    research_page.py --simulated-levels <out.json> <log.jsonl>...
+                                                count the games of
+                                                `strategy_elo --one-seat`
     research_page.py --build-orders <source_tree> <out.json> [--again]
                                                 add the games played since to
                                                 the snapshot of the openings
@@ -879,15 +882,7 @@ def hour_groups(hours: list[dict], after: str | None) -> list[dict]:
             continue
         if after and taken[:10] <= after:
             continue
-        endings = tallies.get("endings")
-        turns: dict[str, dict[int, int]] = {}
-        for victory in VICTORIES:
-            held = endings.get(victory) if isinstance(endings, dict) else None
-            for turn, count in (held.items() if isinstance(held, dict) else ()):
-                if not str(turn).isdigit() or isinstance(count, bool) or not isinstance(count, int) or count <= 0:
-                    continue
-                at = turns.setdefault(victory, {})
-                at[int(turn)] = at.get(int(turn), 0) + count
+        turns = ended_on(tallies.get("endings"))
         games = sum(sum(at.values()) for at in turns.values())
         if not games:
             continue
@@ -895,7 +890,60 @@ def hour_groups(hours: list[dict], after: str | None) -> list[dict]:
         minutes = hour.get("minutes")
         ended = began + datetime.timedelta(minutes=minutes if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and minutes > 0 else 60)
         groups.append({"day": taken[:10], "games": games, "turns": turns, "at": ended.strftime("%Y-%m-%dT%H:%M:%SZ")})
+        sets = tallies.get("endings_allowed")
+        if isinstance(sets, dict):
+            groups[-1]["allowed"] = {off: ended_on(held) for off, held in sets.items() if off in ALLOWED}
     return groups
+
+
+def ended_on(endings) -> dict[str, dict[int, int]]:
+    """An hour's endings as they are counted: per victory the games that
+    ended on each turn, whatever cannot be a count left out."""
+    turns: dict[str, dict[int, int]] = {}
+    for victory in VICTORIES:
+        held = endings.get(victory) if isinstance(endings, dict) else None
+        for turn, count in (held.items() if isinstance(held, dict) else ()):
+            if not str(turn).isdigit() or isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+                continue
+            at = turns.setdefault(victory, {})
+            at[int(turn)] = at.get(int(turn), 0) + count
+    return turns
+
+
+#: The sets of victories self-play deals its games in turn, each named by the
+#: victories that are off, in the order the page offers them.
+ALLOWED = ("none", "diplomatic", "diplomatic+religious")
+
+#: The fewest games of each set the page draws them apart from.
+ALLOWED_LEAST = 500
+
+
+def allowed_windows(groups: list[dict]) -> dict | None:
+    """Self-play's windows again for each set of victories its games allowed
+    (`ALLOWED`), off the hours that say so (`hour_groups`), or `None` until
+    every set dealt holds `ALLOWED_LEAST` games.
+
+    ⭐ WHY (2026-12-23). Since 2026-12-12 self-play deals its games three sets
+    of victories in turn, and an hour's endings came added together: a chart
+    of when they end was three charts on top of one another, its median (turn
+    200) a turn few of them end on. With every victory allowed 89% end in a
+    Diplomatic one, most by turn 182; with it off, 80% in Science, about turn
+    208. The hours say which games were which from 2026-12-23 10:00 UTC."""
+    out = {}
+    for off in ALLOWED:
+        own = []
+        for group in groups:
+            turns = (group.get("allowed") or {}).get(off)
+            games = sum(sum(at.values()) for at in (turns or {}).values())
+            if games:
+                own.append({"day": group["day"], "at": group["at"], "games": games, "turns": turns})
+        if own:
+            out[off] = kind(off, own, hour_windows(own))["windows"]
+            for held in out[off].values():  # a set's own victories: the rest are rows of zeros
+                held["victories"] = {victory: won for victory, won in held["victories"].items() if won["games"]}
+    if len(out) < 2 or min(windows["all"]["games"] for windows in out.values()) < ALLOWED_LEAST:
+        return None
+    return out
 
 
 def hour_windows(groups: list[dict]) -> dict:
@@ -1134,9 +1182,17 @@ def held_openings(snapshot: dict) -> dict[str, list[str]]:
     return {str(key): [items[at] for at in builds] for key, builds in snapshot.get("games") or []}
 
 
-def cohort(table: str | None, day: str) -> tuple[str | None, str]:
+def aimed(summary: dict) -> str | None:
+    """The victory a run was told to aim for, one of `VICTORIES`, or `None`
+    when its summary names none or left the choice to CIVVIS."""
+    target = summary.get("victory_target")
+    return target if target in VICTORIES else None
+
+
+def cohort(table: str | None, day: str, aim: str | None = None) -> tuple[str | None, str, str | None]:
     """The games one is fairly read against: those with the same victories on
-    (`rate_table`), begun the same week, by its Monday.
+    (`rate_table`), begun the same week, by its Monday, and told to aim for
+    the same victory (`aimed`).
 
     ⭐ WHY (2026-12-22). CIVVIS won 1 of the 322 Deity games it began in the
     week of 9 November and 60 of 422 a fortnight later, and with the
@@ -1144,9 +1200,15 @@ def cohort(table: str | None, day: str) -> tuple[str | None, str]:
     a card it slotted only in the early weeks read as a card that loses:
     Gunboat Diplomacy stood at -5.3 points, outside its margin, and is at
     -0.1 against its own weeks' games. So read, 20 of Deity's 88 cards and
-    15 of its 77 techs moved into their margin or out of it."""
+    15 of its 77 techs moved into their margin or out of it.
+
+    ⭐ And the aim (2026-12-23). In the week of 23 November, with the
+    Diplomatic victory off, 25 of the 132 Deity games aimed at the Religious
+    victory were won and none of the 76 aimed at Science, so whatever the
+    religious games are given looked good. Without it Cartography and Civil
+    Prestige were clear of every other tech and card, and with it are not."""
     began = datetime.date.fromisoformat(day)
-    return table, (began - datetime.timedelta(days=began.weekday())).isoformat()
+    return table, (began - datetime.timedelta(days=began.weekday())).isoformat(), aim
 
 
 def dealt_odds(own: dict, held: dict) -> float:
@@ -1243,11 +1305,12 @@ def node_par(root: dict, node: dict) -> int:
 
 def build_orders(
     games: list[tuple], known: dict[str, list[str]], depth: int = BUILD_DEPTH, branch: int = BUILD_BRANCH,
-    tables: dict[str, str | None] | None = None,
+    tables: dict[str, str | None] | None = None, aims: dict[str, str | None] | None = None,
 ) -> dict | None:
     """The tree of build orders over `games` (`build_games`), `known` being
     each opening on record under its run's tag or its game's key, and
-    `tables` each run's victories (`rate_table`) under its tag.
+    `tables` and `aims` each run's victories (`rate_table`) and the one it
+    aimed for (`aimed`) under its tag.
 
     A node is `[item, games, wins, par]`, `par` the win rate in thousandths of
     the games its own were played among (`cohort`), and `[item, games, wins,
@@ -1266,7 +1329,7 @@ def build_orders(
     more than luck (`standing`), its items places in `items` as well. `None`
     when no game's opening is on record."""
     fresh = lambda: {"games": 0, "wins": 0, "held": {}, "next": {}}
-    tables = tables or {}
+    tables, aims = tables or {}, aims or {}
 
     def count(node: dict, won: bool, among: tuple) -> None:
         node["games"] += 1
@@ -1283,7 +1346,8 @@ def build_orders(
         if not builds:
             continue
         days.append(day)
-        among = cohort(next((tables[tag] for tag in tags if tables.get(tag)), None), day)
+        table, aim = (next((held[tag] for tag in tags if held.get(tag)), None) for held in (tables, aims))
+        among = cohort(table, day, aim)
         node = root
         count(node, won, among)
         for item in builds[:depth]:
@@ -1323,6 +1387,121 @@ def build_orders(
         "stands": stands,
         "tree": tree,
     }
+
+
+# --- The simulator's levels beside the real ones ---------------------------
+
+#: Games of one CIVVIS strategy against five of the simulator's rivals at a
+#: level, counted by `--simulated-levels` off the logs `strategy_elo
+#: --one-seat` writes.
+SIMULATED = pathlib.Path("data/research/simulated_levels.json")
+#: The victory a real game is told to aim for, and the strategy that aims for
+#: it in the simulator (`src/strategies.rs`): the two the live seat plays.
+SEATED = {"science": "moonshot", "religious": "holy"}
+SEATED_NAMES = {"moonshot": ("MoonshotMaven", "Science"), "holy": ("HolyRoller", "Religious")}
+#: How far back the real games are read, in days from each table's newest.
+SEATED_DAYS = 30
+
+
+def seated_games(source: pathlib.Path, rows: list[dict]) -> list[tuple]:
+    """The benchmark's games (`tournament_games`), each as when it began, its
+    level, whether CIVVIS won, its table of win rates, the strategy its aim
+    names (`SEATED`), or `None` for another aim, and whether the victory it
+    ended in was the Diplomatic one."""
+    specs = json.loads((source / TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
+
+    def said(summary: dict):
+        stands = table_or_mod(summary)
+        if stands in (None, MODDED):
+            return stands
+        ending = summary.get("outcome")
+        by = ending.get("victory_type") if isinstance(ending, dict) else None
+        return stands, SEATED.get(aimed(summary) or ""), by == "VICTORY_DIPLOMATIC"
+
+    games = tournament_games(rows, rated_specs(specs, rows), lambda tags: summaries(source, tags, said))
+    return [(at, level, won, *stands) for at, level, won, stands in games]
+
+
+def simulated_levels(record: dict, games: list[tuple]) -> dict | None:
+    """How often the same strategies win against five AI at each level, in
+    Civilization VI and in the simulator: under each table (`on`, `off`) its
+    levels, highest first, with every strategy's games, wins and Diplomatic
+    wins on both sides. The page draws each strategy apart, and weighs the simulator's
+    rates by the real games of each where it speaks of them together.
+
+    ⭐ WHY (2026-12-23). The two were compared by Elo, and the page said the
+    simulator's Deity was 900 points the harder and every other setting far
+    harder too. The simulator's levels were rated by that day's fit and the
+    real ones by the fits of the days their games were played, whose agents
+    stood 200 to 600 points lower. Won games need no scale. Nor do the
+    strategies agree: the Religious one won 18% of its real Deity games with
+    the Diplomatic victory off and 1% of its simulated ones, the Science one
+    4% and 3%. And the simulator is not harder throughout: at King both win
+    more of its games.
+
+    It is not read by `cohort`: a real game is set against simulated games,
+    never against real ones of another week, and the aim is held apart."""
+    simulated: dict[tuple, list[int]] = {}
+    for table, agent, level, *counts in record["games"]:
+        simulated[table, agent, level] = counts
+    tables = {}
+    for table in ("on", "off"):
+        mine = [game for game in games if game[3] == table and game[4]]
+        if not mine:
+            continue
+        since = max(at for at, *_ in mine) - datetime.timedelta(days=SEATED_DAYS)
+        levels = []
+        for level in RATE_LEVELS:
+            seats = []
+            for agent in SEATED.values():
+                own = [(won, won and by) for at, played, won, _, seat, by in mine if played == level and seat == agent and at > since]
+                if own and simulated.get((table, agent, level), [0])[0]:
+                    name, aim = SEATED_NAMES[agent]
+                    seats.append({"name": name, "aim": aim, "real": [len(own), *map(sum, zip(*own))], "sim": simulated[table, agent, level]})
+            if seats:
+                levels.append({"level": level, "name": level_name(level), "seats": seats})
+        if levels:
+            tables[table] = levels
+    return {"days": SEATED_DAYS, "taken": record["taken"], "tables": tables} if tables else None
+
+
+def count_simulated(logs: list[pathlib.Path], taken: str) -> dict:
+    """`SIMULATED`, counted off the logs of `strategy_elo --one-seat`: one row
+    for each table, strategy and level, its games and those the strategy won.
+    A table with any other seating is an error: it would count towards a rate
+    it is no game of. So is a strategy without the live seat's rules
+    (`--rules`): the first such games, on 2026-12-23, seated the bare strategy,
+    a different player from the one the real games were played by."""
+    won: dict[tuple, dict[int, tuple[bool, bool]]] = {}
+    rules: dict[str, int] = {}
+    for log in logs:
+        for line in log.read_text(encoding="utf-8").splitlines():
+            game = json.loads(line)
+            [own] = game["challengers"]
+            rival = f"civ6:{game['rung']}"
+            if (game["players"] != TABLE["players"] or game["turns"] != TURNS or game["seats"][own] not in SEATED_NAMES
+                    or any(seat != rival for i, seat in enumerate(game["seats"]) if i != own)
+                    or game["setup"] != ("continents6" if game["diplomatic"] else "continents6-no-diplo")):
+                raise ValueError(f"{log}: not one strategy against five of a level's rivals")
+            if not game.get("rules") or rules.setdefault(game["seats"][own], game["rules"]) != game["rules"]:
+                raise ValueError(f"{log}: a strategy without the live seat's rules, or with two sets of them")
+            key = ("on" if game["diplomatic"] else "off", game["seats"][own], ranks.CIV6_RUNGS.index(game["rung"]) + 1)
+            won.setdefault(key, {})[game["index"]] = (
+                game["winner"] == own, game["winner"] == own and game["victory"] == "diplomatic")
+    return {
+        "about": "One CIVVIS strategy, with the live seat's rules on, against five of the simulator's rivals at a level, 6P Continents at Online speed, 250 turns: "
+                 "the Diplomatic victory (on or off), the strategy, the level, its games, those it won and those it won by Diplomacy. Played by "
+                 "`strategy_elo --one-seat`, counted by `beta/research_page.py --simulated-levels`, shown on Unreviewed Gen AI Charts.",
+        "taken": taken,
+        "rules": rules,
+        "games": [[*key, len(games), *map(sum, zip(*games.values()))] for key, games in sorted(won.items(), key=lambda row: (row[0][0] != "on", row[0][1] != "moonshot", -row[0][2]))],
+    }
+
+
+def written_simulated(data: dict) -> str:
+    """The snapshot as its file: a line a row."""
+    head = json.dumps({key: value for key, value in data.items() if key != "games"}, ensure_ascii=False, indent=1)
+    return head[:-2] + ',\n "games": [\n' + ",\n".join(json.dumps(row) for row in data["games"]) + "\n ]\n}\n"
 
 
 def kind(name: str, groups: list[dict], recent: dict | None = None) -> dict | None:
@@ -1443,11 +1622,14 @@ def research(source: pathlib.Path) -> dict | None:
         hours = hour_groups(self_play_hours.lines(source) or [], max((g["day"] for g in groups), default=None))
         out["self_play"] = kind("CIVVIS self-play", groups + hours, hour_windows(hours) if hours else recent_windows(snapshot))
         out["self_play_taken"] = max(g["day"] for g in hours) if hours else str(snapshot.get("taken") or "")
+        allowed = allowed_windows(hours)
+        if out["self_play"] and allowed:
+            out["self_play"]["allowed"] = allowed
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no self-play figures ({error})", file=sys.stderr)
         out["self_play"] = None
-    # The same games by the victories they allowed, which the hours do not
-    # say and the batches' published reports do.
+    # Every game by the victories it allowed, off the batches' published
+    # reports: the hours are a sample, and say so from 2026-12-23 only.
     try:
         out["self_play_rules"] = self_play_rules(self_play_page.reports(source))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
@@ -1471,6 +1653,14 @@ def research(source: pathlib.Path) -> dict | None:
     # result lines and the definitions the Tournaments page reads, each
     # game in the table of its own Diplomatic and Religious switches.
     out["tournament_rates"] = tournament_rates(source, rows)
+    # The simulator's levels beside the real ones, by games won.
+    out["simulated_levels"] = None
+    try:
+        if rows:
+            out["simulated_levels"] = simulated_levels(
+                json.loads((source / SIMULATED).read_text(encoding="utf-8")), seated_games(source, rows))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"research_page: no levels of the simulator beside the real ones ({error})", file=sys.stderr)
     # The tree of build orders over the games against Deity: each game's
     # opening from the snapshot, from its run's summary for a game the
     # snapshot does not hold (a game played since the harness began writing
@@ -1501,7 +1691,7 @@ def research(source: pathlib.Path) -> dict | None:
                     file=sys.stderr,
                 )
             known.update(read_openings(source, unread[:BUILD_READ_AT_PUBLISH]))
-            out["build_orders"] = build_orders(games, known, tables=summaries(source, all_tags, rate_table))
+            out["build_orders"] = build_orders(games, known, tables=summaries(source, all_tags, rate_table), aims=summaries(source, all_tags, aimed))
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
     if not out["self_play"] and not out["levels"] and not out["tournament_rates"] and not out["build_orders"]:
@@ -1828,6 +2018,10 @@ LEVEL_PICKER = 'id="res-level"'
 BUILD_TREE = 'id="res-builds"'
 
 
+#: The simulator's levels beside the real ones: Unreviewed Gen AI Charts'.
+LEVELS_BESIDE = 'id="elo-levels"'
+
+
 def for_page(page: str, data: dict | None) -> dict | None:
     """The record in the shape this page reads.
 
@@ -1840,6 +2034,11 @@ def for_page(page: str, data: dict | None) -> dict | None:
     tree of build orders is not sent one."""
     if data is None:
         return data
+    # Self-play's sets apart go only to a page that offers them.
+    if "allowed" in (data.get("self_play") or {}) and 'id="res-allowed-self_play"' not in page:
+        data = {**data, "self_play": {key: value for key, value in data["self_play"].items() if key != "allowed"}}
+    if LEVELS_BESIDE not in page and "simulated_levels" in data:
+        data = {key: value for key, value in data.items() if key != "simulated_levels"}
     if LEVEL_PICKER in page:
         drop = set()
         if BUILD_TREE not in page:
@@ -1888,6 +2087,13 @@ def main(argv: list[str]) -> int:
             + ("read afresh" if fresh else "new"),
             file=sys.stderr,
         )
+        return 0
+    if len(argv) > 3 and argv[1] == "--simulated-levels":
+        logs = [pathlib.Path(name) for name in argv[3:]]
+        newest = max(log.stat().st_mtime for log in logs)
+        data = count_simulated(logs, datetime.datetime.fromtimestamp(newest, datetime.timezone.utc).strftime("%Y-%m-%d"))
+        pathlib.Path(argv[2]).write_text(written_simulated(data), encoding="utf-8")
+        print(f"research_page: {sum(row[3] for row in data['games'])} simulated games into {argv[2]}", file=sys.stderr)
         return 0
     if len(argv) not in (2, 3):
         print(__doc__, file=sys.stderr)

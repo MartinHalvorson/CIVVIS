@@ -2117,3 +2117,417 @@ fn the_danger_field_prices_only_hostiles_in_sight() {
     g.spawn_test_unit("scout", 0, (12, 11));
     assert!(danger(&g, 0, toward, ours) > 0.0, "seen");
 }
+
+/// When a mountain barrier prevents any reachable tile from strictly reducing
+/// straight-line `wdist` to an assigned slot, `apply_position_plan` must follow
+/// a safe route step around the barrier instead of fortifying in place forever.
+#[test]
+fn apply_position_plan_routes_around_mountain_barrier_instead_of_freezing() {
+    let mut g = open_field();
+    let start = at(6, 6);
+    let slot = at(10, 6);
+    let warrior = g.spawn_unit("warrior", 0, start);
+    // Wall off every reachable tile that is closer in hex distance to `slot`,
+    // leaving a clear route around the barrier to the north.
+    for tile_pos in g.reachable(warrior) {
+        if g.wdist(tile_pos, slot) < g.wdist(start, slot) {
+            if let Some(t) = g.map.tiles.get_mut(&tile_pos) {
+                t.terrain = crate::name!("mountain");
+            }
+        }
+    }
+    assert!(
+        g.route_step(warrior, slot, 0).is_some(),
+        "a route around the mountain barrier exists"
+    );
+    let mut ai = version_two();
+    let mut field = DangerField::new(&g, 0);
+    let plan = PositionPlan {
+        group: warrior,
+        target: slot,
+        contacts: 0,
+        slots: vec![Slot {
+            role: SlotRole::Front,
+            tile: slot,
+            depth: 1,
+        }],
+        placements: vec![Placement {
+            unit: warrior,
+            tile: slot,
+            role: Some(SlotRole::Front),
+            depth: 1,
+        }],
+        pace_floor: None,
+    };
+    let (placed, paced) = ai.apply_position_plan(&mut g, 0, &mut field, &plan);
+    assert_eq!((placed, paced), (1, 0));
+    assert_ne!(
+        g.units[&warrior].pos, start,
+        "unit should step around the mountain barrier rather than freezing at start"
+    );
+}
+
+/// A single distant slow reinforcement far behind the group median must not
+/// anchor `pace_floor` and freeze the main body on the approach.
+#[test]
+fn distant_straggler_does_not_deadlock_main_body_pace_floor() {
+    let mut g = open_field();
+    let enemy = at(22, 6);
+    g.spawn_unit("warrior", 1, enemy);
+    g.spawn_unit("warrior", 1, at(22, 7));
+    let mut main_body = Vec::new();
+    for (col, row) in [(14, 5), (14, 6), (14, 7), (15, 5), (15, 6), (15, 7)] {
+        main_body.push(g.spawn_unit("warrior", 0, at(col, row)));
+    }
+    let straggler = g.spawn_unit("warrior", 0, at(1, 6));
+    let main_max_dist = main_body
+        .iter()
+        .map(|uid| g.wdist(g.units[uid].pos, enemy))
+        .max()
+        .unwrap();
+    let straggler_dist = g.wdist(g.units[&straggler].pos, enemy);
+    assert!(
+        straggler_dist - main_max_dist > PACE_STRAGGLER_GAP,
+        "fixture requires straggler well behind median ({straggler_dist} vs {main_max_dist})"
+    );
+    let mut ai = version_three();
+    let group = force(&g, enemy, ForcePosture::Advance);
+    let mut field = DangerField::new(&g, 0);
+    let plan = ai
+        .position_plan(&g, 0, &group, &mut field, &BTreeSet::new())
+        .expect("planned");
+    let (floor, pace) = plan.pace_floor.expect("out-of-contact approach is paced");
+    assert_eq!(pace, 2);
+    assert!(
+        floor <= main_max_dist - (pace + BODY_PACE_SLACK),
+        "straggler at {straggler_dist} must not raise pace_floor ({floor}) above main body ({main_max_dist})"
+    );
+    let before_sum: i32 = main_body
+        .iter()
+        .map(|uid| g.wdist(g.units[uid].pos, enemy))
+        .sum();
+    ai.force_groups = vec![group];
+    let strategic = conquest(&g);
+    ai.plan_battle(&mut g, 0, &strategic);
+    let after_sum: i32 = main_body
+        .iter()
+        .map(|uid| g.wdist(g.units[uid].pos, enemy))
+        .sum();
+    assert!(
+        after_sum < before_sum,
+        "main body should advance instead of deadlocking ({before_sum} -> {after_sum})"
+    );
+}
+
+/// Excluding distant slow stragglers preserves the fast coherent body's pace,
+/// and within a coherent body `rear` reads the 80th percentile so one trailing
+/// unit cannot stall the vanguard.
+#[test]
+fn approach_pace_floor_excludes_slow_straggler_and_uses_vanguard_quantile() {
+    // Part 1: fast vanguard with one distant slow reinforcement.
+    let mut g = open_field();
+    let enemy = at(22, 6);
+    g.spawn_unit("warrior", 1, enemy);
+    let mut fast = Vec::new();
+    for (col, row) in [(15, 5), (15, 6), (15, 7)] {
+        fast.push(g.spawn_unit("horseman", 0, at(col, row)));
+    }
+    let _slow_straggler = g.spawn_unit("warrior", 0, at(1, 6));
+    let ai = version_three();
+    let group = force(&g, enemy, ForcePosture::Advance);
+    let mut field = DangerField::new(&g, 0);
+    let plan = ai
+        .position_plan(&g, 0, &group, &mut field, &BTreeSet::new())
+        .expect("planned");
+    let (floor, pace) = plan.pace_floor.expect("paced");
+    assert_eq!(
+        pace, 4,
+        "distant slow straggler must not drag fast body's pace down to 2"
+    );
+    let fast_rear = fast
+        .iter()
+        .map(|uid| g.wdist(g.units[uid].pos, enemy))
+        .max()
+        .unwrap();
+    assert_eq!(floor, fast_rear - (4 + BODY_PACE_SLACK));
+
+    // Part 2: eight slow units within the coherent band, one lagging 5 hexes behind.
+    let mut g2 = open_field();
+    let enemy2 = at(22, 6);
+    g2.spawn_unit("warrior", 1, enemy2);
+    for (col, row) in [
+        (16, 4),
+        (16, 5),
+        (16, 6),
+        (16, 7),
+        (16, 8),
+        (15, 5),
+        (15, 6),
+        (10, 6),
+    ] {
+        g2.spawn_unit("warrior", 0, at(col, row));
+    }
+    let group2 = force(&g2, enemy2, ForcePosture::Advance);
+    let mut field2 = DangerField::new(&g2, 0);
+    let plan2 = ai
+        .position_plan(&g2, 0, &group2, &mut field2, &BTreeSet::new())
+        .expect("planned");
+    let (floor2, pace2) = plan2.pace_floor.expect("paced");
+    assert_eq!(pace2, 2);
+    let seventh_dist = g2.wdist(at(15, 6), enemy2);
+    assert_eq!(
+        floor2,
+        seventh_dist - (2 + BODY_PACE_SLACK),
+        "80th percentile of 8 coherent slow units uses the 7th unit ({seventh_dist}), not the trailing 8th"
+    );
+}
+
+/// On `the_storming`, an outnumbered garrison behind a friendly walled city
+/// must anchor to the walled city — garrisoning its shooter in the empty City
+/// Center and holding melee on the sheltered city ring — rather than sallying
+/// out to `depth == 1` of the attacking besiegers.
+#[test]
+fn walled_garrison_holds_behind_walls_and_garrisons_shooter_instead_of_sallying() {
+    let mut g = build(position("the_storming").expect("known"), 3).expect("buildable");
+    let cid = *g.cities.keys().next().expect("walled city");
+    let city_pos = g.cities[&cid].pos;
+    assert_eq!(g.cities[&cid].owner, 1);
+    assert!(g.cities[&cid].wall_hp > 0);
+
+    let mut ai = version_three();
+    let strategic = StrategicPlan {
+        strategy: super::super::GrandStrategy::Recovery,
+        target_player: Some(0),
+        target_city: None,
+        threatened_city: Some(cid),
+        desired_cities: 1,
+        assessed_turn: g.turn,
+    };
+    ai.rebuild_force_groups(&g, 1, &strategic);
+    let group = ai
+        .force_groups
+        .iter()
+        .find(|grp| grp.domain == super::super::ForceDomain::Land)
+        .expect("garrison force")
+        .clone();
+    assert!(
+        ai.defensive_formation_anchor(&g, 1, &group).is_none(),
+        "arena has no explicit objective-board defensive anchor"
+    );
+    let mut field = DangerField::new(&g, 1);
+    let plan = ai
+        .position_plan(&g, 1, &group, &mut field, &BTreeSet::new())
+        .expect("garrison plan");
+    assert_eq!(
+        plan.target, city_pos,
+        "garrison must anchor to its friendly walled city"
+    );
+    assert!(
+        plan.pace_floor.is_none(),
+        "walled garrison must not be paced away from its own walls"
+    );
+    let archer = g
+        .player_unit_ids(1)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "archer")
+        .expect("garrison archer");
+    let archer_slot = plan
+        .placements
+        .iter()
+        .find(|p| p.unit == archer)
+        .expect("archer placed");
+    assert_eq!(
+        archer_slot.tile, city_pos,
+        "garrison archer should step into the unoccupied walled City Center"
+    );
+    let besiegers: Vec<Pos> = g
+        .player_unit_ids(0)
+        .into_iter()
+        .map(|uid| g.units[&uid].pos)
+        .collect();
+    let sum_dist = |tile: Pos| -> i32 { besiegers.iter().map(|b| g.wdist(tile, *b)).sum() };
+    let city_sum = sum_dist(city_pos);
+    for slot in plan.slots.iter().filter(|s| s.role == SlotRole::Front) {
+        assert!(
+            g.wdist(slot.tile, city_pos) <= 1,
+            "front garrison slot {:?} must stay on the walled city ring, not sally out",
+            slot.tile
+        );
+        assert!(
+            sum_dist(slot.tile) >= city_sum,
+            "front garrison slot {:?} must stay on the sheltered side of the city ({} < {})",
+            slot.tile,
+            sum_dist(slot.tile),
+            city_sum
+        );
+    }
+    g.current = 1;
+    let archer_start_dist = g.wdist(g.units[&archer].pos, city_pos);
+    ai.plan_battle(&mut g, 1, &strategic);
+    let archer_after_dist = g.wdist(g.units[&archer].pos, city_pos);
+    assert!(
+        archer_after_dist < archer_start_dist,
+        "archer moves toward/into the walled city on turn 1 ({:?} -> {:?}, city {:?})",
+        archer_start_dist,
+        g.units[&archer].pos,
+        city_pos
+    );
+    for uid in g.player_unit_ids(1) {
+        assert!(
+            g.wdist(g.units[&uid].pos, city_pos) <= 1,
+            "no garrison unit sallies out past the walled city ring: {:?}",
+            g.units[&uid].pos
+        );
+    }
+}
+
+/// A clearly superior army near its own walled city — or an offensive siege
+/// force targeting a hostile city — must not turtle behind friendly walls.
+#[test]
+fn superior_army_and_offensive_siege_do_not_anchor_behind_friendly_walls() {
+    let mut g = build(position("the_storming").expect("known"), 3).expect("buildable");
+    let cid = *g.cities.keys().next().expect("walled city");
+    let city_pos = g.cities[&cid].pos;
+    let enemy_pos = g.units[&g.player_unit_ids(0)[0]].pos;
+    let units = g.player_unit_ids(1);
+    let ai = version_three();
+    let mut field = DangerField::new(&g, 1);
+
+    // Part 1: superior local strength ratio -> advances out instead of turtling.
+    let superior = ForceGroup {
+        id: units[0],
+        domain: super::super::ForceDomain::Land,
+        units: units.clone(),
+        anchor: g.units[&units[0]].pos,
+        objective: enemy_pos,
+        focus_target: None,
+        posture: ForcePosture::Advance,
+        readiness: 1.0,
+        local_strength_ratio: 2.0,
+    };
+    let plan = ai
+        .position_plan(&g, 1, &superior, &mut field, &BTreeSet::new())
+        .expect("planned");
+    assert_eq!(
+        plan.target, enemy_pos,
+        "a clearly superior force should advance on the enemy rather than turtle"
+    );
+
+    // Part 2: offensive force aimed at a hostile city stays aimed at that city.
+    let hostile_cid = g.found_city_for(0, at(11, 6), None);
+    let hostile_pos = g.cities[&hostile_cid].pos;
+    let offensive = ForceGroup {
+        id: units[0],
+        domain: super::super::ForceDomain::Land,
+        units,
+        anchor: city_pos,
+        objective: hostile_pos,
+        focus_target: None,
+        posture: ForcePosture::Advance,
+        readiness: 1.0,
+        local_strength_ratio: 0.9,
+    };
+    let plan_off = ai
+        .position_plan(&g, 1, &offensive, &mut field, &BTreeSet::new())
+        .expect("planned");
+    assert_eq!(
+        plan_off.target, hostile_pos,
+        "an offensive force aimed at a hostile city must not anchor back to a friendly city"
+    );
+}
+
+/// Even when `defenders_keep_the_city_in_reach` already supplies an explicit
+/// `defensive_formation_anchor`, an outnumbered garrison defending a walled
+/// city must garrison its shooter in the City Center and keep front slots on
+/// the sheltered ring instead of stepping two tiles out toward besiegers.
+#[test]
+fn explicit_defensive_anchor_on_walled_city_garrisons_shooter_and_holds_sheltered_ring() {
+    let mut g = Game::new_full(2, 32, 24, 91_989, 250, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    let cid = g.found_city_for(0, g.units[&settler].pos, None);
+    let center = g.cities[&cid].pos;
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.turn = 25;
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.hp = 170;
+        city.wall_hp = 100;
+    }
+    let besieger_tile = g
+        .wring(center, 2)
+        .into_iter()
+        .find(|p| g.map.get(*p).is_some())
+        .unwrap();
+    g.spawn_unit("swordsman", 1, besieger_tile);
+    let back_tiles: Vec<Pos> = g
+        .nbrs(center)
+        .into_iter()
+        .filter(|p| g.map.get(*p).is_some() && g.wdist(*p, besieger_tile) > 2)
+        .collect();
+    let archer = g.spawn_unit("archer", 0, back_tiles[0]);
+    let spearman = g.spawn_unit("spearman", 0, back_tiles[1]);
+    let mut ai = version_three();
+    ai.enable_defenders_keep_the_city_in_reach();
+    ai.objective_board = true;
+    ai.objective_board_state
+        .forces
+        .push(super::super::objective_board::TaskForce {
+            id: 7,
+            objective_key: super::super::objective_board::ObjectiveKey::Defend(cid),
+            domain: super::super::ForceDomain::Land,
+            units: vec![archer, spearman],
+            rally: center,
+            doctrine_state: ForcePosture::Engage,
+            aimed_at: center,
+            formed: g.turn,
+        });
+    let group = ForceGroup {
+        id: 7,
+        domain: super::super::ForceDomain::Land,
+        units: vec![archer, spearman],
+        anchor: center,
+        objective: besieger_tile,
+        focus_target: Some(besieger_tile),
+        posture: ForcePosture::Engage,
+        readiness: 1.0,
+        local_strength_ratio: 0.65,
+    };
+    assert_eq!(ai.defensive_formation_anchor(&g, 0, &group), Some(center));
+    let mut field = DangerField::new(&g, 0);
+    let plan = ai
+        .position_plan(&g, 0, &group, &mut field, &BTreeSet::new())
+        .expect("planned");
+    let archer_slot = plan
+        .placements
+        .iter()
+        .find(|p| p.unit == archer)
+        .expect("archer placed");
+    assert_eq!(
+        archer_slot.tile, center,
+        "archer should garrison the empty walled City Center"
+    );
+    let spear_slot = plan
+        .placements
+        .iter()
+        .find(|p| p.unit == spearman)
+        .expect("spearman placed");
+    assert!(
+        g.wdist(spear_slot.tile, center) <= 1
+            && g.wdist(spear_slot.tile, besieger_tile) >= g.wdist(center, besieger_tile),
+        "spearman must hold the sheltered walled ring instead of stepping out toward the besieger: {:?}",
+        spear_slot.tile
+    );
+}

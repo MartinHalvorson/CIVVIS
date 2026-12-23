@@ -1116,8 +1116,9 @@ impl AdvancedAi {
             };
             // As for founding for shelter, use an upper estimate for a
             // visible attack. A unit capable of either gets one blow, not two.
-            pressure +=
-                (1.2 * crate::game::expected_damage(melee_power.max(volley), defense)).min(100.0);
+            pressure += (crate::ai::COMBAT_ROLL_MAX
+                * crate::game::expected_damage(melee_power.max(volley), defense))
+            .min(100.0);
         }
         if !taker_at_the_gate || pressure < f64::from(city.hp) {
             return false;
@@ -1186,7 +1187,23 @@ impl AdvancedAi {
         } else {
             self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS)
         };
-        if reach.is_empty() || self.civilian_safe_at(g, pid, uid, current, &reach) {
+        self.civilian_flee_from_reach(g, pid, uid, &reach, false)
+    }
+
+    /// The early walk has already priced the reach around this Settler.
+    /// Let it prefer an observed land escape without changing the ordinary
+    /// civilian retreat or giving up a guard that can cover the tile now.
+    pub(super) fn civilian_flee_from_reach(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        reach: &BarbarianReach,
+        prefer_land: bool,
+    ) -> Option<bool> {
+        let current = g.units[&uid].pos;
+        let kind = g.units[&uid].kind;
+        if reach.is_empty() || self.civilian_safe_at(g, pid, uid, current, reach) {
             return None;
         }
         // A settler on its own site founds: the city is protection, and it
@@ -1204,7 +1221,7 @@ impl AdvancedAi {
         }
         let goal = self.civilian_goal(g, pid, uid);
         if self.live_settler_capture_lessons {
-            let fled = self.flee_under_lessons(g, pid, uid, &reach, goal);
+            let fled = self.flee_under_lessons(g, pid, uid, reach, goal, prefer_land);
             if fled {
                 if kind == "settler" {
                     self.note_capture_retreat(g, uid);
@@ -1241,7 +1258,7 @@ impl AdvancedAi {
             // order will follow instead.
             .filter(|pos| *pos != current && g.path_to(uid, *pos).is_some())
             .map(|pos| {
-                let safe = self.civilian_safe_at(g, pid, uid, pos, &reach);
+                let safe = self.civilian_safe_at(g, pid, uid, pos, reach);
                 let covering = reach.raiders_covering(g, pos);
                 let progress = goal.map_or(0, |goal| g.wdist(pos, goal));
                 (safe, covering, progress, -reach.nearest(g, pos), pos)
@@ -1893,6 +1910,7 @@ impl AdvancedAi {
         uid: u32,
         reach: &BarbarianReach,
         goal: Option<Pos>,
+        prefer_land: bool,
     ) -> bool {
         let current = g.units[&uid].pos;
         let kind = g.units[&uid].kind;
@@ -1936,6 +1954,23 @@ impl AdvancedAi {
                 .then_with(|| a.4.cmp(&b.4))
                 .then_with(|| a.5.cmp(&b.5))
         });
+        // Poland t70: the coast at (25,8) looked safe from land units
+        // but the host's BaseMoves check holds that leg. On the exposed
+        // early walk, take a clear shore if one is available. Keep the
+        // other exits in order in case the preferred move fails.
+        if prefer_land
+            && options
+                .first()
+                .is_some_and(|&(safe, .., to)| safe && g.rules.is_water(&g.map.tiles[&to]))
+        {
+            if let Some(index) = options.iter().position(|&(safe, .., to)| {
+                safe && g.host_observed.contains(&to)
+                    && !g.rules.is_water(&g.map.tiles[&to])
+                    && !reach.covers(g, to)
+            }) {
+                options[..=index].rotate_right(1);
+            }
+        }
         for (safe, stacked, nearest, covering, _, pos) in options {
             let better = safe
                 || stacked

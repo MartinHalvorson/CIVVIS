@@ -1,41 +1,114 @@
--- What a space race needs. The game's own AI researches everything: 16 of 19
--- recorded science winners held all 77 technologies when they won. In
--- Gathering Storm the launches up to Mars need 55 of those, half the cost. A rival on an
--- expensive technology that the next launch does not need is put on the cheapest
--- one that it does. This is the choice a player makes on the research screen:
--- only a technology the game lets this rival research now, and nothing is given.
+-- Direct technology progression for computer opponents, tailored to each
+-- victory specialty. The game's own AI researches everything: 16 of 19
+-- recorded science winners held all 77 technologies when they won. Expanding
+-- each lane's milestone chain through `GameInfo.TechnologyPrereqs()` skips
+-- off-path branches (49%-87% of total tree science saved in Gathering Storm).
+-- A rival on a technology past the cheap opening ones that its next goal does
+-- not need is put on the cheapest one that it does. This is the choice a player
+-- makes on the research screen: only a technology the game lets this rival
+-- research now (`CanResearch`), and nothing is given.
 --
--- One launch at a time, Rocketry first: the spaceport takes about 14 turns, and
--- the later launches' technologies are finished meanwhile.
-local launches
-local function toMars()
-    if launches then return launches end
-    local before, stages = {}, {}
-    for row in GameInfo.TechnologyPrereqs() do
-        before[row.Technology] = before[row.Technology] or {}
-        table.insert(before[row.Technology], row.PrereqTech)
+-- Shipped Civ VI API & data lines:
+--   Base/Assets/UI/Choosers/ResearchChooser.lua:71,335 (`CanResearch`, `GetResearchingTech`)
+--   Base/Assets/UI/Screens/TechTree.lua:1078,1107,1248,1423 (`GetResearchingTech`, `CanResearch`, `IsTechRevealed`)
+--   Base/Assets/Gameplay/Data/Schema/01_GameplaySchema.sql:2688 (`TechnologyPrereqs`)
+--   Base/Assets/Gameplay/Data/Technologies.xml:81,93,99-101,110,112,116,118-119,125,127,129-130,133,138,147,557,561
+--   DLC/Expansion2/Data/Expansion2_Technologies.xml:273-287,358 (`TECH_SEASTEADS_DIPLOVP`)
+--   DLC/TreeRandomizer/Data/TreeRandomizer_ConfigData.xml:4-6 (`GAMEMODE_TREE_RANDOMIZER`)
+--
+-- For `moonshot`, the University and Research Lab come first because the
+-- science they add pays for the rest. Shipbuilding goes before them, for
+-- Settlers cannot cross water without it, and Machinery between them so a
+-- scholar still has Crossbowmen. Then one launch at a time, Rocketry first:
+-- the spaceport takes about 14 turns, and the later launches' technologies are
+-- finished meanwhile.
+local techGoals = {
+    moonshot = {
+        "TECH_SHIPBUILDING",
+        "TECH_EDUCATION",
+        "TECH_MACHINERY",
+        "TECH_CHEMISTRY",
+        "TECH_ROCKETRY",
+        "TECH_SATELLITES",
+        "TECH_NANOTECHNOLOGY",
+    },
+    tourist = {
+        "TECH_SHIPBUILDING",
+        "TECH_EDUCATION",
+        "TECH_PRINTING",
+        "TECH_FLIGHT",
+        "TECH_RADIO",
+        "TECH_COMPUTERS",
+    },
+    swing = {
+        "TECH_SHIPBUILDING",
+        "TECH_EDUCATION",
+        "TECH_ASTRONOMY",
+        "TECH_CHEMISTRY",
+        "TECH_COMPUTERS",
+    },
+    holy = {
+        "TECH_SHIPBUILDING",
+        "TECH_EDUCATION",
+        "TECH_MACHINERY",
+        "TECH_CARTOGRAPHY",
+        "TECH_FLIGHT",
+    },
+    siege = {
+        "TECH_APPRENTICESHIP",
+        "TECH_MACHINERY",
+        "TECH_BALLISTICS",
+        "TECH_MILITARY_SCIENCE",
+        "TECH_STEEL",
+        "TECH_FLIGHT",
+        "TECH_ADVANCED_FLIGHT",
+        "TECH_STEALTH_TECHNOLOGY",
+    },
+    score = {
+        "TECH_SHIPBUILDING",
+        "TECH_EDUCATION",
+        "TECH_INDUSTRIALIZATION",
+        "TECH_CHEMISTRY",
+        "TECH_ROCKETRY",
+    },
+}
+
+local techBefore, techStages
+local function techPath(lane)
+    if not techBefore then
+        techBefore, techStages = {}, {}
+        for row in GameInfo.TechnologyPrereqs() do
+            techBefore[row.Technology] = techBefore[row.Technology] or {}
+            table.insert(techBefore[row.Technology], row.PrereqTech)
+        end
     end
-    for _, launch in ipairs({"TECH_ROCKETRY", "TECH_SATELLITES", "TECH_NANOTECHNOLOGY"}) do
+    if techStages[lane] then return techStages[lane] end
+    local stages = {}
+    for _, goal in ipairs(techGoals[lane] or techGoals.score) do
         local found = {}
         local function need(name)
             local info = GameInfo.Technologies[name]
             if not info or found[info.Index] then return end
             found[info.Index] = info
-            for _, prereq in ipairs(before[name] or {}) do need(prereq) end
+            for _, prereq in ipairs(techBefore[name] or {}) do need(prereq) end
         end
-        need(launch)
+        need(goal)
         -- The base game and Rise and Fall send three modules to Mars.
         -- Nanotechnology covers Hydroponics. The other two have their own branches.
-        if launch == "TECH_NANOTECHNOLOGY" and GameInfo.Projects then
+        if lane == "moonshot" and goal == "TECH_NANOTECHNOLOGY" and GameInfo.Projects then
             for _, key in ipairs({"PROJECT_LAUNCH_MARS_REACTOR", "PROJECT_LAUNCH_MARS_HABITATION"}) do
                 local project = GameInfo.Projects[key]
                 if project and project.PrereqTech then need(project.PrereqTech) end
             end
         end
-        table.insert(stages, found)
+        if next(found) ~= nil then table.insert(stages, found) end
     end
-    launches = stages
+    techStages[lane] = stages
     return stages
+end
+
+local function toMars()
+    return techPath("moonshot")
 end
 
 -- The Future Era's prerequisites are drawn for each game and hidden until a
@@ -48,37 +121,105 @@ local function pastMars(id)
     return found
 end
 
-local function nextLaunch(id, techs)
-    for _, stage in ipairs(toMars()) do
-        for index in pairs(stage) do
-            if not techs:HasTech(index) then return stage end
+-- Gathering Storm's Seasteads grants +1 Diplomatic Victory Point
+-- (`TECH_SEASTEADS_DIPLOVP`, Expansion2_Technologies.xml:358). Take it as soon
+-- as the game allows (`CanResearch`); while its randomized prerequisites are
+-- still hidden, follow any revealed path to it from `pastMars` or uncover it
+-- through Information Era technologies (starting with any already researchable,
+-- such as Telecommunications right after Computers).
+local function pastSeasteads(id, techs)
+    local goal = GameInfo.Technologies.TECH_SEASTEADS
+    if not goal or techs:HasTech(goal.Index) then return {} end
+    if techs:CanResearch(goal.Index) then return {[goal.Index] = goal} end
+    local shown = pastMars(id)
+    if next(shown) == nil then return {} end
+    if shown[goal.Index] then
+        local found = {}
+        for index, info in pairs(shown) do
+            if info.TechnologyType ~= "TECH_SMART_MATERIALS"
+                and info.TechnologyType ~= "TECH_OFFWORLD_MISSION" then
+                found[index] = info
+            end
+        end
+        return found
+    end
+    local ready, infoEra = {}, {}
+    local function need(name)
+        local info = GameInfo.Technologies[name]
+        if not info or infoEra[info.Index] then return end
+        infoEra[info.Index] = info
+        for _, prereq in ipairs((techBefore and techBefore[name]) or {}) do need(prereq) end
+    end
+    for row in GameInfo.Technologies() do
+        if row.EraType == "ERA_INFORMATION" and not techs:HasTech(row.Index) then
+            if techs:CanResearch(row.Index) then ready[row.Index] = row end
+            need(row.TechnologyType)
         end
     end
-    return pastMars(id)
+    if next(ready) ~= nil then return ready end
+    if next(infoEra) ~= nil then return infoEra end
+    local future = {}
+    for row in GameInfo.Technologies() do
+        if row.EraType == "ERA_FUTURE" and not row.Repeatable and not techs:HasTech(row.Index)
+            and row.TechnologyType ~= "TECH_OFFWORLD_MISSION"
+            and row.TechnologyType ~= "TECH_FUTURE_TECH" then
+            future[row.Index] = row
+        end
+    end
+    return future
 end
 
--- Early technologies are cheap and feed growth. They stay the AI's own choice.
-local expensiveTech = 1000
+-- The first technologies are cheap and feed growth. They stay the AI's own choice,
+-- except Astrology while a Religious rival is still racing for a Great Prophet.
+local expensiveTech = 120
+local activeLane, activeFounding
+
+local function nextGoal(id, techs)
+    local lane = activeLane or "moonshot"
+    if lane == "holy" and activeFounding then
+        local astrology = GameInfo.Technologies.TECH_ASTROLOGY
+        if astrology and not techs:HasTech(astrology.Index) then
+            return {[astrology.Index] = astrology}, 0
+        end
+    end
+    for _, stage in ipairs(techPath(lane)) do
+        for index in pairs(stage) do
+            if not techs:HasTech(index) then return stage, expensiveTech end
+        end
+    end
+    if lane == "moonshot" then return pastMars(id), expensiveTech end
+    if lane == "swing" then return pastSeasteads(id, techs), expensiveTech end
+    return {}, expensiveTech
+end
+
 local function researchOrder(id, techs)
-    local needed, now = nextLaunch(id, techs), techs:GetResearchingTech()
+    local needed, floor = nextGoal(id, techs)
+    local now = techs:GetResearchingTech()
     local current = now and now >= 0 and GameInfo.Technologies[now]
-    if current and (needed[now] or current.Cost < expensiveTech) then return nil end
+    if current and (needed[now] or current.Cost < floor) then return nil end
     local best
     for index, info in pairs(needed) do
         if not techs:HasTech(index) and techs:CanResearch(index) and (not best or info.Cost < best.Cost
             or info.Cost == best.Cost and index < best.Index) then best = info end
     end
-    return best and (current or best.Cost >= expensiveTech) and best.Index or nil
+    return best and (current or best.Cost >= floor) and best.Index or nil
+end
+
+local function techLane(choice, enabled)
+    local lane = choice and choice.lane
+    if not lane then return enabled and enabled.moonshot and "moonshot" or "score" end
+    if lane ~= "score" and enabled and not enabled[lane] then return "score" end
+    return techGoals[lane] and lane or "score"
 end
 
 local function directResearch(player, choice, enabled)
-    if not enabled.moonshot or choice.lane == "siege" then return end
     -- The Tech and Civic Shuffle mode draws a tree of its own, partly hidden.
     local shuffled = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER")
     if shuffled and tonumber(shuffled) ~= 0 then return end
-    local techs = player:GetTechs()
-    if not (techs and techs.CanResearch and techs.GetResearchingTech and techs.SetResearchingTech
-        and GameInfo.TechnologyPrereqs) then return end
+    local techs = player and player.GetTechs and player:GetTechs()
+    if not (techs and techs.HasTech and techs.CanResearch and techs.GetResearchingTech
+        and techs.SetResearchingTech and GameInfo.Technologies and GameInfo.TechnologyPrereqs) then return end
+    activeLane, activeFounding = techLane(choice, enabled), choice and choice.job == "FOUND"
     local order = researchOrder(player:GetID(), techs)
     if order then techs:SetResearchingTech(order) end
 end

@@ -10551,6 +10551,26 @@ const TOMORROW_STYLE = `
     #tmr-wake { height: 36px; padding: 0 6px; }
     #tomorrowbar #autoplaybtn { height: 36px; padding: 0 6px; font-size: 12px; }
   }
+  /* On a phone, one under the other: the name and loop, the line, what it
+     says, and the pickers over the buttons as before. In the columns above,
+     the buttons took more than the window: the name lay over Jump back, and
+     the CIVVIS AI picker, Checkpoint here and the sentence ran off its edge.
+     A button's words may take two lines and the sentence always has room for
+     two, so nothing moves as they change. */
+  @media (max-width: 720px) {
+    #tomorrowbar { grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px)); border-left: 0; }
+    #tomorrowbar .tmr-name { justify-content: space-between; }
+    #tomorrowbar .tmr-track { grid-row: auto; }
+    #tomorrowbar .tmr-acts { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 7px; }
+    #tomorrowbar .autoplay-field { gap: 5px; }
+    #tomorrowbar .autoplay-field > span { font-size: 10px; letter-spacing: .06em; }
+    #tomorrowbar .autoplay-field select { padding: 0 4px; }
+    #tomorrowbar .tmr-acts #tmr-jump, #tomorrowbar .tmr-acts #tmr-wake, #tomorrowbar .tmr-acts #autoplaybtn {
+      height: 42px; margin: 0; padding: 0 5px; white-space: normal; line-height: 1.2;
+    }
+    #tmr-jump span { letter-spacing: 0; }
+    #tomorrowbar .tmr-said { min-height: 28px; line-height: 14px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  }
   /* The card of a lost loop: the result card's own shape, with the jump
      where a new game was offered. */
   #winner .tmr-card .winner-actions { grid-template-columns: minmax(0, 1fr); justify-items: center; }
@@ -10623,12 +10643,6 @@ const TOMORROW_STYLE = `
      They stood in a column beside the tracker from 2026-11-26 ("move the
      menu with quick deals and other stuff inside, to the left of the victory
      tracker"). */
-  /* The standings open short here (\`measureTurnPlateNeed\`, below), so the
-     turn box is shorter than what it lists. Its rows down to the turn count
-     keep their own height rather than giving way (the age, which hides its
-     overflow, would fold to nothing and the turn's numeral ride up over it),
-     and the box's own edge covers the rest. */
-  html.tomorrow #playerhud .victory-turn > :not(.turn-settings) { min-height: min-content; }
 `;
 
 const tomorrow = {
@@ -12384,7 +12398,7 @@ let worldsendPanel = null;
 const WORLDSEND_STYLE = `
   #worldsend {
     position: fixed; z-index: 30; left: var(--we-left, 16px); top: var(--we-top, 64px);
-    width: min(310px, calc(100vw - 32px)); max-height: min(300px, calc(100vh - var(--we-top, 64px) - 70px));
+    width: min(310px, calc(100vw - 32px)); max-height: min(300px, var(--we-room, 300px), calc(100vh - var(--we-top, 64px) - 70px));
     display: flex; flex-direction: column; overflow: hidden;
     color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
     background: rgba(7, 19, 28, .94); border: 1px solid #2a5560; border-radius: 10px;
@@ -12453,18 +12467,38 @@ function worldsendRead() {
   Object.assign(worldsend, {seen, turn: state.turn, view});
 }
 
+// The cards that stand over the map's top left corner, where the panel goes.
+const WORLDSEND_OVER = ["playerhud", "victoryhud"];
+
+// Puts the panel in the map's top left corner, under the standings and the
+// Victory Tracker where they stand there: it stepped under the standings
+// alone, and lay on the tracker's headings at every width.
+function worldsendPlace() {
+  const panel = worldsendPanel;
+  if (!panel || panel.hidden) return;
+  const area = document.getElementById("maparea")?.getBoundingClientRect();
+  const left = (area ? Math.max(0, area.left) : 0) + 10, right = left + panel.offsetWidth;
+  let top = area ? area.top : 0;
+  const cards = WORLDSEND_OVER.map(id => document.getElementById(id)?.getBoundingClientRect())
+    .filter(card => card && card.height && card.left < right && card.right > left).sort((a, b) => a.top - b.top);
+  // A card the reader has dragged down the map leaves the corner free.
+  for (const card of cards) if (card.top < top + 40) top = Math.max(top, card.bottom);
+  // On a short window its head, with the button that opens it, stays in view.
+  top = Math.max(0, Math.min(top, innerHeight - 90));
+  panel.style.setProperty("--we-left", `${Math.round(left)}px`);
+  panel.style.setProperty("--we-top", `${Math.round(top + 10)}px`);
+  // It ends above the minimap, and its log scrolls: 90 px is its head and two lines.
+  const chart = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
+  const under = chart && chart.height && chart.left < right && chart.right > left && chart.top > top;
+  panel.style.setProperty("--we-room", under ? `${Math.round(Math.max(90, chart.top - top - 20))}px` : "300px");
+}
+
 function worldsendDraw() {
   const panel = worldsendPanel;
   if (!panel) return;
   panel.hidden = !state || !MOBIUS_H;
   if (panel.hidden) return;
-  // The map's top left corner, under the standings: the corner of a played
-  // game's map that no card of the seat's own stands in.
-  const area = document.getElementById("maparea")?.getBoundingClientRect();
-  const hud = document.getElementById("playerhud")?.getBoundingClientRect();
-  const top = Math.max(area ? area.top : 0, hud && hud.height ? hud.bottom : 0);
-  panel.style.setProperty("--we-left", `${Math.round((area ? Math.max(0, area.left) : 0) + 10)}px`);
-  panel.style.setProperty("--we-top", `${Math.round(top + 10)}px`);
+  worldsendPlace();
   panel.classList.toggle("is-folded", worldsend.folded);
   const fold = panel.querySelector(".we-fold");
   fold.textContent = worldsend.folded ? "Show" : "Hide";
@@ -12517,6 +12551,13 @@ function worldsendMount() {
     }
   });
   worldsendPanel = panel;
+  // The standings gain a row as rivals are met, and either card can be put
+  // away or pulled taller between two turns.
+  const sized = new ResizeObserver(() => worldsendPlace());
+  for (const id of WORLDSEND_OVER) {
+    const card = document.getElementById(id);
+    if (card) sized.observe(card);
+  }
 }
 
 if (WORLDSEND) {

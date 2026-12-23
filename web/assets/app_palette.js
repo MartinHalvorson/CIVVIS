@@ -1115,13 +1115,20 @@ uniform float uMarksOn;
 uniform float uMarkTexels;
 uniform float uMarkSlot;
 uniform float uMarkInradius;
+uniform float uSheet;
+uniform float uBehind;
 out vec3 vPosition;
 flat out vec3 vGround;
 out vec2 vMarkUv;
 flat out vec3 vMarkSlot;
 flat out vec4 vLens;
-// Canvas screen axes in sphere units: x right, y down.
-vec2 screenOf(vec3 p) { return vec2(dot(p, uRight), -dot(p, uUp)); }
+// Canvas screen axes in sphere units: x right, y down. On a chart the angle
+// from the middle of the sheet is laid down as a length, as planetProject does.
+vec2 screenOf(vec3 p) {
+  vec2 at = vec2(dot(p, uRight), -dot(p, uUp));
+  float away = length(at);
+  return uSheet > .5 && away > 1e-5 ? at * (atan(away, dot(p, uOut)) / away) : at;
+}
 void main() {
   vec3 corners[6] = vec3[6](iC0, iC1, iC2, iC3, iC4, iC5);
   int side = int(aTemplate.x + .5);
@@ -1134,7 +1141,7 @@ void main() {
   vLens = vec4(floor(vec3(iMark.z / 65536., mod(iMark.z, 65536.) / 256., mod(iMark.z, 256.))) / 255., iMark.w);
   float facing = dot(iCenter, uOut);
   // planetCells drops a cell whose centre has turned this far away.
-  if (iGround.a < -.5 || facing <= -.03) {
+  if (iGround.a < -.5 || facing <= uBehind) {
     vPosition = p;
     gl_Position = vec4(0., 0., 2., 1.);
     return;
@@ -1143,7 +1150,7 @@ void main() {
   vec2 centre = screenOf(iCenter);
   // A corner behind the horizon is pushed out to the limb, as
   // planetCellGeometry pushes it, and sampled there.
-  if (which != 0 && dot(p, uOut) < 0.) {
+  if (uSheet < .5 && which != 0 && dot(p, uOut) < 0.) {
     here /= max(length(here), 1e-9);
     p = uRight * here.x - uUp * here.y;
   }
@@ -1164,14 +1171,14 @@ void main() {
   // This vertex's offset from the cell centre in Canvas pixels, y down.
   vec2 offset = (pixel - centrePixel) * vec2(1., -1.) * (uRadiusCss / uRadius);
   gl_Position = vec4(pixel / uViewport * 2. - 1., -facing * .999, 1.);
-  vGround = iGround.rgb * (iGround.a > .5 ? .70 + .34 * max(0., facing) : .30);
+  vGround = iGround.rgb * (iGround.a > .5 ? (uSheet > .5 ? 1. : .70 + .34 * max(0., facing)) : .30);
   if (uMarksOn < .5 || iMark.x < 0.) return;
   // planetCellInradius over the projected face, corners behind the horizon
   // pushed out to the limb as planetCellGeometry pushes them.
   vec2 ring[6];
   for (int k = 0; k < 6; k++) {
     vec2 q = screenOf(corners[k]);
-    if (dot(corners[k], uOut) < 0.) q /= max(length(q), 1e-9);
+    if (uSheet < .5 && dot(corners[k], uOut) < 0.) q /= max(length(q), 1e-9);
     ring[k] = q;
   }
   float inradius = 1e9;
@@ -1202,6 +1209,7 @@ in vec2 vMarkUv;
 flat in vec3 vMarkSlot;
 flat in vec4 vLens;
 uniform vec3 uOut;
+uniform float uSheet;
 uniform samplerCube uLines;
 uniform sampler2D uMarks;
 uniform float uMarkSlot;
@@ -1243,7 +1251,7 @@ vec4 closeInk(vec3 n) {
 }
 void main() {
   vec3 n = normalize(vPosition);
-  if (dot(n, uOut) < -.002) discard;
+  if (uSheet < .5 && dot(n, uOut) < -.002) discard;
   vec3 colour = vGround;
   if (uInk > .5) {
     vec4 ink = uClose > .5 ? closeInk(n) : texture(uLines, equiangular(n), -1.);

@@ -148,13 +148,13 @@ pub const FIRAXIS_RATES: HostRates = HostRates {
 /// These rates count a unit in reach over open ground, and the board refuses
 /// many of those (rough ground, a zone of control). Drawn on exact reach at
 /// face value they gave 0.13 strikes on our cities a war turn against the live
-/// 0.43 by land units (0.55 with ships, which no chair sails here), so the
-/// draw counts open reach and divides by the share that was exact.
+/// 0.43 by land units (0.55 including ships), so the draw counts open
+/// reach and divides by the share that was exact.
 ///
 /// The two factors are dials. `close_factor` puts as many of a chair's soldiers
 /// within three tiles of our cities as live (2.06 a rival on a war turn);
-/// `assault_factor` lands as many strikes on them. `docs/CHEAT_SCALE.md` has
-/// the check of the whole field against the live games.
+/// `assault_factor` adjusts how often they strike. `docs/CHEAT_SCALE.md`
+/// compares the resulting attacks, including the gap at sea.
 pub const RHAI_RATES: HostRates = HostRates {
     assault: [0.1346, 0.2593, 0.3762, 0.5342, 0.5426, 0.5463],
     strike: [[0.2516, 0.4858], [0.1868, 0.6340]],
@@ -548,14 +548,14 @@ fn draw(seed: u64, turn: u32, uid: u32, salt: u64) -> f64 {
     (z >> 11) as f64 / (1u64 << 53) as f64
 }
 
-/// `dice::effective_strength`: one point of strength per ten hit points lost.
+/// `dice::effective_strength`: a tenth of a point of strength per hit point lost.
 fn effective(base: f64, hp: i32) -> f64 {
-    (base - (10.0 - hp.clamp(0, 100) as f64 / 10.0).round()).max(0.0)
+    crate::game::effective_strength(base, hp)
 }
 
 /// `dice::mean_damage`.
 fn mean_damage(att: f64, def: f64) -> f64 {
-    (30.0 * ((att - def) / 25.0).exp()).clamp(1.0, 100.0)
+    crate::game::expected_damage(att, def)
 }
 
 /// A land unit that can strike, on land.
@@ -1311,9 +1311,16 @@ struct Watched {
 /// The census's view of a chair's turn: taken at the start, closed at the end.
 struct Watch {
     rows: Vec<Watched>,
+    /// City attacks are counted across domains, separately from the
+    /// land-only fit. A ship can be lost in the attack it makes.
+    ships: BTreeSet<u32>,
+    first_new_id: u32,
+    turn: u32,
     /// The measured seats' units at the start: tile and id.
     victims_at: BTreeMap<Pos, u32>,
-    victim_cities: BTreeSet<Pos>,
+    /// The measured cities and whether we were at war before acting.
+    /// A chair may declare war and attack in the very same turn.
+    victim_cities: BTreeMap<Pos, bool>,
     victim_plots: Vec<Pos>,
     log_start: usize,
 }
@@ -1349,11 +1356,11 @@ impl Watch {
                 victims_at.insert(unit.pos, unit.id);
             }
         }
-        let victim_cities: BTreeSet<Pos> = g
+        let victim_cities: BTreeMap<Pos, bool> = g
             .cities
             .values()
-            .filter(|c| foes.contains(&c.owner))
-            .map(|c| c.pos)
+            .filter(|c| c.owner != pid && host.victims.contains(&c.owner))
+            .map(|c| (c.pos, foes.contains(&c.owner)))
             .collect();
         let victim_plots: Vec<Pos> = victims_at.keys().copied().collect();
         let struck: Vec<&Unit> = g
@@ -1364,8 +1371,14 @@ impl Watch {
         // The fit saw only what the seat could see.
         let seen: BTreeSet<Pos> = foes.iter().flat_map(|&v| g.player_visibility(v)).collect();
         let mut rows = Vec::new();
+        let mut ships = BTreeSet::new();
         for uid in g.player_unit_ids(pid) {
             let unit = &g.units[&uid];
+            if !victim_cities.is_empty()
+                && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+            {
+                ships.insert(uid);
+            }
             if !land_fighter(g, unit)
                 || !seen.contains(&unit.pos)
                 || !foes.iter().any(|&v| g.unit_visible_to(uid, v))
@@ -1396,6 +1409,9 @@ impl Watch {
         }
         Watch {
             rows,
+            ships,
+            first_new_id: g.next_id,
+            turn: g.turn,
             victims_at,
             victim_cities,
             victim_plots,
@@ -1411,10 +1427,39 @@ impl Watch {
             if *seat != pid {
                 continue;
             }
-            let (Action::Attack { unit, target } | Action::Ranged { unit, target }) = action else {
+            let (Action::Attack { unit, target }
+            | Action::Ranged { unit, target }
+            | Action::AirStrike { unit, target }) = action
+            else {
                 continue;
             };
-            let what = if self.victim_cities.contains(target) {
+            let city = self.victim_cities.get(target);
+            if city.is_some() {
+                // A ship can sink in the attack. A unit both created and
+                // lost within this turn appears in neither roster, and the
+                // action log records its id alone. Report the gap explicitly.
+                let naval = g
+                    .units
+                    .get(unit)
+                    .map(|u| g.rules.units[u.kind].domain.as_deref() == Some("sea"))
+                    .or_else(|| (*unit < self.first_new_id).then(|| self.ships.contains(unit)));
+                census.add("city strikes with known domain", naval.is_some());
+                if let Some(naval) = naval {
+                    census.add("naval share of city strikes", naval);
+                    if self.turn <= 100 {
+                        census.add("naval share of city strikes through turn 100", naval);
+                    }
+                    if self.turn <= 60 {
+                        census.add("naval share of city strikes through turn 60", naval);
+                    }
+                }
+            }
+            // Preserve the original per-land-unit fit against the enemies
+            // at turn start, regardless of what the all-domain census saw.
+            if matches!(action, Action::AirStrike { .. }) {
+                continue;
+            }
+            let what = if city == Some(&true) {
                 Struck::City
             } else if let Some(vid) = self.victims_at.get(target) {
                 Struck::Unit(*vid)

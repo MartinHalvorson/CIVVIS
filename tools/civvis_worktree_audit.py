@@ -36,7 +36,7 @@ The question that actually matters is *is this content on GitHub*, and the check
 that answers it is reachability from a remote ref — including `refs/pull/N/head`,
 which persists forever even for a closed PR:
 
-    git for-each-ref --contains <sha> --count=1 refs/remotes
+    git rev-list <sha> --not --remotes      # nothing printed: it is
 
 `--rescue` closes the third hole by making detection almost beside the point: it
 pushes a snapshot commit of every dirty worktree to `refs/civvis/wip/<branch>`
@@ -69,6 +69,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Iterable
 
 # Directories whose contents are build output or git internals. Walking a target/
 # tree costs more than the whole rest of the audit and can never hold source.
@@ -226,6 +227,31 @@ def newest_edit(path: str) -> float:
     return newest
 
 
+def missing_from_github(repo: str, shas: Iterable[str]) -> set[str]:
+    """Which of these commits can no ref that GitHub holds reach?
+
+    One question for all of them. Asked one at a time over 13,059 refs, 246
+    commits took 218 seconds; asked together they take 0.75, with the same
+    answer.
+
+    ⚠ `--reap` deletes a worktree whose commit is on GitHub, so a git that
+    fails must never read as "all there". One bad commit fails the whole
+    question: each is then asked alone, and one that still fails is missing.
+    """
+    wanted = {sha for sha in shas if sha}
+    if not wanted:
+        return set()
+    asked = subprocess.run(
+        ["git", "-C", repo, "-c", "gc.auto=0", "rev-list", "--stdin"],
+        input="\n".join([*sorted(wanted), "--not", "--remotes", "--glob=refs/civvis"]) + "\n",
+        capture_output=True, text=True)
+    if asked.returncode == 0:
+        return wanted & set(asked.stdout.split())
+    if len(wanted) == 1:
+        return wanted
+    return {sha for sha in wanted if missing_from_github(repo, [sha])}
+
+
 def on_github(repo: str, sha: str) -> bool:
     """Is this commit reachable from any ref GitHub holds?
 
@@ -240,9 +266,7 @@ def on_github(repo: str, sha: str) -> bool:
     `push_wip` writes after a successful push is the only local evidence the
     remote has it, and searching `refs/remotes` alone misses it.
     """
-    return bool(git("for-each-ref", "--contains", sha, "--count=1",
-                    "--format=%(refname)", "refs/remotes", "refs/civvis",
-                    repo=repo))
+    return bool(sha) and not missing_from_github(repo, [sha])
 
 
 def branch_pr_is_merged(branch: str) -> bool:
@@ -416,8 +440,131 @@ def public_blob(repo: str, blob: str, path: str) -> str:
     return written.stdout.decode("ascii", "replace").strip() or blob
 
 
-def snapshot(repo: str, tree_path: str, branch: str) -> str | None:
-    """Push the worktree's contents to `refs/civvis/wip/<branch>`, return the sha.
+# A file GitHub will not take fails the whole push, and the work beside it with
+# it: the limit is 100 MiB a file, and it warns from 50.
+SNAPSHOT_MAX_BYTES = 50 * 1024 * 1024
+
+# What Cargo, and most build tools, put at the top of a directory of theirs.
+BUILD_TAG = "CACHEDIR.TAG"
+
+
+def untracked_work(tree_path: str, env: dict) -> tuple[list[str], list[str]] | None:
+    """The untracked files a snapshot takes, and what it leaves out. None when
+    git cannot list them: a snapshot without them must not read as a rescue.
+
+    ⚠ `.gitignore` names `target/`, not a build an agent sent somewhere else.
+    On 2026-12-23 a worktree with a `target-dbg/` was 1.23 GiB to push, two of
+    its files over GitHub's limit. The push could only fail, so the 18 source
+    files beside it were not saved, and each sweep tried again for over ten
+    minutes with every later step waiting behind it.
+    """
+    listed = subprocess.run(
+        ["git", "-C", tree_path, "ls-files", "-z", "--others", "--exclude-standard"],
+        capture_output=True, env={**os.environ, **env})
+    if listed.returncode != 0:
+        return None
+    taken, left, built = [], [], {}
+
+    def build_directory(relative: str) -> str:
+        """The outermost tagged directory above `relative`, or ''."""
+        parent = os.path.dirname(relative)
+        if not parent:
+            return ""
+        if parent not in built:
+            tagged = os.path.isfile(os.path.join(tree_path, parent, BUILD_TAG))
+            built[parent] = build_directory(parent) or (parent if tagged else "")
+        return built[parent]
+
+    for raw in listed.stdout.split(b"\0"):
+        name = os.fsdecode(raw)
+        if not name:
+            continue
+        if name.endswith("/"):  # a repository of its own: a snapshot holds no bytes of it
+            left.append(name)
+            continue
+        build = build_directory(name)
+        if build:
+            if f"{build}/" not in left:
+                left.append(f"{build}/")
+            continue
+        try:
+            size = os.lstat(os.path.join(tree_path, name)).st_size
+        except OSError:  # gone since the listing
+            continue
+        (left if size > SNAPSHOT_MAX_BYTES else taken).append(name)
+    return taken, left
+
+
+def snapshot_name(repo: str, tree_path: str, branch: str) -> str:
+    """The name under `refs/civvis/wip/` that a worktree's snapshot has.
+
+    Its branch, or for a detached worktree a name of its own. They were all
+    "HEAD" until 2026-12-23, and the push is forced: with two dirty ones, each
+    sweep saved the first and then replaced it with the second.
+    """
+    if branch and branch not in ("HEAD", "(detached)"):
+        return branch
+    real = os.path.realpath(tree_path)
+    shown = re.sub(r"\.{2,}|[^A-Za-z0-9._-]+", "-", os.path.basename(real)).strip(".-") or "tree"
+    digest = hashlib.sha256(os.fsencode(real)).hexdigest()[:8]
+    return f"detached/{machine_label(repo)}/{shown}-{digest}"
+
+
+def seed_index(tree_path: str, head: str, index: str) -> None:
+    """Write HEAD's index at `index`, knowing which files are unchanged.
+
+    ⚠ `read-tree` into an empty file knows nothing about the files on disk, so
+    the `add -u` after it read and hashed every one of them: 8 seconds a dirty
+    worktree on 2026-12-23, against 0.6 from a copy of the worktree's own index,
+    with the same tree written for all eight compared. `--reset` puts HEAD's
+    entries in the copy and keeps what the index knew of each file it matches.
+
+    ⚠ `copy2`, for the time as well as the bytes. Git re-reads a file changed in
+    the instant its index was written, and tells by the index's own time.
+    """
+    own = git("rev-parse", "--path-format=absolute", "--git-path", "index", repo=tree_path)
+    try:
+        shutil.copy2(own, index)
+    except OSError:  # none yet: every file is read, as it always was
+        pass
+    env = {"GIT_INDEX_FILE": index}
+    if subprocess.run(["git", "-C", tree_path, "-c", "gc.auto=0", "read-tree", "--reset", head],
+                      capture_output=True, env={**os.environ, **env}).returncode != 0:
+        if os.path.exists(index):
+            os.remove(index)
+        git("read-tree", head, repo=tree_path, env=env)
+
+
+def saved_snapshots(repo: str) -> dict[str, str]:
+    """What each `refs/civvis/wip/` ref holds on the remote now.
+
+    One question, 0.4 seconds, for every worktree. Empty when it cannot be
+    asked, and then everything is pushed.
+    """
+    rows = git("ls-remote", "origin", "refs/civvis/wip/*", repo=repo).splitlines()
+    return {ref: sha for sha, _, ref in (row.partition("\t") for row in rows)}
+
+
+def already_saved(repo: str, sha: str | None, head: str, tree: str, message: str) -> bool:
+    """Whether the snapshot `sha` is the one that would be written now.
+
+    The same files on the same HEAD, and the same list of what was left out:
+    only the time in the first line of the message may differ.
+    """
+    if not sha:
+        return False
+    found = git("log", "-1", "--format=%T %P%n%B", sha, "--", repo=repo)
+    ids, _, was = found.partition("\n")
+    return ids == f"{tree} {head}" and was.split("\n")[1:] == message.strip().split("\n")[1:]
+
+
+def snapshot(repo: str, tree_path: str, branch: str,
+             remote: dict[str, str]) -> str | None:
+    """The commit that holds the worktree's contents, for its `wip_ref`.
+
+    All but what `untracked_work` leaves out, which the commit message lists.
+    `remote` is what `saved_snapshots` found: where it already holds these
+    contents, that commit is returned and need not be pushed.
 
     ⚠⚠ THIS MUST NOT DISTURB A LIVE AGENT, so it never runs `git add`, never
     writes the worktree's index and never moves its HEAD. It stages into a
@@ -445,10 +592,22 @@ def snapshot(repo: str, tree_path: str, branch: str) -> str | None:
             "GIT_COMMITTER_EMAIL": "285244636+martbot-1@users.noreply.github.com",
         }
         # Seed the scratch index from HEAD so unchanged files are already staged,
-        # then add everything the tree currently holds.
-        if not git("read-tree", head, repo=tree_path, env=env):
-            pass  # read-tree is silent on success; failure shows up in write-tree
-        git("add", "-A", repo=tree_path, env=env)
+        # then add everything the tree currently holds. A seed that failed shows
+        # up in write-tree.
+        seed_index(tree_path, head, env["GIT_INDEX_FILE"])
+        git("add", "-u", repo=tree_path, env=env)
+        untracked = untracked_work(tree_path, env)
+        if untracked is None:
+            return None
+        taken, left = untracked
+        # `--remove` so that a file an agent deletes meanwhile is no error.
+        added = subprocess.run(
+            ["git", "-C", tree_path, "-c", "gc.auto=0", "update-index",
+             "--add", "--remove", "-z", "--stdin"],
+            input=b"".join(os.fsencode(name) + b"\0" for name in taken),
+            capture_output=True, env={**os.environ, **env})
+        if added.returncode != 0:
+            return None
         tree = git("write-tree", repo=tree_path, env=env)
         if not tree:
             return None
@@ -457,21 +616,34 @@ def snapshot(repo: str, tree_path: str, branch: str) -> str | None:
                "Written by tools/civvis_worktree_audit.py --rescue so that work in\n"
                "progress cannot exist only on one disk. NOT for review or merge:\n"
                "the owning agent's HEAD, index and files were not touched.\n")
+        if left:
+            msg += ("\nLeft out (build output, files over "
+                    f"{SNAPSHOT_MAX_BYTES // 1024 ** 2} MiB, nested repositories):\n"
+                    + "".join(f"  {name}\n" for name in left[:20])
+                    + (f"  and {len(left) - 20} more\n" if len(left) > 20 else ""))
+        held = remote.get(wip_ref(snapshot_name(repo, tree_path, branch)))
+        if already_saved(repo, held, head, tree, msg):
+            return held
         commit = git("commit-tree", tree, "-p", head, "-m", msg,
                      repo=tree_path, env=env)
-        if not commit:
-            return None
-    # See the module docstring: refs/heads/wip/* is rejected by the pre-push hook.
-    # ⚠ `--force`, not `--force-with-lease`. The lease needs a remote-tracking
-    # ref to compare against, and nothing under refs/civvis/ is ever fetched by
-    # the default refspec — so the FIRST rescue succeeds and every later one is
-    # rejected for a lease it cannot know. This ref is a rolling snapshot this
-    # tool alone writes; overwriting our own previous snapshot is the point.
-    return commit if push_wip(tree_path, commit, branch) else None
+    return commit or None
 
 
-def push_wip(tree_path: str, sha: str, branch: str) -> bool:
-    """Force `sha` onto `refs/civvis/wip/<branch>` on the remote.
+def wip_ref(name: str) -> str:
+    """The ref a rescue of that name has."""
+    return f"refs/civvis/wip/{public_branch(name)}"
+
+
+def push_wip_all(repo: str, wanted: dict[str, str]) -> set[str]:
+    """Force each ref in `wanted` (`wip_ref` -> sha) onto the remote. Returns
+    the refs it took.
+
+    ⚠ ONE PUSH FOR ALL OF THEM. A push costs 13 seconds here whatever it
+    carries: the credential helper, the pre-push hook and two round trips. Asked
+    for one worktree at a time, that was most of a ten-minute sweep on
+    2026-12-23. One refusal (the hook's, or a pack GitHub will not take) can
+    stop them all, so those not taken are tried again a half at a time, until
+    the one that is refused stands alone.
 
     ⚠ `--force`, not `--force-with-lease`. The lease needs a remote-tracking
     ref to compare against, and nothing under refs/civvis/ is ever fetched by
@@ -479,18 +651,36 @@ def push_wip(tree_path: str, sha: str, branch: str) -> bool:
     rejected for a lease it cannot know. This ref is a rolling snapshot this
     tool alone writes; overwriting our own previous snapshot is the point.
     """
-    ref = f"refs/civvis/wip/{public_branch(branch)}"
+    if not wanted:
+        return set()
     pushed = subprocess.run(
-        ["git", "-C", tree_path, "-c", "gc.auto=0", "push", "--force",
-         "origin", f"{sha}:{ref}"],
+        ["git", "-C", repo, "-c", "gc.auto=0", "push", "--force", "--porcelain",
+         "origin", *(f"{sha}:{ref}" for ref, sha in wanted.items())],
         capture_output=True, text=True)
-    if pushed.returncode != 0:
-        return False
+    # A line a ref, once the remote has answered: "<flag>\t<from>:<to>\t<note>",
+    # the flag "!" where it refused. ⚠ A push the hook stopped, or that got no
+    # answer, prints none: nothing was taken.
+    took = set()
+    for line in pushed.stdout.splitlines():
+        flag, _, rest = line.partition("\t")
+        ref = rest.partition("\t")[0].partition(":")[2]
+        if flag in (" ", "+", "*", "=") and ref in wanted:
+            took.add(ref)
     # Mirror the ref locally ONLY after the push succeeded, so `on_github` can
     # see that this commit is preserved without a network round trip. Writing it
     # before the push would let a failed push read as a rescue.
-    git("update-ref", ref, sha, repo=tree_path)
-    return True
+    for ref in took:
+        git("update-ref", ref, wanted[ref], repo=repo)
+    left = [ref for ref in wanted if ref not in took]
+    if len(wanted) > 1:
+        for half in (left[:len(left) // 2], left[len(left) // 2:]):
+            took |= push_wip_all(repo, {ref: wanted[ref] for ref in half})
+    return took
+
+
+def push_wip(tree_path: str, sha: str, branch: str) -> bool:
+    """Force `sha` onto `refs/civvis/wip/<branch>` on the remote."""
+    return bool(push_wip_all(tree_path, {wip_ref(branch): sha}))
 
 
 def fetch_wip(repo: str, branch: str) -> bool:
@@ -509,28 +699,22 @@ def fetch_wip(repo: str, branch: str) -> bool:
     A fetch that fails (the ref does not exist yet, no network) leaves the
     local ref as it was, which is what every rescue did before.
     """
-    ref = f"refs/civvis/wip/{public_branch(branch)}"
+    ref = wip_ref(branch)
     return subprocess.run(
         ["git", "-C", repo, "-c", "gc.auto=0", "fetch", "-q", "--no-tags",
          "origin", f"+{ref}:{ref}"],
         capture_output=True, text=True).returncode == 0
 
 
-def preserve_head(tree_path: str, head: str, branch: str) -> str | None:
-    """Put a clean worktree's local-only HEAD on the remote, as-is.
+def preserved_name(head: str, branch: str) -> str:
+    """The name under `refs/civvis/wip/` that a clean worktree's HEAD has.
 
-    `snapshot` only helps a DIRTY worktree: it exists to capture uncommitted
-    bytes. A CLEAN worktree whose HEAD is on no remote ref is exactly as lossy —
-    the commits exist on one disk and nothing but this ref is holding them — and
-    for a long-lived branch that is far more work than a single dirty tree. This
-    pushes the commit itself rather than a snapshot of it, so the history is
-    preserved verbatim rather than as one squashed tree.
+    A detached one has no branch to file it under. Its sha is at least stable
+    and greppable.
     """
     if branch in ("HEAD", "(detached)") or not branch:
-        # A detached HEAD has no name to file the ref under. Use the sha, which
-        # is at least stable and greppable.
-        branch = f"detached/{head[:12]}"
-    return head if push_wip(tree_path, head, branch) else None
+        return f"detached/{head[:12]}"
+    return branch
 
 
 def scan_candidates(scan_root: str, patterns: list[str], known: set[str],
@@ -742,48 +926,76 @@ def machine_label(repo: str) -> str:
 def audit(repo: str, idle_minutes: int, rescue: bool, scan_root: str | None = None,
           scan_patterns: list[str] | None = None, scan_depth: int = SCAN_DEPTH,
           ) -> list[dict]:
-    findings = []
     now = time.time()
     trees = worktrees(repo)
+    rows: dict[str, list[dict]] = {path: [] for path in trees}
+    here = [path for path in trees if os.path.isdir(path)]
+    branches = {path: git("rev-parse", "--abbrev-ref", "HEAD", repo=path) or "HEAD"
+                for path in here}
+    remote = saved_snapshots(repo) if rescue else {}
+
+    def save(found: list[tuple[dict, str, str | None]], done: str, undone: str) -> None:
+        """Push each row's commit to its ref, and say in the row what came of it."""
+        wanted = {ref: sha for _, ref, sha in found if sha and remote.get(ref) != sha}
+        took = push_wip_all(repo, wanted)
+        for row, ref, sha in found:
+            if sha and ref not in wanted:  # `on_github` reads the local ref
+                git("update-ref", ref, sha, repo=repo)
+            row["saved"] = sha if sha and (ref in took or ref not in wanted) else None
+            row["detail"] += done.format(sha=(sha or "")[:8], ref=ref) if row["saved"] else undone
+
+    dirty = []
     for path in trees:
-        if not os.path.isdir(path):
-            findings.append({"path": path, "kind": "MISSING",
-                             "detail": "registered worktree directory is gone"})
+        if path not in branches:
+            rows[path].append({"path": path, "kind": "MISSING",
+                               "detail": "registered worktree directory is gone"})
             continue
-        branch = git("rev-parse", "--abbrev-ref", "HEAD", repo=path) or "HEAD"
-        porcelain = git("status", "--porcelain", repo=path)
-        dirty = [l for l in porcelain.splitlines() if l.strip()]
-        head = git("rev-parse", "HEAD", repo=path)
+        changed = [l for l in git("status", "--porcelain", repo=path).splitlines() if l.strip()]
+        if not changed:
+            continue
+        branch = branches[path]
+        idle_for = (now - newest_edit(path)) / 60.0
+        active = idle_for < idle_minutes
+        row = {
+            "path": path, "branch": branch,
+            "kind": "DIRTY-ACTIVE" if active else "DIRTY-ABANDONED",
+            "detail": f"{len(changed)} uncommitted file(s), "
+                      f"last edited {idle_for:.0f} min ago",
+            "active": active, "saved": None,
+        }
+        rows[path].append(row)
+        if rescue:
+            dirty.append((row, wip_ref(snapshot_name(repo, path, branch)),
+                          snapshot(repo, path, branch, remote)))
+    save(dirty, "; snapshot {sha} -> {ref}", "; NOT SNAPSHOTTED")
 
-        if dirty:
-            idle_for = (now - newest_edit(path)) / 60.0
-            active = idle_for < idle_minutes
-            saved = snapshot(repo, path, branch) if rescue else None
-            findings.append({
-                "path": path, "branch": branch,
-                "kind": "DIRTY-ACTIVE" if active else "DIRTY-ABANDONED",
-                "detail": f"{len(dirty)} uncommitted file(s), "
-                          f"last edited {idle_for:.0f} min ago"
-                          + (f"; snapshot {saved[:8]} -> refs/civvis/wip/{public_branch(branch)}" if saved
-                             else "; NOT SNAPSHOTTED" if rescue else ""),
-                "active": active, "saved": saved,
-            })
-
-        if head and not on_github(repo, head):
-            # A clean worktree is rescued too. `snapshot` above only fires for a
-            # dirty one, and for years that left the worse case unhandled: a
-            # clean worktree carrying commits that exist on no remote at all.
-            # Measured 2026-08-08 — a branch with 17 such commits reported here
-            # every cycle while `--rescue` pushed nothing, and deleting the
-            # worktree would have destroyed all of them.
-            saved = preserve_head(path, head, branch) if rescue else None
-            findings.append({
+    # A clean worktree is rescued too. The snapshots above are only of dirty
+    # ones, and for years that left the worse case unhandled: a clean worktree
+    # carrying commits that exist on no remote at all. Measured 2026-08-08 — a
+    # branch with 17 such commits reported here every cycle while `--rescue`
+    # pushed nothing, and deleting the worktree would have destroyed all of them.
+    #
+    # Asked once for every tree. The HEAD itself is pushed, not a snapshot of
+    # it, so the history is preserved verbatim. ⚠ Not for a tree whose snapshot
+    # was just saved: that commit is a child of the HEAD, so GitHub has both,
+    # and a HEAD pushed to the same ref would take the snapshot's place.
+    kept = {row["path"] for row, _, _ in dirty if row["saved"]}
+    heads = {path: git("rev-parse", "HEAD", repo=path) for path in here if path not in kept}
+    missing = missing_from_github(repo, heads.values())
+    unpublished = []
+    for path, head in heads.items():
+        branch = branches[path]
+        if head in missing:
+            row = {
                 "path": path, "branch": branch, "kind": "COMMIT-NOT-ON-GITHUB",
-                "detail": f"HEAD {head[:8]} is reachable from no remote ref"
-                          + (f"; preserved -> refs/civvis/wip/{public_branch(branch)}" if saved
-                             else "; NOT PRESERVED" if rescue else ""),
-                "saved": saved,
-            })
+                "detail": f"HEAD {head[:8]} is reachable from no remote ref",
+                "saved": None,
+            }
+            rows[path].append(row)
+            unpublished.append((row, wip_ref(preserved_name(head, branch)), head))
+    if rescue:
+        save(unpublished, "; preserved -> {ref}", "; NOT PRESERVED")
+    findings = [row for path in trees for row in rows[path]]
 
     if scan_root:
         findings += loose_audit(repo, scan_root,
