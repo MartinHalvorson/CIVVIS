@@ -2110,9 +2110,8 @@ impl AdvancedAi {
             if let Some(barb) = g.barb_pid.filter(|barb| enemies.contains(barb)) {
                 self.ordering(OrderStep::BarbarianResponse);
                 let barb_only = [barb];
-                let garrisoned = self.base.barbarian_garrison_step(g, pid, uid, &barb_only);
-                if garrisoned {
-                    return true;
+                if let Some(acted) = self.base.barbarian_garrison_step(g, pid, uid, &barb_only) {
+                    return acted;
                 }
                 // `tactical_step` keeps a melee unit at attack range from its
                 // target, but an empty camp has no defender to attack. Once an

@@ -1,6 +1,96 @@
 use super::*;
 use std::sync::Arc;
 
+const HOME: Pos = (10, 10);
+const FRONT: Pos = (14, 10);
+
+fn raided_city() -> (Game, BasicAi, usize, u32) {
+    let mut g = Game::new_full(2, 32, 20, 90_318, 120, 0, true);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    g.barb_naval_camps.clear();
+    g.barb_camp_guards.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.hills = false;
+    }
+    g.current = 0;
+    g.place_city(0, HOME, None);
+    let barb = g.barb_pid.unwrap();
+    let raider = g.spawn_test_unit("warrior", barb, (12, 10));
+    let mut ai = BasicAi::new();
+    ai.barbarian_tactics = true;
+    (g, ai, barb, raider)
+}
+
+#[test]
+fn a_garrison_arrives_and_holds_until_the_raider_leaves() {
+    let (mut g, mut ai, barb, raider) = raided_city();
+    let uid = g.spawn_test_unit("warrior", 0, (9, 10));
+    assert_eq!(
+        ai.barbarian_garrison_step(&mut g, 0, uid, &[barb]),
+        Some(true)
+    );
+    assert_eq!(g.units[&uid].pos, HOME);
+    assert!(g.units[&uid].moves_left > 0.0);
+    assert_eq!(ai.garrison_assignments(&g, 0, &[barb]), [(uid, HOME)]);
+    assert_eq!(ai.barbarian_response_objective(&g, 0, uid, &[barb]), None);
+    assert!(!ai.military_step(&mut g, 0, uid));
+    assert!(g.units[&uid].fortified);
+    // A fresh allowance on an already fortified body used to send it out
+    // after fortify_or_stop returned false.
+    g.units.get_mut(&uid).unwrap().moves_left = 2.0;
+    assert!(!ai.military_step(&mut g, 0, uid));
+    assert_eq!(g.units[&uid].pos, HOME);
+    g.remove_unit(raider);
+    assert_eq!(ai.barbarian_garrison_step(&mut g, 0, uid, &[barb]), None);
+}
+
+#[test]
+fn a_garrison_can_still_shoot_before_its_hold() {
+    let (mut g, mut ai, _, raider) = raided_city();
+    let archer = g.spawn_test_unit("archer", 0, HOME);
+    g.units.get_mut(&raider).unwrap().hp = 1;
+    assert!(ai.military_step(&mut g, 0, archer));
+    assert!(!g.units.contains_key(&raider));
+    assert_eq!(g.units[&archer].pos, HOME);
+}
+
+#[test]
+fn an_occupied_city_neither_displaces_recovery_nor_calls_an_extra_guard() {
+    let (mut g, mut ai, barb, raider) = raided_city();
+    let uid = g.spawn_test_unit("warrior", 0, HOME);
+    g.spawn_test_unit("warrior", 0, (9, 10));
+    ai.recovering_units.insert(uid);
+    assert!(ai.garrison_assignments(&g, 0, &[barb]).is_empty());
+    ai.recovering_units.clear();
+    let settler = g.spawn_test_unit("settler", 0, HOME);
+    g.units.get_mut(&uid).unwrap().linked_to = Some(settler);
+    assert!(ai.garrison_assignments(&g, 0, &[barb]).is_empty());
+    g.units.get_mut(&uid).unwrap().linked_to = None;
+    g.barb_camp_guards.insert((12, 10), raider);
+    assert!(ai.garrison_assignments(&g, 0, &[barb]).is_empty());
+}
+
+#[test]
+fn the_bounded_garrison_goes_to_the_more_damaged_city_at_equal_pressure() {
+    let (mut g, ai, barb, _) = raided_city();
+    let cid = g.place_city(0, FRONT, None);
+    g.cities.get_mut(&cid).unwrap().hp = 100;
+    let uid = g.spawn_test_unit("warrior", 0, (14, 9));
+    let other = g.spawn_test_unit("warrior", 0, (9, 10));
+    assert_eq!(ai.garrison_assignments(&g, 0, &[barb]), [(uid, FRONT)]);
+    g.relocate(other, HOME);
+    g.spawn_test_unit("warrior", barb, (8, 10));
+    assert_eq!(ai.garrison_assignments(&g, 0, &[barb]), [(other, HOME)]);
+    assert!(ai.garrison_assignments(&g, 0, &[1]).is_empty());
+}
+
 /// Classify every plot from the rules, without the neutral shortcut or
 /// either of the precomputed sets of places a hostile can reach.
 fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) {

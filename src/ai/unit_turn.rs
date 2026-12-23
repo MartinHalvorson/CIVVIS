@@ -1763,10 +1763,8 @@ impl BasicAi {
         false
     }
 
-    /// Assign the bounded barbarian responder to an empty city under local
-    /// pressure. `contested-land-first` also uses the deterministic assignment
-    /// to price its own frontier garrison, without reviving the removed
-    /// major-war treatment.
+    /// Assign a bounded barbarian response to threatened cities. Recompute
+    /// after each step so arriving defenders keep their posts while needed.
     pub(super) fn garrison_assignments(
         &self,
         g: &Game,
@@ -1779,10 +1777,9 @@ impl BasicAi {
         if !barbarian_response || self.minor || self.barb {
             return Vec::new();
         }
-        // A city wants a garrison when something hostile is close enough to
-        // reach it and nothing of ours is standing on it. Worst first: the most
-        // strength bearing down, then the most damage already taken.
-        let mut wanting: Vec<(i64, Pos)> = Vec::new();
+        // Worst first: the most strength bearing down, then the most damage
+        // already taken. A lower remaining HP total means a more urgent city.
+        let mut wanting = Vec::new();
         // The roster filters that read the enemy alone (owner, class, scout)
         // are taken once, on the first city that needs them, in roster order.
         // Each city then applies the distance and threat tests in the order
@@ -1803,9 +1800,6 @@ impl BasicAi {
                 let u = &g.units[uid];
                 u.owner == pid && g.rules.units[u.kind].class == "military"
             });
-            if held {
-                continue;
-            }
             let enemies = pressing.get_or_insert_with(|| {
                 g.units
                     .values()
@@ -1821,6 +1815,9 @@ impl BasicAi {
             let pressure: f64 = enemies
                 .iter_mut()
                 .filter(|(enemy, _)| g.wdist(enemy.pos, city.pos) <= GARRISON_ALERT_RADIUS)
+                // An outpost's stationary guard alone must not keep an
+                // arrived soldier in the city instead of clearing the camp.
+                .filter(|(enemy, _)| !held || Self::is_barbarian_raider(g, enemy))
                 .filter(|(enemy, _)| {
                     Some(enemy.owner) != g.barb_pid
                         || self.barbarian_raider_counts_as_threat(g, pid, enemy)
@@ -1834,12 +1831,17 @@ impl BasicAi {
             if pressure <= 0.0 {
                 continue;
             }
-            wanting.push((pressure as i64 * 1_000 + city.hp.max(0) as i64, city.pos));
+            wanting.push((
+                std::cmp::Reverse(pressure as i64),
+                city.hp.max(0),
+                city.pos,
+                held,
+            ));
         }
         if wanting.is_empty() {
             return Vec::new();
         }
-        wanting.sort_by_shared(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        wanting.sort_unstable();
 
         let responders: Vec<(u32, Pos)> = g
             .units
@@ -1859,14 +1861,16 @@ impl BasicAi {
             ((responders.len() as f64 * BARBARIAN_RESPONSE_MAX_SHARE).floor() as usize).max(1);
 
         let mut assigned: Vec<(u32, Pos)> = Vec::new();
-        for (_, city) in wanting {
+        for (_, _, city, held) in wanting {
             if assigned.len() >= cap {
                 break;
             }
-            // One unit per city. A second body on the tile adds nothing a city's
-            // own defence does not already do; the rest are better in the field.
+            // Skipping an occupied city dropped the assignment as soon as
+            // the soldier arrived. Keep its own eligible defender within the
+            // same budget, without pulling in a second or breaking a link.
             let Some((_, defender)) = responders
                 .iter()
+                .filter(|&&(id, pos)| !held || (pos == city && g.units[&id].linked_to.is_none()))
                 .filter(|&&(id, _)| !assigned.iter().any(|&(taken, _)| taken == id))
                 .map(|&(id, pos)| (g.wdist(pos, city), id))
                 .filter(|&(distance, _)| distance <= BARBARIAN_RESPONSE_RECALL_RANGE)
@@ -1881,26 +1885,24 @@ impl BasicAi {
 
     /// Walk a barbarian responder to its assigned city and hold it. Standing
     /// on the tile IS the job, so arriving means fortifying rather than
-    /// looking for a fight.
+    /// looking for a fight. `Some(false)` ends the unit's turn, including
+    /// when it was already fortified and needed no new order.
     pub(crate) fn barbarian_garrison_step(
         &mut self,
         g: &mut Game,
         pid: usize,
         uid: u32,
         enemy_ids: &[usize],
-    ) -> bool {
+    ) -> Option<bool> {
         GARRISON_STEP_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let Some((_, city)) = self
+        let (_, city) = self
             .garrison_assignments(g, pid, enemy_ids)
             .into_iter()
-            .find(|(defender, _)| *defender == uid)
-        else {
-            return false;
-        };
+            .find(|(defender, _)| *defender == uid)?;
         if g.units[&uid].pos == city {
-            return self.fortify_or_stop(g, pid, uid);
+            return Some(self.fortify_or_stop(g, pid, uid));
         }
-        self.step_toward(g, pid, uid, city) || self.fortify_or_stop(g, pid, uid)
+        Some(self.step_toward(g, pid, uid, city) || self.fortify_or_stop(g, pid, uid))
     }
 
     pub(crate) fn barbarian_presence_at_home_for_controller(
@@ -2218,39 +2220,38 @@ impl BasicAi {
     /// Default production controllers answer a barbarian home threat. The
     /// caller runs its local attack scan first; this method owns the bounded
     /// garrison/recall assignment and march to the selected threat.
-    pub(crate) fn barbarian_response_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
+    fn barbarian_response_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
         if self.minor || self.barb {
-            return false;
+            return None;
         }
-        let Some(barb) = g.barb_pid else {
-            return false;
-        };
+        let barb = g.barb_pid?;
         if !self.barbarian_presence_at_home_for_controller(g, pid, HOME_CAMP_RADIUS) {
-            return false;
+            return None;
         }
         let enemies = [barb];
-        if self.barbarian_garrison_step(g, pid, uid, &enemies) {
-            return true;
+        if let Some(acted) = self.barbarian_garrison_step(g, pid, uid, &enemies) {
+            return Some(acted);
         }
         // An empty camp does not appear in `is_enemy_tile`, and
         // `tactical_step` deliberately holds a melee unit one tile from its
         // target. Enter it directly before that range-keeping logic turns a
         // free clear into an idle standoff.
         if self.clear_adjacent_empty_barbarian_camp(g, pid, uid) {
-            return true;
+            return Some(true);
         }
-        let Some(threat) = self.barbarian_response_objective(g, pid, uid, &enemies) else {
-            return false;
-        };
+        let threat = self.barbarian_response_objective(g, pid, uid, &enemies)?;
         let radius = if g.rules.units[g.units[&uid].kind].has_ranged_attack() {
             g.unit_attack_range(uid).max(1)
         } else {
             1
         };
-        if g.wdist(g.units[&uid].pos, threat) > radius {
-            return self.step_toward(g, pid, uid, threat);
-        }
-        self.tactical_step(g, pid, uid, threat, &enemies, radius)
+        // A failed field move can still fall through to other work.
+        let acted = if g.wdist(g.units[&uid].pos, threat) > radius {
+            self.step_toward(g, pid, uid, threat)
+        } else {
+            self.tactical_step(g, pid, uid, threat, &enemies, radius)
+        };
+        acted.then_some(true)
     }
 
     pub(super) fn nearest_enemy(
@@ -4345,8 +4346,10 @@ impl BasicAi {
                     return true;
                 }
             }
-            if !self.barb && self.barbarian_tactics && self.barbarian_response_step(g, pid, uid) {
-                return true;
+            if !self.barb && self.barbarian_tactics {
+                if let Some(acted) = self.barbarian_response_step(g, pid, uid) {
+                    return acted;
+                }
             }
             // A camp outside the local-defense assignment can still be a
             // free, visible clear on this unit's next step. Combat, pillage,
