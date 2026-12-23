@@ -943,7 +943,7 @@ class LikeWithLike(InChrome):
         self.assertEqual((len(science), sum(row[2] for row in science), ours, launched), (50, 9, 3, 3))
         seen = self.read()
         self.assertEqual(self.dev.evaluate("document.getElementById('civ-space-says').textContent"),
-                         f"A rival won the space race {lost} times, CIVVIS 3. Of 50 games, CIVVIS finished a Spaceport in {built} and launched the last stage in 3.")
+                         f"Of 50 games, a rival won the space race in {lost} and CIVVIS in 3. It finished a Spaceport in {built} and launched the last stage in 3.")
         self.assertEqual(self.dev.evaluate("""(() => {
           const panel = [...document.querySelectorAll("#civ-space-grid .civ-gap-panel")][0];
           return [panel.querySelector(".civ-gap-name").textContent, [...panel.querySelectorAll(".bar-value")].map((n) => n.textContent),
@@ -1240,6 +1240,27 @@ class Drawn(InChrome):
         self.assertEqual(said, [[50, 0.25], [0, 0.25]])
         self.assertEqual(PAGE.count("parOfAnyAim(r)"), 1)
 
+    def test_all_won_is_not_below_a_par_of_all(self):
+        # At Lv 4 CIVVIS won all 20 of its Religious games and the page said
+        # "Below par: Religious.": the top of 20 of 20's range was rounded to a
+        # hair under 100%, as it was for one count of games in four.
+        self.panels(1440)
+        ranged = PAGE[PAGE.index("    const rangeOf = (value, n) => {"):PAGE.index("    const ranging = (value, n)")]
+        ends = self.dev.evaluate("(() => {" + ranged + " const off = []; for (let n = 1; n <= 2000; n++) if (rangeOf(100, n)[1] !== 100 || rangeOf(0, n)[0] !== 0) off.push(n);"
+                                 " return [off.length, rangeOf(50, 20).map(Math.round), rangeOf(100, 20).map(Math.round), rangeOf(0, 20).map(Math.round)]; })()")
+        self.assertEqual(ends, [0, [30, 70], [84, 100], [0, 16]])
+        judged = PAGE[PAGE.index("    const named = (names) => (names.length < 2"):PAGE.index("    // ---- The early gap, week by week")]
+        against = lambda rows: self.dev.evaluate("(() => { const FEW = 10;" + ranged + judged + f" return against({json.dumps(rows)}); }})()")
+        self.assertEqual(against([["Religious", 20, 20, 20], ["Science", 35, 35, 34.9]]), "No victory is above or below par beyond luck.")
+        self.assertEqual(against([["Religious", 20, 12, 20], ["Science", 40, 39, 20]]), "Above par: Science; below: Religious.")
+
+    def test_a_share_of_a_few_new_games_is_said_as_a_count(self):
+        # "It opened a war in 15% of its games" was three of the newest twenty.
+        self.panels(1440)
+        source = PAGE[PAGE.index("    const asCount = ("):PAGE.index("    // One small chart: `series` are")]
+        said = self.dev.evaluate("(() => { const FEW = 10;" + source + " return [[15, 20, false], [15, 40, false], [80, 12, true]].map(([to, n, clear]) => inNewest({ to, fig: [to, n], clear })); })()")
+        self.assertEqual(said, ["3 of its newest 20 games", "15% of its newest games", "80% of its newest games"])
+
     def test_the_weekly_charts_share_one_way_to_put_games_in_weeks(self):
         # Eleven copies of it stood here, and none knew what kinds of game a
         # week held.
@@ -1463,8 +1484,8 @@ class Answered(InChrome):
                 "faith": "CIVVIS has a religion by turn 35 in 100% of its newest games, from 50%. With one it won 75%, without 0%.",
                 "makeup": "70 science a turn at turn 100, from 50: 6 cities, 50% with a Campus, 6.0 citizens each.",
                 "research": "CIVVIS is behind: 26 technologies at turn 100 to the best met rival\u2019s 40, and 42 to 60 at turn 150.",
-                "army": "Our army is 50% of the strongest rival\u2019s at turn 100. Of the games not invaded by turn 50, 50% were by turn 99, from 0%.",
-                "raids": "CIVVIS had seen 50% of its met rivals\u2019 cities by turn 100. It opened a war in 50% of its games and pillaged in 25%.",
+                "army": "Our army is 50% of the strongest rival\u2019s at turn 100. Of our newest games not invaded by turn 50, 50% were by turn 99, from 0%.",
+                "raids": "CIVVIS had seen 50% of its met rivals\u2019 cities by turn 100. It opened a war in 50% of its newest games and pillaged in 25%.",
                 "volume": "Enough games to read, ten a week: Science (20 in the last two weeks) and Religious (20). Too few: Domination (4).",
                 "ends": "Rivals won 63% of the last 28 days\u2019 104 games, most often by a Science victory; CIVVIS 34%, most often by a Religious victory.",
             }, width)
