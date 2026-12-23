@@ -152,10 +152,13 @@ END_JS = """(async () => {
   await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   const box = part => { const at = part.getBoundingClientRect(); return [at.left, at.top, at.right, at.bottom].map(Math.round); };
   const card = document.getElementById('winner'), table = card.querySelector('.final-standings');
+  const closest = shows(card.querySelector('thead .final-closest'), table);
+  // A long game's figures run to five digits, and scroll the table at every size.
+  for (const figure of table.querySelectorAll('.final-stat b')) figure.textContent = '12345';
   const rows = [...table.querySelectorAll('tbody tr')], heads = [...table.querySelectorAll('thead th')];
-  const shows = (part, whole) => { const at = box(part), over = box(whole); return part.offsetWidth > 0 && at[0] >= over[0] && at[2] <= over[2]; };
+  function shows(part, whole) { const at = box(part), over = box(whole); return part.offsetWidth > 0 && at[0] >= over[0] && at[2] <= over[2]; }
   const out = {civs: majors.length, card: box(card), map: box(document.getElementById('maparea')), scrolls: card.scrollHeight > card.clientHeight,
-    down: table.scrollHeight - table.clientHeight, closest: shows(card.querySelector('thead .final-closest'), table)};
+    down: table.scrollHeight - table.clientHeight, across: table.scrollWidth - table.clientWidth, closest};
   // The same at either end of the table's own scroll.
   out.ends = [0, 9999].map(to => { table.scrollLeft = to;
     return {score: heads.at(-1).textContent === 'Score' && rows.every(row => shows(row.lastElementChild, table)),
@@ -248,6 +251,7 @@ class OnAPhone(first_frame.Drawn):
         # columns and off the screen; on its side the card's top was too.
         end = self.visits.dev.evaluate(END_JS)
         self.assertGreaterEqual(end["civs"], 2)
+        self.assertGreater(end["across"], 0, f"wide enough to scroll: {end}")
         self.assertEqual(end["ends"], [{"score": True, "civ": True, "player": True}] * 2, end)
         if self.wide >= 390:
             self.assertTrue(end["closest"], f"the closest victory's heading is cut: {end}")

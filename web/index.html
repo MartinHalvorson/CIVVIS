@@ -3134,19 +3134,10 @@
     display: inline-block; width: 1em; margin-left: .3em; color: #ff5148; font-weight: 900; text-align: center;
   }
   .final-stat .absent { visibility: hidden; }
-  /* On a phone the table scrolls sideways under the card between the two
-     columns a row is read by: the civilization, with its player's name under
-     it, stays at the left edge and the score, which the rows are ordered by,
-     at the right. */
-  .final-name { display: none; }
-  @media (max-width: 760px) {
-    .final-standings .final-player { display: none; }
-    .final-name {
-      display: block; max-width: 9em; margin-top: 3px; overflow: hidden;
-      color: #f3e5bd; font-size: 11.5px; font-weight: 600; text-overflow: ellipsis;
-    }
-    .final-standings thead th { vertical-align: bottom; }
-    .final-standings thead .final-closest { white-space: normal; }
+  /* A window under 1280 px scrolls the table sideways, between the two
+     columns a row is read by: the civilization stays at the left edge and the
+     score, which the rows are ordered by, at the right. */
+  @media (max-width: 1279px) {
     .final-standings tr > :is(:first-child, :last-child) { position: sticky; z-index: 1; background: #0d1011; }
     .final-standings tr > :first-child { left: 0; }
     .final-standings tr > :last-child { right: 0; border-left: 1px solid #d7b66a55; }
@@ -3156,6 +3147,18 @@
     /* What passes under a held cell must not show through a fallen one. */
     .final-standings tr.final-dead > :is(:first-child, :last-child) { opacity: 1; }
     .final-standings tr.final-dead > :is(:first-child, :last-child) > * { opacity: .55; }
+  }
+  /* On a phone the player's name stands under the civilization, and more of
+     the figures fit between the two. */
+  .final-name { display: none; }
+  @media (max-width: 760px) {
+    .final-standings .final-player { display: none; }
+    .final-name {
+      display: block; max-width: 9em; margin-top: 3px; overflow: hidden;
+      color: #f3e5bd; font-size: 11.5px; font-weight: 600; text-overflow: ellipsis;
+    }
+    .final-standings thead th { vertical-align: bottom; }
+    .final-standings thead .final-closest { white-space: normal; }
   }
   .reign {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%;
