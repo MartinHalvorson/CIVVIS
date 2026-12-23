@@ -187,7 +187,7 @@ relations. Verify in-game execution separately.
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item. For version 5 (build
    `928ac38fd9dc`), use a clean checkout of
-   [`edf7013974`](https://github.com/MartinHalvorson/CIVVIS/commit/edf7013974535f7767c79426fd95c9b441949a9b).
+   [`edf7013974`](https://civvis.ai/github/commit/edf7013974535f7767c79426fd95c9b441949a9b).
    A newer checkout can produce a file mismatch even when Steam installed
    the correct version. The command finds the manifest
    or, on a cached launch, the active gameplay script in `Modding.log`.
