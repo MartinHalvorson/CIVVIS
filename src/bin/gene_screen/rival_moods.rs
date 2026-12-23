@@ -12,9 +12,10 @@
 //!
 //! **What it does.** Each chair keeps an opinion of each measured seat and one
 //! of the host's states, and publishes the state where the live bridge does
-//! ([`Player::observed_diplomatic_state`]). The seat's own friendship,
-//! delegation, garrison and wall rules read it there, so they run as they do
-//! live; on every other simulated board that reading is empty.
+//! ([`Player::observed_diplomatic_state`]); the seat's planning view carries it
+//! (`Game::player_decision_view`). The seat's own friendship, delegation,
+//! garrison and wall rules that wait for that reading run here. On every other
+//! simulated board it is empty.
 //!
 //! - *Opinion* ([`opinion`]): a drawn part that follows the live spread by
 //!   turns since contact, plus what our seat did (Delegation +3, Embassy +5,
@@ -36,8 +37,9 @@
 //! - *Joint wars* ([`joins`]): the live chance to declare the same turn another
 //!   rival does. A friend never does.
 //!
-//! **Fitted on** 52 Emperor to Deity games; the 16 whose tag hashes to the held
-//! back third were read once, afterwards. `docs/CHEAT_SCALE.md` has the check.
+//! **Fitted on** the games whose tag does not hash to a held-back third (52 of
+//! the 68 from Emperor to Deity); the rest were only checked against.
+//! `docs/CHEAT_SCALE.md` has the check and what still differs.
 //!
 //! **Not modelled:** Gold gifts (no simulated seat sends one to a rival), first
 //! impressions by leader, agendas, and grievances: the drawn part stands for
