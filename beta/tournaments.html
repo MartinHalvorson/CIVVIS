@@ -712,6 +712,8 @@
   .res-bench-title small { color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
   .res-rates { border-collapse: separate; border-spacing: 3px; }
   .res-rates th { padding-right: 8px; vertical-align: bottom; }
+  /* The second row of heads begins with a column of figures, not the levels. */
+  .res-rates tr + tr > th:first-child { text-align: right; }
   .res-rates th.is-group { padding: 0 2px 3px 0; border-bottom: 1px solid var(--border); font-size: 12px; text-align: center; }
   .res-rates td { padding: 7px 8px; border-top: 0; border-radius: 4px; font-size: 14.5px; }
   .res-rates td:first-child { padding-left: 0; }
@@ -1719,7 +1721,8 @@
       const box = el("div", "tour-bench-box"), pane = el("div", "tour-bench-pane");
       pane.append(table);
       box.append(el("p", "tour-latest-title", "Win rate by level"), pane,
-        el("p", "tour-legend", "All games: win rate, record and 95% range. Then the last days that had games (UTC); hover a day for its record."));
+        el("p", "tour-legend", "All games: win rate, record and 95% range. Then the last days that had games (UTC); hover a day for its record."
+          + (b.mods ? " " + plural(b.mods, "game", "games") + " against AI mods " + (b.mods === 1 ? "is" : "are") + " left out." : "")));
       return box;
     };
 
@@ -2473,7 +2476,11 @@
       chosen = -1;
       if (points.length < 2) { plot.hidden = true; return; }
       const W = Math.max(320, Math.round(plot.clientWidth || 960));
-      const left = 40, right = 14, top = 16, upper = 170, gap = 30, lower = 76, foot = 20;
+      // Each line's last figure stands at its end, in the margin: with its
+      // words where there is room for them, and the key over the chart has
+      // them where there is not.
+      const roomy = W >= 640;
+      const left = 40, right = roomy ? 118 : 36, top = 16, upper = 170, gap = 30, lower = 76, foot = 20;
       const H = top + upper + gap + lower + foot;
       const x0 = points[0].x, x1 = points[points.length - 1].x;
       const X = (x) => left + (W - left - right) * (x - x0) / (x1 - x0 || 1);
@@ -2509,22 +2516,20 @@
       }
       const stepped = (key) => points.map((p, i) => (i ? "H" + X(p.x).toFixed(1) + "V" + Y(p[key]).toFixed(1) : "M" + X(p.x).toFixed(1) + "," + Y(p[key]).toFixed(1))).join("");
       svg.append(draw("path", { class: "sp-line is-pool", d: stepped("pool") }), draw("path", { class: "sp-line is-on", d: stepped("on") }));
-      // Each line's last figure, over the highest the line stands in the
-      // label's width: push colliding labels apart vertically.
+      // The last figures, level with the ends of their lines: colliding ones
+      // are pushed apart. They stood over the highest their line reached in
+      // the label's width, and on 2026-12-22 "828 in the pool" was the name
+      // of a peak of 1,290.
       const end = points[points.length - 1];
-      const endLabels = [["pool", " in the pool"], ["on", " on by default"]].map(([key, words]) => {
-        const from = W - right - 7 * (num(end[key]) + words).length;
-        const first = Math.max(0, points.findIndex((p) => X(p.x) >= from) - 1);
-        const peak = Math.max(...points.slice(first).map((p) => p[key]));
-        return { text: num(end[key]) + words, y: Y(peak) - 7 };
-      });
+      const endLabels = [["pool", " in the pool"], ["on", " on by default"]].map(([key, words]) =>
+        ({ text: num(end[key]) + (roomy ? words : ""), y: Y(end[key]) + 4 }));
       if (endLabels.length === 2 && Math.abs(endLabels[1].y - endLabels[0].y) < 14) {
         const upper = endLabels[0].y <= endLabels[1].y ? endLabels[0] : endLabels[1];
         const lower = upper === endLabels[0] ? endLabels[1] : endLabels[0];
         upper.y = Math.max(top + 8, lower.y - 14);
       }
       for (const lbl of endLabels) {
-        svg.append(draw("text", { class: "sp-value", x: W - right, y: lbl.y, "text-anchor": "end" }, lbl.text));
+        svg.append(draw("text", { class: "sp-value", x: W - right + 6, y: lbl.y }, lbl.text));
       }
       // The genes turned on and off, a bar a tournament either side of none.
       svg.append(draw("line", { class: "sp-zero", x1: left, x2: W - right, y1: mid, y2: mid }));

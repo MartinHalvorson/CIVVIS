@@ -228,7 +228,9 @@ equal AIs take 10.0; cities -1% and science -4% at turn 100, both within the
 noise), and a test of one new idea takes 20 games. The screen
 tests twelve single levers of the game's own AI (`rivals/levers.py`) in the
 same games: each computer seat holds a random half of them, and the report fits
-all twelve together inside each game. CIVVIS AI fix sits out. A lever that
+all twelve together inside each game. A thirteenth lever is an
+order, not a list: it moves a seat's expensive research to what a launch needs.
+CIVVIS AI fix sits out. A lever that
 stands out there goes into the mod's priorities and then through `--trial`.
 
 ```sh

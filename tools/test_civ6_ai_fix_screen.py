@@ -104,6 +104,23 @@ class TheReading(unittest.TestCase):
         self.assertLess(outside / total, 0.12)
         self.assertGreater(outside, 0)
 
+    def test_a_lever_added_later_reads_only_its_own_games(self) -> None:
+        # `m` did nothing in an earlier build; its games still tell about the rest.
+        def old(index):
+            return game(index, {"c": 1.5}, build=next(iter(levers.EARLIER)))
+
+        early = [old(i) for i in range(8)]
+        alone = screen.report(early)["marks"]["science t100"]["levers"]
+        self.assertNotIn("m", alone)
+        self.assertAlmostEqual(screen.bench.percent(alone["c"]["mean"]), 0.5, places=6)
+        both = screen.report(early + [game(i, {"c": 1.5, "m": 1.2}) for i in range(8, 12)])
+        read = both["marks"]["science t100"]["levers"]
+        self.assertEqual(both["counted"], 12)
+        self.assertAlmostEqual(screen.bench.percent(read["m"]["mean"]), 0.2, places=6)
+        self.assertAlmostEqual(screen.bench.percent(read["c"]["mean"]), 0.5, places=6)
+        self.assertEqual((both["wins"]["m"]["games"], both["wins"]["c"]["games"]), (4, 12))
+        self.assertIn("research what a launch needs", screen.show(screen.report(early)))
+
     def test_too_few_games_say_so(self) -> None:
         result = screen.report([game(0), game(1)])
         self.assertEqual(result["marks"], {})

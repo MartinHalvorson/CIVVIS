@@ -44,6 +44,7 @@ local function compile(text)
 	local fn = assert(loadstring(text)); setfenv(fn, env); return fn()
 end
 compile(assert(source:match("(CivvisLedger%.greatPersonAvailable = function.-\nend;)")))
+compile(assert(source:match("(CivvisLedger%.greatPersonExclusions = function.-\nend;)")))
 compile(assert(source:match("(CivvisLedger%.patronQuote = function.-\nend;)")))
 compile(assert(source:match("(CivvisLedger%.patronAllowed = function.-\nend;)")))
 local exports = {}
@@ -106,4 +107,53 @@ greatPeople.GetPatronizeCost = function() error("host threw") end
 local thrown = exports.great_person_offers(0).SCIENTIST
 check("a throwing host leaves no quote", thrown.patron_gold, nil)
 check("permission still read", thrown.can_patron_faith, true)
+
+-- A timeline can contain an unclaimed person whose class a trait forbids
+-- for this player. Other players still see that person on the same timeline.
+local function rows(list)
+	return function()
+		local i = 0
+		return function() i = i + 1; return list[i] end
+	end
+end
+local function config(civ, leader)
+	return {
+		GetCivilizationTypeName = function() return civ end,
+		GetLeaderTypeName = function() return leader end,
+	}
+end
+env.PlayerConfigurations = {
+	[0] = config("MAORI", "KUPE"),
+	[1] = config("KONGO", "MVEMBA"),
+	[2] = config("KONGO", "NZINGA"),
+}
+local info = env.GameInfo
+info.GreatPersonIndividuals[2] = { GreatPersonClassType = "WRITER", GreatPersonIndividualType = "WRITING" }
+info.GreatPersonIndividuals[3] = { GreatPersonClassType = "PROPHET", GreatPersonIndividualType = "FOUNDING" }
+info.CivilizationTraits = rows({ { CivilizationType = "MAORI", TraitType = "MANA" } })
+info.LeaderTraits = rows({ { LeaderType = "MVEMBA", TraitType = "RELIGIOUS_CONVERT" } })
+info.ExcludedGreatPersonClasses = rows({
+	{ TraitType = "MANA", GreatPersonClassType = "WRITER" },
+	{ TraitType = "RELIGIOUS_CONVERT", GreatPersonClassType = "PROPHET" },
+})
+info.GreatPersonClasses = rows({ { GreatPersonClassType = "WRITER" }, { GreatPersonClassType = "PROPHET" } })
+greatPeople.CanPatronizePerson = nil
+greatPeople.GetPatronizeCost = nil
+timeline = { { Individual = 2, Cost = 30 }, { Individual = 3, Cost = 60 } }
+local maori = exports.great_person_offers(0)
+check("Maori trait excludes the Writer", maori.WRITER, nil)
+check("Maori can see the Prophet", maori.PROPHET.individual, "FOUNDING")
+check("class still has a cost", exports.great_person_costs(0).WRITER, 30)
+check("trait exclusion does not exhaust a class", #exports.great_person_exhausted(0), 0)
+local mvemba = exports.great_person_offers(1)
+check("leader trait excludes the Prophet", mvemba.PROPHET, nil)
+check("Writer still available to another seat", mvemba.WRITER.individual, "WRITING")
+check("same civ, different leader", exports.great_person_offers(2).PROPHET.individual, "FOUNDING")
+timeline = { { Individual = 2, Cost = 30 } }
+check("only offer excluded is an empty screen", next(exports.great_person_offers(0)), nil)
+check("unknown player leaves the timeline alone", exports.great_person_offers(4).WRITER.individual, "WRITING")
+info.LeaderTraits = nil
+check("civilization rule alone", next(exports.great_person_offers(0)), nil)
+info.ExcludedGreatPersonClasses = function() error("rule data unavailable") end
+check("no proof of exclusion", exports.great_person_offers(0).WRITER.individual, "WRITING")
 print("all Great Person timeline checks passed")

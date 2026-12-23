@@ -6,6 +6,16 @@ carries no planner, shares the trial build's mod ID (`rivals.TRIAL_ID`, so the
 two are never installed together) and is never uploaded. What proves itself
 here goes into `priorities.py`.
 
+Lever `m` is not a list but an order. In 19 recorded science wins 16 winners
+held all 77 technologies when they won, and the launches up to Mars rest on 55
+(51% of the research cost). Straight there, at their own science per turn, four
+winners could have started Mars 12 to 28 turns earlier than they did. So when a
+seat is on an expensive technology those launches do not need, the script puts
+it on the cheapest one they do. It orders only what the game lets the seat
+research at that moment and shows it: the Future Era's prerequisites are drawn
+for each game and hidden at first. A person makes the same choice on the same
+screen; nothing is given.
+
 A lever is on for a seat from its first turn to its last. Values use the units
 of each native system, as in `priorities.py`: a per cent change of what the AI
 thinks a yield is worth, not of the yield. The doses are two to four times what
@@ -42,7 +52,11 @@ LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
                          "PSEUDOYIELD_STANDING_ARMY_VALUE": -50}}),
     "l": ("no race for a religion", {
         "Yields": {"YIELD_FAITH": -50}, "PseudoYields": {"PSEUDOYIELD_GPP_PROPHET": -100}}),
+    "m": ("research what a launch needs", {}),
 }
+#: Earlier builds with the same doses, and the levers that did nothing in them:
+#: their games are read with this build's, as if nobody had held those.
+EARLIER = {"58d739aacacb": "m", "c38204766ee5": "m"}
 LETTERS = "".join(LEVERS)
 
 
@@ -67,8 +81,8 @@ def sql() -> str:
 
 
 def stamp() -> str:
-    """Twelve hex digits over the levers' own rows: another dose is another screen."""
-    return hashlib.sha256(sql().encode("utf-8")).hexdigest()[:12]
+    """Twelve hex digits over the levers' rows and script: another dose is another screen."""
+    return hashlib.sha256((sql() + SCRIPT).encode("utf-8")).hexdigest()[:12]
 
 
 SCRIPT = """-- Which levers a seat holds: `ExposedMembers.CivvisAiFixLevers`, ";1=ac;2=;3=b;",
@@ -86,9 +100,89 @@ GameEvents.CivvisTrialLever.Add(function(id, number)
     asked[id][letter] = true
     return true
 end)
+-- Lever m. The technologies the launches to Mars rest on: the tree everyone can
+-- read. The Future Era's own prerequisites are drawn for each game and stay
+-- hidden until the seat uncovers them, so those are read from the live tree and
+-- only where the game shows them to this seat.
+local path, last, count = nil, {{}}, {{}}
+local function launchPath()
+    if path then return path end
+    local before, found = {{}}, {{}}
+    for row in GameInfo.TechnologyPrereqs() do
+        before[row.Technology] = before[row.Technology] or {{}}
+        table.insert(before[row.Technology], row.PrereqTech)
+    end
+    local function need(name)
+        local info = GameInfo.Technologies[name]
+        if not info or found[info.Index] then return end
+        found[info.Index] = info
+        for _, prereq in ipairs(before[name] or {{}}) do need(prereq) end
+    end
+    for _, name in ipairs({{"TECH_ROCKETRY", "TECH_SATELLITES", "TECH_NANOTECHNOLOGY"}}) do need(name) end
+    path = found
+    return path
+end
+local function futurePath(id, techs)
+    local needs, found = ExposedMembers.CivvisTechNeeds(), {{}}
+    local function need(index)
+        if found[index] or techs:HasTech(index) or not ExposedMembers.CivvisTech(id, index) then return end
+        found[index] = GameInfo.Technologies[index]
+        for _, prereq in ipairs(needs[index] or {{}}) do need(prereq) end
+    end
+    for _, name in ipairs({{"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}}) do
+        local info = GameInfo.Technologies[name]
+        if info then need(info.Index) end
+        if next(found) then break end
+    end
+    return found
+end
+-- Early technologies are cheap and feed growth: those stay the AI's own choice.
+local EXPENSIVE = 1000
+local function research(id, player)
+    local techs, needed, have, missing = player:GetTechs(), launchPath(), 0, false
+    for index in pairs(needed) do
+        if techs:HasTech(index) then have = have + 1 else missing = true end
+    end
+    player:SetProperty("CivvisTrialPath", have)
+    if not held(id):find("m", 1, true) then return end
+    if not missing then needed = futurePath(id, techs) end
+    -- Only what the game itself lets this seat research now.
+    local best
+    for index, info in pairs(needed) do
+        if not techs:HasTech(index) and select(2, ExposedMembers.CivvisTech(id, index))
+            and (not best or info.Cost < best.Cost or info.Cost == best.Cost and index < best.Index) then
+            best = info
+        end
+    end
+    local now, seen = techs:GetResearchingTech(), count[id] or {{set = 0, kept = 0, lost = 0, hash = 0, refused = 0}}
+    count[id] = seen
+    -- Does the game keep an order? One that is finished counts as kept.
+    if last[id] then
+        local mark = (now == last[id] or techs:HasTech(last[id])) and "kept" or "lost"
+        seen[mark] = seen[mark] + 1
+        if now ~= last[id] then last[id] = nil end
+    end
+    local current = now and now >= 0 and GameInfo.Technologies[now]
+    if best and best.Cost >= EXPENSIVE and not (current and (needed[now] or current.Cost < EXPENSIVE)) then
+        techs:SetResearchingTech(best.Index)
+        last[id], seen.set = best.Index, seen.set + 1
+        -- The shipped tutorial passes a hash and a scenario an index.
+        if techs:GetResearchingTech() ~= best.Index then
+            seen.hash = seen.hash + 1
+            techs:SetResearchingTech(best.Hash)
+            if techs:GetResearchingTech() ~= best.Index then seen.refused = seen.refused + 1 end
+        end
+    end
+    player:SetProperty("CivvisTrialOrders", ("set %d kept %d lost %d hash %d refused %d"):format(
+        seen.set, seen.kept, seen.lost, seen.hash, seen.refused))
+end
 -- What the game really asked for and was given, for the report to check. A
 -- condition may not write, so it is written as the seat's turn starts.
 GameEvents.PlayerTurnStartComplete.Add(function(id)
+    if Players[id] and Players[id]:IsMajor() then
+        local ok, why = pcall(research, id, Players[id])
+        if not ok then Players[id]:SetProperty("CivvisTrialOrders", "error: " .. tostring(why)) end
+    end
     if not asked[id] then return end
     local given = letters:gsub("%a", function(letter) return asked[id][letter] and letter or "" end)
     local player = Players[id]

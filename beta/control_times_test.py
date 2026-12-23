@@ -211,7 +211,7 @@ class TheRecord(unittest.TestCase):
         self.assertIn("drawn = Number(week.split_games) || 0", block)
         self.assertIn("const lead = drawn && drawn < Number(week.games)\n", block)
         self.assertIn('? "Where a game’s time goes, in the " + count(drawn) + " timed part by part so far: "', block)
-        self.assertIn(': "Where the middle game’s time goes: ";', block)
+        self.assertIn(': "Where a typical game’s time goes: ";', block)
         # The reader rounds the parts to whole seconds, so no tenth is shown.
         self.assertIn('const part = (x) => (x < 99.5 ? Math.round(x) + " s" : span(x));', block)
         self.assertEqual(block.count("part(parts["), 3)

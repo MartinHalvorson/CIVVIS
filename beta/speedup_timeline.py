@@ -273,7 +273,7 @@ HOURS = {
         "turns": read["turns"],
         "cpu_seconds": read["cpu_a_game"],
         "from": f"The self-play benchmark hour of {read['taken'][:10]} {read['taken'][11:16]} UTC (docs/SELF_PLAY_HOUR.md), build {read['build']}:"
-        f" the middle of the {read['games']:,} games the self-play tournament finished in it, each on one core with a game on most of the others."
+        f" the median of the {read['games']:,} games the self-play tournament finished in it, each on one core with a game on most of the others."
         f" A tenth took under {clock(read['p'][0])} and a tenth over {clock(read['p'][2])}.",
     },
     "machine": lambda read: {
@@ -342,7 +342,7 @@ def benchmarked(source: pathlib.Path, stop: dict) -> dict | None:
     return {
         "taken": week["to"],
         "seconds": middle,
-        "from": f"The computer control benchmark (`beta/control_times.py`, docs/CONTROL_GAME_TIME.md): the middle game of the {week['games']:,} games"
+        "from": f"The computer control benchmark (`beta/control_times.py`, docs/CONTROL_GAME_TIME.md): the median of the {week['games']:,} games"
         f" played to a victory from {week['from']} to {week['to']}, every level, each timed end to end. A tenth took under {clock(low)} and a tenth over {clock(high)}.",
     }
 
