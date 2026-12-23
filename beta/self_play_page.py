@@ -523,7 +523,7 @@ def record(found: list[tuple[str, dict]], ledger: dict, champion: dict | None = 
             "genes": newest["genes"] if newest else None,
         },
         "now": now,
-        "lanes": ({"title": dealt["title"], "file": dealt["file"], "games": dealt["games"],
+        "lanes": ({"title": dealt["title"], "file": dealt["file"], "started": dealt["started"], "games": dealt["games"],
                    "all": dealt["lanes"], "masks": dealt["lane_masks"]} if dealt else None),
         "milestones": milestones(pairs, ledger, champion or {}),
         "tournaments": listed,

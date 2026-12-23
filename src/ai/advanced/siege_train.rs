@@ -326,7 +326,7 @@ pub(super) struct BreakerWait {
 type Pick<K> = Option<(K, Pos)>;
 /// Stage's back-off tile: distance from the city (capped), friends beside
 /// it, then the tile itself.
-type BackOffKey = (i32, i32, Reverse<Pos>);
+type BackOffKey = (bool, i32, i32, Reverse<Pos>);
 /// A shot: a kill first, then the damage, the lower hit points, the tile.
 type ShotKey = (bool, i64, Reverse<i32>, Reverse<Pos>);
 /// A melee blow: a kill first, then the margin dealt over taken, the tile.
@@ -690,9 +690,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.invest_keeps_its_cavalry
-            || !(self.siege_train || self.siege_positive_damage_budget)
-        {
+        if !self.invest_keeps_its_cavalry || !self.siege_train_on() {
             return;
         }
         let groups: Vec<ForceGroup> = self
@@ -2022,11 +2020,129 @@ impl AdvancedAi {
             .collect();
     }
 
+    /// Whether the siege train state machine is active (`siege-train` or
+    /// `siege-positive-damage-budget`, both of which run `siege_train_step`).
+    pub(super) fn siege_train_on(&self) -> bool {
+        self.siege_train || self.siege_positive_damage_budget
+    }
+
+    /// Release takers whose remembered siege is no longer an active at-war
+    /// enemy city, has entered `Hold`, or is now contested by an enemy relief
+    /// army, before `plan_battle` skips them for the turn. Reservations with
+    /// no matching `self.sieges` entry are left alone.
+    pub(super) fn prune_stale_siege_reservations(&mut self, g: &Game, pid: usize) {
+        let stale: Vec<(u32, u32)> = self
+            .sieges
+            .iter()
+            .filter_map(|(&cid, siege)| {
+                let taker = siege.taker?;
+                let active_enemy = g
+                    .cities
+                    .get(&cid)
+                    .is_some_and(|city| city.owner != pid && g.is_at_war(pid, city.owner));
+                let alive_ours = g.units.get(&taker).is_some_and(|unit| unit.owner == pid);
+                (!active_enemy
+                    || !alive_ours
+                    || siege.stage == SiegeStage::Hold
+                    || self.city_contested_by_relief(g, pid, cid))
+                .then_some((cid, taker))
+            })
+            .collect();
+        for (cid, taker) in stale {
+            if let Some(siege) = self.sieges.get_mut(&cid) {
+                if siege.taker == Some(taker) {
+                    siege.taker = None;
+                }
+            }
+            self.reserved_units.remove(&taker);
+        }
+    }
+
     /// Whether the siege has reserved this unit as its taker — the hook the
     /// joint planner (`battle_planner`) reads so it does not spend the unit
     /// that walks in.
     pub(super) fn unit_is_reserved(&self, uid: u32) -> bool {
         self.reserved_units.contains(&uid)
+    }
+
+    /// Whether `battle-planner-3` should withhold a reserved siege taker from
+    /// focus kills, positioning, and non-lethal rotation.
+    ///
+    /// While the target city's walls still stand (and a siege tower does not
+    /// let melee strike city HP through them), the taker cannot capture this
+    /// turn: withholding our strongest healthy melee unit from the battle
+    /// planner paralyzes it while `taker_step` merely fortifies. Direct
+    /// reservations with no matching `self.sieges` record stay honoured.
+    pub(super) fn taker_held_for_capture(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        if !self.unit_is_reserved(uid) {
+            return false;
+        }
+        let Some((&cid, siege)) = self.sieges.iter().find(|(_, s)| s.taker == Some(uid)) else {
+            return true;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner == pid || !g.is_at_war(pid, city.owner) || siege.stage == SiegeStage::Hold {
+            return false;
+        }
+        if siege.stage == SiegeStage::Take || city.wall_hp <= 0 {
+            return true;
+        }
+        g.units.get(&uid).is_some_and(|unit| {
+            g.siege_support_effects(
+                pid,
+                cid,
+                city.pos,
+                &g.rules.units[unit.kind].promotion_class,
+            )
+            .1
+        })
+    }
+
+    /// Whether a reserved taker can capture immediately (`SiegeStage::Take`)
+    /// or carries an explicit unattached reservation, so `rotate_wounded`
+    /// must leave it untouched unconditionally.
+    pub(super) fn taker_ready_to_capture(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        if !self.unit_is_reserved(uid) {
+            return false;
+        }
+        let Some((&cid, siege)) = self.sieges.iter().find(|(_, s)| s.taker == Some(uid)) else {
+            return true;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        city.owner != pid && g.is_at_war(pid, city.owner) && siege.stage == SiegeStage::Take
+    }
+
+    /// Whether the siege train should take ownership of `group`'s positions
+    /// from `battle_planner::plan_positions` under `siege-positive-damage-budget`:
+    /// once actively investing/reducing/taking, or on the first unassessed turn
+    /// when a siege gun is already in approach range (`STAGING_FAR + 2`) so the
+    /// train can assess and invest without `plan_positions` claiming the gun.
+    /// `Stage` and `Hold` stay with `battle_planner`'s formation and safety.
+    pub(super) fn siege_train_owns_positions(
+        &self,
+        g: &Game,
+        cid: u32,
+        group: &ForceGroup,
+    ) -> bool {
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if let Some(siege) = self.sieges.get(&cid) {
+            return matches!(
+                siege.stage,
+                SiegeStage::Invest | SiegeStage::Reduce | SiegeStage::Take
+            );
+        }
+        group.units.iter().any(|uid| {
+            arm_of(g, *uid) == Arm::Siege
+                && g.units
+                    .get(uid)
+                    .is_some_and(|unit| g.wdist(unit.pos, city.pos) <= STAGING_FAR + 2)
+        })
     }
 
     /// Whether an active enemy field/relief army contests the approaches to
@@ -2077,7 +2193,7 @@ impl AdvancedAi {
 
     /// Stateless wrapper around [`Self::relief_army_contests`] using the land
     /// force groups assigned to `cid`.
-    fn city_contested_by_relief(&self, g: &Game, pid: usize, cid: u32) -> bool {
+    pub(super) fn city_contested_by_relief(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let Some(city) = CityView::of(g, cid) else {
             return false;
         };
@@ -2104,16 +2220,21 @@ impl AdvancedAi {
     /// charges every enemy blow to every one of our units at once and must
     /// not undo that verdict one unit at a time.
     pub(super) fn active_siege_member(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        let Some(unit_pos) = g.units.get(&uid).map(|unit| unit.pos) else {
+            return false;
+        };
         // `score-seat-takes-what-pays`: or a Score seat's paying city.
-        self.siege_train
+        self.siege_train_on()
             && self.conquest_gates_open(g)
             && self.force_groups.iter().any(|group| {
                 group.domain == ForceDomain::Land
                     && group.units.contains(&uid)
                     && g.city_at(group.objective).is_some_and(|cid| {
-                        let owner = g.cities[&cid].owner;
+                        let city = &g.cities[&cid];
+                        let owner = city.owner;
                         owner != pid
                             && g.is_at_war(pid, owner)
+                            && g.wdist(unit_pos, city.pos) <= STAGING_FAR + 1
                             && !self.city_contested_by_relief(g, pid, cid)
                             && self.sieges.get(&cid).is_some_and(|siege| {
                                 matches!(
@@ -2133,6 +2254,9 @@ impl AdvancedAi {
     /// 100-hp catapults before Babylon were rotated out at danger 96-100 and
     /// fortified; Stage never invested in 18 turns.
     pub(super) fn staging_siege_member(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        let Some(unit_pos) = g.units.get(&uid).map(|unit| unit.pos) else {
+            return false;
+        };
         // `score-seat-takes-what-pays`: or a Score seat's paying city.
         self.siege_train
             && self.conquest_gates_open(g)
@@ -2140,9 +2264,11 @@ impl AdvancedAi {
                 group.domain == ForceDomain::Land
                     && group.units.contains(&uid)
                     && g.city_at(group.objective).is_some_and(|cid| {
-                        let owner = g.cities[&cid].owner;
+                        let city = &g.cities[&cid];
+                        let owner = city.owner;
                         owner != pid
                             && g.is_at_war(pid, owner)
+                            && g.wdist(unit_pos, city.pos) <= STAGING_FAR + 1
                             && !self.city_contested_by_relief(g, pid, cid)
                             && self
                                 .sieges
@@ -2174,7 +2300,7 @@ impl AdvancedAi {
         uid: u32,
         plan: &StrategicPlan,
     ) -> Option<bool> {
-        if !self.siege_train && !self.siege_positive_damage_budget && !self.anvil {
+        if !self.siege_train_on() && !self.anvil {
             return None;
         }
         if self.guard_is_reserved_for_civilian(uid) {
@@ -2182,7 +2308,7 @@ impl AdvancedAi {
         }
         // An adjacent landing capture does not require a dry siege-ring post.
         // Keep embarked units out of the ordinary shooter and screen roles.
-        if self.siege_train && g.units.get(&uid).is_some_and(|unit| g.is_embarked(unit)) {
+        if self.siege_train_on() && g.units.get(&uid).is_some_and(|unit| g.is_embarked(unit)) {
             if let Some(city) = plan
                 .target_city
                 .filter(|cid| {
@@ -2199,7 +2325,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if self.siege_needs_a_breaker && self.siege_train {
+        if self.siege_needs_a_breaker && self.siege_train_on() {
             if let Some(acted) = self.breach_support_step(g, pid, uid, plan) {
                 return Some(acted);
             }
@@ -2227,7 +2353,7 @@ impl AdvancedAi {
                 return Some(acted);
             }
         }
-        if self.siege_train || self.siege_positive_damage_budget {
+        if self.siege_train_on() {
             // `breach-counts-nearby-guns`: a gun another siege counts as its
             // breaker takes that siege's orders. See `nearby_gun_city`.
             if let Some(cid) = self
@@ -3637,7 +3763,12 @@ impl AdvancedAi {
                     .flat_map(|n| g.unit_ids_at(n).iter().copied())
                     .filter(|id| g.units[id].owner == pid)
                     .count() as i32;
-                let key = (away.min(STAGING_NEAR), friends, Reverse(pos));
+                let key = (
+                    !self.step_is_lethal(g, pid, uid, pos),
+                    away.min(STAGING_NEAR),
+                    friends,
+                    Reverse(pos),
+                );
                 if best.as_ref().is_none_or(|(old, _)| key > *old) {
                     best = Some((key, pos));
                 }
@@ -3673,7 +3804,8 @@ impl AdvancedAi {
                             } else {
                                 stage_gun_danger(field, dest, uid, shared_stage) <= gun_risk_limit
                             }
-                        }) && self.base.path_walk_to(g, pid, uid, dest)
+                        }) && (gun_danger.is_some() || !self.step_is_lethal(g, pid, uid, dest))
+                            && self.base.path_walk_to(g, pid, uid, dest)
                         {
                             think!(self.journal(), Military, Detail,
                                 "Siege of {}: the {} crosses its own column toward the staging ring", g.cities[&city.id].name, kind;
@@ -3721,6 +3853,8 @@ impl AdvancedAi {
                         }
                         return self.base.fortify_or_stop(g, pid, uid);
                     }
+                } else if self.step_is_lethal(g, pid, uid, next) {
+                    return self.base.fortify_or_stop(g, pid, uid);
                 }
                 // `march-uses-its-moves`: walk as far toward the staging
                 // ring as this turn's movement reaches, to a tile outside the
@@ -3739,8 +3873,11 @@ impl AdvancedAi {
                                 risk <= escorted_limit(g, pos)
                             })
                     };
-                    if let Some(dest) =
-                        self.march_destination(g, uid, &goals, next, outside_and_safe)
+                    if let Some(dest) = self
+                        .march_destination(g, uid, &goals, next, outside_and_safe)
+                        .filter(|dest| {
+                            gun_danger.is_some() || !self.step_is_lethal(g, pid, uid, *dest)
+                        })
                     {
                         let kind = g.units[&uid].kind;
                         if self.base.path_walk_to(g, pid, uid, dest) {
@@ -3767,7 +3904,8 @@ impl AdvancedAi {
                     } else {
                         stage_gun_danger(field, dest, uid, shared_stage) <= gun_risk_limit
                     }
-                }) && self.base.path_walk_to(g, pid, uid, dest)
+                }) && (gun_danger.is_some() || !self.step_is_lethal(g, pid, uid, dest))
+                    && self.base.path_walk_to(g, pid, uid, dest)
                 {
                     return true;
                 }
@@ -3939,7 +4077,7 @@ impl AdvancedAi {
             let dry = dry_march_step(g, uid, city.pos, CITY_STRIKE_RANGE);
             if let Some(next) = dry
                 .or_else(|| g.route_step(uid, city.pos, CITY_STRIKE_RANGE))
-                .filter(|pos| g.can_move(uid, *pos))
+                .filter(|pos| g.can_move(uid, *pos) && !self.step_is_lethal(g, pid, uid, *pos))
             {
                 // `siege-members-use-their-moves`: walk as far toward the
                 // ring as this turn's movement reaches, over land and outside
@@ -3985,6 +4123,9 @@ impl AdvancedAi {
                 })
         };
         let dest = self.march_destination(g, uid, &goals, step, outside)?;
+        if self.step_is_lethal(g, pid, uid, dest) {
+            return None;
+        }
         let from = g.units[&uid].pos;
         let kind = g.units[&uid].kind;
         if !self.base.path_walk_to(g, pid, uid, dest) {
@@ -4049,7 +4190,7 @@ impl AdvancedAi {
         let dry = dry_march_step(g, uid, city.pos, STAGING_FAR);
         let next = dry
             .or_else(|| g.route_step(uid, city.pos, STAGING_FAR))
-            .filter(|pos| g.can_move(uid, *pos))?;
+            .filter(|pos| g.can_move(uid, *pos) && !self.step_is_lethal(g, pid, uid, *pos))?;
         // `siege-members-use-their-moves`: see `member_walk`.
         if self.siege_members_use_their_moves && dry.is_none() {
             if let Some(acted) = self.member_walk(g, pid, uid, city, STAGING_FAR, next) {
@@ -4601,8 +4742,11 @@ impl AdvancedAi {
                 }
                 if let Some(dest) = through.filter(|dest| {
                     dry_stand(g, uid, *dest)
-                        && (g.wdist(*dest, city_pos) > CITY_STRIKE_RANGE
-                            || !self.entry_refused(g, pid, uid, *dest).0)
+                        && if g.wdist(*dest, city_pos) <= CITY_STRIKE_RANGE {
+                            !self.entry_refused(g, pid, uid, *dest).0
+                        } else {
+                            !self.step_is_lethal(g, pid, uid, *dest)
+                        }
                 }) {
                     moved = self.base.path_walk_to(g, pid, uid, dest);
                     if !moved {
@@ -4623,6 +4767,11 @@ impl AdvancedAi {
                     ));
                     break;
                 }
+            } else if self.step_is_lethal(g, pid, uid, next) {
+                short = Some(format!(
+                    "the step to {next:?} outside the city's reach faces lethal fire"
+                ));
+                break;
             }
             if !self.base.tactical_apply_move(g, pid, uid, next) {
                 short = Some(format!("the move to {next:?} was refused"));
@@ -4739,6 +4888,37 @@ impl AdvancedAi {
         let mut field = super::battle_planner::DangerField::with_reach(g, pid, true);
         field.share(g);
         field.rotation_danger(tile, uid)
+    }
+
+    /// Whether `tile` is predicted to kill `uid` next turn under
+    /// `shared-danger`. Used to guard non-gun staging steps and siege marches
+    /// outside `CITY_STRIKE_RANGE`, which previously moved with no danger
+    /// check at all. Cheaply short-circuits when no visible hostile military
+    /// unit or firing city/district lies within 6 hexes of `tile`.
+    fn step_is_lethal(&self, g: &Game, pid: usize, uid: u32, tile: Pos) -> bool {
+        if !self.shared_danger {
+            return false;
+        }
+        let Some(unit) = g.units.get(&uid) else {
+            return false;
+        };
+        let threat_near = g.units.values().any(|other| {
+            other.owner != pid
+                && other.hp > 0
+                && g.is_at_war(pid, other.owner)
+                && g.rules.units[other.kind].class == "military"
+                && g.unit_visible_to(other.id, pid)
+                && g.wdist(other.pos, tile) <= 6
+        }) || g.cities.values().any(|city| {
+            city.owner != pid
+                && g.is_at_war(pid, city.owner)
+                && city.wall_hp > 0
+                && g.wdist(city.pos, tile) <= CITY_STRIKE_RANGE
+        });
+        if !threat_near {
+            return false;
+        }
+        self.approach_danger(g, pid, tile, uid) * crate::ai::COMBAT_ROLL_MAX >= f64::from(unit.hp)
     }
 
     /// Whether the approach refuses `uid` the stand `tile` inside a city's
