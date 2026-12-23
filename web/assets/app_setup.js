@@ -3443,7 +3443,9 @@ function drawLensCityText(text, x, y, scale) {
 }
 // Whether a tile is within three of a city. The cities' places decide it, not the
 // turn, and the Settler lens asks it of every free tile on every turn.
-const settleNear = {state: null, about: "", tiles: new Map()};
+const settleNear = {
+  state: null, about: "", tiles: new Map(),
+};
 function settleTooNearCity(pos) {
   if (settleNear.state !== state) {
     const about = JSON.stringify([state.seed, state.map.width, state.map.height, mapWrapsX(), mapWrapsY(), MOBIUS_H,
