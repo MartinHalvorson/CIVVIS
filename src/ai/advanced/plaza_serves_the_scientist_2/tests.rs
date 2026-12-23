@@ -13,6 +13,10 @@ fn plaza_city(head: Item) -> (Game, u32) {
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
+    // Its buildings wait for a government of their tier.
+    g.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     let site = g.cities[&city]
         .owned_tiles
         .iter()

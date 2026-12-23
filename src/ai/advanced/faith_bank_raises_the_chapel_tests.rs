@@ -27,6 +27,10 @@ fn board() -> (Game, u32, StrategicPlan) {
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let cid = g.player_city_ids(0)[0];
     g.players[0].civics.insert(name!("state_workforce"));
+    // Its buildings wait for a government of their tier.
+    g.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     g.players[0].faith = 800.0;
     g.players[0].gold = 300.0;
     g.players[0].gold_per_turn = 10.0;
