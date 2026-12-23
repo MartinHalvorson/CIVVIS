@@ -1075,6 +1075,64 @@ local function checkRunaway()
 end
 checkRunaway()
 
+-- Rocketry opens the space race to every seat, whatever it was dealt, unless it is
+-- about to win another way.
+local function checkRocketry()
+    local row=world("moonshot")
+    local h=row
+    row:addCity()
+    for id=2,5 do row.p.met[id]=true end
+    row:next()
+    local s={mode="mixed",enabled={moonshot=true,tourist=true,holy=true,swing=true,siege=true},duel=false,seat=1,seed=0,
+        seats=5,age=210,era=5,goal=20,sites=3,theaters=4,tourism=200,culture=90,science=20,campuses=1,spaceports=0,dvp=0,
+        favor=0,troops=9,founded=true,majors=6,faithOwn=1,tourOwn=0.4}
+    for _,lane in ipairs({"holy","tourist","swing","siege"}) do
+        local old={lane=lane,opening=lane,since=200}
+        s.rocketry=nil
+        assert(h.choose(s,old)==lane,"no rocket, no change: "..lane)
+        s.rocketry=true
+        assert(h.choose(s,old)=="moonshot","with Rocketry at once: "..lane)
+        s.enabled.moonshot=nil
+        assert(h.choose(s,old)==lane,"not without a Science Victory: "..lane)
+        s.enabled.moonshot=true
+        s.mode=lane
+        assert(h.choose(s,old)==lane,"a player who asked for this kind of opponent gets it: "..lane)
+        for _,mode in ipairs({"split","strong","jack"}) do
+            s.mode=mode
+            assert(h.choose(s,old)=="moonshot",mode..": "..lane)
+        end
+        s.mode="mixed"
+    end
+    local function stays(lane,key,below,from)
+        local was=s[key]
+        s[key]=below
+        assert(h.choose(s,{lane=lane,opening=lane,since=200})=="moonshot",lane.." is not near enough")
+        s[key]=from
+        assert(h.choose(s,{lane=lane,opening=lane,since=200})==lane,lane.." finishes first")
+        assert(h.choose(s,{lane="siege",opening="siege",since=200})=="moonshot","only the plan it is on")
+        s[key]=was
+    end
+    stays("holy","faithOwn",3,4)
+    stays("tourist","tourOwn",0.69,0.7)
+    stays("swing","dvp",13,14)
+    s.majors=nil
+    assert(h.choose(s,{lane="holy",opening="holy",since=200})=="moonshot","no count of followers, no exception")
+    -- Its own standings, met civilizations only.
+    local function faith(id,which) row.players[id].GetReligion=constant({GetReligionInMajorityOfCities=constant(which),
+        GetReligionTypeCreated=constant(-1)}) end
+    for id=1,5 do faith(id,id<=3 and 1 or 2) end
+    row.p.culture.GetTouristsTo=constant(60)
+    row.players[3].culture.GetStaycationers=constant(99)
+    local seen=h.observe(1,1)
+    assert(seen.faithOwn==3,"itself and two others: "..tostring(seen.faithOwn))
+    assert(seen.tourOwn==0.6,"against the most who stay at home: "..tostring(seen.tourOwn))
+    row.p.met[3]=nil
+    seen=h.observe(1,1)
+    assert(seen.faithOwn==2 and seen.tourOwn>0.6,"nothing about a civilization it has not met")
+    assert(not h.observe(1,nil).faithOwn,"no religion of its own")
+end
+checkRocketry()
+
 -- Two ships on their way: the one that arrives first is the one to stop, whoever
 -- launched first and in whatever order the players are listed.
 do

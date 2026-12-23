@@ -12203,24 +12203,34 @@ fn browser_tile_yields_are_compact_electric_and_centered_at_sixty_three_percent(
     assert!(cluster.contains("const label = summary ? fmtYield(Number(amount)) : \"\";"));
     assert!(cluster.contains("const edge = sign => sign.r * (1 + YIELD_PLATE_PAD);"));
 
+    // Where the signs go, which the painter and the sheet of stamps both read.
+    let plan = EMBEDDED_INDEX
+        .split("function tileYieldPlan")
+        .nth(1)
+        .and_then(|tail| tail.split("function tileYieldRadius").next())
+        .expect("tile-yield plan");
+    assert!(plan.contains("const rows = yieldPipLayout(yields, r);"));
+    assert!(plan.contains("const visualRows = rows.slice().reverse();"));
+    assert!(plan.contains("const height = visualRows.reduce"));
+    assert!(plan.contains("const middle = strategicYieldCenterY(0);"));
+    assert!(plan.contains("width:Math.max(...visualRows.map(row => row.width))"));
+    assert!(plan.contains("let top = middle - height / 2;"));
+
     let renderer = EMBEDDED_INDEX
-        .split("function drawTileYields")
+        .split("function drawYieldCluster")
         .nth(1)
         .and_then(|tail| tail.split("function tri(").next())
         .expect("tile-yield renderer");
-    assert!(renderer.contains("const rows = yieldPipLayout(full, r);"));
     // The plate is painted once per cluster, under that cluster's signs.
-    assert!(renderer.contains("drawYieldPlate(cluster.signs, clusterX, cy);"));
-    assert!(renderer.contains("const visualRows = rows.slice().reverse();"));
+    assert!(renderer.contains("drawYieldPlate(signs, x, y, shadow);"));
     assert!(renderer.contains(
-        "drawYieldPip(sign.kind, clusterX + sign.x, cy + sign.y,\n          sign.r, sign.portion, sign.label);"
+        "drawYieldPip(sign.kind, x + sign.x, y + sign.y, sign.r, sign.portion, sign.label);"
     ));
-    assert!(renderer.contains("const totalHeight = visualRows.reduce"));
-    assert!(renderer.contains("const centerY = strategicYieldCenterY(y);"));
-    assert!(renderer.contains("const widestRow = Math.max(...visualRows.map(row => row.width));"));
-    assert!(renderer.contains("let top = centerY - totalHeight / 2;"));
-    assert!(renderer
-        .contains("if (worked) drawWorkedYieldRing(x, centerY, widestRow, totalHeight, r);"));
+    assert!(renderer.contains("plan = tileYieldPlan(tileYieldFull(t), r);"));
+    assert!(renderer.contains(
+        "if (worked) drawWorkedYieldRing(x, y + plan.middle, plan.width, plan.height, r);"
+    ));
+    assert!(renderer.contains("drawYieldCluster(cluster.signs, x + cluster.x, y + cluster.y);"));
     assert!(EMBEDDED_INDEX.contains("function drawYieldPipGlyph(kind, x, y, r)"));
     let placement = EMBEDDED_INDEX
         .split("function strategicYieldCenterY")
