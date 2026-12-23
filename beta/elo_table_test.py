@@ -526,7 +526,8 @@ class Drawn(unittest.TestCase):
         sub: table.querySelector('.elo-sub').textContent, label: table.querySelector('table').getAttribute('aria-label'),
         legend: [...table.querySelectorAll('.elo-kind')].filter(chip => !chip.hidden).map(chip => chip.textContent),
         pressed: [...table.querySelectorAll('.rank-sort')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.sort),
-        note: table.querySelector('[data-elo-note]').textContent,
+        note: [...table.querySelectorAll('[data-elo-note] dt')].map(dt => dt.textContent + ': ' + dt.nextElementSibling.textContent).join(' '),
+        terms: [...table.querySelectorAll('[data-elo-note] dt')].map(dt => dt.textContent),
         wide: document.documentElement.scrollWidth > innerWidth}; })()"""
 
     DASH = "–"
@@ -779,27 +780,27 @@ class Drawn(unittest.TestCase):
                                                "column; 95% interval 1100–1500")
         # How it is counted: each fit's tables, what is not yet rated, and
         # whose games a strategy's figure in Civilization VI is.
-        self.assertIn("6P Continents Online Diplo off 480, 6P Continents Online Diplo on 480, 6P Continents Online Science 120, "
-                      "4P Pangaea Diplo off 9,000, 4P Pangaea Diplo on 9,000, 2P Pangaea Religion on 120.", drawn["note"])
-        self.assertIn("Not yet rated: 6P Continents Online Diplo + Religion off, 6P Continents Online Culture, 6P Continents Online Religion, 6P Continents Online Diplomacy, "
-                      "6P Continents Online Domination, 6P Continents Online Score, 2P Pangaea Religion off.", drawn["note"])
-        self.assertIn("The classic Firaxis AI in Civilization VI: benchmark games of the last 7 days through Nov 27, each game in the "
-                      "column of its own category, 6P Continents Online 40 Diplo off, 40 Diplo on and 22 Diplo + Religion off; "
-                      "2P Pangaea 50 Domination.", drawn["note"])
-        self.assertIn("6P Continents Online Diplo + Religion off (the Diplomatic and the Religious victory both off) and 2P Pangaea "
-                      "Domination (duels for Domination and Score alone, one classic Firaxis AI against our seat) have no self-play "
-                      "setup of their own: our seat is read there at its 6P Continents Online Diplo off and 2P Pangaea Religion off "
-                      "figures.", drawn["note"])
-        self.assertIn("A CIVVIS AI in Civilization VI (HolyRoller, MoonshotMaven, JackOfAllTrades): the same games, those its victory "
-                      "lane played, each against the classic Firaxis AI at the level’s figure in that column, five of it at six "
-                      "players and one in a duel.", drawn["note"])
+        self.assertEqual(drawn["terms"], [
+            "CIVVIS self-play", "One victory alone", "A level in self-play", "Firaxis AI in Civilization VI", "CIVVIS AI in Civilization VI",
+            "No self-play of its own", "People", "Strategies listed", "Scale of Cheating", "±"])
+        self.assertIn("CIVVIS self-play: Simulator games of 250 turns at Online speed: 6P Continents 480 Diplo off, 480 Diplo on and 120 Science; "
+                      "4P Pangaea 9,000 Diplo off and 9,000 Diplo on; 2P Pangaea 120 Religion on. "
+                      "Not yet rated: 6P Continents Diplo + Religion off, Culture, Religion, Diplomacy, Domination and Score; "
+                      "2P Pangaea Religion off.", drawn["note"])
+        self.assertIn("Benchmark games of the last 7 days through Nov 27, each in the column of its own category: "
+                      "6P Continents 40 Diplo off, 40 Diplo on and 22 Diplo + Religion off; 2P Pangaea 50 Domination.", drawn["note"])
+        self.assertIn("6P Continents Diplo + Religion off (the Diplomatic and the Religious victory both off) is read at our seat’s "
+                      "6P Continents Diplo off figure. 2P Pangaea Domination (duels for Domination and Score alone, one classic "
+                      "Firaxis AI against our seat) is read at our seat’s 2P Pangaea Religion off figure.", drawn["note"])
+        self.assertIn("The same games, each strategy’s own: one seat against five Firaxis AI, or one in a duel.", drawn["note"])
+        self.assertIn("The CIVVIS AI and people play with none.", drawn["note"])
         # Which strategies are listed, and who is left out (operator
         # 2026-12-12: "remove the civvis ai strats we cannot properly test
         # for. we should only have testable strategies in the elo rankings"),
         # under "How it is counted": the line over the table is at the most
         # words a page keeps in the open (`page_words_test.py`).
-        self.assertIn("A CIVVIS AI strategy is listed when a seat in Civilization VI can play it, so the Firaxis AI can test it; "
-                      "ForwardSettle, ByTheBook, OldGuard and TrainingWheels play in the simulator alone and are left out.", drawn["note"])
+        self.assertIn("Strategies listed: Those a seat in Civilization VI can play, so the Firaxis AI can test them. "
+                      "Left out: ForwardSettle, ByTheBook, OldGuard and TrainingWheels, in the simulator alone.", drawn["note"])
         self.assertFalse(drawn["wide"])
         # Any head sorts the table: Science puts those rated there first, and
         # the rest in the Diplo off ranking.
@@ -1319,11 +1320,13 @@ class Drawn(unittest.TestCase):
             ["", "Lv 10", "★★★★★★"], ["", "Lv 9", "★★★★★"], ["", "Mods", dash]])
         self.assertTrue(all(row[3:7] == [dash] * 4 for row in drawn["rows"]))
         self.assertEqual(drawn["rows"][3][7:], [dash] * 9 + ["1940", "1955", dash, dash])
-        self.assertNotIn("A CIVVIS AI in Civilization VI", drawn["note"])
+        # Nor does it speak of the people and the games it has none of.
+        self.assertEqual(drawn["terms"], ["CIVVIS self-play", "One victory alone", "A level in self-play", "Strategies listed", "Scale of Cheating", "±"])
+        self.assertTrue(drawn["sub"].startswith("Ranked by 6P Continents · Diplo off: CIVVIS AI by self-play, the Firaxis AI by Civilization VI."), drawn["sub"])
+        self.assertNotIn("people", drawn["sub"] + drawn["note"])
         # A record that names no strategy it left out still says the rule.
-        self.assertIn("A CIVVIS AI strategy is listed when a seat in Civilization VI can play it, so the Firaxis AI can test it. "
-                      "A star on the Scale of Cheating", drawn["note"])
-        self.assertNotIn("left out", drawn["note"])
+        self.assertIn("Those a seat in Civilization VI can play, so the Firaxis AI can test them. Scale of Cheating: ", drawn["note"])
+        self.assertNotIn("Left out", drawn["note"])
         self.assertEqual(self.dev.console, [])
 
     def test_the_four_columns_stand_side_by_side_wherever_a_card_has_the_room(self):
