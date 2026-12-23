@@ -8027,6 +8027,17 @@ pub struct AdvancedAi {
     /// marches held by the apostle evasion. Read only with
     /// `stalled-spreader-braves-the-march`.
     spreader_hold_streaks: RefCell<BTreeMap<u32, (u32, u32)>>,
+    /// `spreader-keeps-its-target`: a spreader on the march keeps its city
+    /// while it is open. See `advanced/spreader_keeps_its_target.rs`. Off by
+    /// default.
+    spreader_keeps_its_target: bool,
+    /// `spreaders-share-out-the-targets`: a spreader leaves a city that nearer
+    /// ones already cover. See `advanced/spreaders_share_out_the_targets.rs`.
+    /// Off by default.
+    spreaders_share_out_the_targets: bool,
+    /// Per religious unit, the city it walks to. Written only with
+    /// `spreader-keeps-its-target` or `spreaders-share-out-the-targets`.
+    spreader_targets: RefCell<BTreeMap<u32, spreader_keeps_its_target::SpreaderTarget>>,
     /// `siege-budget-counts-the-ram`: the siege damage budget prices a
     /// melee member's swing the way the host resolves it when the train
     /// holds a Battering Ram or Siege Tower that works on the city's walls:
@@ -9574,6 +9585,11 @@ mod stalled_expansion_hands_over_the_lane;
 mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
+/// `spreader-keeps-its-target`: see `advanced/spreader_keeps_its_target.rs`.
+mod spreader_keeps_its_target;
+/// `spreaders-share-out-the-targets`: see
+/// `advanced/spreaders_share_out_the_targets.rs`.
+mod spreaders_share_out_the_targets;
 /// `stalled-surge-takes-the-peace`: see
 /// `advanced/stalled_surge_takes_the_peace.rs`.
 mod stalled_surge_takes_the_peace;
@@ -11135,6 +11151,7 @@ impl AdvancedAi {
         self.charting_goals.get_mut().clear();
         self.rival_seekers.get_mut().clear();
         self.spreader_hold_streaks.get_mut().clear();
+        self.spreader_targets.get_mut().clear();
         self.force_groups.clear();
         self.force_groups_dirty = true;
     }
@@ -11221,6 +11238,7 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, goal)| map.get(uid).map(|new| (*new, *goal)))
             .collect();
+        self.remap_spreader_targets(map);
         // A hold belongs to the same spreader across native frames. A new
         // unit at a departed Missionary's board id must start at zero.
         let holds = self.spreader_hold_streaks.get_mut();

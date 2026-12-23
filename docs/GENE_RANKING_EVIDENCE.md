@@ -151,6 +151,8 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `corps-buys-near-its-targets` | off (unmeasured) | Opt-in gene `corps-buys-near-its-targets`: an offensive religious purchase tries our cities nearest its targets first; see `advanced/corps_buys_near_its_targets.rs`. | 1 \| 1 |
+| `spreader-keeps-its-target` | off (unmeasured) | Keep a marching spreader on its city; see `Self::spreader_keeps_its_target`. | 1 \| 1 |
+| `spreaders-share-out-the-targets` | off (unmeasured) | Share the open cities out between the marching spreaders; see `Self::spreaders_share_out_the_targets`. | 1 \| 1 |
 
 ## Removed from the code
 

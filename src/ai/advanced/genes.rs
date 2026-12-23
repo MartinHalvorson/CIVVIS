@@ -2942,6 +2942,14 @@ pub const GENES: &[Gene] = &[
     // and spread 5 times all game. After three held turns a spreader yields
     // only to a lethal blow for six turns. See `advanced/stalled_spreader.rs`.
     Gene { tag: "stalled-spreader-braves-the-march", field: "stalled_spreader_braves_the_march", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_spreader_braves_the_march, disable: AdvancedAi::disable_stalled_spreader_braves_the_march },
+    // A marching spreader scored every city again each turn and changed its
+    // target on 42% of turns, two thirds of them while the old one was still
+    // open. See `advanced/spreader_keeps_its_target.rs`.
+    Gene { tag: "spreader-keeps-its-target", field: "spreader_keeps_its_target", kind: Kind::OptIn, enable: AdvancedAi::enable_spreader_keeps_its_target, disable: AdvancedAi::disable_spreader_keeps_its_target },
+    // The corps walks as one group: 5.6 spreaders to 2.0 cities with 9.7
+    // open, and 72% of the charges more than the city needed. See
+    // `advanced/spreaders_share_out_the_targets.rs`.
+    Gene { tag: "spreaders-share-out-the-targets", field: "spreaders_share_out_the_targets", kind: Kind::OptIn, enable: AdvancedAi::enable_spreaders_share_out_the_targets, disable: AdvancedAi::disable_spreaders_share_out_the_targets },
     // The defence pass queues walls in a threatened city and the general pass
     // switches it straight back: "switches to amphitheater, displacing walls"
     // 50 times on the live journals, and 8 of the 10 cities lost unwalled at

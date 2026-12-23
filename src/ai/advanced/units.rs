@@ -295,10 +295,31 @@ impl AdvancedAi {
                     "planned-spread: an earlier order covers the observed pressure and another target needs us");
             }
         }
+        // `spreaders-share-out-the-targets`: nearer spreaders already on the
+        // march convert these.
+        if offensive && targets.len() > 1 {
+            let ids = targets.iter().map(|(_, _, id, _)| id.0);
+            let covered = self.cities_nearer_spreaders_cover(g, pid, uid, &religion, ids);
+            if !covered.is_empty() {
+                targets.retain(|(_, _, id, _)| !covered.contains(&id.0));
+                think!(self.journal(), Faith, Detail,
+                    "Spreader {} leaves {} cities to nearer spreaders", uid, covered.len();
+                    "spreaders-share-out-the-targets: their charges convert them with some to spare");
+            }
+        }
         targets.sort_by_shared(|left, right| right.cmp(left));
         // See `founder_home_targets` (`founder-converts-its-own-cities`): a
         // founder's spreader converts our own cities before any foreign one.
         self.founder_home_targets(g, pid, &religion, &mut targets, |(_, _, _, pos)| *pos);
+        // `spreader-keeps-its-target`: the city it already walks to, while open.
+        if let Some(index) = self.kept_spreader_target(
+            g,
+            pid,
+            uid,
+            targets.iter().map(|(reopens, _, _, pos)| (*reopens, *pos)),
+        ) {
+            targets[..=index].rotate_right(1);
+        }
         if offensive {
             if let Some(index) = self.native_apostle_foothold(
                 g,
@@ -380,14 +401,14 @@ impl AdvancedAi {
                 }
                 if let Some(decision) = picked_apostle {
                     if self.apply_apostle_march_decision(g, pid, uid, Some(decision)) {
-                        self.journal_spreader_march(g, uid, current, &sites, idx - 1);
+                        self.note_spreader_march(g, uid, current, &sites, idx - 1);
                         return true;
                     }
                     continue;
                 }
                 if let Some(next) = picked_field {
                     if self.base.path_move(g, pid, uid, next) {
-                        self.journal_spreader_march(g, uid, current, &sites, idx - 1);
+                        self.note_spreader_march(g, uid, current, &sites, idx - 1);
                         return true;
                     }
                     continue;
@@ -395,7 +416,7 @@ impl AdvancedAi {
                 break;
             }
             if self.base.step_toward_range(g, pid, uid, target, 1) {
-                self.journal_spreader_march(g, uid, current, &sites, idx);
+                self.note_spreader_march(g, uid, current, &sites, idx);
                 return true;
             }
             idx += 1;
@@ -412,12 +433,13 @@ impl AdvancedAi {
         self.religion_seat_spreader_charts(g, pid, uid, &religion, offensive)
     }
 
-    /// Say which city a spreader walks to, its place in the target order, and
-    /// how near the nearest target was. Nothing else records the choice.
-    fn journal_spreader_march(&self, g: &Game, uid: u32, from: Pos, sites: &[Pos], picked: usize) {
+    /// Remember the city a spreader walks to, and journal it with its place in
+    /// the target order and how near the nearest target was.
+    fn note_spreader_march(&self, g: &Game, uid: u32, from: Pos, sites: &[Pos], picked: usize) {
         let Some(&target) = sites.get(picked) else {
             return;
         };
+        self.remember_spreader_target(g, uid, target);
         think!(self.journal(), Faith, Detail,
             "Spreader {} at {:?} walks to {}", uid, from,
             g.city_at(target).map_or_else(|| "a city".to_string(), |city| g.cities[&city].name.clone());

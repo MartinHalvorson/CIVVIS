@@ -2388,6 +2388,12 @@ impl AdvancedAi {
         /// Opt-in gene `stalled-spreader-braves-the-march`; see
         /// [`Self::stalled_spreader_braves_the_march`].
         stalled_spreader_braves_the_march => enable_stalled_spreader_braves_the_march, disable_stalled_spreader_braves_the_march;
+        /// Keep a marching spreader on its city; see
+        /// [`Self::spreader_keeps_its_target`].
+        spreader_keeps_its_target => enable_spreader_keeps_its_target, disable_spreader_keeps_its_target;
+        /// Share the open cities out between the marching spreaders; see
+        /// [`Self::spreaders_share_out_the_targets`].
+        spreaders_share_out_the_targets => enable_spreaders_share_out_the_targets, disable_spreaders_share_out_the_targets;
         /// Opt-in gene `defence-holds-under-fire`; see
         /// [`Self::defence_holds_under_fire`].
         defence_holds_under_fire => enable_defence_holds_under_fire, disable_defence_holds_under_fire;
