@@ -19,9 +19,11 @@
 //! - *Opinion* ([`opinion`]): a drawn part that follows the live spread by
 //!   turns since contact, plus what our seat did (Delegation +3, Embassy +5,
 //!   Open Borders granted +3, declared friendship +8).
-//! - *State* ([`next_mood`]): the live chance per turn of each change. Contact
-//!   is Neutral for one turn; at -5 or better about half warm, at -6 or worse
-//!   nearly all turn Unfriendly, and stay so until +10. RHAI's own rule is in
+//! - *State* ([`next_mood`]): the live chance per turn of each change. A rival
+//!   meets us Neutral. In 59% of contacts ([`WINDOW`]) the seat has time for a
+//!   Delegation and an ask; in the rest the rival makes up its mind first. At
+//!   -5 or better about half then warm, at -6 or worse nearly all turn
+//!   Unfriendly, and stay so until +10. RHAI's own rule is in
 //!   its `RH_Diplomacy.xml` (`DiplomaticStateTransitions`).
 //! - *Friendship*: only our seat asks; the answer is drawn by state
 //!   ([`accepts`]).
@@ -39,7 +41,7 @@
 //! **Not modelled:** Gold gifts (no simulated seat sends one to a rival), first
 //! impressions by leader, agendas, and grievances: the drawn part stands for
 //! them all, so conduct that angers RHAI does not anger these chairs.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use civvis::game::{Action, Game};
 use serde::{Deserialize, Serialize};
@@ -51,6 +53,16 @@ use super::rival_war_pace::{keyed_roll, reach};
 const STEP_SALT: u64 = 0x4D4F_4F44_5354_4550;
 const ANSWER_SALT: u64 = 0x4D4F_4F44_414E_5357;
 const OPINION_SALT: u64 = 0x4D4F_4F44_4F50_494E;
+const WINDOW_SALT: u64 = 0x4D4F_4F44_5749_4E44;
+
+/// The share of contacts that leave our seat time to act on a Neutral rival.
+/// Live, our Delegation stood within three turns of 135 of 227 contacts, and
+/// once the rival was colder it landed in 4 of about 6,000 rival-turns.
+const WINDOW: f64 = 0.59;
+/// Turns an open window lasts. A live turn has several decision frames; a
+/// simulated one has one, and the seat sends its Delegation in one and asks
+/// for the friendship in the next.
+const WINDOW_TURNS: u32 = 2;
 
 /// Turns a live rival's denouncement stands (`denounce_time_limit` on the
 /// export); the engine's own runs 15 at Online.
@@ -243,6 +255,12 @@ pub fn next_mood(mood: Mood, contact: bool, opinion: f64, roll: f64) -> Mood {
     mood
 }
 
+/// Whether a chair that met `seat` on turn `met` still waits for its first
+/// Delegation and ask ([`WINDOW`]).
+fn window_open(g: &Game, seed: u64, chair: usize, seat: usize, met: u32) -> bool {
+    g.turn < met + WINDOW_TURNS && keyed_roll(seed, 0, chair, seat, WINDOW_SALT) < WINDOW
+}
+
 /// The chance a chair in `mood` accepts our friendship. Live, 170 answers:
 /// Friendly 53 of 65; Neutral 5 of 36 at -6 or worse and 11 of 23 above; a
 /// renewal 46 of 46. An Unfriendly rival is never asked live.
@@ -304,6 +322,8 @@ pub fn turn_chance(g: &Game, chair: usize, seat: usize, mood: Mood, pct: u32) ->
 #[derive(Clone, Debug, Default)]
 pub struct Moods {
     met: BTreeMap<usize, u32>,
+    /// The seats this chair has made up its mind about since contact.
+    judged: BTreeSet<usize>,
     mood: BTreeMap<usize, Mood>,
     /// The turn each lapsed friendship was last seen standing.
     friends_on: BTreeMap<usize, u32>,
@@ -346,7 +366,6 @@ impl Moods {
                 self.publish(g, chair, seat, Mood::Neutral);
                 continue;
             }
-            let contact = !self.met.contains_key(&seat);
             let met = *self.met.entry(seat).or_insert(g.turn);
             let opinion = opinion(g, seed, chair, seat, met);
             let (struck, refused) = self.answer(g, chair, seat, seed, opinion);
@@ -364,9 +383,16 @@ impl Moods {
                     Mood::War | Mood::Denounced => return Mood::Unfriendly,
                     mood => mood,
                 };
+                let contact = !self.judged.contains(&seat);
+                if contact && window_open(g, seed, chair, seat, met) {
+                    return Mood::Neutral;
+                }
                 let roll = keyed_roll(seed, g.turn, chair, seat, STEP_SALT);
                 next_mood(before, contact, opinion, roll)
             });
+            if !window_open(g, seed, chair, seat, met) {
+                self.judged.insert(seat);
+            }
             let mood = if mood == Mood::Denounced && held.is_none() {
                 self.denounce(g, chair, seat)
             } else {
@@ -431,11 +457,21 @@ impl Moods {
     }
 
     /// The end of the chair's turn: publish what its own turn changed (a war,
-    /// a peace, a denouncement of its own).
-    pub fn settle(&mut self, g: &mut Game, chair: usize, seats: &[usize]) {
+    /// a peace, a denouncement of its own), and make up its mind about a seat it
+    /// has just met where the contact leaves that seat no time.
+    pub fn settle(&mut self, g: &mut Game, chair: usize, seats: &[usize], seed: u64) {
         for &seat in seats {
             if let Some(held) = standing(g, chair, seat) {
                 self.publish(g, chair, seat, held);
+            } else if seat != chair && g.has_met(chair, seat) && !self.met.contains_key(&seat) {
+                self.met.insert(seat, g.turn);
+                if !window_open(g, seed, chair, seat, g.turn) {
+                    self.judged.insert(seat);
+                    let opinion = opinion(g, seed, chair, seat, g.turn);
+                    let roll = keyed_roll(seed, g.turn, chair, seat, STEP_SALT);
+                    let mood = next_mood(Mood::Neutral, true, opinion, roll);
+                    self.publish(g, chair, seat, mood);
+                }
             }
         }
     }
@@ -473,7 +509,8 @@ pub struct Opening {
 pub struct Contact {
     pub turn: u32,
     pub rival: usize,
-    /// Its opinion of the seat as that turn ended, where the field keeps one.
+    /// Its opinion of the seat as its first Neutral spell ended, where the
+    /// field keeps one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opinion: Option<f64>,
     /// The turn the two first stood as declared friends.
@@ -488,6 +525,8 @@ pub struct Census {
     /// The game's seed in a field whose chairs keep an opinion.
     opinions: Option<u64>,
     before: BTreeMap<(usize, usize), String>,
+    /// The pairs whose first Neutral spell has ended.
+    judged: BTreeSet<(usize, usize)>,
     rows: BTreeMap<usize, BTreeMap<String, MoodRow>>,
     openings: BTreeMap<usize, Vec<Opening>>,
     contacts: BTreeMap<usize, Vec<Contact>>,
@@ -510,22 +549,6 @@ impl Census {
                 self.before.remove(&(seat, chair));
                 continue;
             }
-            let contacts = self.contacts.entry(seat).or_default();
-            if !contacts.iter().any(|contact| contact.rival == chair) {
-                contacts.push(Contact {
-                    turn: g.turn,
-                    rival: chair,
-                    opinion: self
-                        .opinions
-                        .map(|seed| opinion(g, seed, chair, seat, g.turn)),
-                    friends: None,
-                });
-            }
-            if g.are_friends(chair, seat) {
-                for contact in contacts.iter_mut().filter(|c| c.rival == chair) {
-                    contact.friends.get_or_insert(g.turn);
-                }
-            }
             let state = if g.is_at_war(seat, chair) {
                 "WAR".to_string()
             } else {
@@ -535,7 +558,31 @@ impl Census {
                     .cloned()
                     .unwrap_or_else(|| g.relationship_state(chair, seat).to_ascii_uppercase())
             };
+            let contacts = self.contacts.entry(seat).or_default();
+            let known = contacts.iter().position(|contact| contact.rival == chair);
+            let at = known.unwrap_or_else(|| {
+                contacts.push(Contact {
+                    turn: g.turn,
+                    rival: chair,
+                    opinion: None,
+                    friends: None,
+                });
+                contacts.len() - 1
+            });
             let before = self.before.insert((seat, chair), state.clone());
+            let contact = &mut contacts[at];
+            if g.are_friends(chair, seat) {
+                contact.friends.get_or_insert(g.turn);
+            } else if known.is_none()
+                || (before.as_deref() == Some("NEUTRAL") && !self.judged.contains(&(seat, chair)))
+            {
+                contact.opinion = self
+                    .opinions
+                    .map(|seed| opinion(g, seed, chair, seat, contact.turn));
+            }
+            if state != "NEUTRAL" {
+                self.judged.insert((seat, chair));
+            }
             let Some(before) = before.filter(|before| before != "WAR") else {
                 continue;
             };
@@ -654,6 +701,38 @@ mod tests {
         };
         assert!((share(-5.0) - 0.044).abs() < 0.015, "{}", share(-5.0));
         assert!((share(-8.0) - 0.242).abs() < 0.03, "{}", share(-8.0));
+    }
+
+    #[test]
+    fn six_contacts_in_ten_leave_time_for_a_delegation_and_an_ask() {
+        let mut g = pair(30);
+        let open = (0..4_000)
+            .filter(|&seed| window_open(&g, seed, 1, 0, 30))
+            .count() as f64;
+        assert!((open / 4_000.0 - WINDOW).abs() < 0.03, "{open}");
+        // Which contacts, by a seed of each kind. Both rivals stand cold.
+        let cold = |open: bool| {
+            (0..4_000)
+                .find(|&seed| {
+                    window_open(&g, seed, 1, 0, 30) == open && opinion(&g, seed, 1, 0, 30) < -10.0
+                })
+                .expect("fixture: a seed of each kind")
+        };
+        let (open, shut) = (cold(true), cold(false));
+        // A shut one has judged us by the end of the turn it met us on.
+        let mut moods = Moods::default();
+        moods.settle(&mut g, 1, &[0], shut);
+        assert_eq!(moods.toward(0), Mood::Unfriendly);
+        // An open one holds Neutral for two of the seat's turns, then judges.
+        let mut moods = Moods::default();
+        moods.settle(&mut g, 1, &[0], open);
+        assert_eq!(moods.toward(0), Mood::Neutral);
+        g.turn = 31;
+        moods.begin(&mut g, 1, &[0], open);
+        assert_eq!(moods.toward(0), Mood::Neutral);
+        g.turn = 32;
+        moods.begin(&mut g, 1, &[0], open);
+        assert_ne!(moods.toward(0), Mood::Neutral);
     }
 
     #[test]

@@ -489,7 +489,7 @@ impl Ai for PacedSeat {
         // `EndTurn`); its pending offers to the seat are still on the table.
         if let Some(pace) = &self.pace {
             if pace.moods {
-                self.moods.settle(g, pid, &pace.targets);
+                self.moods.settle(g, pid, &pace.targets, pace.seed);
             }
             let before = g.pending_deals.len();
             let befriends = pace.befriends();
