@@ -1274,6 +1274,63 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 prints the five largest of each build and warns when one is over 160 KB
 (`CIVVIS_WASM_FUNCTION_MAX_KB`).
 
+## The engine is compiled from a record of games (2026-12-22)
+
+On a slow computer the engine is what a turn waits for: at a quarter of an M5
+Max a late turn is over half a second of it, more than all the page draws.
+Its profile is flat (the largest function is 2%), so there is no one thing left
+to make faster. What was left is how it is compiled: LLVM decides which calls
+to open up in place, and which code to keep small, without knowing what runs.
+
+**The change.** Once a day `engine-profile-auto-daily` compiles the engine with
+a counter on every branch, plays two watched games in it and keeps the record
+(`tools/engine_profile.py`). `beta/publish.sh` compiles each lane's engine from
+the newest one. A record says how often and never what, so the games are the
+same; a function that changed since it was made is compiled as it always was.
+With no record, or one another compiler made, the engine is built without.
+
+Played in Node to turn 165 of the front page's world, both engines at once so
+that the host's load fell on both, three games twice (none of them a game the
+record was made of), the middle difference:
+
+| | without | with a record |
+|---|---|---|
+| the engine's own time | 13.2 to 16.7 s | -7.0% |
+| of turns 120 to 165 | | -6.7% |
+| processor cycles of everything, the browser's compiling included | | -4.8% |
+| module, before `wasm-opt` | 23.7 MB | 20.6 MB |
+| same games | | yes, all six |
+
+A record need not be fresh. One made of a revision 118 engine commits newer
+than the engine compiled from it (three days, 13,000 lines) still gave -5.3% of
+the engine's time and -2.4% of all cycles, in the same six pairs.
+
+What was tried on the way, against the engine without a record:
+
+| | engine's time | all cycles |
+|---|---|---|
+| LLVM's own settings | -5.1% | +10.2% |
+| a hot call opened up to an ordinary call's size | -5.6% | +6.1% |
+| and LLVM's weighing of time against code switched off | -1.8% | -2.2% |
+| **and the time weighed once, not eight times (kept)** | **-7.0%** | **-4.8%** |
+
+With a record LLVM opens up a hot call whenever eight times the time saved is
+worth the code, whatever the size: functions of 220 to 300 KB, which a browser
+compiles whole.
+
+Tried and left out:
+
+- A record from the native program (`civvis site-bench`) for the browser's
+  engine. Its functions have another shape on a 64-bit computer: 23% of the
+  record's weight fitted.
+- Short copies done in the engine. The engine copies memory 279,000 times a
+  turn, nine in ten of them under 128 bytes, and each is a call out of
+  WebAssembly. One function doing the short ones, put in place of every
+  `memory.copy` of the finished module: 0.9% in six of six pairs. Not worth a
+  step that rewrites the module.
+- The browser's threshold for optimising a function, from 13 million down to
+  200,000: no difference, so little of the time is spent in unoptimised code.
+
 ## A first map was built as a tree to be written out once (2026-12-22)
 
 A page that holds no map is sent all 3,242 tiles, about 2.3 of the 2.5 MB of
@@ -2249,3 +2306,37 @@ these were tried or worked out, and left out:
 
 `beta/globe_patches_test.py` turns a globe of 900 tiles through 400 random turns
 and flicks, and asks each time that every tile on this side is as it is now.
+
+## A phone opens on the map (2026-12-22)
+
+Operator, on civvis.ai on a phone: "with limited screen real estate, maybe we
+want to sometimes hide some menus?" Upright, the standings and the victory
+tracker covered the top 340 of 844 pixels. On its side the deck was open and the
+map had a third of the screen. No control in sight was 44 pixels both ways, and
+the map was drawn at three pixels to a point.
+
+A phone (`CIVVIS_PHONE`: a coarse pointer, and a screen no more than 500 pixels
+the short way) now opens on the map alone, between a strip that says the turn
+and who leads and a bar of buttons. The standings, the victory tracker, the
+minimap and the deck each rise from the bar, one at a time, and are not built
+while they are away. The map is drawn at two pixels to a point, "2x" in
+Performance Options, where Native still draws every pixel the screen has. A game
+one plays, a framed page and `?display=dedicated` keep their arrangements.
+
+Measured at 390 by 844 and DPR 3 in Chrome on an M5 Pro, old and new at the same
+moment from pages served from disk, six windows of 4 s at 2 turns/s (the middle
+one, as a share of one core):
+
+| | before | after |
+|---|---|---|
+| the page's own work | 23.0% | 11.8% |
+| the page's process | 62.5% | 48.5% |
+| the GPU's process | 32.0% | 18.5% |
+| map canvas, pixels | 1.78 million | 1.32 million |
+
+The canvas is smaller though the map has 1.7 times the height it had. At Max
+speed both played some 37 turns in 4 s, near 60 frames a second. That is a
+phone's size and not a phone: heat, battery and a phone's own GPU are unmeasured.
+
+`beta/phone_page_test.py` opens the page at three phones' sizes and works it by
+touch.

@@ -44,6 +44,12 @@ runs:
     # main" against "new main plus this pull request": what another pull
     # request cost or saved was read as this one's, and a change to
     # documentation was measured because somebody else's Rust had landed.
+    #
+    # Without file contents (`--filter=blob:none`): the next step compares
+    # names, which takes the two trees alone. A plain `--depth=1` fetch
+    # brought the whole 1.9 GB tree again, 51-81 s in each of two jobs on
+    # every push, to list a few paths. When there is something to measure,
+    # `git checkout` of the baseline asks for the files that differ.
     - name: Fetch pinned paired-cost baseline
       id: base
       shell: bash -e {0}
@@ -54,7 +60,7 @@ runs:
         candidate="$(git rev-parse HEAD)"
         baseline="$(python3 tools/ci_merged_base.py \
           --event-base "$CIVVIS_BASE_SHA" --event-head "$CIVVIS_HEAD_SHA")"
-        git fetch --no-tags --depth=1 origin "$baseline"
+        git fetch --no-tags --depth=1 --filter=blob:none origin "$baseline"
         test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$baseline"
         test "$(git rev-parse HEAD)" = "$candidate"
         echo "sha=$baseline" >> "$GITHUB_OUTPUT"
@@ -70,7 +76,9 @@ runs:
       run: |
         # Compare the actual build inputs, not an ancestry query across a
         # deliberately shallow boundary. The paired builds use these trees.
-        changed="$(git diff --name-only "$BASELINE" HEAD)"
+        # `--no-renames`: looking for renames reads file contents, and it
+        # would list a file moved out of `src/` only where it went.
+        changed="$(git diff --name-only --no-renames "$BASELINE" HEAD)"
         if printf '%s\n' "$changed" | grep -qE '^(src/|data/|Cargo\.toml$|Cargo\.lock$|tools/speed_ab\.py$|tools/ci_merged_base\.py$|\.github/workflows/speed\.yml$|\.github/actions/paired-cost-scope/)'; then
           echo "measure=true" >> "$GITHUB_OUTPUT"
         else
