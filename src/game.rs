@@ -561,7 +561,10 @@ mod great_commanders;
 pub use great_commanders::{GreatCommander, Leads};
 /// Leaders' own Combat Strength. See `game/leader_combat.rs`.
 mod leader_combat;
+/// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
+mod previewed_cards;
 pub use combat_forecast::CombatForecast;
+pub use previewed_cards::PreviewedCard;
 /// Combat ledger: units each player killed and lost in combat, civilians it
 /// took and lost. See `game/combat_ledger.rs`.
 mod combat_ledger;
@@ -11140,6 +11143,9 @@ pub struct HostMirror {
     /// install). Read only by the opt-in `person-units-threaten-civilians`.
     /// Empty in native CIVVIS games and on every single-player board.
     pub observed_person_rivals: Arc<BTreeSet<usize>>,
+    /// The policy cards the live host's previews last showed each rival to
+    /// hold. Empty in native CIVVIS games.
+    pub observed_rival_cards: Arc<BTreeSet<(usize, PreviewedCard)>>,
     /// Hotseat: the met rival seats another CIVVIS seat of the same table
     /// plays, as the live host's export marks them (`rivals[].fellow_seat`,
     /// written only on a hotseat install from `HotseatSeats`). The table
@@ -12356,6 +12362,8 @@ struct GameSer {
     observed_rival_wars: BTreeSet<(usize, usize)>,
     #[serde(default)]
     observed_person_rivals: BTreeSet<usize>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    observed_rival_cards: BTreeSet<(usize, PreviewedCard)>,
     #[serde(default)]
     observed_fellow_seats: BTreeSet<usize>,
     #[serde(default)]
@@ -12674,6 +12682,7 @@ impl From<GameSer> for Game {
                 observed_score: Arc::new(s.observed_score),
                 observed_rival_wars: Arc::new(s.observed_rival_wars),
                 observed_person_rivals: Arc::new(s.observed_person_rivals),
+                observed_rival_cards: Arc::new(s.observed_rival_cards),
                 observed_fellow_seats: Arc::new(s.observed_fellow_seats),
                 observed_city_palaces: Arc::new(s.observed_city_palaces),
                 observed_city_religion_markers: Arc::new(s.observed_city_religion_markers),
@@ -12928,6 +12937,7 @@ impl From<Game> for GameSer {
             observed_score: Arc::unwrap_or_clone(host.observed_score),
             observed_rival_wars: Arc::unwrap_or_clone(host.observed_rival_wars),
             observed_person_rivals: Arc::unwrap_or_clone(host.observed_person_rivals),
+            observed_rival_cards: Arc::unwrap_or_clone(host.observed_rival_cards),
             observed_fellow_seats: Arc::unwrap_or_clone(host.observed_fellow_seats),
             observed_city_palaces: Arc::unwrap_or_clone(host.observed_city_palaces),
             observed_city_religion_markers: Arc::unwrap_or_clone(
@@ -13518,6 +13528,7 @@ impl Game {
                 observed_score: Arc::new(BTreeMap::new()),
                 observed_rival_wars: Arc::new(BTreeSet::new()),
                 observed_person_rivals: Arc::new(BTreeSet::new()),
+                observed_rival_cards: Arc::new(BTreeSet::new()),
                 observed_fellow_seats: Arc::new(BTreeSet::new()),
                 observed_city_palaces: Arc::new(BTreeMap::new()),
                 observed_city_religion_markers: Arc::new(BTreeSet::new()),

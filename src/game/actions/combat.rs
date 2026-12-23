@@ -170,9 +170,7 @@ impl Game {
             }
         }
         bonus += self.visibility_combat_bonus(u.owner, opponent.owner);
-        if self.of_another_religion(u.owner, opponent.owner) {
-            bonus += self.policy_effect(u.owner, crate::name!("different_religion_combat"));
-        }
+        bonus += self.wars_of_religion_strength(u.owner, opponent.owner);
         // Cyber Warfare: CYBER_WARFARE_INFO_FUTURE_BUFF, +10 against a
         // civilization in the Information Era or later.
         if self.player_era(opponent.owner) >= 7 {

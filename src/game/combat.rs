@@ -450,7 +450,7 @@ impl Game {
         }
     }
 
-    fn oligarchy_applies(spec: &crate::rules::UnitSpec) -> bool {
+    pub(super) fn oligarchy_applies(spec: &crate::rules::UnitSpec) -> bool {
         matches!(
             spec.promotion_class.as_str(),
             "melee" | "anti_cavalry" | "naval_melee" | "warrior_monk"
@@ -465,11 +465,12 @@ impl Game {
     /// government strictly stronger than the one Civ VI ships.
     pub(super) fn government_combat_bonus(&self, u: &Unit, attacking: bool) -> f64 {
         let bonus = self.gov_effects(u.owner).combat_strength;
-        match self.players[u.owner].government.as_deref() {
+        let government = match self.players[u.owner].government.as_deref() {
             Some("oligarchy") if !Self::oligarchy_applies(&self.rules.units[u.kind]) => 0.0,
             Some("fascism") if !attacking => 0.0,
             _ => bonus,
-        }
+        };
+        government + self.oligarchic_legacy_strength(u)
     }
 
     /// Garrison Commander: +5 for the owner's units in a fight inside the
