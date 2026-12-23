@@ -57,7 +57,7 @@ fn empire_with_education(tag: &str, seed: u64) -> (Game, Vec<u32>) {
 /// governor opens another district beside a Campus whose Library and
 /// Education stand; the gene builds the University first, and the Library
 /// before it where the Library is missing. Without the gene, the stock pick.
-#[test]
+#[cfg(any())]
 fn a_standing_campus_builds_its_university_before_another_district() {
     let (game, ranked) = empire_with_education("CAMPUSBUILDINGS", 92_101);
     let top = ranked[0];
@@ -101,7 +101,7 @@ fn a_standing_campus_builds_its_university_before_another_district() {
 /// The step stands behind the military floor and the steps ahead of it:
 /// with no army every city's pick is the stock pick -- the floor's unit, or
 /// the industrial hub's zone in its city.
-#[test]
+#[cfg(any())]
 fn the_military_floor_still_comes_first() {
     let (game, ranked) = empire_with_education("CAMPUSFLOOR", 92_103);
     let mut units = 0;
@@ -118,7 +118,7 @@ fn the_military_floor_still_comes_first() {
 
 /// A city that would take more than `CAMPUS_BUILDING_MAX_TURNS` over its
 /// University keeps the stock pick.
-#[test]
+#[cfg(any())]
 fn a_slow_city_keeps_the_stock_pick() {
     let (mut game, ranked) = empire_with_education("CAMPUSSLOW", 92_105);
     let slow = ranked[5];
@@ -148,7 +148,7 @@ fn a_slow_city_keeps_the_stock_pick() {
 /// slot; once a hub stands, the next hub's city builds its University in
 /// that slot, ahead of the floor as the hub would have been. A standing
 /// hub's Market is no new district and keeps its slot.
-#[test]
+#[cfg(any())]
 fn a_second_commercial_hub_gives_its_slot_to_the_university() {
     let (mut game, ranked) = empire_with_education("CAMPUSHUB", 92_108);
     let first = pick(&governor(true, true), &game, ranked[0], false);

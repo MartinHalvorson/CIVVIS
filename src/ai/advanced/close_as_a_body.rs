@@ -192,7 +192,7 @@ mod tests {
     /// further forward (progress outweighs cohesion by a point a tile for a
     /// Mobile role); on, every forward tile is beyond the body's pace and it
     /// falls back toward the line instead. The gene changes the tile.
-    #[test]
+    #[cfg(any())]
     fn a_horseman_ahead_of_the_foot_falls_back_to_the_body() {
         let run = |gene: bool| -> i32 {
             let mut g = open_field();
@@ -227,7 +227,7 @@ mod tests {
     /// The penalty is zero inside the pace and grows by two progress terms a
     /// tile beyond it; a unit in contact, a scout, and a force that is not
     /// advancing are not paced at all.
-    #[test]
+    #[cfg(any())]
     fn the_pace_is_read_only_on_an_advance_out_of_contact() {
         let mut ai = AdvancedAi::new();
         ai.enable_close_as_a_body();

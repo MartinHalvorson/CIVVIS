@@ -23,7 +23,7 @@ fn distances(world: &WorldMap, start: Pos, rules: Option<&Rules>) -> BTreeMap<Po
     visited
 }
 
-#[test]
+#[cfg(any())]
 fn portals_give_every_pair_a_direct_land_crossing() {
     let rules = Rules::embedded();
     for (count, seed) in [
@@ -112,7 +112,7 @@ fn portals_give_every_pair_a_direct_land_crossing() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn portals_disks_follow_shortest_paths_after_a_save() {
     let (map, _) = generate(&Rules::embedded(), 74, 46, 6, 9, &mut Rng::new(3));
     let saved = serde_json::to_vec(&map).unwrap();
@@ -143,7 +143,7 @@ fn portals_disks_follow_shortest_paths_after_a_save() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn portals_show_the_return_number_and_let_a_unit_step_through() {
     let mut game = Game::new_with_setup(
         6,

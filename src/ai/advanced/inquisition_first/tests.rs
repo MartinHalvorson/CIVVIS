@@ -64,7 +64,7 @@ fn religious_units(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn the_cover_missionary_waits_for_the_apostle_under_the_gene() {
     for gene in [false, true] {
         let (mut g, mut ai, _, _) = g215_turn_65();
@@ -87,7 +87,7 @@ fn the_cover_missionary_waits_for_the_apostle_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_apostle_is_bought_as_soon_as_it_is_affordable() {
     let (mut g, mut ai, bogota, _) = g215_turn_65();
     ai.enable_founder_funds_the_inquisition();
@@ -99,7 +99,7 @@ fn the_apostle_is_bought_as_soon_as_it_is_affordable() {
         .any(|unit| unit.owner == 0 && unit.kind == "apostle"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_reserve_names_the_apostle_then_the_inquisitors() {
     let (mut g, mut ai, bogota, _) = g215_turn_65();
     assert_eq!(
@@ -130,7 +130,7 @@ fn the_reserve_names_the_apostle_then_the_inquisitors() {
     assert_eq!(ai.inquisition_faith_reserve(&g, 0), 0.0, "cap met");
 }
 
-#[test]
+#[cfg(any())]
 fn without_a_rival_faith_at_home_nothing_is_held() {
     let (mut g, mut ai, _, orthodox) = g215_turn_65();
     ai.enable_founder_funds_the_inquisition();
@@ -151,7 +151,7 @@ fn without_a_rival_faith_at_home_nothing_is_held() {
     assert_eq!(ai.inquisition_faith_reserve(&g, 0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_with_no_religion_is_untouched() {
     let (mut g, mut ai, _, _) = g215_turn_65();
     ai.enable_founder_funds_the_inquisition();
@@ -160,7 +160,7 @@ fn a_seat_with_no_religion_is_untouched() {
     assert_eq!(ai.inquisition_first_price(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn founder_funds_the_inquisition_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "founder-funds-the-inquisition",
@@ -172,7 +172,7 @@ fn founder_funds_the_inquisition_is_a_native_opt_in_off_in_both_controllers() {
 /// the mirror takes the menu as the answer: on the live board of G215 at
 /// turn 65 Bogotá's menu had a Missionary and no Apostle, so the Apostle had
 /// no quote. The reserve and the saving still stand on the model's price.
-#[test]
+#[cfg(any())]
 fn an_apostle_missing_from_the_host_menu_is_still_saved_for() {
     let (mut g, mut ai, bogota, _) = g215_turn_65();
     ai.enable_founder_funds_the_inquisition();

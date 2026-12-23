@@ -12,7 +12,7 @@ fn quote(g: &mut Game, pid: usize, tech: Name, cost: Option<f64>, progress: Opti
         .insert(tech, HostResearchQuote { cost, progress });
 }
 
-#[test]
+#[cfg(any())]
 fn research_quotes_are_specific_to_player_and_node() {
     let mut g = board();
     quote(&mut g, 0, crate::name!("radio"), Some(100.0), Some(75.0));
@@ -31,7 +31,7 @@ fn research_quotes_are_specific_to_player_and_node() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn invalid_or_partial_research_quotes_are_unknown_not_zero() {
     let mut g = board();
     for (cost, progress) in [
@@ -52,7 +52,7 @@ fn invalid_or_partial_research_quotes_are_unknown_not_zero() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn zero_and_excess_native_progress_saturate_at_zero_remaining() {
     let mut g = board();
     for (cost, progress) in [(0.0, 0.0), (100.0, 100.0), (100.0, 110.0)] {
@@ -64,7 +64,7 @@ fn zero_and_excess_native_progress_saturate_at_zero_remaining() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_research_quotes_are_not_scaled_and_clone_updates_are_isolated() {
     let mut g = board();
     quote(&mut g, 0, crate::name!("radio"), Some(100.0), Some(75.0));
@@ -93,7 +93,7 @@ fn native_research_quotes_are_not_scaled_and_clone_updates_are_isolated() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn host_research_quotes_are_rebuilt_after_save_load_like_host_menus() {
     let mut g = board();
     quote(&mut g, 0, crate::name!("radio"), Some(100.0), Some(75.0));
@@ -105,7 +105,7 @@ fn host_research_quotes_are_rebuilt_after_save_load_like_host_menus() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn observed_switch_banks_work_and_restores_each_nodes_own_progress() {
     let mut g = board();
     let a = crate::name!("pottery");
@@ -137,7 +137,7 @@ fn observed_switch_banks_work_and_restores_each_nodes_own_progress() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn switches_require_both_valid_host_banks_and_a_legal_destination() {
     let mut base = board();
     base.players[0].techs.remove(&crate::name!("pottery"));

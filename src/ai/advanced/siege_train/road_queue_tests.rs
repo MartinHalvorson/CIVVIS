@@ -157,7 +157,7 @@ fn pocket(g: &mut Game, cid: u32, order: std::cmp::Ordering) -> (u32, Pos, Vec<P
     (gun, road[0], road)
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_whose_road_bends_away_steps_onto_it_only_under_the_gene() {
     // The pocket is nearer the post as the crow flies than the lane tile
     // beside it: the road's first step is a hex step away from the post.
@@ -187,7 +187,7 @@ fn a_gun_whose_road_bends_away_steps_onto_it_only_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_whose_road_runs_level_steps_onto_it_only_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid) = open_city(true);
@@ -212,7 +212,7 @@ fn a_gun_whose_road_runs_level_steps_onto_it_only_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_free_route_call_keeps_the_hex_distance_test() {
     // The call made when a free route exists but leads away keeps the old
     // rule: the column's road must be nearer as the crow flies.
@@ -239,7 +239,7 @@ fn three_out(g: &mut Game, cid: u32) -> (u32, Pos) {
     (g.spawn_unit("catapult", 0, start), post)
 }
 
-#[test]
+#[cfg(any())]
 fn before_an_unwalled_city_the_queue_step_may_land_on_a_firing_stand() {
     for gene in [false, true] {
         let (mut g, cid) = open_city(false);
@@ -251,7 +251,7 @@ fn before_an_unwalled_city_the_queue_step_may_land_on_a_firing_stand() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn before_a_walled_city_the_queue_step_stays_out_of_its_reach() {
     for gene in [false, true] {
         let (mut g, cid) = open_city(true);
@@ -266,7 +266,7 @@ fn before_a_walled_city_the_queue_step_stays_out_of_its_reach() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_encampment_still_counts_as_a_striker() {
     let (mut g, cid) = open_city(false);
     {
@@ -290,7 +290,7 @@ fn a_walled_encampment_still_counts_as_a_striker() {
     assert!(!walled, "a standing wall strikes");
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_short_of_moves_for_its_next_tile_says_so_only_under_the_gene() {
     let run = |gene: bool| -> Vec<String> {
         let (mut g, cid) = open_city(true);

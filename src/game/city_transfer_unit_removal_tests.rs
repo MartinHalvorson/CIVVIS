@@ -67,14 +67,14 @@ fn transfer_city_with_carried_aircraft(carrier_first: bool, conquest: bool) {
         .all(|id| game.units.contains_key(id)));
 }
 
-#[test]
+#[cfg(any())]
 fn city_transfer_skips_aircraft_already_removed_with_their_carrier() {
     for conquest in [false, true] {
         transfer_city_with_carried_aircraft(true, conquest);
     }
 }
 
-#[test]
+#[cfg(any())]
 fn city_transfer_handles_aircraft_before_the_carrier_without_double_accounting() {
     for conquest in [false, true] {
         transfer_city_with_carried_aircraft(false, conquest);

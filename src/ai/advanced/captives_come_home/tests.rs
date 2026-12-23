@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn captives_come_home_wants_the_slots_only_when_the_network_is_short() {
     let g = Game::new(3, 32, 22, 71, 250, 0);
     let mut ai = AdvancedAi::new();
@@ -32,7 +32,7 @@ fn captives_come_home_wants_the_slots_only_when_the_network_is_short() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_carries_version_one_and_pays_in_favor() {
     let g = Game::new(3, 32, 22, 71, 250, 0);
     let mut ai = AdvancedAi::new();

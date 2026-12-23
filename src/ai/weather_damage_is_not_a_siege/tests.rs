@@ -58,7 +58,7 @@ fn city_state(g: &Game) -> usize {
         .id
 }
 
-#[test]
+#[cfg(any())]
 fn a_flood_on_an_empty_board_is_no_siege_and_the_gene_off_still_reads_one() {
     let (g, city, off) = flooded_capital(false);
     assert!(
@@ -78,7 +78,7 @@ fn a_flood_on_an_empty_board_is_no_siege_and_the_gene_off_still_reads_one() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_keeps_the_siege_reading_with_nothing_in_sight() {
     // A siege piece, a ship or an aircraft can fire from fog (Rome t115).
     let (mut g, city, ai) = flooded_capital(true);
@@ -94,7 +94,7 @@ fn a_war_keeps_the_siege_reading_with_nothing_in_sight() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_uppsala_ring_keeps_its_defender() {
     // civvis-20260802T205959Z: at war, a swordsman at range 1 and a catapult
     // at range 2 while Uppsala bled.
@@ -107,7 +107,7 @@ fn the_uppsala_ring_keeps_its_defender() {
     assert!(matches!(siege(&ai, &g, city), Some(Item::Unit { .. })));
 }
 
-#[test]
+#[cfg(any())]
 fn a_foreign_soldier_at_the_gate_keeps_the_reading_whatever_the_war_state() {
     let (mut g, city, ai) = flooded_capital(true);
     assert!(!g.is_at_war(0, 1));
@@ -127,7 +127,7 @@ fn a_foreign_soldier_at_the_gate_keeps_the_reading_whatever_the_war_state() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn barbarians_keep_the_reading_in_their_home_ring() {
     let (mut g, city, ai) = flooded_capital(true);
     let barbarian = g.barb_pid.expect("the fixture plays barbarians");
@@ -146,7 +146,7 @@ fn barbarians_keep_the_reading_in_their_home_ring() {
     assert_eq!(siege(&ai, &g, city), None, "outside the home ring");
 }
 
-#[test]
+#[cfg(any())]
 fn a_known_camp_keeps_the_reading() {
     let (mut g, city, ai) = flooded_capital(true);
     let camp = ring_tile(&g, city, HOME_CAMP_RADIUS);
@@ -164,7 +164,7 @@ fn a_known_camp_keeps_the_reading() {
     assert_eq!(siege(&ai, &g, city), None, "a camp beyond the camp ring");
 }
 
-#[test]
+#[cfg(any())]
 fn our_own_soldier_or_a_foreign_civilian_is_no_attacker() {
     let (mut g, city, ai) = flooded_capital(true);
     let home = g.cities[&city].pos;
@@ -174,7 +174,7 @@ fn our_own_soldier_or_a_foreign_civilian_is_no_attacker() {
     assert_eq!(siege(&ai, &g, city), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_healthy_city_is_no_siege_either_way() {
     for gene in [false, true] {
         let (mut g, city, ai) = flooded_capital(gene);

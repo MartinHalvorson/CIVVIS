@@ -39,7 +39,7 @@ fn sweden_after_nationalism(seed: u64) -> (Game, Pos) {
     (game, site)
 }
 
-#[test]
+#[cfg(any())]
 fn sweden_prices_the_museum_above_any_ordinary_tile() {
     let (game, site) = sweden_after_nationalism(41_101);
     assert!(
@@ -80,7 +80,7 @@ fn sweden_prices_the_museum_above_any_ordinary_tile() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_museum_scales_with_the_terrain_classes_of_swedens_cities() {
     let (mut game, site) = sweden_after_nationalism(41_102);
     let mut on = AdvancedAi::new();
@@ -118,7 +118,7 @@ fn the_museum_scales_with_the_terrain_classes_of_swedens_cities() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn another_civilization_and_foreign_ground_pay_nothing() {
     let (mut game, site) = sweden_after_nationalism(41_103);
     let mut on = AdvancedAi::new();

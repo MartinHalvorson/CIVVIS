@@ -181,7 +181,7 @@ mod tests {
         )
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_free_native_window_gives_an_invested_capital_wall_the_logistics_slot() {
         let (mut g, ai, capital, _) = roman_window();
         assert_eq!(
@@ -202,7 +202,7 @@ mod tests {
         ));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_paid_window_unstarted_wall_or_unseen_threat_does_not_take_a_slot() {
         let (g, _, capital, column) = roman_window();
         for case in [

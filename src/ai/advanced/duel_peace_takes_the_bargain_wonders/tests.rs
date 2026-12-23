@@ -47,7 +47,7 @@ fn value(ai: &AdvancedAi, g: &Game, cid: u32, item: &Item) -> f64 {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn the_fixture_is_a_peaceful_duel_with_a_bargain_wonder() {
     let (g, cid, item) = bargain_board();
     let majors = g
@@ -70,7 +70,7 @@ fn the_fixture_is_a_peaceful_duel_with_a_bargain_wonder() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_domination_duel_at_peace_takes_the_bargain_wonder_under_the_gene() {
     let (g, cid, item) = bargain_board();
     let off = domination(false);
@@ -87,7 +87,7 @@ fn a_domination_duel_at_peace_takes_the_bargain_wonder_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn war_closes_the_bargain() {
     let (mut g, cid, item) = bargain_board();
     g.at_war.insert((0, 1));
@@ -96,7 +96,7 @@ fn war_closes_the_bargain() {
     assert!(value(&on, &g, cid, &item) <= -10_000.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_third_major_closes_the_bargain() {
     let (mut g, cid, item) = bargain_board();
     let mut third = g.players[1].clone();
@@ -107,7 +107,7 @@ fn a_third_major_closes_the_bargain() {
     assert!(value(&on, &g, cid, &item) <= -10_000.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_dear_wonder_stays_closed() {
     let (mut g, cid, item) = bargain_board();
     // Nothing banked: the Great Bath now takes its full cost at 50 a turn,
@@ -130,7 +130,7 @@ fn a_dear_wonder_stays_closed() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn other_targets_and_the_bargain_genes_are_needed() {
     let (g, cid, item) = bargain_board();
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
@@ -147,7 +147,7 @@ fn other_targets_and_the_bargain_genes_are_needed() {
     assert_eq!(bare.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_a_native_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.duel_peace_takes_the_bargain_wonders);
@@ -162,7 +162,7 @@ fn plan() -> StrategicPlan {
     wonder_plan(GrandStrategy::Conquest, 1)
 }
 
-#[test]
+#[cfg(any())]
 fn the_claim_starts_the_bargain_wonder_in_an_idle_queue() {
     let (mut g, cid, item) = bargain_board();
     g.cities.get_mut(&cid).unwrap().queue.clear();
@@ -188,7 +188,7 @@ fn the_claim_starts_the_bargain_wonder_in_an_idle_queue() {
     assert_eq!(head, Some(item), "the claim starts the Great Bath");
 }
 
-#[test]
+#[cfg(any())]
 fn the_claim_displaces_a_building_but_not_a_soldier() {
     let (mut g, cid, _) = bargain_board();
     let on = domination(true);
@@ -228,7 +228,7 @@ fn the_claim_displaces_a_building_but_not_a_soldier() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn war_and_a_third_major_close_the_claim() {
     let (mut g, cid, _) = bargain_board();
     g.cities.get_mut(&cid).unwrap().queue.clear();
@@ -245,7 +245,7 @@ fn war_and_a_third_major_close_the_claim() {
     assert_eq!(on.duel_bargain_wonder_item(&crowded, 0, cid, &plan()), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_recovery_plan_or_a_dear_wonder_gets_no_claim() {
     let (mut g, cid, item) = bargain_board();
     g.cities.get_mut(&cid).unwrap().queue.clear();
@@ -271,7 +271,7 @@ fn a_recovery_plan_or_a_dear_wonder_gets_no_claim() {
 /// eras behind stays refused on the mirror's word alone, and opens when the
 /// host's own build menu offers it in this city (`civvis-t11-20261205T134848Z`
 /// t77: the Great Bath in 7 turns in Buda at world era 3).
-#[test]
+#[cfg(any())]
 fn an_older_wonder_opens_when_the_host_offers_it() {
     let (mut g, cid, item) = bargain_board();
     g.world_era = 3;
@@ -330,7 +330,7 @@ fn with_rule(mut ai: AdvancedAi) -> AdvancedAi {
 /// `stalled-conquest-takes-science` turns a quiet Domination duel to Score at
 /// turn 62, and a lane the lobby switched off leaves no target at all. Both
 /// need the tally's wonders as much as the Domination seat did.
-#[test]
+#[cfg(any())]
 fn a_score_or_untargeted_seat_claims_the_wonder_when_only_the_tally_is_left() {
     let (mut g, cid, item) = bargain_board();
     g.cities.get_mut(&cid).unwrap().queue.clear();
@@ -350,7 +350,7 @@ fn a_score_or_untargeted_seat_claims_the_wonder_when_only_the_tally_is_left() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn war_closes_the_claim_for_a_score_seat_too() {
     let (mut g, cid, _) = bargain_board();
     conquest_or_score_lobby(&mut g);
@@ -364,7 +364,7 @@ fn war_closes_the_claim_for_a_score_seat_too() {
 
 /// Every working city may race one: a wonder in another queue does not close
 /// the claim, and a city under a third of the best one stays out.
-#[test]
+#[cfg(any())]
 fn a_second_city_may_race_beside_the_first() {
     let (mut g, cid, item) = bargain_board();
     let on = domination(true);

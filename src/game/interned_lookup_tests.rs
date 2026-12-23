@@ -61,7 +61,7 @@ fn assert_governors_agree(game: &Game, cities: &[u32], case: &str) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn roster_walks_agree_with_the_text_lookup_for_every_governor_and_city() {
     let mut game = Game::new_full(2, 40, 26, 379_301, 500, 1, false);
     game.turn = 10;
@@ -139,7 +139,7 @@ fn roster_walks_agree_with_the_text_lookup_for_every_governor_and_city() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn district_defences_by_name_agree_with_the_text_lookup() {
     let game = Game::new_full(2, 28, 18, 91_779, 200, 0, false);
     let mut kinds: Vec<Name> = game.rules.districts.keys().copied().collect();

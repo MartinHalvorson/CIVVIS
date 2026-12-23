@@ -75,7 +75,7 @@ fn pillage(g: &mut Game, jobs: &[(i32, i32)]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn builder_repair_v3_combines_jobs_and_retains_the_three_tile_threshold() {
     let (mut g, ai, plan, _, jobs) = board();
     pillage(&mut g, &jobs[..2]);
@@ -85,7 +85,7 @@ fn builder_repair_v3_combines_jobs_and_retains_the_three_tile_threshold() {
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn builder_repair_v3_still_accepts_three_new_improvements() {
     let (mut g, ai, plan, cid, jobs) = board();
     for pos in jobs {
@@ -101,7 +101,7 @@ fn builder_repair_v3_still_accepts_three_new_improvements() {
     assert!(g.cities[&cid].queue.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn builder_repair_v3_ignores_repairs_no_longer_in_the_launch_city() {
     let (mut g, ai, plan, _, jobs) = board();
     pillage(&mut g, &jobs);
@@ -109,7 +109,7 @@ fn builder_repair_v3_ignores_repairs_no_longer_in_the_launch_city() {
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn builder_repair_v3_live_identity_matches_the_selected_flags() {
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge_universe();

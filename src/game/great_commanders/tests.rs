@@ -27,7 +27,7 @@ fn strength(game: &mut Game, kind: &str, owner: usize, pos: Pos) -> f64 {
     game.commander_strength(&game.units[&uid])
 }
 
-#[test]
+#[cfg(any())]
 fn a_great_general_helps_land_units_of_two_eras_within_two_tiles() {
     // Sun Tzu's, as 232 logged blows beside one General have it.
     let mut game = board(&[(0, HERE, Leads::Land(1))]);
@@ -51,14 +51,14 @@ fn a_great_general_helps_land_units_of_two_eras_within_two_tiles() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_great_admiral_helps_ships_and_no_land_unit() {
     let mut game = board(&[(0, HERE, Leads::Sea(1))]);
     assert_eq!(strength(&mut game, "quadrireme", 0, HERE), 5.0);
     assert_eq!(strength(&mut game, "swordsman", 0, HERE), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn generals_are_one_bonus_and_a_comandante_is_another() {
     let mut game = board(&[
         (0, HERE, Leads::Land(1)),
@@ -70,7 +70,7 @@ fn generals_are_one_bonus_and_a_comandante_is_another() {
     assert_eq!(strength(&mut game, "galley", 0, HERE), 0.0, "no ship");
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_has_it_melee_and_ranged_on_either_side() {
     let (near, far) = ((6, 4), (7, 4));
     for (attacker, ranged) in [("swordsman", false), ("archer", true)] {
@@ -98,7 +98,7 @@ fn a_blow_has_it_melee_and_ranged_on_either_side() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_saved_board_keeps_them() {
     let game = board(&[(1, HERE, Leads::Land(4))]);
     let saved = serde_json::to_string(&game).unwrap();

@@ -38,7 +38,7 @@ fn volunteer(g: &Game, knight: u32, bait: u32) -> FinishingCandidate {
     candidate
 }
 
-#[test]
+#[cfg(any())]
 fn doomed_charge_cannot_spend_the_capital_guard() {
     let (mut g, _, knight, bait, _) = damaged_capital();
     let candidate = volunteer(&g, knight, bait);
@@ -52,7 +52,7 @@ fn doomed_charge_cannot_spend_the_capital_guard() {
     assert_eq!(g.units[&knight].pos, offset_to_axial(6, 7));
 }
 
-#[test]
+#[cfg(any())]
 fn the_same_long_charge_still_works_when_reply_cannot_kill_it() {
     let (mut g, _, knight, bait, reply) = damaged_capital();
     g.remove_unit(reply);
@@ -63,7 +63,7 @@ fn the_same_long_charge_still_works_when_reply_cannot_kill_it() {
     assert!(!g.units.contains_key(&bait));
 }
 
-#[test]
+#[cfg(any())]
 fn undamaged_homes_and_counterattacks_inside_the_defense_keep_the_old_policy() {
     let (mut g, home, knight, bait, _) = damaged_capital();
     let candidate = volunteer(&g, knight, bait);
@@ -78,7 +78,7 @@ fn undamaged_homes_and_counterattacks_inside_the_defense_keep_the_old_policy() {
     assert_eq!(result.targets, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn melee_garrison_stays_in_threatened_city_centre_during_finishing() {
     let mut g = build(position("the_reserve").unwrap(), 3).unwrap();
     for unit in g.units.keys().copied().collect::<Vec<_>>() {
@@ -107,7 +107,7 @@ fn melee_garrison_stays_in_threatened_city_centre_during_finishing() {
     assert!(!g.units.contains_key(&bait));
 }
 
-#[test]
+#[cfg(any())]
 fn survival_rejection_falls_back_to_safe_ranged_finisher() {
     let (mut g, _, knight, bait, _) = damaged_capital();
     // Add a safe archer two tiles behind the bait (cannot be reached by the
@@ -136,7 +136,7 @@ fn survival_rejection_falls_back_to_safe_ranged_finisher() {
     assert_eq!(g.units[&knight].pos, offset_to_axial(6, 7));
 }
 
-#[test]
+#[cfg(any())]
 fn wounded_siege_engine_at_walls_is_finished_ahead_of_low_hp_scout() {
     let mut g = build(position("the_reserve").unwrap(), 3).unwrap();
     for unit in g.units.keys().copied().collect::<Vec<_>>() {

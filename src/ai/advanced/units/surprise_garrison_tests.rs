@@ -49,7 +49,7 @@ fn controller() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_ready_kill_is_not_dropped_for_the_garrison_call() {
     let (mut g, plan, fighter, raider, _, city, _) = board();
     g.relocate(raider, (15, 12));

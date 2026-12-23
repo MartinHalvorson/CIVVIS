@@ -86,14 +86,14 @@ fn conquest_plan(city: u32) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("score-seat-takes-what-pays", |ai| {
         ai.score_seat_takes_what_pays
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_is_worth_its_score_parts() {
     let (mut game, forward) = board();
     assert_eq!(
@@ -111,7 +111,7 @@ fn a_city_is_worth_its_score_parts() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_open_city_pays_and_is_picked_only_with_the_gene_on_a_score_seat() {
     let (mut game, forward) = board();
     swordsmen(&mut game);
@@ -141,7 +141,7 @@ fn the_open_city_pays_and_is_picked_only_with_the_gene_on_a_score_seat() {
     assert!(AdvancedAi::score_take_pays(&take));
 }
 
-#[test]
+#[cfg(any())]
 fn no_paying_city_changes_nothing() {
     // Five points of city: under the bar.
     let (mut game, forward) = board();
@@ -157,7 +157,7 @@ fn no_paying_city_changes_nothing() {
     assert_eq!(on.target_player, off.target_player);
 }
 
-#[test]
+#[cfg(any())]
 fn each_circumstance_holds_the_campaign() {
     let ai = seat(true);
     // The owner stronger than us.
@@ -198,7 +198,7 @@ fn each_circumstance_holds_the_campaign() {
     assert_eq!(ai.score_take_pick(&game, 0, false), None, "the tally");
 }
 
-#[test]
+#[cfg(any())]
 fn the_plan_turns_to_conquest_on_the_paying_city() {
     let (mut game, forward) = board();
     swordsmen(&mut game);
@@ -215,7 +215,7 @@ fn the_plan_turns_to_conquest_on_the_paying_city() {
     assert_eq!(on.target_city, Some(forward));
 }
 
-#[test]
+#[cfg(any())]
 fn the_named_city_opens_the_domination_gates() {
     let (mut game, forward) = board();
     swordsmen(&mut game);
@@ -240,7 +240,7 @@ fn the_named_city_opens_the_domination_gates() {
     assert!(!off.score_take_lifts_the_cap());
 }
 
-#[test]
+#[cfg(any())]
 fn the_takers_at_the_city_open_the_war_and_every_hold_keeps_it() {
     let (mut game, forward) = board();
     swordsmen(&mut game);

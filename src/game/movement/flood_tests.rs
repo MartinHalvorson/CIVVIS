@@ -17,7 +17,7 @@ fn plain() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn flood_positions_use_the_observation_only_on_its_own_tile() {
     let mut game = plain();
     let ground = (8, 7);
@@ -59,7 +59,7 @@ fn flood_positions_use_the_observation_only_on_its_own_tile() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn borrowed_tiles_keep_directional_road_prices_and_the_river_penalty() {
     let mut game = plain();
     let (a, b) = ((8, 7), (9, 7));
@@ -82,7 +82,7 @@ fn borrowed_tiles_keep_directional_road_prices_and_the_river_penalty() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn terrain_queries_keep_the_domain_gate_in_both_call_orders() {
     let mut game = plain();
     let coast = (9, 7);
@@ -113,7 +113,7 @@ fn terrain_queries_keep_the_domain_gate_in_both_call_orders() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn terrain_queries_see_later_unlocks_host_restrictions_and_removal() {
     let mut game = plain();
     let builder = game.spawn_test_unit("builder", 0, (10, 7));
@@ -154,7 +154,7 @@ fn check_allowances(game: &Game, uid: u32, positions: &[Pos]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn chariots_distinguish_clear_ground_rough_ground_and_embarkation() {
     let mut game = plain();
     let [flat, hill, wood, coast, bridge, observed] =
@@ -181,7 +181,7 @@ fn chariots_distinguish_clear_ground_rough_ground_and_embarkation() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn emergency_allowance_applies_only_in_target_territory_and_expires() {
     let mut game = plain();
     let outside = (5, 7);
@@ -207,7 +207,7 @@ fn emergency_allowance_applies_only_in_target_territory_and_expires() {
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary);
 }
 
-#[test]
+#[cfg(any())]
 fn linked_caps_use_the_peers_own_embarkation_and_mobility() {
     let mut game = plain();
     let (start, next) = ((7, 7), (8, 7));

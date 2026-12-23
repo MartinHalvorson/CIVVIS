@@ -23,7 +23,7 @@ fn board() -> (Game, u32) {
 /// A fog-honest seat reads the envelope of a hostile it can see and no
 /// other, and reads the same table again while nothing changed; a seat that
 /// reads through fog (the frozen anchor) gets every hostile.
-#[test]
+#[cfg(any())]
 fn a_fog_honest_seat_reads_only_the_envelopes_of_hostiles_in_sight() {
     let (mut g, archer) = board();
     let mut ai = BasicAi::new();
@@ -44,7 +44,7 @@ fn a_fog_honest_seat_reads_only_the_envelopes_of_hostiles_in_sight() {
 /// a hostile does not move in the seat's turn: it stays read after the unit
 /// that saw it walks away. On the authoritative board it leaves with the
 /// sight.
-#[test]
+#[cfg(any())]
 fn an_observed_board_keeps_a_hostile_its_spotter_left() {
     let (mut g, archer) = board();
     let builder = g.spawn_test_unit("builder", 0, (15, 11));

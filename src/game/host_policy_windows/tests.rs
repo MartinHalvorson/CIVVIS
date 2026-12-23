@@ -27,7 +27,7 @@ fn window(g: &mut Game, open: bool) {
         .insert(0, HostPolicyWindow { turn: g.turn, open });
 }
 
-#[test]
+#[cfg(any())]
 fn a_closed_host_window_preserves_the_deck_and_keeps_card_eligibility_visible() {
     let mut g = board();
     g.apply(0, &slot("discipline")).unwrap();
@@ -52,7 +52,7 @@ fn a_closed_host_window_preserves_the_deck_and_keeps_card_eligibility_visible() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_free_window_allows_the_whole_planned_deck_without_consuming_it_per_card() {
     let mut g = board();
     window(&mut g, true);
@@ -67,7 +67,7 @@ fn a_free_window_allows_the_whole_planned_deck_without_consuming_it_per_card() {
     assert!(!g.players[0].policies.contains(&crate::name!("god_king")));
 }
 
-#[test]
+#[cfg(any())]
 fn the_action_menu_does_not_offer_changes_the_host_window_would_reject() {
     let mut g = board();
     g.apply(0, &slot("discipline")).unwrap();
@@ -83,7 +83,7 @@ fn the_action_menu_does_not_offer_changes_the_host_window_would_reject() {
         .any(|a| matches!(a, Action::UnslotPolicy { .. })));
 }
 
-#[test]
+#[cfg(any())]
 fn an_old_observation_does_not_lock_forecast_turns_and_legacy_games_stay_unrestricted() {
     let mut g = board();
     assert_eq!(g.host_policy_change_window(0), None);

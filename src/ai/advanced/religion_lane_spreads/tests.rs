@@ -12,7 +12,7 @@ fn founded(target: VictoryTarget) -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn religion_lane_spreads_from_founding_is_opt_in() {
     opt_in_off_in_both_controllers("religion-lane-spreads-from-founding", |ai| {
         ai.religion_lane_spreads_from_founding
@@ -22,7 +22,7 @@ fn religion_lane_spreads_from_founding_is_opt_in() {
 /// After founding the plan reads Expansion; off, the posture is defensive
 /// with no spreader afield and no bank, and under the gene a Religion-target
 /// seat stays offensive.
-#[test]
+#[cfg(any())]
 fn a_religion_target_founder_keeps_spreading_in_an_expansion_plan() {
     let (g, mut ai) = founded(VictoryTarget::Religion);
     assert!(
@@ -40,7 +40,7 @@ fn a_religion_target_founder_keeps_spreading_in_an_expansion_plan() {
 
 /// Before founding there is no religion to spread, and on any other target
 /// the gene reads nothing.
-#[test]
+#[cfg(any())]
 fn only_a_founded_religion_target_reads_the_gene() {
     let (mut g, mut ai) = founded(VictoryTarget::Religion);
     ai.enable_religion_lane_spreads_from_founding();

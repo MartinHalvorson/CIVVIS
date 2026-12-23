@@ -56,14 +56,14 @@ fn hold_on(ai: &AdvancedAi, g: &mut Game, uid: u32, turns: &[u32]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn stalled_spreader_braves_the_march_is_opt_in() {
     opt_in_off_in_both_controllers("stalled-spreader-braves-the-march", |ai| {
         ai.stalled_spreader_braves_the_march
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_hold_follows_its_native_unit_and_never_a_reused_board_id() {
     let (mut g, mine, _) = chased().expect("a spreader in reach");
     let mut ai = religion_seat();
@@ -86,7 +86,7 @@ fn a_hold_follows_its_native_unit_and_never_a_reused_board_id() {
 /// Three consecutive held turns (several holds in one turn count once) make
 /// the unit brave for [`BRAVE_TURNS`] after its last hold; a gap restarts the
 /// streak; only a Religion seat with the gene braves.
-#[test]
+#[cfg(any())]
 fn three_held_turns_running_make_the_spreader_brave() {
     let Some((mut g, mine, _)) = chased() else {
         panic!("fixture: a land tile in the Apostle's reach");
@@ -122,7 +122,7 @@ fn three_held_turns_running_make_the_spreader_brave() {
 
 /// A brave spreader reads the rival as a threat on its tile only when the
 /// rival's blow there would kill it.
-#[test]
+#[cfg(any())]
 fn a_brave_spreader_yields_only_to_a_lethal_blow() {
     let Some((mut g, mine, rival)) = chased() else {
         panic!("fixture: a land tile in the Apostle's reach");

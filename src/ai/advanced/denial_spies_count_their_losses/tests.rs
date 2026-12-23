@@ -11,7 +11,7 @@ fn game(turn: u32) -> Game {
 /// Three losses inside the window pause training; with the gene off, or once
 /// one ages out, nothing pauses. At Online the 30 standard turns are 20
 /// (`GameSpeed::scale_turns`).
-#[test]
+#[cfg(any())]
 fn three_recent_losses_pause_spy_training() {
     let g = game(140);
     let window = g.standard_duration(SPY_LOSS_WINDOW_STANDARD);

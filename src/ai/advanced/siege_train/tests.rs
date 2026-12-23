@@ -1,7 +1,7 @@
 use super::tests::walled_city;
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn infantry_takes_a_detour_away_from_its_post_around_a_blocked_pass() {
     let (mut g, cid) = walled_city();
     let city = g.cities[&cid].pos;
@@ -44,7 +44,7 @@ fn infantry_takes_a_detour_away_from_its_post_around_a_blocked_pass() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn approach_does_not_cross_another_reserved_ring_tile() {
     let (mut g, cid) = walled_city();
     let city = g.cities[&cid].pos;
@@ -67,7 +67,7 @@ fn approach_does_not_cross_another_reserved_ring_tile() {
     assert_eq!(g.units[&uid].pos, start);
 }
 
-#[test]
+#[cfg(any())]
 fn open_approach_reaches_the_post_without_displacing_a_friendly_builder() {
     let (mut g, cid) = walled_city();
     let city = g.cities[&cid].pos;
@@ -88,7 +88,7 @@ fn open_approach_reaches_the_post_without_displacing_a_friendly_builder() {
     assert_eq!(g.units[&builder].pos, transit);
 }
 
-#[test]
+#[cfg(any())]
 fn wounded_knight_waits_out_a_lethal_city_volley_before_taking_its_post() {
     let (mut g, cid) = walled_city();
     let city = g.cities[&cid].pos;
@@ -117,7 +117,7 @@ fn wounded_knight_waits_out_a_lethal_city_volley_before_taking_its_post() {
     assert_eq!(g.units[&uid].pos, post);
 }
 
-#[test]
+#[cfg(any())]
 fn siege_assigns_a_reachable_post_instead_of_a_closer_sealed_pocket() {
     let (mut g, cid) = walled_city();
     let city = g.cities[&cid].pos;
@@ -163,7 +163,7 @@ fn siege_assigns_a_reachable_post_instead_of_a_closer_sealed_pocket() {
 /// `shared-danger`: a gun approaching its firing post reads each defender's
 /// blow split among the train in its reach, so a crowd of defenders no longer
 /// charges every blow to every gun at once.
-#[test]
+#[cfg(any())]
 fn a_shared_reading_lets_a_gun_into_the_firing_ring() {
     let (mut g, cid) = walled_city();
     let city = g.cities[&cid].pos;

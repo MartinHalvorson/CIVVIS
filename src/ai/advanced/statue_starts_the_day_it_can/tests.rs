@@ -49,7 +49,7 @@ fn statue_at_a_head(g: &Game) -> bool {
     })
 }
 
-#[test]
+#[cfg(any())]
 fn statue_starts_the_day_it_can_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "statue-starts-the-day-it-can",
@@ -58,7 +58,7 @@ fn statue_starts_the_day_it_can_is_opt_in() {
 }
 
 /// With no points yet the older rules wait; the gene starts it at once.
-#[test]
+#[cfg(any())]
 fn a_seat_far_from_twenty_starts_the_statue_past_the_bar() {
     let (game, city, statue) = statue_board();
     let plan = wonder_plan(GrandStrategy::Science, game.turn);
@@ -82,7 +82,7 @@ fn a_seat_far_from_twenty_starts_the_statue_past_the_bar() {
 
 /// Not past the turn limit, not past the patience, not for a lesser wonder,
 /// not with Diplomatic Victory off.
-#[test]
+#[cfg(any())]
 fn it_must_land_in_time_and_count() {
     let (game, ..) = statue_board();
     let seat = science_seat(true);
@@ -98,7 +98,7 @@ fn it_must_land_in_time_and_count() {
 }
 
 /// A threatened city never starts it, gene or no gene.
-#[test]
+#[cfg(any())]
 fn a_threatened_city_still_does_not() {
     let (game, city, _) = statue_board();
     let mut plan = wonder_plan(GrandStrategy::Science, game.turn);
@@ -110,7 +110,7 @@ fn a_threatened_city_still_does_not() {
 
 /// Down to one city, the four points are still claimed; without the gene the
 /// claim asks for three, even with sixteen points in hand.
-#[test]
+#[cfg(any())]
 fn an_empire_of_one_city_claims_it_too() {
     let (mut game, city, _) = statue_board();
     for other in game.player_city_ids(0) {

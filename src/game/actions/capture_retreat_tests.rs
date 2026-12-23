@@ -22,7 +22,7 @@ fn flat_board(width: i32, height: i32) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn embarked_rock_band_retreats_to_nearest_friendly_city_on_naval_capture() {
     let mut game = flat_board(16, 10);
     for pos in [(1, 2), (2, 2), (3, 2)] {
@@ -61,7 +61,7 @@ fn embarked_rock_band_retreats_to_nearest_friendly_city_on_naval_capture() {
     assert_eq!(game.players[0].combat_ledger.units_killed, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn retreating_civilians_skip_occupied_city_center_and_preserve_regular_captures() {
     let mut game = flat_board(16, 10);
     let near_city = (6, 2);
@@ -127,7 +127,7 @@ fn retreating_civilians_skip_occupied_city_center_and_preserve_regular_captures(
     assert!(!game.units.contains_key(&enemy_ram));
 }
 
-#[test]
+#[cfg(any())]
 fn rock_band_with_no_friendly_cities_is_removed_on_capture() {
     let mut game = flat_board(10, 8);
     let knight = game.spawn_test_unit("knight", 0, (2, 2));

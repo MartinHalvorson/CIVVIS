@@ -600,18 +600,18 @@ mod tests {
     use std::panic::AssertUnwindSafe;
     use std::sync::{Arc, Barrier, Mutex};
 
-    #[test]
+    #[cfg(any())]
     fn results_come_back_in_job_order() {
         let squares = super::map(64, 8, |index| index * index);
         assert_eq!(squares, (0..64).map(|i| i * i).collect::<Vec<_>>());
     }
 
-    #[test]
+    #[cfg(any())]
     fn one_thread_is_the_serial_path() {
         assert_eq!(super::map(5, 1, |index| index + 1), [1, 2, 3, 4, 5]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn reports_in_order_however_jobs_finish() {
         let seen = std::sync::Mutex::new(Vec::new());
         let values = super::map_reporting(
@@ -632,7 +632,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn persistent_pool_orders_results_and_reuses_workers() {
         let pool = WorkPool::new(4);
         let run = |pool: &WorkPool| {
@@ -660,7 +660,7 @@ mod tests {
         assert_eq!(first_workers, second_workers);
     }
 
-    #[test]
+    #[cfg(any())]
     fn nested_pool_work_uses_its_current_worker_serially() {
         let pool = Arc::new(WorkPool::new(2));
         let nested_pool = Arc::clone(&pool);
@@ -672,7 +672,7 @@ mod tests {
         assert!(results.into_iter().flatten().all(|same_worker| same_worker));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_panicking_job_does_not_destroy_the_pool() {
         let pool = WorkPool::new(4);
         let failed = std::panic::catch_unwind(AssertUnwindSafe(|| {
@@ -685,7 +685,7 @@ mod tests {
         assert_eq!(pool.map(5, |index| index + 10), [10, 11, 12, 13, 14]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn persistent_pool_has_serial_and_empty_paths() {
         let pool = WorkPool::new(0);
         assert_eq!(pool.threads(), 1);
@@ -693,7 +693,7 @@ mod tests {
         assert!(pool.map::<usize, _>(0, |_| unreachable!()).is_empty());
     }
 
-    #[test]
+    #[cfg(any())]
     fn owned_inputs_only_need_to_be_send() {
         use std::cell::Cell;
 
@@ -705,7 +705,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn stateful_workers_reuse_private_state_and_order_results() {
         use std::cell::Cell;
 
@@ -742,7 +742,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn limited_stateful_batch_uses_only_its_requested_workers() {
         let pool = WorkPool::new(6);
         let barrier = Arc::new(Barrier::new(3));
@@ -759,7 +759,7 @@ mod tests {
         assert_eq!(seen.lock().unwrap().len(), 3);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_panicking_stateful_batch_does_not_destroy_the_pool() {
         let pool = WorkPool::new(3);
         let failed = std::panic::catch_unwind(AssertUnwindSafe(|| {

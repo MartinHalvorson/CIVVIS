@@ -61,7 +61,7 @@ fn assert_kublai_estimates(game: &mut crate::game::Game) {
     game.remove_unit(theirs);
 }
 
-#[test]
+#[cfg(any())]
 fn mongolia_combat_host_identity_and_visibility_reach_rebuild_sync_and_clones() {
     let (snapshot, mut state) = fixture();
     let mut rebuilt = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);

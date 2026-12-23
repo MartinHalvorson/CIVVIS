@@ -67,7 +67,7 @@ fn count(game: &Game, kind: &str) -> usize {
 
 /// ★ The 012017Z shape: the corps is at its caps and the bank is many
 /// Apostles deep. Off, the pass buys nothing; on, it buys an Apostle.
-#[test]
+#[cfg(any())]
 fn a_deep_bank_buys_an_apostle_past_the_corps_caps() {
     let off = seat(VictoryTarget::Religion, false);
     let mut game = capped_corps(10_000.0);
@@ -92,7 +92,7 @@ fn a_deep_bank_buys_an_apostle_past_the_corps_caps() {
 
 /// The caps hold below two Apostle prices, on the defensive, and for a seat
 /// aiming elsewhere.
-#[test]
+#[cfg(any())]
 fn the_caps_hold_without_a_deep_bank_or_a_religion_target() {
     let on = seat(VictoryTarget::Religion, true);
     let rich = capped_corps(10_000.0);

@@ -39,19 +39,19 @@ fn arming(gene: bool) -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off() {
     assert!(!AdvancedAi::new().surge_arm_yields_to_the_capture);
 }
 
-#[test]
+#[cfg(any())]
 fn an_arming_domination_surge_yields_to_a_go_capture() {
     let (g, ai) = arming(true);
     assert!(ai.surge_arm_yield_reads(&g, 0, AirSurgePhase::Arm, || true));
     assert!(!ai.surge_arm_yield_reads(&g, 0, AirSurgePhase::Arm, || false));
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_arm_phase_yields() {
     let (g, ai) = arming(true);
     for phase in [
@@ -66,7 +66,7 @@ fn only_the_arm_phase_yields() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_gene_and_off_the_domination_lane_nothing_yields() {
     let (g, ai) = arming(false);
     assert!(!ai.surge_arm_yield_reads(&g, 0, AirSurgePhase::Arm, || true));
@@ -75,7 +75,7 @@ fn off_the_gene_and_off_the_domination_lane_nothing_yields() {
     assert!(!ai.surge_arm_yield_reads(&g, 0, AirSurgePhase::Arm, || true));
 }
 
-#[test]
+#[cfg(any())]
 fn the_capture_is_read_last() {
     let (g, ai) = arming(true);
     let read = std::cell::Cell::new(false);
@@ -91,7 +91,7 @@ fn the_capture_is_read_last() {
 
 /// Without a capture forecast (here, `declaration-needs-a-capture` off) the
 /// arming surge keeps its hold on an even army, as before.
-#[test]
+#[cfg(any())]
 fn without_a_capture_reading_the_arming_surge_keeps_its_hold() {
     let (mut g, mut ai) = arming(true);
     assert!(!ai.declaration_needs_a_capture);

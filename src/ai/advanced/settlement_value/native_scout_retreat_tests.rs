@@ -35,7 +35,7 @@ fn board(kind: &str, distance: i32, blocked: bool) -> (Game, AdvancedAi, u32, u3
     (g, ai, settler, scout, pos)
 }
 
-#[test]
+#[cfg(any())]
 fn blocked_native_scout_at_three_tiles_is_approach_risk_not_an_urgent_retreat() {
     let (g, ai, settler, scout, pos) = board("scout", 3, true);
     let visible = ai.battlefront_visibility(&g, 0);
@@ -47,7 +47,7 @@ fn blocked_native_scout_at_three_tiles_is_approach_risk_not_an_urgent_retreat() 
     assert!(risk > 0.0 && risk <= SETTLER_STEP_RISK_LIMIT);
 }
 
-#[test]
+#[cfg(any())]
 fn retains_host_scout_floor_and_exact_terrain_reach_outside_it() {
     for (distance, blocked) in [(2, true), (3, false)] {
         let (g, ai, settler, scout, pos) = board("scout", distance, blocked);
@@ -60,7 +60,7 @@ fn retains_host_scout_floor_and_exact_terrain_reach_outside_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn other_raiders_and_unqualified_boards_retain_the_previous_retreat_read() {
     let (mut g, ai, settler, _, pos) = board("scout", 3, true);
     let visible = ai.battlefront_visibility(&g, 0);

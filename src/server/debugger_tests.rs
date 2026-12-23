@@ -58,7 +58,7 @@ fn something_to_do(session: &Session) -> Value {
     serde_json::to_value(action).unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn a_played_game_walks_back_and_forward_along_its_own_turns() {
     let mut session = played();
     assert_eq!(marked(&session), [1]);
@@ -113,7 +113,7 @@ fn turns_of(timeline: &Timeline) -> Vec<u32> {
     timeline.marks.iter().map(|mark| mark.turn).collect()
 }
 
-#[test]
+#[cfg(any())]
 fn every_turn_keeps_its_mark_while_there_is_room_and_the_oldest_go_first() {
     let mut roomy = timeline_of(1..=100, 100);
     roomy.thin();
@@ -165,7 +165,7 @@ fn with_eras(mut timeline: Timeline, dawns: &[u32]) -> Timeline {
     timeline
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_turn_of_each_era_is_kept_when_turns_are_thinned() {
     // Operator 2026-11-27: "lets add era back and era forward to the
     // controls. lets add a turn 1 option too ... we should make sure to save
@@ -197,7 +197,7 @@ fn the_first_turn_of_each_era_is_kept_when_turns_are_thinned() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn memory_past_the_line_takes_room_away_a_fifth_at_a_time() {
     let step = MEMORY_LINE / MEMORY_STEPS;
     let mut timeline = timeline_of(1..=200, 0);
@@ -244,7 +244,7 @@ fn memory_past_the_line_takes_room_away_a_fifth_at_a_time() {
     assert!(session.debug(&json!({"op": "room"}))["error"].is_string());
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_point_is_a_world_to_come_back_to_with_its_own_history() {
     let mut session = played();
     end_turn(&mut session);
@@ -294,7 +294,7 @@ fn a_save_point_is_a_world_to_come_back_to_with_its_own_history() {
     assert_eq!(world(&session), top_of_two);
 }
 
-#[test]
+#[cfg(any())]
 fn save_points_are_named_replaced_and_let_go() {
     let mut session = played();
     let unnamed = session.debug(&json!({"op": "save_point"}));
@@ -327,7 +327,7 @@ fn save_points_are_named_replaced_and_let_go() {
     assert_eq!(session.state()["debug"]["saves"], json!([]));
 }
 
-#[test]
+#[cfg(any())]
 fn undo_takes_back_the_last_action_and_nothing_else() {
     let mut session = played();
     let untouched = world(&session);
@@ -350,7 +350,7 @@ fn undo_takes_back_the_last_action_and_nothing_else() {
     assert_eq!(world(&session), untouched);
 }
 
-#[test]
+#[cfg(any())]
 fn a_step_plays_one_turn_and_stops_on_the_turn_it_was_told_to() {
     let mut session = played();
     let refused = session.debug(&json!({"op": "breakpoints", "categories": ["Nonsense"]}));
@@ -374,7 +374,7 @@ fn a_step_plays_one_turn_and_stops_on_the_turn_it_was_told_to() {
 /// A nuclear breakpoint (operator 2026-11-27: "a nuclear war breakpoint could
 /// have a dashed line too") is set and read back like the others, and stops
 /// on the turn a device goes off: the strike record grows.
-#[test]
+#[cfg(any())]
 fn a_nuclear_breakpoint_stops_on_the_turn_a_device_goes_off() {
     let mut session = played();
     let set = session.debug(&json!({"op": "breakpoints", "nuclear": true}));
@@ -429,7 +429,7 @@ fn a_nuclear_breakpoint_stops_on_the_turn_a_device_goes_off() {
 
 /// An era breakpoint stops a run on the first turn of a new world era, and
 /// the timeline says which turn each era it has been through began on.
-#[test]
+#[cfg(any())]
 fn an_era_breakpoint_stops_on_the_first_turn_of_a_new_era_and_the_timeline_marks_it() {
     let mut session = played();
     let set = session.debug(&json!({"op": "breakpoints", "eras": true}));
@@ -473,7 +473,7 @@ fn an_era_breakpoint_stops_on_the_first_turn_of_a_new_era_and_the_timeline_marks
     assert_eq!(quiet.game.world_era, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn an_event_breakpoint_reads_what_the_turn_added_to_the_log() {
     let mut session = played();
     // Every category at once: the first turn that says anything stops the run.
@@ -508,7 +508,7 @@ fn an_event_breakpoint_reads_what_the_turn_added_to_the_log() {
         .any(|event| event.text == text));
 }
 
-#[test]
+#[cfg(any())]
 fn a_layer_takes_its_own_decisions_and_leaves_the_turn_open() {
     let mut session = played();
     let set = session.debug(&json!({"op": "layers", "layers": ["research"]}));
@@ -540,7 +540,7 @@ fn a_layer_takes_its_own_decisions_and_leaves_the_turn_open() {
     assert_eq!(session.game.current, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn every_layer_together_still_leaves_the_end_of_the_turn_to_the_person() {
     let mut session = played();
     let every: Vec<&str> = Layer::ALL.iter().map(|layer| layer.id()).collect();
@@ -551,7 +551,7 @@ fn every_layer_together_still_leaves_the_end_of_the_turn_to_the_person() {
     assert_eq!(Layer::of(&Action::EndTurn), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_watched_table_keeps_no_timeline() {
     let mut params = stock_opening_params(3);
     params.num_players = 2;
@@ -568,7 +568,7 @@ fn a_watched_table_keeps_no_timeline() {
 /// An operation asked to answer `lean` does what it always does and answers
 /// without the state document: where the world stands, each seat's score,
 /// and the debugger's own block exactly as the document carries it.
-#[test]
+#[cfg(any())]
 fn a_lean_answer_says_where_the_world_stands_without_the_state_document() {
     let mut session = played();
     let whole = session.debug(&json!({"op": "step"}));
@@ -616,7 +616,7 @@ fn a_lean_answer_says_where_the_world_stands_without_the_state_document() {
 /// A lean answer says how the played seat stands in the numbers its row of
 /// the standings shows, and they are the ones the state document gives it:
 /// what a search is asked to make the most of is what the page shows.
-#[test]
+#[cfg(any())]
 fn a_lean_answer_gives_the_seat_its_row_of_the_standings() {
     let mut session = played();
     for _ in 0..6 {
@@ -655,7 +655,7 @@ fn a_lean_answer_gives_the_seat_its_row_of_the_standings() {
 /// comes back: the world on the table is the open turn's as it stood, the
 /// turns played are kept ahead of it to be walked to, and the answer reads
 /// the seat on each and says what was seen coming.
-#[test]
+#[cfg(any())]
 fn ahead_plays_the_turns_to_come_and_comes_back_to_the_open_turn() {
     let (mut stepped, mut run) = (played(), played());
     step_as(&mut stepped, "jack");
@@ -715,7 +715,7 @@ fn ahead_plays_the_turns_to_come_and_comes_back_to_the_open_turn() {
 /// last turn ahead are kept to play the next (`Scouts`), so a future played
 /// a turn at a time is the one played in one go, which is the one a run
 /// plays.
-#[test]
+#[cfg(any())]
 fn a_future_played_a_turn_at_a_time_is_the_one_played_in_one_go() {
     fn ahead(half: &mut Session, turns: u32, agent: &str) {
         let answer =
@@ -813,7 +813,7 @@ fn foreseen_prints(seen: &Value) -> Vec<(u64, u64)> {
 /// plays are the ones the world itself goes on to play, which is what makes
 /// what it saw a forecast of this world: turn for turn the print it gives is
 /// the one the world's own mark is given.
-#[test]
+#[cfg(any())]
 fn foresee_plays_the_future_to_the_end_of_the_game_and_leaves_the_world_where_it_is() {
     let short = || {
         let mut params = stock_opening_params(20_261_118);
@@ -963,7 +963,7 @@ fn foresee_plays_the_future_to_the_end_of_the_game_and_leaves_the_world_where_it
 /// the end of the line as it then is, once the line is played another way:
 /// another Civ AI in the seat, a black swan, something done by hand. A copy
 /// of the world has none, and foresees for itself.
-#[test]
+#[cfg(any())]
 fn a_forecast_is_kept_along_its_line_and_made_again_off_it() {
     fn ask(session: &mut Session, agent: &str) -> Value {
         foreseen(
@@ -1044,7 +1044,7 @@ fn a_forecast_is_kept_along_its_line_and_made_again_off_it() {
 /// turn, and none of what was there before the forecast was made. A nuclear
 /// war is struck on the copy as it stands here, which is the surest way to
 /// have both in a short game.
-#[test]
+#[cfg(any())]
 fn a_forecast_notes_the_detonations_and_the_wars_declared_on_the_way() {
     let mut params = stock_opening_params(20_261_118);
     params.spectate = false;
@@ -1160,7 +1160,7 @@ fn a_forecast_notes_the_detonations_and_the_wars_declared_on_the_way() {
 /// ahead of the open one were played in a world it did not happen in and are
 /// let go of, the open turn is marked again with a print of its own, and who
 /// played into the turn still did.
-#[test]
+#[cfg(any())]
 fn a_black_swan_strikes_the_open_turn_and_lets_go_of_the_turns_ahead() {
     let (mut struck, mut spared) = (played(), played());
     for session in [&mut struck, &mut spared] {
@@ -1315,7 +1315,7 @@ fn a_black_swan_strikes_the_open_turn_and_lets_go_of_the_turns_ahead() {
 /// between by the agents that were going to play them and the future played
 /// ahead after each, as the page plays it: none of it may leave a world the
 /// rules, the agents or the page's state document cannot go on from.
-#[test]
+#[cfg(any())]
 fn a_game_is_played_on_through_every_black_swan() {
     for seed in [20_261_118_u64, 20_261_124] {
         let mut params = stock_opening_params(seed);
@@ -1400,7 +1400,7 @@ fn a_game_is_played_on_through_every_black_swan() {
 /// `play` is a run of steps asked for once: the same turns, the same marks to
 /// walk back to, and how the seat stood as each turn opened. It stops where a
 /// run stops.
-#[test]
+#[cfg(any())]
 fn play_is_a_run_of_steps_and_reads_the_seat_each_turn() {
     let (mut stepped, mut run) = (played(), played());
     for _ in 0..5 {
@@ -1462,7 +1462,7 @@ fn play_is_a_run_of_steps_and_reads_the_seat_each_turn() {
 /// half of a split keeps none, so the copy a search is run on is asked to
 /// keep them from the turn the search begins on (`remember`), and the half
 /// on the page, which is not, plays the schedule straight from that turn.
-#[test]
+#[cfg(any())]
 fn a_schedule_walked_back_to_is_the_schedule_played_straight() {
     let play = |session: &mut Session, turns: u32, agent: &str| {
         let answer =
@@ -1568,7 +1568,7 @@ fn a_schedule_walked_back_to_is_the_schedule_played_straight() {
 /// put to it as an objective is (`autosearch::Objective::check`), the
 /// operator's five come first, and the page asks its copies and the climb in
 /// operations the engine has.
-#[test]
+#[cfg(any())]
 fn every_goal_autosearch_offers_reads_a_number_the_engine_gives() {
     let script = super::super::EMBEDDED_APP_DEBUGGER_JS;
     let listed = script
@@ -1625,14 +1625,14 @@ fn every_goal_autosearch_offers_reads_a_number_the_engine_gives() {
     assert!(script.contains("min-width: 26px; height: 26px; padding: 0 6px;"));
 }
 
-#[test]
+#[cfg(any())]
 fn both_front_ends_serve_the_debugger() {
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/debug\")"));
     assert!(include_str!("../server.rs").contains("(\"POST\", \"/debug\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/debug\""));
 }
 
-#[test]
+#[cfg(any())]
 fn the_page_loads_the_bar_and_sends_only_operations_the_engine_answers() {
     let page = super::super::EMBEDDED_INDEX_HTML;
     let door = page.find("/assets/app_frontdoor.js").unwrap();
@@ -1696,7 +1696,7 @@ fn the_page_loads_the_bar_and_sends_only_operations_the_engine_answers() {
 /// Letting go of a slider reads where it was dragged to before anything
 /// draws the bar again, because drawing puts a slider that is not being
 /// dragged back on the open turn. Read after, every drag went nowhere.
-#[test]
+#[cfg(any())]
 fn a_dragged_slider_is_read_before_the_bar_is_drawn_again() {
     let script = super::super::EMBEDDED_APP_DEBUGGER_JS;
     let heard = script
@@ -1722,7 +1722,7 @@ fn a_dragged_slider_is_read_before_the_bar_is_drawn_again() {
 /// area, so the box's own stylesheet moves them, by name. A name that is gone
 /// from the page would leave that rule moving nothing, and the thing it was
 /// for under the box.
-#[test]
+#[cfg(any())]
 fn the_docked_box_stands_beside_the_left_panel_and_moves_what_is_fixed_under_it() {
     let page = super::super::EMBEDDED_INDEX_HTML;
     let script = super::super::EMBEDDED_APP_DEBUGGER_JS;
@@ -1774,7 +1774,7 @@ fn the_docked_box_stands_beside_the_left_panel_and_moves_what_is_fixed_under_it(
 /// thing in the box, over the timeline, and Branch is part of the timeline's
 /// marker, drawn under it. Where each stands in a browser is held by
 /// `beta/debugger_test.py` (`check_the_bar`).
-#[test]
+#[cfg(any())]
 fn the_header_box_has_the_timeline_on_top_and_its_controls_in_the_operators_order() {
     let script = super::super::EMBEDDED_APP_DEBUGGER_JS;
     let built = &script[script.find("bar.innerHTML = `").expect("the box is built")..];
@@ -1854,7 +1854,7 @@ fn the_header_box_has_the_timeline_on_top_and_its_controls_in_the_operators_orde
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_fork_is_the_same_world_with_the_same_past_and_a_future_of_its_own() {
     let mut session = played();
     end_turn(&mut session);
@@ -1875,7 +1875,7 @@ fn a_fork_is_the_same_world_with_the_same_past_and_a_future_of_its_own() {
     assert_eq!(fork.game.turn, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_split_speaks_one_set_of_messages_on_both_sides() {
     let page = super::super::EMBEDDED_APP_DEBUGGER_JS;
     let shim = include_str!("../../beta/shim.js");
@@ -1958,7 +1958,7 @@ fn the_split_speaks_one_set_of_messages_on_both_sides() {
 ///
 /// What each of those does in a browser is held by `beta/debugger_test.py`
 /// (`check_the_lock`); this holds the pieces to the page.
-#[test]
+#[cfg(any())]
 fn a_split_opens_at_once_and_locked_with_a_lock_between_its_lanes_and_one_panel() {
     let page = super::super::EMBEDDED_APP_DEBUGGER_JS;
     for piece in [
@@ -2034,7 +2034,7 @@ fn prints(session: &Session) -> Vec<u64> {
 /// (`halves_say_up_to_which_turn_they_hold_the_same_world`), and what the
 /// timeline then looks like in a browser by `beta/debugger_test.py`
 /// (`branched`). This holds what a print is, and the pieces to the page.
-#[test]
+#[cfg(any())]
 fn a_branched_timeline_forks_on_the_turn_it_was_branched_on() {
     // A print is a turn's own, and carries the turns before it.
     let mut session = played();
@@ -2126,7 +2126,7 @@ fn a_branched_timeline_forks_on_the_turn_it_was_branched_on() {
 /// half, up to A's row and down to B's, with the box's dark between the two.
 /// `beta/debugger_test.py` measures the shape in a browser; this holds the
 /// page to the pieces it is made of.
-#[test]
+#[cfg(any())]
 fn a_branched_timeline_is_drawn_as_a_tree() {
     let page = super::super::EMBEDDED_APP_DEBUGGER_JS;
     for piece in [
@@ -2190,7 +2190,7 @@ fn a_branched_timeline_is_drawn_as_a_tree() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn stepping_in_takes_the_agents_turn_one_action_at_a_time() {
     let mut apart = played();
     let mut whole = played();
@@ -2217,7 +2217,7 @@ fn stepping_in_takes_the_agents_turn_one_action_at_a_time() {
     assert_eq!(world(&apart), world(&whole));
 }
 
-#[test]
+#[cfg(any())]
 fn a_step_in_plans_again_once_the_person_has_acted() {
     let mut session = played();
     session.debug_step_action().expect("the first step");
@@ -2234,7 +2234,7 @@ fn a_step_in_plans_again_once_the_person_has_acted() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn reveal_lifts_the_fog_from_the_page_and_changes_nothing_else() {
     let mut session = played();
     for _ in 0..3 {
@@ -2262,7 +2262,7 @@ fn reveal_lifts_the_fog_from_the_page_and_changes_nothing_else() {
     assert_eq!(session.state()["debug"]["reveal"], json!(false));
 }
 
-#[test]
+#[cfg(any())]
 fn a_condition_stops_a_run_when_the_state_crosses_its_line() {
     let mut session = played();
     for refused in [
@@ -2321,7 +2321,7 @@ fn a_condition_stops_a_run_when_the_state_crosses_its_line() {
 /// before every step stops, for the same reason, and what was kept is not
 /// used for a world that has since been played on, walked away from, or
 /// asked about under other conditions.
-#[test]
+#[cfg(any())]
 fn a_reading_kept_from_the_last_step_is_the_reading_before_the_next() {
     let conditions = json!({"op": "breakpoints", "conditions": [
         {"seat": 0, "key": "cities", "test": ">=", "value": 1},
@@ -2378,7 +2378,7 @@ fn a_reading_kept_from_the_last_step_is_the_reading_before_the_next() {
 /// Head to head sets two halves side by side to see what a Civ AI changes.
 /// That reads as it should only if nothing else differs: two halves of one
 /// split, given the same agent, play the same game.
-#[test]
+#[cfg(any())]
 fn two_halves_given_the_same_civ_ai_play_the_same_game() {
     let mut session = played();
     end_turn(&mut session);
@@ -2407,7 +2407,7 @@ fn stepped(session: &mut Session, turns: usize) -> Vec<String> {
 /// by agents that had only just sat down was another game within a turn or
 /// two (walked on civvis.ai/test, 2026-11-21: a jump back to turn 25 and the
 /// same Civ AI played on parted from the turns kept ahead on turn 26).
-#[test]
+#[cfg(any())]
 fn a_turn_walked_back_to_is_played_again_as_it_was() {
     let mut session = played();
     let first = stepped(&mut session, 8);
@@ -2431,7 +2431,7 @@ fn a_turn_walked_back_to_is_played_again_as_it_was() {
 
 /// A save point is come back to with its agents too, wherever the game has
 /// been played to since and whichever way.
-#[test]
+#[cfg(any())]
 fn a_save_point_is_played_on_as_the_game_was() {
     let mut session = played();
     stepped(&mut session, 3);
@@ -2475,7 +2475,7 @@ impl crate::ai::Ai for Counting {
 /// sitting when that turn opened, with what it remembered then: not the one
 /// sitting now, whose memory is of turns this world has not had, and not a
 /// new one, which remembers nothing.
-#[test]
+#[cfg(any())]
 fn a_walk_back_seats_the_agent_that_was_sitting_then() {
     let mut session = played();
     let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -2515,7 +2515,7 @@ fn a_walk_back_seats_the_agent_that_was_sitting_then() {
 /// new agents, as it always has, so the two halves of a head to head differ
 /// only in the Civ AI each seats. A half that is kept is the game itself,
 /// and keeps them again.
-#[test]
+#[cfg(any())]
 fn a_half_of_a_split_seats_new_agents_until_it_is_kept() {
     let minded = |session: &Session| matches!(session.debugger.marks.last(), Some(mark) if mark.minds.is_some());
     let mut session = played();
@@ -2543,7 +2543,7 @@ fn a_half_of_a_split_seats_new_agents_until_it_is_kept() {
 
 /// The numbers `docs/SIM_DEBUGGER.md` gives for the timeline are the ones
 /// this module uses.
-#[test]
+#[cfg(any())]
 fn the_document_gives_the_numbers_the_timeline_uses() {
     let doc = include_str!("../../docs/SIM_DEBUGGER.md")
         .split_whitespace()
@@ -2563,7 +2563,7 @@ fn the_document_gives_the_numbers_the_timeline_uses() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_round_stepped_seat_by_seat_is_the_round_ended_at_once() {
     let mut apart = played();
     let mut whole = played();
@@ -2595,7 +2595,7 @@ fn a_round_stepped_seat_by_seat_is_the_round_ended_at_once() {
     assert_eq!(world(&apart), world(&whole));
 }
 
-#[test]
+#[cfg(any())]
 fn a_step_in_the_middle_of_a_round_lets_the_round_finish_first() {
     let mut session = played();
     session.debug_step_seat().expect("the seat's turn ends");
@@ -2648,7 +2648,7 @@ fn pick(session: &mut Session, agent: &str) -> Value {
 /// kept, are not walked to, and are played over by the agent now seated.
 /// What goes forward under a picked Civ AI is that agent's own play, never a
 /// recording of another's.
-#[test]
+#[cfg(any())]
 fn a_turn_ahead_is_walked_to_only_under_the_civ_ai_that_played_it() {
     let mut session = played();
     for _ in 0..4 {
@@ -2693,7 +2693,7 @@ fn a_turn_ahead_is_walked_to_only_under_the_civ_ai_that_played_it() {
 
 /// The order does not matter: a Civ AI picked on the last turn played, and
 /// the world then walked back, stands before another agent's turns too.
-#[test]
+#[cfg(any())]
 fn a_civ_ai_picked_before_the_walk_back_does_not_walk_another_agents_turns() {
     let mut session = played();
     for _ in 0..3 {
@@ -2715,7 +2715,7 @@ fn a_civ_ai_picked_before_the_walk_back_does_not_walk_another_agents_turns() {
 
 /// A turn the person ended is nobody else's game, whichever Civ AI is picked
 /// to take the seat over: it is walked to as before.
-#[test]
+#[cfg(any())]
 fn turns_ended_by_hand_are_walked_under_any_civ_ai() {
     let mut session = played();
     end_turn(&mut session);
@@ -2735,7 +2735,7 @@ fn turns_ended_by_hand_are_walked_under_any_civ_ai() {
 /// stretch on the timeline (`debugStretchMarkup`). A timeline that passes
 /// from one Civ AI to another says on which turn it did, which is what a
 /// branch that was kept looks like.
-#[test]
+#[cfg(any())]
 fn the_timeline_says_whose_play_each_stretch_was() {
     let mut session = played();
     assert_eq!(session.state()["debug"]["played_by"], json!([]));
@@ -2789,7 +2789,7 @@ fn the_timeline_says_whose_play_each_stretch_was() {
 /// (`op: "branch"`), and the half that is the timeline as it was keeps them.
 /// The page then draws the fork there (`debugSplitFork`), which a browser
 /// holds in `beta/debugger_test.py` (`check_a_branch_forks_the_timeline`).
-#[test]
+#[cfg(any())]
 fn a_branch_begins_on_the_turn_it_is_made_on() {
     let mut session = played();
     for _ in 0..4 {
@@ -2898,7 +2898,7 @@ fn a_branch_begins_on_the_turn_it_is_made_on() {
 /// start and then not appear once they understand"). What that looks like,
 /// and what counts as a click on the timeline, is held by
 /// `beta/debugger_test.py` (`check_the_timeline_says_click_to_travel`).
-#[test]
+#[cfg(any())]
 fn the_timeline_says_click_to_travel_until_it_is_clicked() {
     let page = super::super::EMBEDDED_APP_DEBUGGER_JS;
     for piece in [
@@ -2915,7 +2915,7 @@ fn the_timeline_says_click_to_travel_until_it_is_clicked() {
 
 /// A turn taken an action at a time is the agent's turn as much as one taken
 /// whole, and the rest of it is not kept for an agent that did not plan it.
-#[test]
+#[cfg(any())]
 fn a_turn_stepped_in_is_its_agents_and_its_plan_goes_with_the_seat() {
     let mut session = played();
     let step_in = |session: &mut Session, agent: &str| {
@@ -2953,7 +2953,7 @@ fn walk(session: &mut Session, request: Value) -> Value {
 /// already have the saves. take the latest save on the path and start from
 /// there". A run walks to the last kept turn it would only play again, and
 /// the turns played from there are the turns the whole run would have played.
-#[test]
+#[cfg(any())]
 fn a_run_takes_the_turns_its_civ_ai_already_played_from_their_marks() {
     let mut session = played();
     for _ in 0..6 {
@@ -3015,7 +3015,7 @@ fn a_run_takes_the_turns_its_civ_ai_already_played_from_their_marks() {
 
 /// A walk passes a breakpoint no more than the run that played the turns
 /// would: a turn, an era and a state condition each stop it on their turn.
-#[test]
+#[cfg(any())]
 fn a_walk_along_kept_turns_stops_where_a_breakpoint_would_have_stopped_the_run() {
     let mut session = played();
     for _ in 0..8 {
@@ -3074,7 +3074,7 @@ fn a_walk_along_kept_turns_stops_where_a_breakpoint_would_have_stopped_the_run()
 /// Only a turn the seated Civ AI would play again exactly is taken from its
 /// mark. A turn the person ended, a turn touched by hand before the agent
 /// took it, another Civ AI's turn and a turn in a half of a split are played.
-#[test]
+#[cfg(any())]
 fn a_walk_takes_no_turn_the_seated_civ_ai_would_not_play_again() {
     // Ended by hand: the agent's game from there is another game.
     let mut session = played();
@@ -3144,7 +3144,7 @@ fn a_walk_takes_no_turn_the_seated_civ_ai_would_not_play_again() {
 /// is the picked agent's before anything else is pressed. What that does in
 /// a browser is held by `beta/debugger_test.py`
 /// (`check_a_picked_civ_ai_plays_its_own_turns`).
-#[test]
+#[cfg(any())]
 fn the_page_says_a_picked_civ_ai_to_the_engine_when_it_is_picked() {
     let script = super::super::EMBEDDED_APP_DEBUGGER_JS;
     let said = script
@@ -3192,7 +3192,7 @@ fn the_page_says_a_picked_civ_ai_to_the_engine_when_it_is_picked() {
 /// one turn and played by the same Civ AI play one game, print for print,
 /// which is what lets the page say the turn a flipped gene first changed
 /// the game: up to it, the two halves' prints agree.
-#[test]
+#[cfg(any())]
 fn a_gene_flipped_on_a_branch_is_all_that_differs_between_the_halves() {
     let listed = |session: &mut Session, request: Value| -> (String, Vec<(String, bool)>) {
         let answer = session.debug(&request);

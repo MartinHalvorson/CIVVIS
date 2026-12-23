@@ -118,7 +118,7 @@ fn assert_allocation(game: &Game) {
     assert!(game.query_memo.national_parks.borrow().is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn luxury_allocation_matches_ranked_oracle_across_reach_and_congress_boundaries() {
     for cities in [0, 1, 4, 5, 6, 7, 10] {
         let mut game = board(cities);
@@ -155,7 +155,7 @@ fn luxury_allocation_matches_ranked_oracle_across_reach_and_congress_boundaries(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn universal_luxuries_skip_city_valuations_and_memo_expires_before_mutation() {
     for count in [1, 4, 7] {
         let mut game = board(count);

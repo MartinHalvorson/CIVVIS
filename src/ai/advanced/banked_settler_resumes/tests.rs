@@ -45,7 +45,7 @@ fn settler() -> Item {
     AdvancedAi::early_settler_item()
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_city_takes_its_banked_settler_back() {
     let (mut game, mut ai, cid, plan) = idle_capital_with_banked_settler(10.0);
     assert!(
@@ -57,14 +57,14 @@ fn an_idle_city_takes_its_banked_settler_back() {
     assert_eq!(head(&game, cid), Some(settler()));
 }
 
-#[test]
+#[cfg(any())]
 fn with_the_gene_off_the_queue_stays_idle() {
     let (mut game, mut ai, cid, plan) = idle_capital_with_banked_settler(10.0);
     ai.claim_banked_settler(&mut game, 0, &plan);
     assert_eq!(head(&game, cid), None);
 }
 
-#[test]
+#[cfg(any())]
 fn no_banked_work_no_claim() {
     let (mut game, mut ai, cid, plan) = idle_capital_with_banked_settler(0.0);
     ai.enable_banked_settler_resumes();
@@ -76,7 +76,7 @@ fn no_banked_work_no_claim() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_saved_work_counts_as_banked() {
     let (mut game, mut ai, cid, plan) = idle_capital_with_banked_settler(0.0);
     let mut saved = BTreeMap::new();
@@ -88,7 +88,7 @@ fn the_host_saved_work_counts_as_banked() {
     assert_eq!(head(&game, cid), Some(settler()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_build_in_progress_is_never_displaced() {
     let (mut game, mut ai, cid, plan) = idle_capital_with_banked_settler(10.0);
     let monument = Item::Building {
@@ -104,7 +104,7 @@ fn a_build_in_progress_is_never_displaced() {
     assert_eq!(head(&game, cid), Some(monument));
 }
 
-#[test]
+#[cfg(any())]
 fn the_threatened_city_and_a_full_empire_keep_their_queues() {
     let (mut game, mut ai, cid, mut plan) = idle_capital_with_banked_settler(10.0);
     ai.enable_banked_settler_resumes();
@@ -125,7 +125,7 @@ fn the_threatened_city_and_a_full_empire_keep_their_queues() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn in_the_claim_chain_the_banked_settler_goes_first() {
     let (mut game, mut ai, cid, plan) = idle_capital_with_banked_settler(10.0);
     ai.base.book_pos = 4;

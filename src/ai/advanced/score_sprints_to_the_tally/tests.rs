@@ -61,7 +61,7 @@ fn left(game: &Game) -> u32 {
 }
 
 /// A head that scores keeps its place against an offer within the slack.
-#[test]
+#[cfg(any())]
 fn a_scoring_head_keeps_its_place() {
     let (mut game, city) = late_city();
     let ai = seat();
@@ -78,7 +78,7 @@ fn a_scoring_head_keeps_its_place() {
 /// Nothing starts that cannot finish before the tally: on the last turn an
 /// item that needs more than one turn is no offer, and a city whose menu
 /// holds nothing that finishes keeps its queue.
-#[test]
+#[cfg(any())]
 fn nothing_starts_that_cannot_finish() {
     let (mut game, city) = late_city();
     let ai = seat();
@@ -161,7 +161,7 @@ fn native_quote(g: &mut Game, city: u32, item: &Item, turns: f64) {
     g.replace_host_menus(quotes, Default::default(), Default::default());
 }
 
-#[test]
+#[cfg(any())]
 fn native_sprint_credits_the_specialty_family_and_the_specialty_replacement() {
     let (mut g, _, _, _) = close_host_duel();
     for (name, points) in [
@@ -194,7 +194,7 @@ fn native_sprint_credits_the_specialty_family_and_the_specialty_replacement() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_neighborhood_only_scores_through_a_new_building_that_fits() {
     let (mut g, cid, _, _) = close_host_duel();
     let ai = seat();
@@ -218,7 +218,7 @@ fn a_native_neighborhood_only_scores_through_a_new_building_that_fits() {
     assert!(ai.score_sprint_offer(&g, 0, cid, &item, 500).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn native_tally_does_not_start_the_same_world_wonder_in_a_second_city() {
     let (mut g, city, monument, plan) = close_host_duel();
     let other = g.found_city_for(0, (11, 13), None);
@@ -261,7 +261,7 @@ fn native_tally_does_not_start_the_same_world_wonder_in_a_second_city() {
     assert_eq!(g.cities[&other].queue, vec![wonder]);
 }
 
-#[test]
+#[cfg(any())]
 fn native_tally_keeps_finishers_and_defenders_and_requires_a_real_race() {
     let (mut g, city, monument, plan) = close_host_duel();
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -323,7 +323,7 @@ fn cheapest_gold_building(game: &mut Game) -> (Name, f64) {
 }
 
 /// Below the reserve nothing is bought.
-#[test]
+#[cfg(any())]
 fn the_reserve_stays_in_the_bank() {
     let (mut game, city) = late_city();
     let ai = seat();

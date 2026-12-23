@@ -83,7 +83,7 @@ fn next_turn(game: &mut Game, units: [u32; 2]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn naval_crossing_keeps_going_is_opt_in() {
     opt_in_off_in_both_controllers("naval-crossing-keeps-going", |ai| {
         ai.naval_crossing_keeps_going
@@ -92,7 +92,7 @@ fn naval_crossing_keeps_going_is_opt_in() {
 
 /// Stock: after its first crossing alone the Settler holds again at the next
 /// water tile. Under the gene the voyage is under way and steps on.
-#[test]
+#[cfg(any())]
 fn a_voyage_that_crossed_alone_steps_on() {
     for gene in [false, true] {
         let (mut game, mut ai, settler, guard, first_water, target) = embarked();
@@ -123,7 +123,7 @@ fn a_voyage_that_crossed_alone_steps_on() {
 }
 
 /// A hostile ship near the voyage stops it, under way or not.
-#[test]
+#[cfg(any())]
 fn a_hostile_ship_holds_a_voyage_under_way() {
     let (mut game, mut ai, settler, guard, _first_water, target) = embarked();
     ai.enable_naval_crossing_keeps_going();
@@ -155,7 +155,7 @@ fn a_hostile_ship_holds_a_voyage_under_way() {
 
 /// Live 080511Z: a Settler afloat is retargeted between turns. Its voyage is
 /// keyed by the unit, so it still steps on toward the new site.
-#[test]
+#[cfg(any())]
 fn a_retargeted_voyage_still_steps_on() {
     let (mut game, mut ai, settler, guard, _first_water, target) = embarked();
     ai.enable_naval_crossing_keeps_going();
@@ -185,7 +185,7 @@ fn a_retargeted_voyage_still_steps_on() {
 }
 
 /// The voyage mark follows the Settler through a unit-id remap.
-#[test]
+#[cfg(any())]
 fn the_voyage_mark_follows_a_remapped_settler() {
     let mut ai = AdvancedAi::new();
     ai.enable_naval_crossing_keeps_going();

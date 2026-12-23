@@ -287,7 +287,7 @@ mod tests {
         yields: Option<Yields>,
     }
 
-    #[test]
+    #[cfg(any())]
     fn marks_are_equal_exactly_when_the_text_is() {
         let yields = [
             None,

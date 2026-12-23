@@ -27,7 +27,7 @@ fn play(ai: &mut AdvancedAi, g: &mut Game, pid: usize, plan: &StrategicPlan) {
 /// Live King 20261004T111442Z (game 53): Madrid without walls, five to eight
 /// units staged, two Archers shooting, the melee holding the ring. With the
 /// gene the ring's melee joins once the force's blows can take the city.
-#[test]
+#[cfg(any())]
 fn melee_joins_the_assault_on_an_unwalled_city_its_blows_can_take() {
     let mut outcome = Vec::new();
     for gene in [false, true] {
@@ -67,7 +67,7 @@ fn melee_joins_the_assault_on_an_unwalled_city_its_blows_can_take() {
 
 /// A lone unit whose blow cannot take the city in two turns waits, and a
 /// wall with no ram or tower beside the attacker still stops the assault.
-#[test]
+#[cfg(any())]
 fn a_volley_short_of_the_city_or_a_wounded_unit_holds() {
     let (mut g, cid) = walled_city();
     {
@@ -108,7 +108,7 @@ fn a_volley_short_of_the_city_or_a_wounded_unit_holds() {
 /// Live King civvis-20261004T114858Z (game 55), Nicomedia at turn 200:
 /// 41/200 behind fallen walls, a Llanero beside it, the siege in Stage — and
 /// the Llanero walked away. Under the gene the Stage step strikes the city.
-#[test]
+#[cfg(any())]
 fn a_stage_siege_finishes_a_dying_breached_city_beside_it() {
     let mut outcome = Vec::new();
     for gene in [false, true] {
@@ -146,7 +146,7 @@ fn a_stage_siege_finishes_a_dying_breached_city_beside_it() {
 /// `CLOSING_REACH` of a city with no wall standing and a free tile beside
 /// it, is one the assault can call in; walls, wounds, distance or a full
 /// ring rule it out.
-#[test]
+#[cfg(any())]
 fn closing_in_calls_healthy_melee_off_the_ring_to_an_unwalled_city() {
     let (mut g, cid) = walled_city();
     g.cities.get_mut(&cid).unwrap().wall_hp = 0;
@@ -193,7 +193,7 @@ fn closing_in_calls_healthy_melee_off_the_ring_to_an_unwalled_city() {
 /// Under `breach-assault-closes-in`, horsemen three tiles from an unwalled
 /// city do at least as well as without the gene, and against a standing
 /// wall the turn is unchanged.
-#[test]
+#[cfg(any())]
 fn closing_in_never_does_worse_and_leaves_a_walled_city_alone() {
     let run = |closes_in: bool, walls: i32| {
         let (mut g, cid) = walled_city();

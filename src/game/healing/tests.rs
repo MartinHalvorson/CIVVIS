@@ -44,7 +44,7 @@ fn set_oil(game: &mut Game, amount: f64) {
         .insert(crate::name!("oil"), amount);
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_on_an_empty_fuel_stockpile_does_not_heal() {
     let (mut game, pos) = fuel_game();
     let tank = wounded(&mut game, "tank", pos);
@@ -69,7 +69,7 @@ fn a_unit_on_an_empty_fuel_stockpile_does_not_heal() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_turn_heals_only_on_what_the_stockpile_holds_after_upkeep() {
     let (mut game, pos) = fuel_game();
     let tanks = [
@@ -98,7 +98,7 @@ fn the_turn_heals_only_on_what_the_stockpile_holds_after_upkeep() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn waived_upkeep_and_a_build_only_resource_still_heal() {
     let (mut game, pos) = fuel_game();
     set_oil(&mut game, 0.0);

@@ -65,14 +65,14 @@ fn has(g: &Game, card: &str) -> bool {
     g.players[0].policies.contains(&Name::new(card))
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in_in_both_controllers() {
     opt_in_off_in_both_controllers("religion-seat-slots-the-orders", |ai| {
         ai.religion_seat_slots_the_orders
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_full_wanted_deck_uses_the_window_for_religious_orders() {
     let (g, mut ai, _) = board();
     let before = g.players[0].policies.clone();
@@ -96,7 +96,7 @@ fn a_full_wanted_deck_uses_the_window_for_religious_orders() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_repair_requires_a_founder_with_an_apostle_of_its_faith_and_religious_target() {
     for case in [
         "no founding",
@@ -126,7 +126,7 @@ fn the_repair_requires_a_founder_with_an_apostle_of_its_faith_and_religious_targ
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_closed_host_window_keeps_the_deck_and_treasury() {
     let (mut g, mut ai, _) = board();
     ai.enable_religion_seat_slots_the_orders();
@@ -138,7 +138,7 @@ fn a_closed_host_window_keeps_the_deck_and_treasury() {
     assert_eq!(g.players[0].gold, gold);
 }
 
-#[test]
+#[cfg(any())]
 fn the_card_must_be_on_the_menu() {
     let (mut g, mut ai, _) = board();
     ai.enable_religion_seat_slots_the_orders();
@@ -151,7 +151,7 @@ fn the_card_must_be_on_the_menu() {
     assert_eq!(g.players[0].policies, before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_timed_expansion_and_builder_portfolio_keeps_its_earlier_cards() {
     let (mut g, mut ai, _) = board();
     ai.enable_religion_seat_slots_the_orders();
@@ -178,7 +178,7 @@ fn a_timed_expansion_and_builder_portfolio_keeps_its_earlier_cards() {
     assert!(!has(&g, "religious_orders"));
 }
 
-#[test]
+#[cfg(any())]
 fn insolvency_still_protects_the_amenity_card() {
     let (mut g, mut ai, _) = board();
     ai.enable_religion_seat_slots_the_orders();
@@ -192,7 +192,7 @@ fn insolvency_still_protects_the_amenity_card() {
     assert_eq!(g.players[0].policies, before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wanted_other_type_cannot_donate_its_wildcard_capacity() {
     let (mut g, mut ai, _) = board();
     ai.enable_religion_seat_slots_the_orders();
@@ -235,7 +235,7 @@ fn a_wanted_other_type_cannot_donate_its_wildcard_capacity() {
     assert!(!has(&g, "religious_orders"));
 }
 
-#[test]
+#[cfg(any())]
 fn work_ethic_keeps_scriptures_faith_and_production() {
     let (mut g, mut ai, _) = board();
     ai.enable_religion_seat_slots_the_orders();

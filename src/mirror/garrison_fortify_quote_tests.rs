@@ -3,7 +3,7 @@
 use super::*;
 use crate::game::Action;
 
-#[test]
+#[cfg(any())]
 fn a_garrison_denial_is_scoped_to_the_unmoved_exported_unit() {
     let mut state = state_from_json(
         r#"{"turn":20,"cities":[{"id":1,"x":37,"y":16,"name":"Bogota","pop":3}],

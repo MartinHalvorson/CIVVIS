@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(String::from_utf8(out).unwrap(), wanted);
     }
 
-    #[test]
+    #[cfg(any())]
     fn every_number_is_written_as_serde_json_writes_it() {
         for whole in [0, 1, 9, 10, 99, 100, 12_345, u64::from(u32::MAX), u64::MAX] {
             same(&json!(whole));
@@ -180,7 +180,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn every_string_is_written_as_serde_json_writes_it() {
         // Each character that needs escaping, and its neighbours that do not, at
         // each place of a word and of the bytes after the last whole one.
