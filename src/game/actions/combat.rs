@@ -458,24 +458,29 @@ impl Game {
         self.game_speed.scale(standard).floor()
     }
 
+    /// Military Tradition. Barbarians and city-states have it once half the
+    /// major civilizations do. A live board or a planning view does not know
+    /// the civics of a player its seat has not met, so those are left out of
+    /// the half: that is the host's answer for 337 of 367 logged blows on
+    /// Barbarians and 38 of 45 on city-states.
     pub(in crate::game) fn flanking_support_unlocked(&self, owner: usize) -> bool {
-        if self.players[owner].is_barbarian {
-            let majors: Vec<&Player> = self
-                .players
-                .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian)
-                .collect();
-            !majors.is_empty()
-                && 2 * majors
-                    .iter()
-                    .filter(|p| self.tree_effect(p.id, "flanking_support") > 0.0)
-                    .count()
-                    >= majors.len()
-        } else {
-            self.tree_effect(owner, "flanking_support") > 0.0
+        let has = |player: usize| self.tree_effect(player, "flanking_support") > 0.0;
+        if !self.players[owner].is_barbarian && !self.players[owner].is_minor {
+            return has(owner);
         }
+        let (mut known, mut with) = (0, 0);
+        for major in &self.players {
+            if !major.is_minor && !major.is_barbarian && !major.civics.is_empty() {
+                known += 1;
+                with += usize::from(has(major.id));
+            }
+        }
+        known > 0 && 2 * with >= known
     }
 
+    /// +2 for each other fighter of the attacker's side beside the target,
+    /// ashore or a ship. A river between them does not matter: with Military
+    /// Tradition, 399 of 401 logged blows with one there count so.
     pub(in crate::game) fn flanking_bonus(&self, uid: u32, target: Pos) -> f64 {
         let owner = self.units[&uid].owner;
         let additional = self
@@ -488,7 +493,6 @@ impl Game {
                 u.owner == owner
                     && self.rules.units[u.kind].class == "military"
                     && !self.is_embarked(u)
-                    && !self.crosses_river(u.pos, target)
             })
             .count();
         let tegh = if additional > 0 {
