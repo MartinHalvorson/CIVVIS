@@ -153,6 +153,16 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
         assert_eq!(seats[1]["ai_username"], json!("7 Immortal AI Firaxis"));
     }
 
+    // The mod the game says its computer players use takes their name.
+    load_uploaded(
+        &mut session,
+        &json!({"game": game, "mirror_player": 0, "mirror_rivals": "CIVVIS AI fix"}),
+    )
+    .unwrap();
+    let seats = majors(&session.state());
+    assert_eq!(seats[0]["ai_username"], json!("CIVVIS Advanced AI"));
+    assert_eq!(seats[1]["ai_username"], json!("7 Immortal CIVVIS AI fix"));
+
     // The same board as a world of our own is still dealt our agents: the
     // names above belong to the mirror, not to the save.
     let mut watched = params();

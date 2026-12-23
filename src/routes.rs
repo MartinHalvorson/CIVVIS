@@ -613,7 +613,18 @@ pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String
         let lane = parsed["mirror_strategy"]
             .as_str()
             .and_then(crate::strategies::LiveLane::from_id);
-        let table = server::MirrorTable { seat, lane };
+        // `mirror_rivals` is the AI mod the game reported its computer players
+        // use; absent, they are Civilization VI's own AI.
+        let rivals_mod = parsed["mirror_rivals"]
+            .as_str()
+            .map(str::trim)
+            .filter(|label| (1..=48).contains(&label.chars().count()))
+            .map(str::to_string);
+        let table = server::MirrorTable {
+            seat,
+            lane,
+            rivals_mod,
+        };
         let mut next = Session::from_mirror(params, game, table);
         next.set_view_player(Some(seat))?;
         next.set_spectator_paused(true);
