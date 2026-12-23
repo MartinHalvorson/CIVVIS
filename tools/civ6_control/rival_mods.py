@@ -430,7 +430,8 @@ def own_subscribed(workshop_dirs: "list[Path] | None" = None) -> Path | None:
     return None
 
 
-def sync(parent: Path, names: list[str], own: bool = False, trial: bool = False) -> bool:
+def sync(parent: Path, names: list[str], own: bool = False,
+         trial: "bool | str" = False) -> bool:
     """Make `parent` hold exactly the named rival mods; True when anything changed.
 
     Each named mod is copied from its fetched source into
@@ -442,7 +443,8 @@ def sync(parent: Path, names: list[str], own: bool = False, trial: bool = False)
     keeps a copy on this host the game loads that one, and a second would be
     the same mod twice, so nothing is added: the game reports the build it
     played (`ai_fix_build`), which says whose files those were. `trial` adds
-    this checkout's build under its own ID, whatever Steam keeps.
+    this checkout's build under its own ID, whatever Steam keeps; `"levers"`
+    puts the lever screen (`rivals/levers.py`) there instead.
     """
     names = parse_names(names)
     for name in names:
@@ -464,7 +466,10 @@ def sync(parent: Path, names: list[str], own: bool = False, trial: bool = False)
         if name in (OWN_NAME, TRIAL_NAME):
             from civ6_control import rivals
 
-            payload = rivals.files() if name == OWN_NAME else rivals.trial_files()
+            if name == TRIAL_NAME and trial == "levers":
+                payload = rivals.levers.files(TRIAL_MOD_ID)
+            else:
+                payload = rivals.files() if name == OWN_NAME else rivals.trial_files()
             built = {rel: text.encode("utf-8") for rel, text in payload.items()}
             target = parent / folder
             if target.is_dir() and {path.name: path.read_bytes()
