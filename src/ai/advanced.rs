@@ -19405,9 +19405,7 @@ impl AdvancedAi {
         // A war holds the Consulate and the Chancery, not the Quarter: it
         // costs a few turns once and pays 1 Favor a turn for each foreign
         // Delegation or Embassy, and `plan.threatened_city` above already
-        // keeps the queues when a war reaches us. Live Deity, 24 losses of
-        // 2026-12-05..11: offered at a median turn 69 and standing at 125, it
-        // waited through war with a major on 435 of the 970 turns between.
+        // keeps the queues when a war reaches us.
         if diplomatic_city.is_some()
             && g.players.iter().any(|player| {
                 player.id != pid
