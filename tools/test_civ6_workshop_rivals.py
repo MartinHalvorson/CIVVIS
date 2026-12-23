@@ -510,6 +510,16 @@ class NativeLists(unittest.TestCase):
                 WHERE StringValue='CivvisRivalsActive' AND ConditionFunction='Call Lua Function'
             """))
             self.assertEqual(plans, {i: "CIVVIS_" + key for i, key in enumerate(priorities.PRIORITIES, 1)})
+            # A ship on its way needs the aluminum for its laser stations, from
+            # the spaceport on. No other plan gives up its aircraft.
+            thirsty = db.execute("""
+                SELECT Item, group_concat(StrategyType) FROM (
+                    SELECT Item, StrategyType FROM Strategy_Priorities
+                    JOIN AiFavoredItems USING(ListType)
+                    WHERE Value = -100 AND StrategyType GLOB 'CIVVIS_*' ORDER BY StrategyType)
+                GROUP BY Item""").fetchall()
+            self.assertEqual(thirsty, [(item, "CIVVIS_LASER,CIVVIS_LAUNCH,CIVVIS_PORT,CIVVIS_RESEARCH") for item in (
+                "PROMOTION_CLASS_AIR_BOMBER", "PROMOTION_CLASS_AIR_FIGHTER", "UNIT_HELICOPTER")])
             # Mathematics and Diplomatic Service can arrive after ENVOYS
             # gives way to CONGRESS. Keep the Quarter and both buildings.
             for stage in ("ENVOYS", "CONGRESS"):

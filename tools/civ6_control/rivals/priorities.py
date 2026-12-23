@@ -10,6 +10,19 @@ from __future__ import annotations
 # Only attach a list while its narrow objective is active. In particular a
 # contested Prophet, an established religion and an emergency at home should
 # never all ask the same city for different kinds of religious investment.
+
+# Once a rival heads for space it keeps its aluminum for laser stations. A ship takes
+# 25 turns to arrive, and usually 5 to 13 with stations. The AI builds only the
+# orbital one, for 30 aluminum: 17 of 18 recorded seats that ever held that much built
+# some, none of 13 that never did. In 9 of 20 launches without a station the seat had
+# mined more than that, for aircraft and helicopters. Firaxis gives city-states a list like it.
+# From one saved game, turns 121 to 160: 3 such units instead of 9. What a siege asks
+# for, it still gets.
+KEEP_ALUMINUM = {
+    "UnitPromotionClasses": {"AIR_FIGHTER": -100, "AIR_BOMBER": -100},
+    "Units": {"HELICOPTER": -100},
+}
+
 PRIORITIES = {
     "FOUND": {
         "Yields": {"FAITH": 35},
@@ -64,6 +77,7 @@ PRIORITIES = {
         "Technologies": ("APPRENTICESHIP", "INDUSTRIALIZATION", "CHEMISTRY", "ROCKETRY"),
     },
     "LAUNCH": {
+        **KEEP_ALUMINUM,
         "Yields": {"PRODUCTION": 35, "SCIENCE": 20},
         "PseudoYields": {"SPACE_RACE": 90, "GPP_ENGINEER": 25, "WONDER": -30},
         "Technologies": ("SATELLITES", "NANOTECHNOLOGY", "SMART_MATERIALS", "OFFWORLD_MISSION"),
@@ -182,12 +196,14 @@ PRIORITIES = {
         "Projects": ("REPAIR_OUTER_DEFENSES",),
     },
     "PORT": {
+        **KEEP_ALUMINUM,
         "Yields": {"PRODUCTION": 35, "SCIENCE": 15},
         "PseudoYields": {"DISTRICT": 25, "SPACE_RACE": 75, "WONDER": -45},
         "Districts": ("SPACEPORT",),
         "Technologies": ("SATELLITES",),
     },
     "RESEARCH": {
+        **KEEP_ALUMINUM,
         "Yields": {"SCIENCE": 45, "PRODUCTION": 15},
         "PseudoYields": {"TECHNOLOGY": 35, "GPP_SCIENTIST": 35, "WONDER": -35},
         "Technologies": ("SATELLITES", "NANOTECHNOLOGY", "SMART_MATERIALS", "OFFWORLD_MISSION"),
@@ -195,6 +211,7 @@ PRIORITIES = {
         "Projects": ("ENHANCE_DISTRICT_CAMPUS",),
     },
     "LASER": {
+        **KEEP_ALUMINUM,
         "Yields": {"PRODUCTION": 45},
         "PseudoYields": {"SPACE_RACE": 100, "WONDER": -60, "UNIT_SETTLER": -65},
         "Projects": ("TERRESTRIAL_LASER", "ORBITAL_LASER"),
