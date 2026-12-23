@@ -1051,6 +1051,10 @@ impl AdvancedAi {
         /// Opt-in gene `statue-civic-before-the-match-point`; see
         /// `advanced/statue_civic_before_the_match_point.rs`.
         statue_civic_before_the_match_point => enable_statue_civic_before_the_match_point, disable_statue_civic_before_the_match_point;
+        /// Opt-in gene `statue-city-starts-the-routes`: idle Traders start their
+        /// routes from the city building the Statue of Liberty; see
+        /// `advanced/statue_city_starts_the_routes.rs`.
+        statue_city_starts_the_routes => enable_statue_city_starts_the_routes, disable_statue_city_starts_the_routes;
         /// Opt-in gene `statue-civic-skips-the-tier-two-wait`; see
         /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
         statue_civic_skips_the_tier_two_wait => enable_statue_civic_skips_the_tier_two_wait, disable_statue_civic_skips_the_tier_two_wait;

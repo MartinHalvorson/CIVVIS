@@ -8744,6 +8744,10 @@ pub struct AdvancedAi {
     /// Engineering goal stands. See
     /// `advanced/statue_civic_before_the_match_point.rs`. Off by default.
     statue_civic_before_the_match_point: bool,
+    /// `statue-city-starts-the-routes`: idle Traders start their routes from
+    /// the city building a wonder that pays Diplomatic points. See
+    /// `advanced/statue_city_starts_the_routes.rs`. Off by default.
+    statue_city_starts_the_routes: bool,
     /// `statue-civic-skips-the-tier-two-wait`: an assigned Diplomatic seat
     /// names Civil Engineering once the Statue of Liberty's Harbor is there,
     /// without a tier-two government civic first and ahead of the decisive
@@ -9724,6 +9728,9 @@ mod diplo_wonder_takes_skyscrapers;
 /// `spies-mass-on-the-leading-racer`; see
 /// `advanced/spies_mass_on_the_leading_racer.rs`.
 mod spies_mass_on_the_leading_racer;
+/// `statue-city-starts-the-routes`; see
+/// `advanced/statue_city_starts_the_routes.rs`.
+mod statue_city_starts_the_routes;
 /// `statue-civic-before-the-match-point`; see
 /// `advanced/statue_civic_before_the_match_point.rs`.
 mod statue_civic_before_the_match_point;
@@ -21771,6 +21778,10 @@ impl AdvancedAi {
         let mut value = self.yield_value(yields, strategy);
         value += self.trade_growth_to_district_premium(g, pid, origin, yields);
         value += self.trade_production_to_launch_premium(g, pid, origin, yields);
+        // `statue-city-starts-the-routes`: the same, for the city building a
+        // wonder that pays Diplomatic points. Zero with the gene off. See
+        // `advanced/statue_city_starts_the_routes.rs`.
+        value += self.points_wonder_route_premium(g, pid, origin, yields);
         // `quest_trade_route`: the Envoy a city-state asking us for a route
         // pays for one. See `advanced/city_state_quests.rs`.
         value += self.quest_trade_route_premium(g, pid, city.owner, strategy);
