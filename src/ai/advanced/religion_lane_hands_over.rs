@@ -15,9 +15,8 @@
 //!
 //! With the gene on, once no religion is ours, no Prophet of ours is pending,
 //! and every slot is claimed (founded religions plus pending Prophets), the
-//! seat chooses a new race. A large table with an open Congress can still
-//! play the diplomatic opening. Otherwise prefer Science, Culture, then
-//! Domination. A table offering only Religion and Score can still win
+//! seat tries Science, Culture, Domination and then Diplomacy. When only
+//! Religion and Score are available, it can instead play for the lead
 //! at the turn limit. The retarget is permanent. Off, nothing changes.
 //!
 //! The native host can report the Prophet class exhausted before every
@@ -91,26 +90,14 @@ impl AdvancedAi {
         if g.turn <= first_read {
             return;
         }
-        // A missed Prophet is normally known after the opening window.
-        // Apply the same large-table preference as choose_early_victory
-        // without reopening a race on an explicit counter-campaign or team.
-        let preferred = Self::religion_handover_lane(g);
-        let prefer_congress = self.adaptive_early_victory
-            && !g.is_arena()
-            && !g.players.iter().any(|p| g.same_team(pid, p.id))
-            && g.players
-                .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian && !p.is_free_city)
-                .nth(3)
-                .is_some();
-        // In a Religion + Diplomacy lobby, losing the Prophet leaves
-        // Congress as the only race. This does not change who enters the
-        // Prophet race in the first place.
-        let Some(lane) = (g.victory_conditions.diplomatic
-            && (preferred.is_none() || prefer_congress))
-            .then_some(VictoryTarget::Diplomacy)
-            .or(preferred)
-        else {
+        // Keep the opening planner's choice of whether to enter the race.
+        // Only after a confirmed loss do we take Congress as a last exit,
+        // including when Score would otherwise have to wait for the limit.
+        let Some(lane) = Self::religion_handover_lane(g).or_else(|| {
+            g.victory_conditions
+                .diplomatic
+                .then_some(VictoryTarget::Diplomacy)
+        }) else {
             return;
         };
         think!(self.journal(), Strategy, Strategy,

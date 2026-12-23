@@ -196,27 +196,36 @@ fn a_reading_gone_by_the_next_turn_keeps_the_lane() {
 }
 
 #[test]
-fn a_lost_prophet_can_still_win_through_congress_after_the_opening() {
+fn congress_is_a_fallback_after_a_confirmed_loss_and_preserves_existing_priorities() {
+    use crate::game::VictoryConditions;
+
     let (mut g, mut ai) = open_race();
     ai.enable_religion_lane_hands_over();
     ai.enable_adaptive_early_victory();
     g.turn = g.game_speed.turn_limit() / 10 + 1;
     close_the_race(&mut g);
-    ai.hand_over_a_lost_religion_lane(&g, 0);
-    ai.hand_over_a_lost_religion_lane(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
-    g.turn += 1;
-    let mut off = g.clone();
-    off.victory_conditions.diplomatic = false;
-    let mut without_congress = ai.clone();
-    without_congress.hand_over_a_lost_religion_lane(&off, 0);
-    assert_eq!(
-        without_congress.victory_target(),
-        Some(VictoryTarget::Science)
-    );
-    ai.hand_over_a_lost_religion_lane(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
-    assert_eq!(ai.religion_race_lost_since, None);
+    for (enabled, expected) in [
+        ("religious,science,diplomatic", VictoryTarget::Science),
+        ("religious,culture,diplomatic", VictoryTarget::Culture),
+        ("religious,domination,diplomatic", VictoryTarget::Domination),
+        ("religious,diplomatic", VictoryTarget::Diplomacy),
+        ("religious,diplomatic,score", VictoryTarget::Diplomacy),
+        ("religious", VictoryTarget::Religion),
+    ] {
+        let mut seat = ai.clone();
+        let mut board = g.clone();
+        board.victory_conditions = VictoryConditions::parse(enabled).unwrap();
+        seat.hand_over_a_lost_religion_lane(&board, 0);
+        seat.hand_over_a_lost_religion_lane(&board, 0);
+        assert_eq!(
+            seat.victory_target(),
+            Some(VictoryTarget::Religion),
+            "{enabled}"
+        );
+        board.turn += 1;
+        seat.hand_over_a_lost_religion_lane(&board, 0);
+        assert_eq!(seat.victory_target(), Some(expected), "{enabled}");
+    }
 }
 
 #[test]
