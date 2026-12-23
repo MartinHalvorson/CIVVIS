@@ -37,6 +37,11 @@ one's, and both are read. A game is a seed, and its first row is the game.
 - `p`: the wall-clock seconds of a game at the 10th, 50th and 90th
   percentile, nearest rank. A game's seconds include any time its worker was
   held by the scheduler's governor, so on a busy machine they are long;
+- `spans` (from 2026-12-23): the same games counted by how long they took,
+  forty spans of time to a tenfold (`spread`), so that the spread of the
+  newest build's times can be drawn and not only its middle. Until then the
+  charts could draw it only for a batch of 2026-11-21, whose middle game
+  took 92.6 s where an hour of 2026-12-22 read 5.0;
 - `cpu_a_turn` and `cpu_a_game`: the middle game's processor seconds for one
   turn and for the whole game (`cpu_secs`, the game thread's own clock),
   which the machine's load does not stretch, and `turns`, its length;
@@ -53,7 +58,9 @@ one's, and both are read. A game is a seed, and its first row is the game.
   them (`charts`): its seats, `seats`, and per turn of a seat's second and
   third cities (`city2`, `city3`, 0 for never), per religion founded (`1`)
   or not (`0`) and per civ (`civs`), the seats and their wins, `[seats,
-  wins]`; and per victory, the games that ended on each turn (`endings`).
+  wins]`; and per victory, the games that ended on each turn (`endings`),
+  the same again for each set of victories the games allowed
+  (`endings_allowed`, under the ones that were off) when a game had one off.
   Only batches of the charts' own table (`SETUP`) count. Civ Analytics read
   its self-play seats off a snapshot rebuilt by hand on this machine, last
   on 2026-11-24, while the tournament played on: the hours keep the charts
@@ -117,6 +124,12 @@ LEDGER_PATH = "benchmarks/self_play_hours.jsonl"
 #: The percentiles of a game's wall seconds a reading carries.
 PERCENTILES = [10, 50, 90]
 
+#: The spans of time a reading counts its games in, to a tenfold: a span is
+#: 6% wide, and eight games in ten of an hour of 2026-12-22 fell within 1.7
+#: times of each other (`beta/performance_page.py` `HOUR_SPANS_PER_TENFOLD`;
+#: a test holds the two equal).
+SPANS_PER_TENFOLD = 40
+
 #: The launchd job `install` writes.
 LABEL = "com.civvis.self-play-hour"
 
@@ -147,6 +160,17 @@ def percentile(ordered: list[float], p: int) -> float:
     (`beta/performance_page.py` `percentile`)."""
     rank = max(1, math.ceil(p * len(ordered) / 100))
     return ordered[min(len(ordered), rank) - 1]
+
+
+def spread(secs: list[float]) -> dict[str, int]:
+    """How many games took each span of time, by the span's number: span `i`
+    is 10^(i/40) seconds up to 10^((i+1)/40)
+    (`beta/performance_page.py` `span`)."""
+    held: dict[int, int] = {}
+    for value in secs:
+        at = math.floor(SPANS_PER_TENFOLD * math.log10(value))
+        held[at] = held.get(at, 0) + 1
+    return {str(at): n for at, n in sorted(held.items())}
 
 
 def middle(values: list[float]) -> float | None:
@@ -261,7 +285,11 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
     `beta/research_page.py` `batch_endings` read a whole batch. The cities
     are left out when no row of the hour carries them."""
     tallies: dict[str, dict[str, list[int]]] = {"city2": {}, "city3": {}, "religion": {}, "civs": {}}
-    endings: dict[str, dict[str, int]] = {}
+    # The same games apart for the victories they allowed: a batch since
+    # 2026-12-12 deals three sets in turn, and Diplomatic, off in two of the
+    # three, ends 30% of all of them and 89% of those that allow it.
+    allowed: dict[str, dict[str, dict[str, int]]] = {}
+    masked = False
     games: set = set()
     seats = 0
     recorded = False
@@ -279,7 +307,9 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
             victory, turn = row.get("victory"), row.get("turn")
             if game not in games and isinstance(victory, str) and victory and isinstance(turn, int) and not isinstance(turn, bool):
                 games.add(game)
-                ended = endings.setdefault(victory, {})
+                off = row.get("victories_off") or []
+                masked = masked or bool(off)
+                ended = allowed.setdefault("+".join(off) or "none", {}).setdefault(victory, {})
                 ended[str(turn)] = ended.get(str(turn), 0) + 1
             if not isinstance(row.get("win"), bool):
                 continue
@@ -297,7 +327,7 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
                     tally = tallies[field].setdefault(value, [0, 0])
                     tally[0] += 1
                     tally[1] += won
-    if not seats and not endings:
+    if not seats and not allowed:
         return None
     if not recorded:
         del tallies["city2"], tallies["city3"]
@@ -305,9 +335,22 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
     for field, tally in tallies.items():
         if tally:
             out[field] = dict(sorted(tally.items(), key=lambda item: (int(item[0]), item[0]) if field in ("city2", "city3") else (0, item[0])))
-    if endings:
-        out["endings"] = {victory: dict(sorted(turns.items(), key=lambda item: int(item[0]))) for victory, turns in sorted(endings.items())}
+    if allowed:
+        out["endings"] = in_order(allowed.values())
+    if masked:
+        out["endings_allowed"] = {off: in_order([held]) for off, held in sorted(allowed.items())}
     return out
+
+
+def in_order(held) -> dict[str, dict[str, int]]:
+    """Endings added together, by victory and then by turn."""
+    total: dict[str, dict[str, int]] = {}
+    for endings in held:
+        for victory, turns in endings.items():
+            tally = total.setdefault(victory, {})
+            for turn, count in turns.items():
+                tally[turn] = tally.get(turn, 0) + count
+    return {victory: dict(sorted(turns.items(), key=lambda item: int(item[0]))) for victory, turns in sorted(total.items())}
 
 
 def real(value: object) -> bool:
@@ -379,6 +422,7 @@ def reading(start: dict, end: dict, games: list[dict], samples: list[dict], *, h
         "games": len(games),
         "games_an_hour": round(len(games) * 60 / minutes, 1) if minutes > 0 else None,
         "p": [round(percentile(secs, p), 1) for p in PERCENTILES] if secs else None,
+        **({"spans": spread(secs)} if secs else {}),
         "cpu_a_turn": round(cpu_a_turn, 4) if cpu_a_turn else None,
         "cpu_a_game": round(cpu_a_game, 1) if cpu_a_game else None,
         "turns": int(turns) if turns else None,

@@ -118,6 +118,7 @@ class TheOrderOfThePage(unittest.TestCase):
             page.write_text(civs_page.fill(PAGE, {"civs": None, "games": games, "policy_tech": None, "self_play": None, "build_orders": None}), encoding="utf-8")
             dev = pages_draw_test.browser(self)
             pages_draw_test.opened(dev, page.as_uri(), 1280)
+            self.tiles = dev.evaluate("[...document.querySelectorAll('#civ-capital-tiles .civ-tile')].map((tile) => [...tile.children].map((line) => line.textContent))")
             return dev.evaluate("(() => { const say = document.getElementById('civ-capital-say'); return say.hidden ? null : say.textContent; })()")
         # Turn 1 against every later turn together, on turn 1's own odds.
         self.assertEqual(said((2000, 300), (300, 30), (50, 5), odds=0.0002), "Settled on turn 1, 15.0% won; later, 10.0%.")
@@ -125,6 +126,9 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertEqual(said((2000, 300), (40, 5), odds=0.3), "Settled on turn 1, 15.0% won; later, 12.5%, which could be luck.")
         # Too few later games to set it against.
         self.assertIsNone(said((2000, 300), (20, 0), odds=0.01))
+        # One win in two stood here as 50.0%, the highest rate of the five.
+        self.assertIsNone(said((2000, 300), (5, 1), (2, 1), (0, 0), odds=0.01))
+        self.assertEqual(self.tiles[1:], [["Turn 2", "20.0%", "1 win in 5 games", "Par 10.0%"], ["Turn 3", "\u2014", "1 win in 2 games"], ["Turn 4", "\u2014", "No recorded games"]])
 
     def test_the_civs_say_whether_the_civ_matters_and_a_thin_one_stands_last(self):
         names = ["Lucky", *(f"Civ {n}" for n in range(12))]
@@ -1136,7 +1140,7 @@ class TheSnapshots(unittest.TestCase):
             with mock.patch.object(civs_page, "CARD_GAMES", 1):
                 record = civs_page.record(repo)["policy_tech"]
         self.assertEqual(record["finished"], {"6": 1, "8": 2})
-        self.assertEqual(sorted(record["tables"]), sorted(f"{lv}/{sw}/{d}" for lv in (6, 8) for sw in ("any", "on", "off") for d in ("7", "30", "all")))
+        self.assertEqual(sorted(record["tables"]), sorted(f"{lv}/{sw}/{d}" for lv in (6, 8) for sw in ("any", "on", "off", "religion_off") for d in ("7", "30", "all")))
         deity = record["tables"]["8/any/7"]
         self.assertEqual((deity["techs"]["games"], deity["cards"]["games"], deity["cards"]["wins"]), (2, 2, 1))
         # One was played with the Diplomatic victory on and one with it off,
@@ -1161,6 +1165,26 @@ class TheSnapshots(unittest.TestCase):
         with mock.patch.object(civs_page, "policy_tech") as counted, contextlib.redirect_stderr(io.StringIO()):
             civs_page.record(repo, cards_and_techs=False)
         counted.assert_not_called()
+
+    def test_games_with_the_religious_victory_off_too_have_tables_of_their_own(self):
+        # One button, "Off", read the two as one: 6.5% at Deity to 2026-12-22,
+        # which was 36 of 318 with the Diplomatic victory off and 5 of 308
+        # with the Religious off as well.
+        tags = [f"civvis-20261120T0{n}0000Z" for n in range(1, 5)]
+        off = [{}, {"religious": False}, {"religious": False}]
+        switches = [{"diplomatic": True, "religious": True}, *({"diplomatic": False, "religious": True, **more} for more in off)]
+        rows = [run(tag, result) for tag, result in zip(tags, ("win", "win", "defeat", "defeat"))]
+        with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stderr(io.StringIO()):
+            repo = ledger(scratch, rows, {
+                tag: ([], {"seat": {"victories": on}, "policy_tech_marks": {"first": 1, "last": 40, "techs": {"TECH_POTTERY": 4}, "policies": {}}})
+                for tag, on in zip(tags, switches)})
+            tables = civs_page.policy_tech(repo, rows, {})["tables"]
+        held = {switch: tables[f"8/{switch}/7"]["techs"] for switch in civs_page.SWITCHES}
+        self.assertEqual({switch: (table["games"], table["wins"]) for switch, table in held.items()},
+                         {"any": (4, 2), "on": (1, 1), "off": (1, 1), "religion_off": (2, 0)})
+        # Every set the page offers has its tables.
+        buttons = PAGE[PAGE.index('id="civ-f-diplo"'):]
+        self.assertEqual(tuple(re.findall(r'data-value="(\w+)"', buttons[:buttons.index("</div>")])), civs_page.SWITCHES)
 
     def test_the_self_play_seats_are_counted_batch_by_batch(self):
         header = {"kind": "header", **civs_page.research_page.SETUP}
@@ -1299,7 +1323,7 @@ def made_record() -> dict:
     are clear, clear and small, only luck, and clear the other way, and two
     cards, one of them with a long name and a turn in every span."""
     spans = 22
-    tables = {f"8/{diplo}/{days}": {"same": "8/any/all"} for diplo in ("any", "on", "off") for days in ("7", "30", "all")}
+    tables = {f"8/{diplo}/{days}": {"same": "8/any/all"} for diplo in ("any", "on", "off", "religion_off") for days in ("7", "30", "all")}
     tables["8/any/all"] = {
         "from": "2026-11-01", "to": "2026-12-20",
         "cards": {"games": 2000, "wins": 240, "base": [2000, 240] * spans + [0, 0] * (25 - spans),
@@ -1364,6 +1388,11 @@ class Drawn(unittest.TestCase):
                     self.send_error(404)
                 else:
                     super().do_GET()
+
+            def end_headers(self):
+                # Or one test's file answers the next one's page.
+                self.send_header("Cache-Control", "no-store")
+                super().end_headers()
 
             def log_message(self, *_):
                 pass
@@ -1611,6 +1640,18 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate(names), "Clear,Small,Luck,Worse")
         self.assertEqual(self.dev.evaluate("document.querySelectorAll('#civ-filtered [aria-busy]').length"), 0)
         self.assertEqual(self.asked.count(civs_page.REST), 1)
+
+    def test_the_diplomatic_victory_off_is_not_read_with_the_religious_off_too(self):
+        counted = "document.getElementById('civ-counted').textContent.split(' \u00b7 ')"
+        self.opened(1440)
+        self.press("civ-f-games", "5")
+        for pick, said in (("any", ["CIVVIS won 10 (25%)"]),
+                           ("off", ["Diplomatic victory off", "CIVVIS won 10 (50%)"]),
+                           ("religion_off", ["Diplomatic and Religious victories off", "CIVVIS won 0 (0%)"]),
+                           ("on", ["every victory allowed", "CIVVIS won 0"])):
+            self.press("civ-f-diplo", pick)
+            self.assertEqual(self.dev.evaluate(counted)[-len(said):], said, pick)
+            self.assertTrue(self.dev.evaluate(counted)[0].startswith({"any": "40 games ", "on": "0 games "}.get(pick, "20 games ")), pick)
 
     def test_a_file_that_does_not_arrive_is_said_and_asked_for_again(self):
         names = "[...document.querySelectorAll('#civ-techs td.civ-tech-name')].map((n) => n.textContent).join()"

@@ -263,7 +263,7 @@
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     row like the others, by Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
@@ -581,8 +581,8 @@
 
   /* The filters (operator, 2026-11-23: "filterable by the typical stuff
      (lvs, etc)"): which games (a level of Civilization VI's AI, Lv 8 Deity
-     first picked, or CIVVIS self-play), the Diplomatic victory on or off,
-     and how many days back. Each is a row of buttons, the one picked
+     first picked, or CIVVIS self-play), the victories they allowed, and
+     how many days back. Each is a row of buttons, the one picked
      filled. */
   .rnd-civs .civ-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
   .rnd-civs .civ-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
@@ -910,6 +910,11 @@
   }
   .rnd-perf .res-seg button:first-child { border-left: 0; }
   .rnd-perf .res-seg button[hidden] { display: none; }
+  /* Its buttons say which games they count: two to a line on a phone. */
+  @media (max-width: 639px) {
+    .rnd-perf #rnd-perf-window { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rnd-perf #rnd-perf-window button { border-left: 0; white-space: normal; }
+  }
   .rnd-perf .res-seg button:hover { background: var(--panel-raised); color: #fff; }
   .rnd-perf .res-seg button[aria-pressed="true"] { background: linear-gradient(180deg, var(--action-hover) 0%, var(--action-bg) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
   .rnd-perf .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -967,6 +972,8 @@
   .rnd-perf .res-details { margin-top: 10px; }
   .rnd-perf .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
   .rnd-perf .res-details .rank-table td:first-child { font-weight: 500; }
+  .rnd-perf .perf-says { display: block; color: var(--text); font-weight: 600; }
+  .rnd-perf .perf-says:empty { display: none; }
   .rnd-perf .perf-batches-table { margin-top: 10px; }
   /* The batch table is wider than a phone: its first column, when the batch
      began, stays in view as it scrolls. */
@@ -1004,6 +1011,10 @@
          the test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
+      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
@@ -1018,10 +1029,6 @@
           <a class="site-link sub-link" href="./" aria-current="page">Unreviewed Gen AI Charts</a>
         </div>
       </div>
-      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
-      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
@@ -1191,11 +1198,12 @@
             <div class="civ-seg" id="rnd-civ-f-games"></div>
           </div>
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-diplo-name">
-            <span class="civ-filter-name" id="rnd-civ-f-diplo-name">Diplomatic victory</span>
+            <span class="civ-filter-name" id="rnd-civ-f-diplo-name">Victories allowed</span>
             <div class="civ-seg" id="rnd-civ-f-diplo">
-              <button type="button" data-value="any" aria-pressed="true">Any</button>
-              <button type="button" data-value="on" aria-pressed="false">On</button>
-              <button type="button" data-value="off" aria-pressed="false">Off</button>
+              <button type="button" data-value="any" aria-pressed="true">All games</button>
+              <button type="button" data-value="on" aria-pressed="false">Every victory</button>
+              <button type="button" data-value="off" aria-pressed="false">Diplomatic off</button>
+              <button type="button" data-value="religion_off" aria-pressed="false">Diplomatic and Religious off</button>
             </div>
           </div>
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-days-name">
@@ -1225,8 +1233,8 @@
              games: 1% won with two cities or fewer at turn 50, half with
              five (the Religious lane), none with Diplomatic off under 40% of
              the leader's science at turn 100, 3% when invaded before turn 50
-             against 14% never invaded. It follows the Games and Diplomatic
-             victory picks, not Days: every week on record. The fifth chart
+             against 14% never invaded. It follows the Games and Victories
+             allowed picks, not Days: every week on record. The fifth chart
              (2026-12-07) is why our cities are small: at Deity the rival's
              city makes 2.5x our production and holds 1.5x our people, and a
              census of 40 games' boards found half our cities housing-capped
@@ -1278,7 +1286,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               The Statue of Liberty pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it, in any of a game&#8217;s runs; each is a share of the week&#8217;s games that hold the reading, recorded from December 7, 2026.
-              Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. A week of under ten games is counted with the week before it; the Diplomatic victory pick and Days do not apply.
+              Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. A week of under ten games is counted with the week before it; the Victories allowed and Days picks do not apply.
               The Diplomatic race is read on the first board of turn 150 (or the next two), recorded from December 9, 2026: our Diplomatic Victory points against the most any rival we had met held, and our Diplomatic Favor a turn, whole. A game that ended sooner is not in it. Its wins are split between the Science seat, which takes most of our Diplomatic victories, and every other seat, so the seats&#8217; mix does not pass for the race.
               In the first week the Science seat&#8217;s Diplomatic wins stood a median four points clear at turn 150 and made 7 Favor a turn; its losses stood one and a half clear and made 4, and the gap was the Favor from Embassies.
             </p>
@@ -1444,10 +1452,10 @@
             <p class="rank-note">
               Each game of a live screen is dealt one gene on or off from the game&#8217;s own tag, so both arms play through the same days and builds; a game carried on later keeps its arm.
               A block is genes dealt together with no screen named: one row, named for its first gene and how many more it holds. The host has dealt several at once, each game a draw of each, so one game can count in several rows.
-              On less off is worked out lane by lane, a lane being the victory a game aimed for with the Diplomatic victory on or off, and the lanes&#8217; differences are averaged by their games: lanes win and grow very differently, and the two arms need not have drawn them alike. A gene made for one seat is read on that seat&#8217;s games alone. A row needs ten games in each arm that can be set against each other.
+              On less off is worked out lane by lane, a lane being the victory a game aimed for under one set of allowed victories, and the lanes&#8217; differences are averaged by their games: lanes win and grow very differently, and the two arms need not have drawn them alike. A gene made for one seat is read on that seat&#8217;s games alone. A row needs ten games in each arm that can be set against each other.
               Invaded is a game another civilization first invaded before turn 100: at Deity such a game is won about a third as often (4% against 10% over 2,108 games to December 9), so a gene that keeps rivals off shows here long before it can in games won. Science is our own a turn, which tells a Deity win from a loss as well as any earlier figure.
               Under a gene&#8217;s name is its verdict: won more or less, or invaded less or more, once a range leaves zero; a screen can stop once the gene cannot be worth 8 more games won in a hundred; otherwise about how many more games each arm needs to rule that out, at the difference shown so far.
-              In the table each pair is off / on, over every seat. The level and Diplomatic victory picks apply, Days does not.
+              In the table each pair is off / on, over every seat. The level and Victories allowed picks apply, Days does not.
             </p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
@@ -1626,18 +1634,21 @@
       <!-- The games by how long they took, from "How long a self-play game
            takes" (operator 2026-11-21: "p1, p10, p50, p90, p99 times for
            games for self-play games"). Its own copy of that part's control:
-           it opens on the newest finished batch, the games of the newest
-           build, as that part does. -->
+           it opens on the newest full benchmark hour, the games of the
+           newest build, once an hour says how its games were spread
+           (`spans`, from 2026-12-23), and on the newest batch until then,
+           saying what a game takes now. -->
       <section class="res-section" id="rnd-perf-spans" aria-labelledby="rnd-perf-spans-title" hidden>
         <h3 class="res-kind-title" id="rnd-perf-spans-title">The games by how long they took</h3>
-        <p class="rank-sub">Six CIVVIS AI agents, a Continents map, Online speed, 250 turns. A tournament&#8217;s times, not a benchmark&#8217;s.</p>
+        <p class="rank-sub">Six CIVVIS AI agents, a Continents map, Online speed, 250 turns. <span id="rnd-spans-now"></span></p>
         <div class="res-controls">
           <div class="res-control" role="group" aria-label="Games counted">
             <span>Games</span>
             <div class="res-seg" id="rnd-perf-window">
-              <button type="button" data-window="latest" aria-pressed="true">Latest batch</button>
-              <button type="button" data-window="7" aria-pressed="false">Last 7 days</button>
-              <button type="button" data-window="all" aria-pressed="false">Every game</button>
+              <button type="button" data-window="hour" aria-pressed="true">Newest hour</button>
+              <button type="button" data-window="latest" aria-pressed="false">Newest batch</button>
+              <button type="button" data-window="7" aria-pressed="false">7 days of batches</button>
+              <button type="button" data-window="all" aria-pressed="false">Every batch</button>
             </div>
           </div>
         </div>
@@ -1658,7 +1669,7 @@
           <div class="rank-note">
             <p>
               A time is one game&#8217;s wall-clock seconds, start to victory, in the simulator with nothing drawn.
-              Seven games are played at once on one MacBook Pro (M5 Max) that is doing other work too, so a time moves with the machine&#8217;s load as well as with the code.
+              Games are played side by side on one MacBook Pro (M5 Max), seven at once in a batch and one to a worker in an hour, so a time moves with the machine&#8217;s load as well as with the code.
             </p>
             <p id="rnd-spans-note"></p>
           </div>
@@ -1666,21 +1677,24 @@
       </section>
 
       <!-- Game time batch by batch (operator 2026-11-21: "we want the civvis
-           performance charts there"), from CIVVIS Performance whole. -->
+           performance charts there"), from CIVVIS Performance whole, and
+           since 2026-12-23 the benchmark hours after the last batch, one a
+           day: is the simulator getting faster? The batches stop on
+           2026-11-21, at 92.6 s, and the chart stopped with them. -->
       <section class="res-section" id="perf-batches" aria-labelledby="perf-batches-title" hidden>
-        <h2 class="rank-title" id="perf-batches-title">Game time, batch by batch</h2>
-        <p class="rank-sub">One batch is one build&#8217;s self-play games, oldest on the left. <span id="perf-batches-counted"></span></p>
+        <h2 class="rank-title" id="perf-batches-title">Game time, build by build</h2>
+        <p class="rank-sub"><b class="perf-says" id="perf-batches-say"></b>Self-play games, oldest build on the left. <span id="perf-batches-counted"></span></p>
         <ul class="res-legend" aria-label="What is drawn">
           <li><span class="res-linekey"></span>p50, the median</li>
           <li><span class="res-swatch" style="opacity: 0.42"></span>p10 to p90</li>
-          <li><span class="res-swatch" style="opacity: 0.2"></span>p1 to p99</li>
+          <li><span class="res-swatch" style="opacity: 0.2"></span>p1 to p99, batches only</li>
         </ul>
         <div class="res-plot" id="perf-batches-plot"></div>
         <div class="res-scroll perf-batches-table">
           <table class="rank-table" id="perf-batches-table">
             <thead>
               <tr>
-                <th scope="col">Batch began</th><th scope="col">Build</th><th scope="col">Games</th>
+                <th scope="col">Began</th><th scope="col">Build</th><th scope="col">Games</th>
                 <th scope="col">p1</th><th scope="col">p10</th><th scope="col">p50</th><th scope="col">p90</th><th scope="col">p99</th>
                 <th scope="col">Fastest</th><th scope="col">Median</th><th scope="col">A turn</th>
               </tr>
@@ -1693,9 +1707,10 @@
           <div class="rank-note">
             <p>
               A time is one game&#8217;s wall-clock seconds, start to victory, in the simulator with nothing drawn.
-              Seven games are played at once on one MacBook Pro (M5 Max) that is doing other work too, so a time moves with the machine&#8217;s load as well as with the code.
+              Games are played side by side on one MacBook Pro (M5 Max), seven at once in a batch and one to a worker in an hour, so a time moves with the machine&#8217;s load as well as with the code.
               In the chart of batches the darker band holds eight games in ten, and the lighter band all but the fastest and the slowest one in a hundred.
               Its scale goes by multiples, so the same drop anywhere on it is the same share of the time saved.
+              After the last batch a point is one full benchmark hour, the middle one of its day. An hour keeps three percentiles, and its time a turn is its median time over its median length.
             </p>
             <p id="rnd-batches-note"></p>
           </div>
@@ -2205,6 +2220,12 @@
       diplo: "any",
       days: "all",
     };
+    // What the Victories allowed pick keeps, and how the count above says it.
+    // Its three sets are never read together as "off": to 2026-12-22 Deity
+    // won 36 of 318 with the Diplomatic victory off and 5 of 308 with the
+    // Religious off too, and one button showed the two as 6.5%.
+    const ALLOWED = { on: "every victory allowed", off: "Diplomatic victory off", religion_off: "Diplomatic and Religious victories off" };
+    const allowed = (r) => pick.diplo === "any" || (bothOff(r) ? "religion_off" : r[DIPLO] === 1 ? "on" : r[DIPLO] === 0 ? "off" : "") === pick.diplo;
     // The game picker: Deity first, down to Prince, then self-play.
     const gamesBox = document.getElementById("rnd-civ-f-games");
     for (const lv of levels) {
@@ -2263,7 +2284,7 @@
       let rows = GAMES.rows.filter((r) => r[LEVEL] === lv);
       const newest = Math.max(...rows.map((r) => r[DAY]));
       if (pick.days !== "all") rows = rows.filter((r) => r[DAY] > newest - Number(pick.days));
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       for (const r of rows) {
         const won = r[WON];
         out.games += 1;
@@ -2385,14 +2406,14 @@
     // Together they read "1% → 40%" on 2026-12-22, over weeks that ran from
     // every game with all on to most with some off.
     const winLines = (weeks) => {
-      const held = [["won1", "Diplomatic on", CIVVIS_INK], ["won0", "Diplomatic off", AMENITY_INK], ["wonNeither", "Religious off too", NEITHER_INK]]
+      const held = [["won1", "Every victory", CIVVIS_INK], ["won0", "Diplomatic off", AMENITY_INK], ["wonNeither", "Religious off too", NEITHER_INK]]
         .filter(([key]) => weeks.reduce((n, w) => n + (w[key] ? w[key][1] : 0), 0) >= FEW);
       return held.length > 1 ? held.map(([key, name, ink]) => [name, ink, key]) : [["Share of the games", CIVVIS_INK, "won"]];
     };
     const weekly = () => {
       const lv = Number(pick.games);
       let rows = GAMES.rows.filter((r) => r[LEVEL] === lv);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = isoDay(GAMES.first);
       const byWeek = new Map();
       for (const r of rows) {
@@ -2618,7 +2639,7 @@
       const scienceTop = ceiling(top("science"), 20, 60);
       const growthTop = ceiling(Math.max(top("capped"), top("short")), 20, 60);
       const lv = Number(pick.games);
-      const read = GAMES.rows.filter((r) => r[LEVEL] === lv && (pick.diplo === "any" || r[DIPLO] === (pick.diplo === "on" ? 1 : 0))
+      const read = GAMES.rows.filter((r) => r[LEVEL] === lv && allowed(r)
         && r[CITIES] >= 0 && r[RIVAL] >= 0);
       const leading = (rs, lo, hi) => rs.filter((r) => r[CITIES] - r[RIVAL] >= lo && r[CITIES] - r[RIVAL] < hi);
       const leads = LEAD_BANDS.map(([label, lo, hi]) => ({ label, share: wonShare(leading(read, lo, hi)) }));
@@ -2856,7 +2877,7 @@
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || FOLLOW100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === RELIGIOUS);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -2975,7 +2996,7 @@
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || SPACEPORT < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -3097,7 +3118,7 @@
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || CITIES100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -3187,7 +3208,7 @@
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || TECHS100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE && r[TECHS100] >= 0 && r[RIVAL_TECHS100] > 0);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -3370,7 +3391,7 @@
       const figures = document.getElementById("civ-army-figures");
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || ARMY50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -3489,7 +3510,7 @@
       const figures = document.getElementById("civ-raids-figures");
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || MET50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -3598,7 +3619,7 @@
       const lv = Number(pick.games);
       const names = (GAMES && GAMES.targets) || [];
       let rows = pick.games === "self" || !GAMES ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] > 0);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       // The seats dealt a game in the last two weeks on record.
       const newest = Math.max(-1, ...rows.map((r) => r[DAY]));
       const seats = names.map((name, i) => [name, i + 1]).filter(([, lane]) => rows.some((r) => r[VICTORY] === lane && r[DAY] > newest - 14));
@@ -3682,7 +3703,7 @@
       const [SCI, REL, DIP, DOM] = [named("Science"), named("Religious"), named("Diplomatic"), named("Domination")];
       let rows = pick.games === "self" || !GAMES || ENDED < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && [SCI, REL, DOM].includes(r[VICTORY]));
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
       const weekly = (seat) => {
@@ -3780,7 +3801,7 @@
       const [SCI, REL] = [names.indexOf("Science") + 1, names.indexOf("Religious") + 1];
       let rows = pick.games === "self" || !GAMES || CITIES100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && (r[VICTORY] === SCI || r[VICTORY] === REL) && r[CITIES100] >= 0);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
       const seats = [["Science", SCI], ["Religious", REL]].map(([seat, lane]) => {
         const rs = rows.filter((r) => r[VICTORY] === lane);
@@ -3919,7 +3940,7 @@
         }
       }
       rows = rows.filter((r) => r[LEVEL] === lv);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const byGene = new Map();
       for (const r of rows) {
         if (!byGene.has(r[SCREEN])) byGene.set(r[SCREEN], []);
@@ -4193,17 +4214,18 @@
       for (const [id, key] of BOXES) {
         for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
       }
-      // Self-play is played with every victory on: no switch to pick.
+      // A self-play batch here adds up games under all three (dealt in
+      // turn since 2026-12-12): nothing to pick.
       for (const b of document.getElementById("rnd-civ-f-diplo").querySelectorAll("button")) {
         b.disabled = pick.games === "self";
-        b.title = b.disabled ? "Every self-play game is played with the Diplomatic victory on." : "";
+        b.title = b.disabled ? "The self-play figures here are not split by the victories allowed." : "";
       }
       const c = counted();
       const span = c.from && c.to ? " · " + days(c) : "";
       document.getElementById("rnd-civ-counted").textContent = pick.games === "self"
         ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(c.batches, "batch", "batches") + span + " · par 16.7%, one seat in six"
         : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span
-          + (pick.diplo === "any" ? "" : " · Diplomatic victory " + pick.diplo)
+          + (ALLOWED[pick.diplo] ? " · " + ALLOWED[pick.diplo] : "")
           + " · CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
       const aimed = c.beliefs ? targeted(c.victory, c.par) : [];
       document.getElementById("civ-victories-says").textContent = aimed.length ? against(aimed) : "";
@@ -4847,9 +4869,15 @@
     const WINDOWS = data.windows && typeof data.windows === "object" ? data.windows : {};
     const BATCHES = (Array.isArray(data.batches) ? data.batches : []).filter((b) => b && Array.isArray(b.p) && b.p.length === 5);
     const PERCENTILES = [1, 10, 50, 90, 99];
-    const PER = Number(data.spans_per_tenfold) || 20;
-    // Which games the chart of spans counts and the chart of batches puts on
-    // a wash. It opens on the newest finished batch, the games of the newest
+    const BATCH_PER = Number(data.spans_per_tenfold) || 20;
+    // The benchmark hours after the last batch, one a day, and the newest of
+    // them all as one more window when it says how its games were spread.
+    const HOURS = (Array.isArray(data.days) ? data.days : []).filter((d) => d && Array.isArray(d.p) && d.p.length === 3
+      && d.p.every((s) => Number(s) > 0) && (!BATCHES.length || String(d.taken).slice(0, 10) > BATCHES[BATCHES.length - 1].began));
+    const HOUR = data.hour && data.hour.spans && Array.isArray(data.hour.p) && data.hour.p.length === 3 ? data.hour : null;
+    if (HOUR) WINDOWS.hour = { games: HOUR.games, from: HOUR.taken, to: HOUR.taken, p: [null, ...HOUR.p, null], spans: HOUR.spans, per_tenfold: HOUR.per_tenfold, batches: [] };
+    // Which games the chart of spans counts and the chart of builds puts on
+    // a wash. It opens on the newest hour or batch, the games of the newest
     // build: the simulator gets faster build by build, and a longer window
     // mixes the old builds' times into the new one's.
     const windowButtons = Array.from(document.querySelectorAll("#rnd-perf-window button"));
@@ -4883,7 +4911,7 @@
     const timeName = (t) => (t < 60 ? t + " s" : t < 3600 ? +(t / 60).toFixed(1) + " min" : +(t / 3600).toFixed(1) + " h");
     const timeTicks = (lo, hi, place, gap) => {
       const kept = [];
-      for (const t of TIMES) {
+      for (const t of hi < 10 * lo ? [...TIMES, 3, 4, 6, 8] : TIMES) {
         if (t < lo || t > hi) continue;
         const at = place(t);
         if (kept.every((k) => Math.abs(k.at - at) >= gap)) kept.push({ t, at });
@@ -4898,25 +4926,33 @@
       const counted = document.getElementById("rnd-perf-counted");
       counted.replaceChildren(el("b", "", fmt(w.games) + (w.games === 1 ? " game" : " games")));
       const held = BATCHES.filter((b) => w.batches.includes(b.batch));
-      if (held.length === 1) counted.append(" · the batch begun " + began(held[0]) + " · build ", build(held[0].commit));
+      if (w === WINDOWS.hour) counted.append(" · the benchmark hour of " + day(HOUR.taken) + " · build ", build(HOUR.build));
+      else if (held.length === 1) counted.append(" · the batch begun " + began(held[0]) + " · build ", build(held[0].commit));
       else counted.append(" · " + fmt(w.batches.length) + " batches · " + days(w.from, w.to));
     };
 
     // ---- The games by how long they took: a column per span of time.
     const drawSpans = () => {
       const plot = document.getElementById("perf-spans-plot"), w = win();
+      // An hour's games are counted in finer spans than a batch's: they lie
+      // closer together. Its axis stops at twice the p99, a batch's at four.
+      const PER = Number(w.per_tenfold) || BATCH_PER, beyond = Math.round(PER * (w.per_tenfold ? 0.3 : 0.6));
       plot.replaceChildren();
       const counts = Object.fromEntries(Object.entries(w.spans || {}).map(([i, n]) => [Number(i), Number(n) || 0]));
       const filled = Object.keys(counts).map(Number);
       if (!filled.length) return;
-      const width = Math.max(280, plot.clientWidth), height = 236, m = { l: 44, r: 12, t: 24, b: 40 };
+      const width = Math.max(240, plot.clientWidth), height = 236, m = { l: 44, r: 12, t: 24, b: 40 };
       const inner = width - m.l - m.r;
       // The axis runs from the fastest game to the slowest, but no further
       // than a little past four times the p99: a handful of games ran for
       // hours (a machine asleep, a game left stopped), and an axis that
       // reached them would give the games themselves a third of its width.
       // What is off the right is counted under the chart.
-      let lo = Math.min(...filled), hi = Math.min(Math.max(...filled), Math.floor(PER * Math.log10(Number(w.p[4]))) + 12);
+      // (An hour keeps no p99: the span of its hundredth-slowest game is it.)
+      let slowest = 0, p99 = Math.max(...filled);
+      if (w.p[4] != null) p99 = Math.floor(PER * Math.log10(Number(w.p[4])));
+      else for (const i of filled.slice().sort((a, b) => b - a)) { slowest += counts[i]; if (slowest > w.games / 100) { p99 = i; break; } }
+      let lo = Math.min(...filled), hi = Math.min(Math.max(...filled), p99 + beyond);
       // A span is a column; where a column would be a hairline (a phone),
       // spans are counted two or four to a column.
       const group = [1, 2, 4].find((g) => inner / ((hi - lo + 1) / g) >= 7) || 4;
@@ -4934,7 +4970,7 @@
       const y = (v) => height - m.b - (top > 0 ? v / top : 0) * (height - m.t - m.b);
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
       root.setAttribute("aria-label", fmt(w.games) + " self-play games by how long they took: "
-        + PERCENTILES.map((p, i) => "p" + p + " " + secs(Number(w.p[i]))).join(", ") + ". Every figure is in the table below.");
+        + PERCENTILES.map((p, i) => (w.p[i] == null ? "" : "p" + p + " " + secs(Number(w.p[i])))).filter(Boolean).join(", ") + ". Every figure is in the table below.");
       const grid = svg("g", { class: "res-grid" });
       for (const t of marks) {
         if (t > 0) grid.append(svg("line", { x1: m.l, x2: width - m.r, y1: Math.round(y(t)) + 0.5, y2: Math.round(y(t)) + 0.5 }));
@@ -4951,7 +4987,7 @@
       root.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
       const hover = svg("rect", { class: "res-hover", y: m.t, height: height - m.t - m.b, width: 0, visibility: "hidden" });
       root.append(hover);
-      const slot = x((lo + group) / PER) - x(lo / PER), barW = Math.min(24, Math.max(1, slot - 2));
+      const slot = x((lo + group) / PER) - x(lo / PER), barW = Math.max(1, Math.min(slot - 2, Math.max(24, slot * 0.85)));
       const spanName = (c) => clock(Math.pow(10, c.from / PER)) + " to " + clock(Math.pow(10, (c.from + group) / PER));
       const hits = [];
       for (const c of cols) {
@@ -4980,6 +5016,7 @@
       // left out.
       const named = [];
       for (const i of [2, 1, 3, 0, 4]) {
+        if (w.p[i] == null) continue;
         const at = x(Math.log10(Number(w.p[i])));
         if (!(at >= m.l && at <= width - m.r)) continue;
         root.append(svg("line", { class: "perf-mark", x1: Math.round(at) + 0.5, x2: Math.round(at) + 0.5, y1: m.t - 4, y2: height - m.b }));
@@ -4998,7 +5035,7 @@
       tail.hidden = !off;
       if (off) {
         tail.textContent = fmt(off) + (off === 1 ? " game" : " games") + " (" + pct1(off / w.games) + ") ran longer than "
-          + clock(Math.pow(10, (hi + 1) / PER)) + " and " + (off === 1 ? "is" : "are") + " off the right of the chart; the slowest took " + clock(Number(w.slowest)) + ".";
+          + clock(Math.pow(10, (hi + 1) / PER)) + " and " + (off === 1 ? "is" : "are") + " off the right of the chart" + (w.slowest ? "; the slowest took " + clock(Number(w.slowest)) : "") + ".";
       }
       // The same counts as a table, a row per span as the chart was built
       // from them, the spans off the chart included.
@@ -5016,26 +5053,41 @@
       }
     };
 
-    // ---- Game time batch by batch: the middle game as a line, the other
-    // four percentiles as two bands around it.
+    // ---- Game time build by build: the middle game as a line, the other
+    // percentiles as bands around it. The batches first, then, after a gap,
+    // an hour a day: `POINTS` holds both, each with five percentiles, `null`
+    // for one an hour does not keep, and its place along the axis.
+    const GAP = BATCHES.length && HOURS.length ? 1 : 0;
+    const POINTS = [
+      ...BATCHES.map((b, i) => ({ at: i, p: b.p, day: b.began, batch: b })),
+      ...HOURS.map((h, i) => ({ at: BATCHES.length + GAP + i, p: [null, ...h.p, null], day: String(h.taken).slice(0, 10), hour: h })),
+    ];
+    const RUNS = [POINTS.filter((q) => q.batch), POINTS.filter((q) => q.hour)].filter((run) => run.length);
+    // "14–17 at once": the workers of the hours, a game to each.
+    const atOnce = () => {
+      const held = HOURS.map((h) => Number(h.workers)).filter((n) => n > 0), least = Math.min(...held), most = Math.max(...held);
+      return held.length ? (least === most ? fmt(most) : fmt(least) + "–" + fmt(most)) + " at once" : "";
+    };
     const drawBatches = () => {
       const plot = document.getElementById("perf-batches-plot"), w = win();
       plot.replaceChildren();
-      const n = BATCHES.length;
+      const n = POINTS.length;
       if (!n) return;
-      const width = Math.max(280, plot.clientWidth), height = 270, m = { l: 48, r: 36, t: 10, b: 34 };
-      const inner = width - m.l - m.r, slot = inner / n;
-      const lo = Math.log10(Math.min(...BATCHES.map((b) => b.p[0])) / 1.3), hi = Math.log10(Math.max(...BATCHES.map((b) => b.p[4])) * 1.3);
-      const x = (i) => m.l + (i + 0.5) * slot;
+      const width = Math.max(240, plot.clientWidth), height = 290, m = { l: 48, r: 36, t: 24, b: 34 };
+      const inner = width - m.l - m.r, slot = inner / (n + GAP);
+      const seen = POINTS.flatMap((q) => q.p.filter((s) => s != null));
+      const lo = Math.log10(Math.min(...seen) / 1.3), hi = Math.log10(Math.max(...seen) * 1.3);
+      const x = (q) => m.l + (q.at + 0.5) * slot;
       const y = (s) => m.t + (1 - (Math.log10(s) - lo) / (hi - lo)) * (height - m.t - m.b);
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
-      const first = BATCHES[0], last = BATCHES[n - 1];
-      root.setAttribute("aria-label", "The median self-play game's time, batch by batch: " + secs(first.p[2]) + " in the batch begun "
-        + day(first.began) + ", " + secs(last.p[2]) + " in the batch begun " + day(last.began) + ". Every figure is in the table below.");
+      const first = POINTS[0], last = POINTS[n - 1];
+      root.setAttribute("aria-label", "The median self-play game's time, build by build: " + secs(first.p[2]) + " on "
+        + day(first.day) + ", " + secs(last.p[2]) + " on " + day(last.day) + ". Every figure is in the table below.");
       // The batches the games control counts stand on a wash.
-      const counted = BATCHES.map((b, i) => (w.batches.includes(b.batch) ? i : -1)).filter((i) => i >= 0);
+      const counted = POINTS.filter((q) => q.batch && w.batches.includes(q.batch.batch));
       if (counted.length && counted.length < n) {
-        root.append(svg("rect", { class: "res-hover", x: x(counted[0]) - slot / 2, y: m.t, width: slot * (counted[counted.length - 1] - counted[0] + 1), height: height - m.t - m.b }));
+        const from = counted[0], to = counted[counted.length - 1];
+        root.append(svg("rect", { class: "res-hover", x: x(from) - slot / 2, y: m.t, width: slot * (to.at - from.at + 1), height: height - m.t - m.b }));
       }
       const grid = svg("g", { class: "res-grid" });
       for (const tick of timeTicks(Math.pow(10, lo), Math.pow(10, hi), y, 22)) {
@@ -5046,44 +5098,59 @@
       }
       root.append(grid);
       root.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: height - m.b + 0.5, y2: height - m.b + 0.5 }));
-      // A date under the first batch begun on each day, where it has room.
+      // The two kinds of point, played under different loads, named over
+      // their own side of a hairline.
+      if (GAP) {
+        const cut = Math.round(m.l + (BATCHES.length + 0.5) * slot) + 0.5;
+        root.append(svg("line", { class: "perf-mark", x1: cut, x2: cut, y1: 4, y2: height - m.b }));
+        // The longest wording there is room for.
+        for (const [at, anchor, room, names, load] of [[cut - 7, "end", cut - 7, ["Batches, ", ""], "7 at once"],
+          [cut + 7, "start", width - cut - 7, ["Benchmark hours, ", "Hours, ", ""], atOnce()]]) {
+          const label = svg("text", { class: "res-tick", x: at, y: 13, "text-anchor": anchor });
+          label.textContent = (names.find((name) => 6.4 * (name + load).length <= room) || "") + load;
+          root.append(label);
+        }
+      }
+      // A date under the first point of each day, where it has room.
       let edge = -Infinity;
-      BATCHES.forEach((b, i) => {
-        if (i && BATCHES[i - 1].began === b.began) return;
-        const words = day(b.began), half = words.length * 3.1;
-        if (x(i) - half < edge + 8) return;
-        edge = x(i) + half;
-        const label = svg("text", { class: "res-tick", x: x(i), y: height - m.b + 15, "text-anchor": "middle" });
+      POINTS.forEach((q, i) => {
+        if (i && POINTS[i - 1].day === q.day) return;
+        const words = day(q.day), half = words.length * 3.1;
+        if (x(q) - half < edge + 8) return;
+        edge = x(q) + half;
+        const label = svg("text", { class: "res-tick", x: x(q), y: height - m.b + 15, "text-anchor": "middle" });
         label.textContent = words;
         root.append(label);
       });
-      const band = (a, b, opacity) => {
-        if (n < 2) return;
-        const up = BATCHES.map((bt, i) => x(i).toFixed(1) + "," + y(bt.p[b]).toFixed(1));
-        const down = BATCHES.map((bt, i) => x(i).toFixed(1) + "," + y(bt.p[a]).toFixed(1)).reverse();
-        const area = svg("path", { d: "M" + up.join("L") + "L" + down.join("L") + "Z", opacity });
+      const band = (run, a, b, opacity) => {
+        if (run.length < 2 || run[0].p[a] == null) return;
+        const edgeOf = (k) => run.map((q) => x(q).toFixed(1) + "," + y(q.p[k]).toFixed(1));
+        const area = svg("path", { d: "M" + edgeOf(b).join("L") + "L" + edgeOf(a).reverse().join("L") + "Z", opacity });
         area.style.fill = "var(--series)";
         root.append(area);
       };
-      band(0, 4, "0.2");
-      band(1, 3, "0.28");
-      const line = svg("path", { d: "M" + BATCHES.map((b, i) => x(i).toFixed(1) + "," + y(b.p[2]).toFixed(1)).join("L"), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
-      line.style.stroke = "var(--series)";
-      root.append(line);
-      BATCHES.forEach((b, i) => {
-        const dot = svg("circle", { cx: x(i), cy: y(b.p[2]), r: 4, "stroke-width": 2 });
+      for (const run of RUNS) {
+        band(run, 0, 4, "0.2");
+        band(run, 1, 3, run[0].p[0] == null ? "0.42" : "0.28");
+        const line = svg("path", { d: "M" + run.map((q) => x(q).toFixed(1) + "," + y(q.p[2]).toFixed(1)).join("L"), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+        line.style.stroke = "var(--series)";
+        root.append(line);
+      }
+      for (const q of POINTS) {
+        const dot = svg("circle", { cx: x(q), cy: y(q.p[2]), r: slot < 12 ? 3 : 4, "stroke-width": slot < 12 ? 1 : 2 });
         dot.style.fill = "var(--series)";
         dot.style.stroke = "var(--panel)";
         root.append(dot);
-      });
-      // Each percentile is named once, at the newest batch's end of it; a
+      }
+      // Each percentile is named once, at the newest point's end of it; a
       // name that would sit on another's is left to the key above.
       const ends = [];
       for (const i of [2, 1, 3, 0, 4]) {
+        if (last.p[i] == null) continue;
         const at = y(last.p[i]);
         if (ends.some((e) => Math.abs(e - at) < 12)) continue;
         ends.push(at);
-        const name = svg("text", { class: "perf-end", x: x(n - 1) + 10, y: at + 3.5 });
+        const name = svg("text", { class: "perf-end", x: x(last) + 10, y: at + 3.5 });
         name.textContent = "p" + PERCENTILES[i];
         root.append(name);
       }
@@ -5091,13 +5158,14 @@
       root.append(cross);
       const hit = svg("rect", { x: m.l, y: m.t, width: inner, height: height - m.t - m.b, fill: "transparent" });
       hit.addEventListener("pointermove", (event) => {
-        const box = root.getBoundingClientRect();
-        const i = Math.max(0, Math.min(n - 1, Math.floor((event.clientX - box.left - m.l) / slot)));
-        const b = BATCHES[i];
-        cross.setAttribute("x1", Math.round(x(i)) + 0.5); cross.setAttribute("x2", Math.round(x(i)) + 0.5); cross.setAttribute("visibility", "visible");
+        const along = (event.clientX - root.getBoundingClientRect().left - m.l) / slot - 0.5;
+        const q = POINTS.reduce((near, one) => (Math.abs(one.at - along) < Math.abs(near.at - along) ? one : near));
+        cross.setAttribute("x1", Math.round(x(q)) + 0.5); cross.setAttribute("x2", Math.round(x(q)) + 0.5); cross.setAttribute("visibility", "visible");
         const key = [{ opacity: "0.2", tall: true }, { opacity: "0.42", tall: true }, {}, { opacity: "0.42", tall: true }, { opacity: "0.2", tall: true }];
-        const rows = [4, 3, 2, 1, 0].map((k) => ({ colour: "var(--series)", ...key[k], value: secs(b.p[k]), name: "p" + PERCENTILES[k], n: b.p[k] >= 59.95 ? clock(b.p[k]) : null }));
-        showTip(event, "Batch begun " + began(b) + " · " + fmt(b.games) + " games", rows);
+        const rows = [4, 3, 2, 1, 0].filter((k) => q.p[k] != null)
+          .map((k) => ({ colour: "var(--series)", ...key[k], value: secs(q.p[k]), name: "p" + PERCENTILES[k], n: q.p[k] >= 59.95 ? clock(q.p[k]) : null }));
+        showTip(event, q.batch ? "Batch begun " + began(q.batch) + " · " + fmt(q.batch.games) + " games"
+          : "Hour of " + String(q.hour.taken).replace("T", " ") + " · " + fmt(q.hour.games) + " games, " + fmt(q.hour.workers) + " at once", rows);
       });
       hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
       root.append(hit);
@@ -5108,6 +5176,14 @@
       const w = win();
       const body = document.querySelector("#perf-batches-table tbody");
       body.replaceChildren();
+      for (const h of HOURS.slice().reverse()) {
+        const tr = el("tr"), made = el("td");
+        made.append(build(h.build));
+        tr.append(el("td", "", String(h.taken).replace("T", " ")), made, el("td", "", fmt(h.games)));
+        for (const value of [null, ...h.p, null, null]) tr.append(el("td", "", value == null ? "—" : secs(Number(value))));
+        tr.append(el("td", "", h.turns ? fmt(h.turns) + " turns" : "—"), el("td", "", h.turns ? (h.p[1] / h.turns).toFixed(3) + " s" : "—"));
+        body.append(tr);
+      }
       for (const b of BATCHES.slice().reverse()) {
         const tr = el("tr", w.batches.includes(b.batch) && w.batches.length < BATCHES.length ? "is-counted" : "");
         const made = el("td");
@@ -5119,6 +5195,12 @@
       }
       const said = { latest: "The batch on the wash, and marked in the table, is the one counted above.", "7": "The batches on the wash, and marked in the table, are the ones counted above.", all: "" };
       document.getElementById("perf-batches-counted").textContent = w.batches.length < BATCHES.length ? said[state.window] || "" : "";
+      // The answer: the last batch's median beside the newest hour's.
+      const was = BATCHES[BATCHES.length - 1], now = HOURS[HOURS.length - 1];
+      if (now) {
+        document.getElementById("perf-batches-say").textContent = "The median game took " + secs(was.p[2]) + " on " + day(was.began) + " and " + secs(now.p[1]) + " on " + day(now.taken.slice(0, 10)) + ".";
+        document.getElementById("rnd-spans-now").textContent = state.window === "hour" ? "" : "The newest batch is from " + day(was.began) + "; a game now takes " + secs(now.p[1]) + " (" + day(now.taken.slice(0, 10)) + ").";
+      }
     };
 
     if (win() && BATCHES.length) {
@@ -5134,8 +5216,8 @@
       });
       const note = "A batch counts once it is finished; the one still being played is left out. "
         + "A percentile is read off the games themselves: p10 is the time one game in ten beats. "
-        + "“Last 7 days” counts back from the newest batch’s last game"
-        + (data.taken ? ", and the times are a snapshot taken " + day(data.taken) : "") + ".";
+        + "“7 days of batches” counts back from the newest batch’s last game"
+        + (data.taken ? ", and the batches are a snapshot taken " + day(data.taken) : "") + ".";
       document.getElementById("rnd-spans-note").textContent = note;
       document.getElementById("rnd-batches-note").textContent = note;
       // Each part is shown before it is drawn, so its plot has its width.

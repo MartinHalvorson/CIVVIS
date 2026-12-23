@@ -644,12 +644,14 @@ impl ProductionRuleTables {
                 let single_req = if spec.requires.len() == 1
                     && spec.requires_any.is_empty()
                     && spec.excludes.is_empty()
+                    && spec.government_tier == 0
                 {
                     Some(spec.requires[0])
                 } else {
                     if !spec.requires.is_empty()
                         || !spec.requires_any.is_empty()
                         || !spec.excludes.is_empty()
+                        || spec.government_tier > 0
                     {
                         extra_flags |= BX_COMPLEX_REQS;
                     }
@@ -3110,6 +3112,7 @@ impl Game {
                         .iter()
                         .any(|required| has_b_family(*required)))
                 || spec.excludes.iter().any(|excluded| has_b_family(*excluded))
+                || !self.government_tier_reached(pid, spec.government_tier)
             {
                 return false;
             }
@@ -3860,6 +3863,10 @@ impl Game {
         mix(&mut sig, city.owned_tiles.len() as u64);
         for &p in &city.owned_tiles {
             mix(&mut sig, ((p.0 as i64 as u64) << 32) | (p.1 as u32 as u64));
+        }
+        // The Government Plaza's buildings wait for their government tier.
+        if city.districts.contains_key(names.government_plaza) {
+            mix(&mut sig, u64::from(self.highest_government_tier(pid)));
         }
         // Invested production only affects outer-defense walls after Urban
         // Defenses is unlocked (`item_invested_production(cid, &it) <= 0.0`).
@@ -5725,7 +5732,8 @@ impl Game {
                                         .requires_any
                                         .iter()
                                         .any(|req| built_families.contains(req)))
-                                || spec.excludes.iter().any(|ex| built_families.contains(ex)))
+                                || spec.excludes.iter().any(|ex| built_families.contains(ex))
+                                || !self.government_tier_reached(pid, spec.government_tier))
                         {
                             return;
                         }
@@ -5854,6 +5862,7 @@ impl Game {
                                 .iter()
                                 .any(|req| built_families.contains(req)))
                         || spec.excludes.iter().any(|ex| built_families.contains(ex))
+                        || !self.government_tier_reached(pid, spec.government_tier)
                     {
                         return;
                     }

@@ -51,10 +51,13 @@ LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
                          "PSEUDOYIELD_STANDING_ARMY_VALUE": -50}}),
     "l": ("no race for a religion", {
         "Yields": {"YIELD_FAITH": -50}, "PseudoYields": {"PSEUDOYIELD_GPP_PROPHET": -100}}),
+    "n": ("direct civic progression", {}),
 }
-#: Earlier builds with the same doses, and the levers of theirs that are gone:
-#: their games are read with this build's, as if nobody had held those.
-EARLIER = {"58d739aacacb": "m", "c38204766ee5": "m", "299b43b993d2": "m", "2fe4f2f5b4c5": "m"}
+#: Earlier builds with the same doses, and the levers of theirs that are gone or
+#: that they did not have: their games are read with this build's, as if nobody
+#: had held those. `m` was schools first, which the mod's own orders do now.
+#: `n`, the civic orders, came after 842f708a4dea.
+EARLIER = {"58d739aacacb": "mn", "c38204766ee5": "mn", "299b43b993d2": "mn", "2fe4f2f5b4c5": "mn", "842f708a4dea": "mn"}
 LETTERS = "".join(LEVERS)
 
 
@@ -80,7 +83,7 @@ def sql() -> str:
 
 def stamp() -> str:
     """Twelve hex digits over the levers' rows and script: another dose is another screen."""
-    return hashlib.sha256((sql() + SCRIPT + orders()).encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256((sql() + SCRIPT + orders() + civic_orders()).encode("utf-8")).hexdigest()[:12]
 
 
 def orders() -> str:
@@ -98,6 +101,14 @@ def orders() -> str:
         raise ValueError("CivvisReport.lua no longer says what the tree shows a rival")
     return (SHOWN.replace("--beyond--", beyond.group())
             + f"local launch, marsPath\ndo\n{rule}launch, marsPath = directResearch, toMars\nend\n")
+
+
+def civic_orders() -> str:
+    """The shipped `Civics.lua` as `steerCivics`, for lever `n`."""
+    here = Path(__file__).resolve().parent
+    rule = (here / "Civics.lua").read_text(encoding="utf-8").replace(
+        "CivvisRivalsBeyondCivics", "CivvisTrialBeyondCivics")
+    return f"local steerCivics\ndo\n{rule}steerCivics = directCivics\nend\n"
 
 
 SHOWN = """do
@@ -159,12 +170,33 @@ local function research(id, player)
     if after ~= now then last[id], seen.set = after, seen.set + 1 end
     player:SetProperty("CivvisTrialOrders", ("set %d kept %d lost %d"):format(seen.set, seen.kept, seen.lost))
 end
+-- Lever n: steer civic progression along the mod's science/core path (`Civics.lua`).
+{civic_orders}
+local civicLast, civicCount = {{}}, {{}}
+local function civics(id, player)
+    if not held(id):find("n", 1, true) then return end
+    local culture = player.GetCulture and player:GetCulture()
+    if not (culture and culture.GetProgressingCivic) then return end
+    local now, seen = culture:GetProgressingCivic(), civicCount[id] or {{set = 0, kept = 0, lost = 0}}
+    civicCount[id] = seen
+    if civicLast[id] then
+        local mark = (now == civicLast[id] or culture:HasCivic(civicLast[id])) and "kept" or "lost"
+        seen[mark] = seen[mark] + 1
+        if now ~= civicLast[id] then civicLast[id] = nil end
+    end
+    steerCivics(player, {{lane = "moonshot"}}, {{moonshot = true}})
+    local after = culture:GetProgressingCivic()
+    if after ~= now then civicLast[id], seen.set = after, seen.set + 1 end
+    player:SetProperty("CivvisTrialCivicOrders", ("set %d kept %d lost %d"):format(seen.set, seen.kept, seen.lost))
+end
 -- What the game really asked for and was given, for the report to check. A
 -- condition may not write, so it is written as the seat's turn starts.
 GameEvents.PlayerTurnStartComplete.Add(function(id)
     if Players[id] and Players[id]:IsMajor() then
         local ok, why = pcall(research, id, Players[id])
         if not ok then Players[id]:SetProperty("CivvisTrialOrders", "error: " .. tostring(why)) end
+        local okC, whyC = pcall(civics, id, Players[id])
+        if not okC then Players[id]:SetProperty("CivvisTrialCivicOrders", "error: " .. tostring(whyC)) end
     end
     if not asked[id] then return end
     local given = letters:gsub("%a", function(letter) return asked[id][letter] and letter or "" end)
@@ -207,7 +239,8 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 def files(mod_id: str) -> dict[str, str]:
     return {"CivvisTrialLevers.modinfo": MANIFEST.format(mod_id=mod_id),
             "CivvisTrialLevers.sql": sql(),
-            "CivvisTrialLevers.lua": SCRIPT.format(letters=LETTERS, stamp=stamp(), orders=orders())}
+            "CivvisTrialLevers.lua": SCRIPT.format(
+                letters=LETTERS, stamp=stamp(), orders=orders(), civic_orders=civic_orders())}
 
 
 def parse(spec: str) -> dict[int, str]:

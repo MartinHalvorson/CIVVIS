@@ -95,5 +95,40 @@ class VictoryStatusTests(unittest.TestCase):
         self.assertLess(on.index("victory_report"), on.index("relaunch_ladder"))
 
 
+@unittest.skipUnless(shutil.which("zsh"), "requires zsh")
+class WhatTheGamesWillDoTests(unittest.TestCase):
+    """The games were turned on with the screen locked and played nothing for
+    42 hours; and for a day they played while the live screen compared nothing."""
+
+    def report(self, name, ioreg=""):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            for tool, body in (("ioreg", f"printf '%s' '{ioreg}'"),
+                               ("python3", "echo dealt: a-rule; echo LIVE SCREEN SLOT IDLE: b-rule; exit 1")):
+                (root / tool).write_text(f"#!/bin/sh\n{body}\n")
+                (root / tool).chmod(0o755)
+            prefix = SOURCE.read_text().split("case ${1:-status} in", 1)[0]
+            done = subprocess.run([shutil.which("zsh"), "-c", f"{prefix}\nPATH={root}:$PATH\n{name}"],
+                                  env=dict(os.environ, HOME=str(root)), capture_output=True, text=True, timeout=10)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def test_a_locked_screen_is_named_and_an_open_one_is_not(self):
+        self.assertIn("SCREEN LOCKED: no game starts until somebody unlocks this Mac",
+                      self.report("locked_report", '"CGSSessionScreenIsLocked"=Yes'))
+        self.assertEqual(self.report("locked_report", '"kCGSSessionOnConsoleKey"=Yes'), "")
+
+    def test_the_screens_deal_and_its_idle_rules_are_both_shown(self):
+        self.assertEqual(self.report("screen_report"),
+                         "  live screen: dealt: a-rule\n  live screen: LIVE SCREEN SLOT IDLE: b-rule\n")
+
+    def test_on_and_status_both_say_so(self):
+        branches = SOURCE.read_text().split("case ${1:-status} in", 1)[1]
+        for branch in ("on)", "status)"):
+            body = branches.split(branch, 1)[1].split(";;", 1)[0]
+            for name in ("locked_report", "screen_report"):
+                self.assertIn(f"  {name}\n", body, branch)
+
+
 if __name__ == "__main__":
     unittest.main()

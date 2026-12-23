@@ -407,9 +407,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // rows severity by severity, and every class damages a tile by its
     // shipped `RandomEvent_Damages` rows, each rolled on its own. Then the
     // Vampire Castle builds outside borders, as its shipped row says.
+    // 2026-12-23: the Government Plaza's ten buildings carry their
+    // `GovernmentTierRequirement` as `government_tier`.
+    // Then the Diplomatic Quarter pays 1 Favor for each foreign mission
+    // (`DIPLOMATIC_QUARTER_EMBASSY_FAVOR` and `_DELEGATION_FAVOR`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:257c4cec77dfa377"
+        "fnv1a64:7118786a26627755"
     );
 }
 

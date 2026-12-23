@@ -357,15 +357,93 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
         """Half a picture's side in device pixels: the plate's box, the outline and a pixel of room."""
         return math.ceil((max(1, 1 / reach) * made + outline + 1) * dpr)
 
-    def test_a_page_that_is_not_lean_paints_every_flag_as_it_did(self):
-        for why in ('""', '"full"', "undefined"):
-            said = self.flags("const styles = [drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2), drawPlanetUnitFlag(warrior, 11, 20, 8, 1.2)];"
-                              "console.log(JSON.stringify({styles, painted, canvases: canvases.length, stamped: map.stamped.length}));",
-                              why)
-            self.assertEqual(said, {"styles": ["style of warrior", "style of warrior"],
-                                    "painted": [["map", "warrior", 10, 20, 8, 1.2, False, None],
-                                                ["map", "warrior", 11, 20, 8, 1.2, False, None]],
-                                    "canvases": 0, "stamped": 0}, why)
+    def test_a_page_asked_to_be_full_paints_every_flag(self):
+        said = self.flags("const styles = [drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2), drawPlanetUnitFlag(warrior, 11, 20, 8, 1.2)];"
+                          "console.log(JSON.stringify({styles, painted, canvases: canvases.length, stamped: map.stamped.length}));",
+                          '"full"')
+        self.assertEqual(said, {"styles": ["style of warrior", "style of warrior"],
+                                "painted": [["map", "warrior", 10, 20, 8, 1.2, False, None],
+                                            ["map", "warrior", 11, 20, 8, 1.2, False, None]],
+                                "canvases": 0, "stamped": 0})
+
+    def test_a_page_that_is_not_lean_stamps_from_finer_pictures(self):
+        for why in ('""', "undefined"):
+            said = self.flags(
+                "const styles = [drawPlanetUnitFlag(warrior, 100, 50, 8, 1.2), drawPlanetUnitFlag(warrior, 300, 70, 7.9, 1.2)];"
+                "const made = unitFlagPictureRadius(8, DPR, UNIT_FLAG_FULL_STEP);"
+                "console.log(JSON.stringify({styles, painted, made, canvases: canvases.map(c => [c.width, c.height]),"
+                " fine: UNIT_FLAG_FULL_FINE, step: UNIT_FLAG_FULL_STEP,"
+                " stamped: map.stamped.map(([canvas, ...where]) => [canvases.indexOf(canvas), ...rounded(where)]), back: cx === map}));", why)
+            fine, step, made = said["fine"], said["step"], said["made"]
+            # Finer than the page, so an icon and an outline are averaged down to it, by no more than two or so to one,
+            # past which a stamp would step over pixels of its picture.
+            self.assertGreater(fine, 1.5)
+            self.assertLessEqual(fine * step, 2.1)
+            self.assertTrue(8 <= made < 8 * step)
+            # Its outline is as wide as the middle of the step wants: never off by more than half a step.
+            line, scale = 1.2 * math.sqrt(step), 1.25 * fine
+            half = math.ceil((made / 0.8 + line + 1) * scale)
+            label, kind, x, y, radius, width, selected, matrix = said["painted"][0]
+            self.assertEqual([len(said["painted"]), label, kind, x, y, radius, selected], [1, "sheet", "warrior", 0, 0, round(made, 4), False])
+            self.assertAlmostEqual(width, line)
+            self.assertEqual(matrix, [scale, 0, 0, scale, half, half])
+            self.assertEqual(said["canvases"], [[512, 512]])
+            # And each stamp is the flag at its own radius and place, as a lean page's is.
+            for row, (px, py, r) in zip(said["stamped"], [(100, 50, 8), (300, 70, 7.9)], strict=True):
+                reach = half / scale * r / made
+                self.assertEqual(row[:5], [0, 0, 0, half * 2, half * 2])
+                for got, wanted in zip(row[5:], [px - reach, py - reach, reach * 2, reach * 2], strict=True):
+                    self.assertAlmostEqual(got, wanted, places=2)
+            self.assertEqual([said["styles"], said["back"]], [["style of warrior", "style of warrior"], True])
+
+    def test_a_flag_seen_close_on_a_page_that_is_not_lean_is_painted(self):
+        said = self.flags(
+            "const seen = [];"
+            "for (const dpr of [1, 1.25, 2]) { DPR = dpr; for (let r = 4; r <= 60; r += 2) {"
+            " const stamps = map.stamped.length, paints = painted.filter(p => p[0] === 'map').length;"
+            " drawPlanetUnitFlag(warrior, 0, 0, r, 1.2);"
+            " seen.push([dpr, r, map.stamped.length - stamps, painted.filter(p => p[0] === 'map').length - paints, map.stamped.at(-1)[3]]); } }"
+            "console.log(JSON.stringify({seen, most: UNIT_FLAG_FULL_BOX, side: canvases[0].width}));", '""')
+        for dpr, r, stamped, painted, side in said["seen"]:
+            self.assertEqual(stamped + painted, 1, (dpr, r))        # drawn once, one way or the other
+            self.assertLessEqual(side, said["most"])
+        ways = {dpr: [stamped for at, _r, stamped, _painted, _side in said["seen"] if at == dpr] for dpr in (1, 1.25, 2)}
+        for dpr, stamped in ways.items():
+            self.assertEqual(stamped, sorted(stamped, reverse=True), dpr)   # small ones stamped, large ones painted
+            self.assertEqual([stamped[0], stamped[-1]], [1, 0], dpr)
+        # A world of units at the exhibition's zoom (some 9 px, on a screen of two pixels to one) is stamped.
+        self.assertEqual([row[2] for row in said["seen"] if row[:2] == [2, 8]], [1])
+        # Two hundred and more of the largest stand on the sheet together.
+        self.assertGreaterEqual((2048 // said["most"]) ** 2, 200)
+
+    def test_a_page_found_slow_while_it_runs_makes_its_own_smaller_pictures(self):
+        said = self.flags(
+            "drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); const full = map.stamped.at(-1)[3];"
+            "window.CIVVIS_LEAN_FX = 'measured';"
+            "drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); drawPlanetUnitFlag(warrior, 1, 0, 8, 1.2); const lean = map.stamped.at(-1)[3];"
+            "console.log(JSON.stringify({full, lean, places: unitFlagSheet.places.size, sizes: painted.map(p => [p[0], p[5], p[7][0]])}));", '""')
+        self.assertGreater(said["full"], said["lean"])
+        self.assertEqual(said["places"], 2)
+        self.assertEqual(said["sizes"][1], ["sheet", 1.2, 1.25])     # as a page that opened lean has them
+        self.assertEqual(len(said["sizes"]), 2)
+        # Under a pixel both ladders stand on their first rung, and only the fineness tells the two pictures apart.
+        said = self.flags(
+            "drawPlanetUnitFlag(warrior, 0, 0, 0.5, 1.2); drawPlanetUnitFlag({...warrior}, 0, 0, 0.5, 1.2);"
+            "window.CIVVIS_LEAN_FX = 'measured';"
+            "drawPlanetUnitFlag(warrior, 0, 0, 0.5, 1.2); drawPlanetUnitFlag({...warrior}, 0, 0, 0.5, 1.2);"
+            "console.log(JSON.stringify({painted: painted.map(p => [p[4], p[7][0]]), sides: map.stamped.map(s => s[3])}));", '""')
+        self.assertEqual(said["painted"], [[0.8, 2.25], [0.8, 1.25]])
+        first, second, third, fourth = said["sides"]
+        self.assertEqual([first, third], [second, fourth])
+        self.assertGreater(first, third)
+
+    def test_a_finer_ladder_s_picture_is_never_stamped_larger_than_it_was_made(self):
+        said = self.flags(
+            "const out = [];"
+            "for (const dpr of [1, 1.25, 2]) for (let r = 2; r <= 24; r += 0.37) {"
+            " const made = unitFlagPictureRadius(r, dpr, UNIT_FLAG_FULL_STEP); out.push(made >= r - 1e-9 && made < r * UNIT_FLAG_FULL_STEP + 1e-9); }"
+            "console.log(JSON.stringify({held: out.every(Boolean), count: out.length}));", '""')
+        self.assertEqual(said, {"held": True, "count": 180})
 
     def test_a_flag_is_painted_once_by_the_page_s_painters_and_stamped_after(self):
         said = self.flags(
@@ -537,7 +615,7 @@ console.log(JSON.stringify({after1, after2, afterAtlasFlip}));
         # Atlas readiness flip still invalidates the key and repaints.
         self.assertEqual(said["afterAtlasFlip"], {"plateCalls": 121, "iconCalls": 121, "paintCalls": 121, "places": 121})
 
-    def test_city_nameplate_shell_is_rasterized_once_and_stamped_from_shared_lean_sheet(self):
+    def test_city_nameplate_shell_is_rasterized_once_on_a_small_canvas_of_its_own(self):
         setup_src = text(ASSETS / "app_setup.js")
         start = setup_src.index("const CITY_PLATE_SCALE_STEP = ")
         end = setup_src.index("// ── deferred cross-file init")
@@ -562,13 +640,18 @@ const document = { createElement: () => {
 """
         steps = """
 const ok1 = stampCityNameplateShell(mapCtx, 10, 20, 80, 21, 19, false, "#d44", "#fff", "#ff0", 5, "★ ROME", "800 12px Georgia, serif", {a: 1.2, b: 0, c: 0, d: 1.2});
-const after1 = {ok1, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size, size: [canvases[0].width, canvases[0].height]};
-// Same city on same 1.25x scale rung -> stamped from sheet with 0 extra sheet draws.
+const after1 = {ok1, sheetTextDraws, mapStamps, places: cityPlates.size, size: [canvases[0].width, canvases[0].height]};
+// Same city on same 1.25x scale rung -> stamped again with nothing painted.
 const ok2 = stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", 5, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
-const after2 = {ok2, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size};
-// Pop changes 5 -> 6 -> new slot painted on the same single sheet.
+const after2 = {ok2, sheetTextDraws, mapStamps, places: cityPlates.size};
+// Pop changes 5 -> 6 -> a new canvas: painting on one already stamped would make the next stamp wait.
 const ok3 = stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
-const after3 = {ok3, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size, canvases: canvases.length};
+const after3 = {ok3, sheetTextDraws, mapStamps, places: cityPlates.size, canvases: canvases.length};
+// A long game drops the oldest shells.
+for (let pop = 7; pop < 700; pop++) stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", pop, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
+const kept = cityPlates.size, painted = canvases.length;
+stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", 699, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
+const newestHeld = canvases.length === painted;
 // Rotated transform or non-lean or alpha < 1 cleanly returns false to fall back to live paint.
 const rotRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1, b: 0.2, c: -0.2, d: 1});
 mapCtx.globalAlpha = 0.5;
@@ -576,12 +659,13 @@ const alphaRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "
 mapCtx.globalAlpha = 1;
 window.CIVVIS_LEAN_FX = "full";
 const fullRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1, b: 0, c: 0, d: 1});
-console.log(JSON.stringify({after1, after2, after3, rotRejected, alphaRejected, fullRejected}));
+console.log(JSON.stringify({after1, after2, after3, kept, newestHeld, rotRejected, alphaRejected, fullRejected}));
 """
         said = node(stand_in + function("app.js", "leanEffects") + "\n" + plate_block + "\n" + steps)
-        self.assertEqual(said["after1"], {"ok1": True, "sheetTextDraws": 2, "mapStamps": 1, "places": 1, "size": [512, 512]})
+        self.assertEqual(said["after1"], {"ok1": True, "sheetTextDraws": 2, "mapStamps": 1, "places": 1, "size": [105, 32]})
         self.assertEqual(said["after2"], {"ok2": True, "sheetTextDraws": 2, "mapStamps": 2, "places": 1})
-        self.assertEqual(said["after3"], {"ok3": True, "sheetTextDraws": 4, "mapStamps": 3, "places": 2, "canvases": 1})
+        self.assertEqual(said["after3"], {"ok3": True, "sheetTextDraws": 4, "mapStamps": 3, "places": 2, "canvases": 2})
+        self.assertEqual((said["kept"], said["newestHeld"]), (256, True))
         self.assertEqual((said["rotRejected"], said["alphaRejected"], said["fullRejected"]), (False, False, False))
 
 

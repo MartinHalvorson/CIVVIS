@@ -627,12 +627,14 @@ pub struct Params {
 /// and every frame `tools/follow.py` publishes through `/load`). Nothing here
 /// plays it: the host's one human slot is our live decider, a separate
 /// process, and every other major is Civilization VI's own AI.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MirrorTable {
     /// The seat our decider plays, by player index.
     pub seat: usize,
     /// The lane it is playing, once the follower has said which.
     pub lane: Option<crate::strategies::LiveLane>,
+    /// The AI mod the other majors play with, by the label the page prints.
+    pub rivals_mod: Option<String>,
 }
 
 /// The world a server opens on.
@@ -2866,11 +2868,14 @@ impl Session {
             // decider is playing at ours, Civilization VI's own AI at its
             // level everywhere else. No name is generated for either, since
             // nothing in this process is playing them.
-            if let Some(table) = self.mirror {
+            if let Some(table) = &self.mirror {
                 let seat = if id == table.seat {
                     crate::strategies::live_seat_json(table.lane)
                 } else {
-                    crate::strategies::civ6_ai_seat_json(&self.game.difficulty)
+                    crate::strategies::civ6_ai_seat_json(
+                        &self.game.difficulty,
+                        table.rivals_mod.as_deref(),
+                    )
                 };
                 if let (Some(player), Value::Object(seat)) = (player.as_object_mut(), seat) {
                     player.extend(seat);
@@ -3051,13 +3056,20 @@ impl Session {
         self.name_human_players(&mut o);
         // Your own road to a win is yours to read. A rival's would be priced
         // off the production and research the fog is keeping from you, so
-        // its row stays a dash here.
-        if let Some(eta) = victory_eta_json(&self.game, 0) {
-            if let Some(me) = o["players"]
-                .as_array_mut()
-                .and_then(|players| players.iter_mut().find(|p| p["id"] == json!(0)))
-            {
-                me["victory_eta"] = eta;
+        // its row stays a dash here, until it wins: the result screen names
+        // the winner to everybody, and its row says the same.
+        let winners = self.game.winning_players();
+        if let Some(players) = o["players"].as_array_mut() {
+            for player in players {
+                let Some(id) = player["id"].as_u64().map(|id| id as usize) else {
+                    continue;
+                };
+                if id != 0 && !winners.contains(&id) {
+                    continue;
+                }
+                if let Some(eta) = victory_eta_json(&self.game, id) {
+                    player["victory_eta"] = eta;
+                }
             }
         }
         o["spectate"] = json!(false);
@@ -4220,13 +4232,22 @@ fn held_frame(token: &str) -> Option<SpectatorFrame> {
 /// The turns are the published victory clocks (`AdvancedAi::victory_clocks`),
 /// not a meter extrapolated by the page: the research, the launch production,
 /// the tourism race against every defender and the cities still to convert
-/// are read off the board and, at the table self-play games were recorded at,
-/// fitted to how long those games really took from a board like it. A
+/// are read off the board and, at a table recorded games were the closer for
+/// (the engine's own games, or mirrored games of Civilization VI), fitted to
+/// how long those games really took from a board like it. A
 /// road with no clock from here — every religion founded by somebody else, no
 /// army able to take a capital — is left out rather than guessed at, so a
 /// seat with no such road at all sends an empty list. Ties keep the victory
 /// order the forecaster lists them in.
+///
+/// A winner has nothing left to estimate: once the game is won, every
+/// civilization credited with it reads the victory it won, at 0 turns, and
+/// that alone. The forecaster prices a board and does not know the game is
+/// over, so asked anyway it put more turns on a victory already declared.
 fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
+    if game.winning_players().contains(&pid) {
+        return Some(json!([[game.victory_type.as_deref()?, 0]]));
+    }
     let seat = game.players.get(pid)?;
     if seat.is_minor || seat.is_barbarian || !seat.alive {
         return None;

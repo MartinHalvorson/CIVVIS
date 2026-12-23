@@ -106,11 +106,11 @@ class TheReading(unittest.TestCase):
         self.assertGreater(outside, 0)
 
     def test_a_lever_that_is_gone_leaves_its_games_to_the_others(self) -> None:
-        # `m` was held in earlier builds; their games still tell about the rest.
+        # Earlier builds had `m` and not yet `n`; their games still tell about the rest.
         def old(index):
-            held = {seat: letters + "m" * (seat % 2) for seat, letters in screen.deal(index).items()}
+            held = {seat: letters.replace("n", "") + "m" * (seat % 2) for seat, letters in screen.deal(index).items()}
             with mock.patch.object(screen, "deal", lambda _: held), \
-                    mock.patch.object(levers, "LETTERS", levers.LETTERS + "m"):
+                    mock.patch.object(levers, "LETTERS", levers.LETTERS.replace("n", "m")):
                 return game(index, {"c": 1.5}, build="2fe4f2f5b4c5")
 
         early = [old(i) for i in range(8)]
@@ -193,6 +193,15 @@ class TheMod(unittest.TestCase):
         # What the tree shows a seat is the shipped answer too.
         beyond = levers.orders().split("local Game = ", 1)[1].split("local function beyond", 1)[1].split("\nend\n")[0]
         self.assertIn("local function beyond" + beyond, shipped["CivvisReport.lua"])
+
+    def test_the_civic_orders_are_the_shipped_ones(self) -> None:
+        shipped = rivals.files()
+        rule = (Path(rivals.__file__).parent / "Civics.lua").read_text(encoding="utf-8")
+        self.assertIn(rule, shipped["CivvisRivals.lua"])
+        self.assertIn(rule.replace("CivvisRivalsBeyondCivics", "CivvisTrialBeyondCivics"), levers.civic_orders())
+        self.assertIn("n", levers.LEVERS)
+        for earlier_build, skipped in levers.EARLIER.items():
+            self.assertIn("n", skipped, f"earlier build {earlier_build} had no civic lever")
 
     def test_the_published_mod_carries_no_lever(self) -> None:
         for name, text in rivals.files().items():
