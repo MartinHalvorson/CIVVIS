@@ -1111,6 +1111,11 @@ try {
     if (typeof savedOverlays[name] === "boolean") OVERLAY_VISIBILITY[name] = savedOverlays[name];
   }
 } catch (error) {}
+// A phone opens on the map ("a phone opens on the map", app_standings.js):
+// its panels are put away, whatever was saved, and the bar that brings them
+// back cannot be.
+if (window.CIVVIS_PHONE_STAGE)
+  Object.assign(OVERLAY_VISIBILITY, {players: false, victory: false, minimap: false, controls: true});
 // The dedicated display beside Civilization VI is the regular map plus the
 // player HUD and the victory tracker (operator, 2026-10-30: the ladder plays
 // Culture and Diplomatic seats, and the race toward them belongs on screen).
@@ -1130,6 +1135,7 @@ function applyOverlayVisibility() {
   for (const name of OVERLAY_NAMES) {
     document.body.classList.toggle(`overlay-${name}-hidden`, !OVERLAY_VISIBILITY[name]);
   }
+  if (window.CIVVIS_PHONE_STAGE) syncPhoneButtons();
 }
 function setOverlayVisibility(name, visible) {
   if (!OVERLAY_NAMES.includes(name)) return;
@@ -1143,7 +1149,8 @@ function setOverlayVisibility(name, visible) {
   }
   const checkbox = document.querySelector(`[data-overlay="${name}"]`);
   if (checkbox) checkbox.checked = visible;
-  try { localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
+  // Which panel a phone has up is the moment's, not a choice to keep.
+  try { if (!window.CIVVIS_PHONE_STAGE) localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
   catch (_) {}
   if (name === "minimap") {
     // A hidden canvas may have been sized at the invisible fallback.
@@ -1172,6 +1179,7 @@ function flashDisplaySettingsHeader() {
 }
 function dismissOverlay(name, source) {
   if (!OVERLAY_NAMES.includes(name) || source?.classList.contains("overlay-collapsing")) return;
+  if (window.CIVVIS_PHONE_STAGE) { setOverlayVisibility(name, false); return; }
   const target = document.getElementById("display-settings-header");
   if (!source || !target) { setOverlayVisibility(name, false); return; }
   target.scrollIntoView({block:"nearest", inline:"nearest"});
@@ -1710,10 +1718,16 @@ function syncResponsivePanelGeometry() {
   const reference = WORLD_MINIMAP_REFERENCE[shape];
   HUD_WIDGETS?.minimap?.element?.classList.toggle("minimap-world-planet", shape === "planet");
   syncMapProjectionSwapControl();
-  const compactMinimapWidth = Math.round(clampPanelDimension(width * .22, 130, 190));
-  const compactMinimapHeight = Math.round(clampPanelDimension(height * .19, 80, 148));
-  const planetMinimapSide = Math.round(clampPanelDimension(
-    Math.min(compactMinimapWidth, compactMinimapHeight), 130, 148));
+  // On a phone the chart is a panel asked for and put away again, so it is
+  // drawn large enough to travel by with a finger.
+  const sheet = window.CIVVIS_PHONE_STAGE === true;
+  const compactMinimapWidth = Math.round(sheet
+    ? Math.min(width * (width > height ? .36 : .8), 320) : clampPanelDimension(width * .22, 130, 190));
+  const compactMinimapHeight = Math.round(sheet
+    ? Math.min(height * (width > height ? .7 : .5), 320) : clampPanelDimension(height * .19, 80, 148));
+  const planetMinimapSide = Math.round(sheet
+    ? Math.min(compactMinimapWidth, compactMinimapHeight)
+    : clampPanelDimension(Math.min(compactMinimapWidth, compactMinimapHeight), 130, 148));
   // While the thumbnail frames known ground the frame follows the known
   // extent, so a barely-explored world gets a small minimap instead of a
   // standard frame full of giant hexes (flat) or fog (globe). Each shape has
@@ -3988,7 +4002,7 @@ let hudLayoutGesture = null;
 let miniLayoutFrame = 0;
 try {
   const saved = JSON.parse(localStorage.getItem(HUD_LAYOUT_STORAGE_KEY) || "{}");
-  if (saved && typeof saved === "object") HUD_LAYOUT = saved;
+  if (saved && typeof saved === "object" && !window.CIVVIS_PHONE_STAGE) HUD_LAYOUT = saved;
 } catch (_) { HUD_LAYOUT = {}; }
 // Like its overlays, the dedicated display's tracker position is fixed: a
 // drag saved in its Chrome profile (on 2026-10-30, the narrow window's
@@ -4367,6 +4381,7 @@ function resizeHudWidget(config, start, edge, dx, dy) {
 
 function beginHudLayoutGesture(event, name, mode, edge = "") {
   if (event.button !== 0 && event.pointerType !== "touch") return;
+  if (window.CIVVIS_PHONE_STAGE) return; // a phone's panels have one place
   const config = HUD_WIDGETS[name];
   if (!config?.element) return;
   event.preventDefault();
@@ -4535,6 +4550,7 @@ const RENDER_RESOLUTION_LINES = {
   "1080": 1080,   // FHD
   "720": 720,     // HD
   "480": 480,     // SD
+  "2x": Infinity, // two pixels to a point (PHONE_RENDER_DPR), not a height
 };
 // The renamed pre-dimension tiers, read once so a stored choice keeps its
 // spirit: Balanced capped a Retina display near QHD, and Performance chose
@@ -4548,7 +4564,12 @@ const PERFORMANCE_PRESET_RESOLUTION = {
   balanced: "1440",
   fast: "720",
 };
-let renderResolution = "native";
+// A phone's screen puts three pixels, some four, to each point. Two is as
+// sharp as an eye sees a map at arm's length, and at three the graphics chip
+// fills 2.25 times the pixels on every frame the world turns. So two is what
+// a phone draws until somebody picks a resolution there, native included.
+const PHONE_RENDER_DPR = 2;
+let renderResolution = window.CIVVIS_PHONE ? "2x" : "native";
 function renderResolutionOffered(value) {
   return Object.prototype.hasOwnProperty.call(RENDER_RESOLUTION_LINES, value);
 }
@@ -4560,6 +4581,7 @@ function performancePresetFor(resolution) {
 function renderedDpr(viewHeight = MAPH) {
   const reported = Number(window.devicePixelRatio);
   const displayDpr = Number.isFinite(reported) && reported > 0 ? reported : 1;
+  if (renderResolution === "2x") return Math.min(displayDpr, PHONE_RENDER_DPR);
   const lines = RENDER_RESOLUTION_LINES[renderResolution];
   if (!Number.isFinite(lines)) return displayDpr;
   return Math.min(displayDpr, lines / Math.max(1, viewHeight));
@@ -8402,7 +8424,7 @@ function restoreRenderResolution() {
   if (!select) return;
   let stored = null;
   try { stored = localStorage.getItem(RENDER_RESOLUTION_KEY); } catch (e) {}
-  if (stored === null) { syncPerformancePresetSelect(); return; }
+  if (stored === null) { select.value = renderResolution; syncPerformancePresetSelect(); return; }
   // rememberRenderResolution also rewrites a stored pre-dimension tier as the
   // dimension it kept the spirit of, so the migration happens exactly once.
   rememberRenderResolution(stored);
@@ -28596,6 +28618,10 @@ function playerHudStandings() {
 }
 
 function drawPlayerHud() {
+  if (window.CIVVIS_PHONE_STAGE) {
+    drawPhoneBar();
+    if (phonePanelsAway()) return;
+  }
   const hud = document.getElementById("playerhud");
   const victoryHud = document.getElementById("victoryhud");
   const trackFocus = !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
@@ -30343,7 +30369,7 @@ function settleSoloDeck() {
   soloDeckSettled = true;
   let chosen = null;
   try { chosen = localStorage.getItem(SOLO_DECK_CHOICE_KEY); } catch (_) {}
-  togglePanel(chosen ? chosen === "closed" : window.matchMedia("(max-width: 720px)").matches, false);
+  togglePanel(chosen ? chosen === "closed" : window.CIVVIS_PHONE || window.matchMedia("(max-width: 720px)").matches, false);
 }
 
 function drawSoloHud() {
@@ -30354,6 +30380,7 @@ function drawSoloHud() {
   document.body.classList.toggle("civ6-frame", civ6Frame());
   document.body.classList.toggle("debugger-view", debuggerView());
   paintLivePause();
+  if (changed && window.CIVVIS_PHONE_STAGE) settlePhoneStage();
   // The arrangement hands the standings masthead's band and the arena rail's
   // column back to the world. A fitted map area follows chrome that moves,
   // and this is the largest move it ever makes.
@@ -36291,6 +36318,8 @@ function mapWidgetBox(name, origin) {
 // asks it of the whole map area to decide where that viewport's edges go.
 function uncoveredMapBox(origin, width, height) {
   let left = 0, right = width, top = 0, bottom = height;
+  // A phone's panels and deck come and go over a world that keeps the screen.
+  if (phoneStage()) return {left, right, top, bottom};
   // On compact layouts the command deck floats over the canvas instead of
   // shrinking it, so its right edge has to be read off the page. Under the
   // desktop flex layout that width is already outside `area` and this is 0.
@@ -38625,6 +38654,7 @@ function togglePanel(force, persist = true) {
   const priorFocus = currentMapFocusWorld();
   const hide = force === undefined ? !document.body.classList.contains("sidebar-hidden") : force;
   document.body.classList.toggle("sidebar-hidden", hide);
+  if (!hide && phoneStage()) showPhonePanel(null); // the deck lies where they do
   const panelToggle = document.getElementById("paneltoggle");
   const panelAction = hide ? "Show command deck" : "Hide command deck";
   panelToggle.textContent = hide ? ">" : "<";
@@ -39522,7 +39552,9 @@ setRot(0, false);
 let savedSidebarCollapsed = null;
 try { savedSidebarCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_STATE_KEY); }
 catch (_) {}
-if (savedSidebarCollapsed === "1") togglePanel(true, false);
+// A phone's deck covers its map, so it is opened when it is wanted and never
+// by having been left open.
+if (savedSidebarCollapsed === "1" || window.CIVVIS_PHONE) togglePanel(true, false);
 else if (savedSidebarCollapsed === "0") togglePanel(false, false);
 else if (window.matchMedia("(max-width: 720px)").matches) togglePanel(true, false);
 resize();

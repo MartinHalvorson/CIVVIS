@@ -356,7 +356,7 @@ function finalStandingsMarkup(st, winnerIds) {
 // keep it, and either panel still closes for the rest of this page's life.
 let liveStandingsShown = false;
 function showLiveStandings() {
-  if (liveStandingsShown) return;
+  if (liveStandingsShown || window.CIVVIS_PHONE_STAGE) return;
   liveStandingsShown = true;
   const hidden = ["players", "victory"].filter(name => !OVERLAY_VISIBILITY[name]);
   if (!hidden.length) return;
@@ -370,6 +370,92 @@ function showLiveStandings() {
   // The panels take their edges of the map back, as when a person opens one.
   refitMapAreaToChrome();
   reframeCurrentMapFocus(priorFocus);
+}
+
+// ------------------------------------------------ a phone opens on the map
+//
+// The simulator's page on a phone (`html.phone-stage`; index.html's head says
+// which, and its styles say why) is the world and two bars. The strip over it
+// says the turn and who leads, and pauses; the bar under it opens the deck or
+// one of three panels: the standings, the victory tracker, the minimap. They
+// are the panels every page has, shown and hidden by the same flags, one at a
+// time because each takes the same ground. What a phone last had open is not
+// kept: it opens on the map.
+//
+// A panel put away is not drawn (`drawPlayerHud`, `drawMini`), which is the
+// other half of the reason. At 390 by 844 with the panels hidden and the
+// standings still being built, the page's own thread had 39% less to do.
+const PHONE_PANELS = ["players", "victory", "minimap"];
+const PHONE_STANDINGS_SHARE = .66;
+// Whether this page is arranged so now. A game being played on it has an
+// arrangement of its own (`civ6-frame`), phone or not.
+function phoneStage() {
+  return window.CIVVIS_PHONE_STAGE === true && !document.body.classList.contains("civ6-frame");
+}
+function phonePanelsAway() {
+  return phoneStage() && !OVERLAY_VISIBILITY.players && !OVERLAY_VISIBILITY.victory &&
+    !hudOpenDossiers.length;
+}
+// `name`'s panel up and the others away, or all of them away.
+function showPhonePanel(name) {
+  const shown = PHONE_PANELS.find(panel => OVERLAY_VISIBILITY[panel]) || null;
+  if (shown && shown !== name) setOverlayVisibility(shown, false);
+  if (!name || shown === name) return;
+  if (!document.body.classList.contains("sidebar-hidden")) togglePanel(true, false);
+  setOverlayVisibility(name, true);
+  // It was not drawn while it was away.
+  if (name !== "minimap" && state) drawPlayerHud();
+}
+function syncPhoneButtons() {
+  for (const button of document.querySelectorAll("[data-phone-sheet]"))
+    button.setAttribute("aria-expanded", String(OVERLAY_VISIBILITY[button.dataset.phoneSheet] === true));
+}
+// The page went from a watched world to a played one, or back. A played one
+// reads these flags for its own panels, whose places are not a phone's.
+function settlePhoneStage() {
+  const watching = phoneStage();
+  for (const name of PHONE_PANELS) OVERLAY_VISIBILITY[name] = !watching;
+  applyOverlayVisibility();
+}
+// Who the strip says is ahead: by win odds, as the standings' own column has
+// them, and by score in a world that gives no odds.
+function phoneLeader() {
+  const majors = state.players.filter(p =>
+    !p.is_minor && !p.is_barbarian && p.alive && metPlayer(p));
+  const rated = majors.filter(p => oddsValue(p.odds_now) !== null);
+  if (rated.length) return rated.reduce((best, p) => +p.odds_now > +best.odds_now ? p : best);
+  return majors.length ? majors.reduce((best, p) => p.score > best.score ? p : best) : null;
+}
+function drawPhoneBar() {
+  if (!state || !phoneStage()) return;
+  setTextIfChanged(document.getElementById("phone-turn"), `Turn ${reportedTurn()} / ${turnCapLabel()}`);
+  const leader = phoneLeader(), odds = leader ? oddsPct(leader.odds_now) : null;
+  setTextIfChanged(document.getElementById("phone-leader"),
+    !leader ? "" : odds === null ? `${leader.civ} leads` : leader.civ);
+  setTextIfChanged(document.getElementById("phone-odds"), odds === null ? "" : `${odds}%`);
+  const mark = document.getElementById("phone-leader-mark"), colour = leader ? pcol(leader.id) : "transparent";
+  if (mark.dataset.colour !== colour) { mark.dataset.colour = colour; mark.style.background = colour; }
+  const pause = document.getElementById("phone-pause"), says = specPaused ? "Resume simulation" : "Pause simulation";
+  setTextIfChanged(pause, specPaused ? "▶" : "⏸");
+  if (pause.getAttribute("aria-label") !== says) pause.setAttribute("aria-label", says);
+  if (pause.hidden === SPEC) pause.hidden = !SPEC;
+}
+if (window.CIVVIS_PHONE_STAGE) {
+  for (const button of document.querySelectorAll("[data-phone-sheet]"))
+    button.addEventListener("click", () => {
+      const name = button.dataset.phoneSheet;
+      showPhonePanel(OVERLAY_VISIBILITY[name] ? null : name);
+    });
+  document.getElementById("phone-pause").addEventListener("click", () => {
+    toggleSpecPause();
+    drawPhoneBar();
+  });
+  // The rows are shorter on a phone's side, and their height is kept by what
+  // the table is, which a turn of the phone does not change.
+  matchMedia("(orientation: landscape)").addEventListener("change", () => {
+    playerHudPitchKey = playerHudMetricsKey = null;
+    if (state) drawPlayerHud();
+  });
 }
 
 // ── The masthead's height, in whole rows ─────────────────────────────────
@@ -527,7 +613,9 @@ function playerHudRowPitch() {
 // The height the seats take by default: a row each up to six, in whole rows
 // no taller than the map's share.
 function playerHudSeatHeight(seats, mapHeight) {
-  const room = Math.floor((mapHeight * PLAYER_HUD_DEFAULT_MAP_SHARE - playerHudChrome) /
+  // On a phone they are up only while they are read, and take what they need.
+  const share = window.CIVVIS_PHONE_STAGE && phoneStage() ? PHONE_STANDINGS_SHARE : PLAYER_HUD_DEFAULT_MAP_SHARE;
+  const room = Math.floor((mapHeight * share - playerHudChrome) /
     playerHudRowPitch());
   return playerHudContentHeight(Math.min(seats, PLAYER_HUD_DEFAULT_ROWS, Math.max(0, room)));
 }
