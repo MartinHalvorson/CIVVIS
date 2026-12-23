@@ -1050,6 +1050,8 @@ const from = mobiusUnitMapPoint(axial(10, 2), null, null, 0);
 const over = mobiusUnitMapPoint(mobiusFold(axial(11, 2)), from.x, from.y, 0);
 expect(over.turn === 1 && Math.abs(over.x - from.x - S * SQ3) < 1e-6 && Math.abs(over.y - from.y) < 1e-6,
        "one column on, not ten back");
+expect(mobiusMainIsStrip(), "fresh strip opens in 3D");
+MOBIUS_MAIN_STRIP = false;
 // A camera panned past the seam goes on from the far end, turned over, and
 // the drag that took it there is carried with it.
 cam.x = mobiusSeamX(true) + 3 * S * SQ3; cam.y = S * 1.5;
@@ -1059,6 +1061,7 @@ expect(Math.abs(cam.x - (mobiusSeamX(true) + 3 * S * SQ3 - mobiusPeriod())) < 1e
 expect(Math.abs(cam.y - (mobiusMirrorY() - S * 1.5)) < 1e-6, "upside down");
 expect(Math.abs(drag.cx - cam.x - 10) < 1e-6 && Math.abs(drag.cy - cam.y - 20) < 1e-6, "drag carried");
 expect(!mobiusPanCut(), "and no further cut on the sheet");
+MOBIUS_MAIN_STRIP = true;
 // The 3D band stands upright across the front, north at the top and east to
 // the right, nearer the viewer than anything else.
 const point = [0, 0, 0], other = [0, 0, 0];
@@ -1124,6 +1127,88 @@ class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("mobius checks passed", done.stdout)
+
+    def test_spin_zoom_and_pick_use_the_same_mirrored_sheet(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        strip = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
+        spin = app[app.index("function spinAvailable()"):app.index("function updateSpinButton()")]
+        advance = app[app.index("function advanceWorldSpin(dt)"):app.index("const WORLD_SPIN_MAX_STEP_MS")]
+        zoom = app[app.index("function zoomAt("):app.index("function advanceUserCameraMotion(")]
+        check = r"""
+const assert = require("assert/strict"), S = 36, SQ3 = Math.sqrt(3);
+const cam = {x:0, y:0, scale:.2}, key = pos => pos.join(",");
+const window = {};
+const REDUCED_MOTION_QUERY = {matches:false}, tetraNetIsOpen = () => false;
+const mapWrapsX = () => false, draw = () => {}, drawMini = () => {};
+let SPEC = true, WORLD_SPIN = true, cameraFollowManual = false, cameraFlight = null;
+let dragState = null, touchGesture = null, cameraZoom = null, worldSpinPeriodMs = 36000;
+const state = {seed:42, map:{shape:"mobius", width:66, height:35}};
+mobiusSync(state);
+const close = (a, b) => assert.ok(Math.abs(a-b) < 1e-7, a + " differs from " + b);
+if (saved === "0") {
+  assert.ok(!mobiusMainIsStrip() && !spinAvailable());
+  process.exit(0);
+}
+assert.ok(mobiusMainIsStrip() && spinRunning());
+cam.y = S * 3;
+const frame = () => mobiusStripFrame(960, 720, mobiusZoom, mobiusStripPitch);
+const project = (x, y) => mobiusStripPoint(frame(), mobiusStripPhase(), x, y, 0, []);
+const period = mobiusPeriod(), mirror = mobiusMirrorY(), start = project(0, cam.y);
+const reflected = project(0, mirror - cam.y);
+assert.ok(start[1] < reflected[1]);
+for (let lap = 0; lap < 2; ++lap) {
+  for (let step = 0; step < 132; ++step) {
+    // Every half-column passes through the upright front, including odd rows.
+    close(project(-step * period / 132, cam.y)[0], 480);
+    assert.ok(advanceWorldSpin(worldSpinPeriodMs / 132));
+  }
+  close(cam.x, 0);
+  close(cam.y, lap ? S * 3 : mirror - S * 3);
+  project(0, S * 3).forEach((v,i) => close(v, (lap ? start : reflected)[i]));
+}
+for (const hold of [() => dragState = {}, () => cameraFlight = {}, () => state.view_player = 1,
+                    () => REDUCED_MOTION_QUERY.matches = true, () => SPEC = false]) {
+  hold();
+  assert.ok(!advanceWorldSpin(20));
+  dragState = cameraFlight = state.view_player = null;
+  REDUCED_MOTION_QUERY.matches = false; SPEC = true;
+}
+REDUCED_MOTION_QUERY.matches = true;
+zoomAt(1.35);
+close(mobiusZoom, 1.35);
+zoomAt(10);
+close(mobiusZoom, 8);
+zoomAt(.01);
+close(mobiusZoom, 1);
+// The east edge and its west neighbour share both vertices at any phase.
+// The north end of one edge is the south end of the other.
+const cell = (col,row) => ({pos:[col - Math.floor(row/2), row]});
+const [east, west] = mobiusStripCells([cell(65, 2), cell(0, 32)]);
+const entry = {points:[]}, other = {points:[]};
+for (const roll of [0, .64, Math.PI]) for (const phase of [0, .31, Math.PI, 4.5]) {
+  mobiusStripRoll = roll;
+  const f = frame();
+  mobiusProjectColumns(f, phase);
+  mobiusProjectCell(east, entry, f.scale);
+  mobiusProjectCell(west, other, f.scale);
+  for (const [i,j] of [[0,6],[2,8]]) {
+    close(entry.points[i], other.points[j]);
+    close(entry.points[i+1], other.points[j+1]);
+  }
+}
+mobiusStripRoll = 0;
+mobiusProjectColumns(frame(), 0);
+mobiusProjectCell(west, other, frame().scale);
+mobiusStripHits.main = {drawn:[other]};
+assert.deepEqual(mobiusStripHit("main",other.x,other.y), west.tile.pos);
+"""
+        for preference in (None, "0"):
+            storage = "const saved = " + json.dumps(preference) + ", localStorage = {getItem:() => saved};"
+            done = subprocess.run(
+                [NODE, "-"], input=storage + strip + spin + advance + zoom + check,
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
 
     def test_the_flip_button_is_in_the_minimap(self):
         page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
