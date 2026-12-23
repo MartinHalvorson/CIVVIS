@@ -37474,6 +37474,24 @@ if type(cfg.AiFixSeats) == "string" and ExposedMembers ~= nil then
 			end
 			return needs;
 		end
+		-- Lever n uses the same view as civicChoices in rivals/CivvisReport.lua.
+		-- CanProgress is a UI call (CivicsChooser.lua:68). The screen has no
+		-- report of its own and follows only the science path.
+		ExposedMembers.CivvisTrialCivicChoices = function(id)
+			local player = Players[id];
+			if not player or player:IsHuman() then return end
+			local culture = player:GetCulture();
+			local state = { now = culture:GetProgressingCivic() };
+			for civic in GameInfo.Civics() do
+				local i = civic.Index;
+				if culture:HasCivic(i) then
+					state[i] = "known";
+				elseif (not culture.IsCivicRevealed or culture:IsCivicRevealed(i)) and culture:CanProgress(i) == true then
+					state[i] = "available";
+				end
+			end
+			return state;
+		end
 	end
 end
 function CivvisSelfPlay.flush(after)

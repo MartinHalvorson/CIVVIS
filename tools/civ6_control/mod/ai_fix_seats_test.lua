@@ -236,6 +236,18 @@ local cSeats = {
 	[2] = civicPlayer(C_THEO, cBase),
 	[3] = civicPlayer(C_MYST, { C_LAW, C_TRADE }),
 }
+-- In the game only the UI knows which civics a rival can progress.
+-- Only gameplay can give the order. Both contexts see the same progress.
+local ui = { shown = false }
+local function gameCulture(id)
+	local p = cSeats[id]
+	if id ~= 1 then return p end
+	return {
+		HasCivic = function(_, i) return p:HasCivic(i) end,
+		GetProgressingCivic = function() return p.now end,
+		SetProgressingCivic = function(_, i) p:SetProgressingCivic(i) end,
+	}
+end
 local cEnv = setmetatable({
 	cfg = { AiFixSeats = "", AiFixLevers = ";1=n;2=a;3=n;" },
 	ExposedMembers = cExposed,
@@ -246,15 +258,37 @@ local cEnv = setmetatable({
 		IsMajor = function() return id < 20 end,
 		GetID = function() return id end,
 		GetTechs = function() return nil end,
-		GetCulture = function() return cSeats[id] end,
+		GetCulture = function() return gameCulture(id) end,
 		GetProperty = function(_, key) return (cSaved[id] or {})[key] end,
 		SetProperty = function(_, key, value) cSaved[id] = cSaved[id] or {}; cSaved[id][key] = value end,
 	} end }),
 }, { __index = _G })
 do
-	local pub = assert(loadstring(publish)); setfenv(pub, cEnv); pub()
+	local view = setmetatable({ Players = { [1] = {
+		IsHuman = function() return false end,
+		GetCulture = function() return {
+			HasCivic = function(_, i) return cSeats[1]:HasCivic(i) end,
+			GetProgressingCivic = function() return ui.now or cSeats[1].now end,
+			CanProgress = function(_, i) return cSeats[1]:CanProgress(i) end,
+			IsCivicRevealed = function(_, i) return ui.shown or i ~= C_PP end,
+		} end,
+	} } }, { __index = cEnv })
+	local pub = assert(loadstring(publish)); setfenv(pub, view); pub()
 	local run = assert(loadstring(script)); setfenv(run, cEnv); run()
 end
+cEvents.PlayerTurnStartComplete.call(1)
+assert(cSeats[1].now == C_THEO and cSaved[1].CivvisTrialCivicOrders == "set 0 kept 0 lost 0",
+	"the screen cannot pick a hidden civic")
+ui.shown, ui.now = true, C_MYST
+cEvents.PlayerTurnStartComplete.call(1)
+assert(cSeats[1].now == C_THEO, "ignore a stale view of the current civic")
+ui.now = nil
+local choices = cExposed.CivvisTrialCivicChoices
+cExposed.CivvisTrialCivicChoices = nil
+cEvents.PlayerTurnStartComplete.call(1)
+assert(cSeats[1].now == C_THEO and cSaved[1].CivvisTrialCivicOrders:match("^error:"),
+	"report a missing UI query separately from zero orders")
+cExposed.CivvisTrialCivicChoices = choices
 cEvents.PlayerTurnStartComplete.call(1)
 assert(cSeats[1].now == C_PP and cSaved[1].CivvisTrialCivicOrders == "set 1 kept 0 lost 0",
 	"lever n steers off Theology onto Political Philosophy")

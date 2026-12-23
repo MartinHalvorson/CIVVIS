@@ -200,7 +200,10 @@ local function civics(id, player)
         seen[mark] = seen[mark] + 1
         if now ~= civicLast[id] then civicLast[id] = nil end
     end
-    steerCivics(player, {{lane = "moonshot"}}, {{moonshot = true}})
+    -- Let the turn handler record an error if the UI query is missing.
+    steerCivics(player, {{lane = "moonshot"}}, {{moonshot = true}}, function(seat)
+        return ExposedMembers.CivvisTrialCivicChoices(seat)
+    end)
     local after = culture:GetProgressingCivic()
     if after ~= now then civicLast[id], seen.set = after, seen.set + 1 end
     player:SetProperty("CivvisTrialCivicOrders", ("set %d kept %d lost %d"):format(seen.set, seen.kept, seen.lost))
