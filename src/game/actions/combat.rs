@@ -297,13 +297,14 @@ impl Game {
                     .and_then(|node| self.rules.civics.get(node).map(|spec| spec.era))
             })
             .unwrap_or(0);
+        let strength = self.strength_a_kill_pays_on(defeated);
         if self.player_era(attacker.owner) > defeated_era {
             let pct = self.policy_effect(attacker.owner, crate::name!("earlier_era_kill_gold_pct"));
-            self.players[attacker.owner].gold += defeated_spec.strength * pct / 100.0;
+            self.players[attacker.owner].gold += self.one_time_yield(strength * pct / 100.0);
         }
         let faith_pct = self.promotion_effect(attacker, crate::name!("faith_on_kill_strength_pct"));
         if faith_pct > 0.0 {
-            self.players[attacker.owner].faith += defeated_spec.strength * faith_pct / 100.0;
+            self.players[attacker.owner].faith += self.one_time_yield(strength * faith_pct / 100.0);
         }
         // God of War: GOD_OF_WAR_FAITH_KILLS_MODIFIER,
         // `MODIFIER_PLAYER_UNITS_ADJUST_POST_COMBAT_YIELD` with
@@ -318,13 +319,12 @@ impl Game {
         // — "within 8 tiles of a Holy Site district" — so a rival's Holy Site
         // pays as well as our own. And the text ends "(on Standard Speed)",
         // Civilization VI's marker for a one-off yield that scales with the
-        // game speed, which `GameSpeed::scale` is.
+        // game speed, which `Game::one_time_yield` is.
         let war_pct = self.pantheon_effect(
             attacker.owner,
             crate::name!("faith_on_kill_near_holy_site_pct"),
         );
         if war_pct > 0.0 && defeated_spec.class == "military" {
-            let strength = defeated_spec.strength;
             let near_a_holy_site = self
                 .wdisk(defeated.pos, GOD_OF_WAR_HOLY_SITE_RANGE)
                 .into_iter()
@@ -337,14 +337,13 @@ impl Game {
                 });
             if near_a_holy_site {
                 self.players[attacker.owner].faith +=
-                    self.game_speed.scale(strength * war_pct / 100.0);
+                    self.one_time_yield(strength * war_pct / 100.0);
             }
         }
         if self.rules.units[defeated.kind].domain.as_deref() == Some("sea") {
             let pct = self.promotion_effect(attacker, crate::name!("gold_from_naval_kill_pct"));
             if pct > 0.0 {
-                let strength = self.rules.units[defeated.kind].strength;
-                self.players[attacker.owner].gold += strength * pct / 100.0;
+                self.players[attacker.owner].gold += self.one_time_yield(strength * pct / 100.0);
             }
         }
         let heal = self
@@ -378,6 +377,30 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// The Combat Strength `ADJUST_POST_COMBAT_YIELD` takes its percentage of:
+    /// the base strength the host shows for the dead unit in that fight. A
+    /// Corps or Army counts its 10 or 17, and a land unit killed at sea its
+    /// era's embarked strength. Terrain, wounds and promotions do not count.
+    pub(in crate::game) fn strength_a_kill_pays_on(&self, defeated: &Unit) -> f64 {
+        let base = if self.is_embarked(defeated) {
+            crate::game::UnitPowerTable::get(&self.rules).era_embarked_strength
+                [self.player_era(defeated.owner).min(8)]
+        } else {
+            self.rules.units[defeated.kind].strength
+        };
+        base + match defeated.formation {
+            0 => 0.0,
+            1 => 10.0,
+            _ => 17.0,
+        }
+    }
+
+    /// A one-off yield at this game's speed, in whole points: 75 Gold is 37 on
+    /// Online, and half of a Galley's 30 Strength is 7.
+    pub(in crate::game) fn one_time_yield(&self, standard: f64) -> f64 {
+        self.game_speed.scale(standard).floor()
     }
 
     pub(in crate::game) fn flanking_support_unlocked(&self, owner: usize) -> bool {
