@@ -2365,3 +2365,66 @@ fn sight_on_a_map_that_does_not_wrap_never_reads_the_far_edge() {
         "nothing on the map stands between the warrior and the target past the edge"
     );
 }
+
+/// A City Center gives flat ground hill-like firing vantage (1), never
+/// stacking on top of Hills to reach Mountain height (2). Across 40 live
+/// Deity games (2026-12), 0 of 54 range-2 strikes from Hills cities over
+/// Mountains or wooded Hills ever fired, while 280 of 291 from flat cities
+/// over height-1 cover landed.
+#[test]
+fn a_hills_city_never_shoots_over_mountains_or_wooded_hills() {
+    let (mut game, origin) = controlled_game(91_019);
+    let blocker = along(&game, origin, 1);
+    let target = along(&game, origin, 2);
+    game.at_war.insert((0, 1));
+    game.found_city_for(0, origin, None);
+    let archer = game.spawn_unit("archer", 0, origin);
+    let ranger = game.spawn_unit("ranger", 0, origin);
+    game.units
+        .get_mut(&ranger)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("sentry"));
+    game.spawn_unit("warrior", 1, target);
+
+    // Flat city shoots over height-1 cover (Hills or Forest).
+    game.map.tiles.get_mut(&blocker).unwrap().hills = true;
+    assert!(
+        game.has_line_of_sight(origin, target, true),
+        "a flat City Center clears a height-1 Hill"
+    );
+    assert!(game.unit_has_line_of_sight(archer, target));
+
+    // Elevating the City Center onto Hills does NOT stack vantage to 2:
+    // wooded Hills (`SightThroughModifier` 2) and Mountains still block.
+    game.map.tiles.get_mut(&origin).unwrap().hills = true;
+    game.map.tiles.get_mut(&blocker).unwrap().feature = Some(crate::name!("forest"));
+    assert!(
+        !game.has_line_of_sight(origin, target, true),
+        "a Hills City Center cannot fire over wooded Hills"
+    );
+    assert!(
+        !game.unit_has_line_of_sight(archer, target),
+        "an Archer garrisoned in a Hills city cannot fire over wooded Hills"
+    );
+    assert!(
+        game.unit_has_line_of_sight(ranger, target),
+        "a Ranger with see_through_woods still clears wooded Hills from a Hills city"
+    );
+
+    game.map.tiles.get_mut(&blocker).unwrap().hills = false;
+    game.map.tiles.get_mut(&blocker).unwrap().feature = None;
+    game.map.tiles.get_mut(&blocker).unwrap().terrain = crate::name!("mountain");
+    assert!(
+        !game.has_line_of_sight(origin, target, true),
+        "a Hills City Center cannot fire through a Mountain"
+    );
+    assert!(
+        !game.unit_has_line_of_sight(archer, target),
+        "an Archer in a Hills City Center cannot fire through a Mountain"
+    );
+    assert!(
+        !game.unit_has_line_of_sight(ranger, target),
+        "even a Ranger in a Hills City Center cannot fire through a Mountain"
+    );
+}

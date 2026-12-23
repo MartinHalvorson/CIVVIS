@@ -1466,6 +1466,22 @@ impl Game {
         self.game_speed.scale_turns(turns)
     }
 
+    /// Turns a Governor whose Standard-speed clock is `establish_turns` spends
+    /// settling in.
+    ///
+    /// Governor travel has its own clock. Online keeps the five turns of
+    /// `GOVERNOR_BASE_TURNS_TO_ESTABLISH`, and Victor (`TransitionStrength`
+    /// 150) still takes three: in `civvis-t11-20261212T012206Z` the host's
+    /// `GetTurnsToEstablish()` reads 3 from t117 through t120, and
+    /// `IsEstablished()` first turns true at t120. The speed's general
+    /// two-thirds would seat him at t119.
+    pub fn governor_establishment_turns(&self, establish_turns: u32) -> u32 {
+        match (self.game_speed, establish_turns) {
+            (GameSpeed::Online, 3) => 3,
+            (_, turns) => self.standard_duration(turns),
+        }
+    }
+
     /// Distance along the world's own shape: wrapped hex distance on the
     /// cylindrical scripts, steps around the globe on Planet.
     #[inline]
@@ -16163,6 +16179,7 @@ impl Game {
             .as_deref()
             .is_some_and(|religion| self.congress_effect_active("world_religion", "B", religion));
         if self.rules.units[unit.kind].class != "military"
+            || self.is_embarked(&unit)
             || self.rules.units[target.kind].class != "religious"
             || (!self.is_at_war(pid, target.owner) && !congress_condemnation)
             || unit.pos != target.pos
@@ -17009,6 +17026,16 @@ impl Game {
                         bonus -= 0.5;
                     }
                 }
+                // The Great People rows test `Projects.SpaceRace`, even at the
+                // speeds where the older estimate above reads the district.
+                if !player.counters.is_empty() && Self::is_space_race_project(project.as_str()) {
+                    bonus += player
+                        .counters
+                        .get("great_person:space_race_production_pct")
+                        .copied()
+                        .unwrap_or(0) as f64
+                        / 100.0;
+                }
                 if space_race {
                     if !player.governor_roster.is_empty() {
                         bonus += self.governor_effect(
@@ -17210,9 +17237,24 @@ impl Game {
         let spec = &self.rules.units[u.kind];
         // Air units are military too, but their in-place operations are not
         // land fortification (native Bomber 9306133, T9 t170 and t171).
+        // Two friendly land combat units stacked on one tile also cannot
+        // fortify in Civ VI until the stack separates (`cannot_FORTIFY` on
+        // stacked garrisons/fronts across 40 Deity games, 2026-12).
         spec.class == "military"
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
             && !self.is_embarked(u)
+            && !self.unit_ids_at(u.pos).iter().any(|&other| {
+                if other == u.id {
+                    return false;
+                }
+                let other_unit = &self.units[&other];
+                if other_unit.owner != u.owner {
+                    return false;
+                }
+                let other_spec = &self.rules.units[other_unit.kind];
+                other_spec.class == "military"
+                    && !matches!(other_spec.domain.as_deref(), Some("sea" | "air"))
+            })
             && !(u.owner == 0
                 && !u.moved
                 && !u.acted
@@ -18153,7 +18195,8 @@ impl Game {
             return None;
         }
         let spec = self.rules.governors.get_interned(governor)?;
-        if self.turn < state.assigned_turn + self.standard_duration(spec.establish_turns) {
+        if self.turn < state.assigned_turn + self.governor_establishment_turns(spec.establish_turns)
+        {
             return None;
         }
         let city_owner = self.cities.get(&city_id)?.owner;
@@ -18244,7 +18287,8 @@ impl Game {
             else {
                 continue;
             };
-            if self.turn < state.assigned_turn + self.standard_duration(establish_turns) {
+            if self.turn < state.assigned_turn + self.governor_establishment_turns(establish_turns)
+            {
                 continue;
             }
             let Some(city_owner) = self.cities.owner_of(cid) else {

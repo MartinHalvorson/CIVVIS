@@ -725,6 +725,63 @@ class ThePath(unittest.TestCase):
         self.assertEqual(newest["kept"] + newest["saved"], newest["steps"])
         self.assertEqual((newest["instructions"], newest["replay_instructions"], newest["replay_share"]), (2000, 500, 0.25))
 
+    def test_a_build_stands_on_the_day_it_was_built_whenever_it_was_counted(self):
+        # An old build can be counted any day, and is no news for that.
+        old = dict(self.READING, taken="2026-12-23", built="2026-11-24", steps=1200, hops=800, walks=500, steps_error=40, instructions_error=90)
+        new = dict(self.READING, taken="2026-12-22", built="2026-12-22")
+        with tempfile.TemporaryDirectory() as scratch:
+            shown = performance_page.path(self.book(scratch, new, old))
+        self.assertEqual([(row["built"], row["steps"]) for row in shown["readings"]], [("2026-11-24", 1200), ("2026-12-22", 1000)])
+        self.assertEqual((shown["readings"][0]["steps_error"], shown["readings"][0]["instructions_error"]), (40, 90))
+        self.assertNotIn("steps_error", shown["readings"][1])
+        # The kinds are the newest build's.
+        self.assertEqual(sum(row["steps"] for row in shown["kinds"]), 1000)
+
+    def drawn(self, *readings: dict, width: int = 1280) -> dict:
+        """What the page shows of a ledger, in a browser."""
+        with tempfile.TemporaryDirectory() as scratch:
+            shown = performance_page.path(self.book(scratch, *readings))
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)',
+                                   lambda m: m[1] + json.dumps({"path": shown}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = browser(self)
+            opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => {
+              const panel = (id) => { const at = document.getElementById(id), svg = at.querySelector("svg");
+                return !at.offsetWidth || !svg ? null : {columns: svg.querySelectorAll("rect[fill=transparent]").length,
+                  margins: svg.querySelectorAll(".perf-margin").length, total: svg.querySelector(".perf-end").textContent,
+                  days: [...svg.querySelectorAll(".res-tick")].map((n) => n.textContent).filter((s) => /^[A-Z]/.test(s))}; };
+              return {said: document.getElementById("perf-path-say").textContent, steps: panel("perf-path-plot"), work: panel("perf-path-work-plot"),
+                rows: [...document.querySelectorAll("#perf-path-table tbody tr")].map((n) => [n.cells[0].textContent, n.cells[4].textContent]),
+                wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth]}; })()""")
+
+    def builds(self, *steps: int, error: int = 20) -> list[dict]:
+        return [dict(self.READING, taken="2026-12-23", built=f"2026-12-{day:02d}", steps=count, hops=count - 300, walks=count - 600, merged=count - 300,
+                     kinds={"move": count - 300, "end_turn": 300}, instructions=2_000_000_000 * count, replay_instructions=500_000_000 * count,
+                     steps_error=error, instructions_error=error * 2_000_000_000) for day, count in zip((1, 8, 15, 22), steps)]
+
+    def test_each_build_is_a_column_of_steps_and_one_of_instructions(self):
+        for width in (1280, 360, 305):
+            with self.subTest(width=width):
+                seen = self.drawn(*self.builds(1000, 900, 800, 750), width=width)
+                self.assertEqual(seen["said"], "Since the build of Dec 1, a game takes 25% fewer steps and 25% fewer processor instructions.")
+                self.assertEqual((seen["steps"]["columns"], seen["steps"]["margins"], seen["steps"]["total"]), (4, 4, "750"))
+                self.assertEqual((seen["work"]["columns"], seen["work"]["total"]), (4, "1500 bn"))
+                # The newest build's day is always under its column.
+                self.assertEqual(seen["steps"]["days"][0], "Dec 22")
+                self.assertEqual(seen["rows"][0], ["Dec 22", "750 ±40"])
+                self.assertLessEqual(seen["wide"][0], seen["wide"][1])
+
+    def test_a_change_luck_could_make_is_not_said(self):
+        # Three-game readings differed by a quarter on one build.
+        self.assertEqual(self.drawn(*self.builds(1000, 960, error=20))["said"], "")
+        self.assertIn("more steps", self.drawn(*self.builds(1000, 1200, error=20))["said"])
+
+    def test_one_reading_is_its_tiles_alone(self):
+        seen = self.drawn(self.READING)
+        self.assertEqual((seen["said"], seen["steps"], seen["work"]), ("", None, None))
+        self.assertEqual(seen["rows"], [["Nov 24", "1,000"]])
+
     def test_the_newest_reading_s_steps_are_listed_by_kind_and_the_rest_together(self):
         with tempfile.TemporaryDirectory() as scratch:
             shown = performance_page.path(self.book(scratch, self.READING))
@@ -771,9 +828,11 @@ class ThePath(unittest.TestCase):
         # one go-to), and the tile says so.
         self.assertIn('"up to " + part(newest.saved / newest.steps) + " fewer"', self.SCRIPT)
         self.assertIn('upper.style.fill = "var(--series-2)";', self.SCRIPT)
+        # What a game costs is split the same way: the path, and the deciding.
+        self.assertIn('const WORK_KEYS = [["The path alone", ""], ["The agents deciding", "is-second"]];', self.SCRIPT)
         # A column stands on nought, and the pointer reads a reading out.
         self.assertIn("y = (v) => m.t + (1 - v / ceiling) * (height - m.t - m.b);", self.SCRIPT)
-        self.assertIn('showTip(event, day(r.taken) + (r.build ? " · build " + r.build : ""), [', self.SCRIPT)
+        self.assertIn('showTip(event, day(r.built) + (r.build ? " · build " + r.build : ""), tip(r))', self.SCRIPT)
         for link in ("data/performance/path_steps.json", "docs/PATH_STEPS.md", "docs/CORE_STATE.md"):
             self.assertIn(f'href="https://civvis.ai/github/blob/main/{link}"', self.SECTION)
 
@@ -929,7 +988,7 @@ class ThePage(unittest.TestCase):
         self.assertEqual(performance_page.for_page(record, PAGE), {key: value for key, value in record.items() if key != "days"})
 
     def test_a_chart_is_drawn_from_its_second_reading(self):
-        self.assertIn('<div class="res-kind" id="perf-path-kind" hidden>', PAGE)
+        self.assertIn('<div class="res-kind perf-path-pair" id="perf-path-kind" hidden>', PAGE)
         self.assertIn('document.getElementById("perf-path-kind").hidden = walked.length < 2;', PAGE)
 
     def test_a_band_cut_at_the_edge_is_said_in_the_key_not_on_the_plot(self):
