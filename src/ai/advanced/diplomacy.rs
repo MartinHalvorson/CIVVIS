@@ -2587,6 +2587,20 @@ impl AdvancedAi {
                         (_, "trade") => 4,
                         _ => 2,
                     };
+                    // Experiment only: the first Envoys buy growth, not Science.
+                    let alignment = if g.turn < 80
+                        && crate::game::seat_gift()
+                            .is_some_and(|gift| gift.growth_envoys && g.is_handicap_exempt(pid))
+                    {
+                        match kind {
+                            "industrial" | "militaristic" => 12,
+                            "cultural" => 8,
+                            "trade" => 6,
+                            _ => 1,
+                        }
+                    } else {
+                        alignment
+                    };
                     let unique_alignment = match (strategy, minor.civ.as_str()) {
                         (GrandStrategy::Science, "Geneva") => 14,
                         (GrandStrategy::Science | GrandStrategy::Conquest, "Hattusa") => 11,

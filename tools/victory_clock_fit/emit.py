@@ -139,6 +139,13 @@ def rust(record):
               "/// games played with several together read closer by it that many at a time.",
               f"pub(super) static SET_UP_TOGETHER: usize = {max(1, int(own.get('together', 1)))};",
               "",
+              "/// ... and how many at once it speaks for on the roads the forecaster has a clock",
+              "/// of its own for, at the stock table: games played with more together read",
+              "/// closer so, where its far-off clocks on the other roads kept them from reading",
+              "/// closer outright.",
+              "pub(super) static SET_UP_TOGETHER_WHERE_PRICED: usize = "
+              f"{max(1, int(own.get('together', 1)), int(own.get('together_where_priced', 1)))};",
+              "",
               "/// Whether a setup of the player's own is read by a fit at every table the fit",
               "/// of the engine's own games is published at, or at the stock table only: games",
               "/// with setups of their own played at other tables read closer by it there.",

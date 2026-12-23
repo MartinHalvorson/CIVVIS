@@ -1230,6 +1230,19 @@ impl Game {
             }
         }
 
+        // Experiment only: see `seat_gift`.
+        if let Some(factor) = crate::game::seat_gift()
+            .filter(|gift| !gift.citizen.is_empty() && self.is_handicap_exempt(city.owner))
+            .and_then(|gift| crate::game::gift_factors(&gift.citizen, self.turn))
+        {
+            weights.food *= factor.food;
+            weights.production *= factor.production;
+            weights.gold *= factor.gold;
+            weights.science *= factor.science;
+            weights.culture *= factor.culture;
+            weights.faith *= factor.faith;
+        }
+
         let housing_headroom = self.city_housing(city) - city.pop as f64;
         let room_to_grow = housing_headroom > 1.0;
         // The policy deck also consumes the record of the cards read by
