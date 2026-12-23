@@ -153,13 +153,38 @@ impl Game {
     }
 
     pub(in crate::game) fn government_tier(&self, pid: usize) -> Option<u8> {
-        match self.players.get(pid)?.government.as_deref()? {
+        Self::tier_of_government(self.players.get(pid)?.government.as_deref()?)
+    }
+
+    fn tier_of_government(government: &str) -> Option<u8> {
+        match government {
             "autocracy" | "oligarchy" | "classical_republic" => Some(1),
             "monarchy" | "merchant_republic" | "theocracy" => Some(2),
             "communism" | "democracy" | "fascism" => Some(3),
             "corporate_libertarianism" | "digital_democracy" | "synthetic_technocracy" => Some(4),
             _ => None,
         }
+    }
+
+    /// The highest government tier `pid` has held, now or before; 0 for none.
+    pub(in crate::game) fn highest_government_tier(&self, pid: usize) -> u8 {
+        let past = &self.players[pid].past_governments;
+        self.government_tier(pid)
+            .into_iter()
+            .chain(past.iter().filter_map(|g| Self::tier_of_government(g)))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Whether `pid` may build what asks for government tier `tier`.
+    /// `Expansion1_Buildings.xml` gives each Government Plaza building a
+    /// `GovernmentTierRequirement`, and the live production menu follows it:
+    /// over 150 games of 2026-12-12..22, a second- or third-tier building was
+    /// offered in none of the 1,865 readings taken below its tier. No seat in
+    /// them went back to a lower tier, so whether the host then takes the
+    /// offer away is not known; here it stands.
+    pub(in crate::game) fn government_tier_reached(&self, pid: usize, tier: u8) -> bool {
+        tier == 0 || self.highest_government_tier(pid) >= tier
     }
 
     pub(in crate::game) fn territorial_war_available(&self, pid: usize, other: usize) -> bool {
