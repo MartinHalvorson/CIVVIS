@@ -5405,9 +5405,9 @@ impl Game {
     }
 
     /// Faith price for a building unlocked by a Worship belief, Jesuit
-    /// Education, or Valletta. A host purchase menu takes precedence. On an
-    /// ordinary board, the latter two allow a different currency for a
-    /// building this city can produce. Worship has its own prerequisites.
+    /// Education, Valletta, or Mali. A host purchase menu takes precedence.
+    /// On an ordinary board, the latter three allow a different currency for
+    /// a building this city can produce. Worship has its own prerequisites.
     pub(crate) fn building_faith_purchase_cost(
         &self,
         pid: usize,
@@ -5425,6 +5425,9 @@ impl Game {
         };
         let valletta = self.grants_city_state_unique_bonus(pid, "Valletta")
             && matches!(district.as_str(), "city_center" | "encampment")
+            && self.can_produce(pid, cid, &item);
+        let mali = district == "commercial_hub"
+            && self.buys_commercial_buildings_with_faith(pid)
             && self.can_produce(pid, cid, &item);
         let religion = self.city_religion(city);
         let worship = religion.is_some_and(|religion| {
@@ -5456,7 +5459,7 @@ impl Game {
                 .requires
                 .iter()
                 .all(|required| self.city_has_building_family(city, *required));
-        if !valletta && !jesuit && !worship {
+        if !valletta && !mali && !jesuit && !worship {
             return None;
         }
         // The halved conversion existed only for the wall tiers above, which
