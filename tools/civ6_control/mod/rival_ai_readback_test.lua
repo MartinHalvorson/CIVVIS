@@ -69,6 +69,14 @@ env.cfg.AiFixSeats = "1,2"
 got = read(10)
 assert(got["1"].strategy == "MOON/-" and got["1"].refreshed == 9, "the newest plan, and the last turn asked")
 assert(got["2"].strategy == "OPEN/GUARD" and got["0"] == nil, "every seat that plays it, not ours")
+assert(got["1"].fault == nil, "no order failed")
+local plan = env.Players[1].GetProperty
+env.Players[1].GetProperty = function(p, key)
+	if key == "CivvisRivalsFault1" then return "74: could not go to war: no diplomacy" end
+	return plan(p, key)
+end
+assert(read(10)["1"].fault == "74: could not go to war: no diplomacy", "an order that failed, and why")
+env.Players[1].GetProperty = plan
 env.ExposedMembers.CivvisRivalsStatus = nil
 assert(read(10)["1"].refreshed == nil, "a copy that does not say when it was asked")
 env.cfg.AiFixTrial = true
