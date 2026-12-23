@@ -22,13 +22,16 @@ const ROUTE: f64 = 4.0;
 const ENGINEER: f64 = 1.0;
 /// Housing short of which one more point still speeds growth.
 const TIGHT_HOUSING: f64 = 2.0;
+/// What a point of Science or Culture is worth in Production by default.
+pub(super) const LEARNING: f64 = 0.6;
 /// Fuel in hand short of which a plant would stand dark.
 const PLANT_FUEL: f64 = 2.0;
 
-/// A yield bundle in Production. Food becomes citizens who work tiles, and
-/// Gold buys at about four to one but cannot be spent everywhere.
-pub(super) fn worth(y: Yields) -> f64 {
-    y.production + 0.5 * y.food + 0.3 * y.gold + 0.6 * y.science + 0.6 * y.culture + 0.2 * y.faith
+/// A yield bundle in Production, a point of Science or Culture counted at
+/// `learning`. Food becomes citizens who work tiles, and Gold buys at about
+/// four to one but cannot be spent everywhere.
+pub(super) fn worth(y: Yields, learning: f64) -> f64 {
+    y.production + 0.5 * y.food + 0.3 * y.gold + learning * (y.science + y.culture) + 0.2 * y.faith
 }
 
 /// A build's gain a turn once it stands, and the Production it still costs.
@@ -48,18 +51,23 @@ impl Return {
 }
 
 /// The empire's cities, its Factories and its fuelled plants, each industrial
-/// building at the tile it reaches from.
+/// building at the tile it reaches from, and what it counts learning at.
 #[derive(Default)]
 pub(super) struct Works {
     cities: Vec<(u32, Pos)>,
     /// The zone's tile and the Production it sends each city now.
     factories: Vec<(Pos, f64)>,
     plants: Vec<Pos>,
+    /// What a point of Science or Culture is worth in Production.
+    learning: f64,
 }
 
 impl Works {
-    pub(super) fn read(g: &Game, pid: usize) -> Works {
-        let mut works = Works::default();
+    pub(super) fn read(g: &Game, pid: usize, learning: f64) -> Works {
+        let mut works = Works {
+            learning,
+            ..Works::default()
+        };
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             works.cities.push((cid, city.pos));
@@ -150,7 +158,7 @@ pub(super) fn builder_jobs(g: &Game, pid: usize) -> Vec<f64> {
                 .into_iter()
                 .filter(|name| g.rules.improvements[name].builder_buildable)
                 .map(|name| {
-                    worth(g.improvement_yield_change(pid, pos, name))
+                    worth(g.improvement_yield_change(pid, pos, name), LEARNING)
                         + 0.5 * g.rules.improvements[name].housing
                 })
                 .fold(0.0, f64::max)
@@ -162,7 +170,7 @@ pub(super) fn builder_jobs(g: &Game, pid: usize) -> Vec<f64> {
 }
 
 /// The yield `more` Amenities would free in `cid`.
-fn cheer(g: &Game, cid: u32, more: f64) -> f64 {
+fn cheer(g: &Game, cid: u32, more: f64, learning: f64) -> f64 {
     let factor = |surplus: i64| match surplus {
         5.. => 1.2,
         3..=4 => 1.1,
@@ -176,7 +184,7 @@ fn cheer(g: &Game, cid: u32, more: f64) -> f64 {
     let mut yields = g.city_yields(cid);
     // Amenities move growth, not the Food a tile gives.
     yields.food = 0.0;
-    worth(yields) * (factor(now + more as i64) / factor(now) - 1.0)
+    worth(yields, learning) * (factor(now + more as i64) / factor(now) - 1.0)
 }
 
 /// What `item` would return in `cid`, or `None` for a build this arithmetic
@@ -191,7 +199,9 @@ pub(super) fn item_return(
 ) -> Option<Return> {
     let (gain, more) = match item {
         Item::Building { building } => (building_gain(g, pid, cid, *building, works)?, 0.0),
-        Item::District { district, pos } => district_gain(g, pid, cid, *district, *pos)?,
+        Item::District { district, pos } => {
+            district_gain(g, pid, cid, *district, *pos, works.learning)?
+        }
         _ => return None,
     };
     let left = g.item_remaining_cost_for_city(pid, cid, item);
@@ -229,9 +239,9 @@ fn building_gain(g: &Game, pid: usize, cid: u32, building: Name, works: &Works) 
     } else if is(spec, building, "market") || is(spec, building, "lighthouse") {
         gain += ROUTE;
     }
-    gain += worth(yields);
+    gain += worth(yields, works.learning);
     if spec.amenity > 0.0 {
-        gain += cheer(g, cid, spec.amenity);
+        gain += cheer(g, cid, spec.amenity, works.learning);
     }
     if spec.housing > 0.0 && g.city_housing_headroom(city) < TIGHT_HOUSING {
         gain += spec.housing.min(3.0);
@@ -268,7 +278,14 @@ fn plant_gain(g: &Game, city: &City, spec: &BuildingSpec, works: &Works) -> Opti
 
 /// A district's own yields with those of the first building it opens, and
 /// what that building adds to the bill.
-fn district_gain(g: &Game, pid: usize, cid: u32, district: Name, pos: Pos) -> Option<(f64, f64)> {
+fn district_gain(
+    g: &Game,
+    pid: usize,
+    cid: u32,
+    district: Name,
+    pos: Pos,
+    learning: f64,
+) -> Option<(f64, f64)> {
     let bill = |item: Item| g.item_cost_for_city(pid, cid, &item);
     let building = |name: &str| {
         bill(Item::Building {
@@ -280,8 +297,8 @@ fn district_gain(g: &Game, pid: usize, cid: u32, district: Name, pos: Pos) -> Op
             unit: crate::name!("trader"),
         })
     };
-    let first = |name: &str| worth(g.rules.buildings[&Name::new(name)].yields);
-    let own = worth(g.district_yields(district, pos));
+    let first = |name: &str| worth(g.rules.buildings[&Name::new(name)].yields, learning);
+    let own = worth(g.district_yields(district, pos), learning);
     match g.district_family(district).as_str() {
         "industrial_zone" => Some((own + first("workshop") + ENGINEER, building("workshop"))),
         "campus" => Some((own + first("library"), building("library"))),
@@ -290,7 +307,7 @@ fn district_gain(g: &Game, pid: usize, cid: u32, district: Name, pos: Pos) -> Op
             own + first("lighthouse") + ROUTE,
             building("lighthouse") + trader(),
         )),
-        "entertainment_complex" => Some((cheer(g, cid, 3.0), building("arena"))),
+        "entertainment_complex" => Some((cheer(g, cid, 3.0, learning), building("arena"))),
         "aqueduct" if g.city_housing_headroom(&g.cities[&cid]) < TIGHT_HOUSING => Some((3.0, 0.0)),
         _ => None,
     }
