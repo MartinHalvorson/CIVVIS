@@ -52,14 +52,20 @@ fn the_unit_is_bought_in_the_city_nearest_the_target() {
             ai.disable_corps_buys_near_its_targets();
         }
         ai.religious_spending_with_reserve(&mut g, 0, true, 80.0);
-        let bought: Vec<Pos> = g
+        // It appears on the Holy Site, beside the city that sold it.
+        let bought: Vec<u32> = g
             .units
             .values()
             .filter(|unit| unit.owner == 0 && unit.kind == "missionary")
-            .map(|unit| unit.pos)
+            .map(|unit| {
+                *ours
+                    .iter()
+                    .min_by_key(|city| g.wdist(unit.pos, g.cities[*city].pos))
+                    .unwrap()
+            })
             .collect();
-        let from = if gene { ours[2] } else { ours[0] };
-        assert_eq!(bought, vec![g.cities[&from].pos], "gene {gene}");
+        let expected = if gene { ours[2] } else { ours[0] };
+        assert_eq!(bought, vec![expected], "gene {gene}");
     }
 }
 
