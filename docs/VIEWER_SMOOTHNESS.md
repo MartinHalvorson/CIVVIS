@@ -2796,6 +2796,33 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
   or five presses a page had said 30% slower once and no slower the next time. Leaving
   the globe still in the picture after a press gained nothing and was dropped.
 
+### A heavy one in three (2026-12-23)
+
+With two pictures a turn, a slow computer drew exactly two: a turn was ready again as
+soon as its panels were. At quarter speed the map's picture held the page for about 35
+ms and the panels' for 33, nearly all of that in the standings. So a turn that costs
+more than 22 ms of the page's own work is drawn in three: its map; what stands beside
+it (the minimap, the side panel, the victory tracker); then the standings and all else.
+Only the third is acknowledged. `TURN_FITS_TWO_MS` holds the limit.
+
+| turning globe, medians of 3 to 6 pairs | map moves, a second | 9 in 10 waits under | turns a second |
+|---|---|---|---|
+| quarter speed, lean, 1366×768 | 44.8 → 53.6 | 32 → 27 ms | 19.1 → 17.1 |
+| quarter speed, full effects, 1080p | 21.6 → 29.6 | 59 → 46 ms | 10.7 → 9.9 |
+| a third of full speed, lean | 50.5 → 59.0 | 33 → 25 ms | 20.8 → 19.3 |
+| half speed, lean | 54.8 → 57.6 | 27 → 26 ms | 23.0 → 22.6 |
+| an eighth of full speed, lean | 20.0 → 26.7 | 60 → 49 ms | 10.0 → 8.9 |
+
+- **A phone's size and full speed keep two pictures or one**: they show 60 a second already.
+- **30 ms was tried first** and split too few turns: 55.9 map moves a second at a third
+  of full speed, where 22 gives 59.0. The page's own work is not all a picture costs;
+  the browser's styles, layout and painting come on top.
+- **Nothing is left stale**, as with two: thirty turns of each of two games were drawn
+  again at once after their last picture and 70,000 elements a game compared. Only the
+  clock that counts seconds differed.
+- **A press is answered as soon as before**: 42 presses a page, 72 ms in the middle for
+  both, 74 and 78 (± 3) on average.
+
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
 
 ## A zoom stalled once, and zoomed in a turn repainted too much (2026-12-23)

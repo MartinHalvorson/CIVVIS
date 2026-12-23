@@ -1674,7 +1674,8 @@ class TheDedicatedDisplayShowsTheHud(unittest.TestCase):
         # and the paths should stand "closest to victory based on our
         # estimation".
         source = (REPO / "web" / "assets" / "app.js").read_text(encoding="utf-8")
-        draw = source[source.index("function drawPlayerHud() {"):]
+        self.assertIn("  if (!trackerIsDrawn) drawVictoryTracker();\n", source)
+        draw = source[source.index("function drawVictoryTracker() {"):]
         draw = draw[:draw.index("\n}\n")]
         self.assertIn("patchHudMarkup(victoryHud, overview);", draw)
         self.assertNotIn("victoryHud.innerHTML", draw)
