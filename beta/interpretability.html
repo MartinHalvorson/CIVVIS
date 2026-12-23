@@ -936,7 +936,7 @@
         <div class="res-kind">
           <h3 class="res-kind-title">Every rule, by what it is worth</h3>
           <p class="int-genes-say" id="int-genes-say"></p>
-          <p class="int-kind-sub">A dot is a rule, right of zero when seats win more with it on. A large dot is clear of chance.</p>
+          <p class="int-kind-sub">A dot is a rule, right of zero when seats win more with it on. A large dot is clear of chance. <span id="int-genes-games"></span></p>
           <div class="int-tools" id="int-genes-tools"></div>
           <ul class="res-legend" id="int-genes-key" aria-label="Genes"></ul>
           <div class="res-plot" id="int-genes-plot"></div>
@@ -980,13 +980,13 @@
         <details class="fine">
           <summary>How it is counted</summary>
           <p class="rank-note">
-            The difference is in percentage points of win rate, over every seat that priced the gene, and ± is its 95% range
-            from those seats alone. <span id="int-genes-bar"></span> How sure a rule helps also allows for batches that
-            disagree. The rules that are on were chosen by some of these same games, so one that only just stands clear is
+            The difference is in percentage points of win rate, over the newest 200,000 games, and ± is its 95% range,
+            wider where batches disagree. <span id="int-genes-bar"></span> The rules that are on were chosen by some of
+            these same games, so one that only just stands clear is
             likely worth less than it reads. A subject&#8217;s worth is the plain average of its rules, on and off alike; a rule
-            is under one subject, by what it changes, and a rule taken out of the code is not counted. A gene is kept on or
-            turned off by its last three batches, with a margin so that one batch cannot flip it, so a rule in the best
-            genome can stand left of zero here and one outside it to the right. A rule that costs wins stays in the pool,
+            is under one subject, by what it changes, and a rule taken out of the code is not counted. The last three batches
+            propose a change to the best genome, and it is made when these same games show it beyond a 95% margin. A rule can
+            help and be off: another version of it is on, or it is held off by hand. A rule that costs wins stays in the pool,
             switched off, as the record of what was tried. In a tournament every seat draws its own genes: one of the best
             genome is on for about three seats in four, any other for about one in four. Every batch is six CIVVIS seats
             against each other at Prince, where the level hands no seat anything; the live seat plays one CIVVIS agent
@@ -995,7 +995,7 @@
         </details>
         <div class="rank-note">
           <p>
-            <a href="https://civvis.ai/github/blob/main/GENE_HEURISTIC_RANKING.md" target="_blank" rel="noreferrer">Every gene as a table</a> ·
+            <a href="https://civvis.ai/github/blob/main/GENE_HEURISTIC_RANKING.md" target="_blank" rel="noreferrer" title="Over the last three batches">Every gene as a table</a> ·
             <a href="https://civvis.ai/github/blob/main/docs/GENE_SCREEN.md" target="_blank" rel="noreferrer">How a tournament prices a gene</a> ·
             <a href="https://civvis.ai/github/blob/main/src/ai/advanced/genes.rs" target="_blank" rel="noreferrer">The gene pool in the source</a>
           </p>
@@ -1710,12 +1710,14 @@
       const BAR = Number(genes.bar) || 4;
       const clear = (r) => r[5] > 0 && Math.abs(r[2]) > BAR * r[5];
       const helps = rows.filter((r) => clear(r) && r[2] > 0).length, hurt = rows.filter((r) => clear(r) && r[2] < 0).length;
+      const hurtOn = rows.filter((r) => clear(r) && r[2] < 0 && r[1]).length;
       const spread = rows.map((r) => r[5]).filter((s) => s > 0).sort((x, y) => x - y);
       const margin = (se) => "±" + (1.96 * se).toFixed(2);
       const certain = (p) => (p >= 99.95 ? ">99.9%" : p < 0.05 ? "<0.1%" : p.toFixed(1) + "%");
       const counted = (n) => fmt(n) + (n === 1 ? " rule" : " rules");
+      if (genes.games) $("int-genes-games").textContent = "The newest " + fmt(genes.games) + " games, which decide the best genome.";
       if (spread.length) {
-        $("int-genes-say").append(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them."),
+        $("int-genes-say").append(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them" + (hurt > 1 && hurtOn < 2 ? (hurtOn ? ", all but one of them switched off." : ", all of them switched off.") : ".")),
           " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Each is known to about " + margin(spread[Math.floor(spread.length / 2)]) + " points.");
         $("int-genes-bar").textContent = "A rule is clear of chance past " + BAR.toFixed(1) + " standard errors: were all " + fmt(rows.length) + " to do nothing, even one that far out would be a 1 in 20 chance.";
       }
@@ -1882,9 +1884,9 @@
       // The rules worth something else across the sets of victories dealt,
       // the widest apart first. A row carries its per-mask prices only when
       // at least one pair stands further apart than any of this many would by
-      // luck (`depending`), the same bar as a rule clear of chance.
+      // luck (`depending`), a bar of its own: three pairs a rule, not one.
       const split = genes.apart;
-      const sure = (worth, se) => Math.abs(worth) > BAR * se;
+      const sure = (worth, se) => Math.abs(worth) > ((split && Number(split.bar)) || BAR) * se;
       const maskWorths = (p) => {
         const out = [];
         for (let i = 0; i < p.length; i += 2) out.push(p[i]);
@@ -2020,7 +2022,7 @@
         const near = rows.filter((r) => !clear(r)), far = rows.filter(clear);
         const peak = (size) => Math.max(chance(0) * size / per, ...Array.from(pile(near, size).values(), (c) => c.length)) * size;
         let size = 7;
-        while (size > 2 && peak(size) > tall - 20) size -= 0.25;
+        while (size > 1 && peak(size) > tall - 20) size -= size > 2 ? 0.25 : 0.1;
         const placed = [];
         for (const [i, col] of pile(near, size)) {
           // The best genome's rules stand at the foot of a pile.
@@ -2042,7 +2044,11 @@
         }
         const hill = (d) => base - chance(d) * (size / per) * size;
         if (errors.size) {
-          const reach = 4.5 * spread[spread.length - 1], pts = [];
+          // Out to where the hill has no height left: one rule known far less
+          // well than the rest drew a flat line out from its foot.
+          let reach = 4.5 * spread[spread.length - 1];
+          while (reach > spread[0] && base - hill(reach) < 0.3) reach *= 0.9;
+          const pts = [];
           for (let k = -60; k <= 60; k++) {
             const d = Math.max(lo, Math.min(hi, (k / 60) * reach));
             pts.push(x(d).toFixed(1) + "," + hill(d).toFixed(1));
@@ -2060,7 +2066,7 @@
         title.textContent = inner < 460 ? "Win rate, on less off (points)" : "Win rate with the rule on, less the win rate with it off (percentage points)";
         root.append(title);
         for (const p of placed) {
-          const dot = svg("circle", { cx: p.cx.toFixed(1), cy: p.cy.toFixed(1), r: (p.size / 2 - 0.35).toFixed(2), "fill-opacity": "0.95" });
+          const dot = svg("circle", { cx: p.cx.toFixed(1), cy: p.cy.toFixed(1), r: (p.size / 2 - Math.min(0.35, 0.15 * p.size)).toFixed(2), "fill-opacity": "0.95" });
           dot.style.fill = gcol(p.r);
           p.dot = dot;
           root.append(dot);

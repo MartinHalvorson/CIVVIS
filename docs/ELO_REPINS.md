@@ -2952,3 +2952,16 @@ The engine before this change measures **17,793 decisions /
 `0xd4c2_85f3_4a1e_a59b`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v77 (2026-12-23) — unmet land in sight makes contact
+
+A rules correction in who has met whom (`src/game/visibility.rs`: the contact
+scan), measured on 222 logged games (`docs/FIDELITY.md`). Any tile an unmet
+empire owns now introduces it; the engine asked for a unit or a City Center.
+Every seat meets others by it, the anchor's included.
+
+The engine before this change measures **17,484 decisions /
+`0xd4c2_85f3_4a1e_a59b`**. The corrected engine measures **17,534 decisions /
+`0x7b58_7c2e_b135_4c18`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

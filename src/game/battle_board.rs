@@ -76,7 +76,8 @@ impl Game {
             }
             + self.siege_trait_bonus(unit)
             + self.ground_strength(unit, city.pos)
-            + self.vs_bonus(unit.owner, city.owner);
+            + self.vs_bonus(unit.owner, city.owner)
+            + self.matchup_bonus_against_player(unit.owner, city.owner);
         if spec.ranged_strength > 0.0 && spec.domain.as_deref() != Some("sea") {
             ranged -= 17.0;
         }

@@ -18,6 +18,12 @@
 #
 # - 2026-12-17: six tags left this list with the 46 `live-force-on.txt` dropped
 #   (1,600 paired Deity maps: 430 -> 484 wins; Science seats 146 -> 159 of 585).
+# - 2026-12-23: swapped `science-victory-drive-2` -> `science-victory-drive`
+#   (eliminating the only `[FORCED WORSE]` `deployment_cross` collision in this
+#   file; Prince #93 +0.34% P=96.8% vs #118 +0.30% P=91.7%; paired Science-seat
+#   check at `0055096bc8d3`: `rhai-5-live` 64 maps comp_z=+1.07, Alive t100
+#   +1.6pp, Turn margin +0.47t z=+1.35, K/D +0.05x; `deity-no-diplo-religion`
+#   48 maps Turn margin +0.38t z=+0.83, 0 survival/city-loss regression).
 #
 # Drops `campus-claims-the-free-slot-2` (P(>0)=1.0%, -0.87pp, hurt Science in
 # 2026-12-13 Elo study) and arms the Space Race / power-grid / research ladder
@@ -31,7 +37,7 @@ science-heads-keep-their-queue
 science-lane-outlasts-the-futile-counter
 science-power-buys-fuel
 science-seat-allies
-science-victory-drive-2
+science-victory-drive
 
 # Campuses, power grid, and Research Labs.
 campus-above-the-sea

@@ -141,6 +141,8 @@ mod native_settler_detour;
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
+#[path = "civvis_orders/peace_priority.rs"]
+mod peace_priority;
 #[path = "civvis_orders/preview_audit.rs"]
 mod preview_audit;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
@@ -7071,6 +7073,11 @@ fn decide(
     let (host_legal, deferred_peace_retries) =
         defer_host_peace_retries(orders, state, host_peace_retries);
     orders = host_legal;
+    if let Some(rival) =
+        peace_priority::prioritize(state, &mut orders, |a, b| mirror_state.game.wdist(a, b))
+    {
+        note_bits.push(format!("peace_first={rival}"));
+    }
     let quiet_asks: Vec<String> = orders
         .iter()
         .filter(|order| order.kind == "peace")
