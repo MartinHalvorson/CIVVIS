@@ -331,7 +331,7 @@ class TheOrderOfThePage(unittest.TestCase):
         # and the edge are said.
         self.assertIn("A game&#8217;s par is the win rate of the games begun the same week with the same victories on", PAGE)
         self.assertIn("Every game still playing", PAGE)
-        self.assertIn("a game that ends early never reaches a late card", PAGE)
+        self.assertIn("A card is read against the games that could have slotted it", PAGE)
         self.assertIn("Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
 
     def test_a_column_and_its_interval_are_drawn_to_one_scale(self):
@@ -1043,17 +1043,27 @@ class TheSnapshots(unittest.TestCase):
 
     def test_a_games_runs_cards_and_techs_are_read_as_one_game(self):
         first = {"first": 1, "last": 60, "techs": {"TECH_MINING": 9, "TECH_POTTERY": 20},
-                 "policies": {"POLICY_DISCIPLINE": [[9, 30]], "POLICY_GOD_KING": [[9, 58]]}}
+                 "policies": {"POLICY_DISCIPLINE": [[9, 30]], "POLICY_GOD_KING": [[9, 58]]},
+                 "offers": {"POLICY_DISCIPLINE": [[9, 60]], "POLICY_GOD_KING": [[9, 58]]}}
         # The game reloaded at turn 55: its next run plays 55 to 60 over.
         later = {"first": 55, "last": 90, "techs": {"TECH_MINING": 55, "TECH_WRITING": 70},
-                 "policies": {"POLICY_GOD_KING": [[55, 61]], "POLICY_AGOGE": [[62, 90]]}}
+                 "policies": {"POLICY_GOD_KING": [[55, 61]], "POLICY_AGOGE": [[62, 90]]},
+                 "offers": {"POLICY_GOD_KING": [[55, 61]], "POLICY_AGOGE": [[62, 90]], "POLICY_RAID": [[80, 90]]}}
         game = civs_page.merged_policy_tech([first, None, later])
         self.assertEqual(game, {
             "first": 1, "last": 90,
             "techs": {"TECH_MINING": 9, "TECH_POTTERY": 20, "TECH_WRITING": 70},
             "policies": {"POLICY_AGOGE": [[62, 90]], "POLICY_DISCIPLINE": [[9, 30]], "POLICY_GOD_KING": [[9, 61]]},
+            "offers": {"POLICY_AGOGE": [[62, 90]], "POLICY_DISCIPLINE": [[9, 60]], "POLICY_GOD_KING": [[9, 61]], "POLICY_RAID": [[80, 90]]},
         })
         self.assertIsNone(civs_page.merged_policy_tech([None]))
+        # A run whose boards never said what was on offer leaves the game's
+        # unsaid; one read before the offers were leaves it to be read again.
+        silent = civs_page.merged_policy_tech([first, {**later, "offers": None}])
+        unread = civs_page.merged_policy_tech([first, {key: value for key, value in later.items() if key != "offers"}])
+        self.assertIsNone(silent["offers"])
+        self.assertNotIn("offers", unread)
+        self.assertEqual([civs_page.unoffered(one) for one in (game, silent, unread)], [False, False, True])
         # Boards that never carried the slots read no cards, not no card.
         self.assertIsNone(civs_page.merged_policy_tech([{"first": 1, "last": 9, "techs": {}, "policies": None}])["policies"])
         # The snapshot holds each name once, at its place, and gives the game back.
@@ -1065,13 +1075,16 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual(again["techs"][:len(snapshot["techs"])], snapshot["techs"])
         self.assertEqual(again["cards"][:len(snapshot["cards"])], snapshot["cards"])
         self.assertEqual(civs_page.held_policy_tech(again)["g"], game)
+        # A game whose boards never said is held as such, and one from before
+        # the cards on offer were read says nothing of them.
+        self.assertEqual(civs_page.held_policy_tech(civs_page.policy_tech_snapshot({"g": silent, "u": unread})), {"g": silent, "u": unread})
 
     def test_a_card_counts_once_a_span_and_against_the_games_still_playing(self):
         span = civs_page.CARD_SPAN
         games = [
-            {"won": True, "first": 1, "last": 35, "policies": {"POLICY_GOD_KING": [[9, 12], [15, 18]], "POLICY_AGOGE": [[25, 35]]}},
-            {"won": False, "first": 1, "last": 15, "policies": {"POLICY_GOD_KING": [[9, 15]]}},
-        ] + [{"won": False, "first": 1, "last": 5, "policies": {"POLICY_GOD_KING": [[3, 4]]}}] * 3
+            {"won": True, "first": 1, "last": 35, "policies": {"POLICY_GOD_KING": [[9, 12], [15, 18]], "POLICY_AGOGE": [[25, 35]]}, "offers": {"POLICY_AGOGE": [[25, 35]]}},
+            {"won": False, "first": 1, "last": 15, "policies": {"POLICY_GOD_KING": [[9, 15]]}, "offers": {"POLICY_GOD_KING": [[9, 15]]}},
+        ] + [{"won": False, "first": 1, "last": 5, "policies": {"POLICY_GOD_KING": [[3, 4]]}, "offers": {}}] * 3
         with mock.patch.object(civs_page, "CARD_GAMES", 1):
             table = civs_page.card_table(games, ["POLICY_AGOGE", "POLICY_GOD_KING"])
         self.assertEqual((table["games"], table["wins"]), (5, 1))
@@ -1084,16 +1097,30 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual(rows[1], [1, 5, 1, 0, 5, 1, 2, 1])
         # Agoge: one game, from turns 21-30 on.
         self.assertEqual(rows[0], [0, 1, 1, 2, 1, 1, 1, 1])
-        # The pars, in thousandths: with one cohort, every game still playing.
+        # The pars, in thousandths: with one cohort, the games that were
+        # offered the card or slotted it.
         self.assertEqual(table["pars"], [[1000, 1000], [200, 500]])
         # Best win rate first; a card in fewer than `CARD_GAMES` games is not listed.
         self.assertEqual([row[0] for row in table["rows"]], [0, 1])
         self.assertEqual([row[0] for row in civs_page.card_table(games, ["POLICY_AGOGE", "POLICY_GOD_KING"])["rows"]], [1])
         # A turn past the last span stands in it.
-        late = civs_page.card_table([{"won": True, "first": 240, "last": 260, "policies": {"POLICY_AGOGE": [[255, 260]]}}] * 5, ["POLICY_AGOGE"])
+        late = civs_page.card_table([{"won": True, "first": 240, "last": 260, "policies": {"POLICY_AGOGE": [[255, 260]]}, "offers": {}}] * 5, ["POLICY_AGOGE"])
         self.assertEqual(late["rows"], [[0, 5, 5, civs_page.CARD_SPANS - 1, 5, 5]])
         self.assertEqual(late["pars"], [[1000]])
         self.assertEqual(span, 10)
+
+    def test_a_card_is_read_against_the_games_that_could_slot_it(self):
+        # Ten games went well and won half, and they alone unlocked the Space
+        # Agency; ten went badly and won none. Beside every game still being
+        # played its 40% is 15 points over par, and beside those it was on
+        # offer to 10 under. Agoge was on offer to all in turns 1-10 alone.
+        early = {"POLICY_AGOGE": [[1, 9]]}
+        well, badly = {**early, "POLICY_SPACE": [[11, 20]]}, early
+        games = [{"won": i in (0, 1, 5, 6, 7), "first": 1, "last": 20, "offers": well,
+                  "policies": {"POLICY_SPACE": [[12, 20]]} if i < 5 else {"POLICY_AGOGE": [[2, 9]]}} for i in range(10)]
+        games += [{"won": False, "first": 1, "last": 20, "offers": badly, "policies": {}} for _ in range(10)]
+        table = civs_page.card_table(games, ["POLICY_AGOGE", "POLICY_SPACE"])
+        self.assertEqual(list(zip(table["rows"], table["pars"])), [([0, 5, 3, 0, 5, 3], [250]), ([1, 5, 2, 1, 5, 2], [500])])
 
     def test_a_card_and_a_tech_are_read_against_their_own_weeks_games(self):
         # Ten games of a week that lost nearly all, ten of one that won half.
@@ -1102,10 +1129,11 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual(civs_page.cohort("on", "2026-12-20"), ("on", "2026-12-14"))
         self.assertEqual(civs_page.cohort("off", "2026-12-21"), ("off", "2026-12-21"))
         early, late = civs_page.cohort("on", "2026-11-09"), civs_page.cohort("on", "2026-11-23")
+        both = {"POLICY_CHIVALRY": [[1, 10]], "POLICY_RAID": [[1, 10]]}
         games = [{"won": i == 0, "first": 1, "last": 10, "cohort": early, "techs": {"TECH_POTTERY": 5, "TECH_MINING": 9},
-                  "policies": {"POLICY_CHIVALRY": [[3, 10]]}} for i in range(10)]
+                  "policies": {"POLICY_CHIVALRY": [[3, 10]]}, "offers": both} for i in range(10)]
         games += [{"won": i < 5, "first": 1, "last": 10, "cohort": late, "techs": {"TECH_MINING": 5, "TECH_POTTERY": 9},
-                   "policies": {"POLICY_RAID": [[3, 10]]} if i < 5 else {}} for i in range(10)]
+                   "policies": {"POLICY_RAID": [[3, 10]]} if i < 5 else {}, "offers": both} for i in range(10)]
         table = civs_page.card_table(games, ["POLICY_CHIVALRY", "POLICY_RAID"])
         self.assertEqual(table["base"][:2], [20, 6])
         self.assertEqual(list(zip(table["rows"], table["pars"])), [([1, 5, 5, 0, 5, 5], [500]), ([0, 10, 1, 0, 10, 1], [100])])
@@ -1167,8 +1195,8 @@ class TheSnapshots(unittest.TestCase):
         first, second, third = "civvis-20261120T010000Z", "civvis-20261120T020000Z", "civvis-20261120T030000Z"
         rows = [run(first, "win"), run(first + "-cont1", "win"), run(second, "defeat", "DIFFICULTY_EMPEROR"),
                 run(third, "rival_victory")]
-        board = lambda turn, techs, cards: {"kind": "state", "turn": turn, "techs": techs, "policies": cards}
-        marks = {"first": 1, "last": 40, "techs": {"TECH_POTTERY": 4}, "policies": {"POLICY_GOD_KING": [[9, 40]]}}
+        board = lambda turn, techs, cards: {"kind": "state", "turn": turn, "techs": techs, "policies": cards, "available_policies": cards}
+        marks = {"first": 1, "last": 40, "techs": {"TECH_POTTERY": 4}, "policies": {"POLICY_GOD_KING": [[9, 40]]}, "offers": {"POLICY_GOD_KING": [[9, 40]]}}
         with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stderr(io.StringIO()):
             repo = ledger(scratch, rows, {
                 first: ([board(1, [], []), board(9, ["TECH_MINING"], ["POLICY_DISCIPLINE"])], {"seat": {"victories": {"diplomatic": True}}}),
@@ -1184,7 +1212,10 @@ class TheSnapshots(unittest.TestCase):
             held = civs_page.held_policy_tech(taken)
             self.assertEqual(sorted(held), [first, second])
             self.assertEqual(held[first], {"first": 1, "last": 30, "techs": {"TECH_MINING": 9, "TECH_WRITING": 30},
-                                           "policies": {"POLICY_DISCIPLINE": [[9, 9]]}})
+                                           "policies": {"POLICY_DISCIPLINE": [[9, 9]]}, "offers": {"POLICY_DISCIPLINE": [[9, 9]]}})
+            # Held without the cards on offer, it is read over again.
+            before = {**taken, "games": [game[:5] if game[0] == first else game for game in taken["games"]]}
+            self.assertEqual(civs_page.policy_tech_refresh(repo, before)["games"], taken["games"])
             self.assertIsNone(held[second]["policies"])
             # On the page: the snapshot's games and the summary's, a table
             # for each level, switch and window, a repeat naming the first.
@@ -1221,6 +1252,22 @@ class TheSnapshots(unittest.TestCase):
         with mock.patch.object(civs_page, "policy_tech") as counted, contextlib.redirect_stderr(io.StringIO()):
             civs_page.record(repo, cards_and_techs=False)
         counted.assert_not_called()
+
+    def test_a_log_is_read_for_the_offers_of_a_game_a_table_counts(self):
+        # A summary from before the cards on offer were read sends the publish
+        # to the game's log; one of a game against AI mods, on no table, or of
+        # a game whose boards never said, does not.
+        old = {"first": 1, "last": 40, "techs": {"TECH_POTTERY": 4}, "policies": {"POLICY_SURVEY": [[9, 40]]}}
+        tags = [f"civvis-20261220T0{n}0000Z" for n in range(1, 5)]
+        summaries = [{"policy_tech_marks": old}, {"policy_tech_marks": old, "rival_mods": ["deity-plus-plus"]},
+                     {"policy_tech_marks": {**old, "offers": None}}, {"policy_tech_marks": {**old, "offers": {"POLICY_SURVEY": [[1, 40]]}}}]
+        rows = [run(tag, "win") for tag in tags]
+        with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stderr(io.StringIO()), \
+             mock.patch.object(civs_page, "read_policy_techs", return_value={}) as read, mock.patch.object(civs_page, "CARD_GAMES", 1):
+            table = civs_page.policy_tech(ledger(scratch, rows, {tag: ([], summary) for tag, summary in zip(tags, summaries)}), rows, {})["tables"]["8/any/7"]
+        self.assertEqual([[game[0] for game in call.args[1]] for call in read.call_args_list], [tags[:1]])
+        # Its techs count whatever it says of the cards; its cards only with both.
+        self.assertEqual((table["techs"]["games"], table["cards"]["games"]), (3, 1))
 
     def test_games_with_the_religious_victory_off_too_have_tables_of_their_own(self):
         # One button, "Off", read the two as one: 6.5% at Deity to 2026-12-22,
@@ -1390,10 +1437,11 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual(keys, sorted(set(keys)))
         self.assertTrue(all(tech.startswith("TECH_") for tech in cards["techs"]))
         self.assertTrue(all(card.startswith("POLICY_") for card in cards["cards"]))
-        for key, first, last, turns, runs in cards["games"]:
+        for key, first, last, turns, runs, *offers in cards["games"]:
             self.assertTrue(type(first) is int and type(last) is int and first <= last, key)
             self.assertTrue(len(turns) <= len(cards["techs"]) and all(type(t) is int and 0 <= t <= last for t in turns), key)
-            self.assertTrue(runs is None or all(first <= a <= b <= last and 0 <= c < len(cards["cards"]) for c, a, b in runs), key)
+            for held in (runs, *offers):
+                self.assertTrue(held is None or all(first <= a <= b <= last and 0 <= c < len(cards["cards"]) for c, a, b in held), key)
         invaded = json.loads((ROOT / civs_page.INVASIONS).read_text(encoding="utf-8"))
         self.assertEqual((ROOT / civs_page.INVASIONS).read_text(encoding="utf-8"), civs_page.written_marks(invaded))
         self.assertGreater(len(invaded["games"]), 3000)
@@ -1594,6 +1642,8 @@ class Drawn(unittest.TestCase):
 
     def test_a_tech_s_edge_has_its_margin_and_luck_is_not_coloured(self):
         self.opened(1440)
+        self.assertEqual(self.dev.evaluate("document.querySelector('#civ-cards .civ-says').textContent"),
+                         "Professional Army of the Long Name went with more wins; no other card clearly mattered.")
         self.press("civ-techs", "early")
         told = self.techs()
         # Luck's 20 points come off twenty games: they are behind Small's 7,
