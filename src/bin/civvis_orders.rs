@@ -5478,6 +5478,11 @@ fn decide(
     // board shown to the next decision is never a mixture of one real game and one
     // speculative CIVVIS turn.
     let mut planned_game = mirror_state.game.clone();
+    host_order_refusals.apply_city_strike_cooldowns(
+        &mut planned_game,
+        &mirror_state.cid_of,
+        state.turn,
+    );
     // The mirror holds only what the host showed this seat: a hostile seen as
     // the frame opened stays known while our own units walk out of sight of
     // it. See `Game::rival_unit_sight`.
@@ -5587,11 +5592,6 @@ fn decide(
         .map(|ops| ops.len())
         .sum();
     ai.set_refused_builder_operations(refused_builder_operations);
-    host_order_refusals.apply_city_strike_cooldowns(
-        &mut planned_game,
-        &mirror_state.cid_of,
-        state.turn,
-    );
     air_assault::apply_cooldowns(
         &mut planned_game,
         &mirror_state.civ6_of,
