@@ -16179,6 +16179,7 @@ impl Game {
             .as_deref()
             .is_some_and(|religion| self.congress_effect_active("world_religion", "B", religion));
         if self.rules.units[unit.kind].class != "military"
+            || self.is_embarked(&unit)
             || self.rules.units[target.kind].class != "religious"
             || (!self.is_at_war(pid, target.owner) && !congress_condemnation)
             || unit.pos != target.pos
@@ -16828,45 +16829,6 @@ impl Game {
                     bonus += self.policy_effect(pid, crate::name!("military_port_production_pct"))
                         / 100.0;
                 }
-                // Several Governor promotions speed the buildings of one
-                // district family alongside their headline effect.
-                if player
-                    .governor_roster
-                    .values()
-                    .any(|state| state.city == Some(cid))
-                {
-                    let gov_pct = match district.as_str() {
-                        "industrial_zone" => self.governor_effect(
-                            pid,
-                            cid,
-                            crate::name!("industrial_zone_building_production_pct"),
-                        ),
-                        "holy_site" => self.governor_effect(
-                            pid,
-                            cid,
-                            crate::name!("holy_site_building_production_pct"),
-                        ),
-                        "theater_square" => self.governor_effect(
-                            pid,
-                            cid,
-                            crate::name!("theater_square_building_production_pct"),
-                        ),
-                        other => {
-                            const SUFFIX: &str = "_building_production_pct";
-                            let mut buf = [0u8; 96];
-                            let total = other.len() + SUFFIX.len();
-                            if total <= buf.len() {
-                                buf[..other.len()].copy_from_slice(other.as_bytes());
-                                buf[other.len()..total].copy_from_slice(SUFFIX.as_bytes());
-                                let key = std::str::from_utf8(&buf[..total]).unwrap();
-                                self.governor_effect(pid, cid, key)
-                            } else {
-                                self.governor_effect(pid, cid, &format!("{other}{SUFFIX}"))
-                            }
-                        }
-                    };
-                    bonus += gov_pct / 100.0;
-                }
             }
             Some(Item::District { district, .. }) => {
                 let family = self.district_family(*district);
@@ -17236,9 +17198,24 @@ impl Game {
         let spec = &self.rules.units[u.kind];
         // Air units are military too, but their in-place operations are not
         // land fortification (native Bomber 9306133, T9 t170 and t171).
+        // Two friendly land combat units stacked on one tile also cannot
+        // fortify in Civ VI until the stack separates (`cannot_FORTIFY` on
+        // stacked garrisons/fronts across 40 Deity games, 2026-12).
         spec.class == "military"
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
             && !self.is_embarked(u)
+            && !self.unit_ids_at(u.pos).iter().any(|&other| {
+                if other == u.id {
+                    return false;
+                }
+                let other_unit = &self.units[&other];
+                if other_unit.owner != u.owner {
+                    return false;
+                }
+                let other_spec = &self.rules.units[other_unit.kind];
+                other_spec.class == "military"
+                    && !matches!(other_spec.domain.as_deref(), Some("sea" | "air"))
+            })
             && !(u.owner == 0
                 && !u.moved
                 && !u.acted

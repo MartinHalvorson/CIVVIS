@@ -17,6 +17,29 @@ if str(TOOLS) not in sys.path:
 
 import deity_gene_screen as dgs  # noqa: E402
 
+# Rows copied from GENE_HEURISTIC_RANKING.md on 2026-12-23. Every batch rewrites
+# the real table, so a test that needs a number or a default reads this one: a
+# gene at -0.01% turned positive in the next batch, and the test that expected
+# it negative kept that batch from publishing.
+FIXED_RANKING = (
+    "| Rank | Gene | Description | Best version \\| Total versions | Default | P(>0) | Last | Prior | Third "
+    "| Total (on) | Total (off) | Diff | Score | Techs |\n"
+    "|---:|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
+    "| 17 | `settle-sooner` | Price a Settler's walk per turn. | 1 \\| 1 | off | 100.0% | +18 | +17 | +21 "
+    "| 17.41% (n=44,956) | 16.42% (n=135,044) | 0.99% | +0.14% ±0.12% | +0.15% ±0.20% |\n"
+    "| 24 | `battle-planner` | The force's turn is planned jointly. | 1 \\| 3 | off | 100.0% | +7 | +16 | +8 "
+    "| v1 17.37% (n=26,916) · v3 16.98% (n=81,050) | v1 16.54% (n=153,084) · v3 16.41% (n=98,950) | 0.83% "
+    "| +0.16% ±0.18% | +0.13% ±0.29% |\n"
+    "| 484 | `raids-cut-tourism` | Raids cut tourism. | 1 \\| 1 | **on** | 48.0% | +10 | -6 | -4 "
+    "| 16.66% (n=105,301) | 16.67% (n=74,699) | -0.01% | -0.31% ±0.12% | -0.41% ±0.20% |\n"
+)
+
+
+def _fixed_ranking(root: Path) -> Path:
+    path = root / "ranking.md"
+    path.write_text(FIXED_RANKING, encoding="utf-8")
+    return path
+
 
 def _make_header(
     genes: list[str],
@@ -352,16 +375,27 @@ class TestStatisticsAndInversions(unittest.TestCase):
             self.assertEqual(sum(row[c] for row in mat_fb), 0)
 
     def test_prince_ranking_parser_reads_real_ranking_table(self) -> None:
+        # What stays true from one batch to the next: the layout, not the numbers.
         entries = dgs.parse_prince_ranking(dgs.DEFAULT_RANKING)
         self.assertGreater(len(entries), 800)
-        bp = entries["battle-planner"]
-        self.assertFalse(bp.default_on)
-        self.assertGreater(bp.diff_pp or 0.0, 0.0)
-        self.assertGreater(bp.p_positive_pct or 0.0, 95.0)
+        self.assertEqual({entry.default_on for entry in entries.values()}, {True, False})
+        measured = [entry for entry in entries.values() if entry.diff_pp is not None]
+        self.assertGreater(len(measured), 700)
+        for entry in measured:
+            self.assertLess(abs(entry.diff_pp or 0.0), 20.0, entry.tag)
+            if entry.p_positive_pct is not None:
+                self.assertTrue(0.0 <= entry.p_positive_pct <= 100.0, entry.tag)
 
+    def test_prince_ranking_parser_reads_each_column(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            entries = dgs.parse_prince_ranking(_fixed_ranking(Path(tmp)))
+        self.assertEqual(sorted(entries), ["battle-planner", "raids-cut-tourism", "settle-sooner"])
+        bp = entries["battle-planner"]
+        self.assertEqual((bp.rank, bp.default_on, bp.p_positive_pct, bp.diff_pp), (24, False, 100.0, 0.83))
+        self.assertEqual(bp.batch_deltas, (7, 16, 8))
         rct = entries["raids-cut-tourism"]
-        self.assertTrue(rct.default_on)
-        self.assertLess(rct.diff_pp or 0.0, 0.0)
+        self.assertEqual((rct.rank, rct.default_on, rct.p_positive_pct, rct.diff_pp), (484, True, 48.0, -0.01))
+        self.assertEqual(rct.batch_deltas, (10, -6, -4))
 
     def test_inversion_and_agreement_classification(self) -> None:
         profile = dgs.PROFILES["rhai-5-live"]
@@ -458,11 +492,13 @@ class TestEndToEndAnalyzeAndModes(unittest.TestCase):
 
             json_out = root / "report.json"
             md_out = root / "report.md"
+            ranking = _fixed_ranking(root)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 rc = dgs.main([
                     "analyze",
                     "--manifest", str(manifest_path),
+                    "--ranking", str(ranking),
                     "--bootstrap", "300",
                     "--json", str(json_out),
                     "--markdown", str(md_out),
@@ -490,6 +526,7 @@ class TestEndToEndAnalyzeAndModes(unittest.TestCase):
                     "analyze",
                     "--profile", "rhai-5-live",
                     "--random", str(rand_path),
+                    "--ranking", str(ranking),
                     "--bootstrap", "200",
                 ])
             self.assertEqual(rc2, 0)
@@ -515,7 +552,7 @@ class TestEndToEndAnalyzeAndModes(unittest.TestCase):
                     }
                 ],
             }
-            pr_rep = dgs.analyze_manifest(pr_manifest, dgs.parse_prince_ranking(), bootstrap_samples=200)
+            pr_rep = dgs.analyze_manifest(pr_manifest, dgs.parse_prince_ranking(ranking), bootstrap_samples=200)
             self.assertEqual(len(pr_rep["results"]), 2)
             pr_by_tag = {r["tag"]: r for r in pr_rep["results"]}
             self.assertEqual(pr_by_tag["settle-sooner"]["pairs"], 20)

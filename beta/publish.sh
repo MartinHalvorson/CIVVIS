@@ -32,6 +32,12 @@
 #                                      build that revision's engine once: take
 #                                      it from <dir> when this build was made
 #                                      before, and keep it there when not
+#   ./beta/publish.sh --engine-profile <file>
+#                                      compile the engine from a record of
+#                                      games, when <file> is one that this
+#                                      compiler made (tools/engine_profile.py)
+#   ./beta/publish.sh --commit <ref> --make-engine-profile <file>
+#                                      make that record, and no lane
 #
 # Nothing in `web/` or `src/` is edited. The viewer is *copied* and the copy is
 # adjusted for living in a lane; if any of those adjustments stops matching,
@@ -44,6 +50,8 @@ out="$repo_root/beta/dist"
 commit_ref=""
 symbols_out=""
 engine_cache=""
+engine_profile=""
+profile_out=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -51,6 +59,8 @@ while [ $# -gt 0 ]; do
     --out) out="${2:?--out needs a directory}"; shift 2 ;;
     --symbols-out) symbols_out="${2:?--symbols-out needs a directory}"; shift 2 ;;
     --engine-cache) engine_cache="${2:?--engine-cache needs a directory}"; shift 2 ;;
+    --engine-profile) engine_profile="${2:?--engine-profile needs a file}"; shift 2 ;;
+    --make-engine-profile) profile_out="${2:?--make-engine-profile needs a file}"; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -155,11 +165,35 @@ if [ "$inline_scale" != 1 ]; then
     || { echo "CIVVIS_WASM_INLINE_SCALE must be a whole number from 1 to 99" >&2; exit 1; }
   # LLVM's -O3 values: threshold, hint, cold callee, hot and locally hot call
   # site, cold call site, cost of an instruction and of a call in the callee.
+  # The hot call site's (3000) is read only with a profile, which has its own
+  # way of weighing a hot call: here it is an ordinary call's.
   for knob in inline-threshold=250 inlinehint-threshold=325 inlinecold-threshold=45 \
-      hot-callsite-threshold=3000 locally-hot-callsite-threshold=525 \
+      hot-callsite-threshold=250 locally-hot-callsite-threshold=525 \
       inline-cold-callsite-threshold=45 inline-instr-cost=5 inline-call-penalty=25; do
     inline_args+=(-C "llvm-args=-${knob%%=*}=$(( ${knob#*=} * inline_scale ))")
   done
+fi
+
+engine_build=(cargo rustc --lib
+  --target wasm32-unknown-unknown --release --crate-type cdylib
+  ${inline_args[@]+-- "${inline_args[@]}"})
+
+# Which code a game runs, and how often, from two games played in an engine
+# that counts (tools/engine_profile.py). Told that, the compiler makes an
+# engine that takes 7% less time and is 13% smaller, and it plays the same
+# games. It is made once a day, apart from any publish
+# (engine-profile-auto-daily), of the tree and with the command below.
+if [ -n "$profile_out" ]; then
+  [ -n "$commit_ref" ] || { echo "--make-engine-profile needs --commit: it writes to the tree it compiles" >&2; exit 2; }
+  python3 "$repo_root/tools/engine_profile.py" make --tree "$engine_tree" --out "$profile_out" -- "${engine_build[@]}"
+  exit
+fi
+# No profile, or another compiler's, is no reason not to publish. It was
+# measured with the inline costs above and is only used with them.
+guide_args=()
+if [ -n "$engine_profile" ] && [ "${#inline_args[@]}" -gt 0 ]; then
+  while IFS= read -r word; do guide_args+=("$word"); done \
+    < <(python3 "$repo_root/tools/engine_profile.py" advice "$engine_profile")
 fi
 
 rm -rf "$out"
@@ -175,9 +209,6 @@ mkdir -p "$out"
 set -m
 {
 echo "==> building the engine for wasm32 from $short (inline cost scale $inline_scale)"
-engine_build=(cargo rustc --lib
-  --target wasm32-unknown-unknown --release --crate-type cdylib
-  ${inline_args[@]+-- "${inline_args[@]}"})
 raw_wasm="${CARGO_TARGET_DIR:-$engine_tree/target}/wasm32-unknown-unknown/release/civvis.wasm"
 if [ -n "$engine_cache" ] && [ -n "$commit_ref" ]; then
   # A pinned revision's engine is the same file every time it is built (the
@@ -190,11 +221,13 @@ if [ -n "$engine_cache" ] && [ -n "$commit_ref" ]; then
   mkdir -p "$engine_cache"
   raw_wasm="$(CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" \
     python3 "$repo_root/tools/engine_cache.py" --tree "$engine_tree" --commit "$commit" \
-      --cache "$(cd "$engine_cache" && pwd)" --built "$raw_wasm" -- "${engine_build[@]}")"
+      --cache "$(cd "$engine_cache" && pwd)" --built "$raw_wasm" \
+      ${guide_args[@]+"${guide_args[@]/#/--advice=}"} -- "${engine_build[@]}")"
 else
   (
     cd "$engine_tree"
-    CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}"
+    CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}" \
+      ${guide_args[@]+"${guide_args[@]}"}
   )
 fi
 [ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }

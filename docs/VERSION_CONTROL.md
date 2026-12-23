@@ -530,7 +530,11 @@ merges even when the head trails `main` by a few commits, and the push to
 `main` reruns the full gate on the actual squash result. Chasing the trunk is
 what used to prevent convergence entirely — every refreshed head cancels the
 in-flight CI run and restarts the gate from zero, and on 2026-08-06 that
-killed 58 of 133 cargo-test runs (44%). `ship` refreshes the head in exactly
+killed 58 of 133 cargo-test runs (44%). It looks every ten seconds at first and
+less often the longer it has waited, up to once a minute, because every
+computer's requests come out of one hourly allowance; when GitHub says that is
+used up, `ship` asks again every five minutes instead of stopping. `ship`
+refreshes the head in exactly
 two cases: GitHub reports a real conflict (resolved by a local merge, then
 revalidation), or the branch has fallen `STALE_BASE_LIMIT` (150) commits
 behind, where a merge would be a tree no CI run has approximated. It never
