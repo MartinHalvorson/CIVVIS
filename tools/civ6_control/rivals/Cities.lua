@@ -150,24 +150,30 @@ local function spaceProgram(player, taken)
         end
     end
     -- A spaceport goes where the whole program would end first, also beside one in
-    -- a weak city if that saves more than three turns.
-    local site, soonest
+    -- a weak city if that saves more than three turns. A city may be able to make
+    -- one and have no tile for it: then the next best is asked.
+    local sites = {}
     for _, row in ipairs(rows) do
         if not row.port and not taken[row.city:GetID()] and (row.now == port.Hash or canMake(row.queue, port)) then
-            local need = (read(row.queue, "GetDistrictCost", 0, port.Index) - read(row.queue, "GetDistrictProgress", 0, port.Index)
+            row.ends = (read(row.queue, "GetDistrictCost", 0, port.Index) - read(row.queue, "GetDistrictProgress", 0, port.Index)
                 + left) / row.pace
-            if row.now == port.Hash then ends = math.min(ends or math.huge, need) end
-            if not site or need < soonest then site, soonest = row, need end
+            if row.now == port.Hash then ends = math.min(ends or math.huge, row.ends) end
+            sites[#sites+1] = row
         end
     end
-    if not site or soonest + 3 >= (ends or math.huge) then return end
-    local order = buildOrder(port, "DISTRICT")
-    if not read(site.queue, "HasBeenPlaced", false, port.Hash) then
-        order = districtOrder(player, site.city, port, "YIELD_PRODUCTION")
-    end
-    if order then
-        taken[site.city:GetID()] = true
-        CityManager.RequestOperation(site.city, CityOperationTypes.BUILD, order)
+    table.sort(sites, function(a, b)
+        if a.ends ~= b.ends then return a.ends < b.ends end
+        return a.city:GetID() < b.city:GetID()
+    end)
+    for _, site in ipairs(sites) do
+        if site.ends + 3 >= (ends or math.huge) then return end
+        local order = read(site.queue, "HasBeenPlaced", false, port.Hash) and buildOrder(port, "DISTRICT")
+            or districtOrder(player, site.city, port, "YIELD_PRODUCTION")
+        if order then
+            taken[site.city:GetID()] = true
+            CityManager.RequestOperation(site.city, CityOperationTypes.BUILD, order)
+            return
+        end
     end
 end
 
