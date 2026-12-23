@@ -4735,11 +4735,10 @@ function worldIsWalled() {
   return !!state && !planetMap() && !worldWrapsX();
 }
 function mapWrapsX() {
-  if (planetMap()) return worldWrapsX();
-  return !worldIsWalled() && FLAT_MAP_WRAP_X;
+  return worldWrapsX() && (FLAT_MAP_WRAP_X || planetMap());
 }
 function mapWrapsY() {
-  return !!state && !planetMap() && !worldIsWalled() && FLAT_MAP_WRAP_Y;
+  return FLAT_MAP_WRAP_Y && !!state && worldWrapsX() && !planetMap();
 }
 // Where the chart is unrolled about: the camera once the world is known to
 // come back on itself, and one fixed place until then.
@@ -4832,8 +4831,24 @@ function canonPos(p) {
   if (MOBIUS_H) return mobiusFold(p);
   return canonicalOffsetPos(p, mapWrapsX(), mapWrapsY());
 }
+// The tile over an edge. The flat map asks this some twenty thousand times a
+// turn, so it reads the known tiles by row and column, not by a key in words.
+let tileGrid = null;
 function nbrTile(pos, d) {
-  return TMAP.get(key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
+  if (tileGrid?.tiles !== indexedTiles || tileGrid?.map !== state?.map) tileGrid = tilesByCell();
+  const {width, height, cells} = tileGrid;
+  if (!cells) return TMAP.get(key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
+  let row = pos[1] + d[1], col = pos[0] + d[0] + Math.floor(row / 2);
+  if (row < 0 || row >= height) {
+    if (!mapWrapsY()) return undefined;
+    // A row over the edge keeps its column, as `canonicalOffsetPos` keeps it.
+    row = ((row % height) + height) % height;
+  }
+  if (col < 0 || col >= width) {
+    if (!mapWrapsX()) return undefined;
+    col = ((col % width) + width) % width;
+  }
+  return cells[row * width + col];
 }
 function whexDist(a, b) {
   if (MOBIUS_H) return mobiusDist(a, b);
