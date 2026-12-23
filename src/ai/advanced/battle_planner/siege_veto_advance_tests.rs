@@ -93,6 +93,21 @@ fn a_vetoed_attack_does_not_prevent_a_safe_siege_approach() {
 }
 
 #[test]
+fn a_vetoed_attack_advances_under_siege_positive_damage_budget() {
+    let (mut g, mut ai, plan, uid) = fixture();
+    ai.disable_siege_train();
+    ai.enable_siege_positive_damage_budget();
+    let before = g.units[&uid].pos;
+    let target = g.cities[&plan.target_city.unwrap()].pos;
+    ai.plan_battle(&mut g, 0, &plan);
+    assert!(
+        g.wdist(g.units[&uid].pos, target) < g.wdist(before, target),
+        "siege-positive-damage-budget must allow safe approach steps for vetoed siege units"
+    );
+    assert!(ai.battle_planner_ordered.contains(&uid));
+}
+
+#[test]
 fn a_vetoed_unit_outside_a_siege_still_holds() {
     let (mut g, mut ai, plan, uid) = fixture();
     ai.disable_siege_train();
