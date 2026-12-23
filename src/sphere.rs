@@ -388,10 +388,13 @@ pub struct Sphere {
     /// queries can binary-search integers without making disk iteration pay
     /// an index-to-position indirection.
     ring_indices: Vec<Box<[(u32, u8)]>>,
-    /// Exact rows from the evenly distributed tiles that are not hexagons: a
-    /// globe's twelve pentagons, a tetrahedron's four corners. Their triangle
-    /// inequalities are an admissible A* heuristic for any other pair.
-    landmarks: Vec<Box<[u16]>>,
+    /// How many steps each tile is from the evenly distributed tiles that are
+    /// not hexagons: a tetrahedron's four corners, and of a globe's twelve
+    /// pentagons one of each opposite pair, since what a tile is nearer to
+    /// one it is farther from the other. By the triangle inequality no two
+    /// tiles are nearer than any of these differ ([`Sphere::lower_bound`]),
+    /// and on one face the largest difference is the distance.
+    bearings: Vec<[u16; BEARINGS]>,
     /// Full rows retained for reused endpoints. Each row has its own lock-free
     /// read path; a single global read lock here added measurable overhead to
     /// every long-distance comparison in map generation.
@@ -1401,11 +1404,50 @@ impl Sphere {
     }
 
     fn lower_bound(&self, from: u32, to: u32) -> u16 {
-        self.landmarks
+        least_steps(&self.bearings[from as usize], &self.bearings[to as usize])
+    }
+
+    /// Of `among`, the tile whose distances to `sample`, each times its
+    /// weight, add up to the least; the first in position order of equals.
+    ///
+    /// Bearings alone put a floor under every tile's sum, and nearly always
+    /// it is the sum. So the tile with the lowest floor is measured with one
+    /// search, and the next only while its floor is still below the best
+    /// sum found. Weights must not be negative, or a floor is not a floor.
+    pub(crate) fn nearest_to_all(&self, sample: &[(Pos, i64)], among: &[Pos]) -> Option<Pos> {
+        debug_assert!(sample.iter().all(|(_, weight)| *weight >= 0));
+        let bearings = |pos: Pos| self.index_of(pos).map(|at| &self.bearings[at as usize]);
+        let seen_from: Vec<(&[u16; BEARINGS], i64)> = sample
             .iter()
-            .map(|row| row[from as usize].abs_diff(row[to as usize]))
-            .max()
-            .unwrap_or(0)
+            .filter_map(|(pos, weight)| Some((bearings(*pos)?, *weight)))
+            .collect();
+        let mut floors: Vec<(i64, Pos)> = among
+            .iter()
+            .filter_map(|pos| {
+                let here = bearings(*pos)?;
+                let floor = seen_from
+                    .iter()
+                    .map(|(there, weight)| i64::from(least_steps(here, there)) * weight)
+                    .sum();
+                Some((floor, *pos))
+            })
+            .collect();
+        let sample_tiles: Vec<Pos> = sample.iter().map(|(pos, _)| *pos).collect();
+        let mut best: Option<(i64, Pos)> = None;
+        while let Some(at) = (0..floors.len()).min_by_key(|at| floors[*at]) {
+            let (floor, pos) = floors.swap_remove(at);
+            if best.is_some_and(|best| best <= (floor, pos)) {
+                break;
+            }
+            let sum = self
+                .distances_to(pos, &sample_tiles)
+                .into_iter()
+                .zip(sample)
+                .map(|(steps, (_, weight))| i64::from(steps) * weight)
+                .sum();
+            best = Some(best.map_or((sum, pos), |best| best.min((sum, pos))));
+        }
+        best.map(|(_, pos)| pos)
     }
 
     #[cfg(test)]
@@ -1665,9 +1707,10 @@ fn flat_rhombus_point(
 /// one tile rather than two.
 ///
 /// A point is looked for in its own bucket and the 26 around it, so a globe
-/// asks this map 27 questions for each lattice point it lays down. It is
-/// only ever asked and added to, never walked, so which hash spreads its keys
-/// cannot change which tile a point is.
+/// asks this map 27 questions for each lattice point it lays down on an edge
+/// (`build_solid` keeps the others away from it). It is only ever asked and
+/// added to, never walked, so which hash spreads its keys cannot change which
+/// tile a point is.
 struct Weld {
     buckets: FastMap<(i64, i64, i64), u32>,
 }
@@ -1709,6 +1752,18 @@ fn build(frequency: i32) -> Sphere {
     build_solid(Solid::Icosahedron, frequency)
 }
 
+/// How many corners a tile's [`Sphere::bearings`] are taken from.
+const BEARINGS: usize = 6;
+
+/// The least two tiles with these bearings can be apart.
+fn least_steps(a: &[u16; BEARINGS], b: &[u16; BEARINGS]) -> u16 {
+    let mut least = 0;
+    for (a, b) in a.iter().zip(b) {
+        least = least.max(a.abs_diff(*b));
+    }
+    least
+}
+
 fn build_solid(solid: Solid, frequency: i32) -> Sphere {
     assert!(frequency >= 1, "a globe needs at least one subdivision");
     let n = frequency;
@@ -1739,7 +1794,14 @@ fn build_solid(solid: Solid, frequency: i32) -> Sphere {
                         (point, Some(flat))
                     }
                 };
-                let id = weld.intern(point, points.len() as u32);
+                // Two rhombi meet along their edges and nowhere else: a point
+                // inside one is a tile of its own, and nobody asks for it.
+                let next = points.len() as u32;
+                let id = if u % n == 0 || v % n == 0 {
+                    weld.intern(point, next)
+                } else {
+                    next
+                };
                 if id as usize == points.len() {
                     points.push(point);
                     flats.extend(flat);
@@ -1904,7 +1966,7 @@ fn build_solid(solid: Solid, frequency: i32) -> Sphere {
         frequency: n,
         width,
         height,
-        landmarks: Vec::new(),
+        bearings: Vec::new(),
         distance_rows: (0..pos.len()).map(|_| OnceLock::new()).collect(),
         distance_hits: (0..pos.len()).map(|_| AtomicU16::new(0)).collect(),
         distance_row_count: AtomicUsize::new(0),
@@ -1919,20 +1981,29 @@ fn build_solid(solid: Solid, frequency: i32) -> Sphere {
         near: Vec::new(),
         ring_indices: Vec::new(),
     };
-    sphere.landmarks = sphere
-        .degree
-        .iter()
-        .enumerate()
-        .filter(|(_, degree)| **degree != 6)
-        .map(|(index, _)| sphere.search_all(index as u32))
+    let mut corner_rows: Vec<Box<[u16]>> = Vec::new();
+    for corner in (0..sphere.len()).filter(|index| sphere.degree[*index] != 6) {
+        let row = sphere.search_all(corner as u32);
+        let opposite = |kept: &[u16]| {
+            let across = kept[0] + row[0];
+            kept.iter().zip(&row).all(|(a, b)| a + b == across)
+        };
+        if !corner_rows.iter().any(|kept| opposite(kept)) {
+            corner_rows.push(row);
+        }
+    }
+    debug_assert!(corner_rows.len() <= BEARINGS);
+    sphere.bearings = (0..sphere.len())
+        .map(|cell| std::array::from_fn(|at| corner_rows.get(at).map_or(0, |row| row[cell])))
         .collect();
     // One flood per tile, each over the same scratch: `seen` is blank again
     // when a flood hands it back, so the table is cleared once for the globe
-    // and not once a tile.
+    // and not once a tile. `marks` is the same.
     let mut seen = vec![u8::MAX; sphere.len()];
+    let mut marks = vec![0_u64; sphere.len().div_ceil(u64::BITS as usize)];
     let mut reached = Vec::new();
     sphere.ring_indices = (0..sphere.len())
-        .map(|index| sphere.ring_of(index as u32, &mut seen, &mut reached))
+        .map(|index| sphere.ring_of(index as u32, &mut seen, &mut marks, &mut reached))
         .collect();
     // Storage order is ascending position order, so a ring sorted by storage
     // index is the same ring sorted by position.
@@ -1968,9 +2039,16 @@ impl Sphere {
     /// what it has seen in a hash map of its own cost some seven hundred
     /// SipHash rounds and a sort by position per tile, which was a quarter of
     /// the first new game an engine makes (`docs/SIMULATOR_PERFORMANCE.md`).
-    /// A table indexed by tile answers the same question with an array read,
-    /// and the tiles reached sort as plain integers.
-    fn ring_of(&self, from: u32, seen: &mut [u8], reached: &mut Vec<u32>) -> Box<[(u32, u8)]> {
+    /// A table indexed by tile answers the same question with an array read.
+    /// Nor are the tiles reached sorted: `marks` holds a bit for each, all
+    /// clear on the way in and out, and reading the bits gives them in order.
+    fn ring_of(
+        &self,
+        from: u32,
+        seen: &mut [u8],
+        marks: &mut [u64],
+        reached: &mut Vec<u32>,
+    ) -> Box<[(u32, u8)]> {
         reached.clear();
         seen[from as usize] = 0;
         reached.push(from);
@@ -1991,15 +2069,23 @@ impl Sphere {
                 }
             }
         }
-        reached.sort_unstable();
-        let ring = reached
-            .iter()
-            .map(|cell| (*cell, seen[*cell as usize]))
-            .collect();
+        let (mut first, mut last) = (marks.len(), 0);
         for cell in reached.iter() {
-            seen[*cell as usize] = u8::MAX;
+            let word = (*cell / u64::BITS) as usize;
+            marks[word] |= 1 << (*cell % u64::BITS);
+            first = first.min(word);
+            last = last.max(word);
         }
-        ring
+        let mut ring = Vec::with_capacity(reached.len());
+        for (word, bits) in (first as u32..).zip(&mut marks[first..=last]) {
+            let mut left = std::mem::take(bits);
+            while left != 0 {
+                let cell = word * u64::BITS + left.trailing_zeros();
+                ring.push((cell, std::mem::replace(&mut seen[cell as usize], u8::MAX)));
+                left &= left - 1;
+            }
+        }
+        ring.into_boxed_slice()
     }
 }
 
@@ -2928,6 +3014,82 @@ mod tests {
                     i32::from(exact[globe.len() - 1]),
                 ]
             );
+        }
+    }
+
+    #[test]
+    fn bearings_are_never_farther_than_the_tiles_are() {
+        for (solid, corners) in [(Solid::Icosahedron, 6), (Solid::Tetrahedron, 4)] {
+            for frequency in [1, 2, 7, 18] {
+                let globe = lattice(solid, frequency);
+                assert!(
+                    globe
+                        .bearings
+                        .iter()
+                        .all(|of| of[corners..].iter().all(|steps| *steps == 0)),
+                    "{solid:?} {frequency}: one corner of each opposite pair is enough"
+                );
+                let rows: Vec<Box<[u16]>> = (0..globe.len())
+                    .filter(|index| globe.degree[*index] != 6)
+                    .map(|index| globe.search_all(index as u32))
+                    .collect();
+                for from in (0..globe.len()).step_by((globe.len() / 12).max(1)) {
+                    let exact = globe.search_all(from as u32);
+                    for to in 0..globe.len() {
+                        let bound = globe.lower_bound(from as u32, to as u32);
+                        assert!(bound <= exact[to]);
+                        let every_corner = rows.iter().map(|row| row[from].abs_diff(row[to])).max();
+                        assert_eq!(Some(bound), every_corner);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_tile_nearest_to_a_sample_is_the_one_the_whole_table_gives() {
+        for solid in [Solid::Icosahedron, Solid::Tetrahedron] {
+            let globe = lattice(solid, 11);
+            let tiles: Vec<Pos> = globe.positions().collect();
+            // One patch, one patch across a corner of the solid, two patches
+            // on two sides of the globe, one tile, and nothing.
+            let corner = (0..globe.len())
+                .find(|index| globe.degree[*index] != 6)
+                .unwrap();
+            let mut apart = globe.disk(tiles[globe.len() / 5], 4);
+            apart.extend(globe.disk(tiles[globe.len() * 3 / 4], 3));
+            let patches = [
+                globe.disk(tiles[globe.len() / 3], 6),
+                globe.disk(tiles[corner], 5),
+                apart,
+                vec![tiles[7]],
+                Vec::new(),
+            ];
+            for patch in patches {
+                for weight in [|_: usize| 1, |at: usize| (at * 7 % 13) as i64, |_: usize| 0] {
+                    let sample: Vec<(Pos, i64)> = patch
+                        .iter()
+                        .enumerate()
+                        .step_by(3)
+                        .map(|(at, pos)| (*pos, weight(at)))
+                        .collect();
+                    let sum = |to: Pos| -> i64 {
+                        let row = globe.search_all(globe.index_of(to).unwrap());
+                        let steps =
+                            |pos: Pos| i64::from(row[globe.index_of(pos).unwrap() as usize]);
+                        sample
+                            .iter()
+                            .map(|(pos, weight)| steps(*pos) * weight)
+                            .sum()
+                    };
+                    assert_eq!(
+                        globe.nearest_to_all(&sample, &patch),
+                        patch.iter().copied().min_by_key(|pos| (sum(*pos), *pos)),
+                        "{solid:?}, a patch of {}",
+                        patch.len()
+                    );
+                }
+            }
         }
     }
 }
