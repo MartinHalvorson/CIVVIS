@@ -1104,6 +1104,7 @@ out vec3 vPosition;
 flat out vec3 vGround;
 out vec2 vMarkUv;
 flat out vec3 vMarkSlot;
+flat out vec4 vLens;
 // Canvas screen axes in sphere units: x right, y down.
 vec2 screenOf(vec3 p) { return vec2(dot(p, uRight), -dot(p, uUp)); }
 void main() {
@@ -1114,6 +1115,8 @@ void main() {
   vGround = vec3(0.);
   vMarkUv = vec2(0.);
   vMarkSlot = vec3(0.);
+  // A lens tints the finished tile: its colour in one number, then how strongly.
+  vLens = vec4(floor(vec3(iMark.z / 65536., mod(iMark.z, 65536.) / 256., mod(iMark.z, 256.))) / 255., iMark.w);
   float facing = dot(iCenter, uOut);
   // planetCells drops a cell whose centre has turned this far away.
   if (iGround.a < -.5 || facing <= -.03) {
@@ -1182,6 +1185,7 @@ in vec3 vPosition;
 flat in vec3 vGround;
 in vec2 vMarkUv;
 flat in vec3 vMarkSlot;
+flat in vec4 vLens;
 uniform vec3 uOut;
 uniform samplerCube uLines;
 uniform sampler2D uMarks;
@@ -1239,7 +1243,7 @@ void main() {
       colour = colour * (1. - mark.a) + mark.rgb;
     }
   }
-  fragColor = vec4(colour, 1.);
+  fragColor = vec4(mix(colour, vLens.rgb, vLens.a), 1.);
 }`;
 
 const PLANET_GPU_MAP_OCEAN_VS = `#version 300 es

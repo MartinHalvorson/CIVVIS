@@ -179,7 +179,10 @@ if civvisGame then
     GameEvents.CivvisRivalsActive.Add(active)
     GameEvents.PlayerTurnStartComplete.Add(function(id)
         local choice = current(id)
-        if choice then remember(Players[id], Game.GetCurrentGameTurn(), choice) end
+        if not choice then return end
+        remember(Players[id], Game.GetCurrentGameTurn(), choice)
+        local ok, why = pcall(directResearch, Players[id], choice, getSettings().enabled)
+        if not ok then print("CIVVIS AI fix could not direct research", id, tostring(why)) end
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.

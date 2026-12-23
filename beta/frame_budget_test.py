@@ -2261,7 +2261,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cacheSame = ledgerRouteBetween._c.get(trails).size === 2;\n"
             # 2. Sparse GPU overlays
             "const key = p => p[0] + ',' + p[1];\n"
-            "let SHOW_YIELDS = false, cityY = false, intel = [];\n"
+            "let SHOW_YIELDS = false, cityY = false, intel = [], mapLens = null;\n"
             "const cityYieldsShowing = () => cityY, unitIntelLayers = () => intel;\n"
             "const sel = { id: 9, pos: [0,0], reachable: [[1,0]] };\n"
             "const anim = { blasts: [{pos: [4,0], from: [5,0]}] };\n"
@@ -2278,6 +2278,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             + function("app.js", "planetGpuMapOverlayCells") + "\n}\n"
             "const walksSparse = planetGpuMapOverlayWalksCells();\n"
             "SHOW_YIELDS = true; const walksYields = planetGpuMapOverlayWalksCells(); SHOW_YIELDS = false;\n"
+            "mapLens = 'political'; const walksTint = planetGpuMapOverlayWalksCells();\n"
+            "mapLens = 'settler'; const walksSettler = planetGpuMapOverlayWalksCells(); mapLens = null;\n"
             "const overlayEntries = planetGpuMapOverlayCells({}, 1, 0, 0, 100, new Set(), true);\n"
             "const baseUnmutated = baseSet.size === 1;\n"
             # 3. Neighbor-walk globe pointer picking (chain of 20 cells along x->z arc)
@@ -2320,7 +2322,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cellByKey = { centerOf: c => c.center };\n"
             "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
             "lean = false; drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
-            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields,\n"
+            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksTint, walksSettler,\n"
             "  projectedCount: projected.length, baseUnmutated, hit1, hit2, dots1, dots2, fullScans, leanStrokes, fullStrokes}));\n"
         )
         self.assertEqual(out["r1"], [[1, 0], [3, 0]])
@@ -2329,6 +2331,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertTrue(out["cacheSame"])
         self.assertFalse(out["walksSparse"])
         self.assertTrue(out["walksYields"])
+        self.assertEqual([out["walksTint"], out["walksSettler"]], [False, True])
         self.assertEqual(out["projectedCount"], 7)  # 1 base + 6 sparse overlay keys, NOT whole hemisphere
         self.assertTrue(out["baseUnmutated"])
         self.assertEqual(out["hit1"], [10, 0])
