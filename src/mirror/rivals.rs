@@ -711,6 +711,31 @@ pub(super) fn apply_host_rival_envoys(
     }
 }
 
+/// The wonders one of our cities has work in and may still produce, by the
+/// host's own menu. A world wonder leaves every menu the turn anyone completes
+/// it, so none of these stands anywhere, whatever a rival's plot reads.
+///
+/// Live `civvis-t12-20261220T164154Z`: our Statue of Liberty stood at 545 of
+/// 620, three turns from done, when a rival's foundation came into sight at
+/// t169. The board read it as built and the city turned to other work. The host
+/// offered it at four turns until the rival finished at t184.
+pub(super) fn wonders_we_are_building(
+    cities: &[StateCity],
+    rules: &crate::rules::Rules,
+) -> std::collections::BTreeSet<Name> {
+    cities
+        .iter()
+        .flat_map(|city| {
+            city.buildable.iter().flatten().filter(|row| {
+                row.pr.is_some_and(|work| work.is_finite() && work > 0.0)
+                    || city.producing.as_deref() == Some(row.t.as_str())
+            })
+        })
+        .filter_map(|row| civvis_node_name(&rules.wonders, &row.t, "BUILDING_"))
+        .map(|name| Name::new(&name))
+        .collect()
+}
+
 /// Put the districts and wonders the tiles export shows on rival and
 /// city-state ground onto the city that owns it.
 ///
@@ -720,7 +745,16 @@ pub(super) fn apply_host_rival_envoys(
 /// carries completion and pillage; here a plot with a district is a standing
 /// district. Rebuilt from the export each time it arrives, so a razed or
 /// captured district does not linger.
-pub(super) fn apply_foreign_infrastructure(game: &mut crate::game::Game, snapshot: &Snapshot) {
+///
+/// A wonder's plot is named, and reads complete, from the turn its foundation
+/// is placed, so a rival's wonder in production looks finished here. One of
+/// `ours_in_progress` ([`wonders_we_are_building`]) is not: it stays off the
+/// board, and our own work on it goes on.
+pub(super) fn apply_foreign_infrastructure(
+    game: &mut crate::game::Game,
+    snapshot: &Snapshot,
+    ours_in_progress: &std::collections::BTreeSet<Name>,
+) {
     // Per player: the districts seen on their plots, and the wonders.
     type Placed =
         std::collections::BTreeMap<u32, (Vec<(Name, crate::Pos)>, Vec<(Name, crate::Pos)>)>;
@@ -749,7 +783,14 @@ pub(super) fn apply_foreign_infrastructure(game: &mut crate::game::Game, snapsho
             let entry = placed.entry(cid).or_default();
             if let Some(kind) = plot.wo.as_deref() {
                 if let Some(name) = civvis_node_name(&game.rules.wonders, kind, "BUILDING_") {
-                    entry.1.push((Name::new(&name), pos));
+                    let name = Name::new(&name);
+                    if ours_in_progress.contains(&name) {
+                        if let Some(tile) = game.map.tiles.get_mut(&pos) {
+                            tile.wonder = tile.wonder.filter(|standing| *standing != name);
+                        }
+                    } else {
+                        entry.1.push((name, pos));
+                    }
                 }
                 continue;
             }

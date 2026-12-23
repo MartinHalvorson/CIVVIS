@@ -15,6 +15,7 @@
 use super::*;
 
 mod station;
+mod world_games;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CompetitionTier {
@@ -549,6 +550,9 @@ impl Game {
                     CompetitionTier::Gold | CompetitionTier::Silver => spec.top_tier_favor,
                     CompetitionTier::Bronze => spec.bottom_tier_favor,
                 };
+                if kind == "EMERGENCY_WORLD_GAMES" {
+                    self.award_world_games_tourism(pid, tier);
+                }
                 if tier == CompetitionTier::Gold {
                     self.players[pid].dvp += spec.diplomatic_victory_points;
                     self.tally_dvp(pid, "competition", spec.diplomatic_victory_points);

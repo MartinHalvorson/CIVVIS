@@ -2551,8 +2551,9 @@ def build_config(args: argparse.Namespace) -> dict:
         # in a game of ours, whatever this host's Steam account subscribes to,
         # unless the game asks for it (`--rival-mods civvis-ai-fix`): then every
         # computer seat does, and our seat 0 is CIVVIS as in any other game.
+        # `--rival-mods civvis-ai-fix-trial` puts this checkout's build there.
         "AiFixId": rival_mods.OWN_MOD_ID,
-        "AiFixSeats": own_mod_seats(args),
+        **own_mod_config(args),
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -7527,7 +7528,8 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     # mod that started it, not a host policy edited for the next game.
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
-    config["AiFixSeats"] = own_mod_seats(args)
+    config.pop("AiFixTrial", None)
+    config.update(own_mod_config(args))
 
     binary = Path(args.civvis_bin).expanduser() if args.civvis_bin else (
         REPO_ROOT / "target" / "release" / "civvis_orders"
@@ -7820,12 +7822,19 @@ def requested_players(args: argparse.Namespace) -> int | None:
 def own_mod_seats(args: argparse.Namespace) -> str:
     """The computer seats that play CIVVIS AI fix in a game of ours ("1,2,3,4,5"),
     or "": every one of them when the game asks for it as its opponent."""
-    if rival_mods.OWN_NAME not in (getattr(args, "rival_mods", None) or []):
+    if not {rival_mods.OWN_NAME, rival_mods.TRIAL_NAME} & set(getattr(args, "rival_mods", None) or []):
         return ""
     players = requested_players(args)
     if players is None:
         raise ValueError(f"no player count for {getattr(args, 'map_size', None)!r}")
     return ",".join(str(seat) for seat in range(1, players))
+
+
+def own_mod_config(args: argparse.Namespace) -> dict:
+    """What the control mod is told about CIVVIS AI fix in a game of ours. The
+    key of a trial build is absent from every other game's, not false in it."""
+    trial = rival_mods.TRIAL_NAME in (getattr(args, "rival_mods", None) or [])
+    return {"AiFixSeats": own_mod_seats(args), **({"AiFixTrial": True} if trial else {})}
 
 
 def setup_drift(event: dict, args: argparse.Namespace) -> list[str]:
@@ -10519,7 +10528,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="comma-separated AI mods the rival civilizations play with "
                          f"({', '.join(sorted(rival_mods.REGISTRY))}; default none = "
                          "Firaxis' own AI); fetched first with civ6_control/rival_mods.py. "
-                         f"{rival_mods.OWN_NAME} = our own Workshop mod in every computer seat")
+                         f"{rival_mods.OWN_NAME} = our own Workshop mod in every computer seat; "
+                         f"{rival_mods.TRIAL_NAME} = this checkout's build of it")
     ap.add_argument("--victories-off", default=None, metavar="VICTORY_A,VICTORY_B",
                     help="victory types this game switches off (empty: every one on); "
                          "default: the policy file's CIVVIS_VICTORIES_OFF. The climb "
