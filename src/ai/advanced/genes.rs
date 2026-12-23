@@ -5088,6 +5088,10 @@ pub const GENES: &[Gene] = &[
     // capital. A party or an engine was in sight before seven of the eight
     // declarations. See `advanced/shooters_man_the_capital.rs`.
     Gene { tag: "shooters-man-the-capital", field: "shooters_man_the_capital", kind: Kind::OptIn, enable: AdvancedAi::enable_shooters_man_the_capital, disable: AdvancedAi::disable_shooters_man_the_capital },
+    // Live RHAI v5, Emperor to Deity, 12-15 to 12-22: while a first city fell
+    // our fighters within three tiles stayed at 3 and six more stood four to
+    // eight tiles away. See `advanced/falling_city_calls_the_field.rs`.
+    Gene { tag: "falling-city-calls-the-field", field: "falling_city_calls_the_field", kind: Kind::OptIn, enable: AdvancedAi::enable_falling_city_calls_the_field, disable: AdvancedAi::disable_falling_city_calls_the_field },
     // Live Deity 11-19/20, 110 runs: the exhaustion fallback named 626 sites;
     // 217 were unseen plots dropped as water or impassable at the next change
     // (643 walking turns). Mali civvis-20261120T071206Z walked toward four

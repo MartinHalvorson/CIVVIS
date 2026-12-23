@@ -8585,6 +8585,10 @@ pub struct AdvancedAi {
     /// and beside its City Center, and shoot a siege gun in their reach
     /// first. See `advanced/shooters_man_the_capital.rs`. Off by default.
     shooters_man_the_capital: bool,
+    /// `falling-city-calls-the-field`: a held city that can fall within two
+    /// enemy turns draws our free soldiers from eight tiles, not three. See
+    /// `advanced/falling_city_calls_the_field.rs`. Off by default.
+    falling_city_calls_the_field: bool,
     /// `settler-fallback-takes-seen-ground`: the exhaustion fallback asks
     /// its seen sites, then the legal-site tier over seen plots, before any
     /// plot the board marks unknown. See
@@ -10449,6 +10453,8 @@ mod settler_departure;
 mod settler_pump_leans_on_production;
 /// `shooters-man-the-capital`: see `advanced/shooters_man_the_capital.rs`.
 mod shooters_man_the_capital;
+/// `falling-city-calls-the-field`: see `advanced/falling_city_calls_the_field.rs`.
+mod falling_city_calls_the_field;
 /// `space-city-leans-on-production`: see
 /// `advanced/space_city_leans_on_production.rs`.
 mod space_city_leans_on_production;

@@ -930,6 +930,9 @@ impl AdvancedAi {
         /// Opt-in gene `shooters-man-the-capital`; see
         /// `advanced/shooters_man_the_capital.rs`.
         shooters_man_the_capital => enable_shooters_man_the_capital, disable_shooters_man_the_capital;
+        /// Opt-in gene `falling-city-calls-the-field`; see
+        /// `advanced/falling_city_calls_the_field.rs`.
+        falling_city_calls_the_field => enable_falling_city_calls_the_field, disable_falling_city_calls_the_field;
         /// Opt-in gene `settler-fallback-takes-seen-ground`; see
         /// `advanced/settler_fallback_takes_seen_ground.rs`.
         settler_fallback_takes_seen_ground => enable_settler_fallback_takes_seen_ground, disable_settler_fallback_takes_seen_ground;

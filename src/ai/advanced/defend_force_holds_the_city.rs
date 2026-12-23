@@ -1399,7 +1399,7 @@ impl AdvancedAi {
     }
 
     /// The land members of `cid`'s Defend and Relieve task forces.
-    fn hold_force_members(&self, cid: u32) -> BTreeSet<u32> {
+    pub(super) fn hold_force_members(&self, cid: u32) -> BTreeSet<u32> {
         self.objective_board_state
             .forces
             .iter()
@@ -1423,10 +1423,12 @@ impl AdvancedAi {
             return;
         }
         let none = BTreeSet::new();
-        for (cid, at) in self.held_cities_v2(g, pid) {
+        let held = self.held_cities_v2(g, pid);
+        for &(cid, at) in &held {
             let threats = self.hold_threats(g, pid, at, true);
             let sea_only = !threats.is_empty() && threats.iter().all(|threat| threat.sea);
-            let members = self.hold_force_members(cid);
+            let mut members = self.hold_force_members(cid);
+            members.extend(self.field_called_to(g, pid, cid, at, &held));
             for uid in g.player_unit_ids(pid) {
                 let unit_dist = g.units.get(&uid).map(|unit| g.wdist(unit.pos, at));
                 let near = if sea_only {
@@ -1507,9 +1509,10 @@ impl AdvancedAi {
 
     fn hold_the_cities_v2(&mut self, g: &mut Game, pid: usize, claimed: &BTreeSet<u32>) {
         let mut taken: BTreeSet<u32> = BTreeSet::new();
-        for (cid, at) in self.held_cities_v2(g, pid) {
+        let held = self.held_cities_v2(g, pid);
+        for &(cid, at) in &held {
             self.defend_hold_plan.cities.push(cid);
-            self.hold_one_city_v2(g, pid, cid, at, claimed, &mut taken);
+            self.hold_one_city_v2(g, pid, cid, at, &held, claimed, &mut taken);
         }
     }
 
@@ -1551,17 +1554,21 @@ impl AdvancedAi {
         Self::capture_soon(g, cid, at, &threats)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn hold_one_city_v2(
         &mut self,
         g: &mut Game,
         pid: usize,
         cid: u32,
         at: Pos,
+        held: &[(u32, Pos)],
         claimed: &BTreeSet<u32>,
         taken: &mut BTreeSet<u32>,
     ) {
         let threats = self.hold_threats(g, pid, at, true);
-        let members = self.hold_force_members(cid);
+        let mut members = self.hold_force_members(cid);
+        // `falling-city-calls-the-field`: see the module of that name.
+        members.extend(self.field_called_to(g, pid, cid, at, held));
         let mut candidates: Vec<u32> = g
             .player_unit_ids(pid)
             .into_iter()
