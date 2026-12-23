@@ -19,7 +19,10 @@
 //! fit was shown to carry to: any other game keeps the forecaster's own
 //! clocks (`fitted_for`).
 
-use super::clock_model::{MIRROR_MODELS, MIRROR_TABLES, MODELS, TABLES};
+use super::clock_model::{
+    LATEST_START_ERA, LONGER_TURN_LIMIT, MAP_SIZES_LARGER, MAP_SIZES_SMALLER,
+    MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES, MODELS, SHORTER_TURN_LIMIT, TABLES,
+};
 use super::{
     empire_yields, grown_turns, growth_origin, VictoryEstimate, VictoryTarget, MAX_CLOCK_TURNS,
 };
@@ -274,13 +277,14 @@ impl Fit {
     #[cfg(test)]
     pub(super) const ALL: [Self; 2] = [Self::Played, Self::Mirrored];
 
-    /// The fit a game is read by: a board carrying anything a host showed
-    /// its seat is a mirror.
+    /// The fit a game is read by. A board carrying anything a host showed
+    /// its seat is a mirror, and a mirror is read by the fit of mirrored
+    /// games, but for the tables that fit has too few games of and the fit
+    /// of the engine's own games was shown the closer at
+    /// ([`MIRROR_BORROWED_TABLES`]): rivals with no bonus of the difficulty
+    /// finish as the engine's own agents do.
     pub(super) fn of(g: &Game) -> Self {
-        let mirrored = !g.observed_public_empire_stats.is_empty()
-            || !g.observed_score.is_empty()
-            || !g.host_observed.is_empty();
-        if mirrored {
+        if is_mirror(g) && !borrowed(g) {
             Self::Mirrored
         } else {
             Self::Played
@@ -450,6 +454,23 @@ fn shared(g: &Game, pid: usize, rivals: &[usize]) -> [f64; 4] {
         size(g.player_city_ids(pid).len() as f64),
         own / (own + best).max(1.0),
     ]
+}
+
+/// Whether a board is a mirror: one carrying anything a host showed its seat.
+fn is_mirror(g: &Game) -> bool {
+    !g.observed_public_empire_stats.is_empty()
+        || !g.observed_score.is_empty()
+        || !g.host_observed.is_empty()
+}
+
+/// Whether a table is one a mirrored game is read at by the fit of the
+/// engine's own games.
+fn borrowed(g: &Game) -> bool {
+    level(g).is_some_and(|level| {
+        MIRROR_BORROWED_TABLES
+            .binary_search(&(seats(g), g.game_speed.turn_limit(), level))
+            .is_ok()
+    })
 }
 
 /// The majors a game dealt in, alive or not.
@@ -1199,21 +1220,58 @@ pub(super) fn turns_left(
         .then(|| model.turns(&readings.values) * stretch(g))
 }
 
-/// Whether a game was set up as every recorded game was, the table's size,
-/// speed and difficulty apart: from the Ancient Era, to its speed's own turn
-/// limit (the readings count on that clock), one victory enough to win, no
-/// Mercy Rule, no teams, no seat dealt a difficulty of its own, and on the
+/// Whether a game was set up as the recorded games were, the table's size,
+/// speed and difficulty apart: one victory enough to win, no Mercy Rule, no
+/// teams, no seat dealt a difficulty of its own, and from the Ancient Era, to
+/// its speed's own turn limit (the readings count on that clock) and on the
 /// map size its number of majors is dealt by default.
+///
+/// The last three are a player's own to set, and each is waived as far as
+/// games the engine played with it set otherwise, which the fit never saw,
+/// read closer by the fitted clocks than by the forecaster's: an era up to
+/// [`LATEST_START_ERA`], a turn limit past the speed's own
+/// ([`LONGER_TURN_LIMIT`]) or short of it ([`SHORTER_TURN_LIMIT`]), a map
+/// [`MAP_SIZES_SMALLER`] sizes smaller or [`MAP_SIZES_LARGER`] larger
+/// (`docs/eval/2026-12-23-victory-clock-live-games.md`). One of the three
+/// at a time, as those games were played, and in the engine's own games
+/// only: no mirrored game was recorded with any of them.
 fn stock_setup(g: &Game) -> bool {
-    let size = crate::setup::MapSize::for_players(seats(g));
-    g.start_era == 0
-        && g.max_turns == g.game_speed.turn_limit()
+    let limit = g.game_speed.turn_limit();
+    let sizes = &crate::setup::CIV6_MAP_SIZES;
+    let place = |size: &crate::setup::MapSize| sizes.iter().position(|other| other.id == size.id);
+    let due = place(crate::setup::MapSize::for_players(seats(g)));
+    let dealt = crate::setup::MapSize::from_dimensions(g.map.width, g.map.height).and_then(place);
+    let (Some(dealt), Some(due)) = (dealt, due) else {
+        return false;
+    };
+    // Each thing of the player's own: whether it is set, and whether the
+    // fit is carried as far as it is set.
+    let own = [
+        (g.start_era != 0, g.start_era <= LATEST_START_ERA),
+        (
+            g.max_turns != limit,
+            if g.max_turns > limit {
+                LONGER_TURN_LIMIT
+            } else {
+                SHORTER_TURN_LIMIT
+            },
+        ),
+        (
+            dealt != due,
+            if dealt < due {
+                due - dealt <= MAP_SIZES_SMALLER
+            } else {
+                dealt - due <= MAP_SIZES_LARGER
+            },
+        ),
+    ];
+    let set = own.iter().filter(|(set, _)| *set).count();
+    let carried = own.iter().all(|(set, carried)| !set || *carried);
+    (set == 0 || (set == 1 && carried && !is_mirror(g)))
         && g.required_victory_types <= 1
         && g.mercy_rule.is_none()
         && g.seat_cheat_levels.is_empty()
         && g.players.iter().all(|p| p.team.is_none())
-        && crate::setup::MapSize::from_dimensions(g.map.width, g.map.height)
-            .is_some_and(|dealt| dealt.id == size.id)
 }
 
 /// Whether the fitted clocks speak for this game: one set up as the recorded
@@ -1228,8 +1286,11 @@ fn stock_setup(g: &Game) -> bool {
 ///
 /// A board mirrored from a game of Civilization VI is read by a fit of its
 /// own ([`Fit::Mirrored`]), made on recorded games of Civilization VI and
-/// published at the shapes of [`MIRROR_TABLES`] by the same rule. Both are
-/// in `docs/eval/2026-12-23-victory-clock-every-table.md`.
+/// published at the shapes of [`MIRROR_TABLES`] by the same rule
+/// (`docs/eval/2026-12-23-victory-clock-every-table.md`), and at the shapes
+/// of [`MIRROR_BORROWED_TABLES`] by the fit of the engine's own games, which
+/// was the closer on the mirrored games recorded there
+/// (`docs/eval/2026-12-23-victory-clock-live-games.md`).
 pub(super) fn fitted_for(g: &Game) -> bool {
     let Some(level) = level(g) else {
         return false;

@@ -18,7 +18,10 @@
 //!
 //! `--players`, `--speed`, `--map` and `--victories` (the victories left on,
 //! by name and comma) play the site's table in another shape, to check a fit
-//! on games it never saw.
+//! on games it never saw. `--map-size` (a size's id), `--start-era` (an era's
+//! number, the Ancient Era 0) and `--turn-limit` play it as a visitor's own
+//! setup can: on another size of map than its majors are dealt, from a later
+//! era, or to a turn limit that is not its speed's.
 //!
 //! Fields (`--field`):
 //! - `site`: the world a first visit to civvis.ai opens on, six majors on a
@@ -122,6 +125,9 @@ fn main() {
         "--players",
         "--map",
         "--victories",
+        "--map-size",
+        "--start-era",
+        "--turn-limit",
         "--time-clocks",
     ];
     let (pairs, remainder) = args[1..].as_chunks::<2>();
@@ -145,12 +151,26 @@ fn main() {
     let victories = option(&args, "--victories", "");
     let victories =
         (!victories.is_empty()).then(|| VictoryConditions::parse(&victories).expect("--victories"));
+    let map_size = option(&args, "--map-size", "");
+    let map_size = (!map_size.is_empty()).then(|| {
+        civvis::setup::CIV6_MAP_SIZES
+            .iter()
+            .find(|size| size.id == map_size)
+            .expect("unknown map size")
+    });
+    let start_era: usize = number(&args, "--start-era", "0");
+    let turn_limit: u32 = number(&args, "--turn-limit", "0");
     let time_clocks = option(&args, "--time-clocks", "no") == "yes";
     assert!(games > 0 && jobs > 0 && every > 0 && players >= 2);
     assert!(matches!(field.as_str(), "site" | "screen"), "unknown field");
     assert!(
-        field == "site" || (map == MapScript::Continents && victories.is_none()),
-        "the screen brings its own map and victories"
+        field == "site"
+            || (map == MapScript::Continents
+                && victories.is_none()
+                && map_size.is_none()
+                && start_era == 0
+                && turn_limit == 0),
+        "the screen brings its own map, victories and setup"
     );
     let speed = GameSpeed::from_id(&speed_id).expect("unknown speed");
     let output = Mutex::new(io::stdout());
@@ -159,7 +179,7 @@ fn main() {
         let started = std::time::Instant::now();
         let site = field == "site";
         let (mut game, mut ais): (Game, Vec<Box<dyn Ai + Send>>) = if site {
-            let size = MapSize::for_players(players);
+            let size = map_size.unwrap_or_else(|| MapSize::for_players(players));
             let topology = MapTopology::Planet;
             let (width, height) = size.dimensions(topology);
             let options = GameOptions::new(
@@ -167,10 +187,15 @@ fn main() {
                 width,
                 height,
                 seed,
-                speed.turn_limit(),
+                if turn_limit > 0 {
+                    turn_limit
+                } else {
+                    speed.turn_limit()
+                },
                 size.default_city_states,
             );
             let game = Game::new_with(GameOptions {
+                start_era,
                 map_script: map,
                 map_topology: topology,
                 map_poles: MapPoles::Poles,
@@ -327,6 +352,9 @@ fn main() {
             "players": majors.len(), "majors": majors,
             "width": game.map.width, "height": game.map.height,
             "max_turns": game.max_turns, "speed": game.speed,
+            "start_era": game.start_era,
+            "map_size": MapSize::from_dimensions(game.map.width, game.map.height).map(|size| size.id),
+            "dealt_size": MapSize::for_players(majors.len()).id,
             "map": game.map_script.id(),
             "difficulty": game.difficulty,
             "victories": VictoryConditions::NAMES

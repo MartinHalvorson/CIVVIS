@@ -89,6 +89,9 @@ def hosted(game):
     }
 
 
+# `setup::CIV6_MAP_SIZES`, smallest first.
+MAP_SIZES = ["duel", "tiny", "small", "standard", "large", "huge", "massive", "enormous",
+             "colossal", "ludicrous"]
 # `GameSpeed::turn_limit`: the turn a game of each speed ends on by itself.
 SPEED_LIMITS = {"online": 250, "quick": 330, "standard": 500, "epic": 750, "marathon": 1500}
 
@@ -173,6 +176,13 @@ class Corpus:
             "difficulty": game["difficulty"], "map": game.get("map", "continents"),
             "pool": game["field"], "off": "-".join(off) or "none",
             "pace": pace,
+            # A setup of the player's own (`clock_export --start-era`, `--map-size`): the era
+            # the game began in, and how many sizes larger its map is than the size its
+            # majors are dealt (fewer than none for a smaller one). A build from before the
+            # options wrote neither.
+            "era": game.get("start_era", 0),
+            "size": (MAP_SIZES.index(game["map_size"]) - MAP_SIZES.index(game["dealt_size"])
+                     if game.get("map_size") else 0),
         })
         if self.pulse:
             self.games[-1]["pulse"] = np.array(game["pulse"], dtype=np.float32)
@@ -233,6 +243,8 @@ class Corpus:
         self.stock = np.array([(g["players"], g["pace"], g["difficulty"]) == STOCK for g in self.games])
         # A game given a turn limit of its own is not one the engine publishes a fit for.
         self.own_limit = np.array([g["limit"] != g["pace"] for g in self.games])
+        # Nor is one begun in a later era or on another size of map.
+        self.own_setup = np.array([g["era"] != 0 or g["size"] != 0 for g in self.games])
         for regime, rows in self.rows.items():
             rows["sample"] = np.array(rows["sample"], dtype=int)
             width = len(self.names[regime])
