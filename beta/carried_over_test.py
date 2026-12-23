@@ -47,6 +47,11 @@ class TheShare(unittest.TestCase):
         self.assertIsNone(carried_over.share({"a": [(0.1, 40, 0), (0.5, 40, 0)]}))  # never won
         self.assertIsNone(carried_over.share({"a": [(0.1, 4, 4), (0.5, 4, 4)]}))  # always won
         self.assertIsNone(carried_over.share({"a": [(0.5, 40, 9)], "b": [(0.1, 40, 3)]}))  # one choice a week
+        # Single-choice cohorts mixed alongside informative cohorts do not alter
+        # the fitted share or margin.
+        base = played(0.75, {"a": 0.15, "b": 0.35}, self.EDGES, games=5000)
+        with_single = {**base, "solo": [(0.5, 500, 100)]}
+        self.assertEqual(carried_over.share(base), carried_over.share(with_single))
 
 
 class TheEdges(unittest.TestCase):
