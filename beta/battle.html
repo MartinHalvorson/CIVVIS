@@ -414,6 +414,11 @@
   .bt-workshop .bt-kicker { margin-bottom: 5px; color: #91d8ff; }
   .bt-workshop .bt-btn { grid-column: 2; grid-row: 1 / span 2; justify-content: center; align-items: center; min-height: 46px; }
   .bt-workshop .bt-check { margin: 8px 0 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
+  .bt-ai-help { grid-column: 1 / -1; margin-top: 8px; border-top: 1px solid #355b78; }
+  .bt-ai-help summary { padding: 12px 0; color: #91d8ff; font: 700 14px/1.45 var(--sans); cursor: pointer; }
+  .bt-ai-help summary:hover { color: #fff; }
+  .bt-ai-help summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .bt-ai-help p { margin: 0 0 8px; max-width: 78ch; color: #ccddeb; font-size: 14px; line-height: 1.6; }
   .bt-desktop + .bt-setup-hint { margin-bottom: 12px; }
   @media (max-width: 759px) {
     .bt-workshop { grid-template-columns: minmax(0, 1fr); }
@@ -659,10 +664,16 @@
       </div>
       <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">Open Steam Workshop <span aria-hidden="true">↗</span></a>
       <div>
-        <p class="intro">Close <cite>Civilization VI</cite> and select <b>Subscribe</b> on Steam. Once the download finishes, launch the game and choose <b>Single Player → Create Game</b>.</p>
-        <p class="bt-setup-hint">If you see <b>Choose AI</b>, leave <b>CIVVIS - Mixed AI Strategies</b> selected. Pick your difficulty and start with <b>Computer</b> opponents. They keep the usual bonuses above Prince.</p>
-        <p class="bt-check">After a computer turn, open <b>Reports → Global</b>. Look for <b>Connected</b> in the CIVVIS report.</p>
+        <p class="intro">Close <cite>Civilization VI</cite> and click <b>Subscribe</b> on Steam. After the download, launch Civ VI and open <b>Single Player → Create Game</b>.</p>
+        <p class="bt-setup-hint">In Gathering Storm, <b>Choose AI</b> is below <b>Game Modes</b>. Leave <b>CIVVIS - Mixed AI Strategies</b> selected. Pick your difficulty and start with <b>Computer</b> opponents. They get the usual bonuses above Prince.</p>
+        <p class="bt-check">After a computer turn, open <b>Reports → Global → CIVVIS AI fix</b> and look for <b>Connected</b>.</p>
       </div>
+      <details class="bt-ai-help">
+        <summary>Other AI choices and setup help</summary>
+        <p>To face both AIs, choose <b>CIVVIS + Firaxis</b> and use at least two <b>Computer</b> opponents. They alternate in slot order, starting with CIVVIS.</p>
+        <p>Choose <b>Firaxis (original AI)</b> to turn off CIVVIS strategies and the report for this game.</p>
+        <p>If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</p>
+      </details>
     </section>
 
     <h3 class="bt-desktop" id="desktop-app">CIVVIS desktop app for Hot Seat</h3>
