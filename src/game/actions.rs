@@ -452,23 +452,16 @@ impl Game {
         ))
     }
 
-    fn ranged_defender_strength(
-        &self,
-        defender: &Unit,
-        target: Pos,
-        attacker_owner: usize,
-        attacker_kind: Name,
-    ) -> f64 {
+    fn ranged_defender_strength(&self, defender: &Unit, target: Pos, shooter: &Unit) -> f64 {
         let def_base = self.unit_strength(defender, true)
-            + self.visibility_combat_bonus(defender.owner, attacker_owner)
+            + self.matchup_bonus(defender.id, shooter, false)
             + self.ranged_defense_bonus(defender, false)
-            + self.gaesatae_unit_bonus(defender, attacker_kind)
             + if self.rules.units[defender.kind].domain.as_deref() == Some("air") {
                 0.0
             } else {
                 self.tile_defense_bonus(target)
             }
-            + self.vs_bonus(defender.owner, attacker_owner);
+            + self.vs_bonus(defender.owner, shooter.owner);
         effective_strength(def_base, defender.hp)
     }
 
@@ -1299,6 +1292,7 @@ impl Game {
                 | Action::LinkUnits { .. }
                 | Action::UnlinkUnits { .. }
                 | Action::TradeRoute { .. }
+                | Action::TransferTrader { .. }
                 | Action::BuildRailroad { .. }
                 | Action::Spread { .. }
                 | Action::TheologicalAttack { .. }
@@ -1339,6 +1333,7 @@ impl Game {
             | Action::Upgrade { unit, .. }
             | Action::UnlinkUnits { unit }
             | Action::TradeRoute { unit, .. }
+            | Action::TransferTrader { unit, .. }
             | Action::Spread { unit }
             | Action::TheologicalAttack { unit, .. }
             | Action::CondemnHeretic { unit, .. }
@@ -1530,6 +1525,7 @@ impl Game {
             Action::SlotPolicy { policy } => self.do_slot_policy(pid, *policy),
             Action::UnslotPolicy { policy } => self.do_unslot_policy(pid, policy),
             Action::TradeRoute { unit, city } => self.do_trade_route(pid, *unit, *city),
+            Action::TransferTrader { unit, city } => self.do_transfer_trader(pid, *unit, *city),
             Action::SendEnvoy { player } => self.do_send_envoy(pid, *player),
             Action::LevyMilitary { player } => self.do_levy_military(pid, *player),
             Action::RecruitGreatPerson { kind } => self.do_recruit_great_person(pid, kind),
@@ -2031,7 +2027,18 @@ impl Game {
         bonus
     }
 
+    /// What an edge in Diplomatic Visibility is worth in a fight: 3 a level.
+    ///
+    /// Between major civilizations only: in 2,292 logged blows on barbarians,
+    /// Free Cities and city-states the host named it in none.
     pub(in crate::game) fn visibility_combat_bonus(&self, owner: usize, opponent: usize) -> f64 {
+        let major = |pid: usize| {
+            let player = &self.players[pid];
+            !(player.is_minor || player.is_barbarian || player.is_free_city)
+        };
+        if !major(owner) || !major(opponent) {
+            return 0.0;
+        }
         // Expansion1_Civilizations_Major.xml:186-187,636-643: Ortoo adds
         // another Amount=3, DeltaWithOpponent=true modifier to the major
         // civilization's ordinary +3. It belongs to Mongolia, including
@@ -2321,6 +2328,7 @@ impl Game {
             occupation_grievance: None,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
+            keepsakes: Default::default(),
         };
         // A newly founded city receives any Urban Defenses already unlocked.
         city.wall_hp = self.city_max_wall_hp(&city);
@@ -2365,6 +2373,7 @@ impl Game {
         self.city_by_pos.insert(&self.map.tiles, pos, cid);
         let founded = city.name.clone();
         self.cities.insert(cid, city);
+        self.claim_mother_russia_tiles(cid);
         if is_capital {
             if let Some(continent) = self.map.tiles[&pos].continent {
                 self.players[pid]
@@ -3149,12 +3158,8 @@ impl Game {
         }
         let item = self.cities[&cid].queue[0].clone();
         let cost = self.item_cost_for_city(pid, cid, &item);
-        let percent =
-            if self.units[&uid].kind == "military_engineer" && self.players[pid].civ == "England" {
-                40.0
-            } else {
-                20.0
-            };
+        // District_BuildChargeProductions: 20 for every district and builder.
+        let percent = 20.0;
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
         {
             let engineer = self.units.get_mut(&uid).unwrap();

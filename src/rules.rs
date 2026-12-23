@@ -902,6 +902,110 @@ pub struct GreatPersonSpec {
     pub charges: usize,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Restricts `tech_boosts` when the action names an era or technology.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boost_targets: Option<Box<GreatPersonBoostTargets>>,
+    #[serde(default)]
+    pub gifts: Option<Box<GreatPersonGifts>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct GreatPersonBoostTargets {
+    /// Named technologies each occupy one slot, even if already learned.
+    #[serde(default)]
+    pub technologies: Vec<Name>,
+    #[serde(default)]
+    pub grant_if_boosted: bool,
+    /// Inclusive window for the random Eurekas and Inspirations only.
+    #[serde(default)]
+    pub eras: Option<[usize; 2]>,
+    #[serde(default)]
+    pub inspirations: usize,
+}
+
+/// What a Great Person hands over that an amount alone cannot name.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GreatPersonGifts {
+    /// `ActionRequiresCompletedDistrictType`, when it is not the City Center.
+    pub district: Option<Name>,
+    /// A unit, in the owner's own version of it.
+    pub unit: Option<Name>,
+    /// The newest unit of a promotion class the owner can train.
+    pub unit_class: Option<String>,
+    /// Whether that unit has its first promotion earned.
+    pub unit_promoted: bool,
+    /// Building families one city gets, where it lacks them.
+    pub buildings: Vec<Name>,
+    /// What stays for good with the city, or the district, they retire in.
+    pub keeps: CityKeepsakes,
+}
+
+/// What Great People who retired in one city left there for good.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CityKeepsakes {
+    pub housing: i16,
+    pub amenities: i16,
+    /// Loyalty a turn.
+    pub loyalty: i16,
+    /// Appeal of every tile the city owns.
+    pub appeal: i16,
+    /// Specialty districts beyond what the population allows.
+    pub district_slots: i16,
+    /// Production each regional building of its Industrial Zone also provides.
+    pub industry_production: i16,
+    /// How many tiles farther those buildings reach.
+    pub industry_reach: i16,
+    /// Amenities each regional building of its Entertainment Complex also
+    /// provides, and how many tiles farther those reach.
+    pub entertainment_amenities: i16,
+    pub entertainment_reach: i16,
+}
+
+impl CityKeepsakes {
+    fn fields(&self) -> [i16; 9] {
+        [
+            self.housing,
+            self.amenities,
+            self.loyalty,
+            self.appeal,
+            self.district_slots,
+            self.industry_production,
+            self.industry_reach,
+            self.entertainment_amenities,
+            self.entertainment_reach,
+        ]
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn add(&mut self, other: &Self) {
+        self.housing += other.housing;
+        self.amenities += other.amenities;
+        self.loyalty += other.loyalty;
+        self.appeal += other.appeal;
+        self.district_slots += other.district_slots;
+        self.industry_production += other.industry_production;
+        self.industry_reach += other.industry_reach;
+        self.entertainment_amenities += other.entertainment_amenities;
+        self.entertainment_reach += other.entertainment_reach;
+    }
+
+    /// For the keys of kept answers: 0 for a city nobody retired in.
+    pub fn stamp(&self) -> u64 {
+        if self.is_empty() {
+            return 0;
+        }
+        self.fields().iter().fold(1, |stamp: u64, &field| {
+            stamp
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                .rotate_left(17)
+                .wrapping_add(u64::from(field as u16))
+        })
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1973,6 +2077,9 @@ pub enum AdjacencyCount {
     Pamukkale,
     /// `district`: every standing district or City Center.
     District,
+    /// Coast and lake tiles, which Civilization VI calls one terrain. No
+    /// district lists it; Indonesia's own rule counts it.
+    Coast,
     CityCenter,
     Wonder,
     /// `coast_resource` or `sea_resource`.
@@ -3656,7 +3763,7 @@ impl Rules {
     /// The base family `district` replaces, following the chain. The
     /// ruleset-side twin of `Game::district_family`, which cannot be used here
     /// because no `Game` exists while the ruleset is still being built.
-    fn district_family_of(&self, district: Name) -> Name {
+    pub(crate) fn district_family_of(&self, district: Name) -> Name {
         let mut current = district;
         for _ in 0..self.districts.len() {
             let Some(parent) = self

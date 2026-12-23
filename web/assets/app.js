@@ -1598,8 +1598,13 @@ function saveMapArea() {
   try { localStorage.setItem(MAP_AREA_STORAGE_KEY, JSON.stringify(MAP_AREA)); }
   catch (error) {}
 }
+let mapPaintHold = null;   // `paintMapOnceAfter`, while its work runs
 function mapAreaSize() {
-  return {width:Math.max(1, area.clientWidth), height:Math.max(1, area.clientHeight)};
+  // Nothing laid out inside the area changes its size: one layout asks once.
+  if (mapPaintHold?.size) return mapPaintHold.size;
+  const size = {width:Math.max(1, area.clientWidth), height:Math.max(1, area.clientHeight)};
+  if (mapPaintHold?.fits) mapPaintHold.size = size;
+  return size;
 }
 function windowSize() {
   return {width:Math.max(1, window.innerWidth || 1), height:Math.max(1, window.innerHeight || 1)};
@@ -1924,7 +1929,7 @@ function refreshMapArea() {
   // the same snapshot first, from wherever the camera happened to stand: on a
   // first visit that was a whole second globe, baked at three times the size
   // the stage shows, and most of the wait for the first world.
-  if (changed && !renderOwesMapPaint) { draw(); if (state) drawMini(); }
+  if (changed) repaintMap();
   return changed;
 }
 // Panels and overlays moved. A fitted map area follows them; one that was set
@@ -1933,6 +1938,21 @@ let mapAreaRefitDepth = 0;
 // True from the moment `render` takes a snapshot as the state until it paints
 // the map for it (`refreshMapArea`).
 let renderOwesMapPaint = false;
+// The map and its chart, unless whoever is at work paints them when done.
+function repaintMap() {
+  if (mapPaintHold) { mapPaintHold.owed = true; return; }
+  if (!renderOwesMapPaint) { draw(); if (state) drawMini(); }
+}
+// Work that lays the page out in steps, each of which moves the map's box or
+// its camera: the map is painted once, for the last of them. `fits` says the
+// work itself ends by fitting the map to the panels and framing its focus, so
+// no step on the way has to: each would lay the whole page out again.
+function paintMapOnceAfter(work, fits = false) {
+  if (mapPaintHold) return work();
+  const hold = mapPaintHold = {owed:false, fits, size:null};
+  try { return work(); }
+  finally { mapPaintHold = null; if (hold.owed) repaintMap(); }
+}
 function refitMapAreaToChrome() {
   if (!MAP_AREA.auto || mapAreaRefitDepth) return false;
   mapAreaRefitDepth++;
@@ -2961,7 +2981,10 @@ function syncPlayerHudColumns(placeGrips = true) {
     hud.style.setProperty("--hud-table-min", tableMin);
     scheduleResponsiveType(hud);
   }
-  if (placeGrips && (!steady || tracksChanged || !hud.querySelector(".hud-col-grip")?.style.left)) syncPlayerHudColumnGrips();
+  if (!placeGrips || (steady && !tracksChanged && hud.querySelector(".hud-col-grip")?.style.left)) return;
+  // While the page is being laid out the bars wait for the frame's own layout.
+  if (mapPaintHold?.fits) requestAnimationFrame(syncPlayerHudColumnGrips);
+  else syncPlayerHudColumnGrips();
 }
 
 const HUD_PROBE_FACE = ["fontFamily", "fontWeight", "fontStyle", "fontStretch", "fontVariant",
@@ -3012,7 +3035,8 @@ function syncPlayerHudEloFloor() {
       moved = true;
     }
   }
-  if (moved) syncPlayerHudColumns(false);
+  // Every other column gives or takes what a floor does, by parts of a pixel.
+  if (moved) { bumpResponsiveTypeEpoch(hud); syncPlayerHudColumns(false); }
   return moved;
 }
 
@@ -3707,10 +3731,11 @@ function syncResponsiveTypeBox(root, width, height) {
   // band changing has to rewrite them. Reading the new band from the observer
   // that set it is what keeps the two out of a race.
   if (rebanded && root.id === "playerhud") {
-    syncPlayerHudColumns();
     // Roomy mastheads use taller rows. Recalculate the roster ceiling when a
     // width change crosses that band so every civilization remains visible.
+    // Drawing the table writes its columns too.
     if (state && hudLayoutGesture?.name !== "players") drawPlayerHud();
+    else syncPlayerHudColumns();
   }
   if (root.id === "playerhud") refreshPlayerHudShedColumns();
 }
@@ -3772,16 +3797,19 @@ function responsiveFitHolds(element, rule, skipBox = false) {
 
 // A column fitted `together` has one size, so one cell of it going stale puts
 // the whole column back on the bench: the size the others hold may have been
-// the stale cell's doing.
+// the stale cell's doing. So may the room of the turn plate's lines: they stand
+// on one track as wide as the widest of them, whatever its size at the time.
 function responsiveFitWithColumns(stale, targets) {
-  const columns = new Set();
+  const columns = new Set(), plates = new Set();
   for (const element of stale) {
-    const rule = targets.get(element);
+    const rule = targets.get(element), plate = element.closest?.(".victory-turn");
     if (rule.together) columns.add(rule);
+    if (plate) plates.add(plate);
   }
-  if (!columns.size) return stale;
+  if (!columns.size && !plates.size) return stale;
   const all = new Set(stale);
-  for (const [element, rule] of targets) if (columns.has(rule)) all.add(element);
+  for (const [element, rule] of targets)
+    if (columns.has(rule) || (plates.size && plates.has(element.closest?.(".victory-turn")))) all.add(element);
   return [...all];
 }
 
@@ -3884,25 +3912,35 @@ function fitResponsiveType() {
       if (fromNothing) whole.add(element);
     }
   }
-  responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear();
+  responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear(); hudColumnsThisPass.clear();
   const hasEpoch = typeof responsiveTypeRootEpoch !== "undefined";
-  let stale = [];
+  let stale = [], moved = false;
   for (const [element, rule] of targets) {
     const r = rootOf.get(element), skipBox = hasEpoch && r && responsiveTypeFits.get(element)?.epoch === (responsiveTypeRootEpoch.get(r) || 0);
     if (whole.has(element) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
-      stale.push(element);
       if (!whole.has(element) && r) responsiveTypeSettling.add(r);
+      if (whole.has(element) || !recallHudFit(element, rule, r, targets)) stale.push(element);
+      moved = true;
     }
   }
-  for (let round = 0; stale.length && round < 3; round++) {
-    stale = responsiveFitWithColumns(stale, targets);
-    responsiveFit(stale, targets);
+  // Words that moved can move the box beside them, whether or not their own size
+  // had to be measured: the boxes are gone over either way.
+  for (let round = 0; (stale.length || (moved && !round)) && round < 3; round++) {
+    if (stale.length) {
+      stale = responsiveFitWithColumns(stale, targets);
+      responsiveFit(stale, targets);
+    }
     const fresh = new Set(stale); stale = [];
     for (const element of targets.keys()) {
       const fit = responsiveTypeFits.get(element);
       if (!fit) continue;
       const box = responsiveFitBox(element);
-      if (fresh.has(element)) { fit.box = box; if (hasEpoch) { const r = rootOf.get(element); fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0; } }
+      if (fresh.has(element)) {
+        fit.box = box;
+        const r = rootOf.get(element);
+        if (hasEpoch) fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0;
+        rememberHudFit(element, fit, r, targets);
+      }
       else if (fit.box !== box) stale.push(element);
     }
   }
@@ -3923,11 +3961,13 @@ function settleResponsiveType() {
 
 const responsiveTypeSizeObserver = typeof ResizeObserver === "function"
   ? new ResizeObserver(entries => {
-      for (const entry of entries) {
-        const {width, height} = entry.contentRect;
-        syncResponsiveTypeBox(entry.target, width, height);
-        scheduleResponsiveType(entry.target);
-      }
+      paintMapOnceAfter(() => {
+        for (const entry of entries) {
+          const {width, height} = entry.contentRect;
+          syncResponsiveTypeBox(entry.target, width, height);
+          scheduleResponsiveType(entry.target);
+        }
+      });
     })
   : null;
 
@@ -4428,7 +4468,7 @@ window.addEventListener("pointermove", event => {
     if (!config) return;
     Object.assign(next, resizeHudWidget(config, gesture.start, gesture.edge, dx, dy));
   }
-  applyHudWidgetMetrics(gesture.name, next);
+  paintMapOnceAfter(() => applyHudWidgetMetrics(gesture.name, next));
 }, {passive:false});
 window.addEventListener("pointerup", finishHudLayoutGesture);
 window.addEventListener("pointercancel", finishHudLayoutGesture);
@@ -5031,7 +5071,8 @@ function updateCompass() {
   // where having been round the world squares the chart to its axis.
   const unlocks = !found && !!state && !state.spectate;
   compassButton.disabled = !found && !around && !unlocks;
-  const title = found ? "Face north"
+  const title = mobiusMainIsStrip() ? "Fit the Möbius strip and face north"
+    : found ? "Face north"
     : unlocks ? `Face north · unlocks north-up for this game (${northTechLabel()} would find it)`
     : around ? `Square the chart to the world's axis · ${northTechLabel()} finds north`
     : `Bearing unknown · a way round the world squares the chart · ${northTechLabel()} finds north`;
@@ -5072,14 +5113,20 @@ function syncFoundNorth(st) {
     FOUND_NORTH = found;
     WENT_AROUND = around;
     const resting = found ? 0 : around ? axisRot() : HOME_ROT;
-    if (learned && Math.abs(cam.rot - resting) > .001) orbitCamera(resting - cam.rot);
+    if (learned && Math.abs(cam.rot - resting) > .001) {
+      if (mobiusMainIsStrip()) setRot(resting);
+      else orbitCamera(resting - cam.rot);
+    }
     if (learned) drawMini();
   }
   updateCompass();
 }
 if (compassButton) compassButton.onclick = () => {
   // Unlocking turns the map itself (syncFoundNorth settles it onto north).
-  if (!foundNorth() && state && !state.spectate) unlockNorth();
+  if (mobiusMainIsStrip()) {
+    if (!foundNorth()) unlockNorth();
+    mobiusResetView();
+  } else if (!foundNorth() && state && !state.spectate) unlockNorth();
   else resetMapFacing();
 };
 
@@ -5114,6 +5161,8 @@ function spinAvailable() {
   if (state && !SPEC) return false;
   if (REDUCED_MOTION_QUERY.matches) return false;
   if (Number.isInteger(state?.view_player)) return false;
+  // The sheet has no ordinary wrap. Only its 3D projection can turn.
+  if (state?.map?.shape === "mobius") return mobiusMainIsStrip();
   return !state || mapWrapsX();
 }
 // On civvis.ai a first visit's world is on screen before the engine that will
@@ -5149,6 +5198,9 @@ function updateSpinButton() {
     : tetraNetIsOpen() ? "Fold the map to turn the tetrahedron"
     : Number.isInteger(state?.view_player)
     ? "The world holds still while you watch one civilization"
+    : state?.map?.shape === "mobius"
+    ? !available ? "Swap to the 3D strip to spin the world"
+      : WORLD_SPIN ? "Pause the Möbius strip" : "Spin the Möbius strip · two laps return north to the top"
     : !available
     ? "This world does not come back on itself, so it has nothing to turn about"
     : WORLD_SPIN ? "Stop the world turning" : "Let the world turn";
@@ -5209,6 +5261,11 @@ function restoreWorldSpin() {
 // returning half a world away.
 function advanceWorldSpin(dt) {
   if (!spinRunning()) return false;
+  if (mobiusMainIsStrip()) {
+    cam.x -= mobiusPeriod() * dt / worldSpinPeriodMs;
+    mobiusSettleCamera();
+    return true;
+  }
   if (planetMap()) {
     const basis = planetBasisNow();
     if (!basis) return false;
@@ -5304,7 +5361,8 @@ function updateZoomOut() {
   if (!button) return;
   const unknownChart = planetMap() && !knowsGlobe();
   const swappedChart = mapProjectionsSwapped();
-  const title = tetraNetIsOpen() ? "Zoom out · fit all four faces" : unknownChart
+  const title = mobiusMainIsStrip() ? "Zoom out · fit the Möbius strip"
+    : tetraNetIsOpen() ? "Zoom out · fit all four faces" : unknownChart
     ? `Zoom out · held to what is charted, widening as you explore — ${globeDiscoveryLabel()} proves the world round`
     : swappedChart ? "Zoom out · at the azimuthal chart limit" : "Zoom out";
   if (button.title === title) return;
@@ -5487,7 +5545,8 @@ function resize() {
   syncBuildMarkerPosition();
   if (pangaeaOverviewAutoFrame || (watchedEmpireAutoFrame && Number.isInteger(state?.view_player)))
     setObservedPlayersView(false);
-  draw(); if (state) drawMini();
+  if (mapPaintHold) mapPaintHold.owed = true;
+  else { draw(); if (state) drawMini(); }
 }
 window.addEventListener("resize", resize);
 
@@ -5581,9 +5640,11 @@ function syncSidebarGeometry() {
 
 function refreshSidebarGeometry() {
   const priorFocus = state ? currentMapFocusWorld() : null;
-  syncSidebarGeometry();
-  resize();
-  if (priorFocus) reframeCurrentMapFocus(priorFocus);
+  paintMapOnceAfter(() => {
+    syncSidebarGeometry();
+    resize();
+    if (priorFocus) reframeCurrentMapFocus(priorFocus);
+  }, true);
 }
 
 function scheduleSidebarGeometry() {
@@ -6186,7 +6247,7 @@ function performanceCanvasText() {
   const megapixels = width * height / 1_000_000;
   // A pixel dimension is a coordinate, not a quantity: grouping it reads as two
   // numbers and cost this row the line it has to fit on.
-  const gpuActive = PLANET_GPU?.gl && !PLANET_GPU.lost &&
+  const gpuActive = PLANET_GPU?.gl && !PLANET_GPU.lost && !PLANET_GPU.soft &&
     PLANET_GPU.canvas?.style.display !== "none";
   return `${Math.round(width)}×${Math.round(height)} @ ${dpr.toFixed(1)}× · ${megapixels.toFixed(megapixels >= 10 ? 0 : 1)}M px` +
     (gpuActive ? " · GPU globe" : "");
@@ -7396,9 +7457,10 @@ function updateSpecPauseButtons() {
   collapsed.setAttribute("aria-label", `${action} simulation`);
   collapsed.setAttribute("aria-pressed", String(specPaused));
   collapsed.hidden = !SPEC;
-  // The result card's Pause here is this same pause, so it says the same.
+  // The result card's Pause here is this same pause, and it reads Unpause
+  // while it holds (operator 2026-12-23).
   const held = document.getElementById("finale-pause");
-  if (held) held.textContent = specPaused ? "Resume" : "Pause here";
+  if (held) held.textContent = specPaused ? "Unpause" : "Pause here";
   held?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
@@ -8059,13 +8121,54 @@ function specFetch() {
       }
     });
 }
-(function specFrame() {
+// What a press asked for is shown before the next turn is drawn: the picture
+// after a press, a click or a key is its own, and a turn that is ready takes
+// the one after. Never two in a row, so a held or a hammered key cannot keep
+// the turns away.
+let answerOwed = false, turnStoodAside = false, handDragAt = -Infinity;
+for (const kind of ["pointerdown", "click", "keydown", "change"])
+  addEventListener(kind, () => { answerOwed = true; }, {capture:true, passive:true});
+// A panel's edge, a seam or a slider under a pressed pointer is a hand like the
+// camera's: turns take a third of the time at most until it rests.
+addEventListener("pointermove", event => { if (event.buttons) handDragAt = performance.now(); }, {capture:true, passive:true});
+// A turn is drawn in two pictures, its map in one and its panels in the next,
+// and the globe turns in both. In one picture it held the page for as long as
+// both take, and on a slow computer the globe moved only when a turn did
+// (docs/VIEWER_SMOOTHNESS.md, "A turn in two pictures"). The second is the
+// turn's complete picture: the turn is acknowledged, and the next asked for,
+// after it. One picture does when the turn is light, and where another moving
+// picture would cost a third of a turn: on a canvas, without a graphics
+// processor. The other pages that watch a world draw on what `render` leaves.
+const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
+let mapFirst = false, panelsOwed = null, turnCost = 0;
+function turnTakesTwoPictures() {
+  return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
+    (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+}
+function completeTurn() {
+  const st = panelsOwed, began = performance.now();
+  panelsOwed = null;
+  try {
+    // A world let go of in between has nothing to complete.
+    if (st === state) paintTurnPanels(st);
+  } catch (e) { tileStore = null; }
+  // `animTick`, next in this same picture, moves the globe whatever its clock says.
+  lastIdleDraw = -Infinity;
+  turnCost += performance.now() - began;
+  turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
+  specFetch(); // acknowledge this complete frame, then ask for the next turn
+}
+(function specFrame(now) {
   requestAnimationFrame(specFrame);
   lastSpecFrameAt = Date.now();
-  const st = specPending;
+  const st = specPending, answer = answerOwed;
+  answerOwed = false;
+  if ((st || panelsOwed) && answer && !turnStoodAside) { turnStoodAside = true; return; }
+  turnStoodAside = false;
+  if (panelsOwed) { completeTurn(); return; }
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   const began = performance.now();
-  if (began < turnGivesWayUntil && handOnCamera(began)) return;   // this frame is the camera's
+  if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
   try {
     if (samePausedSnapshot(state, st)) { specFetch(); return; }
@@ -8074,8 +8177,14 @@ function specFetch() {
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
     lastSeed2 = st.seed;
     adoptTiles(st);
-    render(st);
-    turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * (performance.now() - began));
+    mapFirst = turnTakesTwoPictures();
+    try { render(st); } finally { mapFirst = false; }
+    turnCost = performance.now() - began;
+    if (panelsOwed) return;
+    // The globe's clock starts at this picture's start, as `animTick` reads it, and
+    // not when the painting ended: from there the next picture is always too soon.
+    if (turnCost > 3 * drawCost) lastIdleDraw = now;
+    turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
     if (fresh) { sel = null; selCity = null; } // new game
     specFetch(); // acknowledge this complete frame, then ask for the next turn
   } catch (e) {
@@ -8832,8 +8941,9 @@ function chronicle(prev, next) {
 }
 
 function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false) {
-  // A render that threw on its way to its paint owes nothing to this one.
-  renderOwesMapPaint = false;
+  // A render that threw on its way to its paint owes nothing to this one, and
+  // this one has whatever panels the last left for its second picture.
+  renderOwesMapPaint = false; panelsOwed = null;
   // The between-game supervisor may replace the server with a freshly built
   // binary. Reload once so this tab also picks up the new HTML/JavaScript.
   if (!acceptingSupervisedSuccessor && serverInstance !== null && st.server_instance !== undefined &&
@@ -8919,6 +9029,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (newWorld) SKY_SETTLED_SITES.clear();
   // A hand that held the last world still does not hold this one.
   if (newWorld) restoreWorldSpin();
+  if (newWorld && mobiusMap(st) && localStorage.getItem(WORLD_SPIN_STORAGE_KEY) === null)
+    WORLD_SPIN = true;
   // Open on the continent and hold there by default. An explicit Spin still
   // works, and the preference is left intact for the next non-Pangaea world.
   if ((newWorld || viewChanged) && pangaeaOverviewAutoFrame) WORLD_SPIN = false;
@@ -9207,16 +9319,18 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? `<button class="winner-again winner-playon" id="play-on-one-more-turn"
             onclick="playOnPastVictory('last_civ_standing', false)"
-            title="Keep this world playing until only one civilization remains.">One more turn</button>`
+            title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>`
         : ``;
       // Pause here is the simulation's own pause, asked for where the count
-      // is: a paused result stays up, and its count starts again on Resume.
+      // is: a paused result stays up, and its count starts again on Unpause.
+      // The order is the operator's (2026-12-23): "new game on the left, then
+      // unpause, then one more turn, then charts".
       const winnerActions = SPEC
-        ? `${oneMoreTurn}
+        ? `<button class="primary winner-again" id="finale-new-game" onclick="startNewSimulation()"
+            title="Start a new game now.">New Game</button>
           <button class="winner-again winner-playon" id="finale-pause" onclick="toggleSpecPause()"
-            title="Keep this result on screen. The next game waits until you resume.">Pause here</button>${gameStatsButton(st)}
-          <button class="primary winner-again" id="finale-new-game" onclick="startNewSimulation()"
-            title="Start a new game now.">New Game</button>`
+            title="Keep this result on screen. The next game waits until you unpause.">Pause here</button>
+          ${oneMoreTurn}${gameStatsButton(st)}`
         : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
             title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
           <button class="winner-again winner-playon" id="play-on-look-around"
@@ -9228,7 +9342,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
             title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}`;
-      // A watched result is the count, then one line (turn, star, player and civ, star, how), then the
+      // A watched result is the count, then two lines (player and civ, star, how; turn and time), then the
       // final standings: watchedResultHeadline() and finalStandingsMarkup(), app_standings.js.
       const headline = SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>
         ${watchedResultHeadline(st, winnerIds, verdict)}`
@@ -9278,6 +9392,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // so clearing it here keeps the reload dedup and frees the replay.
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
+  // A watched turn may take two pictures: this one has its map, and the next,
+  // which is the complete one, has the rest (`specFrame`).
+  if (mapFirst && SPEC && !newWorld && !viewChanged && !gameFinished(st)) { paintTurnMapFirst(st); return; }
   drawSoloHud();
   // The deck and the standings are laid first: the standings fit the map area
   // to the rows they hold, and a refit after the map was painted wiped the
@@ -9292,6 +9409,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // every turn costs the map twice. The chart's clock was missed (PR #6124).
   lastMiniDraw = lastIdleDraw = performance.now();
   dragOwesPaint = false;
+  finishTurnPicture(st, newWorld);
+}
+// What is left of a turn once its map and its panels are painted.
+function finishTurnPicture(st, newWorld) {
   drawLaunchBar(); drawEmpire(); refreshOpenTree();
   drawCityScreen();
   if (newWorld) {
@@ -9310,6 +9431,20 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
                     finished:gameFinished(st),
                     sequence:stateFrameSequence(st)};
   finishWorldTransition(st);
+}
+function paintTurnMapFirst(st) {
+  renderOwesMapPaint = false;
+  draw(); drawMini();
+  lastMiniDraw = lastIdleDraw = performance.now();
+  dragOwesPaint = false;
+  panelsOwed = st;
+}
+// The turn's complete picture: its panels beside the map it already has.
+function paintTurnPanels(st) {
+  drawSoloHud(); drawSide(false); drawPlayerHud();
+  drawUbar(); drawQuickDeals(); drawCaptureChoice();
+  refreshTileTip();
+  finishTurnPicture(st, false);
 }
 
 function drawCaptureChoice() {
@@ -11283,8 +11418,8 @@ function drawYieldPip(kind, x, y, r, portion, label = "") {
   cx.restore();
 }
 
-function drawTileYields(t, x, y, worked) {
-  if (cam.scale < .5) return;
+function drawTileYields(t, x, y, worked, scale = cam.scale) {
+  if (scale < .5) return;
   const full = tileYieldFull(t);
   // At the far edge of the useful strategic range the pips yield just enough
   // physical room to keep their silhouettes distinct rather than merging into
@@ -13775,9 +13910,13 @@ function drawCityNameplate(c, x, y, S) {
   const plateBlur = !minorPlate && !(typeof leanEffects === "function" && leanEffects());
   if (!(typeof stampCityNameplateShell === "function" && !plateBlur &&
         stampCityNameplateShell(cx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, c.pop, name, nameFont, toPage))) {
+    // The colour key: painted once and stamped, the fill's under it and the outline's over it (app_setup.js).
+    const glow = plateBlur && typeof cityPlateGlow === "function" ? cityPlateGlow(tw, bannerHeight, bannerColor, toPage) : null;
+    if (glow) stampCityPlateGlow(cx, glow, 0, bx, by, tw);
+    else if (plateBlur) { cx.shadowColor = bannerColor; cx.shadowBlur = 7; }
     cx.fillStyle = shade(bannerColor, minorPlate ? .43 : .31);
-    if (plateBlur) { cx.shadowColor = bannerColor; cx.shadowBlur = 7; }
     cx.beginPath(); cx.roundRect(bx, by, tw, bannerHeight, bannerHeight / 2); cx.fill();
+    if (glow) stampCityPlateGlow(cx, glow, 1, bx, by, tw);
     cx.strokeStyle = strokeColor; cx.lineWidth = minorPlate ? 1 : 2.5; cx.stroke();
     if (plateBlur) cx.shadowBlur = 0;
     if (!minorPlate) {
@@ -15459,6 +15598,12 @@ function createPlanetGpu() {
       canvas = surface();
       gl = null;
     }
+    // No graphics processor: the page looks the same ground up by itself
+    // (`planetSoftDraw`, app_setup.js). A huge world has its own path below.
+    if (!gl && !planetIsHuge() && typeof planetSoftGpu === "function") {
+      canvas.remove();
+      return PLANET_GPU = planetSoftGpu();
+    }
   }
   if (!gl) {
     // No whole-globe path here. The narrow globe-scale surface keeps the
@@ -15521,6 +15666,7 @@ function createPlanetGpu() {
 
 function syncPlanetGpuCanvas() {
   const gpu = PLANET_GPU;
+  if (gpu?.soft) { gpu.width = cv.width; gpu.height = cv.height; return; }
   if (!gpu?.canvas || gpu.lost) return;
   const width = cv.width, height = cv.height;
   if (width * height > PLANET_GPU_MAX_PIXELS ||
@@ -15645,7 +15791,7 @@ function planetGpuEligible(camera = planetCamera(), radius = planetEarthRadius()
 function drawPlanetGpuSurface(camera, radius, centerX, centerY) {
   if (!planetGpuEligible(camera, radius)) return false;
   const gpu = createPlanetGpu();
-  if (!gpu || gpu.lost) return false;
+  if (!gpu || gpu.lost || gpu.soft) return false;
   syncPlanetGpuCanvas();
   if (!gpu.width || !gpu.height || gpu.width * gpu.height > PLANET_GPU_MAX_PIXELS ||
       gpu.width > gpu.maxWidth || gpu.height > gpu.maxHeight) return false;
@@ -15712,7 +15858,7 @@ function planetGpuCanAnimate() {
   const gpu = PLANET_GPU;
   // The whole-globe path repaints its ink with every frame; turning only the
   // ground under stale ink would leave the units behind.
-  if (!gpu?.gl || gpu.lost || gpu.mapActive || gpu.canvas.style.display === "none" ||
+  if (!gpu?.gl || gpu.lost || gpu.soft || gpu.mapActive || gpu.canvas.style.display === "none" ||
       gpu.meshState !== state) return false;
   const camera = planetCamera();
   const radius = camera.radius * cam.scale;
@@ -15828,7 +15974,7 @@ function planetGpuMapResources(gpu) {
     ["aCorner"]);
   const ground = planetGpuMapProgram(gl, groundLinked,
     ["uOut", "uRight", "uUp", "uCenter", "uViewport", "uRadius", "uRadiusCss",
-     "uBleed", "uMarksOn", "uMarkTexels", "uMarkSlot", "uMarkInradius", "uMarkAtlas",
+     "uBleed", "uSheet", "uBehind", "uMarksOn", "uMarkTexels", "uMarkSlot", "uMarkInradius", "uMarkAtlas",
      "uInk", "uLines", "uMarks", "uClose", "uCloseSide", "uCloseSheet", "uClosePlaces", "uCloseInk"]);
   const ocean = ground && planetGpuMapProgram(gl, oceanLinked, ["uCenter", "uViewport", "uRadius", "uStops"]);
   if (!ground || !ocean) {
@@ -15865,23 +16011,28 @@ function planetGpuMapResources(gpu) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
                 new Uint8Array(4));
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  const faceCanvas = document.createElement("canvas");
-  const patchCanvas = document.createElement("canvas");
-  const markCanvas = document.createElement("canvas");
-  const bakeOpts = typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;
-  gpu.map = {
+  gpu.map = planetGpuMapHolds({
     ground, ocean, groundVao, oceanVao, staticBuffer, dynamicBuffer, lines, marks,
-    faceCanvas, faceContext:faceCanvas.getContext("2d", bakeOpts),
-    patchCanvas, patchContext:patchCanvas.getContext("2d", bakeOpts),
-    markCanvas, markContext:markCanvas.getContext("2d", bakeOpts),
     maxTexture:Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), PLANET_GPU_MAP_ATLAS_MAX),
     maxCube:Math.min(gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE), PLANET_GPU_MAP_FACE_MAX),
     maxClose:Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), 16 * PLANET_GPU_CLOSE_SLOT),
+  });
+  return gpu.map;
+}
+// What is kept of a globe beside its textures: the canvases it is painted on
+// and what was painted.
+function planetGpuMapHolds(made) {
+  const bakeOpts = made.soft || typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;
+  const [faceCanvas, patchCanvas, markCanvas] = [0, 0, 0].map(() => document.createElement("canvas"));
+  return {
+    ...made,
+    faceCanvas, faceContext:faceCanvas.getContext("2d", bakeOpts),
+    patchCanvas, patchContext:patchCanvas.getContext("2d", bakeOpts),
+    markCanvas, markContext:markCanvas.getContext("2d", bakeOpts),
     planet:null, cells:[], cellKeys:[], cellIndex:new Map(), cellFaces:[], faceCells:[],
     trueArea:null, trueInradius:null, inradiusMax:0, bake:null, marks_:null, instances:null,
     overlayKeys:null,
   };
-  return gpu.map;
 }
 
 // Each axis's face, in the cube-map convention: [major, s, t] of a direction.
@@ -16424,7 +16575,7 @@ function planetGpuMapMarks(gl, map, frame) {
   let slot = map.closeOn ? Math.min(288, 16 * Math.ceil(texels / 16))
     : Math.max(16, Math.min(128, 2 ** Math.round(Math.log2(Math.max(1, texels * PLANET_GPU_MAP_MARK_QUALITY)))));
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
-                 shouldDrawResourceBadges(), frame.spectator, state.view_player ?? ""].join("|");
+                 shouldDrawResourceBadges()].join("|"), seenBy = `${about}|${frame.spectator}|${state.view_player ?? ""}`;
   let signature = about + "|" + planetGpuMapMarkDetail(map), scale = cam.scale;
   let marks = map.marks_;
   // The detail waits for the camera to stop, as the size does, unless the
@@ -16439,9 +16590,9 @@ function planetGpuMapMarks(gl, map, frame) {
   // Every mark on the map, worked out once per state.
   let keys = map.markKeys;
   if (!keys || keys.state !== state || keys.visible !== frame.visible ||
-      keys.about !== about) {
-    const prevKeys = keys && keys.about === about ? keys : null;
-    keys = map.markKeys = {state, visible:frame.visible, about,
+      keys.about !== seenBy) {
+    const prevKeys = keys && keys.about === seenBy ? keys : null;
+    keys = map.markKeys = {state, visible:frame.visible, about:seenBy,
                            ...planetGpuMapMarkKeys(frame, prevKeys)};
     for (const item of keys.wanted)
       if (item.center === undefined) item.center = map.cells[map.cellIndex.get(item.tileKey)]?.center || null;
@@ -16478,7 +16629,7 @@ function planetGpuMapMarks(gl, map, frame) {
   if (!plan) return "too many marks for one atlas";
   // Another size or another detail: a sheet of its own, a few rows a frame,
   // while the marks there are still serve (none yet, if none were shown).
-  if (marks ? marks.about === about && (marks.signature !== signature || marks.asked !== slot) : planetGpuMapSettling(map)) {
+  if (marks ? marks.about === about && (marks.signature !== signature || marks.asked !== slot) : map.ahead || planetGpuMapSettling(map)) {
     if (planetGpuMapMarksAhead(gl, map, {signature, scale, about, asked:slot}, {wanted, plan, stage}, context)) marks = map.marks_;
     else if (!marks) return "";
     else { ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay()); }
@@ -16544,14 +16695,16 @@ function planetGpuMapMarks(gl, map, frame) {
 function planetGpuMapStage(frame) {
   const pad = Math.max(MAPW, MAPH) * (frame.close ? .08 : .25);
   const cell = Math.max(48, frame.radius * (frame.close ? 1.6 : 4) / Math.max(1, PLANET?.frequency || 1));
-  return {right:[...frame.basis.right], up:[...frame.basis.up], out:[...frame.basis.out],
+  return {right:[...frame.basis.right], up:[...frame.basis.up], out:[...frame.basis.out], sheet:frame.sheet,
           radius:frame.radius, centerX:frame.centerX, centerY:frame.centerY, pad, reach:pad + cell};
 }
 function planetGpuMapOnStage(stage, center) {
-  if (dot3(center, stage.out) <= -.03) return false;
-  const x = stage.centerX + dot3(center, stage.right) * stage.radius;
+  const out = dot3(center, stage.out), right = dot3(center, stage.right), up = dot3(center, stage.up);
+  if (out <= (stage.sheet ?? -.03)) return false;
+  const radius = stage.radius * planetGpuSpread(stage.sheet != null, right, up, out);
+  const x = stage.centerX + right * radius;
   if (x < -stage.reach || x > MAPW + stage.reach) return false;
-  const y = stage.centerY - dot3(center, stage.up) * stage.radius;
+  const y = stage.centerY - up * radius;
   return y >= -stage.reach && y <= MAPH + stage.reach;
 }
 // No point of the globe has moved further across the screen than this since
@@ -16560,7 +16713,8 @@ function planetGpuMapStageHolds(stage, frame) {
   const turned = name => Math.hypot(frame.basis[name][0] - stage[name][0],
                                     frame.basis[name][1] - stage[name][1],
                                     frame.basis[name][2] - stage[name][2]);
-  return frame.radius * Math.max(turned("right"), turned("up")) +
+  if ((stage.sheet == null) !== (frame.sheet == null)) return false;
+  return frame.radius * planetGpuSheetStretch(frame) * Math.max(turned("right"), turned("up")) +
     Math.abs(frame.radius - stage.radius) + Math.abs(frame.centerX - stage.centerX) +
     Math.abs(frame.centerY - stage.centerY) <= stage.pad;
 }
@@ -16630,7 +16784,8 @@ function planetGpuMapInstances(gl, map, frame) {
 function planetGpuMapDeclines(camera) {
   if (!PLANET_GPU_MAP) return "off";
   if (PLANET_GPU?.failed || PLANET_GPU?.lost || PLANET_GPU?.map === null) return "no GPU";
-  if (!state || !PLANET || !planetReady() || !knowsGlobe() || camera.chart) return "not a known globe";
+  if (!state || !PLANET || !planetReady() || !knowsGlobe()) return "not a known globe";
+  if (camera.chart && planetGpuSheetDeclines(camera)) return "a chart";
   if (PLANET.solid) return "flat faces";
   // A hundred-seat world has its own tuned path (the narrow surface and the
   // ink-only frame); this one has not been measured at that size.
@@ -16667,15 +16822,24 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   if (!map) return false;
   const {gl} = gpu;
   const basis = planetViewBasis(camera);
-  const frame = {scale, radius, visible, spectator, centerX, centerY, basis, lens:""};
+  const reach = camera.chart ? planetStageReach(centerX, centerY) : 0;
+  const frame = {scale, radius, visible, spectator, centerX, centerY, basis, lens:"",
+                 sheet:reach ? Math.max(planetChartHorizon(camera, scale, reach), planetChartAntipodeFloor()) : null};
   planetGpuMapGeometry(gl, map);
+  if (gpu.soft && planetSoftFewTiles(map, frame)) { PLANET_GPU_MAP_STATS.declined = "few tiles"; return false; }
   // Zoomed past what a bake can hold, the cells are few and large: the GPU
   // still lays the ground under them, and the Canvas inks the ones on the
   // stage with its own painters at full sharpness.
   const unbaked = planetGpuMapBakeLines(gl, map, frame); frame.close = map.closeOn;
   const near = unbaked || planetGpuMapMarks(gl, map, frame);
+  if (near && gpu.soft) { PLANET_GPU_MAP_STATS.declined = near; return false; }
   if (!near) frame.lens = planetLensTinted();
   planetGpuMapInstances(gl, map, frame);
+  if (gpu.soft) {
+    planetSoftDraw(gpu, frame);
+    PLANET_GPU_MAP_STATS.frames++; PLANET_GPU_MAP_STATS.declined = PLANET_GPU_MAP_STATS.near = "";
+    return "baked";
+  }
   // A browser can accept a context and still refuse a large texture, and a
   // driver can accept every call and still draw nothing: either way the
   // middle of the disc comes out black. The first frame is read back
@@ -16723,7 +16887,7 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   gl.depthFunc(gl.ALWAYS);
   gl.uniform2f(ocean.at.uCenter, centerPx[0], centerPx[1]);
   gl.uniform2f(ocean.at.uViewport, gpu.width, gpu.height);
-  gl.uniform1f(ocean.at.uRadius, radius * DPR);
+  gl.uniform1f(ocean.at.uRadius, (reach || radius) * DPR);
   gl.uniform3fv(ocean.at.uStops, planetGpuOceanStops(spectator));
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
@@ -16741,6 +16905,8 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   gl.uniform1f(ground.at.uRadius, radius * DPR);
   gl.uniform1f(ground.at.uRadiusCss, radius);
   gl.uniform1f(ground.at.uBleed, .8 * DPR);
+  gl.uniform1f(ground.at.uSheet, reach ? 1 : 0);
+  gl.uniform1f(ground.at.uBehind, frame.sheet ?? -.03);
   gl.uniform1f(ground.at.uMarksOn, marks && !near ? 1 : 0);
   gl.uniform1f(ground.at.uInk, near ? 0 : 1);
   gl.uniform1f(ground.at.uMarkTexels, marks ? marks.slot / (2 * PLANET_GPU_MAP_MARK_HALF) : 1);
@@ -16811,6 +16977,7 @@ function planetGpuMapProbe(gpu, centerPx) {
 // and every cell of a natural wonder, which is placed by all of them whether
 // they are on the stage or not.
 function planetGpuMapNearCells(map, camera, scale, centerX, centerY) {
+  if (camera.chart) return planetCells(camera, scale, centerX, centerY);
   // planetCells projects every corner of every cell facing the viewer before
   // it can ask whether the cell is on the stage. Zoomed in, nearly none are:
   // place each centre first, which is three products, and project the rest of
@@ -16895,10 +17062,10 @@ function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visib
   }
   for (const b of anim.blasts) { if (Array.isArray(b.pos)) addKey(key(b.pos)); if (Array.isArray(b.from)) addKey(key(b.from)); }
   for (const k of mapSearchMatches()) addKey(k);
-  const out = [];
+  const out = [], behind = planetEdge(camera, scale, centerX, centerY);
   for (const tileKey of keys) {
     const tile = TMAP.get(tileKey);
-    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY);
+    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, behind);
     if (entry) out.push(entry);
   }
   out.sort((a, b) => a.center.z - b.center.z);
@@ -16916,11 +17083,14 @@ function planetHitCellAt(sx, sy) {
     for (let index = cells.length - 1; index >= 0; index--) if (inside(cells[index])) return cells[index].tile.pos;
     return null;
   };
-  if (camera.chart || camera.solid) return fullScan();
+  if (camera.solid) return fullScan();
   const u = (sx - centerX) / radius, v = -(planetGroundInputY(sy, centerY) - centerY) / radius, reach = u * u + v * v;
-  if (reach > 1.02) return null;
-  const basis = planetViewBasis(camera), w = Math.sqrt(Math.max(0, 1 - reach));
-  const p = [0, 1, 2].map(i => basis.right[i] * u + basis.up[i] * v + basis.out[i] * w);
+  // On a chart the length is the angle (`planetProject`).
+  const angle = Math.sqrt(reach);
+  if (camera.chart ? angle > Math.PI : reach > 1.02) return null;
+  const basis = planetViewBasis(camera), w = camera.chart ? Math.cos(angle) : Math.sqrt(Math.max(0, 1 - reach));
+  const across = camera.chart && angle > 1e-9 ? Math.sin(angle) / angle : 1;
+  const p = [0, 1, 2].map(i => (basis.right[i] * u + basis.up[i] * v) * across + basis.out[i] * w);
   let best = planetHitCellAt._w === PLANET && planetHitCellAt._c ? planetHitCellAt._c : PLANET.cells.values().next().value;
   if (!best) return null;
   let bestDot = dot3(best.center, p);
@@ -16934,10 +17104,10 @@ function planetHitCellAt(sx, sy) {
     best = next;
   }
   planetHitCellAt._w = PLANET; planetHitCellAt._c = best;
-  const entries = [];
+  const entries = [], behind = planetEdge(camera, scale, centerX, centerY);
   for (const cellKey of [key(best.pos), ...best.nbrs]) {
     const tile = cellKey && TMAP.get(cellKey);
-    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY);
+    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, behind);
     if (entry) entries.push(entry);
   }
   entries.sort((a, b) => b.center.z - a.center.z);
@@ -25066,7 +25236,8 @@ function drawPlanetMap() {
   // The GPU surface is an opaque black-backed layer under this canvas.  Clear
   // only the overlay when it is active; otherwise Canvas retains its ordinary
   // complete black field.
-  if (gpuSurface || gpuMap) {
+  if (gpuMap && PLANET_GPU.soft) cx.putImageData(PLANET_GPU.map.soft.image, 0, 0);
+  else if (gpuSurface || gpuMap) {
     cx.clearRect(0, 0, MAPW, MAPH);
   } else {
     // Space is a true black field. The globe, stars, and bodies are the only
@@ -25172,7 +25343,7 @@ function drawPlanetMap() {
   // The planet is another projection of the strategic map, not a lower-detail
   // terrain mode. Its rivers, cliffs, landmarks, improvements, deposits and
   // yields therefore use the same authored vocabulary as the flat board.
-  const cullScreen = !camera.chart && planetGroundProjection() >= .999999;
+  const cullScreen = (!camera.chart || gpuMap) && planetGroundProjection() >= .999999;
   const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
     planetGpuOverlayBegin(PLANET_GPU, spectator);
   if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
@@ -27119,7 +27290,9 @@ function drawPlanetMini() {
   const bgKey = canCacheBg
     ? `${projection.kind}|${projection.width}|${projection.height}|${DPR}|${spectator ? 1 : 0}|${index.colorSerial || 0}|${bOut[0].toFixed(5)},${bOut[1].toFixed(5)},${bOut[2].toFixed(5)}|${bRight[0].toFixed(5)},${bRight[1].toFixed(5)},${bRight[2].toFixed(5)}`
     : "";
-  const bgHit = canCacheBg && PLANET_MINI_BG?.index === index && PLANET_MINI_BG.key === bgKey;
+  const landmarks = () => drawPlanetMiniNaturalWonderPerimeters(index.entries, projection);
+  const looked = canCacheBg && typeof planetSoftMini === "function" ? planetSoftMini(projection, index, spectator) : null;
+  const bgHit = Boolean(looked) || canCacheBg && PLANET_MINI_BG?.index === index && PLANET_MINI_BG.key === bgKey;
   if (!bgHit) {
     const mainMx = mx2;
     if (canCacheBg) {
@@ -27177,13 +27350,14 @@ function drawPlanetMini() {
           mx2.fill(); mx2.stroke();
         }
       }
-      drawPlanetMiniNaturalWonderPerimeters(index.entries, projection);
+      landmarks();
       mx2.restore();
     } finally { mx2 = mainMx; }
     if (canCacheBg) { PLANET_MINI_BG.index = index; PLANET_MINI_BG.key = bgKey; }
   }
   mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (canCacheBg) mx2.drawImage(PLANET_MINI_BG.canvas, 0, 0, projection.width, projection.height);
+  if (looked) { mx2.putImageData(looked, 0, 0); landmarks(); }
+  else if (canCacheBg) mx2.drawImage(PLANET_MINI_BG.canvas, 0, 0, projection.width, projection.height);
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
   drawPlanetMiniViewportFootprint(projection);
@@ -27419,7 +27593,8 @@ function drawMini() {
       mx2.translate(-miniWidth / 2, -miniHeight / 2);
     }
   }
-  drawFlatMiniViewportFootprint(layout);
+  if (mobiusMainIsStrip()) mobiusMiniMeridian(layout);
+  else drawFlatMiniViewportFootprint(layout);
   for (const c of state.cities) {
     const [x, y] = miniHexCenter(c.pos, layout);
     const cityState = ownerIsCityState(c.owner);
@@ -27492,6 +27667,12 @@ mini.addEventListener("click", ev => {
     const cos = Math.cos(chart), sin = Math.sin(chart);
     clickX = r.width / 2 + cos * dx + sin * dy;
     clickY = r.height / 2 - sin * dx + cos * dy;
+  }
+  if (mobiusMainIsStrip()) {
+    const pos = axialRound(S * (clickX - layout.originX) / layout.size,
+                           S * (clickY - layout.originY) / layout.size);
+    if (!mobiusOffSheet(pos) && TMAP.has(key(pos))) centerWorld(pos);
+    return;
   }
   let x = wrapX(S * (clickX - layout.originX) / layout.size);
   let y = wrapY(S * (clickY - layout.originY) / layout.size);
@@ -27934,9 +28115,10 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
   if (!tracks.length) return;
   const {rows, type, focusRank, width, columns, trackEntries} =
     fitVictoryTracker(victoryHud, tracks, DEDICATED_DISPLAY ? DEDICATED_VICTORY_LEADERS : null);
-  const names = [];
+  const names = [], shown = [];
   for (let t = 0; t < tracks.length; t++) {
     const entries = trackEntries ? trackEntries[t] : tracks[t].querySelectorAll(".victory-entry");
+    const from = names.length;
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       const hidden = index >= rows &&
@@ -27947,10 +28129,11 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
         if (civ) names.push(civ);
       }
     }
+    // Two names of one path that change places are as wide as they were.
+    shown.push(names.slice(from).map(name => name.textContent).sort().join());
   }
   if (type === null) return;
-  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}|` +
-    names.map(name => name.textContent).join();
+  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}|` + shown.join("|");
   if (key !== victoryTypeGuard.key) {
     applyVictoryType(victoryHud, type, rows, focusRank);
     const stretch = Math.max(1, ...names.map(name => name.scrollWidth / Math.max(1, name.clientWidth)));
@@ -28628,7 +28811,8 @@ function drawPlayerHud() {
   }
   const hud = document.getElementById("playerhud");
   const victoryHud = document.getElementById("victoryhud");
-  const trackFocus = !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
+  const fitted = Boolean(mapPaintHold?.fits);
+  const trackFocus = !fitted && !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
     !(planetMap() && pangaeaOverviewAutoFrame);
   const priorBounds = trackFocus ? mapFocusBounds() : null;
   const priorFocus = priorBounds ? screenToWorld((priorBounds.left + priorBounds.right) / 2, (priorBounds.top + priorBounds.bottom) / 2) : null;
@@ -28639,6 +28823,9 @@ function drawPlayerHud() {
   const playerScroll = hud.querySelector(".diplomacy-ribbon")?.scrollTop || 0;
   const playerScrollLeft = hud.querySelector(".player-standings")?.scrollLeft || 0;
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
+  // Asked with the reads above: after a write below, the table's width costs a
+  // layout of the whole page.
+  syncPlayerHudShedColumns();
   const overview = playerHudOverview();
   if (overview !== victoryHudHtml && hudLayoutGesture?.name !== "victory") {
     victoryHudHtml = overview;
@@ -28712,7 +28899,6 @@ function drawPlayerHud() {
   // The one place the column model becomes markup: the heading and every row
   // emit one cell per column from this list, in this order, so the table and
   // the viewer's saved arrangement cannot disagree.
-  syncPlayerHudShedColumns();
   const visibleColumns = visiblePlayerHudColumns();
   const jersey = playerHudJerseySpan(visibleColumns);
   const hudWindow = playerHudWindow = planPlayerHudWindow(
@@ -29037,7 +29223,7 @@ function drawPlayerHud() {
   }
   // The masthead is as tall as the table it holds, so a civilization met or
   // destroyed moves the map area's top edge as surely as dragging it does.
-  refitMapAreaToChrome();
+  if (!fitted) refitMapAreaToChrome();
   reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
 }
 
@@ -30832,12 +31018,15 @@ function empireTrade() {
     title: `${cityName(route.origin)} → ${cityName(route.dest)}`, kind: "Active route",
     cls: "filled", note: `Runs until turn ${route.ends}.`,
   }));
+  const traderHome = unit => {
+    const trader = state.units.find(candidate => candidate.id === unit);
+    const home = trader ? state.cities.find(city =>
+      city.pos[0] === trader.pos[0] && city.pos[1] === trader.pos[1]) : null;
+    return home ? home.name : null;
+  };
   const offers = legalFor("trade_route").map(a => {
-    const trader = state.units.find(unit => unit.id === a.unit);
-    const home = trader ? (state.cities.find(city =>
-      city.pos[0] === trader.pos[0] && city.pos[1] === trader.pos[1]) || {}).name : null;
     return empireCard({
-      title: `${home || `Trader #${a.unit}`} → ${cityName(a.city)}`, kind: "New route",
+      title: `${traderHome(a.unit) || `Trader #${a.unit}`} → ${cityName(a.city)}`, kind: "New route",
       note: "A Trader is standing by.",
       actions: [empireAct(a, "Establish", "primary")],
     });
@@ -30851,6 +31040,14 @@ function empireTrade() {
     `${(me.routes || []).length} of ${me.trade_capacity || 0} capacity used`,
     empireGrid(active, "No route is running."));
   if (offers.length) out += empireGroup("Available routes", "", empireGrid(offers, ""));
+  const transfers = new Map();
+  for (const a of legalFor("transfer_trader")) transfers.set(a.unit, (transfers.get(a.unit) || []).concat(a));
+  if (transfers.size) out += empireGroup("Move a Trader", "A route pays the city it starts from",
+    empireGrid([...transfers].map(([unit, moves]) => empireCard({
+      title: `Trader in ${traderHome(unit) || "a city"}`, kind: "Change home city",
+      note: "Moving takes the rest of the Trader's turn.",
+      actions: moves.map(a => empireAct(a, cityName(a.city))),
+    })), ""));
   if (corporations.length) out += empireGroup("Corporations", "", empireGrid(corporations, ""));
   return out;
 }
@@ -36437,7 +36634,7 @@ function reframeCurrentMapFocus(world) {
   cam.x = x;
   cam.y = keepFocus ? y : clampCameraY(y);
   // `render` paints from this camera once its panels are laid.
-  if (!renderOwesMapPaint) { draw(); drawMini(); }
+  repaintMap();
 }
 function cameraTargetFor(pos, scale = cam.scale) {
   if (planetMap()) {
@@ -36448,6 +36645,7 @@ function cameraTargetFor(pos, scale = cam.scale) {
   // nearest the camera.
   const x = wrapX(S * SQ3 * (pos[0] + pos[1] / 2));
   const y = wrapY(S * 1.5 * pos[1]);
+  if (mobiusMainIsStrip()) return [x, y];
   return cameraCenterForWorld(x, y, scale);
 }
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
@@ -36462,6 +36660,7 @@ function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
 function flyCameraTo(pos, scale = cam.scale) {
   if (!Array.isArray(pos) || tetraNetCenterOn(pos)) return;
   if (planetMap()) scale = planetScaleClamp(scale);
+  if (mobiusMainIsStrip()) stopWorldSpin();
   mobiusCameraCut(pos);
   const [x, y] = cameraTargetFor(pos, scale);
   cameraZoom = null; clearCameraInertia();
@@ -36481,6 +36680,12 @@ function flyCameraTo(pos, scale = cam.scale) {
 function orbitCamera(deltaRot = 0, deltaTilt = 0) {
   if (tetraNetIsOpen()) return;
   takeCameraControl();
+  if (mobiusMainIsStrip()) {
+    stopWorldSpin();
+    cam.x += deltaRot * mobiusPeriod() / (2 * Math.PI);
+    mobiusTilt(mobiusStripPitch - deltaTilt);
+    draw(); drawMini(); return;
+  }
   const tilt = clampCameraTilt(cam.tilt + deltaTilt);
   if (REDUCED_MOTION_QUERY.matches) {
     setRot(cam.rot + deltaRot); setTilt(tilt);
@@ -36490,6 +36695,10 @@ function orbitCamera(deltaRot = 0, deltaTilt = 0) {
                   rot:cam.rot + deltaRot, tilt};
 }
 function zoomAt(f, sx, sy, skyAnchor = null) {
+  if (mobiusMainIsStrip()) {
+    mobiusZoomAt(f, sx, sy);
+    return;
+  }
   if (tetraNetIsOpen()) {
     tetraNetZoomTo(TETRA_NET.zoom * f, sx, sy);
     draw(); drawMini();
@@ -36573,7 +36782,10 @@ function advanceUserCameraMotion(now = performance.now()) {
   let active = false;
   if (cameraZoom) {
     const ease = 1 - Math.pow(.012, dt / 1000);
-    if (cameraZoom.kind === "planet" && cameraZoom.path) {
+    if (cameraZoom.kind === "mobius") {
+      mobiusZoomStep(ease);
+      active = true;
+    } else if (cameraZoom.kind === "planet" && cameraZoom.path) {
       // A jump from the sky's own control bar is not an ease toward a target,
       // it is a path with a shape — the pull-back, the crossing and the descent
       // of `skyTravelPath` — so it is walked by the clock rather than by a
@@ -37075,7 +37287,9 @@ function beginTouchTransform() {
   // means halfway through one pinch, and the scale would stop tracking the
   // fingers it is supposed to be following.
   const pace = skyAnchor ? Math.min(SKY_PINCH_PACE, skyZoomPace()) : 1;
+  mobiusStripDragEnd(touchGesture);
   touchGesture = {mode:"transform", mx, my, wx, wy, distance:Math.hypot(dx, dy),
+                  stripZoom:mobiusMainIsStrip() ? mobiusZoom : null,
                   netZoom:tetraNetIsOpen() ? TETRA_NET.zoom : null,
                   angle:Math.atan2(dy, dx), scale:cam.scale, rot:cam.rot,
                   basis:planetBasisNow(), skyAnchor, pace, controlled:false};
@@ -37114,7 +37328,10 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin();
       touchGesture.controlled = true; dragMoved = true;
     }
-    if (touchGesture.controlled && tetraNetIsOpen()) {
+    if (touchGesture.controlled && mobiusMainIsStrip()) {
+      mobiusZoom = mobiusClampZoom(touchGesture.stripZoom * distance / Math.max(12, touchGesture.distance));
+      draw(); drawMini();
+    } else if (touchGesture.controlled && tetraNetIsOpen()) {
       const spread = distance / Math.max(12, touchGesture.distance);
       tetraNetZoomTo((touchGesture.netZoom ?? TETRA_NET.zoom) * spread, mx, my,
                      touchGesture.lastMX ?? touchGesture.mx, touchGesture.lastMY ?? touchGesture.my);
@@ -37156,7 +37373,8 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin(); touchGesture.controlled = true;
       touchGesture.moved = true; dragMoved = true;
     }
-    if (touchGesture.controlled && (tetraNetDrag(touchGesture, dx, dy) || skyDragApply(touchGesture, dx, dy))) {
+    if (touchGesture.controlled && (tetraNetDrag(touchGesture, dx, dy) ||
+        mobiusStripDrag(touchGesture, dx, dy) || skyDragApply(touchGesture, dx, dy))) {
       draw(); drawMini();
     } else if (touchGesture.controlled && touchGesture.basis) {
       const [turnX, turnY] = planetGroundDrag(dx, dy);
@@ -37187,6 +37405,7 @@ cv.addEventListener("pointermove", ev => {
 function endMapTouch(ev) {
   if (ev.pointerType !== "touch" || !mapTouches.has(ev.pointerId)) return;
   const released = touchGesture;
+  mobiusStripDragEnd(released);
   mapTouches.delete(ev.pointerId);
   if (!mapTouches.size) {
     if (released?.mode === "pan" && released.controlled && !tetraNetIsOpen() && WORLD_PAN_INERTIA &&
@@ -38678,9 +38897,15 @@ function togglePanel(force, persist = true) {
   // The deck changes the map's layout width. Resize its backing canvas in the
   // same frame so the browser never stretches an old bitmap and then snaps it
   // to a different size a quarter-second later.
-  syncSidebarGeometry();
-  resize();
-  reframeCurrentMapFocus(priorFocus);
+  paintMapOnceAfter(() => {
+    syncSidebarGeometry();
+    // The masthead has its new width already. Its size band follows here, or
+    // its observer lays the table and the map out again before the paint.
+    const hud = document.getElementById("playerhud");
+    if (hud?.clientWidth) syncResponsiveTypeBox(hud, hud.clientWidth, hud.clientHeight);
+    resize();
+    reframeCurrentMapFocus(priorFocus);
+  }, true);
 }
 
 // ===================================================================
@@ -38899,16 +39124,19 @@ function toggleFullscreenMap() {
     togglePanel(restore.hidden, false);
     takeCameraControl(true);
     cam.x = restore.x; cam.y = restore.y; cam.scale = restore.scale;
+    if (mobiusMainIsStrip() && restore.stripZoom) mobiusZoom = restore.stripZoom;
     draw(); drawMini();
     return;
   }
   fullscreenMapRestore = {
     hidden: document.body.classList.contains("sidebar-hidden"),
+    stripZoom:mobiusMainIsStrip() ? mobiusZoom : null,
     x: cam.x, y: cam.y, scale: cam.scale,
   };
   togglePanel(true, false);
   takeCameraControl(true);
   setFullWorldView();
+  if (mobiusMainIsStrip()) mobiusZoom = 1;
   draw(); drawMini();
 }
 
@@ -39585,7 +39813,9 @@ if (new URL(location.href).searchParams.get("setup") === "1") {
 // stepped even when the frame had plenty of time left.  Presentation now reads
 // the browser's actual refresh rhythm, capped at the requested 240 Hz rather
 // than assuming that every panel is a 60 Hz one.
-let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, gpuNeedsSettledPaint = false;
+let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, drawCosts = 0, gpuNeedsSettledPaint = false;
+// What a moving picture costs: 8 ms is a guess, and the first one timed takes its place.
+function noteDrawCost(ms) { drawCost += (ms - drawCost) * Math.max(.15, 1 / ++drawCosts); }
 // The corner chart redraws the whole world, so following the turning globe at
 // the map's own frame rate cost a tenth of the page's time for a picture that
 // drifts a fraction of a degree between frames. It follows on its own cadence
@@ -39700,7 +39930,7 @@ function animTick(now) {
       // This complete overlay paint also submits the current GPU orientation,
       // so it replaces rather than doubles the direct terrain draw below.
       draw();
-      drawCost = drawCost * .85 + (performance.now() - t0) * .15;
+      noteDrawCost(performance.now() - t0);
       paintMiniWithCamera(now, userCameraMoving);
     } else drawPlanetGpuAnimationFrame();
     return;
@@ -39710,7 +39940,7 @@ function animTick(now) {
     lastIdleDraw = now;
     const t0 = performance.now();
     draw();
-    drawCost = drawCost * .85 + (performance.now() - t0) * .15;
+    noteDrawCost(performance.now() - t0);
     drawMini(); lastMiniDraw = now;
     return;
   }
@@ -39724,7 +39954,7 @@ function animTick(now) {
     gpuNeedsSettledPaint = false;
     const t0 = performance.now();
     drawAnimationFrame(cameraMoving);
-    drawCost = drawCost * 0.85 + (performance.now() - t0) * 0.15;
+    noteDrawCost(performance.now() - t0);
     // A detonation animates on the minimap too, and unlike a camera move it can
     // happen while the camera sits perfectly still — so it has to ask for the
     // repaint itself or the world map would show nothing at all.

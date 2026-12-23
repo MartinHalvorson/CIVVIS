@@ -672,9 +672,10 @@ console.log(JSON.stringify({after1, after2, after3, kept, newestHeld, rotRejecte
 class RenderPaintsANewWorldOnce(unittest.TestCase):
     def test_a_refit_on_render_s_way_to_its_paint_leaves_the_paint_to_render(self):
         refresh = function("app.js", "refreshMapArea")
-        self.assertIn("if (changed && !renderOwesMapPaint) { draw(); if (state) drawMini(); }", refresh)
+        self.assertIn("if (changed) repaintMap();", refresh)
+        self.assertIn("if (!renderOwesMapPaint) { draw(); if (state) drawMini(); }", function("app.js", "repaintMap"))
         # The viewport is still laid out, so the camera is placed for the right stage.
-        self.assertLess(refresh.index("const changed = syncMapViewport();"), refresh.index("renderOwesMapPaint"))
+        self.assertLess(refresh.index("const changed = syncMapViewport();"), refresh.index("repaintMap();"))
 
     def test_render_owes_the_paint_from_taking_the_state_to_painting_it(self):
         render = function("app.js", "render")
@@ -684,9 +685,13 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
         self.assertLess(taken, owed)
         self.assertLess(owed, render.index("  updateBuildMarker(st);"))  # the refit that painted the second globe
         self.assertLess(owed, cleared)
-        # Nothing may leave `render` in between, or the refits after it would never paint. A `return` in a
-        # callback written there later is harmless: teach this test to tell the two apart then.
-        self.assertIsNone(re.search(r"\breturn\b", render[owed:cleared]))
+        # Nothing may leave `render` in between, or the refits after it would never paint, but a turn drawn in
+        # two pictures, whose first is that paint. A `return` in a callback written there later is harmless:
+        # teach this test to tell the two apart then.
+        between = render[owed:cleared]
+        self.assertEqual(between.count("{ paintTurnMapFirst(st); return; }"), 1)
+        self.assertIsNone(re.search(r"\breturn\b", between.replace("{ paintTurnMapFirst(st); return; }", "")))
+        self.assertIn("{\n  renderOwesMapPaint = false;\n  draw(); drawMini();\n", function("app.js", "paintTurnMapFirst"))
         # A render that threw on the way leaves nothing owed to the next one.
         opening = render[:render.index("if (!acceptingSupervisedSuccessor")]
         self.assertIn("renderOwesMapPaint = false;", opening)
@@ -699,7 +704,8 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
             "function syncMapViewport() { did.push('viewport'); return changes; }\n"
             "function draw() { did.push('map'); }\n"
             "function drawMini() { did.push('chart'); }\n"
-            + function("app.js", "refreshMapArea") +
+            "let mapPaintHold = null;\n"
+            + function("app.js", "repaintMap") + function("app.js", "refreshMapArea") +
             "const out = [];\n"
             "out.push([refreshMapArea(), did.splice(0)]);\n"
             "renderOwesMapPaint = true; out.push([refreshMapArea(), did.splice(0)]);\n"
@@ -729,7 +735,8 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
             "function clampCameraY(y) { return y; }\n"
             "function draw() { did.push('map'); }\n"
             "function drawMini() { did.push('chart'); }\n"
-            + function("app.js", "reframeCurrentMapFocus") +
+            "let mapPaintHold = null; const state = {};\n"
+            + function("app.js", "repaintMap") + function("app.js", "reframeCurrentMapFocus") +
             "const out = [];\n"
             "reframeCurrentMapFocus([10, 20]); out.push([cam.x, cam.y, did.splice(0)]);\n"
             "renderOwesMapPaint = true; reframeCurrentMapFocus([30, 40]); out.push([cam.x, cam.y, did.splice(0)]);\n"

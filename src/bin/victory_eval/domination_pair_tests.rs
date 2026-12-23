@@ -259,7 +259,7 @@ fn advanced_handicap(difficulty: &str, science: f64, production: f64, strength: 
 
 #[test]
 fn immortal_probe_records_and_applies_asymmetric_level_seven_handicaps() {
-    advanced_handicap("immortal", 24.0, 60.0, 2.0, 4);
+    advanced_handicap("immortal", 24.0, 60.0, 3.0, 4);
 }
 
 #[test]

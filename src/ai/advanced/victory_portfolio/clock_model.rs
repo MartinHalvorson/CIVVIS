@@ -456,6 +456,46 @@ pub(super) static TABLES: [(usize, u32, usize); 440] = [
 /// The same for the fit of mirrored games of Civilization VI.
 pub(super) static MIRROR_TABLES: [(usize, u32, usize); 1] = [(6, 250, 7)];
 
+/// The tables a mirrored game is read at by the fit of the engine's own games:
+/// the mirror's own fit is not published there, and on the mirrored games
+/// recorded there the borrowed clocks were the closer.
+pub(super) static MIRROR_BORROWED_TABLES: [(usize, u32, usize); 1] = [(6, 250, 3)];
+
+/// How many sizes smaller than its majors are dealt a map can be and the fit of
+/// the engine's own games still speak for the game: games played so, which the
+/// fit never saw, read closer by it that far.
+pub(super) static MAP_SIZES_SMALLER: usize = 1;
+
+/// The same for a larger map.
+pub(super) static MAP_SIZES_LARGER: usize = 2;
+
+/// The latest era a game can begin in and the fit still speak for it, the
+/// Ancient Era 0.
+pub(super) static LATEST_START_ERA: usize = 1;
+
+/// Whether the fit speaks for a game with a turn limit past its speed's own.
+pub(super) static LONGER_TURN_LIMIT: bool = true;
+
+/// Whether it speaks for one with a turn limit short of its speed's own.
+pub(super) static SHORTER_TURN_LIMIT: bool = false;
+
+/// The most victory types a game can ask of its winner and the fit still speak
+/// for it: one in every recorded game, more as far as games played so read
+/// closer by it.
+pub(super) static MOST_VICTORIES_NEEDED: usize = 1;
+
+/// Whether the fit speaks for a game of teams.
+pub(super) static TEAMS: bool = true;
+
+/// Whether it speaks for a game under the Mercy Rule: one is its stock twin cut
+/// short, so it does once games played both ways bore that out.
+pub(super) static MERCY_RULE: bool = true;
+
+/// How many of those a game can have at once and the fit still speak for it:
+/// games played with two or three together, each carried alone, read closer by
+/// it that many at a time.
+pub(super) static OWN_SETTINGS_TOGETHER: usize = 3;
+
 pub(super) static MODELS: [Model; 8] = [
     // science_flight
     Model {
@@ -1478,14 +1518,14 @@ pub(super) static MIRROR_MODELS: [Model; 8] = [
     // science_flight
     Model {
         index: &[0, 1, 2, 5],
-        low: &[0.58, 3.8712, 1.44, 5.415],
+        low: &[0.58, 3.8712, 1.44153, 3.0],
         high: &[0.82, 4.68213, 3.3322, 7.0],
-        mean: &[0.712606, 4.30032, 2.78719, 6.92546],
-        scale: &[0.0513231, 0.175923, 0.526008, 0.274801],
-        linear: &[-0.35622, -0.274518, 0.42073, 0.00982516],
+        mean: &[0.707032, 4.31793, 2.79168, 6.83871],
+        scale: &[0.0536256, 0.180831, 0.523423, 0.647415],
+        linear: &[-0.375573, -0.288622, 0.419813, 0.0234679],
         hidden: &[],
         out: &[],
-        bias: 2.51239,
+        bias: 2.52266,
     },
     // science_build
     Model {
@@ -1494,53 +1534,39 @@ pub(super) static MIRROR_MODELS: [Model; 8] = [
             0.02,
             4.06044,
             0.693216,
-            0.17817,
+            0.181439,
             1.38629,
             0.000215183,
-            -0.164944,
-            3.4454,
-            3.41454,
-            3.3954,
-            1.52606,
+            -0.20566,
+            3.45427,
+            3.41752,
+            3.39677,
+            1.4816,
             0.0,
             1.0,
             0.0,
             0.693216,
-            5.0,
+            3.0,
         ],
         high: &[
-            0.78, 5.51343, 2.77259, 1.0, 6.45301, 1.0, 3.27731, 9.21064, 6.08335, 5.56971, 4.46933,
-            0.953899, 5.0, 1.0, 5.11045, 7.0,
+            0.78, 5.51343, 2.77259, 1.0, 6.43293, 0.966545, 3.31638, 9.21064, 6.09618, 5.59701,
+            4.49308, 0.953915, 5.0, 1.0, 5.09974, 7.0,
         ],
         mean: &[
-            0.462171, 4.86403, 1.67841, 0.438785, 4.63761, 0.247437, 1.42477, 5.74932, 4.90716,
-            4.64876, 3.23352, 0.501482, 4.54052, 0.158591, 3.41642, 6.81528,
+            0.452489, 4.88491, 1.69227, 0.44375, 4.54106, 0.221936, 1.43356, 5.84497, 4.96016,
+            4.69077, 3.20452, 0.527872, 4.5975, 0.140112, 3.40934, 6.31805,
         ],
         scale: &[
-            0.188397, 0.347256, 0.608615, 0.146405, 1.20295, 0.237578, 0.62234, 1.3047, 0.581252,
-            0.436391, 0.637516, 0.265083, 1.06683, 0.365294, 1.02153, 0.488058,
+            0.185145, 0.337995, 0.605326, 0.147339, 1.19746, 0.226499, 0.63539, 1.29925, 0.578365,
+            0.435293, 0.643806, 0.259793, 1.01028, 0.347103, 1.01245, 1.37213,
         ],
         linear: &[
-            0.180626,
-            0.488765,
-            0.0897679,
-            -0.000118322,
-            -0.171171,
-            -0.253027,
-            0.000825555,
-            0.0349348,
-            -0.462746,
-            0.397553,
-            0.0671032,
-            -0.0606443,
-            0.0246,
-            0.0322825,
-            -0.160357,
-            -0.017798,
+            0.19306, 0.482763, 0.0678451, -0.0018113, -0.248738, -0.203334, 0.0146884, -0.105431,
+            -0.228965, 0.258455, 0.0483019, -0.0625034, 0.0518067, 0.0359919, -0.134818, 0.0397399,
         ],
         hidden: &[],
         out: &[],
-        bias: 4.29376,
+        bias: 4.33994,
     },
     // culture
     Model {
@@ -1582,45 +1608,52 @@ pub(super) static MIRROR_MODELS: [Model; 8] = [
     Model {
         index: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14],
         low: &[
-            0.22, 4.06044, 0.0, 0.0, 1.0, 0.693216, -14.0, 0.0, 2.75583, 2.3545, 1.0, 5.0,
+            0.22, 4.08277, 0.0, 0.0, 1.0, 0.693216, -15.0, 0.0, 2.75583, 2.3545, 1.0, 3.0,
         ],
         high: &[
-            0.78, 5.28827, 2.77259, 0.732496, 18.0, 2.94444, 8.0, 5.95946, 6.7963, 5.79003, 19.0,
+            0.7746, 5.28827, 2.77259, 0.717842, 18.0, 2.94444, 9.0, 6.07702, 6.7963, 5.79003, 19.0,
             7.0,
         ],
         mean: &[
-            0.482064, 4.84453, 1.14747, 0.327521, 4.96034, 2.6614, -3.13811, 0.768755, 5.35361,
-            4.59557, 8.09831, 6.85603,
+            0.473415, 4.86461, 1.21797, 0.331737, 4.73369, 2.67852, -3.29402, 0.801347, 5.39098,
+            4.62465, 8.02327, 6.19672,
         ],
         scale: &[
-            0.147343, 0.296797, 0.96407, 0.195798, 3.77208, 0.361124, 4.04199, 1.73525, 0.702367,
-            0.570046, 4.84536, 0.412512,
+            0.142084, 0.283247, 0.966505, 0.193906, 3.69758, 0.355328, 4.37933, 1.79439, 0.703145,
+            0.571759, 4.86921, 1.50873,
         ],
         linear: &[
-            0.544926, 1.0916, -0.0849785, -0.0104833, 0.666764, 0.109106, -0.537636, -0.0543476,
-            0.264731, -0.0146502, -0.591286, -0.0906949,
+            0.445914, 0.930268, -0.119638, -0.0159666, 0.36604, 0.0904432, -0.257629, -0.0702431,
+            0.0799312, 0.170706, -0.262859, -0.0212363,
         ],
         hidden: &[],
         out: &[],
-        bias: 4.32798,
+        bias: 4.41893,
     },
     // diplomacy_open
     Model {
         index: &[0, 1, 2, 3, 4, 5, 6, 9],
-        low: &[0.02, 4.80305, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0],
-        high: &[0.5244, 5.51343, 1.94591, 1.0, 4.0113, 1.0, 8.0, 7.0],
+        low: &[0.02, 4.81218, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0],
+        high: &[0.52, 5.51343, 2.07944, 1.0, 4.00733, 1.0, 9.0, 7.0],
         mean: &[
-            0.136853, 5.38215, 0.276928, 0.194511, 0.137171, 0.138517, 0.414358, 6.86923,
+            0.14178, 5.37613, 0.290781, 0.193106, 0.13916, 0.133425, 0.446453, 5.88328,
         ],
         scale: &[
-            0.0899633, 0.112676, 0.516544, 0.287332, 0.634467, 0.345441, 1.2449, 0.386544,
+            0.0925203, 0.115997, 0.53968, 0.289536, 0.641155, 0.340034, 1.37958, 1.7276,
         ],
         linear: &[
-            0.208604, 0.345009, -0.066054, 0.00759599, 0.00861768, -0.0696554, 0.511063, -0.0247153,
+            0.611702,
+            0.819947,
+            -0.0716814,
+            -0.00270721,
+            0.0135098,
+            -0.0687357,
+            0.64437,
+            -0.00170817,
         ],
         hidden: &[],
         out: &[],
-        bias: 5.20667,
+        bias: 5.22208,
     },
     // domination
     Model {

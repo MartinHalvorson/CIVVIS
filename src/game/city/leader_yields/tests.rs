@@ -218,6 +218,17 @@ fn three_improved_stone_pay_ethiopia_nine_faith() {
 fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     let (mut g, capital, _) = two_cities("Ethiopia", 6);
     let center = g.cities[&capital].pos;
+    // Two improved Stone, which pay Ethiopia four Faith.
+    for pos in g.nbrs(center).into_iter().take(2) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.owner_city = Some(capital);
+        tile.resource = Some(crate::name!("stone"));
+        tile.improvement = Some(crate::name!("quarry"));
+        let owned = &mut g.cities.get_mut(&capital).unwrap().owned_tiles;
+        if !owned.contains(&pos) {
+            owned.push(pos);
+        }
+    }
     let flat_ground = g.city_yields(capital);
     let row = LeaderYields::Ethiopia;
     assert_eq!(
@@ -232,6 +243,19 @@ fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     let on_hills = g.city_yields(capital);
     assert!(on_hills.faith > 0.0);
     assert!(on_hills.science > flat_ground.science && on_hills.culture > flat_ground.culture);
+}
+
+/// civvis-t12-20261222T200205Z: "+2 from City Center" in Majapahit, Tuban and
+/// Jambi, and nothing in the cities off the shore.
+#[test]
+fn gitarjas_city_centers_beside_the_coast_pay_two_faith() {
+    let (mut g, capital, _) = two_cities("Indonesia", 6);
+    assert_eq!(flat(&g, LeaderYields::Gitarja, capital), all_six(0.0));
+    let before = g.city_yields(capital).faith;
+    let shore = g.nbrs(g.cities[&capital].pos)[0];
+    g.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+    assert_eq!(flat(&g, LeaderYields::Gitarja, capital).faith, 2.0);
+    assert_eq!(g.city_yields(capital).faith, before + 2.0);
 }
 
 #[test]
@@ -276,5 +300,31 @@ fn a_vietnamese_building_in_the_woods_pays_one_culture_in_every_era() {
         let mut ys = Yields::default();
         g.add_building_yields(&g.cities[&capital], &mut ys);
         assert_eq!(ys.culture, open.culture + 1.0, "world era {era}");
+    }
+}
+
+#[test]
+fn the_age_of_steam_pays_a_tenth_for_each_step_of_industry() {
+    let (mut g, capital, _) = two_cities("England", 6);
+    let row = LeaderYields::AgeOfSteam;
+    assert!(
+        g.leader_yields(0, row).is_none(),
+        "a simulated England is led by the other Victoria"
+    );
+    led_by(&mut g, "LEADER_VICTORIA_ALT");
+    assert!(g.leader_yields(0, row).is_some());
+    build(&mut g, capital, "industrial_zone", 0);
+    for (building, expected) in [
+        ("workshop", 10.0),
+        ("factory", 20.0),
+        ("oil_power_plant", 30.0),
+    ] {
+        g.cities
+            .get_mut(&capital)
+            .unwrap()
+            .buildings
+            .push(Name::new(building));
+        let paid = percent(&g, row, capital);
+        assert_eq!((paid.production, paid.total()), (expected, expected));
     }
 }

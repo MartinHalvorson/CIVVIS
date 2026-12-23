@@ -51,10 +51,12 @@ mod city_power;
 mod dedication_history;
 mod great_people;
 use great_people::*;
+mod great_commanders;
 mod great_people_used;
 mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
+mod previewed_cards;
 pub use native_builder_denials::BuilderWorkVerb;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
@@ -3726,7 +3728,10 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_promotions = refused_promotions_through(path, turn);
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
-    state.great_people_used = great_people_used::before(&raw, best_start);
+    let used = great_people_used::through(path, &raw, best_start);
+    state.great_people_used = great_people_used::names(&used);
+    state.great_people_used_at = great_people_used::places(&used);
+    state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
 }
@@ -5259,47 +5264,30 @@ fn blocked_production_from(
     out
 }
 
-/// Civilization VI grants Spies through civics and governments; cities cannot train them.
-///
-/// CIVVIS models Spies as ordinary units for standalone simulations, so keep that model
-/// intact and block the host-only mismatch only on reconstructed live boards.
+/// Keep the production block and the AI's count of remaining Spy slots in
+/// agreement, including for leaders who earn a slot outside the civic tree.
 fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>) {
-    // ★★★★ THE BLANKET BLOCK IS WHY THE SEAT HAS NEVER HELD A SPY, AND WITH
-    // IT THE WHOLE ESPIONAGE LAYER WAS DEAD.
-    //
-    // The block was a fair response to a real number — `UNIT_SPY` was the
-    // second most-requested production item in the fleet, 550 of 5,618 orders
-    // (9.8%), 84% refused as unplayable — but it treats "cannot right now" as
-    // "cannot ever". Civilization VI trains Spies in cities like any other
-    // unit (`Units.xml` gives `UNIT_SPY` a Cost of 225 and no purchase-only
-    // flag); what gates them is CAPACITY, and the refusals are what ordering
-    // past a full or unearned capacity looks like. Measured over twelve
-    // completed live games the seat finished holding the Diplomatic Service
-    // civic in **12 of 12** and fielded **zero** Spies, because this function
-    // refused every order before the host ever saw it.
-    //
-    // With `spy_capacity` on the wire the block becomes what it should always
-    // have been: refuse only when the empire is already at its limit. An older
-    // mod that cannot report capacity keeps the old unconditional behaviour,
-    // so this cannot loosen a bridge that has not been taught to measure it.
+    use crate::game::MIRRORED_SEAT;
+    // Each rebuild and sync replaces blocked_production with the host's
+    // current refusals before seating the Spies. Only add a capacity block.
+    // Removing a block here would undo an actual refusal in that city.
     let held = game
         .spies
         .values()
-        .filter(|spy| spy.owner == 0 && spy.captured_by.is_none())
+        .filter(|spy| spy.owner == MIRRORED_SEAT && spy.captured_by.is_none())
         .count() as i64;
-    let room = capacity.is_some_and(|capacity| held < capacity);
+    game.observed_spy_capacity = capacity.filter(|&limit| limit >= 0);
+    if game.observed_spy_capacity.is_some_and(|limit| held < limit) {
+        return;
+    }
+    // Older exports without a reliable limit keep the unconditional block.
     let spy = crate::game::Item::Unit {
         unit: crate::name!("spy"),
     };
     let key = crate::game::Game::production_block_key(&spy);
     let mut blocked = Arc::unwrap_or_clone(std::mem::take(&mut game.blocked_production));
-    for city in game.player_city_ids(0) {
-        let entry = blocked.entry(city).or_default();
-        if room {
-            entry.remove(&key);
-        } else {
-            entry.insert(key.clone());
-        }
+    for city in game.player_city_ids(MIRRORED_SEAT) {
+        blocked.entry(city).or_default().insert(key.clone());
     }
     // Replacing rather than mutating directly also invalidates a previously cached menu.
     game.replace_blocked_production(blocked);
@@ -6109,49 +6097,6 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         }
         format!("{:+.0}%", 100.0 * (ours - theirs) / theirs)
     };
-    // ★★★★★ A DRIFT THAT CANNOT NAME ITS OWN CAUSE GETS RE-INVESTIGATED FOREVER.
-    //
-    // The single largest term is known, expected, and has nothing to do with the
-    // reconstruction being wrong: **CIVVIS's civilization abilities are not
-    // Civilization VI's**. `data/civs.json` gives eleven civs a flat
-    // `city_science` and many more a flat `city_culture`/`city_gold` — Arabia's
-    // entry reads "House of Wisdom: +1 science and +1 faith in every city", where
-    // the real ability is a Madrasa/religion effect granting no flat per-city
-    // yield. So a mirrored seat plays a different civilization from the one the
-    // game dealt, by exactly `effect x cities`.
-    //
-    // Measured on run civvis-20260802T064240Z (Arabia, 4-5 cities): science ran
-    // **+18% median** while culture sat at **-0%** — the palace double-pay having
-    // been fixed — and the absolute gap was +3.2 to +3.6 against `city_science: 1`
-    // across four cities. That is the whole residual.
-    //
-    // ⚠ Reported, NOT silently subtracted. The gap is real: CIVVIS is planning on
-    // yields the game will not pay it, and hiding that would be the same class of
-    // error as the instruments this file exists to repair. What changes is that a
-    // reader can now tell the KNOWN offset from a NEW defect at a glance, which is
-    // the difference between a number and a shrug.
-    //
-    // Fixing the underlying data moves `Rules::source_fingerprint`, which only the
-    // pin in `src/rules/tests.rs` reads (checked 2026-11-29, #6141: no ledger or tool
-    // refuses a game on it). Until the data is fixed, this line is how the cost
-    // stays visible.
-    let cities = game.cities.values().filter(|city| city.owner == 0).count() as f64;
-    let civ_science = game.civ_effect(0, "city_science") * cities;
-    let civ_culture = game.civ_effect(0, "city_culture") * cities;
-    let attributed = if civ_science > 0.0 || civ_culture > 0.0 {
-        format!(
-            "; of which civ ability {} accounts for science {:+.1} culture {:+.1} over {} cities",
-            game.players
-                .get(0)
-                .map(|player| player.civ.as_str())
-                .unwrap_or("?"),
-            civ_science,
-            civ_culture,
-            cities as u32,
-        )
-    } else {
-        String::new()
-    };
     // Omitted rather than printed as 0.0/x when no city reported a figure, so an
     // older mod is silent here instead of claiming a 100% drift.
     let production_part = match host_production.filter(|value| *value > 0.0) {
@@ -6164,7 +6109,7 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         None => String::new(),
     };
     Some(format!(
-        "economy civ6/civvis science {:.1}/{:.1} {} culture {:.1}/{:.1} {}{}{}{}{}",
+        "economy civ6/civvis science {:.1}/{:.1} {} culture {:.1}/{:.1} {}{}{}{}",
         science_host,
         science,
         pct(science, science_host),
@@ -6172,7 +6117,6 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         culture,
         pct(culture, culture_host),
         production_part,
-        attributed,
         host_amenity_report(state),
         host_envoy_report(state),
     ))
@@ -7529,8 +7473,10 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("host_levies", BOTH, step_host_levies),
             ("host_war_types", BOTH, step_host_war_types),
             ("rival_wars", BOTH, step_rival_wars),
+            ("previewed_cards", BOTH, previewed_cards::apply),
             ("great_person_points", BOTH, step_great_person_points),
             ("great_people_used", BOTH, great_people_used::apply),
+            ("great_commanders", BOTH, great_commanders::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),
             ("player_ages", BOTH, step_player_ages),
             ("host_congress", BOTH, step_host_congress),

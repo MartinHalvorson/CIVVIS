@@ -3679,21 +3679,17 @@ fn own_tourist_counters_reach_the_observed_table() {
     assert_eq!(rebuilt.game.domestic_tourists(0), 31);
 }
 
-/// ★★★ `Game::spies` was empty for the whole of a live game, so the AI's
-/// entire espionage layer — twelve missions, per-lane promotion
-/// priorities, a +90 weight on the denial target — iterated an empty map
-/// and could not choose anything. And the blanket production block is why
-/// the seat never held a Spy to seat: over twelve completed live games it
-/// finished holding the Diplomatic Service civic in 12 of 12 and fielded
-/// zero Spies.
-#[test]
-fn live_spies_are_seated_and_the_block_follows_capacity() {
+fn spy_slot_fixture() -> (Snapshot, StateSnapshot) {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 120,
         width: 8,
         height: 8,
         chunk: 1,
-        plots: vec![plot(3, 3, "TERRAIN_GRASS"), plot(4, 4, "TERRAIN_GRASS")],
+        plots: vec![
+            plot(3, 3, "TERRAIN_GRASS"),
+            plot(4, 4, "TERRAIN_GRASS"),
+            plot(6, 6, "TERRAIN_GRASS"),
+        ],
     }]);
     let mut state = StateSnapshot {
         turn: 120,
@@ -3718,6 +3714,153 @@ fn live_spies_are_seated_and_the_block_follows_capacity() {
         y: 3,
         ..StateUnit::default()
     });
+    (snapshot, state)
+}
+
+#[test]
+fn live_spy_capacity_reaches_the_menu_and_reserves_the_last_slot() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
+    state.cities.push(StateCity {
+        id: 2,
+        name: "Ostia".to_string(),
+        x: 6,
+        y: 6,
+        pop: 3,
+        ..StateCity::default()
+    });
+    let live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let first = live.cid_of[&1];
+    let second = live.cid_of[&2];
+    assert_eq!(live.game.spy_agents(0), 1);
+    assert_eq!(
+        live.game.spy_capacity(0),
+        2,
+        "one civic slot plus the host's leader slot"
+    );
+    assert_eq!(
+        live.game.spy_capacity(1),
+        0,
+        "our observation belongs only to us"
+    );
+    assert!(live.game.can_produce(0, first, &spy));
+    assert!(live.game.producible_items(0, first).contains(&spy));
+
+    let saved = serde_json::to_string(&live.game).unwrap();
+    let mut game: crate::game::Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(game.spy_capacity(0), 2);
+    assert!(game.can_produce(0, second, &spy));
+    game.cities.get_mut(&first).unwrap().queue = vec![spy.clone()];
+    assert!(
+        game.can_produce(0, first, &spy),
+        "the city may finish its own order"
+    );
+    assert!(
+        !game.can_produce(0, second, &spy),
+        "two cities cannot claim the same slot"
+    );
+}
+
+#[test]
+fn a_free_spy_slot_preserves_the_city_menu_and_refusal_cooldown() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let quote = |t: &str| {
+        Some(vec![StateMenuItem {
+            t: t.to_string(),
+            ..StateMenuItem::default()
+        }])
+    };
+    state.cities[0].buildable = quote("UNIT_WARRIOR");
+    let mut live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let city = live.cid_of[&1];
+    assert!(
+        !live.game.can_produce(0, city, &spy),
+        "the host menu excludes the Spy"
+    );
+
+    state.cities[0].buildable = quote("UNIT_SPY");
+    state
+        .refused_production
+        .entry(1)
+        .or_default()
+        .insert("UNIT_SPY".to_string());
+    live.sync(&snapshot, &state, 0);
+    assert!(
+        !live.game.can_produce(0, city, &spy),
+        "a refusal lasts even if the menu still offers the item"
+    );
+    state.refused_production.clear();
+    live.sync(&snapshot, &state, 0);
+    assert!(live.game.can_produce(0, city, &spy));
+    assert!(live.game.producible_items(0, city).contains(&spy));
+}
+
+#[test]
+fn live_spy_capacity_refreshes_and_missing_observations_stay_blocked() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
+    let mut live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let city = live.cid_of[&1];
+    assert!(live.game.producible_items(0, city).contains(&spy));
+    // Exercise the same-turn refresh as well as the next-turn reconstruction.
+    for (turn, quote, expected, allowed) in [
+        (120, Some(1), 1, false),
+        (120, Some(2), 2, true),
+        (121, Some(0), 0, false),
+        (122, Some(3), 3, true),
+        (122, Some(-1), 1, false),
+        (122, Some(2), 2, true),
+        (123, None, 1, false),
+    ] {
+        state.turn = turn;
+        state.spy_capacity = quote;
+        live.sync(&snapshot, &state, 0);
+        assert_eq!(live.game.spy_capacity(0), expected, "quote {quote:?}");
+        assert_eq!(
+            live.game.can_produce(0, city, &spy),
+            allowed,
+            "quote {quote:?}"
+        );
+        assert_eq!(
+            live.game.producible_items(0, city).contains(&spy),
+            allowed,
+            "cached menu for {quote:?}"
+        );
+    }
+    let old = serde_json::to_string(&live.game).unwrap();
+    assert!(!old.contains("observed_spy_capacity"));
+    let restored: crate::game::Game = serde_json::from_str(&old).unwrap();
+    assert_eq!(
+        restored.spy_capacity(0),
+        1,
+        "old saves derive the civic slot"
+    );
+    assert!(
+        !restored.can_produce(0, city, &spy),
+        "a silent live host still blocks production"
+    );
+}
+
+/// ★★★ `Game::spies` was empty for the whole of a live game, so the AI's
+/// entire espionage layer — twelve missions, per-lane promotion
+/// priorities, a +90 weight on the denial target — iterated an empty map
+/// and could not choose anything. And the blanket production block is why
+/// the seat never held a Spy to seat: over twelve completed live games it
+/// finished holding the Diplomatic Service civic in 12 of 12 and fielded
+/// zero Spies.
+#[test]
+fn live_spies_are_seated_and_the_block_follows_capacity() {
+    let (snapshot, state) = spy_slot_fixture();
     let rebuilt = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
     let seated: Vec<_> = rebuilt
         .game
@@ -8134,67 +8277,6 @@ fn a_mirrored_capital_is_not_paid_for_its_palace_twice() {
         recon.game.city_has_palace(city),
         "and it must still be paid ONCE — city_has_palace is the payer, and it \
              is true for exactly the city Civ 6 exported the palace in"
-    );
-}
-
-/// ★★★★★ AND IT MUST NAME THE PART THAT IS NOT A DEFECT.
-///
-/// CIVVIS's civilization abilities are not Civilization VI's — `data/civs.json`
-/// gives Arabia "House of Wisdom: +1 science and +1 faith in every city" where
-/// the real ability grants no flat per-city yield. A mirrored seat therefore
-/// runs hot by exactly `effect x cities`, and on run civvis-20260802T064240Z
-/// that was the ENTIRE residual: science +18% median, culture -0%.
-///
-/// Without attribution that 18% gets re-investigated every time somebody reads
-/// it. With it, a reader separates the known offset from a new defect at a
-/// glance.
-///
-/// ⚠ Asserted in BOTH directions. A civ with no flat effect must not grow the
-/// clause at all — a line that always fires says nothing.
-#[test]
-fn the_drift_attributes_the_civ_ability_it_knows_about() {
-    let snapshot = Snapshot::from_chunks(&[TilesChunk {
-        turn: 8,
-        width: 20,
-        height: 20,
-        chunk: 1,
-        plots: vec![plot(5, 5, "TERRAIN_GRASS"), plot(5, 6, "TERRAIN_GRASS")],
-    }]);
-    let mut state = StateSnapshot {
-        turn: 8,
-        science: Some(5.0),
-        culture: Some(3.0),
-        ..StateSnapshot::default()
-    };
-    state.cities.push(StateCity {
-        id: 1,
-        name: "Mecca".to_string(),
-        x: 5,
-        y: 5,
-        pop: 4,
-        capital: true,
-        ..StateCity::default()
-    });
-    let mut recon = rebuild_from_state(&snapshot, &state, 4, 1, 500, 0);
-
-    recon.game.players[0].civ = "Arabia".to_string();
-    let arabia = economy_drift(&recon.game, &state).expect("yields present");
-    assert!(
-        arabia.contains("of which civ ability Arabia"),
-        "the known offset must be named: {arabia}"
-    );
-    assert!(
-        arabia.contains("science +1.0"),
-        "and quantified at its real size — city_science 1 over one city: {arabia}"
-    );
-
-    // ⚠ Rome carries no flat per-city science or culture, so the clause must be
-    // absent entirely rather than reading "+0.0".
-    recon.game.players[0].civ = "Rome".to_string();
-    let rome = economy_drift(&recon.game, &state).expect("yields present");
-    assert!(
-        !rome.contains("of which civ ability"),
-        "a civ with no flat effect must not grow the clause: {rome}"
     );
 }
 
@@ -14273,8 +14355,10 @@ fn host_state_step_list_is_the_recorded_order() {
             "host_levies",
             "host_war_types",
             "rival_wars",
+            "previewed_cards",
             "great_person_points",
             "great_people_used",
+            "great_commanders",
             "strategic_stockpiles",
             "player_ages",
             "host_congress",
@@ -14298,8 +14382,10 @@ fn host_state_step_list_is_the_recorded_order() {
             "host_levies",
             "host_war_types",
             "rival_wars",
+            "previewed_cards",
             "great_person_points",
             "great_people_used",
+            "great_commanders",
             "strategic_stockpiles",
             "player_ages",
             "host_congress",

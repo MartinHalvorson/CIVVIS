@@ -3469,7 +3469,20 @@ RUST_TEST_RETRY_LIMIT = 3
 #: single-threaded in 178-188 s, after a 3.1-minute compile, with 15 of 16 cores
 #: idle. CI runs the same suite in parallel (nextest); a test that misses a
 #: wall-clock bound under the load still gets ``run_rust_tests``'s isolated retry.
-SHARED_HOST_RUST_TEST_ENV = {"RUST_TEST_THREADS": "1"}
+#:
+#: The compile before them is held to three jobs there and built as CI builds it
+#: (`.github/workflows/tests.yml`: no LTO across the crate's own codegen units,
+#: nothing kept for a next build, because there is none: ten publications of ten
+#: compiled once). Measured on mbp-m5-pro-64 (2026-12-23), three jobs both ways:
+#: 1,728 CPU seconds against 2,411, and 0.75 GB against 4.4. On every core it had
+#: pushed the host past its CPU limit, which parks the games: a median 390 of a
+#: 10,000-game batch lost to each publication, over seven.
+SHARED_HOST_RUST_TEST_ENV = {
+    "RUST_TEST_THREADS": "1",
+    "CARGO_BUILD_JOBS": "3",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_PROFILE_CI_LTO": "off",
+}
 FAILED_TEST = re.compile(r"^test (\S+) \.\.\. FAILED$", re.MULTILINE)
 
 
@@ -3557,8 +3570,13 @@ def validate_publication(state_root: Path, state_pathname: Path, state: dict[str
             continue
         log_path = batch_directory(state_root, state["current"]) / "logs" / f"{name}.log"
         if command is None:
-            publication["validation_retried"] = run_rust_tests(
-                worktree, description=description, env=env or {}, log_path=log_path)
+            try:
+                publication["validation_retried"] = run_rust_tests(
+                    worktree, description=description, env=env or {}, log_path=log_path)
+            except SchedulerError:
+                publication["rust_tests_failed"] = True
+                atomic_json(state_pathname, state)
+                raise
         else:
             run_checked(command, cwd=worktree, description=description, env=env,
                         log_path=log_path)
@@ -3610,6 +3628,28 @@ def refresh_plans(worktree: Path, batches: Path) -> None:
         else:
             path.write_bytes(held)
         print(f"{utc_now()} the batch's plans were not refreshed: {error}", flush=True)
+
+
+def retry_on_latest_main(worktree: Path, publication: dict[str, Any]) -> None:
+    """Take the latest main into a publication whose Rust tests failed.
+
+    A batch that switches a gene can break a test that took the old default
+    genome for granted. The fix lands on main, and until 2026-12-23 every
+    retry tested the main the task was claimed on, so none could pass. The
+    generated files go back to that main first: the caller writes them again.
+    """
+    run_checked(["git", "fetch", "origin", "main"], cwd=worktree, description="fetch main")
+    if run_checked(["git", "rev-list", "--count", "HEAD..FETCH_HEAD"], cwd=worktree,
+                   description="compare with main").stdout.strip() == "0":
+        return
+    run_checked(["git", "checkout", "HEAD", "--", *PUBLICATION_WRITTEN_FILES], cwd=worktree,
+                description="put back the generated files")
+    run_checked(["git", "merge", "--no-edit", "-m", "Merge main into the publication",
+                 "-m", f"Computer: {publication.get('computer') or computer_name()}",
+                 "FETCH_HEAD"], cwd=worktree, description="merge main")
+    publication.pop("rust_tests_failed")
+    print(f"{utc_now()} the Rust tests failed on an older main; trying again on the latest",
+          flush=True)
 
 
 def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any],
@@ -3741,6 +3781,9 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         raise SchedulerError(f"publication worktree is missing: {worktree}")
 
     if stage == "claimed":
+        if publication.get("rust_tests_failed"):
+            retry_on_latest_main(worktree, publication)
+            atomic_json(state_pathname, state)
         target = worktree / report
         target.parent.mkdir(parents=True, exist_ok=True)
         generated = list(PUBLICATION_WRITTEN_FILES)

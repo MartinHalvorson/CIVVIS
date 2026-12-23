@@ -138,6 +138,44 @@ BOX_JS = """(() => {
           wide: document.documentElement.scrollWidth, tall: document.documentElement.scrollHeight};
 })()"""
 
+#: Each row of the standings: its civ's name, the room it has, whether it is cut.
+NAMES_JS = """[...document.querySelectorAll('#playerhud [data-hud-col=civ][data-hud-action=capital]')]
+  .filter(cell => cell.offsetWidth).map(cell => {
+    const name = cell.querySelector('.diplomacy-civ');
+    return {name: name.textContent.trim(), wide: cell.clientWidth, cut: name.scrollWidth > name.clientWidth + 1};
+  })"""
+
+#: The world ends, won by the first of its civs, and what the result card shows of it.
+END_JS = """(async () => {
+  const before = state, majors = state.players.filter(player => !player.is_minor && !player.is_barbarian);
+  render({...state, winner: majors[0].id, winners: [majors[0].id], victory_type: 'science', paused: true, supervised: false});
+  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const box = part => { const at = part.getBoundingClientRect(); return [at.left, at.top, at.right, at.bottom].map(Math.round); };
+  const card = document.getElementById('winner'), table = card.querySelector('.final-standings');
+  const closest = shows(card.querySelector('thead .final-closest'), table);
+  // A long game's figures run to five digits, and scroll the table at every size.
+  for (const figure of table.querySelectorAll('.final-stat b')) figure.textContent = '12345';
+  const rows = [...table.querySelectorAll('tbody tr')], heads = [...table.querySelectorAll('thead th')];
+  function shows(part, whole) { const at = box(part), over = box(whole); return part.offsetWidth > 0 && at[0] >= over[0] && at[2] <= over[2]; }
+  const out = {civs: majors.length, card: box(card), map: box(document.getElementById('maparea')), scrolls: card.scrollHeight > card.clientHeight,
+    down: table.scrollHeight - table.clientHeight, across: table.scrollWidth - table.clientWidth, closest};
+  // The same at either end of the table's own scroll.
+  out.ends = [0, 9999].map(to => { table.scrollLeft = to;
+    return {score: heads.at(-1).textContent === 'Score' && rows.every(row => shows(row.lastElementChild, table)),
+            civ: rows.every(row => shows(row.querySelector('.final-jersey'), table)),
+            player: rows.every(row => [...row.querySelectorAll('.final-player, .final-name')].filter(name => name.offsetWidth).length === 1)}; });
+  render(before);
+  return {...out, gone: !card.offsetWidth};
+})()"""
+
+#: The turn box with the standings pulled down to 106 px, the Debugger's one row.
+TURN_BOX_JS = """(() => {
+  document.getElementById('maparea').style.setProperty('--player-hud-height', '106px');
+  const plate = document.querySelector('#playerhud .victory-turn');
+  const ends = selector => { const at = plate.querySelector(selector).getBoundingClientRect(); return [at.top, at.bottom]; };
+  return {room: plate.clientHeight, lists: plate.scrollHeight, age: ends('.turn-era'), turn: ends('.turn-count')};
+})()"""
+
 
 class OnAPhone(first_frame.Drawn):
     """One phone: the page is opened on it once and worked by touch. No engine
@@ -198,6 +236,30 @@ class OnAPhone(first_frame.Drawn):
         # The last one goes by the button that brought it.
         self.assertEqual(self.tap(button), self.before)
 
+    def test_the_standings_name_their_civs(self):
+        button = '.phone-button[data-phone-sheet="players"]'
+        self.assertEqual(self.tap(button)["pressed"], ["players"])
+        rows = self.visits.dev.evaluate(NAMES_JS)
+        self.assertGreaterEqual(len(rows), 2, rows)
+        # Nine letters is Byzantium; a longer one may end in an ellipsis.
+        self.assertEqual([row for row in rows if row["cut"] and len(row["name"]) <= 9], [], "names cut short")
+        self.assertEqual([row for row in rows if row["wide"] < 60], [], "no room for a name")
+        self.assertEqual(self.tap(button), self.before)
+
+    def test_the_result_names_every_player_beside_their_score(self):
+        # The score, which the rows are ordered by, was the last of fifteen
+        # columns and off the screen; on its side the card's top was too.
+        end = self.visits.dev.evaluate(END_JS)
+        self.assertGreaterEqual(end["civs"], 2)
+        self.assertGreater(end["across"], 0, f"wide enough to scroll: {end}")
+        self.assertEqual(end["ends"], [{"score": True, "civ": True, "player": True}] * 2, end)
+        if self.wide >= 390:
+            self.assertTrue(end["closest"], f"the closest victory's heading is cut: {end}")
+        self.assertGreaterEqual(end["card"][1], end["map"][1], "the card starts on the screen")
+        self.assertLessEqual(end["card"][3], end["map"][3], "and ends on it")
+        self.assertLessEqual(end["down"], 1, "one thing to scroll down, not two")
+        self.assertTrue(end["gone"], "and goes with the result")
+
     def test_the_deck_lies_between_the_bars_and_shares_the_ground(self):
         self.tap('.phone-button[data-phone-sheet="players"]')
         up = self.tap("#paneltoggle")
@@ -218,6 +280,25 @@ class OnItsSide(OnAPhone):
 
 class TheSmallest(OnAPhone):
     phone = (320, 568)
+
+
+class AShortTurnBox(first_frame.Drawn):
+    """The standings can be shorter than what the turn box beside them lists:
+    the AI Debugger's one row, or a panel pulled short. The turn's numeral
+    stood on top of the age there, at every width."""
+
+    def test_the_age_stands_clear_of_the_turn(self):
+        dev = self.visits.dev
+        dev.call("Emulation.setDeviceMetricsOverride",
+                 {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        self.addCleanup(dev.call, "Emulation.clearDeviceMetricsOverride")
+        seen = self.visits.visit()
+        if not (seen["handed"] and seen["drawn"]):
+            raise unittest.SkipTest("the page drew nothing from the live lane's world")
+        box = dev.evaluate(TURN_BOX_JS)
+        self.assertLess(box["room"], box["lists"], f"the box is shorter than its list: {box}")
+        self.assertGreaterEqual(box["age"][1] - box["age"][0], 14, f"the age keeps its line: {box}")
+        self.assertLessEqual(box["age"][1], box["turn"][0] + 1, f"and the turn starts under it: {box}")
 
 
 def tearDownModule():

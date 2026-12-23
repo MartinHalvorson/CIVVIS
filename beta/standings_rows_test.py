@@ -145,6 +145,7 @@ const namedTableInPlay = () => true;
 const playerHudColumnBias = () => { did.push("read bias"); return 1; };
 const widestPlayerHudText = cells => { did.push(`read ${cells[0].textContent}`); return 40; };
 const syncPlayerHudColumns = () => did.push("tracks");
+const bumpResponsiveTypeEpoch = () => did.push("sizes forgotten");
 """
 
     def test_no_reading_follows_a_floor(self):
@@ -156,7 +157,7 @@ const syncPlayerHudColumns = () => did.push("tracks");
         self.assertEqual((out["first"], out["again"]), (True, False))
         self.assertEqual(out["firstDid"], [
             "read bias", "read +12", "read TouristTrap", "read 1286",
-            "write --hud-player-min", "write --hud-elo-min", "write --hud-ident-num-min", "tracks"])
+            "write --hud-player-min", "write --hud-elo-min", "write --hud-ident-num-min", "sizes forgotten", "tracks"])
         # A table that says what it said writes nothing.
         self.assertEqual(out["againDid"], ["read bias"])
 
@@ -196,6 +197,7 @@ class TheKeyIsTheTablesContent(unittest.TestCase):
             "    getBoundingClientRect() { return {width: this.textContent.length * 10}; } }) };\n"
             "const syncRatedPlayerFloors = () => false;\n"
             "const syncPlayerHudColumns = () => { colSyncs++; };\n"
+            "const bumpResponsiveTypeEpoch = () => {};\n"
             "const playerHudColumnBias = () => 1;\n"
             + probe_block + "\n"
             "const origWidest = widestPlayerHudText;\n"

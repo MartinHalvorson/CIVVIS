@@ -895,10 +895,10 @@ Two genes now read the lobby:
 
 - `campus-before-the-army-2` stands aside when Diplomacy is open and there are
   four or more majors.
-- `adaptive-early-victory` opens on Science in a lobby of four or more majors
-  with Diplomacy closed, whether or not Religion is open. It opened on the
-  Prophet race there when `religion-lane-hands-over` was on, and on nothing
-  when it was off, as in the default genome.
+- `adaptive-early-victory` opened on Science in a lobby of four or more majors
+  with Diplomacy closed. It had opened on nothing there in the default genome.
+  Since 2026-12-23 it opens on Religion or Culture instead: see the end of this
+  section.
 
 Both rules were played before they shipped, each over 1,800 games of the
 default genome with half the seats on each side of the rule, drawn by
@@ -967,3 +967,86 @@ correlation is 0.001, and the few that do repeat all involve
 target gains an unassigned seat +0.3 points (standard error 0.7). Choosing
 genes one at a time, for every target at once, loses nothing that can be
 measured.
+
+### The Statue's city is a weak one, and a trade route feeds it (2026-12-23)
+
+The Statue of Liberty needs a Harbor beside its coast tile, so the city that can
+build it is seldom a strong one. In 60 live Deity games (2026-12-04 to 12-23) it
+made a median 22 Production, fourth of nine cities, and spent 21 turns on the
+Statue. A route pays its Production to the city it starts from. The seat ran 5
+to 6 routes and none started there.
+
+`statue-city-starts-the-routes` starts them there while a wonder that pays
+Diplomatic points is being built. Paired maps at Deity, every victory open,
+against the field calibrated to stock Civilization VI
+(`docs/CHEAT_SCALE.md`):
+
+| 800 maps, seeds 905551000 to 905551799 | Without | With |
+|---|---:|---:|
+| Games won | 441 (55.1%) | 499 (62.4%), z +6.3 |
+| The city's Production on the Statue | 18.4 | 23.0 |
+| Turns spent on the Statue | 26.6 | 21.9 |
+| Lost to a rival's Science victory | 348 | 291 |
+
+An idle Trader elsewhere transfers to the city first and loses the rest of its
+turn: `TELEPORT_TO_CITY` in the live game, `Action::TransferTrader` in the
+engine.
+
+### Which victory a free seat opens on (2026-12-23)
+
+The test above compared Science with no assigned race. It did not compare
+Science with the other victories. These tables do: the default genome of
+2026-12-23, `production-first` on, 107 games a lobby, six players at Prince,
+each seat's victory drawn at random (win rate, standard error 2 to 4 points):
+
+| Seat | Every victory open | Diplomacy closed | Diplomacy and Religion closed |
+|---|---:|---:|---:|
+| Assigned Culture | 19.7% | **24.6%** | **30.1%** |
+| Assigned Religion | 10.5% | 17.9% | 16.1% |
+| Assigned Science | 9.3% | 12.7% | 14.7% |
+| Assigned Diplomacy | 21.2% | 15.9% | 11.1% |
+| Free | 22.3% | 10.1% | 10.7% |
+
+A free seat did worst in the lobbies where it opened on Science. Religion
+depends on who else is in the race. In four-player games with Diplomacy closed
+(`production-first` still off), a seat alone in it won 83% and one with a single
+competitor 12%.
+
+A free seat now opens on:
+
+1. Diplomacy, wherever it is open.
+2. Culture, with five or more civilizations and no difficulty bonus in play.
+3. Religion. It leaves for the next one on this list if its race is lost, or if
+   between turns 50 and 100 (Online) a rival it has met follows a faith of its
+   own and no rival follows ours. It used to need `religion-lane-hands-over`.
+4. Culture, with no difficulty bonus in play or with Science closed.
+5. Science, with four or more civilizations.
+
+Above Prince the order follows the Elo tables: six players with Diplomacy closed,
+the Religion agent wins 48% at Emperor and 43% at Immortal, against 34% and 19%
+for a free seat, while the Culture agent falls behind.
+
+`production-first` turned every free seat to Science at turn 120. A seat that
+opened on Religion or Culture now keeps it.
+
+Played at the same tables, with the pool of `strategy_elo` around them and
+Diplomacy closed, Prince:
+
+| Players | Before | Religion first | Culture first |
+|---|---:|---:|---:|
+| 4 | 13 of 49 | **21 of 48** | 17 of 47 |
+| 6 | 9 of 60 | 14 of 59 | **19 of 59** |
+
+On the genome before `production-first`, the new rule against the old one:
+
+| Lobby | New | Old | |
+|---|---:|---:|---|
+| 2 players, Diplomacy closed | 57 of 67 | 40 of 72 | z +4.0 |
+| 3 players, Diplomacy closed | 43 of 63 | 17 of 68 | z +5.5 |
+| 4 players, Diplomacy closed | 67 of 117 | 25 of 122 | z +6.3 |
+| 6 players, Diplomacy closed | 36 of 121 | 24 of 127 | z +2.0 |
+| 6 players, Diplomacy and Religion closed | 45 of 128 | 31 of 134 | z +2.2 |
+| 4 players, every victory open, opening on Religion | 38 of 115 | 53 of 119 | z -1.8, not shipped |
+
+Staying in a contested race was tried too: on 55 four-player maps the seat won
+31 when it could leave and 27 when it could not.

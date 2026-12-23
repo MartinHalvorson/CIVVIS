@@ -7,19 +7,31 @@ everything fairly efficiently. towards the end of the game we will want to
 focus on specific victory conditions certainly, but prod maxxing earlier on."*
 
 `ProdMaxxer` (`foundry` in `strategies::ROSTER`) is that agent: the deployment
-genome with one gene of its own, `production-first`
+genome with the gene `production-first`
 (`src/ai/advanced/production_first.rs`). Until turn 120 of an Online game it
-treats every build as an investment. Then it turns to Science.
+treats every build as an investment. Then it turns to Science, and invests in
+that.
+
+**The deployment genome plays the gene too, since 2026-12-23.** The 10,000-game
+batch `20261223T141447Z-4213` priced the first version at +3.4 points of win
+rate over 14,934 seats (z 9.4) and switched it on. From then on `jack` and
+`foundry` are one player with two names. Everywhere below, `jack` is the
+deployment genome as it was before, without the gene.
 
 ## What it does
 
 | Part | The rule | Setting |
 | --- | --- | --- |
-| Queues | A safe city with an empty queue builds whatever pays for itself soonest, all yields counted in Production | payback within 40 turns |
-| Builders | One is trained when the bare tiles citizens already work would pay it back | within 12 turns |
+| Queues | A safe city with an empty queue builds whatever pays for itself soonest, all yields counted in Production, the whole game | payback within 40 turns |
+| Learning | What a point of Science or Culture counts in that sum | 0.3 to turn 50, 0.6 to turn 120, 1.2 after |
+| Builders | One is trained, ahead of any Settler, when the bare tiles citizens already work would pay it back | within 20 turns |
+| Builders' work | Each does the run of up to three jobs that adds the most a turn, walking included | |
 | Research | Once Construction is in: Apprenticeship, Education, Industrialization | |
 | Citizens | Each city's governor leans on Production | +0.4 a point |
-| Victory | On turn 120 a seat that chose its own lane turns to Science | 48% of the clock |
+| Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion or Culture (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
+
+Builders, research and citizens go back to the shared controller on turn 120.
+Queues go back too in a seat assigned a lane other than Science.
 
 Turns are Online's; costs double at Standard and so do the paybacks.
 
@@ -53,33 +65,114 @@ and what it went into, so a change that only moves spending shows as that.
 
 ## What it measured
 
-The finished agent against `jack`, on maps no setting was chosen on. Six
-players (three seats each), Online speed, every victory open, 48 maps and 96
-games:
+The agent as it stands against `jack`: six players (three seats each), Online
+speed, every victory open, 96 maps and 192 games, all drawn after every setting
+was fixed.
 
-| Turn | `jack` Production | ProdMaxxer | Difference | Total so far | Science |
-| --- | --- | --- | --- | --- | --- |
-| 50 | 38.0 | 37.6 | -1% (z -1.2) | +0% | +18% |
-| 80 | 89.7 | 97.0 | +8% (z 6.8) | +4% | +12% |
-| 100 | 143.8 | 164.1 | +14% (z 8.4) | +6% | +11% |
-| 120 | 215.6 | 272.3 | +26% (z 13.2) | +13% | +10% |
-| 140 | 292.2 | 357.3 | +22% (z 11.5) | +18% | +20% |
-| 160 | 356.8 | 426.2 | +19% (z 12.7) | +18% | +41% |
+| Turn | `jack` Production | ProdMaxxer | Difference | Total so far | Science | Cities |
+| --- | --- | --- | --- | --- | --- | --- |
+| 35 | 21.4 | 21.7 | +1% (z 2.5) | +1% | +1% | 0% |
+| 50 | 35.9 | 37.4 | +4% (z 5.5) | +2% | 0% | -3% |
+| 65 | 56.5 | 62.4 | +10% (z 10.8) | +4% | +5% | -3% |
+| 80 | 85.4 | 98.4 | +15% (z 13.2) | +8% | +7% | -3% |
+| 100 | 136.8 | 162.4 | +19% (z 14.0) | +12% | +8% | -3% |
+| 120 | 203.3 | 273.2 | +34% (z 22.8) | +19% | +12% | -1% |
+| 140 | 283.8 | 364.8 | +29% (z 20.7) | +24% | +27% | -1% |
+| 160 | 347.3 | 453.3 | +31% (z 19.2) | +25% | +47% | 0% |
 
-| Games | ProdMaxxer | `jack` | z over 48 maps |
+| Games | ProdMaxxer | `jack` | z over maps |
 | --- | --- | --- | --- |
-| Six players | **62**, all by Science | 34 (27 Diplomatic, 7 Science) | 3.3 |
-| Duels | **60** (46 Science, 13 Religious, 1 Culture) | 36 | 3.6 |
+| Six players, 96 maps | **136**, all by Science | 56 (39 Diplomatic, 17 Science) | 6.5 |
+| Duels, 48 maps | **68** (60 Science, 8 Religious) | 28 (14 Religious, 12 Science, 2 Culture) | 5.8 |
 
-**Where the lead comes from.** By turn 120 it has 4.7 Workshops to 3.5 and 2.7
-Factories to 1.2. It pays for them out of its army (26% less spent by turn 80)
-and its Settlers (10% less), so it holds 5% fewer cities at turn 100 and as
-many by turn 160. No seat of either agent was eliminated in these games.
+Half of the six-player maps and all the duels were played before the Builders'
+list of jobs was kept for a turn at a time. On 96 other maps that made no
+difference to Production at any turn to 100 and 1% at 120 (z -1.7).
 
-**What it does not do.** It is no faster than `jack` through turn 50. The first
-fifty turns go to Settlers and the first Builders in both, and nothing tried
-below moved them. It has not been rated yet, and it is not a live candidate:
-these are games against `jack` on this simulator.
+**It is not the best agent at a mixed table.** Six different agents, one seat
+each, 24 maps and 144 games, every victory open: `holy` won 44 by Religion,
+`tourist` 43 by Culture, `jack` 16, ProdMaxxer 15, `swing` 13 and `moonshot` 13.
+ProdMaxxer made the most Production by far, 461 a turn at turn 160 to 350 for
+`jack`, but its Science victory comes about turn 190 and the two leaders finish
+about turn 168. On the same maps, turning to another victory at turn 120 won:
+
+| Victory at turn 120 | Wins in 144 |
+| --- | --- |
+| Culture | 22 |
+| Science (kept) | 15 |
+| Diplomacy | 9 |
+| Whatever the seat had chosen itself | 8 |
+
+Culture against Science is within chance (z about 1.2), so nothing was changed
+on it. It is the first thing to try next.
+
+**Where the lead comes from.** At first from Builders: by turn 50 a seat has
+used 6.2 charges to 4.8 and its citizens work 5.0 improved tiles to 3.8, for the
+same turns walked. Then from industry: by turn 120 it has 4.8 Workshops to 3.2 and
+2.7 Factories to 1.1. It pays for them out of its army (22% less spent by turn
+80) and its Settlers (6% less). No seat of either agent was eliminated.
+
+**How much is wasted.** Next to nothing, by either agent. Of all the Production
+made, the share that went into a build was 99.8% by turn 50, 99.3% by turn 120
+(`jack` 99.7%) and 99.9% by turn 160.
+
+**What it costs.** About 4% more processor time a game than without the
+Builders' rule.
+
+## What the third pass changed
+
+The first two passes changed what was queued and left the first fifty turns
+level with `jack`. A count of what Builders did with their turns showed why: by
+turn 50 a seat's Builders had walked 17 turns to use 5 charges, and three in ten
+of the tiles they improved had nobody on them. The shared rule takes a hex for
+half a turn, and mines go on hills, where a hex is a whole turn.
+
+Each row is the lead over `jack` with the change less the lead without it, on
+the same maps:
+
+| Change | Maps | Production, turn 35 | turn 50 | turn 65 | turn 100 | Total by 120 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Builders' runs of jobs | 48 | 0.0% | +4.4% (z 3.9) | +4.3% (z 3.0) | | |
+| The same, and one trained within 20 turns' payback | 48 | 0.0% | +4.2% (z 2.9) | +5.2% (z 3.5) | | |
+| **Kept: both, and ahead of the Settler**, on fresh maps | 96 | +1.2% (z 1.8) | +1.8% (z 2.3) | +4.6% (z 4.2) | +4.6% (z 3.3) | +2.9% (z 2.7) |
+
+The fresh maps are the figure to believe. Tried on top of it and dropped:
+
+| Change | Maps | What it did |
+| --- | --- | --- |
+| Mining first | 48 | 4.5% less Production at turn 50 (z -2.9) |
+| The Builder trained in the city nearest the work | 48 | 5.0% fewer cities at turn 65 (z -3.3), no more Production |
+| No lean on Production before turn 50 | 48, then 96 | +2.9% at turn 65 on the first maps, +0.4% on the others |
+| Twice the lean before turn 50 | 48 | nothing |
+| Food at 0.8 of Production and not 0.5 | 48 | 3.7% fewer cities at turn 65 (z -2.5), no more Production |
+| The first Trader ahead of the Settlers | 48 | nothing |
+| Builders within 40 turns' payback | 48 | nothing over 20 |
+
+## What the second pass changed
+
+The first version (#8648) counted Science and Culture at 0.6 throughout and
+gave its queues back on turn 120. Both changes were read as the lead over
+`jack` with the change, less the lead without it, on the same maps.
+
+**Science and Culture at 0.3 through turn 50**, on 336 maps to turn 65 and 240
+beyond it:
+
+| | Turn 50 | 65 | 80 | 100 | 120 |
+| --- | --- | --- | --- | --- | --- |
+| Production | +1.2% (z 4.5) | +1.0% (z 2.6) | +1.8% (z 3.1) | +0.3% (z 0.4) | +1.2% (z 1.2) |
+
+It holds 1.7% more cities at turn 65 (z 3.5) and 1.2% less Science at turn 100
+(z -1.4). By turn 50 a seat has 0.05 Campuses and not 0.38, and has spent 3%
+more on Settlers. The gain is real, small, and over by turn 100. On the 192
+maps played after it was chosen it reads +1.2% at turn 50 (z 3.7) and +1.5% at
+turn 80 (z 2.3).
+
+**Queues by payback to the end, Science and Culture at 1.2**, on 144 maps: 2.8%
+more Production at turn 160 (z 3.3), 4.7% at turn 180 (z 2.9), and 5.9% more
+Science at turn 160 (z 4.2). It won 210 of those 288 games against 190 without.
+Two of the three runs carried the early weight as well, which has faded by
+then. Counting Science at 1.2 and not 0.6 costs 2.2% of the Production at turn
+160 and buys 10.5% more Science (48 maps).
 
 ## What was tried and dropped
 
@@ -108,13 +201,28 @@ Added to "Industrialization after Education":
 | Idle Gold buys by payback too | +5.5% | +14.6% | +28.4% | no gain |
 | Pantheon chosen by the land's Production | +5.6% | +14.6% | +30.6% | no gain |
 | Policy cards count Production twice | +5.0% | +14.7% | +30.2% | no gain |
-| First Builder ahead of the Settlers | +4.3% | +12.6% | +27.8% | no gain, and 5% fewer cities than `jack` against 2% |
+| First Builder ahead of the Settlers | +4.3% | +12.6% | +27.8% | no gain, and 5% fewer cities than `jack` against 2%; kept in the third pass, once Builders stopped walking their charges away |
 | Mining first | +4.9% | +11.3% | +26.6% | the same |
 | Wonders by payback (Ruhr Valley, Colosseum, Pyramids) | +7.2% | +15.8% | +29.8% | real, but nothing on top of the kept research order |
 
 Without a research goal, Builders that clear unworked Woods cut the lead at
 turn 120 from 19.6% to 11.0%, and leaving a city due a Settler to train it
 changed nothing.
+
+The second pass tried the first sixty-five turns again. Each row reads against
+the first version on the same maps, 48 unless it says otherwise:
+
+| Change | Production, turn 65 | turn 80 | turn 120 | Verdict |
+| --- | --- | --- | --- | --- |
+| A Settler, when one is due, ahead of the payback queue | -0.8% | +0.5% | +0.9% | 5.6% more cities at turn 65 and no more Production by 120 |
+| Urban Planning ahead of God King | +0.7% | +1.7% | +5.1% | not repeated: with the learning weight and a shorter limit, -1.7%, -0.4% and +0.6% on 96 maps |
+| Payback limit 25 turns to turn 50, with the learning weight (96 maps) | +0.7% | +2.3% | +0.8% | nothing over the weight alone |
+| Luxuries improved for their Amenities, with both of those (96 maps) | +0.4% | +1.2% | +1.5% | no gain |
+| All four, with the learning weight (96 maps) | -4.3% | -1.1% | -1.9% | worse |
+| Citizens lean on Production to the end | | | | 2.3% more Production at turn 160, no more Science, and 63 wins to 68 without it |
+
+A second Settler for the Monument in the opening book, in three orders, moved
+Production at turn 65 by less than 1% on 96 maps.
 
 Two choices were about the victory, so they were played to the end, 96 games
 each:

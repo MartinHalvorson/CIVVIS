@@ -340,8 +340,10 @@ fn military_engineers_accelerate_engineering_districts_and_can_finish_them() {
         .do_contribute_district(0, english_engineer, city)
         .unwrap();
     assert!((game.cities[&city].production - cost * 0.2).abs() < 1e-9);
-    assert!((england.cities[&city].production - english_cost * 0.4).abs() < 1e-9);
+    // England's Engineers bring two more charges, each worth the same.
+    assert!((england.cities[&city].production - english_cost * 0.2).abs() < 1e-9);
     assert_eq!(game.units[&engineer].charges, 1);
+    assert_eq!(england.units[&english_engineer].charges, 3);
     assert_eq!(game.units[&engineer].moves_left, 0.0);
 
     game.cities.get_mut(&city).unwrap().production = cost - 1.0;
@@ -354,6 +356,29 @@ fn military_engineers_accelerate_engineering_districts_and_can_finish_them() {
         .districts
         .contains_key(crate::name!("aqueduct")));
     assert!((game.cities[&city].production - (cost * 0.2 - 1.0)).abs() < 1e-9);
+}
+
+#[test]
+fn england_hurries_industrial_buildings_and_military_engineers_alone() {
+    let (mut game, city, _) = specialist_game();
+    let building = |name: &str| Item::Building {
+        building: Name::new(name),
+    };
+    let unit = |name: &str| Item::Unit {
+        unit: Name::new(name),
+    };
+    let mut gain = |item: Item| {
+        let rate = |game: &Game| game.item_prod_mult(0, city, Some(&item));
+        game.players[0].civ = "Rome".to_string();
+        let ordinary = rate(&game);
+        game.players[0].civ = "England".to_string();
+        ((rate(&game) - ordinary) * 100.0).round()
+    };
+    assert_eq!(gain(building("workshop")), 20.0);
+    assert_eq!(gain(building("coal_power_plant")), 20.0);
+    assert_eq!(gain(building("library")), 0.0);
+    assert_eq!(gain(unit("military_engineer")), 100.0);
+    assert_eq!(gain(unit("builder")), 0.0);
 }
 
 #[test]

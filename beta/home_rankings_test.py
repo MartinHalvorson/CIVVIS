@@ -15,6 +15,7 @@ import tempfile
 import unittest
 import unittest.mock
 
+import elo_page
 import home_rankings
 import performance_page
 import research_page
@@ -31,7 +32,7 @@ ROOT = BETA.parent
 # with the Firaxis Civ 6 AI benchmark copied over them from Win Analytics
 # and, over that since 2026-11-27, ELO Rankings (`elo_table_test.py`).
 CHARTS = (BETA / "research.html").read_text(encoding="utf-8")
-ELO = (BETA / "elo.html").read_text(encoding="utf-8")
+ELO = elo_page.with_scoreboard((BETA / "elo.html").read_text(encoding="utf-8"))
 CIVS = (BETA / "civs.html").read_text(encoding="utf-8")
 LANDING = (BETA / "landing.html").read_text(encoding="utf-8")
 TOURNAMENTS = (BETA / "tournaments.html").read_text(encoding="utf-8")
@@ -118,7 +119,7 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(margins["jack"], 78)
         self.assertEqual(margins["holy"], 50.0)
         self.assertEqual((ranking["runs"], ranking["latest_run"]), (2, "2026-11-23"))
-        self.assertIn('["±", "The 95% margin of error, white where it is over " + UNSURE + ": a figure still uncertain."]', ELO)
+        self.assertIn('["±", "95% margin of error, white over " + UNSURE,', ELO)
 
     def test_the_agents_are_ranked_by_published_elo_under_their_handles(self):
         published = json.loads((ROOT / "data" / "strategy_elo.json").read_text(encoding="utf-8"))
@@ -317,8 +318,15 @@ class HomeRankings(unittest.TestCase):
         ranking = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables, by_cohort=by_cohort)
         self.assertNotIn("Mali", [row["name"] for row in ranking["rows"]])
         week = "2026-11-16"
-        self.assertEqual(by_cohort, {"Rome": {("religion_off", week): [16, 1], ("off", week): [4, 2]},
-                                     "Greece": {("religion_off", week): [4, 0], ("off", week): [16, 8]}, "Mali": {("off", week): [3, 0]}})
+        self.assertEqual(by_cohort, {"Rome": {("religion_off", week, None): [16, 1], ("off", week, None): [4, 2]},
+                                     "Greece": {("religion_off", week, None): [4, 0], ("off", week, None): [16, 8]}, "Mali": {("off", week, None): [3, 0]}})
+        # So with the victory each was told to aim for, the switches alike.
+        aims = {tag: {"religion_off": "science", "off": "religious"}[table] for tag, table in tables.items()}
+        rows, tables = rows[:-3], dict.fromkeys(tables, "off")
+        by_aim = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables, aims=aims)
+        self.assertEqual({row["name"]: row["par"] for row in by_aim["rows"]}, {"Greece": 0.41, "Rome": 0.14})
+        together = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables)
+        self.assertEqual({row["name"]: row["par"] for row in together["rows"]}, {"Greece": 0.275, "Rome": 0.275})
         # Without the runs' victories there is no par, and nothing says so.
         bare = home_rankings.civ_ranking(rows, ["Rome", "Greece"])
         self.assertNotIn("spread", bare)
@@ -483,14 +491,10 @@ class HomeRankings(unittest.TestCase):
         # orders, until 2026-11-24 (operator: "move winngest civs to the
         # bottom"): now last, after capital settlement and the other decisions.
         record = ELO[ELO.index('<div class="elo-record" id="elo-record" hidden>'):]
-        self.assertLess(record.index('id="rank-strategies"'), record.index('id="elo-over-time"'))
-        self.assertEqual(re.findall(r'<section [^>]*id="([a-z-]+)"', record)[0], "rank-strategies")
+        self.assertEqual(re.findall(r'<section [^>]*id="([a-z-]+)"', record), ["elo-leaderboard", "elo-over-time"])
         record = CIVS[CIVS.index('<div class="civ-record" id="civ-record" hidden>'):]
         sections = re.findall(r'<section [^>]*id="([a-z0-9-]+)"', record)
         self.assertEqual(sections[-3:], ["civ-civs", "rank-civs", "rank-civs-self"])
-        # Since 2026-11-24 the list has two readings, the Diplomatic victory
-        # on and off, each a record of the same fields (`elo_page.record`).
-        self.assertIn("const rowsOf = (view) => (view && view.strategies && Array.isArray(view.strategies.rows) ? view.strategies.rows : []);", ELO)
         self.assertIn("const civs = data.civs;", CIVS)
         # The Tournaments table stood above the two lists until the operator
         # gave tournaments their own page (2026-11-21: "The tournament tables
@@ -1094,7 +1098,7 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(sorted(home_rankings.rankings(ROOT)), ["civs", "strategies", "tournaments"])
         self.assertFalse(hasattr(home_rankings, "genes"))
         self.assertEqual(re.findall(r'id="(rank-[a-z]+)"', CHARTS), [])
-        self.assertEqual(re.findall(r'id="(rank-[a-z]+)"', ELO), ["rank-strategies"])
+        self.assertEqual(re.findall(r'id="(rank-[a-z]+)"', ELO), [])
         self.assertEqual(re.findall(r'id="(rank-[a-z]+)"', CIVS), ["rank-civs"])
         for page in (CHARTS.lower(), ELO.lower(), CIVS.lower()):
             for gone in ("heuristic gene", "gene_heuristic_ranking", "data.genes", "is-gene", "is-off", "rank-stack", "has-civs"):

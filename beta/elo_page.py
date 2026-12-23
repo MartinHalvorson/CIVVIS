@@ -102,7 +102,7 @@ benchmark game in the window has no figure.
 **People** (operator 2026-11-27: "start posting elo on the website. use the
 name dev for me"). A person who plays the agents in Civilization VI itself,
 hot seat (`tools/civ6_hotseat.py --duel --name dev`), is rated on the same
-scale and stands in the Player strategies list among them. Their games are
+scale and stands in the Elo table among them. Their games are
 the people's record on the ledger branch (`people.jsonl`, written by
 `tools/people_elo.py record` when a game ends), read whenever the site is
 built. Each game is a table of the person and the agents they met, each agent
@@ -194,8 +194,7 @@ Three readers bring the official games the benchmark does not hold:
 `mod_games` (the conductor's series against the mods, by its tags),
 `table_games` (the tables two of our agents shared with four AIs, T13) and
 `official_games` (the people's games with Firaxis AI at the table). They join
-the benchmark's in `verified`, so the one table's Civilization VI columns and
-the scoreboard are one fit.
+the benchmark's in `verified`.
 
 **Centaur games** (operator 2026-12-09: "we shall use the term centaur to
 describe games started by a human and finished out by centaur. we should
@@ -220,13 +219,12 @@ have testable strategies in the elo rankings"). An official game seats the
 live decider on a victory lane or on none, and that seat is rated as the
 roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotMaven, TouristTrap,
 HolyRoller, SwingVote, SiegeTheDay and JackOfAllTrades. Those are the
-strategies every Elo table lists (`TESTABLE`, `listed`): the scoreboard of
-Home and Tournaments, the one table of ELO Rankings, and the graph. The roster's
+strategies the site ranks (`TESTABLE`, `listed`), in the one Elo table
+(`beta/scoreboard/`, on Home, Tournaments and ELO Rankings) and on the graph. The roster's
 others (ForwardSettle, ProdMaxxer, ByTheBook, OldGuard, TrainingWheels) are genomes of
 the simulator alone. No game in Civilization VI seats one, so nothing can
 rate it against the Firaxis AI, and it has no row and no line, in Firaxis
-play or in self-play; the record names them under `unlisted`, for the
-table's note. `strategy_elo` still rates all of them in the simulator
+play or in self-play; the record names them under `unlisted`. `strategy_elo` still rates all of them in the simulator
 (`data/strategy_elo.json`, `docs/ELO.md`), where the game picks its agents
 from: only the site's rankings leave them out.
 """
@@ -1866,61 +1864,44 @@ def _slim_levels_view(view: dict | None) -> dict | None:
     return {"firaxis": slim_fx, "simulator": view.get("simulator")}
 
 
-def _slim_elo_view(view: dict | None, *, keep_series: bool) -> dict | None:
+#: What the graph on ELO Rankings reads of a fit.
+GRAPHED = ("agents", "afresh", "firaxis", "fits")
+#: The six-player fits it draws, beside the four-player record and its `off`.
+GRAPHED_SETUPS = ("continents6", "continents6_no_diplo")
+
+
+def _graphed(view: dict | None) -> dict | None:
     if not isinstance(view, dict):
         return view
-    out = {k: v for k, v in view.items() if keep_series or k not in ("agents", "afresh")}
-    fx = out.get("firaxis")
-    if isinstance(fx, dict):
-        slim_fx = {k: v for k, v in fx.items() if k != "twins"}
-        if not keep_series and isinstance(slim_fx.get("levels"), list):
-            slim_fx["levels"] = [
-                {k: v for k, v in lv.items() if k != "series"} if isinstance(lv, dict) else lv
-                for lv in slim_fx["levels"]
-            ]
-        out["firaxis"] = slim_fx
+    out = {k: view[k] for k in GRAPHED if k in view}
+    if isinstance(out.get("firaxis"), dict):
+        out["firaxis"] = {k: v for k, v in out["firaxis"].items() if k != "twins"}
     return out
 
 
 def for_page(data: dict | None, page: str) -> dict | None:
     """Trim the Elo record to the fields `page` actually reads.
 
-    Home and Tournaments only render the `.fair-elo` scoreboard (`scoreboard`);
-    Unreviewed Gen AI Charts (`#elo-levels`) only renders the benchmark vs
-    simulator difficulty table; ELO Rankings (`.elo-table`) reads everything
-    except `scoreboard`, `verified`, `firaxis.twins`, and unused `agents` /
-    `series` arrays on non-graphed setups. Unknown templates receive `data`
-    whole.
+    A page with the one Elo table (`beta/scoreboard/`) reads `scoreboard`,
+    and ELO Rankings its graph's fits as well (`#elo-over-time`); Unreviewed
+    Gen AI Charts (`#elo-levels`) only renders the benchmark vs simulator
+    difficulty table. Unknown templates receive `data` whole.
     """
     if not isinstance(data, dict):
         return data
-    if 'class="fair-elo"' in page and 'class="elo-table"' not in page:
-        return {"scoreboard": data.get("scoreboard")}
-    if 'id="elo-levels"' in page and 'class="elo-table"' not in page:
+    if 'id="elo-levels"' in page:
         return {
             **_slim_levels_view(data),
             "off": _slim_levels_view(data.get("off")),
         }
-    if 'class="elo-table"' in page:
-        out = _slim_elo_view(
-            {k: v for k, v in data.items() if k not in ("scoreboard", "verified")},
-            keep_series=True,
-        )
-        if isinstance(out.get("off"), dict):
-            out["off"] = _slim_elo_view(out["off"], keep_series=True)
-        if isinstance(out.get("setups"), dict):
-            graphed = {"continents6", "continents6_no_diplo"}
-            out["setups"] = {
-                name: _slim_elo_view(view, keep_series=(name in graphed))
-                for name, view in out["setups"].items()
-            }
-        if isinstance(out.get("control"), dict):
-            out["control"] = {
-                name: _slim_elo_view(view, keep_series=False)
-                for name, view in out["control"].items()
-            }
-        return out
-    return data
+    out = {}
+    if any(line in page for line in TABLE_PARTS) or 'class="fair-elo"' in page:
+        out["scoreboard"] = data.get("scoreboard")
+    if 'id="elo-over-time"' in page:
+        out |= _graphed(data)
+        out["off"] = _graphed(data.get("off"))
+        out["setups"] = {name: _graphed(view) for name, view in (data.get("setups") or {}).items() if name in GRAPHED_SETUPS}
+    return out or data
 
 
 def _cached_record(source: pathlib.Path) -> dict | None:
@@ -1944,8 +1925,39 @@ def _cached_record(source: pathlib.Path) -> dict | None:
     return record(source)
 
 
+#: The site's one Elo table: its rules, markup and script, and the line of a
+#: page each of them takes the place of.
+TABLE_PARTS = {
+    "  /* scoreboard: rules */\n": "table.css",
+    "      <!-- scoreboard: markup -->\n": "table.html",
+    "  // scoreboard: script\n": "table.js",
+}
+
+
+def with_scoreboard(page: str) -> str:
+    """The page with the one Elo table (`beta/scoreboard/`) where it names it.
+
+    Home, Tournaments and ELO Rankings each name its three parts and carry
+    none of them, so there is one table to change and no copy to fall behind
+    (operator 2026-12-23: "sync/link the 2 so there is no drift"). A page
+    that names some of the parts and not the others would publish a table
+    with no rules or no figures, so that is an error; one that names none is
+    returned as it is.
+    """
+    named = [line for line in TABLE_PARTS if line in page]
+    if not named:
+        return page
+    if len(named) != len(TABLE_PARTS) or any(page.count(line) != 1 for line in named):
+        raise ValueError("a page with the Elo table names its rules, markup and script once each; this one has "
+                         + ", ".join(f"{page.count(line)} of {line.strip()!r}" for line in TABLE_PARTS))
+    for line, part in TABLE_PARTS.items():
+        page = page.replace(line, (pathlib.Path(__file__).parent / "scoreboard" / part).read_text(encoding="utf-8"))
+    return page
+
+
 def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
+    """The page with the Elo table and its slot filled, or `None` when it has no slot."""
+    page = with_scoreboard(page)
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
     return filled if count else None

@@ -49,7 +49,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
+     ["civ-carried", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -715,7 +715,10 @@ class TheEloLevels(unittest.TestCase):
         self.assertEqual(re.findall(r"<span>(Diplo o\w+)</span>", levels), ["Diplo on", "Diplo off"])
         self.assertEqual(re.findall(r'<th scope="col"[^>]*>(\w+)</th>', levels),
                          ["Level", "Benchmark", "Simulator", "Benchmark", "Simulator"])
-        self.assertIn('<h2 class="rank-title" id="elo-levels-title">Firaxis Civ 6 AI: Elo by level</h2>', PAGE)
+        # Folded under the chart that says what it comes to.
+        section = PAGE[PAGE.index('id="elo-levels"'):PAGE.index('id="elo-levels-note"')]
+        self.assertLess(section.index('id="elo-levels-says"'), section.index('id="elo-levels-charts"'))
+        self.assertLess(section.index("<summary>How it is counted</summary>"), section.index('id="elo-levels-table"'))
 
 
 def wilson(wins: int, games: int) -> tuple[float, float]:
@@ -940,7 +943,7 @@ class LikeWithLike(InChrome):
         self.assertEqual((len(science), sum(row[2] for row in science), ours, launched), (50, 9, 3, 3))
         seen = self.read()
         self.assertEqual(self.dev.evaluate("document.getElementById('civ-space-says').textContent"),
-                         f"A rival won the space race {lost} times, CIVVIS 3. Of 50 games, CIVVIS finished a Spaceport in {built} and launched the last stage in 3.")
+                         f"Of 50 games, a rival won the space race in {lost} and CIVVIS in 3. It finished a Spaceport in {built} and launched the last stage in 3.")
         self.assertEqual(self.dev.evaluate("""(() => {
           const panel = [...document.querySelectorAll("#civ-space-grid .civ-gap-panel")][0];
           return [panel.querySelector(".civ-gap-name").textContent, [...panel.querySelectorAll(".bar-value")].map((n) => n.textContent),
@@ -1014,7 +1017,7 @@ class TheVictoriesOn(LikeWithLike):
         self.assertEqual(len(drawn["pars"]), 2)
         self.assertAlmostEqual(drawn["pars"][0], 0, delta=1)
         self.assertAlmostEqual(drawn["pars"][1], max(drawn["bars"][0], drawn["bars"][-1]), delta=1)
-        self.assertIn("Par 50%, what the same weeks\u2019 games with the same victories on won.", drawn["tips"][-1])
+        self.assertIn("Par 50%: the win rate of the same weeks\u2019 games with the same victories allowed and aimed for.", drawn["tips"][-1])
         self.assertIn("over 5 games", drawn["tips"][1])
 
 
@@ -1121,6 +1124,36 @@ class Drawn(InChrome):
                 self.assertIn("\u2013", [figure for *_, figure in newest])
         self.assertEqual(self.dev.console, [])
 
+    def test_a_table_in_a_closed_fold_is_measured_when_it_opens(self):
+        # Sixteen of the page's eighteen tables are in a closed "How it is
+        # counted". Each was measured at every change of level, and the page
+        # laid out again for each: 60% of the change, 100 ms on a slow phone.
+        self.panels(390)
+        read, stacked = self.dev.evaluate("""(async () => {
+            const settled = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));
+            const box = document.getElementById("civ-gap-figures"), fold = box.closest("details");
+            fold.open = false;
+            await settled();
+            const own = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth"), read = [];
+            Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get() {
+                if (this.classList.contains("rnd-fit") && this.closest("details:not([open])")) read.push(this.id);
+                return own.get.call(this);
+            } });
+            const table = box.querySelector("table").cloneNode(true);
+            table.querySelectorAll("[data-label]").forEach((cell) => delete cell.dataset.label);
+            box.classList.remove("is-stacked");
+            box.replaceChildren(table);
+            await settled();
+            const shut = box.classList.contains("is-stacked");
+            fold.open = true;
+            await settled();
+            Object.defineProperty(Element.prototype, "clientWidth", own);
+            return [read, [shut, box.classList.contains("is-stacked"), box.scrollWidth - box.clientWidth <= 1, !!table.querySelector("[data-label]")]];
+        })()""")
+        self.assertEqual(read, [])
+        self.assertEqual(stacked, [False, True, True, True])
+        self.assertEqual(self.dev.console, [])
+
     def test_a_table_s_grouped_columns_open_a_line_with_their_heading(self):
         # The figures' table has two heads, one over the other; a figure that
         # comes after the box was measured is measured again.
@@ -1184,6 +1217,86 @@ class Drawn(InChrome):
             # Games a day do not add up.
             "count": [["Dec 1", "Dec 1", 31, 30], ["Dec 8", "Dec 8", 2, 3]],
             "alone": [["Dec 1", "Dec 1", 40, 4]]})
+
+    def test_a_change_holds_among_games_alike_or_is_grey(self):
+        # A week's games are a mix, and the mix moves: "90% \u2192 67%" of the
+        # Deity Religious seat's games had a religion by turn 35, and with
+        # every victory allowed the share had held.
+        self.panels(1440)
+        made = PAGE[PAGE.index("    const mean = (xs) =>"):PAGE.index("    const weekly = () => {")]
+        line = PAGE[PAGE.index("    const rangeOf = (value, n) =>"):PAGE.index("    // One small chart: `series` are")]
+        said = self.dev.evaluate("(() => { const FEW = 10, [DIPLO, RULES, VICTORY, DAY, READ] = [0, 1, 2, 3, 4], GAMES = { first: '2026-12-07' };"
+                                 " const day = String, isoDay = (iso) => Date.parse(iso) / 864e5;" + made + line + """
+          // `n` games of a kind in a week, `hit` of them with the mark.
+          const kind = (diplo, aim, week, n, hit) => Array.from({ length: n }, (_, i) => [diplo, diplo ? 1 : 2, aim, 7 * week, i < hit ? 1 : 0]);
+          const share = (rs) => ({ k: [100 * rs.filter((r) => r[READ]).length / rs.length, rs.length] });
+          const spreadOut = (centre, n, diplo, week) => Array.from({ length: n }, (_, i) => [diplo, 1, 1, 7 * week, centre + i % 5]);
+          const is = (rows, made, ranged) => { const weeks = weekByWeek(rows, made), at = points(weeks, "k", ranged);
+            return [verdict(weeks, "k", ranged, at[0], at[at.length - 1]), ran(weeks, "k", ranged).clear, weeks.map((w) => w.games)]; };
+          const medianOf = (rs) => ({ k: middle(rs.map((r) => r[READ])) }), meanOf = (rs) => ({ k: average(rs.map((r) => r[READ])) });
+          return {
+            // Nine in ten with every victory on and half with some off, both weeks.
+            mix: is([...kind(1, 1, 0, 80, 72), ...kind(0, 1, 0, 20, 10), ...kind(1, 1, 1, 20, 18), ...kind(0, 1, 1, 80, 40)], share, true),
+            // The victory aimed for is a kind too.
+            aims: is([...kind(1, 1, 0, 80, 72), ...kind(1, 2, 0, 20, 10), ...kind(1, 1, 1, 20, 18), ...kind(1, 2, 1, 80, 40)], share, true),
+            // Better in both kinds, under the same moving mix.
+            clear: is([...kind(1, 1, 0, 50, 10), ...kind(0, 1, 0, 50, 5), ...kind(1, 1, 1, 50, 40), ...kind(0, 1, 1, 50, 30)], share, true),
+            // Up over all, and down in each kind.
+            turned: is([...kind(1, 1, 0, 10, 10), ...kind(0, 1, 0, 90, 27), ...kind(1, 1, 1, 90, 72), ...kind(0, 1, 1, 10, 1)], share, true),
+            few: is([...kind(1, 1, 0, 60, 54), ...kind(0, 1, 1, 60, 20)], share, true),
+            luck: is([...kind(1, 1, 0, 20, 10), ...kind(1, 1, 1, 20, 11)], share, true),
+            bare: is([...kind(1, 1, 0, 20, 2), ...kind(1, 1, 1, 20, 19)], (rs) => ({ k: pooled(share(rs).k[0], 100, rs.length) }), false),
+            median: is([...spreadOut(20, 40, 1, 0), ...spreadOut(40, 10, 0, 0), ...spreadOut(20, 10, 1, 1), ...spreadOut(40, 40, 0, 1)], medianOf, false),
+            medianClear: is([...spreadOut(20, 40, 1, 0), ...spreadOut(40, 10, 0, 0), ...spreadOut(28, 10, 1, 1), ...spreadOut(48, 40, 0, 1)], medianOf, false),
+            mean: is([...spreadOut(20, 40, 1, 0), ...spreadOut(40, 10, 0, 0), ...spreadOut(20, 10, 1, 1), ...spreadOut(40, 40, 0, 1)], meanOf, false),
+            meanClear: is([...spreadOut(20, 40, 1, 0), ...spreadOut(40, 10, 0, 0), ...spreadOut(28, 10, 1, 1), ...spreadOut(48, 40, 0, 1)], meanOf, false) };
+        })()""")
+        self.assertEqual({name: found[:2] for name, found in said.items()}, {
+            "mix": ["mix", False], "aims": ["mix", False], "clear": ["clear", True], "turned": ["mix", False], "few": ["few", False],
+            "luck": ["luck", False], "bare": ["bare", True], "median": ["mix", False], "medianClear": ["clear", True],
+            "mean": ["mix", False], "meanClear": ["clear", True]})
+        self.assertEqual(said["mix"][2], [100, 100])
+
+    def test_par_is_of_games_aimed_at_the_same_victory(self):
+        # One week: the ten games aimed at the Religious victory won five and
+        # the ten at Science none, so par is 50% and 0%, not 25%. The chart of
+        # the aims themselves keeps the week's.
+        self.panels(1440)
+        source = PAGE[PAGE.index("    const sameWeek = (r) => {"):PAGE.index("    const counted = () => {")]
+        said = self.dev.evaluate("(() => { const [LEVEL, DIPLO, WON, DAY, VICTORY, RULES] = [0, 1, 2, 3, 4, 5], isoDay = (iso) => Date.parse(iso) / 864e5;"
+                                 " const add = (tally, key, won) => { const t = tally[key] || (tally[key] = [0, 0]); t[0] += 1; t[1] += won; };"
+                                 " const GAMES = { first: '2026-12-07', rows: [4, 1].flatMap((aim) => Array.from({ length: 10 }, (_, i) => [8, 1, aim === 4 && i < 5 ? 1 : 0, 0, aim, 1])) };"
+                                 " const FIRST = isoDay(GAMES.first);"
+                                 + source + " return [GAMES.rows.slice(0, 10), GAMES.rows.slice(10)].map((rs) => [wonShare(rs).par, parOfAnyAim(rs[0])]); })()")
+        self.assertEqual(said, [[50, 0.25], [0, 0.25]])
+        self.assertEqual(PAGE.count("parOfAnyAim(r)"), 1)
+
+    def test_all_won_is_not_below_a_par_of_all(self):
+        # At Lv 4 CIVVIS won all 20 of its Religious games and the page said
+        # "Below par: Religious.": the top of 20 of 20's range was rounded to a
+        # hair under 100%, as it was for one count of games in four.
+        self.panels(1440)
+        ranged = PAGE[PAGE.index("    const rangeOf = (value, n) => {"):PAGE.index("    const ranging = (value, n)")]
+        ends = self.dev.evaluate("(() => {" + ranged + " const off = []; for (let n = 1; n <= 2000; n++) if (rangeOf(100, n)[1] !== 100 || rangeOf(0, n)[0] !== 0) off.push(n);"
+                                 " return [off.length, rangeOf(50, 20).map(Math.round), rangeOf(100, 20).map(Math.round), rangeOf(0, 20).map(Math.round)]; })()")
+        self.assertEqual(ends, [0, [30, 70], [84, 100], [0, 16]])
+        judged = PAGE[PAGE.index("    const named = (names) => (names.length < 2"):PAGE.index("    // ---- The early gap, week by week")]
+        against = lambda rows: self.dev.evaluate("(() => { const FEW = 10;" + ranged + judged + f" return against({json.dumps(rows)}); }})()")
+        self.assertEqual(against([["Religious", 20, 20, 20], ["Science", 35, 35, 34.9]]), "No victory is above or below par beyond luck.")
+        self.assertEqual(against([["Religious", 20, 12, 20], ["Science", 40, 39, 20]]), "Above par: Science; below: Religious.")
+
+    def test_a_share_of_a_few_new_games_is_said_as_a_count(self):
+        # "It opened a war in 15% of its games" was three of the newest twenty.
+        self.panels(1440)
+        source = PAGE[PAGE.index("    const asCount = ("):PAGE.index("    // One small chart: `series` are")]
+        said = self.dev.evaluate("(() => { const FEW = 10;" + source + " return [[15, 20, false], [15, 40, false], [80, 12, true]].map(([to, n, clear]) => inNewest({ to, fig: [to, n], clear })); })()")
+        self.assertEqual(said, ["3 of its newest 20 games", "15% of its newest games", "80% of its newest games"])
+
+    def test_the_weekly_charts_share_one_way_to_put_games_in_weeks(self):
+        # Eleven copies of it stood here, and none knew what kinds of game a
+        # week held.
+        self.assertEqual(PAGE.count("d + 3) % 7") + PAGE.count("r[DAY] + 3) % 7"), 2)
+        self.assertGreaterEqual(PAGE.count("weekByWeek(rows"), 11)
 
     def test_a_week_s_mean_and_median_have_their_ranges_too(self):
         # Only shares of the games had one, and a mean of eleven games read
@@ -1266,6 +1379,180 @@ class CitiesSaid(InChrome):
                                 " with under six, 5% and 5%.", "is-bare"])
 
 
+class DistrictsSaid(InChrome):
+    """How many districts win (2026-12-23): the win rate with fewer and with
+    more finished districts a city, held at the same number of cities."""
+
+    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "cities50", "cities100", "districts100"]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+
+        def games(level: int, cities: int, districts: int, n: int, won: int) -> None:
+            rows.extend([level, 1 + i % 2, 1, int(i < won), i % 14, 0, 3, cities, districts] for i in range(n))
+
+        # Deity: at either size, two districts a city won 40% and one 10%.
+        for cities in (4, 9):
+            games(8, cities, cities, 40, 4)
+            games(8, cities, 2 * cities, 40, 16)
+        # Lv 7: the wide empires won more and held more districts, and at one
+        # size the districts made no difference.
+        for cities, fewer, more, rate in ((4, 80, 20, 0.05), (9, 20, 80, 0.4)):
+            games(7, cities, cities, fewer, round(fewer * rate))
+            games(7, cities, 2 * cities, more, round(more * rate))
+        # Lv 6: too few to say. A game with no reading is in no bar.
+        games(6, 9, 18, 5, 5)
+        games(6, 9, 9, 5, 0)
+        games(8, 9, -1, 30, 30)
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
+                          "finished": {"8": 190}, "level": 8, "targets": ["Science", "Religious"]}, "self_play": None}
+
+    def test_the_answer_holds_the_number_of_cities(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Page.navigate", {"url": self.address})
+        seen, deadline = None, time.time() + 20
+        while time.time() < deadline and not seen:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate("""document.querySelector('#civ-districts-grid svg') && [8, 7, 6].map((level) => {
+                    document.querySelector(`#rnd-civ-f-games [data-value="${level}"]`).click();
+                    return [document.getElementById('civ-districts-says').textContent,
+                      [...document.querySelectorAll('#civ-districts-grid .civ-gap-panel:first-child .bar-value')].map((n) => n.textContent).join(' ')];
+                  })""")
+            time.sleep(0.1)
+        self.assertEqual(seen, [
+            ["At the same number of cities, games with 1.5 or more districts a city at turn 100 won 40% and those with fewer 10%.", "10% 40% 10% 40%"],
+            ["At the same number of cities, games with 1.5 or more districts a city at turn 100 won 23% and those with fewer 23%: too close to call.",
+             "5% 5% 40% 40%"],
+            ["At the same number of cities, do more districts win?", "0% 100%"]])
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- How many districts win"):PAGE.index("// ---- Live screens, gene by gene")]
+        self.assertIn('const DISTRICTS100 = F("districts100");', script)
+        for field in self.FIELDS:
+            self.assertIn(field, civs_page.FIELDS)
+
+
+class Answered(InChrome):
+    """Nine groups of small charts asked a question and left the answer to be
+    found among up to seven of them. Each now says it, in its charts' own
+    figures, and asks where the games picked are too few."""
+
+    ASKED = {
+        "gap": "Is CIVVIS closing on the best rival?", "statue": "Does CIVVIS get the Diplomatic points in time?",
+        "faith": "Is our religion early, rich and spreading?", "makeup": "Where does our science come from?",
+        "research": "Does CIVVIS keep up in technologies?", "army": "Is our army big enough to keep rivals off?",
+        "raids": "Does CIVVIS scout its rivals, and take what they leave open?",
+        "volume": "Does each seat play enough games to read?", "ends": "Who ends the games, and by which victory?"}
+    FIELDS = ["level", "diplo", "won", "day", "religion", "invaded", "ended", "cities50", "rival_cities50", "science100", "victory",
+              "statue_offered", "statue_built", "science_ours100", "cities100", "campuses100", "population100", "army50", "army100",
+              "techs100", "rival_techs100", "techs150", "rival_techs150", "follow100", "met50", "seen100", "public100", "raid_wars", "raid_pillages"]
+    SCI, CUL, DIP, REL, DOM = 1, 2, 3, 4, 5
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+
+        def games(n: int, level: int, week: int, seat: int, **marks) -> None:
+            """`n` games of one kind; a mark may be a function of its place."""
+            base = {"level": level, "day": 7 * week, "victory": seat, "diplo": 1, "won": 0, "ended": 0, "religion": 0}
+            for i in range(n):
+                row = {**base, **{key: value(i) if callable(value) else value for key, value in marks.items()}}
+                rows.append([row.get(field, -1) for field in cls.FIELDS])
+
+        read = {"rival_cities50": 5, "science100": lambda i: 20 + 20 * (i % 2), "statue_offered": 0, "statue_built": 0, "army50": 40, "army100": 50,
+                "cities100": 6, "campuses100": 50, "population100": 36, "techs100": 26, "rival_techs100": 40, "techs150": 42, "rival_techs150": 60,
+                "follow100": 3, "met50": 2, "seen100": 4, "public100": 8, "raid_wars": lambda i: i % 2, "raid_pillages": lambda i: int(i % 4 == 0)}
+        first = {**read, "cities50": 3, "invaded": 0, "science_ours100": 50}
+        later = {**read, "cities50": 4, "invaded": lambda i: 60 * (i % 2), "science_ours100": 70}
+        games(20, 8, 0, cls.SCI, **first, ended=cls.SCI)
+        games(20, 8, 0, cls.REL, **first, religion=30, won=1, ended=cls.REL)
+        games(20, 8, 0, cls.REL, **first, ended=cls.SCI)
+        games(20, 8, 2, cls.SCI, **{**later, "statue_built": lambda i: 150 * (i < 6)}, won=lambda i: int(i < 5), ended=cls.SCI)
+        games(20, 8, 2, cls.REL, **later, religion=30, won=lambda i: int(i < 10), ended=lambda i: cls.DIP if i < 11 else cls.CUL)
+        games(4, 8, 2, cls.DOM)
+        # Lv 7: a religion came late to the record, and so did every win.
+        games(20, 7, 0, cls.REL, **first, ended=cls.SCI)
+        games(20, 7, 2, cls.REL, **later, religion=30, won=lambda i: i % 2, ended=lambda i: cls.REL if i % 2 else cls.SCI)
+        games(12, 7, 2, cls.SCI, **{**later, "cities50": 6, "techs100": 30, "rival_techs100": 30, "techs150": 60}, ended=cls.SCI)
+        # Lv 5: level at turn 100, and left behind by turn 150.
+        games(12, 5, 2, cls.SCI, **{**later, "techs100": 30, "rival_techs100": 30}, ended=cls.SCI)
+        games(5, 6, 2, cls.SCI, **later, ended=cls.SCI)
+        # Lv 4: not played since the first week.
+        games(20, 4, 0, cls.SCI, **first, won=1, ended=cls.SCI)
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows, "finished": {"8": 104}, "level": 8,
+                          "targets": ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]}, "self_play": None}
+
+    def said(self, level: int, width: int = 1440) -> dict:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        self.dev.call("Page.navigate", {"url": self.address})
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                if self.dev.evaluate("document.readyState === 'complete' && !!document.querySelector('#rnd-civ-f-games [data-value=\"%d\"]')" % level):
+                    # To another level and back: an answer is not left standing.
+                    return self.dev.evaluate("""((level) => {
+                        for (const one of [8, 6, level]) document.querySelector(`#rnd-civ-f-games [data-value="${one}"]`).click();
+                        const says = (id) => document.getElementById("civ-" + id + "-says").textContent;
+                        return { says: Object.fromEntries(%s.map((id) => [id, says(id)])),
+                          lines: Object.fromEntries([...document.querySelectorAll("#civ-gap-grid .civ-gap-panel, #civ-army-grid .civ-gap-panel")].map((panel) =>
+                            [panel.querySelector(".civ-gap-name").textContent, [...panel.querySelectorAll(".civ-gap-key b")].map((b) => b.textContent + (b.className ? " " + b.className : ""))])),
+                          over: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })(%d)""" % (json.dumps(list(self.ASKED)), level))
+            time.sleep(0.1)
+        self.fail(f"the page never drew its games ({self.dev.console[-5:]})")
+
+    def test_the_question_is_in_the_page_and_the_answer_takes_its_place(self):
+        for key, asks in self.ASKED.items():
+            self.assertEqual(PAGE.count(f'<b class="civ-gap-says" id="civ-{key}-says">{asks}</b>'), 1, key)
+        for width in (1440, 320):
+            seen = self.said(8, width)
+            self.assertEqual(seen["says"], {
+                "gap": "In cities, closing: 1.0 behind at turn 50, from 2.0. In science, no clear change: 30% of the best rival\u2019s at turn 100.",
+                "statue": "CIVVIS won 10 of 100 games with a Diplomatic victory, a rival 1. It built the Statue of Liberty in 6.",
+                "faith": "CIVVIS has a religion by turn 35 in 100% of its newest games, from 50%. With one it won 75%, without 0%.",
+                "makeup": "70 science a turn at turn 100, from 50: 6 cities, 50% with a Campus, 6.0 citizens each.",
+                "research": "CIVVIS is behind: 26 technologies at turn 100 to the best met rival\u2019s 40, and 42 to 60 at turn 150.",
+                "army": "Our army is 50% of the strongest rival\u2019s at turn 100. Of our newest games not invaded by turn 50, 50% were by turn 99, from 0%.",
+                "raids": "CIVVIS had seen 50% of its met rivals\u2019 cities by turn 100. It opened a war in 50% of its newest games and pillaged in 25%.",
+                "volume": "Enough games to read, ten a week: Science (20 in the last two weeks) and Religious (20). Too few: Domination (4).",
+                "ends": "Rivals won 63% of 104 games in the last 28 days, most often by a Science victory; CIVVIS 34%, most often by a Religious victory.",
+            }, width)
+            self.assertLessEqual(seen["over"], 0, width)
+        # The figures are the ones the charts under them are labelled with.
+        self.assertEqual(seen["lines"]["Science at turn 100, share of the best rival\u2019s"], ["30% \u2192 30% is-luck"])
+        self.assertEqual(seen["lines"]["Invaded in turns 50 to 99"], ["0% \u2192 50%"])
+        self.assertEqual(self.dev.console, [])
+
+    def test_a_difference_of_the_weeks_is_not_put_down_to_the_religion(self):
+        # None of Lv 7's twenty without a religion was won, and neither was
+        # any other game of their week.
+        says = self.said(7)["says"]
+        self.assertEqual(says["faith"], "CIVVIS has a religion by turn 35 in 100% of its newest games, from 0%.")
+        self.assertEqual(says["research"], "CIVVIS keeps up: 30 technologies at turn 100 to the best met rival\u2019s 30, and 60 to 60 at turn 150.")
+        self.assertEqual(self.said(5)["says"]["research"], "CIVVIS is behind: 30 technologies at turn 100 to the best met rival\u2019s 30, and 42 to 60 at turn 150.")
+        self.assertEqual(says["volume"], "Enough games to read, ten a week: Religious (20 in the last two weeks). Too few: Science (12).")
+
+    def test_a_level_not_played_of_late_is_not_called_the_last_days(self):
+        # On December 23 "the last 28 days" of Lv 4 ended on the 13th.
+        says = self.said(4)["says"]
+        self.assertEqual(says["volume"], "Enough games to read, ten a week: Science (20 in the two weeks to Nov 2).")
+        self.assertEqual(says["ends"], "CIVVIS won 100% of 20 games in the 28 days to Nov 2, most often by a Science victory; rivals 0%.")
+        counted = "document.getElementById('rnd-civ-counted').textContent.split(' \u00b7 ')[1]"
+        self.assertEqual(self.dev.evaluate(counted), "Nov 2, none since")
+        self.said(5)
+        self.assertEqual(self.dev.evaluate(counted), "Nov 16")
+
+    def test_under_ten_games_the_question_stands(self):
+        says = self.said(6)["says"]
+        self.assertEqual({key: value for key, value in says.items() if key != "volume"}, {key: value for key, value in self.ASKED.items() if key != "volume"})
+        self.assertEqual(says["volume"], "No seat plays enough to read, ten games a week: Science (5 in the last two weeks).")
+
+
 class GameTimes(InChrome):
     """The games by how long they took and game time build by build: both
     stopped on 2026-11-21, at 92.6 s, for a month in which the simulator
@@ -1320,6 +1607,22 @@ class GameTimes(InChrome):
                     return seen
             time.sleep(0.05)
         self.fail(f"the page never drew its game times ({self.dev.console[-5:]})")
+
+    def test_where_the_steps_are_is_said_before_it_is_drawn(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        import performance_page
+        reading = {"taken": "2026-12-23", "built": "2026-12-23", "build": "17239ef221", "games": 24, "turns": 238.0, "steps": 1000, "bytes": 40000, "kept": 700, "saved": 300}
+        path = {"setup": "6 players", "readings": [reading], "kinds": [{"kind": "move", "steps": 720, "kept": 420, "saved": 300}, {"kind": "end_turn", "steps": 280}]}
+        page = self.stage / "steps.html"
+        page.write_text(performance_page.fill(PAGE, {**self.times(True), "path": path}), encoding="utf-8")
+        self.dev.call("Page.navigate", {"url": page.as_uri()})
+        said, deadline = None, time.time() + 20
+        while time.time() < deadline and not said:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                said = self.dev.evaluate("location.href.endsWith('steps.html') && document.querySelector('.perf-step-count') && document.getElementById('rnd-path-says').textContent")
+            time.sleep(0.05)
+        self.assertEqual(said, "One-hex moves are 72% of a game\u2019s steps. Taking each unit\u2019s walk as one step would save 30% of them all.")
 
     def test_the_chart_runs_on_from_the_last_batch(self):
         # 305 is what a scrollbar that takes room leaves of 320.
@@ -1446,6 +1749,84 @@ class VictoryTiming(InChrome):
         self.assertEqual(rows["Science"], ["60", "60.0%", "58", "180", "2", "195"])
         self.assertEqual(rows["Diplomatic"], ["30", "30.0%", "0", "\u2014", "30", "171"])
         self.assertEqual(rows["Domination"], ["0", "0.0%", "\u2014", "\u2014", "\u2014", "\u2014"])
+
+
+class LevelsApart(InChrome):
+    """Each level of the real AI beside the simulator's setting of that name.
+    Until 2026-12-23 it was a table of ten figures, whose finding (the
+    simulator's Deity 900 points over the real one) nothing said."""
+
+    NAMES = {8: "Deity", 7: "Immortal", 6: "Emperor", 5: "King", 4: "Prince"}
+
+    @classmethod
+    def record(cls) -> dict:
+        return {"games": None, "self_play": None}
+
+    @classmethod
+    def ratings(cls, real: dict, sim: dict) -> dict:
+        """One switch's ratings: a level's `(elo, margin)`, a level with no
+        win over us `(elo, margin, "upper")`."""
+        return {"firaxis": {"days": 30, "levels": [
+                    {"level": n, "name": cls.NAMES[n], "now": {"elo": elo, "margin": margin, "bound": "".join(bound), "games": 40, "wins": 20}}
+                    for n, (elo, margin, *bound) in real.items()]},
+                "simulator": [{"level": n, "name": cls.NAMES[n], "elo": elo, "margin": margin} for n, (elo, margin) in sim.items()]}
+
+    LOOK = """(() => document.readyState !== "complete" || !location.href.endsWith("levels.html?%s") || !document.querySelector(".lev-row") ? null : {
+        says: document.getElementById("elo-levels-says").textContent,
+        panels: [...document.querySelectorAll("#elo-levels-charts > div")].map((panel) => [panel.querySelector("h3").textContent,
+          [...panel.querySelectorAll(".lev-row:not(.is-axis)")].map((row) => [row.firstChild.textContent, row.lastChild.textContent, row.querySelectorAll(".is-range").length])]),
+        dots: [...document.querySelectorAll(".lev-row:not(.is-axis)")].map((row) => [...row.querySelectorAll(".is-dot")].map((dot) => { const box = dot.getBoundingClientRect(); return box.left + box.width / 2; })),
+        ticks: [...document.querySelectorAll("#elo-levels-charts > div:first-child .is-tick")].map((tick) => { const box = tick.getBoundingClientRect(); return [Number(tick.textContent), box.left + box.width / 2]; }),
+        wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth] })()"""
+
+    REAL = {8: (1030, 60), 7: (1050, 140), 4: (250, 350, "upper")}
+    SIM = {8: (1934, 90), 7: (1670, 100), 5: (1170, 140), 4: (1000, 0)}
+
+    def look(self, on: dict, off: dict | None, width: int = 1440) -> dict:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        import elo_page
+        page, name = self.stage / "levels.html", f"{width}-{time.time_ns()}"
+        page.write_text(elo_page.fill(PAGE, {**on, "off": off}), encoding="utf-8")
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        self.dev.call("Page.navigate", {"url": page.as_uri() + "?" + name})
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(self.LOOK % name)
+                if seen:
+                    return seen
+            time.sleep(0.05)
+        self.fail(f"the page never drew its levels ({self.dev.console[-5:]})")
+
+    def test_it_says_how_far_apart_the_two_deities_are(self):
+        off = self.ratings({8: (1461, 77)}, {8: (2136, 139), 6: (1626, 160), 5: (1206, 210)})
+        for width in (1440, 390, 320):
+            seen = self.look(self.ratings(self.REAL, self.SIM), off, width)
+            self.assertEqual(seen["says"], "No, it is far harder: by 900 points, or 680 with the Diplomatic victory off. The real Deity falls "
+                                           "between the simulator\u2019s Lv 4 and Lv 5, or between Lv 5 and Lv 6 with it off.", width)
+            # A level in one of the two readings alone is in no row, and a
+            # level that never won has no range of its own.
+            self.assertEqual(seen["panels"], [
+                ["Every victory allowed", [["Lv 8 Deity", "+904", 2], ["Lv 7 Immortal", "+620", 2], ["Lv 4 Prince", "\u2265750", 0]]],
+                ["Diplomatic victory off", [["Lv 8 Deity", "+675", 2]]]], width)
+            self.assertLessEqual(seen["wide"][0], seen["wide"][1], width)
+
+    def test_a_dot_stands_at_its_rating_on_the_axis(self):
+        seen = self.look(self.ratings(self.REAL, self.SIM), None)
+        (low, left), (high, right) = seen["ticks"][0], seen["ticks"][-1]
+        rating = lambda x: low + (x - left) * (high - low) / (right - left)
+        for (real, sim), wanted in zip(seen["dots"], ((1030, 1934), (1050, 1670), (250, 1000))):
+            self.assertAlmostEqual(rating(real), wanted[0], delta=5)
+            self.assertAlmostEqual(rating(sim), wanted[1], delta=5)
+
+    def test_a_gap_inside_the_margins_is_too_close_to_call(self):
+        near = self.ratings({8: (1900, 80)}, {8: (1950, 90)})
+        self.assertEqual(self.look(near, None)["says"], "As far as the games can tell. Every victory allowed: too close to call.")
+        easier = self.ratings({8: (1900, 80)}, {8: (1500, 90)})
+        seen = self.look(near, easier)
+        self.assertEqual(seen["says"], "Not quite. Every victory allowed: too close to call. Diplomatic victory off: 400 points easier.")
+        self.assertEqual(seen["panels"][1][1], [["Lv 8 Deity", "\u2212400", 2]])
 
 
 class ScreensDrawn(InChrome):

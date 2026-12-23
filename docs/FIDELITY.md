@@ -442,12 +442,12 @@ database with a cell whose text begins `DIFFICULTY_`.
 |---|---|---|
 | `HIGH_DIFFICULTY_{SCIENCE,CULTURE,FAITH}_SCALING` | `LinearScaleFromDefaultHandicap` +8/rung off Prince | `ai_yield_pct` 8/16/24/32 ✅ |
 | `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING` | +20/rung | `ai_yield_pct` 20/40/60/80 ✅ |
-| `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native Deity preview +4 | Deity `ai_combat_strength`4; King/Emperor/Immortal 0/1/2 remain projected |
+| `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native previews +1 to +4 | `ai_combat_strength` 1/2/3/4 ✅ logged |
 | `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10/rung | `ai_xp_pct` 10/20/30/40 ✅ |
 | `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | +1/rung, **two** modifiers | `ai_era_boosts` 1/2/3/4, granted as both a Eureka and an Inspiration set ✅ |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
-| `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ |
+| `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ below Prince; −5 to −20 from King to Deity ✅ logged |
 | `MajorStartingUnits` (25 gated rows) | Warriors +1/rung from King, Builders +0.5, Settlers +0.5 from Emperor | `ai_bonus_units` ✅ exact, truncation and all |
 | `BonusMinorStartingUnits` (8 gated rows) | 2 Warriors, +1/rung from Emperor | ✅ exact, but **in code**, not in the ladder |
 | `BarbarianAttackForces` (12 gated rows) | three bands, split at Chieftain/Warlord and Emperor/Immortal | `barb_force_scale`, `barb_spawn_scale` — bands exact, sizes approximated |
@@ -458,7 +458,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `AiLists`, `TreeData` (2 rows) | one AI list from Warlord, one behaviour-tree node from Immortal | **not carried**, and both are DLL-side AI plumbing |
 | `Difficulties` | eight rows, `DifficultyType` and a name — **nothing else** | the ladder's shape ✅ |
 
-Native Deity combat previews now establish **+4**, not the literal scaled-row projection of +3. The captured modifier text and totals are in [the native readback](fidelity/native-deity-combat-2026-11-05.json). The model uses 4 at Deity; the projector applies an explicit native calibration only to the unchanged Deity source-row form. Its generic raw XML calculation remains visible at 3, and no new waiver is added. Lower-rung combat values remain projected and have not been sealed by this readback.
+Native combat previews establish **+1, +2, +3 and +4** from King to Deity, one more at each than the literal scaled-row projection. Deity's captured text and totals are in [the first readback](fidelity/native-deity-combat-2026-11-05.json); the [second](fidelity/native-difficulty-combat-2026-12-23.json) has every reading of 51 games from Prince (+0) to Deity, 3,687 of them, with no exception at any rung. The projector applies the calibration only to these five rungs and the unchanged source-row form. Its generic raw XML calculation remains visible, and no new waiver is added.
 
 ### The gap that was open: city-states behind walls
 
@@ -585,11 +585,36 @@ Government Plaza and every other kind bring an Envoy.
 Two readings are the shipped text's and not yet seen on the host: that spent
 Science carries over, and that a Eureka from a hut, a spy or a Great Scientist
 is worth the whole technology like any other.
+## Six leaders' own district adjacency (2026-12-23)
+
+`MODIFIER_PLAYER_CITIES_*_ADJACENCY` rows on six civilizations' traits, with the
+ordinary rules `ExcludedAdjacencies` takes away from them. We modelled Gaul's
+only, so the other six were sited and paid by the ordinary rules.
+
+| Civilization | Districts | Pays | In place of |
+|---|---|---|---|
+| Japan | Campus, Holy Site, Commercial Hub, Harbor, Theater Square, Industrial Zone | 1 a district beside it | the ordinary 1/2 |
+| Poland | Holy Site | 1 a district beside it | the ordinary 1/2 |
+| Brazil | Campus, Holy Site, Commercial Hub, Theater Square | 1 a rainforest | the Campus's 1/2 |
+| Netherlands | Campus, Theater Square, Industrial Zone | 2 on a river | |
+| Khmer | Holy Site | 2 on a river | |
+| Indonesia | Campus, Holy Site, Theater Square, Industrial Zone | 1 for two coast tiles | |
+
+Fitted on the live logs, district by district, as what the host paid less what
+the model expected. All 26 of Tokugawa's districts in
+`civvis-t12-20261222T202908Z` fit a whole point in place of the half, and none
+fits a whole point beside it. Every Khmer Holy Site on a river was paid exactly
+2 more (doubled under a card), and no dry one was.
+
+One table, `src/game/city/districts/leader_adjacency.rs`, serves the yields, the
+site calculator and the settling scan. Not modelled: Theodora's Farms and
+Ludwig's Wonders, because a player here is a civilization and not a leader, and
+the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **150 of Gathering Storm's 212 individuals**
-(65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **188 of Gathering Storm's 212 individuals**
+(181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -615,7 +640,7 @@ stops offering Prophets once the map's religions are claimed.
 ### What decides whether an individual can be added
 
 ⚠ Class, era, cost and charges come from `GreatPersonIndividuals` and `Eras`
-and **are** audited — the audit reports 0 divergent fields over all 150.
+and **are** audited — the audit reports 0 divergent fields.
 Effects are **not** audited, and the rule that governs them is:
 
 > An individual is added when at least one of their shipped effects maps onto
@@ -629,26 +654,39 @@ Depth is worth more than per-individual completeness *because* of the Faith
 conversion above: an individual who delivers half their kit still keeps the
 class earning Great People, while a missing one turns the whole class's output
 into Faith. Where only part of a kit is modelled, the missing part is a row in
-the triage table below — Douglas MacArthur pays his 1 Oil per turn but not his
-free Tank; Ferdinand Magellan pays his 300 Gold but not the luxury under his
-feet; Alfred Nobel grants his Modern/Atomic Eureka but not his 100 Great
-Person points.
+the triage table below — Ferdinand Magellan pays his 300 Gold but not the
+luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
+his 100 Great Person points.
 
-Two approximations are deliberate and apply to whole groups:
+### How a Great Scientist picks Eurekas
 
-- **Eureka era windows are not modelled.** Eight Scientists carry
-  `tech_boosts: N`, which grants N random un-boosted Eurekas from anywhere in
-  the tree; the shipped action is N Eurekas drawn from a named era window
-  (Aryabhata's three are Classical–Medieval, Emilie du Chatelet's three
-  Renaissance–Industrial). The count is exact; the window is not.
-  `Game::grant_random_tech_boosts_in_eras` is the primitive that would close it
-  — only `modern_tech_boosts` (5–5) and `modern_atomic_tech_boosts` (5–6) are
-  reachable from data today, and Alfred Nobel uses the second exactly.
-- **A specific tech's Eureka becomes a random one**, and is counted in the same
-  `tech_boosts` total: Euclid's Mathematics, Mendeleev's Chemistry, Turing's
-  Computers, and all three of Zhang Heng's — whose shipped modifier also grants
-  the technology outright when its Eureka is already earned, which nothing here
-  reproduces.
+The simulator reads `boost_targets` in `data/great_people.json`. Each named
+technology uses one of the Scientist's `tech_boosts` even when the player has
+already learned or boosted that technology. The remaining draws sample
+unlearned, unboosted technologies without replacement within the inclusive
+era window. An exhausted window ends the draw. Older rulesets without
+`boost_targets` keep their unrestricted draws.
+
+The Gathering Storm actions in `GreatPersonIndividualActionModifiers` and
+`ModifierArguments` give these targets.
+
+| Scientist | Named Eurekas | Random draws |
+| --- | --- | --- |
+| Aryabhata | — | 3 Classical–Medieval |
+| Euclid | Mathematics | 1 Medieval |
+| Zhang Heng | Celestial Navigation, Engineering, Mathematics | — |
+| Abu al-Qasim al-Zahrawi | — | 1 Medieval–Renaissance |
+| Omar Khayyam | — | 2 Medieval–Renaissance and 1 Inspiration in those eras |
+| Émilie du Châtelet | — | 3 Renaissance–Industrial |
+| Dmitri Mendeleev | Chemistry | 1 Industrial |
+| James Young | — | 2 Industrial–Modern |
+| Alan Turing | Computers | 1 Modern |
+| Erwin Schrödinger | — | 3 Atomic–Information |
+
+Zhang Heng's three modifiers set `GrantTechIfBoosted`. Each previously
+boosted target completes outright, including current research. Firaxis
+chooses the actual draws in live games. The simulator models eligibility
+and counts using its own random stream.
 
 ### Two Information Era merchants grant Tourism
 
@@ -676,6 +714,45 @@ production modifier again. The Rocketry Eureka can be earned only once.
 Train Astronauts shares their district and earns none of this bonus.
 In a mirrored game the host handles activation after physical recruitment.
 
+### What stays with one city
+
+Some people change the city, or the district, they retire in for good. The
+`keeps` of their `gifts` say what, `City::keepsakes` holds the sum, and each
+reading below adds it.
+
+| Person | Leaves | Where |
+| --- | --- | --- |
+| Nikola Tesla | +2 Production and 3 tiles more reach for each regional building | an Industrial Zone |
+| Joseph Paxton | +1 Amenity and 3 tiles more reach for each regional building | an Entertainment Complex |
+| Jane Drew | 4 Housing, 3 Amenities | a city |
+| John A. Roebling | 2 Housing, 1 Amenity, twice | a city each time |
+| Alvar Aalto, Charles Correa | 1 and 2 Appeal on every tile the city owns | a city |
+| Bi Sheng, Ada Lovelace | one specialty district beyond the population limit | a city |
+| Æthelflæd, Simón Bolívar, Sudirman | 2, 4 and 6 Loyalty a turn | a city |
+| Togo Heihachiro | 6 Loyalty a turn | a city with a Harbor |
+
+Tesla and Roebling had paid 750 and 1,000 Production toward a Wonder, and Togo
+had made an Armada. No shipped row does either.
+
+**Tesla on the host.** He retired in Addis Ababa on turn 146 of
+`civvis-t12-20261222T123730Z-cont1`. On turn 147 every Factory line read 8, not
+6, and three more cities had one. The Coal Power Plant, which has no regional
+yield of its own, paid his 2 to each city in reach that had none. Addis Ababa's
+own went from 2 to 4. Axum's stayed at 3 and Mekele's at 4: a city with a plant
+takes the better of the two, not both. Two other games show the same.
+
+**Paxton and Lovelace on the host.** The turn after Paxton retired on turn 165
+of `civvis-t12-20261222T101856Z`, the five cities his Zoo and Stadium already
+reached had exactly 2 more Amenities from entertainment, and five farther ones
+had 5 or 6 more. Lovelace took Nagara Jayasri's `district_capacity` from 5 to 6
+on turn 146 of `civvis-t12-20261222T183345Z`.
+
+A simulated empire sends them to the city shortest of the gift: the least loyal,
+the one with the least Housing to spare, the one whose district slots are full,
+or the district with the most cities in reach. On a live board the `gp` row's
+tile says which city it was. A resumed game writes a new log, so the board also
+reads the logs of the runs it goes on from, up to the turn it took them up.
+
 ### ⚠ Gathering Storm deletes two individuals and then re-adds them
 
 `Expansion2_RemoveData.xml` carries
@@ -701,43 +778,69 @@ block; Trung Trac, Tupac Amaru, Hanno the Navigator, Zhou Daguan, Dimitrie
 Cantemir and Scott Joplin are among the rest. Auditing against base +
 expansions alone would misclassify people supplied by the packs.
 
-### The 62 remaining individuals
+### What a person hands over, and the speed of the game (2026-12-23)
 
-Grouped by the one thing each would need. This is the follow-up work; the
-count in each row is how many individuals that one predicate would unlock.
+Of the people on offer in 60 logged games, the roster did not know 55% of the
+Engineers, 50% of the Generals, 44% of the Admirals, 29% of the Merchants and
+19% of the Scientists. #8788 adds 31 of them. `gifts` on a row names what an
+amount cannot: a unit (the owner's own version, with its first promotion where
+`Experience` is -1), buildings, and the district the person retires in. The code is `src/game/great_people/gifts.rs`; what lasts is in
+`LASTING_EFFECTS`.
+
+Eleven people already here gave a stand-in and now give what they ship:
+
+| person | gave | gives |
+|---|---|---|
+| Jakob Fugger | 240 Gold | 200 Gold (and his 2 Envoys, as before) |
+| Adam Smith | 420 Gold | 500 Gold, 1 Governor title |
+| Melitta Bentz | a Trade Route | and 25% more Tourism over Trade Routes |
+| Joan of Arc | a promotion | a Relic |
+| John Monash | an Army | a promotion |
+| Dwight Eisenhower | an Army | 5% Production toward military units |
+| Douglas MacArthur | 1 Oil a turn | and a Tank |
+| Ahmad Shah Massoud | an Army | a Modern AT |
+| Chester Nimitz | an Armada | a Submarine, 1 Oil a turn, 20% toward naval raiders |
+| Clancy Fernando | an Armada | a naval promotion |
+| Carl Sagan | 4 Science a Research Lab | 3,000 Production into a Space Race project |
+
+**One-time grants follow the game's speed.** Their rows are marked
+`ScaleByGameSpeed`, and the logs are all Online, which halves them: Adam
+Smith's and John Jacob Astor's 500 Gold paid 250, Piero de' Bardi's 200 paid
+100, and Imhotep's 175 took Angkor Wat from 152 to 306 with 67 of the city's
+own. The simulator paid the full amount at every speed.
+
+`KeepOverflow` is 0 on every Production row, and Sergei Korolev and Carl Sagan
+lose what the project does not need. A Wonder Engineer keeps it: both charges
+fire at once here, where a player would carry the second to another Wonder.
+
+Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
+seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
+unit its owner can train, without the +1 Movement; bonus-experience abilities
+are not modelled. Also missing are Colaeus' luxury, Hildegard's Science from
+her Holy Site, Mary Leakey's Artifact Tourism, the Medici Bank's Great Work
+slots, and the district slot of Bi Sheng and Ada Lovelace.
+
+### The 31 remaining individuals
+
+Grouped by the one thing each would need.
 
 | engine surface still needed | n | individuals |
 |---|---:|---|
-| **The whole `comandante_general` class** — Gran Colombia's unique Great General | 10 | Jose Antonio Paez (com), Antonio Jose de Sucre (com), Gregor MacGregor (com), Santiago Marino (com), Mariano Montilla (com), Antonio Narino (com), Francisco de Paula Santander (com), Manuel Piar (com), Jose Felix Ribas (com), Rafael Urdaneta (com) |
-| A free unit of a named type, placed on the person's tile or in a city | 9 | Gustavus Adolphus (gen), Rani Lakshmibai (gen), Samori Toure (gen), Dandara (gen), Tupac Amaru (gen), Francis Drake (adm), Yi Sun-sin (adm), Franz von Hipper (adm), Hanno the Navigator (adm) |
-| Tourism from trade routes, adjacency or Great Works | 3 | Sarah Breedlove (mer), Kenzo Tange (eng), Mary Leakey (sci) |
-| A named unit ability or aura (flanking, plunder, healing, ocean travel, capture) | 4 | Georgy Zhukov (gen), Rajendra Chola (adm), Leif Erikson (adm), Boudica (gen) |
-| One free promotion for a **naval** unit (`land_unit_promotion_level` has no sea counterpart) | 4 | Artemisia (adm), Himerios (adm), Laskarina Bouboulina (adm), Sergei Gorshkov (adm) |
-| A free building outside the Library/University families | 3 | James of St. George (eng), James Watt (eng), Giovanni de' Medici (mer) |
-| A one-off yield that is not Gold (Faith, Science, Culture) | 3 | Colaeus (mer), Hildegard of Bingen (sci), Margaret Mead (sci) |
-| An extra district slot, or extra regional-building range | 3 | Bi Sheng (eng), Ada Lovelace (eng), Joseph Paxton (eng) |
-| City Loyalty per turn | 3 | Aethelflaed (gen), Jose de San Martin (gen), Sudirman (gen) |
-| One-time Space Race production | 1 | Sergei Korolev (eng) |
-| A Corporation product granted to a city — `resources.json` already carries Toys, Cosmetics, Jeans and Perfume as virtual luxuries, so this is the grant, not the resource | 2 | John Spilsbury (mer), Helena Rubinstein (mer) |
-| An adjacent-terrain or adjacent-feature yield paid on activation | 2 | Galileo Galilei (sci), Janaki Ammal (sci) |
-| City Appeal | 2 | Alvar Aalto (eng), Charles Correa (eng) |
-| Every Eureka in one era, or a free technology | 2 | Abdus Salam (sci), Grace Hopper (adm) |
+| **The whole `comandante_general` class** — Gran Colombia's unique Great General | 10 | Jose Antonio Paez, Antonio Jose de Sucre, Gregor MacGregor, Santiago Marino, Mariano Montilla, Antonio Narino, Francisco de Paula Santander, Manuel Piar, Jose Felix Ribas, Rafael Urdaneta |
+| Something one city keeps: Loyalty a turn, Appeal, Housing and Amenities, regional range, a district slot | 8 | Aethelflaed, Jose de San Martin, Sudirman (gen); Alvar Aalto, Charles Correa, Jane Drew, Joseph Paxton (eng); Ibn Khaldun (sci) |
+| A named unit ability or aura (flanking, naval combat, ocean travel, capture) | 4 | Georgy Zhukov, Boudica (gen); Rajendra Chola, Leif Erikson (adm) |
+| A Corporation product granted to a city | 2 | John Spilsbury, Helena Rubinstein (mer) |
 | Suzerainty over, or absorption of, a city-state | 2 | Matthew Perry (adm), Stamford Raffles (mer) |
-| War weariness | 2 | Trung Trac (gen), Joaquim Marques Lisboa (adm) |
+| Units on enemy districts | 1 | Tupac Amaru (gen) |
+| Tourism from adjacency | 1 | Kenzo Tange (eng) |
 | A culture bomb trigger | 1 | Mimar Sinan (eng) |
 | Aerodrome air slots | 1 | Marina Raskova (gen) |
 | Buying out the wonder under construction | 1 | Shah Jahan (eng) |
-| Diplomatic visibility | 1 | Mary Katherine Goddard (mer) |
-| Governor titles | 1 | Irene of Athens (mer) |
-| Housing and Amenities from a Great Person in one city | 1 | Jane Drew (eng) |
-| Yields scaled by a city's Happiness, and district Housing/Amenities | 1 | Ibn Khaldun (sci) |
 
-Two entries in that table would also **correct** individuals CIVVIS already
-ships under a substituted effect: Jane Drew's row is the housing/amenity
-primitive John Roebling actually has in Gathering Storm (CIVVIS pays him
-`wonder_production: 1000`), and the regional-range row is Nikola Tesla's real
-ability (CIVVIS pays him `wonder_production: 750`). Building either predicate
-should re-check the incumbent at the same time.
+Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
+and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
+(Loyalty), Levi Strauss and Estee Lauder (products), Charles Darwin (Science
+from a natural wonder).
 
 ### The roster is drawn by (era, id), and adding rows moves two draws
 
@@ -754,10 +857,10 @@ Adding 82 rows moves exactly two first draws:
 | scientist | `hypatia` (classical) | `aryabhata` | `aryabhata` < `euclid` < `hypatia` < `zhang_heng`, all four Classical |
 | artist | `donatello` (renaissance) | `andrey_rublev` | `andrey_rublev` < `donatello`, both Renaissance |
 
-Every other class keeps its opening pick: `bhasa` (writer), `confucius`
-(prophet), `hannibal_barca` (general), `gaius_duilius` (admiral), `imhotep`
-(engineer), `marcus_licinius_crassus` (merchant), `antonio_vivaldi`
-(musician). No ordering keeps all draws stable — a longer queue is the point of
+Every other class kept its opening pick: `bhasa` (writer), `confucius`
+(prophet), `hannibal_barca` (general), `antonio_vivaldi` (musician). #8788
+moved three more: `artemisia` ahead of `gaius_duilius`, `bi_sheng` of `imhotep`
+and `colaeus` of `marcus_licinius_crassus`. No ordering keeps all draws stable — a longer queue is the point of
 the change — and there is no tie-break available that would preserve them
 without inventing a rule Firaxis does not ship.
 
@@ -779,8 +882,8 @@ being rebuilt, and `Game::set_used_great_people` sets the same counters native
 recruitment adds to (`LASTING_EFFECTS`). One-time gifts (Eurekas, buildings,
 Gold, envoys) are not repeated: the host's own readings already hold them.
 
-Still missing: people not in `data/great_people.json`. James Watt (+2
-Production on every Factory) was used in 4 of those 65 games.
+James Watt (+2 Production on every Factory), used in 4 of those 65 games, and
+the Coal of Yi Sun-sin and Franz von Hipper joined them in #8788.
 
 ### ⚠ The recruitment choosers, and the belief-chooser shape
 
@@ -798,6 +901,204 @@ Nothing enumerates *individuals* anywhere, which is why adding 82 of them is a
 data change. Adding a **class** is not: `comandante_general` would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
 `GreatPersonClasses`-derived district for its points.
+
+## What the host's combat previews say (2026-12-23)
+
+The control mod asks the host for a preview before each strike, and the host
+answers with both sides' total strength and the name and size of every modifier
+in it. That scores the whole combat model, not one rule at a time:
+
+```
+civvis_orders --audit-previews < events.jsonl
+```
+
+replays a log through the live readers, prices each strike on the board as it
+stood, and prints the host's totals beside ours. Over 6,603 strikes of 55
+six-player games (Prince to Deity, both melee and ranged):
+
+| | Attacker exact | total miss | Defender exact | total miss |
+|---|---:|---:|---:|---:|
+| Before | 3,684 (56%) | 17,674 | 2,849 (43%) | 11,673 |
+| After | 5,819 (88%) | 2,444 | 5,312 (80%) | 5,913 |
+
+What was wrong:
+
+- **Plot requirements read the tile under attack, for the attacker too.** Ba
+  Trieu's units had +10 in 82 of 82 strikes on a unit in her own woods,
+  wherever they struck from, and nothing in 80 of 80 struck out of woods at
+  open ground. Hills (Menelik) and city borders (Garrison Commander) agree.
+- **Ranged strikes had their own, shorter list.** Garrison, Garrison Commander
+  and every leader's trait were missing from them.
+- **A promotion that names an opponent and no side counts on defense**: Thrust,
+  Echelon, Caparison, Embolon, Zweihander and the like. Battlecry, Rout and the
+  others with `PLAYER_IS_ATTACKER_REQUIREMENTS` do not. Charge does not either,
+  for a unit that strikes has left its works.
+- **Garrison needs a district that is not pillaged** (10 of 10).
+- **Wounds print rounded, halves down**: 0 at 95 hit points, 1 at 94 and at 85.
+  The blow is struck with the fraction (next section).
+- **Diplomatic Visibility is between major civilizations**: named in none of
+  2,292 strikes on barbarians, Free Cities and city-states.
+- **An Emergency takes strength from its target** (2, or 3 for a Betrayal) and
+  gives its members none.
+- **City-states' units have nothing for the suzerain's Envoys.** The city's own
+  strength still does; no preview of one names it either way.
+- **The AI's bonus is 1, 2 and 3 at King, Emperor and Immortal**, not 0, 1 and
+  2 (the ladder's own section has the readback).
+
+Seven civilizations also carried a flat strength no preview named: Norway,
+Persia, Georgia, Ethiopia, Japan, the Ottomans and the Mapuche. The leaders'
+real traits are in `src/game/leader_combat.rs`:
+
+| Leader | Has | Seen in the live logs |
+|---|---|---|
+| Ba Trieu | +10 over her own Woods, Rainforest and Marsh, +5 over others'; land units | yes |
+| Lady Six Sky | +5 within 6 tiles of the Capital | yes |
+| Ambiorix | +2 for each fighting unit beside a melee, anti-cavalry or ranged one | yes |
+| Menelik II | +4 over Hills | yes |
+| Gorgo | +1 for each Military policy slotted | yes |
+| Philip II | +5 against players of another religion | yes |
+| Lautaro | +10 against civilizations in a Golden Age, and Free Cities | yes |
+| Hojo Tokimune | +5 over land beside the Coast, and for ships over Coast | no, database only |
+| Theodore Roosevelt (Rough Rider) | +5 over the Capital's continent | no, database only |
+| Suleiman the Magnificent | +4 outside Golden Ages against civilizations outside them | no, database only |
+| Nader Shah | +5 attacking a unit at full health | no, database only |
+| Tomyris | +5 attacking a wounded unit | no, database only |
+
+What still differs, largest first: a rival's Oligarchy and Wars of Religion
+(the policies and governments of others are not always visible), Great
+Generals' +5 (the engine has no aura for them), Support and Flanking counted on
+units a turn-start board no longer has in place, Comandante Generals, and
+rivals short of Oil or Coal.
+
+## The cards a preview shows a rival to hold (2026-12-23)
+
+"+4 Combat Strength from Oligarchy" was the commonest bonus missing on a rival
+defender in 60 logged games, where the rival had another government. Each
+leaves a policy card behind (`POLICY_GOV_OLIGARCHY`), so a Communist, a Fascist
+or a Monarch can hold the +4. Wars of Religion, +4 against another religion, was
+the next. The host does not show a rival's cards.
+
+The preview of a blow names a card's bonus on the unit that would take it. What
+the last preview of a rival said, `src/mirror/previewed_cards.rs` takes to hold
+until the next one or the rival's next government:
+
+| | Oligarchy's card | Wars of Religion |
+|---|---:|---:|
+| Previews that named it | 377 | 182 |
+| The one before had said so | 333 | 163 |
+| We say so and the host does not | 11 | 6 |
+
+Past governments are no guide: one in four units of a former Oligarchy had its
+bonus. An embarked unit never has either. `Game::observed_rival_cards` keeps the
+cards with the other host facts, because a planning view blanks a rival's own
+deck.
+
+**Whose religion is another.** "Civilizations following another Religion" asked
+here that both sides had founded one. In the host a player's religion is the one
+it founded or, if it founded none, the one most of its cities follow. All 305
+previews under Philip II's trait or our own Wars of Religion agree; founded alone
+gets 35 wrong and majority alone 31. None had a player with both, and different.
+
+The other legacy cards are not modelled, but for the Classical Republic's. The
+host offered our own seat Monarchy's in 6 of the 60 games, the Merchant
+Republic's in 2, and Oligarchy's and Democracy's in one each.
+
+## The host's blow (2026-12-23)
+
+Damage was `30·e^(Δ/25)·U(0.8, 1.2)` here, with a unit's wounds taken off its
+strength in whole points. The host's is
+
+```
+(24 + one of 0..11) · 1.04^Δ, rounded, from 1 to the target's health
+```
+
+with a tenth of a point of strength off for each hit point lost. Two readings
+of the same 60 logs say so.
+
+**The previews** name the middle of the roll as 30, at whole strengths. Share
+of 2,120 unit-on-unit previews whose damage each formula gives to the point:
+
+| | Whole wounds | A tenth a hit point |
+|---|---:|---:|
+| `e^(Δ/25)` | 64% | 71% |
+| `1.04^Δ` | 83% | 93% |
+
+Almost all of the rest sit on a rounding edge. For melee's return damage the
+same four are 60, 69, 72 and 90%.
+
+**The damage then dealt** gives the roll. Of 1,154 blows brought to even
+strengths, each whole number from 24 to 35 came up 77 to 106 times; 36 came up
+5 times, no oftener than the strays below 24. The mean blow is therefore 29.5,
+not 30, and the best is 17% over the preview, not 20%.
+
+`game::blow_scale`, `game::blow_centre` and `BLOW_LOW`/`BLOW_FACES` are the one
+statement of it. Sixteen controllers and solvers had their own copy.
+`--audit-previews` now compares the damage too, wherever both strengths agree
+(`blows` in its summary line): 4,580 of 4,834 to
+the point (95%), where the old formula had 3,244 (67%).
+
+**A melee that would kill both sides kills one.** The side carried further past
+its last hit point dies and the other stands on 1. All 12 such previews say so;
+after a live melee kill the other side stood on exactly 1 in 24 fights and on
+2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
+(`game::settle_melee`). A tie, never seen, goes to the defender here.
+
+## Flanking and Support (2026-12-23)
+
+Both are +2 for each fighter beside the target, with Military Tradition. In the
+previews of 60 logged games:
+
+**A river does not block Flanking.** It did here. Of 401 blows of ours with
+another of our fighters beside the target, 399 count every one that is not
+embarked, on whichever bank. (The other two: one with nothing, and one doubled
+by a promotion.) Without the civic none of 659 had any. `flanking_bonus`, the
+fight model's `melee_strengths` and `adjacent_friends` had the river; +5 River
+Defense is another rule and stands.
+
+**Barbarians and city-states have Support** once half the major civilizations
+have the civic. The engine asked that of Barbarians over all majors, and a live
+board knows no civics of a player it has not met, so they hardly ever had it;
+city-states never did. Over the players whose civics are known the same half is
+the host's answer for 337 of 367 blows on Barbarians beside another, and 38 of
+45 on city-states.
+
+Replayed on the logs, 167 strengths become the host's and 3 stop being it: 6,041
+of 6,603 attackers and 5,469 defenders agree.
+
+193 of those previews were logged after their melee had landed: both sides are
+hurt more than on the board before it. They count as misses in every figure of
+this kind, and are not a wrong reading of health.
+
+## Generals and Admirals (2026-12-23)
+
+In the host a Great General is a unit that gives +5 Combat Strength to its
+owner's land units within two tiles, a Great Admiral the same to ships, and a
+Comandante General (Gran Colombia) to land units of every era. The engine uses
+a Great Person the turn it is recruited, so the mirror left them off the board
+and nothing gave the +5. In the previews of 60 logged games it was named on our
+attacker 100 times and on a rival defender 252 times.
+
+What those previews say about the rule, which is also the database's:
+
+- A General helps units of its own era and the next (`AOE_CLASSICAL_REQUIREMENTS`
+  names Classical and Medieval), by the era of the tech or civic that unlocks
+  the unit. Of 232 previews with one rival General in range, 224 fit one such
+  pair of eras for each of the 24 Generals.
+- Two Generals are one +5. A Comandante's is another ability, so it is added to
+  a General's here; no preview had both.
+
+`src/mirror/great_commanders.rs` puts every one in sight on
+`Game::great_commanders`, and `src/game/great_commanders.rs` gives the +5. It is
+empty in a simulated game. Replayed on the logs, 185 strengths that were wrong
+are the host's and none that was right is wrong: 99 of the 100 attackers beside
+a Comandante, and 86 of the 94 defenders.
+
+The other 158 defenders named had a Great General or Admiral beside them. No log
+says which person a rival's is, and without that not whom it helps, so they
+stay 5 short. The control mod names them from now on (`rivals[].units[].great_person`),
+as the unit's flag does in the game.
+
+Not modelled: the +1 Movement.
 
 ## Nine leaders' own city yields (2026-12-23)
 
@@ -829,6 +1130,65 @@ percentages.
 
 Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
 2 from the third era and 3 from the fifth.
+
+## Leaders' own trade routes (2026-12-23)
+
+`src/game/trade_routes/leader_routes.rs` holds the `TraitModifiers` rows that
+change what a route pays. The city that sends it, the city it reaches and the
+AI choosing a destination read the same rule.
+
+| Who | At home | Abroad |
+| --- | --- | --- |
+| Spain | 3 Gold, 2 Faith, 1 Production; three times that between continents | the same |
+| Persia | 2 Gold, 1 Culture; Nader Shah's captured cities 3 Gold and 2 Faith more | |
+| Ethiopia | | half a Faith for each resource of the origin |
+| Portugal | | half as much again of all six |
+| Cleopatra | | 4 Gold; a foreign route to her pays her 2 Gold and its sender 2 Food |
+| Poundmaker | a Food, and a Gold for the destination, for each Camp and Pasture there | the same |
+| Wilhelmina | | 2 Culture, and 2 for each foreign route to her |
+| Pachacuti | a Food for each Mountain of the origin | |
+| Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
+| Elizabeth | | from a city-state, 3 Gold for each specialty district of the origin |
+| Peter | | a Science for every three technologies the other civilization is ahead, a Culture for every three civics, a part of three counting as three |
+
+Checked on the routes of seven logged games of 2026-12-22, by taking the plain
+rule from what the host paid:
+
+- Philip II: Madrid on turn 78, 3 Gold, 2 Faith and 1 Production; Valencia and
+  Toledo overseas, 9, 6 and 3.
+- Nader Shah: Pasargadae to Mashhad, 2 Gold and 1 Culture.
+- Pachacuti: Qusqu 2 Food with two Mountains, 3 with three.
+- Tokugawa: every home route to a city of 3, 4 or 5 districts, one Culture, one
+  Science and two Gold for each.
+- Menelik: Harar 4 Faith from 8 resources, Addis Ababa 2.5 from 5. Axum, Dessie
+  and Adigrat were paid for one or two more than the log shows them. We count
+  every resource the city owns, one under a district too, and have not shown
+  that those are the ones.
+- Wilhelmina and Poundmaker: both ends.
+
+Cleopatra, Elizabeth, Portugal, Tokugawa abroad and Nader Shah's captured
+cities are in none of these logs, so they rest on the shipped rows. Not
+modelled: Wilhelmina's Loyalty from her routes at home.
+
+Gitarja's row is with the city yields above: a City Center beside the Coast pays
+2 Faith. All 53 of her logged city readings match.
+
+## Mother Russia (2026-12-23)
+
+`src/game/city/mother_russia.rs` and Peter's row above. Read in five Deity games
+of 2026-12-23, Russia under Peter:
+
+- **Tundra.** 83 bare Tundra plots of ours pay 1 Food, 1 Production and 1 Faith,
+  14 on Hills 1, 2 and 1; the 38 nobody or somebody else owns pay neither. A City
+  Center on flat Tundra pays 2 Food, 2 Production and 1 Faith: on top of the
+  center's minimum.
+- **Land.** All 56 cities opened on eleven tiles beside the center: the first
+  ring and five of the second, or six where a neighbour held one of the first.
+  In the capitals they were the second-ring tiles border growth prices lowest.
+- **Peter's routes.** Over 5,182 changes of lead or pay from one turn to the next,
+  a part of three counted as three explains 5,154; rounding down, 1,786.
+
+Not modelled: the Blizzard rows of Gathering Storm.
 
 ## The "only in Civ VI" column, and what is actually left in it
 
@@ -1310,6 +1670,34 @@ gives Ecstatic a +10% yield bonus where `Happinesses.NonFoodYieldModifier`
 ships +20. Both readings were used to "correct" already-correct engine code.
 Cite a table and a column, not a sentence.
 
+## Closed: villages, camps and kills pay by game speed
+
+2026-12-23, from 60 logged Online games: our Gold and Faith before and after
+each reward. Online pays half, and the half is rounded down. The simulator paid
+the Standard amount at every speed, except for God of War.
+
+| reward | Standard | logged at Online |
+|---|---|---|
+| Village Gold | 40 / 75 / 120 | 20, 37 (no 120 seen) |
+| Village Faith | 20 / 60 / 100 | 10, 30 (no 100 seen) |
+| Village strategic resources | 20 | 10 Iron, twice |
+| Camp, Prince / King / Emperor / Immortal / Deity | 50 / 45 / 40 / 35 / 30 | 25 / 22 / 20 / 17 / 15 |
+| Kill, 50% of the dead unit's Strength | Galley 15, Musketman 27.5 | 7, 13 |
+
+A kill's percentage is of the base Strength the host shows for the dead unit in
+that fight, not the number on its card. That explains 36 of 36 logged kills: a
+three-unit Artillery Army counts 77, a Battleship Fleet 70, and a Courser or
+Warrior killed at sea its era's embarked Strength, 35 and 15. Terrain, wounds
+and promotions do not count. `Game::strength_a_kill_pays_on` is that number and
+`Game::one_time_yield` the speed and rounding. Native Conquest and the Boarding
+and Trehsool Mukh promotions use the same modifier effect as God of War, so
+they follow it; no log shows them.
+
+Paid in full, as before: Favor, experience, Envoys and Governor titles, which
+carry no speed marker. Initiation Rites' 50 Faith carries none either, and no
+logged seat of ours has held it. Not modelled: Julius Caesar's 300 to 700 Gold
+for a captured city and Gorgo's Culture for kills.
+
 ## Closed: Barbarian camps belong to their tribes
 
 `Base/Assets/Gameplay/Data/Barbarians.xml` ships three tribes: `TRIBE_NAVAL`
@@ -1407,6 +1795,27 @@ from a unit ten or more points stronger and lost 0.08 units a blow; it now
 takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
 seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
 live seat loses 6.7.
+
+## Measured: England, Workshop of the World (2026-12-23)
+
+From the rows of `TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION`, read against one
+live game led by Victoria (Age of Steam).
+
+| Rule | Shipped | Ours before | Seen in the game |
+|---|---|---|---|
+| Production toward buildings | +20%, Industrial Zone only | +20%, every building | not logged |
+| A powered building | 4 more of each yield Power adds | nothing | Factory 3 dark, 10 powered (3 + 3 + 4) |
+| Iron and Coal | 2 more a source | nothing | first Iron source 4, a Mine 4 more; Coal under a district 5 |
+| Military Engineer | twice as fast, 2 more charges | 40% of a district for each charge | not logged |
+| A charge on a district | 20% (`District_BuildChargeProductions`) | 20%, England 40% | not logged |
+| Victoria, Age of Steam | +10% Production for each of Workshop, Factory, Power Plant | nothing | yes, by the city's own "+N% from Modifiers" |
+
+A simulated England is led by the other Victoria, so Age of Steam applies on
+the live board alone. Her +2 Production on strategic resources is not modelled:
+the live board reads each plot's yield from the host.
+
+The gap between our city yields and the host's over her logged game falls from
+248 to 45.
 
 ## Resolved: buying a tile with Gold
 
@@ -1618,6 +2027,45 @@ CIVVIS had the elaborate part of the condition right and dropped the negation.
 **A requirement can sit on either level of an `ATTACH_MODIFIER` pair.** Just War
 carries its unit-class exclusions on the wrapper and its yield on the inner
 modifier; a sweep that reads only the effect-bearing row sees neither.
+
+## Measured: a strategic resource under a district (2026-12-23)
+
+A district can stand on a strategic resource only where it was placed before
+the resource was revealed. The host then works that source as if it were
+improved, from the turn the district is *placed*, not finished, until it is
+pillaged. We counted a source only under an improvement or a City Center.
+
+Read from the income the live game reports for each resource, over 37 leaders'
+games at five turns each (379 readings above zero on either side):
+
+| Resource | Exact before | Exact after | Readings |
+|---|---|---|---|
+| Aluminum | 9 | 12 | 19 |
+| Coal | 22 | 31 | 38 |
+| Horses | 118 | 118 | 125 |
+| Iron | 78 | 78 | 92 |
+| Niter | 49 | 61 | 69 |
+| Oil | 11 | 14 | 25 |
+| Uranium | 4 | 7 | 11 |
+
+The clearest single case is Jayavarman's: on the turn Oil was revealed, one
+finished Holy Site and one unfinished Aerodrome stood on it, and the host paid
+6 a turn, both sources in full.
+
+Hattusa's bonus (+2 of each strategic resource its Suzerain has none improved
+of) asks a different question, and we answered it with the count above. The
+host asks whether any *improvement* stands on the resource:
+
+| On the only source | Host | Ours before |
+|---|---|---|
+| A district (Tokugawa's Niter, Victoria's Aluminum) | bonus paid | paid |
+| An improvement that does not work it (Victoria's farm on Niter) | not paid | paid |
+| A pillaged improvement (Tokugawa's Horses) | not paid | paid |
+
+Not settled by these games: whether the "+1 per improved source" policies and
+governments count such a source, since nobody used them over one. The policies
+do here, as they already did for a City Center; the governments do not. A newly
+improved source can reach the host's income one turn after ours.
 
 ## Measured: the live economy against the host, city by city (2026-08-16)
 
@@ -2120,7 +2568,7 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 | Desert Folklore | Holy Sites +1 Faith per adjacent Desert | `PANTHEON_HOLY_SITE_ADJACENCY`, one loop in `district_adjacency` |
 | Dance of the Aurora | …per adjacent Tundra | same predicate, second row |
 | Sacred Path | …per adjacent Rainforest | same predicate, third row |
-| God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site | `kill_rewards`, beside the identical promotion arm |
+| God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
 | God of Healing | +30 healing on and beside your own Holy Site | `pantheon_holy_site_heal`, added to every branch of `unit_heal_rate` |
 | River Goddess | +2 Amenities **and** +2 Housing from a Holy Site on a river | `pantheon_river_holy_site`, one plot test, two callers |
 | City Patron Goddess | +25% district Production while the city has no specialty district | `item_prod_mult`, District arm |
@@ -2621,7 +3069,7 @@ audited — 22 tables at zero unwaived divergences. The finds this wave:
 | Embarked strength was flat 10 | It climbs the shipped era ladder (10/15/15/30/35/50/55/55) via `data/eras.json` |
 | Border growth used a homebrew curve | Borders now grow on the city's Culture against the shipped cost curve, 10 + 6 × plots^1.3 (was 15 + 8 × plots fed by 1 + Culture/2) |
 | Great Person costs | Recruit costs follow the shipped per-era ladder (30…1320); two prophets carried invented prices |
-| Constants verified | Growth curve/thresholds, housing bands, fresh-water housing, amenity demand (GS zeroes the free Amenity), city spacing, corps/army bonuses, amphibious/river combat modifiers, barbarian XP caps — and the damage roll: CIVVIS' 30·e^(Δ/25)·U(0.8, 1.2) is the same distribution as the shipped 24 base with its 1.0–1.5 spread |
+| Constants verified | Growth curve/thresholds, housing bands, fresh-water housing, amenity demand (GS zeroes the free Amenity), city spacing, corps/army bonuses, amphibious/river combat modifiers, barbarian XP caps — and the damage roll: a whole number from 24 to 35 times 1.04^Δ ("The host's blow") |
 
 **Fifth wave (the unit lifecycle):** `UnitUpgrades` and the `Units` column
 `MandatoryObsoleteTech` are now projected alongside every other unit field,

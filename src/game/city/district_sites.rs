@@ -607,7 +607,10 @@ impl Game {
         self.host_district_capacity
             .get(&city.id)
             .copied()
-            .unwrap_or_else(|| 1 + (city.pop.max(1) - 1) as usize / 3)
+            .unwrap_or_else(|| {
+                1 + (city.pop.max(1) - 1) as usize / 3
+                    + usize::try_from(city.keepsakes.district_slots).unwrap_or(0)
+            })
     }
 
     /// The city-level gates a new district site must pass before any tile
@@ -1363,8 +1366,7 @@ impl Game {
                 });
             (p, ub)
         });
-        let uniform_yields =
-            uniform_base && self.nusantara_site_planner != Some(city.owner) && !scan.nan_madol;
+        let uniform_yields = uniform_base && !scan.nan_madol;
 
         let mut foundations: Vec<Pos> = Vec::new();
         if !scan.foundations.is_empty() {
@@ -1387,26 +1389,22 @@ impl Game {
                 }
                 return;
             }
-            let has_nusantara = self.nusantara_site_planner == Some(city.owner);
             let tiles_slice = self.map.tiles.values().as_slice();
             let mut ranked: Vec<(f64, Pos)> = foundations
                 .into_iter()
                 .map(|pos| {
                     let y = if let Some(idx) = self.map.tiles.index_of(pos) {
-                        let mut ys = self.district_yields_for_city_site(
+                        self.district_yields_for_city_site(
                             city,
                             dname,
                             pos,
                             idx,
                             scan.nan_madol,
                             tiles_slice,
-                        );
-                        if has_nusantara {
-                            ys.add(self.nusantara_site_term(dname, pos));
-                        }
-                        ys.total()
+                        )
+                        .total()
                     } else {
-                        self.district_site_yields(dname, pos).total()
+                        self.district_yields(dname, pos).total()
                     };
                     (y, pos)
                 })
@@ -1441,20 +1439,9 @@ impl Game {
         };
 
         let tiles_slice = self.map.tiles.values().as_slice();
-        let has_nusantara = self.nusantara_site_planner == Some(city.owner);
         let site_yield_total = |pos: Pos, idx: usize| -> f64 {
-            let mut ys = self.district_yields_for_city_site(
-                city,
-                dname,
-                pos,
-                idx,
-                scan.nan_madol,
-                tiles_slice,
-            );
-            if has_nusantara {
-                ys.add(self.nusantara_site_term(dname, pos));
-            }
-            ys.total()
+            self.district_yields_for_city_site(city, dname, pos, idx, scan.nan_madol, tiles_slice)
+                .total()
         };
 
         let mut first_fresh: Option<(Pos, usize)> = None;
@@ -1648,7 +1635,7 @@ impl Game {
                     let y = if let Some(idx) = self.map.tiles.index_of(pos) {
                         site_yield_total(pos, idx)
                     } else {
-                        self.district_site_yields(dname, pos).total()
+                        self.district_yields(dname, pos).total()
                     };
                     (y, pos)
                 })

@@ -137,6 +137,8 @@ mod native_settler_detour;
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
+#[path = "civvis_orders/preview_audit.rs"]
+mod preview_audit;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
 /// shows the last one paid; a Settler's FOUND at a site goes once a turn.
 #[path = "civvis_orders/purchases_and_founds_once_a_turn.rs"]
@@ -6778,6 +6780,10 @@ fn decide(
     if rear_trade_route::apply(ai, mirror_state, &mut orders, ours) {
         note_bits.push("rear_second_trade_slot=1".to_owned());
     }
+    let held = spy_travel_posts::hold_spent_departures(&mut orders, state);
+    if held > 0 {
+        note_bits.push(format!("spy_travel_waits_for_movement={held}"));
+    }
 
     // Keep the first speculative local step before a whole walk is compressed
     // into one host operation. `HostMoveRefusals` uses it only if Firaxis then
@@ -6953,6 +6959,10 @@ fn decide(
     // Respect the finished plan's district sites, including deferred builds.
     if let Some(swap) = native_plot_swap::choose(snapshot, state, &orders) {
         orders.push(swap);
+    }
+    let retargeted = host_order_refusals.retarget_city_strikes(mirror_state, state, &mut orders);
+    if retargeted > 0 {
+        note_bits.push(format!("city_strike_retargeted={retargeted}"));
     }
     let (mut orders, refused_before, asks_spared) =
         withhold_refused_orders_sparing(orders, state, host_order_refusals, |order, reason| {
@@ -7998,6 +8008,14 @@ fn translate(
                     destination.pos.0,
                     destination.pos.1,
                 )),
+            })
+        }),
+        Action::TransferTrader { unit, city } => civ6_of.get(unit).and_then(|civ6| {
+            mirror_state.game.cities.get(city).map(|origin| Order {
+                kind: "unit",
+                subject: Some(*civ6),
+                verb: Some("TELEPORT_TO_CITY".to_string()),
+                pos: Some(civvis::hex::axial_to_offset(origin.pos.0, origin.pos.1)),
             })
         }),
         // A builder improving the tile it stands on. Dropping this is what kept the
@@ -10612,7 +10630,7 @@ fn main() {
     let Some(dir) = arg_text(&args, "--mirror") else {
         eprintln!(
             "usage: civvis-orders --mirror <run-dir> [--turn N] [--serve] \\
-             [--audit-orders <orders.jsonl>] [--audit-host-moves] \\
+             [--audit-orders <orders.jsonl>] [--audit-host-moves] [--audit-previews] \\
              [--capture-inputs <new-directory>]"
         );
         std::process::exit(2);
@@ -10796,6 +10814,11 @@ fn main() {
     // see on its own.
     if args.iter().any(|arg| arg == "--audit-host-moves") {
         audit_host_moves(&events, players, max_turns, frontier);
+        return;
+    }
+    // The same for a blow: the host's strengths for both sides beside ours.
+    if args.iter().any(|arg| arg == "--audit-previews") {
+        preview_audit::audit_previews(&events, players, max_turns, frontier);
         return;
     }
     let serve = args.iter().any(|a| a == "--serve");

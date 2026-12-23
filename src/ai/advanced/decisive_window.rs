@@ -71,7 +71,7 @@ pub(super) const DECISIVE_WINDOW_OPENS: u32 = 60;
 /// while every package past t115 (Tanks and Artillery, Modern Armor and
 /// Bombers: 30-52 turns) is a long modernization the air surge prices better.
 pub(super) const DECISIVE_RESEARCH_HORIZON: u32 = 50;
-/// The assault must out-strength the defender by this much: 30·e^(5/25) ≈ 37
+/// The assault must out-strength the defender by this much: 29.5·1.04^5 ≈ 36
 /// damage a blow against ≈ 24 taken — the first margin that wins trades.
 pub(super) const DECISIVE_MARGIN: f64 = 5.0;
 /// Military power over the target at which the assault only has to match

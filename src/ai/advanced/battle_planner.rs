@@ -215,7 +215,7 @@ use crate::think;
 use crate::Pos;
 
 /// Planned damage over the target's hit points before a kill is counted.
-/// The engine's roll is uniform on 0.8–1.2 of the centre, so a plan at the
+/// The engine's roll runs 19% either side of the centre, so a plan at the
 /// centre fails half the time; fifteen percent is the same margin
 /// `fire_plan` chose, and the same reason.
 pub(super) const KILL_MARGIN: f64 = 1.15;
@@ -336,7 +336,7 @@ fn death_value(cost: f64) -> f64 {
 /// same base can be re-read at a planned hit-point total through
 /// `effective_strength` itself.
 pub(super) fn wounded_penalty(hp: i32) -> f64 {
-    (10.0 - hp.clamp(0, 100) as f64 / 10.0).round()
+    crate::game::wounded_penalty(hp)
 }
 
 /// Whether `pid` is the live seat on a mirrored board: the one place the host
@@ -3634,7 +3634,8 @@ impl AdvancedAi {
             if !blow.finishes
                 && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
                 && g.units.get(&blow.defender).is_some_and(|enemy| {
-                    Some(enemy.owner) == g.barb_pid && blow.expected * 1.2 < f64::from(enemy.hp)
+                    Some(enemy.owner) == g.barb_pid
+                        && blow.expected * crate::ai::COMBAT_ROLL_MAX < f64::from(enemy.hp)
                 })
                 && blows.iter().filter(|b| b.target == blow.target).count() == 1
                 && self.charting_ship_sails_past_the_skirmish(g, pid, blow.unit)

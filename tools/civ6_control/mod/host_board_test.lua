@@ -1098,6 +1098,33 @@ check("own city shelter: unsafe departure held", ops(70), "")
 check("own city shelter: matching escort held", ops(71), "")
 check("own city shelter: unrelated defender moves", ops(72), "UNITOPERATION_MOVE_TO@1,2")
 
+-- Majapahit, turn 50: the Warrior has its own first step, then a
+-- second one to the Settler's refused destination. The first can land
+-- without opening the second. A later order assumes the second landed.
+reset()
+ourCity(2, 2)
+host.units[70] = { id = 70, kind = "UNIT_SETTLER", x = 2, y = 2, moves = 2 }
+host.units[71] = { id = 71, kind = "UNIT_WARRIOR", x = 2, y = 2, moves = 2 }
+host.barbarians[114] = { id = 114, kind = "UNIT_SLINGER", x = 3, y = 1, moves = 0 }
+for _, id in ipairs({70, 71}) do
+	host.paths[id .. ":" .. plotIndex(3, 2)] = {
+		plots = { plotIndex(2, 2), plotIndex(3, 2) }, turns = { 0, 1 } }
+end
+host.paths["71:" .. plotIndex(2, 1)] = {
+	plots = { plotIndex(2, 2), plotIndex(2, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(70, "MOVE_TO", 3, 2), row(71, "MOVE_TO", 2, 1),
+	row(71, "MOVE_TO", 3, 2), row(71, "FORTIFY") })
+check("queued escort: Settler stays", ops(70), "")
+check("queued escort: independent first step", ops(71), "UNITOPERATION_MOVE_TO@2,1")
+host.units[71].y = 1
+for _ = 1, 4 do queue.drain(player, PID, 7) end
+check("queued escort: no second step or dependent order", ops(71), "UNITOPERATION_MOVE_TO@2,1")
+check("queued escort: no outstanding orders", queue.pendingCount(), 0)
+check("queued escort: both holds counted",
+	has(lastEvent("orders"), '"settler_barbarian_combat_capture_hold":2'), true)
+check("queued escort: the dependent order is refused",
+	has(lastEvent("orders"), '"queue_prior_refused":1'), true)
+
 -- The same rejected departure needs no rescue from an adjacent defender.
 reset()
 ourCity(2, 2)
@@ -1174,6 +1201,30 @@ check("earlier-frame guard hold names both units",
 	and has(lastEvent("settler_barbarian_combat_guard_hold"), '"guard":55'), true)
 check("earlier-frame guard hold is counted", has(lastEvent("orders"),
 	'"settler_barbarian_combat_guard_held":1'), true)
+
+-- Without a queue the second move is dispatched independently. With a
+-- queue, the second move stays held when the first order succeeds.
+do
+	local saved = config.OrderQueue
+	for _, enabled in ipairs({false, true}) do
+		reset()
+		config.OrderQueue = enabled
+		host.units[54] = { id = 54, kind = "UNIT_SETTLER", x = 1, y = 1, moves = 2 }
+		host.units[55] = { id = 55, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2 }
+		host.barbarians[105] = { id = 105, kind = "UNIT_WARRIOR", x = 1, y = 3, moves = 0 }
+		for _, x in ipairs({0, 2}) do
+			host.paths["55:" .. plotIndex(x, 1)] = {
+				plots = { plotIndex(1, 1), plotIndex(x, 1) }, turns = { 0, 1 } }
+		end
+		local first = enabled and row(55, "FORTIFY") or row(55, "MOVE_TO", 2, 1)
+		applyOrders(player, PID, 7, { first, row(55, "MOVE_TO", 0, 1) })
+		for _ = 1, 4 do queue.drain(player, PID, 7) end
+		check("guard holds through both orders, queue " .. tostring(enabled), ops(55),
+			enabled and "UNITOPERATION_FORTIFY@nil,nil" or "")
+		check("one guard held, queue " .. tostring(enabled), board.stats.settler_barbarian_combat_guard_held, 1)
+	end
+	config.OrderQueue = saved
+end
 
 -- A nearby guard that already has an unrelated order is deliberately not
 -- overwritten.  The conservative result is observable: no rescue event or

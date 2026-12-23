@@ -799,11 +799,11 @@ pub fn live_finishing_damage_floor(
     target: u32,
     candidate: &FinishingCandidate,
 ) -> Option<i32> {
-    live_finishing_damage_at(game, pid, target, candidate, 0.8)
+    live_finishing_damage_at(game, pid, target, candidate, crate::game::BLOW_LOW_SHARE)
 }
 
 /// [`live_finishing_damage_floor`] at any roll: `game::damage` at `roll`
-/// before rounding and clamping (0.8 the floor, 1.0 the centre).
+/// before rounding and clamping (`BLOW_LOW_SHARE` the floor, 1.0 the centre).
 pub fn live_finishing_damage_at(
     game: &crate::game::Game,
     pid: usize,
@@ -850,7 +850,7 @@ pub fn live_finishing_damage_at(
 fn finishing_damage_at_strengths((att, def): (f64, f64), roll: f64) -> i32 {
     // Roll before rounding and clamping, like `game::damage`. Scaling its
     // already-clamped mean turns some guaranteed kills into an 80-HP floor.
-    let damage = 30.0 * ((att - def) / 25.0).exp() * roll;
+    let damage = crate::game::blow_centre(att, def) * roll;
     (damage.round() as i32).clamp(1, 100)
 }
 

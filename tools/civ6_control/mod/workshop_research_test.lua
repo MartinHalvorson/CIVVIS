@@ -7,19 +7,116 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
 file:close()
 local world, constant, report = assert(loadstring(setup .. "\nreturn world, constant, report"))()
 
--- Mining, Flight, Rocketry, Satellites and Nanotechnology lead to Mars. Astrology
--- and Lasers do not. Satellites opens early, but only the Moon needs it.
--- The static tree says nothing about the Future Era: in this game Smart Materials
--- needs Lasers and Seasteads, Seasteads needs Stealth, and each shows once one of
--- its own is done. By default, Robotics and Cybernetics lead nowhere.
-local names = {"MINING", "ASTROLOGY", "FLIGHT", "ROCKETRY", "LASERS", "NANOTECHNOLOGY", "SATELLITES",
-    "ROBOTICS", "STEALTH_TECHNOLOGY", "NUCLEAR_FUSION", "SEASTEADS", "SMART_MATERIALS", "CYBERNETICS", "OFFWORLD_MISSION"}
-local costs = {50, 50, 1200, 1480, 1850, 1900, 1850, 1875, 1900, 1900, 2300, 2200, 2200, 2500}
-local MINING, ASTROLOGY, FLIGHT, ROCKETRY, LASERS, NANO, SATELLITES = 1, 2, 3, 4, 5, 6, 7
-local ROBOTICS, STEALTH, FUSION, SEASTEADS, SMART, CYBER, OFFWORLD = 8, 9, 10, 11, 12, 13, 14
-local before = {[FLIGHT]={MINING}, [ROCKETRY]={FLIGHT}, [LASERS]={MINING}, [NANO]={ROCKETRY}, [SATELLITES]={MINING},
-    [ROBOTICS]={MINING}, [STEALTH]={MINING}, [FUSION]={LASERS},
-    [SEASTEADS]={STEALTH}, [SMART]={SEASTEADS, LASERS}, [CYBER]={NANO}, [OFFWORLD]={SMART}}
+-- Exact Gathering Storm technology DAG (77 technologies, 95 static prereqs
+-- from DebugGameplay.sqlite). Future Era technologies have no static prereqs;
+-- live randomized edges are passed per test.
+local specs = {
+    {"POTTERY", 25, "ERA_ANCIENT", {}},
+    {"ANIMAL_HUSBANDRY", 25, "ERA_ANCIENT", {}},
+    {"MINING", 25, "ERA_ANCIENT", {}},
+    {"SAILING", 50, "ERA_ANCIENT", {}},
+    {"ASTROLOGY", 50, "ERA_ANCIENT", {}},
+    {"IRRIGATION", 50, "ERA_ANCIENT", {"POTTERY"}},
+    {"ARCHERY", 50, "ERA_ANCIENT", {"ANIMAL_HUSBANDRY"}},
+    {"WRITING", 50, "ERA_ANCIENT", {"POTTERY"}},
+    {"MASONRY", 80, "ERA_ANCIENT", {"MINING"}},
+    {"BRONZE_WORKING", 80, "ERA_ANCIENT", {"MINING"}},
+    {"THE_WHEEL", 80, "ERA_ANCIENT", {"MINING"}},
+    {"CELESTIAL_NAVIGATION", 120, "ERA_CLASSICAL", {"ASTROLOGY", "SAILING"}},
+    {"CURRENCY", 120, "ERA_CLASSICAL", {"WRITING"}},
+    {"HORSEBACK_RIDING", 120, "ERA_CLASSICAL", {"ARCHERY"}},
+    {"IRON_WORKING", 120, "ERA_CLASSICAL", {"BRONZE_WORKING"}},
+    {"SHIPBUILDING", 200, "ERA_CLASSICAL", {"SAILING"}},
+    {"MATHEMATICS", 200, "ERA_CLASSICAL", {"CURRENCY"}},
+    {"CONSTRUCTION", 200, "ERA_CLASSICAL", {"HORSEBACK_RIDING", "MASONRY"}},
+    {"ENGINEERING", 200, "ERA_CLASSICAL", {"THE_WHEEL"}},
+    {"MILITARY_TACTICS", 300, "ERA_MEDIEVAL", {"MATHEMATICS"}},
+    {"APPRENTICESHIP", 300, "ERA_MEDIEVAL", {"CURRENCY", "HORSEBACK_RIDING"}},
+    {"MACHINERY", 300, "ERA_MEDIEVAL", {"ENGINEERING", "IRON_WORKING"}},
+    {"EDUCATION", 390, "ERA_MEDIEVAL", {"APPRENTICESHIP", "MATHEMATICS"}},
+    {"STIRRUPS", 390, "ERA_MEDIEVAL", {"APPRENTICESHIP", "HORSEBACK_RIDING"}},
+    {"MILITARY_ENGINEERING", 390, "ERA_MEDIEVAL", {"CONSTRUCTION"}},
+    {"CASTLES", 390, "ERA_MEDIEVAL", {"CONSTRUCTION"}},
+    {"CARTOGRAPHY", 600, "ERA_RENAISSANCE", {"BUTTRESS"}},
+    {"MASS_PRODUCTION", 600, "ERA_RENAISSANCE", {"BUTTRESS", "EDUCATION", "MILITARY_TACTICS"}},
+    {"BANKING", 600, "ERA_RENAISSANCE", {"EDUCATION", "STIRRUPS"}},
+    {"GUNPOWDER", 600, "ERA_RENAISSANCE", {"APPRENTICESHIP", "MILITARY_ENGINEERING", "STIRRUPS"}},
+    {"PRINTING", 600, "ERA_RENAISSANCE", {"MACHINERY"}},
+    {"SQUARE_RIGGING", 730, "ERA_RENAISSANCE", {"CARTOGRAPHY"}},
+    {"ASTRONOMY", 730, "ERA_RENAISSANCE", {"EDUCATION"}},
+    {"METAL_CASTING", 730, "ERA_RENAISSANCE", {"GUNPOWDER"}},
+    {"SIEGE_TACTICS", 730, "ERA_RENAISSANCE", {"CASTLES"}},
+    {"INDUSTRIALIZATION", 930, "ERA_INDUSTRIAL", {"MASS_PRODUCTION", "SQUARE_RIGGING"}},
+    {"SCIENTIFIC_THEORY", 930, "ERA_INDUSTRIAL", {"ASTRONOMY", "BANKING"}},
+    {"BALLISTICS", 930, "ERA_INDUSTRIAL", {"METAL_CASTING"}},
+    {"MILITARY_SCIENCE", 930, "ERA_INDUSTRIAL", {"PRINTING", "SIEGE_TACTICS"}},
+    {"STEAM_POWER", 1070, "ERA_INDUSTRIAL", {"INDUSTRIALIZATION"}},
+    {"SANITATION", 1070, "ERA_INDUSTRIAL", {"SCIENTIFIC_THEORY"}},
+    {"ECONOMICS", 1070, "ERA_INDUSTRIAL", {"METAL_CASTING", "SCIENTIFIC_THEORY"}},
+    {"RIFLING", 1070, "ERA_INDUSTRIAL", {"BALLISTICS", "MILITARY_SCIENCE"}},
+    {"FLIGHT", 1250, "ERA_MODERN", {"INDUSTRIALIZATION", "SCIENTIFIC_THEORY"}},
+    {"REPLACEABLE_PARTS", 1250, "ERA_MODERN", {"ECONOMICS"}},
+    {"STEEL", 1250, "ERA_MODERN", {"RIFLING"}},
+    {"ELECTRICITY", 1370, "ERA_MODERN", {"STEAM_POWER"}},
+    {"RADIO", 1370, "ERA_MODERN", {"FLIGHT", "STEAM_POWER"}},
+    {"CHEMISTRY", 1370, "ERA_MODERN", {"REPLACEABLE_PARTS", "SANITATION"}},
+    {"COMBUSTION", 1370, "ERA_MODERN", {"REFINING", "STEEL"}},
+    {"ADVANCED_FLIGHT", 1480, "ERA_ATOMIC", {"RADIO"}},
+    {"ROCKETRY", 1480, "ERA_ATOMIC", {"CHEMISTRY", "RADIO"}},
+    {"ADVANCED_BALLISTICS", 1480, "ERA_ATOMIC", {"REPLACEABLE_PARTS", "STEEL"}},
+    {"COMBINED_ARMS", 1480, "ERA_ATOMIC", {"COMBUSTION", "STEEL"}},
+    {"PLASTICS", 1480, "ERA_ATOMIC", {"COMBUSTION"}},
+    {"COMPUTERS", 1660, "ERA_ATOMIC", {"ELECTRICITY", "RADIO"}},
+    {"NUCLEAR_FISSION", 1660, "ERA_ATOMIC", {"ADVANCED_BALLISTICS", "COMBINED_ARMS"}},
+    {"SYNTHETIC_MATERIALS", 1660, "ERA_ATOMIC", {"PLASTICS"}},
+    {"TELECOMMUNICATIONS", 1850, "ERA_INFORMATION", {"COMPUTERS"}},
+    {"SATELLITES", 1850, "ERA_INFORMATION", {"ADVANCED_FLIGHT", "ROCKETRY"}},
+    {"GUIDANCE_SYSTEMS", 1850, "ERA_INFORMATION", {"ADVANCED_BALLISTICS", "ROCKETRY"}},
+    {"LASERS", 1850, "ERA_INFORMATION", {"NUCLEAR_FISSION"}},
+    {"COMPOSITES", 1850, "ERA_INFORMATION", {"SYNTHETIC_MATERIALS"}},
+    {"STEALTH_TECHNOLOGY", 1850, "ERA_INFORMATION", {"SYNTHETIC_MATERIALS"}},
+    {"ROBOTICS", 2155, "ERA_INFORMATION", {"COMPUTERS", "GUIDANCE_SYSTEMS", "LASERS", "SATELLITES"}},
+    {"NANOTECHNOLOGY", 2155, "ERA_INFORMATION", {"COMPOSITES"}},
+    {"NUCLEAR_FUSION", 2155, "ERA_INFORMATION", {"LASERS"}},
+    {"BUTTRESS", 300, "ERA_MEDIEVAL", {"MATHEMATICS", "SHIPBUILDING"}},
+    {"REFINING", 1250, "ERA_MODERN", {"RIFLING"}},
+    {"SEASTEADS", 2200, "ERA_FUTURE", {}},
+    {"ADVANCED_AI", 2200, "ERA_FUTURE", {}},
+    {"ADVANCED_POWER_CELLS", 2200, "ERA_FUTURE", {}},
+    {"CYBERNETICS", 2200, "ERA_FUTURE", {}},
+    {"SMART_MATERIALS", 2200, "ERA_FUTURE", {}},
+    {"PREDICTIVE_SYSTEMS", 2200, "ERA_FUTURE", {}},
+    {"OFFWORLD_MISSION", 2500, "ERA_FUTURE", {}},
+    {"FUTURE_TECH", 2600, "ERA_FUTURE", {}, true},
+}
+
+local ID, NAME, COST, BEFORE = {}, {}, {}, {}
+local TOTAL_ALL, TOTAL_STATIC = 0, 0
+for index, spec in ipairs(specs) do
+    ID[spec[1]], NAME[index], COST[index] = index, spec[1], spec[2]
+    TOTAL_ALL = TOTAL_ALL + spec[2]
+    if spec[3] ~= "ERA_FUTURE" then TOTAL_STATIC = TOTAL_STATIC + spec[2] end
+end
+for index, spec in ipairs(specs) do
+    BEFORE[index] = {}
+    for _, pre in ipairs(spec[4]) do
+        BEFORE[index][#BEFORE[index] + 1] = assert(ID[pre], pre)
+    end
+end
+assert(#specs == 77 and TOTAL_ALL == 77250 and TOTAL_STATIC == 58950)
+
+local GS_ONLY = {
+    [ID.BUTTRESS] = true,
+    [ID.REFINING] = true,
+    [ID.SEASTEADS] = true,
+    [ID.ADVANCED_AI] = true,
+    [ID.ADVANCED_POWER_CELLS] = true,
+    [ID.CYBERNETICS] = true,
+    [ID.SMART_MATERIALS] = true,
+    [ID.PREDICTIVE_SYSTEMS] = true,
+    [ID.OFFWORLD_MISSION] = true,
+}
+
 -- The live tree names a technology by hash (Civilopedia, TechTree.lua), so a
 -- hash taken for an index finds nothing here either.
 local function hash(index) return -1000003 * index end
@@ -28,35 +125,67 @@ local function hashes(list)
     for i, index in ipairs(list or {}) do out[i] = hash(index) end
     return out
 end
-local function tree(info)
+
+local function buildTree(info, options)
     local rows, prereqs, nodes = {}, {}, {}
-    for index, name in ipairs(names) do
-        local row = {Index=index, TechnologyType="TECH_" .. name, Cost=costs[index],
-            EraType=index >= SEASTEADS and "ERA_FUTURE" or index >= LASERS and "ERA_INFORMATION" or "ERA_ATOMIC"}
-        rows[index], rows[row.TechnologyType], rows[hash(index)] = row, row, row
-        nodes[index] = {TechType=hash(index), PrereqTechTypes=hashes(before[index])}
-        for _, prereq in ipairs(index < SEASTEADS and before[index] or {}) do
-            prereqs[#prereqs+1] = {Technology=row.TechnologyType, PrereqTech="TECH_" .. names[prereq]}
+    local baseOnly = options.baseOnly == true
+    local extra = options.futurePrereqs or {}
+    local baseSwap = {[ID.BUTTRESS] = ID.SHIPBUILDING, [ID.REFINING] = ID.RIFLING}
+    for index, spec in ipairs(specs) do
+        if not (baseOnly and GS_ONLY[index]) then
+            local row = {
+                Index = index,
+                TechnologyType = "TECH_" .. spec[1],
+                Cost = spec[2],
+                EraType = spec[3],
+                Repeatable = spec[5] == true,
+            }
+            rows[index], rows[row.TechnologyType], rows[hash(index)] = row, row, row
+            local liveBefore = extra[index] or BEFORE[index]
+            local mapped = {}
+            for _, pre in ipairs(liveBefore) do
+                local resolved = baseOnly and baseSwap[pre] or pre
+                if not (baseOnly and GS_ONLY[resolved]) then mapped[#mapped + 1] = resolved end
+            end
+            nodes[#nodes + 1] = {TechType = hash(index), PrereqTechTypes = hashes(mapped)}
+            if spec[3] ~= "ERA_FUTURE" then
+                for _, pre in ipairs(mapped) do
+                    prereqs[#prereqs + 1] = {Technology = row.TechnologyType, PrereqTech = "TECH_" .. NAME[pre]}
+                end
+            end
         end
     end
     local function each(list) return function() local i = 0 return function() i = i + 1 return list[i] end end end
-    info.Technologies = setmetatable({}, {__index=rows, __call=each(rows)})
-    info.TechnologyPrereqs = each(prereqs)
+    info.Technologies = setmetatable({}, {__index = rows, __call = each(rows)})
+    if not options.missingPrereqs then info.TechnologyPrereqs = each(prereqs) end
     return nodes
 end
-local function upTo(last, lasers)
+
+local function closure(targets)
     local has = {}
-    for i = 1, last do has[i] = i ~= LASERS or lasers == true end
-    has[SATELLITES] = last >= NANO
+    local function add(i)
+        if has[i] then return end
+        has[i] = true
+        for _, pre in ipairs(BEFORE[i]) do add(pre) end
+    end
+    for _, t in ipairs(targets) do add(t) end
     return has
 end
 
--- One rival (seat 1) on `now`, holding `has`. Returns the seat's technologies
--- after its turn has started and the number of orders given.
-local function turn(now, has, options)
+local function turnGS(now, has, options)
     options = options or {}
     local h = world(options.mode or "moonshot")
-    if options.off then h.off[options.off] = true end
+    if type(options.off) == "string" then
+        h.off[options.off] = true
+    elseif type(options.off) == "table" then
+        for _, key in ipairs(options.off) do h.off[key] = true end
+    end
+    if options.founded then
+        h.faiths = {{Religion = 1, Founder = options.seat or 1}}
+    end
+    if options.dvp then
+        h.players[options.seat or 1].stats.GetDiplomaticVictoryPoints = constant(options.dvp)
+    end
     if options.shuffled ~= nil then
         local get = h.env.GameConfiguration.GetValue
         h.env.GameConfiguration.GetValue = function(key)
@@ -65,31 +194,53 @@ local function turn(now, has, options)
         end
     end
     for key, tech in pairs(options.modules or {}) do
-        h.info.Projects[key] = {PrereqTech=tech}
+        h.info.Projects[key] = {PrereqTech = tech}
     end
-    local nodes = tree(h.info)
-    local techs = {now=now, has=has, orders=0}
+    local nodes = buildTree(h.info, options)
+    local extra = options.futurePrereqs or {}
+    local baseOnly = options.baseOnly == true
+    local baseSwap = {[ID.BUTTRESS] = ID.SHIPBUILDING, [ID.REFINING] = ID.RIFLING}
+    local own = {}
+    for k, v in pairs(has or {}) do own[k] = v end
+    local techs = {now = now, has = own, orders = 0}
+    local function prereqsOf(i)
+        local list = extra[i] or BEFORE[i] or {}
+        if not baseOnly then return list end
+        local out = {}
+        for _, pre in ipairs(list) do out[#out + 1] = baseSwap[pre] or pre end
+        return out
+    end
     function techs:HasTech(i) return self.has[i] == true end
     function techs:GetResearchingTech() return self.now end
     function techs:CanResearch(i)
-        for _, prereq in ipairs(before[i] or {}) do if not self.has[prereq] then return false end end
+        if options.blocked and options.blocked[i] then return false end
+        if specs[i][3] == "ERA_FUTURE" and not extra[i] then return false end
+        for _, pre in ipairs(prereqsOf(i)) do if not self.has[pre] then return false end end
         return not self.has[i]
     end
     function techs:SetResearchingTech(i)
-        assert(self:CanResearch(i), "an order the game would not allow: " .. names[i])
+        assert(self:CanResearch(i), "an order the game would not allow: " .. tostring(NAME[i]))
+        assert(not self:HasTech(i), "already researched: " .. tostring(NAME[i]))
         self.now, self.orders = i, self.orders + 1
     end
     if options.missing then techs[options.missing] = nil end
     local seat = options.seat or 1
-    h.players[seat].tech = techs
+    if options.missingTechs then
+        h.players[seat].tech = nil
+    else
+        h.players[seat].tech = techs
+    end
     if options.interface then
-        -- The report's own context: the same player with the interface's calls.
-        local seen = setmetatable({IsTechRevealed=function(_, i)
-            for _, prereq in ipairs(before[i]) do if techs.has[prereq] then return true end end
-            return i < SEASTEADS
-        end}, {__index=techs})
-        local env = setmetatable({Players={[seat]={GetTechs=constant(seen)}},
-            GameInfo=h.info, Game={GetTechs=constant({GetActiveTechNodes=constant(nodes)})}}, {__index=h.env})
+        local seen = setmetatable({IsTechRevealed = function(_, i)
+            if specs[i][3] ~= "ERA_FUTURE" then return true end
+            for _, pre in ipairs(prereqsOf(i)) do if techs.has[pre] then return true end end
+            return false
+        end}, {__index = techs})
+        local env = setmetatable({
+            Players = {[seat] = {GetTechs = constant(seen)}},
+            GameInfo = h.info,
+            Game = {GetTechs = constant({GetActiveTechNodes = constant(nodes)})},
+        }, {__index = h.env})
         local text = assert(report:match("(local function beyond%(id%).-\nend\n)"))
         local run = assert(loadstring(text .. "return beyond"))
         setfenv(run, env)
@@ -100,76 +251,413 @@ local function turn(now, has, options)
     return techs, h
 end
 
-local techs, h = turn(LASERS, {true})
-assert(techs.now == FLIGHT, "off Lasers, onto the cheapest that a launch needs")
-h.turn = h.turn + 1
-h:start(1)
-assert(techs.orders == 1, "an order that stands is not given twice")
-techs.has[FLIGHT], techs.now, h.turn = true, -1, h.turn + 1
-h:start(1)
-assert(techs.now == ROCKETRY, "an idle rival gets the next one")
-assert(turn(ASTROLOGY, {true}).now == ASTROLOGY, "a cheap technology stays the AI's own choice")
-assert(turn(-1, {}).now == -1, "and so does a cheap next step")
-assert(turn(ROCKETRY, upTo(FLIGHT)).orders == 0, "one the next launch needs is left alone")
-assert(turn(SATELLITES, upTo(FLIGHT)).now == ROCKETRY, "Rocketry first: the spaceport takes longest")
-assert(turn(NANO, upTo(ROCKETRY)).now == SATELLITES, "then the Moon, then Mars")
-assert(turn(LASERS, {}).now == MINING, "off an expensive one even when the next step is cheap")
-for _, mode in ipairs({"holy", "tourist", "swing", "mixed", "strong"}) do
-    assert(turn(LASERS, {true}, {mode=mode}).now == FLIGHT, mode .. ": any rival can win the space race")
-end
-assert(turn(LASERS, {true}, {mode="siege"}).orders == 0, "a conqueror keeps its weapons research")
-assert(turn(LASERS, {true}, {off="VICTORY_TECHNOLOGY", mode="tourist"}).orders == 0, "no Science Victory, no space race")
-assert(turn(LASERS, {true}, {seat=0}).orders == 0, "never for a person")
-for _, call in ipairs({"CanResearch", "GetResearchingTech", "SetResearchingTech"}) do
-    assert(turn(LASERS, {true}, {missing=call}).orders == 0, "without " .. call .. " nothing is ordered")
+-- Helper: replay a full lane from starting techs until steering stops.
+-- Because `ancientOpening` covers every tech under `expensiveTech` (120) on
+-- any lane, leaving `t.now = -1` (idle) asks `Research.lua` for every single
+-- remaining tech on the lane in exact order and stops once the lane completes.
+local function traceLane(mode, startHas, options)
+    options = options or {}
+    options.mode = mode
+    local t, h = turnGS(-1, startHas or {}, options)
+    local picked, guard = {}, 0
+    while guard < 90 do
+        guard = guard + 1
+        if t.now == -1 or t.has[t.now] then
+            t.now = -1
+            h.turn = h.turn + 1
+            h:start(1)
+            if t.now == -1 then break end
+        end
+        picked[#picked + 1] = NAME[t.now]
+        t.has[t.now] = true
+    end
+    local spent = 0
+    for i = 1, #specs do if t.has[i] then spent = spent + COST[i] end end
+    return picked, t, spent
 end
 
-for _, on in ipairs({true, 1, "1", "true"}) do
-    assert(turn(LASERS, {true}, {shuffled=on}).orders == 0, "a shuffled tree is left to the AI")
+-- =========================================================================
+-- Part 1: Compact-tree unit tests (moonshot, Base/XP1 Mars modules, pastMars)
+-- =========================================================================
+do
+    local names = {"MINING", "ASTROLOGY", "FLIGHT", "ROCKETRY", "LASERS", "NANOTECHNOLOGY", "SATELLITES",
+        "ROBOTICS", "STEALTH_TECHNOLOGY", "NUCLEAR_FUSION", "SEASTEADS", "SMART_MATERIALS", "CYBERNETICS", "OFFWORLD_MISSION"}
+    local costs = {50, 50, 1200, 1480, 1850, 1900, 1850, 1875, 1900, 1900, 2300, 2200, 2200, 2500}
+    local MINING, ASTROLOGY, FLIGHT, ROCKETRY, LASERS, NANO, SATELLITES = 1, 2, 3, 4, 5, 6, 7
+    local ROBOTICS, STEALTH, FUSION, SEASTEADS, SMART, CYBER, OFFWORLD = 8, 9, 10, 11, 12, 13, 14
+    local before = {[FLIGHT] = {MINING}, [ROCKETRY] = {FLIGHT}, [LASERS] = {MINING}, [NANO] = {ROCKETRY}, [SATELLITES] = {MINING},
+        [ROBOTICS] = {MINING}, [STEALTH] = {MINING}, [FUSION] = {LASERS},
+        [SEASTEADS] = {STEALTH}, [SMART] = {SEASTEADS, LASERS}, [CYBER] = {NANO}, [OFFWORLD] = {SMART}}
+    local function tree(info)
+        local rows, prereqs, nodes = {}, {}, {}
+        for index, name in ipairs(names) do
+            local row = {Index = index, TechnologyType = "TECH_" .. name, Cost = costs[index],
+                EraType = index >= SEASTEADS and "ERA_FUTURE" or index >= LASERS and "ERA_INFORMATION" or "ERA_ATOMIC"}
+            rows[index], rows[row.TechnologyType], rows[hash(index)] = row, row, row
+            nodes[index] = {TechType = hash(index), PrereqTechTypes = hashes(before[index])}
+            for _, prereq in ipairs(index < SEASTEADS and before[index] or {}) do
+                prereqs[#prereqs + 1] = {Technology = row.TechnologyType, PrereqTech = "TECH_" .. names[prereq]}
+            end
+        end
+        local function each(list) return function() local i = 0 return function() i = i + 1 return list[i] end end end
+        info.Technologies = setmetatable({}, {__index = rows, __call = each(rows)})
+        info.TechnologyPrereqs = each(prereqs)
+        return nodes
+    end
+    local function upTo(last, lasers)
+        local has = {}
+        for i = 1, last do has[i] = i ~= LASERS or lasers == true end
+        has[SATELLITES] = last >= NANO
+        return has
+    end
+    local function turn(now, has, options)
+        options = options or {}
+        local h = world(options.mode or "moonshot")
+        if options.off then h.off[options.off] = true end
+        if options.shuffled ~= nil then
+            local get = h.env.GameConfiguration.GetValue
+            h.env.GameConfiguration.GetValue = function(key)
+                if key == "GAMEMODE_TREE_RANDOMIZER" then return options.shuffled end
+                return get(key)
+            end
+        end
+        for key, tech in pairs(options.modules or {}) do h.info.Projects[key] = {PrereqTech = tech} end
+        local nodes = tree(h.info)
+        local techs = {now = now, has = has, orders = 0}
+        function techs:HasTech(i) return self.has[i] == true end
+        function techs:GetResearchingTech() return self.now end
+        function techs:CanResearch(i)
+            for _, prereq in ipairs(before[i] or {}) do if not self.has[prereq] then return false end end
+            return not self.has[i]
+        end
+        function techs:SetResearchingTech(i)
+            assert(self:CanResearch(i), "an order the game would not allow: " .. names[i])
+            self.now, self.orders = i, self.orders + 1
+        end
+        if options.missing then techs[options.missing] = nil end
+        local seat = options.seat or 1
+        h.players[seat].tech = techs
+        if options.interface then
+            local seen = setmetatable({IsTechRevealed = function(_, i)
+                for _, prereq in ipairs(before[i]) do if techs.has[prereq] then return true end end
+                return i < SEASTEADS
+            end}, {__index = techs})
+            local env = setmetatable({Players = {[seat] = {GetTechs = constant(seen)}},
+                GameInfo = h.info, Game = {GetTechs = constant({GetActiveTechNodes = constant(nodes)})}}, {__index = h.env})
+            local text = assert(report:match("(local function beyond%(id%).-\nend\n)"))
+            local run = assert(loadstring(text .. "return beyond"))
+            setfenv(run, env)
+            h.env.ExposedMembers.CivvisRivalsBeyond = options.interface == true and run() or options.interface
+        end
+        h:load()
+        h:start(seat)
+        return techs, h
+    end
+
+    local techs, h = turn(LASERS, {true})
+    assert(techs.now == FLIGHT, "off Lasers, onto the cheapest that a launch needs")
+    h.turn = h.turn + 1
+    h:start(1)
+    assert(techs.orders == 1, "an order that stands is not given twice")
+    techs.has[FLIGHT], techs.now, h.turn = true, -1, h.turn + 1
+    h:start(1)
+    assert(techs.now == ROCKETRY, "an idle rival gets the next one")
+    assert(turn(ASTROLOGY, {true}).now == ASTROLOGY, "a cheap technology stays the AI's own choice")
+    assert(turn(-1, {}).now == -1, "and so does a cheap next step")
+    assert(turn(ROCKETRY, upTo(FLIGHT)).orders == 0, "one the next launch needs is left alone")
+    assert(turn(SATELLITES, upTo(FLIGHT)).now == ROCKETRY, "Rocketry first: the spaceport takes longest")
+    assert(turn(NANO, upTo(ROCKETRY)).now == SATELLITES, "then the Moon, then Mars")
+    assert(turn(LASERS, {}).now == MINING, "off an expensive one even when the next step is cheap")
+    assert(turn(LASERS, {true}, {seat = 0}).orders == 0, "never for a person")
+    assert(turn(LASERS, {true}, {seat = 6}).orders == 0, "never for a city-state")
+    for _, call in ipairs({"HasTech", "CanResearch", "GetResearchingTech", "SetResearchingTech"}) do
+        assert(turn(LASERS, {true}, {missing = call}).orders == 0, "without " .. call .. " nothing is ordered")
+    end
+    for _, on in ipairs({true, 1, "1", "true"}) do
+        assert(turn(LASERS, {true}, {shuffled = on}).orders == 0, "a shuffled tree is left to the AI")
+    end
+    for _, off in ipairs({false, 0, "0"}) do assert(turn(LASERS, {true}, {shuffled = off}).orders == 1, "the ordinary tree") end
+
+    -- In the base game and Rise and Fall, all three modules follow the Moon.
+    local earlier = {modules = {
+        PROJECT_LAUNCH_MARS_HABITATION = "TECH_ROBOTICS",
+        PROJECT_LAUNCH_MARS_REACTOR = "TECH_NUCLEAR_FUSION",
+        PROJECT_LAUNCH_MARS_HYDROPONICS = "TECH_NANOTECHNOLOGY",
+    }}
+    local moon = upTo(ROCKETRY)
+    moon[SATELLITES] = true
+    assert(turn(ROBOTICS, moon).now == NANO, "Gathering Storm only needs Nanotechnology for Mars")
+    assert(turn(ROBOTICS, moon, earlier).orders == 0, "keep researching the habitation module")
+    assert(turn(LASERS, moon, earlier).orders == 0, "keep the prerequisite for the reactor")
+    local modules = upTo(NANO)
+    assert(turn(-1, modules, earlier).now == LASERS, "the reactor needs Lasers before Nuclear Fusion")
+    modules[LASERS] = true
+    assert(turn(-1, modules, earlier).now == ROBOTICS, "the cheaper module comes first")
+    modules[ROBOTICS] = true
+    assert(turn(-1, modules, earlier).now == FUSION, "finish the last missing module")
+    modules[FUSION] = true
+    assert(turn(-1, modules, earlier).orders == 0, "do not order research after all three modules")
+
+    -- Past Mars for moonshot.
+    techs, h = turn(CYBER, upTo(NANO), {interface = true})
+    assert(techs.now == LASERS, "Smart Materials is hidden: finish what can uncover it")
+    techs.has[LASERS], techs.now, h.turn = true, CYBER, h.turn + 1
+    h:start(1)
+    assert(techs.now == ROBOTICS, "uncovered, but Seasteads is still hidden: that it leads through Stealth is not known")
+    techs.has[ROBOTICS], techs.now, h.turn = true, CYBER, h.turn + 1
+    h:start(1)
+    assert(techs.now == STEALTH, "the last that can uncover it")
+    techs.has[STEALTH], techs.now, h.turn = true, CYBER, h.turn + 1
+    h:start(1)
+    assert(techs.now == SEASTEADS, "this game's own way there, not the cheaper one that is not open yet")
+    techs.has[SEASTEADS], techs.now, h.turn = true, CYBER, h.turn + 1
+    h:start(1)
+    assert(techs.now == SMART, "the exoplanet expedition")
+    techs.has[SMART], techs.now, h.turn = true, CYBER, h.turn + 1
+    h:start(1)
+    assert(techs.now == OFFWORLD, "then the laser stations")
+    techs.has[OFFWORLD], techs.now, h.turn = true, CYBER, h.turn + 1
+    h:start(1)
+    assert(techs.now == CYBER, "past the last launch it is left alone")
+    assert(turn(CYBER, upTo(SEASTEADS, true)).orders == 0, "without the interface nothing past Mars is ordered")
+    assert(turn(CYBER, upTo(SEASTEADS, true), {interface = function() return {} end}).orders == 0, "nor when it has no answer")
 end
-for _, off in ipairs({false, 0, "0"}) do assert(turn(LASERS, {true}, {shuffled=off}).orders == 1, "the ordinary tree") end
 
--- In the base game and Rise and Fall, all three modules follow the Moon.
-local earlier = {modules={
-    PROJECT_LAUNCH_MARS_HABITATION="TECH_ROBOTICS",
-    PROJECT_LAUNCH_MARS_REACTOR="TECH_NUCLEAR_FUSION",
-    PROJECT_LAUNCH_MARS_HYDROPONICS="TECH_NANOTECHNOLOGY",
-}}
-local moon = upTo(ROCKETRY)
-moon[SATELLITES] = true
-assert(turn(ROBOTICS, moon).now == NANO, "Gathering Storm only needs Nanotechnology for Mars")
-assert(turn(ROBOTICS, moon, earlier).orders == 0, "keep researching the habitation module")
-assert(turn(LASERS, moon, earlier).orders == 0, "keep the prerequisite for the reactor")
-local modules = upTo(NANO)
-assert(turn(-1, modules, earlier).now == LASERS, "the reactor needs Lasers before Nuclear Fusion")
-modules[LASERS] = true
-assert(turn(-1, modules, earlier).now == ROBOTICS, "the cheaper module comes first")
-modules[ROBOTICS] = true
-assert(turn(-1, modules, earlier).now == FUSION, "finish the last missing module")
-modules[FUSION] = true
-assert(turn(-1, modules, earlier).orders == 0, "do not order research after all three modules")
+-- =========================================================================
+-- Part 2: Full 77-tech Gathering Storm DAG replays across all six lanes
+-- =========================================================================
+local function indexMap(list)
+    local m = {}
+    for i, name in ipairs(list) do m[name] = i end
+    return m
+end
 
--- Past Mars.
-techs, h = turn(CYBER, upTo(NANO), {interface=true})
-assert(techs.now == LASERS, "Smart Materials is hidden: finish what can uncover it")
-techs.has[LASERS], techs.now, h.turn = true, CYBER, h.turn + 1
-h:start(1)
-assert(techs.now == ROBOTICS, "uncovered, but Seasteads is still hidden: that it leads through Stealth is not known")
-techs.has[ROBOTICS], techs.now, h.turn = true, CYBER, h.turn + 1
-h:start(1)
-assert(techs.now == STEALTH, "the last that can uncover it")
-techs.has[STEALTH], techs.now, h.turn = true, CYBER, h.turn + 1
-h:start(1)
-assert(techs.now == SEASTEADS, "this game's own way there, not the cheaper one that is not open yet")
-techs.has[SEASTEADS], techs.now, h.turn = true, CYBER, h.turn + 1
-h:start(1)
-assert(techs.now == SMART, "the exoplanet expedition")
-techs.has[SMART], techs.now, h.turn = true, CYBER, h.turn + 1
-h:start(1)
-assert(techs.now == OFFWORLD, "then the laser stations")
-techs.has[OFFWORLD], techs.now, h.turn = true, CYBER, h.turn + 1
-h:start(1)
-assert(techs.now == CYBER, "past the last launch it is left alone")
-assert(turn(CYBER, upTo(SEASTEADS, true)).orders == 0, "without the interface nothing past Mars is ordered")
-assert(turn(CYBER, upTo(SEASTEADS, true), {interface=function() return {} end}).orders == 0, "nor when it has no answer")
+-- Seed with the three 25-cost + Sailing/Writing/Archery/Masonry/Bronze/Wheel Ancient techs
+-- so traceLane steps cleanly past the cheap opening floor (120).
+local ancientOpening = closure({ID.SAILING, ID.WRITING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
+
+-- 2a. Moonshot (Science): Shipbuilding -> Education -> Machinery -> Chemistry -> Rocketry -> Satellites -> Nanotechnology.
+local moonOrder, moonT, moonSpent = traceLane("moonshot", ancientOpening)
+local moonIdx = indexMap(moonOrder)
+assert(moonIdx.SHIPBUILDING < moonIdx.EDUCATION, "moonshot: Shipbuilding before Education")
+assert(moonIdx.EDUCATION < moonIdx.MACHINERY, "moonshot: Education before Machinery")
+assert(moonIdx.MACHINERY < moonIdx.CHEMISTRY, "moonshot: Machinery before Chemistry")
+assert(moonIdx.CHEMISTRY < moonIdx.ROCKETRY, "moonshot: Chemistry before Rocketry")
+assert(moonIdx.ROCKETRY < moonIdx.SATELLITES, "moonshot: Rocketry before Satellites")
+assert(moonIdx.SATELLITES < moonIdx.NANOTECHNOLOGY, "moonshot: Satellites before Nanotechnology")
+assert(not moonT.has[ID.ASTROLOGY] and not moonT.has[ID.CELESTIAL_NAVIGATION]
+    and not moonT.has[ID.COMPUTERS] and not moonT.has[ID.TELECOMMUNICATIONS]
+    and not moonT.has[ID.STEALTH_TECHNOLOGY] and not moonT.has[ID.LASERS],
+    "moonshot skips off-path religious, culture, naval and stealth branches")
+assert(moonSpent == 39370, "moonshot GS static cost expected 39370, got " .. moonSpent)
+
+-- 2b. Tourist (Culture): Shipbuilding -> Education -> Printing -> Flight -> Radio -> Computers.
+local tourOrder, tourT, tourSpent = traceLane("tourist", ancientOpening)
+local tourIdx = indexMap(tourOrder)
+assert(tourIdx.SHIPBUILDING < tourIdx.EDUCATION, "tourist: Shipbuilding before Education")
+assert(tourIdx.EDUCATION < tourIdx.PRINTING, "tourist: Education before Printing")
+assert(tourIdx.MACHINERY < tourIdx.PRINTING, "tourist: Machinery (Crossbowmen) pulled in for Printing")
+assert(tourIdx.PRINTING < tourIdx.FLIGHT, "tourist: Printing before Flight")
+assert(tourIdx.FLIGHT < tourIdx.RADIO, "tourist: Flight before Radio")
+assert(tourIdx.RADIO < tourIdx.COMPUTERS, "tourist: Radio before Computers")
+assert(not tourT.has[ID.ASTROLOGY] and not tourT.has[ID.GUNPOWDER]
+    and not tourT.has[ID.CHEMISTRY] and not tourT.has[ID.STEEL]
+    and not tourT.has[ID.ROCKETRY] and not tourT.has[ID.NANOTECHNOLOGY],
+    "tourist skips religious, military and space branches")
+assert(tourSpent == 15765 + COST[ID.MASONRY], "tourist GS cost expected 15845 (15765 closure + seeded Masonry), got " .. tourSpent)
+-- Disabling Science Victory must NOT disable tourist tech steering.
+local tourNoSci = turnGS(ID.GUNPOWDER, closure({ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY, ID.MILITARY_ENGINEERING, ID.STIRRUPS}),
+    {mode = "tourist", off = "VICTORY_TECHNOLOGY"})
+assert(tourNoSci.now == ID.PRINTING, "tourist still chases Printing even when Science Victory is off")
+-- Disabling Culture Victory stops tourist from chasing Computers over score fallback.
+local tourNoCult = turnGS(ID.COMPUTERS, closure({ID.ELECTRICITY, ID.RADIO, ID.EDUCATION, ID.INDUSTRIALIZATION}),
+    {mode = "tourist", off = {"VICTORY_CULTURE", "VICTORY_TECHNOLOGY", "VICTORY_DIPLOMATIC", "VICTORY_CONQUEST", "VICTORY_RELIGIOUS"}})
+assert(tourNoCult.now ~= ID.COMPUTERS, "with Culture Victory disabled, tourist falls back cleanly to score")
+
+-- 2c. Swing (Diplomacy): Shipbuilding -> Education -> Astronomy -> Chemistry -> Computers -> Future Era Seasteads.
+local swingOrder, swingT, swingSpent = traceLane("swing", ancientOpening)
+local swingIdx = indexMap(swingOrder)
+assert(swingIdx.SHIPBUILDING < swingIdx.EDUCATION, "swing: Shipbuilding before Education")
+assert(swingIdx.EDUCATION < swingIdx.ASTRONOMY, "swing: Education before Astronomy (Potala Palace)")
+assert(swingIdx.ASTRONOMY < swingIdx.CHEMISTRY, "swing: Astronomy before Chemistry (Research Lab & Sanitation/Orszaghaz)")
+assert(swingIdx.CHEMISTRY < swingIdx.COMPUTERS, "swing: Chemistry before Computers")
+assert(not swingT.has[ID.ASTROLOGY] and not swingT.has[ID.MACHINERY]
+    and not swingT.has[ID.PRINTING] and not swingT.has[ID.STEEL]
+    and not swingT.has[ID.ROCKETRY] and not swingT.has[ID.SEASTEADS],
+    "swing skips off-path military/space and stops at Computers without UI interface")
+assert(swingSpent == 21145 + COST[ID.BRONZE_WORKING] + COST[ID.THE_WHEEL],
+    "swing static GS cost expected 21305 (21145 closure + seeded Bronze/Wheel), got " .. swingSpent)
+
+-- Swing Future Era `TECH_SEASTEADS` (+1 Diplomatic Victory Point):
+-- Case 1: Seasteads is already legally researchable (CanResearch == true) -> take it immediately even without UI.
+local swingPreSea = closure({ID.ASTRONOMY, ID.CHEMISTRY, ID.COMPUTERS, ID.TELECOMMUNICATIONS})
+local seaReady = turnGS(ID.ROCKETRY, swingPreSea, {mode = "swing", futurePrereqs = {[ID.SEASTEADS] = {ID.TELECOMMUNICATIONS}}})
+assert(seaReady.now == ID.SEASTEADS, "swing takes Seasteads immediately once CanResearch is true")
+
+-- Case 2: Seasteads hidden behind Telecommunications; with UI interface, immediately takes Telecommunications
+-- (already researchable right after Computers, NOT dropping back to cheap Iron Working/Masonry!), then Seasteads, then stops.
+local swingAtComp = closure({ID.ASTRONOMY, ID.CHEMISTRY, ID.COMPUTERS})
+local seaHidden, seaH = turnGS(ID.ROCKETRY, swingAtComp, {
+    mode = "swing",
+    interface = true,
+    futurePrereqs = {
+        [ID.SEASTEADS] = {ID.TELECOMMUNICATIONS},
+        [ID.SMART_MATERIALS] = {ID.LASERS},
+        [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS},
+    },
+})
+assert(seaHidden.now == ID.TELECOMMUNICATIONS,
+    "swing uncovers hidden Seasteads via already-open Information Era Telecommunications, not " .. tostring(NAME[seaHidden.now]))
+seaHidden.has[ID.TELECOMMUNICATIONS], seaHidden.now, seaH.turn = true, ID.ROCKETRY, seaH.turn + 1
+seaH:start(1)
+assert(seaHidden.now == ID.SEASTEADS, "once Telecommunications unlocks Seasteads, swing takes Seasteads (+1 DVP)")
+seaHidden.has[ID.SEASTEADS], seaHidden.now, seaH.turn = true, ID.ROCKETRY, seaH.turn + 1
+seaH:start(1)
+assert(seaHidden.now == ID.ROCKETRY, "once Seasteads is finished, swing stops steering")
+
+-- Case 3: Seasteads revealed as an ancestor of Smart Materials in `beyond` (requires Stealth + Robotics),
+-- while Smart Materials also requires Lasers -> swing finishes Seasteads's prereqs, takes Seasteads, skips Smart Materials.
+local swingWithStealth = closure({ID.ASTRONOMY, ID.CHEMISTRY, ID.COMPUTERS, ID.STEALTH_TECHNOLOGY, ID.TELECOMMUNICATIONS})
+local seaRev, seaRevH = turnGS(ID.CYBERNETICS, swingWithStealth, {
+    mode = "swing",
+    interface = true,
+    futurePrereqs = {
+        [ID.SEASTEADS] = {ID.STEALTH_TECHNOLOGY, ID.TELECOMMUNICATIONS},
+        [ID.SMART_MATERIALS] = {ID.SEASTEADS, ID.LASERS},
+        [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS},
+        [ID.CYBERNETICS] = {ID.TELECOMMUNICATIONS},
+    },
+})
+assert(seaRev.now == ID.SEASTEADS, "swing prioritizes Seasteads when both prereqs are done")
+seaRev.has[ID.SEASTEADS], seaRev.now, seaRevH.turn = true, ID.CYBERNETICS, seaRevH.turn + 1
+seaRevH:start(1)
+assert(seaRev.now == ID.CYBERNETICS, "swing does not chase Smart Materials after finishing Seasteads")
+
+-- Case 4: Seasteads hidden behind a Tier-1 Future tech after all Information Era techs are done.
+local allInfo = {}
+for i = 1, #specs do if specs[i][3] ~= "ERA_FUTURE" then allInfo[i] = true end end
+local seaTier2, seaTier2H = turnGS(ID.FUTURE_TECH, allInfo, {
+    mode = "swing",
+    dvp = 12,
+    interface = true,
+    futurePrereqs = {
+        [ID.CYBERNETICS] = {ID.TELECOMMUNICATIONS},
+        [ID.SEASTEADS] = {ID.CYBERNETICS},
+        [ID.SMART_MATERIALS] = {ID.LASERS},
+        [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS},
+        [ID.FUTURE_TECH] = {ID.TELECOMMUNICATIONS},
+    },
+})
+assert(seaTier2.now == ID.CYBERNETICS, "swing takes researchable Tier-1 Future tech to uncover Tier-2 Seasteads")
+seaTier2.has[ID.CYBERNETICS], seaTier2.now, seaTier2H.turn = true, ID.FUTURE_TECH, seaTier2H.turn + 1
+seaTier2H:start(1)
+assert(seaTier2.now == ID.SEASTEADS, "swing then takes newly unlocked Seasteads")
+
+-- Case 5: Seasteads hidden and interface absent or empty -> nothing ordered; Base/XP1 -> stops at Computers.
+assert(turnGS(ID.ROCKETRY, swingAtComp, {mode = "swing",
+    futurePrereqs = {[ID.SEASTEADS] = {ID.TELECOMMUNICATIONS}}}).orders == 0,
+    "without interface, hidden Seasteads is not guessed")
+assert(turnGS(ID.ROCKETRY, swingAtComp, {mode = "swing", interface = function() return {} end,
+    futurePrereqs = {[ID.SEASTEADS] = {ID.TELECOMMUNICATIONS}}}).orders == 0,
+    "with empty interface, hidden Seasteads is not guessed")
+local swingBaseOrder, swingBaseT = traceLane("swing", ancientOpening, {baseOnly = true})
+assert(indexMap(swingBaseOrder).COMPUTERS and not swingBaseT.has[ID.SEASTEADS],
+    "Base/XP1 swing stops cleanly at Computers")
+
+-- 2d. Holy (Religion): early Astrology rush while Prophet open (`FOUND`), then
+-- Shipbuilding -> Education -> Machinery -> Cartography -> Flight.
+-- Turn 1 Prophet race open: steers even from cheap Pottery (25) or idle (-1) onto Astrology (50)!
+local holyT1 = turnGS(ID.POTTERY, {}, {mode = "holy"})
+assert(holyT1.now == ID.ASTROLOGY and holyT1.orders == 1,
+    "holy with Prophet open (FOUND) immediately rushes Astrology over cheap Pottery")
+assert(turnGS(-1, {}, {mode = "holy"}).now == ID.ASTROLOGY,
+    "idle holy rival with Prophet open rushes Astrology")
+assert(turnGS(ID.ASTROLOGY, {}, {mode = "holy"}).orders == 0,
+    "holy already researching Astrology gets no redundant order")
+-- Once Astrology is owned, cheap Ancient techs (< 120) stay the AI's own choice again.
+assert(turnGS(ID.POTTERY, {[ID.ASTROLOGY] = true}, {mode = "holy"}).orders == 0,
+    "after Astrology, cheap Ancient techs stay the AI's own choice")
+-- Once founded (job == TEMPLE / SPREAD), cheap Ancient techs are NOT overridden for Astrology.
+assert(turnGS(ID.POTTERY, {}, {mode = "holy", founded = true}).orders == 0,
+    "founded holy rival leaves cheap Pottery alone")
+-- Full holy progression after Astrology:
+local holyStart = closure({ID.ASTROLOGY, ID.SAILING, ID.WRITING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
+local holyOrder, holyT, holySpent = traceLane("holy", holyStart, {founded = true})
+local holyIdx = indexMap(holyOrder)
+assert(holyIdx.SHIPBUILDING < holyIdx.EDUCATION, "holy: Shipbuilding (embark Apostles) before Education")
+assert(holyIdx.EDUCATION < holyIdx.MACHINERY, "holy: Education (Universities) before Machinery")
+assert(holyIdx.MACHINERY < holyIdx.CARTOGRAPHY, "holy: Machinery (Crossbowmen) before Cartography (ocean Apostles)")
+assert(holyIdx.CARTOGRAPHY < holyIdx.FLIGHT, "holy: Cartography before Flight")
+assert(not holyT.has[ID.GUNPOWDER] and not holyT.has[ID.CHEMISTRY]
+    and not holyT.has[ID.STEEL] and not holyT.has[ID.COMPUTERS]
+    and not holyT.has[ID.ROCKETRY] and not holyT.has[ID.NANOTECHNOLOGY],
+    "holy stays lean and skips off-path military, computers and space branches")
+assert(holySpent == 9745 + COST[ID.MASONRY], "holy GS cost expected 9825 (9745 closure + seeded Masonry), got " .. holySpent)
+
+-- 2e. Siege (Domination): Apprenticeship -> Machinery -> Ballistics -> Military Science
+-- -> Steel -> Flight -> Advanced Flight -> Stealth Technology.
+local siegeOrder, siegeT, siegeSpent = traceLane("siege", ancientOpening)
+local siegeIdx = indexMap(siegeOrder)
+assert(siegeIdx.APPRENTICESHIP < siegeIdx.MACHINERY, "siege: Apprenticeship (Men-at-Arms) before Machinery")
+assert(siegeIdx.MACHINERY < siegeIdx.BALLISTICS, "siege: Machinery (Crossbowmen) before Ballistics")
+assert(siegeIdx.GUNPOWDER < siegeIdx.BALLISTICS and siegeIdx.METAL_CASTING < siegeIdx.BALLISTICS,
+    "siege pulls in Gunpowder & Bombards for Ballistics")
+assert(siegeIdx.BALLISTICS < siegeIdx.MILITARY_SCIENCE, "siege: Ballistics before Military Science (Cavalry)")
+assert(siegeIdx.PRINTING < siegeIdx.MILITARY_SCIENCE, "siege pulls in Printing (+3 combat strength) for Military Science")
+assert(siegeIdx.MILITARY_SCIENCE < siegeIdx.STEEL, "siege: Military Science before Steel (Artillery)")
+assert(siegeIdx.STEEL < siegeIdx.FLIGHT, "siege: Steel before Flight (Biplanes/Balloons)")
+assert(siegeIdx.FLIGHT < siegeIdx.ADVANCED_FLIGHT, "siege: Flight before Advanced Flight (Bombers)")
+assert(siegeIdx.ADVANCED_FLIGHT < siegeIdx.STEALTH_TECHNOLOGY, "siege: Advanced Flight before Stealth Technology (Jet Bombers)")
+assert(siegeIdx.COMBUSTION < siegeIdx.STEALTH_TECHNOLOGY and siegeIdx.PLASTICS < siegeIdx.STEALTH_TECHNOLOGY,
+    "siege pulls in Combustion (Tanks) & Plastics (Infantry) on the way to Stealth Technology")
+assert(not siegeT.has[ID.ASTROLOGY] and not siegeT.has[ID.CELESTIAL_NAVIGATION]
+    and not siegeT.has[ID.SANITATION] and not siegeT.has[ID.ECONOMICS]
+    and not siegeT.has[ID.CHEMISTRY] and not siegeT.has[ID.COMPUTERS]
+    and not siegeT.has[ID.ROCKETRY] and not siegeT.has[ID.NANOTECHNOLOGY],
+    "siege skips off-path religious, science and culture branches")
+assert(siegeSpent == 29125, "siege GS cost expected 29125, got " .. siegeSpent)
+
+-- 2f. Score fallback (all five specialist victories disabled):
+-- Shipbuilding -> Education -> Industrialization -> Chemistry -> Rocketry.
+local allOff = {"VICTORY_RELIGIOUS", "VICTORY_CULTURE", "VICTORY_TECHNOLOGY", "VICTORY_DIPLOMATIC", "VICTORY_CONQUEST"}
+local scoreOrder, scoreT, scoreSpent = traceLane("tourist", ancientOpening, {off = allOff})
+local scoreIdx = indexMap(scoreOrder)
+assert(scoreIdx.SHIPBUILDING < scoreIdx.EDUCATION, "score: Shipbuilding before Education")
+assert(scoreIdx.EDUCATION < scoreIdx.INDUSTRIALIZATION, "score: Education before Industrialization")
+assert(scoreIdx.INDUSTRIALIZATION < scoreIdx.CHEMISTRY, "score: Industrialization before Chemistry")
+assert(scoreIdx.CHEMISTRY < scoreIdx.ROCKETRY, "score: Chemistry before Rocketry")
+assert(not scoreT.has[ID.ASTROLOGY] and not scoreT.has[ID.MACHINERY]
+    and not scoreT.has[ID.PRINTING] and not scoreT.has[ID.STEEL]
+    and not scoreT.has[ID.COMPUTERS] and not scoreT.has[ID.SATELLITES]
+    and not scoreT.has[ID.NANOTECHNOLOGY],
+    "score skips specialist-only religious, military, culture and late-space branches")
+assert(scoreSpent == 19595 + COST[ID.BRONZE_WORKING] + COST[ID.THE_WHEEL],
+    "score GS cost expected 19755 (19595 closure + seeded Bronze/Wheel), got " .. scoreSpent)
+
+-- =========================================================================
+-- Part 3: Safety, tie-breaking, Base/XP1 ruleset & missing-API resilience
+-- =========================================================================
+-- Deterministic lowest-Index tie-breaking when two researchable prereqs tie in Cost:
+-- Currency (13, cost 120) vs Horseback Riding (14, cost 120), both needed for Apprenticeship.
+local tiePre = closure({ID.WRITING, ID.ARCHERY, ID.BRONZE_WORKING, ID.THE_WHEEL})
+assert(turnGS(ID.IRON_WORKING, tiePre, {mode = "siege"}).now == ID.CURRENCY,
+    "deterministic lowest-Index tie-break between equal-cost Currency (13) and Horseback Riding (14)")
+
+-- Blocked/unresearchable goal never produces an illegal SetResearchingTech call.
+assert(turnGS(ID.CELESTIAL_NAVIGATION, closure({ID.ASTROLOGY, ID.SAILING}),
+    {mode = "moonshot", blocked = {[ID.SHIPBUILDING] = true}}).orders == 0,
+    "blocked goal tech is never forced")
+
+-- Base/XP1 rulesets without Buttress/Refining/Future Era still progress cleanly across every lane.
+for _, mode in ipairs({"moonshot", "tourist", "swing", "holy", "siege"}) do
+    local baseOrder = traceLane(mode, ancientOpening, {baseOnly = true, founded = true})
+    assert(#baseOrder >= 15, mode .. " Base/XP1 should steer full milestone chain, got " .. #baseOrder)
+end
+
+-- Missing GameInfo.TechnologyPrereqs or player:GetTechs fail cleanly with zero errors.
+assert(turnGS(ID.CELESTIAL_NAVIGATION, ancientOpening, {missingPrereqs = true}).orders == 0,
+    "without GameInfo.TechnologyPrereqs nothing is ordered")
+assert(turnGS(ID.CELESTIAL_NAVIGATION, ancientOpening, {missingTechs = true}).orders == 0,
+    "without player:GetTechs nothing is ordered")
+
 print("AI fix research orders passed")

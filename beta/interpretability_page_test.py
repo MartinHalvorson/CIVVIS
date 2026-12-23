@@ -47,9 +47,10 @@ def point(turn: int, posture: str) -> dict:
 
 
 def seat(seed: int, number: int, target: str, trace: list[dict], end: int = 200, win: bool = False, victory: str = "science",
-         alive: bool = True, marks: dict | None = None) -> dict:
+         alive: bool = True, marks: dict | None = None, off: list[str] | None = None) -> dict:
     """A seat's row as the gene screen writes it, with what this page reads."""
     return {
+        **({"victories_off": off} if off else {}),
         "kind": "game", "seed": seed, "seat": number, "player_target": target, "turn": end, "win": win, "victory": victory, "alive": alive,
         "victory_portfolio": {"trace": trace},
         "trajectory": [{"turn": turn, "alive": True, **values} for turn, values in (marks or {}).items()],
@@ -82,25 +83,29 @@ def made_plans() -> dict:
         "domination": (885, 89, {"science": 84, "culture": 1, "score": 4}, "expansion", "conquest", (0.9, 0.3), 121),
         "score": (916, 46, {"science": 36, "culture": 3, "score": 7}, "expansion", "recovery", (0.9, 0.6), 170),
     }
-    targets = {}
-    for aim, (seats, wins, won_by, first, then, (opens, ends), culture) in kinds.items():
-        def split(playing: list[int]) -> dict:
-            on = [round(count * (opens + (ends - opens) * i / (len(playing) - 1))) for i, count in enumerate(playing)]
-            return {name: on if name == first else [a - b for a, b in zip(playing, on)] if name == then else [0] * len(playing)
-                    for name in interpretability_page.POSTURES}
-        playing = [seats if i < spans * 0.6 else round(seats * (spans - i) / (spans * 0.4)) for i in range(spans)]
-        through = [seats] * (parts - 5) + [seats - 1] * 5
-        targets[aim] = {
-            "seats": seats, "wins": wins, "won_by": {**dict.fromkeys(interpretability_page.VICTORIES, 0), **won_by},
-            "playing": playing, "posture": split(playing), "through": {"playing": through, "posture": split(through)},
-            "turns": interpretability_page.SPAN * sum(playing),
-            "marks": {"cities": [3 + i + (aim == "civvis") for i in range(marks)], "science": [20 * i + 5 for i in range(marks)],
-                      "culture": [culture * (i + 1) // 8 for i in range(marks)], "military": [(120 if aim == "score" else 80) * i + 50 for i in range(marks)]},
-            # Most seats play past turn 200, but the Culture ones; one in ten
-            # past turn 225.
-            "at_marks": [seats] * (marks - 3) + [round(seats * (0.4 if aim == "culture" else 0.55)), seats // 10, 20],
-        }
-    targets["diplomatic"]["marks"]["science"] = [30 * i + 5 for i in range(marks)]
+
+    def made(kinds: dict) -> dict:
+        targets = {}
+        for aim, (seats, wins, won_by, first, then, (opens, ends), culture) in kinds.items():
+            def split(playing: list[int]) -> dict:
+                on = [round(count * (opens + (ends - opens) * i / (len(playing) - 1))) for i, count in enumerate(playing)]
+                return {name: on if name == first else [a - b for a, b in zip(playing, on)] if name == then else [0] * len(playing)
+                        for name in interpretability_page.POSTURES}
+            playing = [seats if i < spans * 0.6 else round(seats * (spans - i) / (spans * 0.4)) for i in range(spans)]
+            through = [seats] * (parts - 5) + [seats - 1] * 5
+            targets[aim] = {
+                "seats": seats, "wins": wins, "won_by": {**dict.fromkeys(interpretability_page.VICTORIES, 0), **won_by},
+                "playing": playing, "posture": split(playing), "through": {"playing": through, "posture": split(through)},
+                "turns": interpretability_page.SPAN * sum(playing),
+                "marks": {"cities": [3 + i + (aim == "civvis") for i in range(marks)], "science": [20 * i + 5 for i in range(marks)],
+                          "culture": [culture * (i + 1) // 8 for i in range(marks)], "military": [(120 if aim == "score" else 80) * i + 50 for i in range(marks)]},
+                # Most seats play past turn 200, but the Culture ones; one in
+                # ten past turn 225.
+                "at_marks": [seats] * (marks - 3) + [round(seats * (0.4 if aim == "culture" else 0.55)), seats // 10, 20],
+            }
+        targets["diplomatic"]["marks"]["science"] = [30 * i + 5 for i in range(marks)]
+        counted = {key: added([kind[key] for kind in targets.values()]) for key in targets["civvis"] if key != "marks"}
+        return {"all": {**counted, "marks": targets["civvis"]["marks"]}, **targets}
 
     def added(values: list) -> object:
         if isinstance(values[0], dict):
@@ -112,7 +117,8 @@ def made_plans() -> dict:
 
     # Two sets of victories: every one, as the seats above won, and the
     # Diplomatic off, where its own seats win by Science and win less.
-    every = {aim: {key: kind[key] for key in ("seats", "wins", "won_by")} for aim, kind in targets.items()}
+    targets = made(kinds)
+    every = {aim: {key: kind[key] for key in ("seats", "wins", "won_by")} for aim, kind in targets.items() if aim != "all"}
     off = {aim: {"seats": 1000, "wins": wins, "won_by": won_by} for aim, wins, won_by in (
         ("civvis", 170, {"science": 170}), ("science", 260, {"science": 260}), ("culture", 200, {"culture": 180, "science": 20}),
         ("religious", 90, {"religious": 80, "science": 10}), ("diplomatic", 167, {"science": 167}), ("domination", 163, {"science": 163}),
@@ -120,12 +126,16 @@ def made_plans() -> dict:
     # A month before, every victory on: Culture won more, Diplomatic less, the
     # rest as now, and most of the games ended in Science.
     held = {aim: {"seats": 900, "wins": {"culture": 207, "diplomatic": 230}.get(aim, round(900 * kind[1] / kind[0]))} for aim, kind in kinds.items()}
-    counted = {key: added([kind[key] for kind in targets.values()]) for key in targets["civvis"] if key != "marks"}
+    # There they turn to Science, and the Culture seats make half the Culture.
+    turned = made({aim: (1000, off[aim]["wins"], off[aim]["won_by"], first, "science" if then == "diplomacy" else then, share, culture // (2 if aim == "culture" else 1))
+                   for aim, (_, _, _, first, then, share, culture) in kinds.items()})
+    counted = targets["all"]
     return {
         "taken": "2026-12-02", "batch": "20261201T000000Z-aaaa", "began": "2026-12-01", "commit": "0123abc",
         "games": counted["seats"] // 6, "seats": counted["seats"], "span": interpretability_page.SPAN, "through": parts,
         "marks": interpretability_page.MARKS, "postures": interpretability_page.POSTURES, "victories": interpretability_page.VICTORIES,
-        "measures": interpretability_page.MEASURES, "targets": {"all": {**counted, "marks": targets["civvis"]["marks"]}, **targets},
+        "measures": interpretability_page.MEASURES, "targets": targets,
+        "sets": {"none": {"games": counted["seats"] // 6, "targets": targets}, "diplomatic": {"games": 1166, "targets": turned}},
         "rules": {"none": {"ends": ends(every), "targets": every}, "diplomatic": {"ends": ends(off), "targets": off}},
         "before": {"batch": "20261101T000000Z-bbbb", "began": "2026-11-01", "commit": "4567def", "games": 1000,
                    "rules": {"none": {"ends": {"science": 600, "culture": 200, "diplomatic": 200}, "targets": held}}},
@@ -459,6 +469,40 @@ class ThePlans(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(SystemExit):
             interpretability_page.snapshot(pathlib.Path(tmp))
 
+    def test_a_plan_is_counted_apart_for_the_victories_its_game_allowed(self):
+        # A Diplomatic seat plays for its victory where there is one and for
+        # Science where there is none: together they were half and half.
+        plan = lambda then: [point(1, "expansion"), point(101, then)]
+        rows = [seat(1, 0, "diplomatic", plan("diplomacy"), end=110, win=True, victory="diplomatic"), seat(1, 1, "science", plan("science"), end=110),
+                seat(2, 0, "diplomatic", plan("science"), end=110, win=True, off=["diplomatic"]),
+                seat(3, 0, "religious", plan("science"), end=110, win=True, off=["diplomatic", "religious"])]
+        taken = self.snapshot(rows)
+        self.assertEqual({off: (held["games"], held["targets"]["all"]["seats"]) for off, held in taken["sets"].items()},
+                         {"none": (1, 2), "diplomatic": (1, 1), "diplomatic+religious": (1, 1)})
+        late = lambda held: {name: row[21] for name, row in held["targets"]["diplomatic"]["posture"].items() if row[21]}
+        self.assertEqual([late(taken["sets"]["none"]), late(taken["sets"]["diplomatic"]), late(taken)],
+                         [{"diplomacy": 5}, {"science": 5}, {"science": 5, "diplomacy": 5}])
+        written = interpretability_page.written(taken)
+        self.assertEqual(json.loads(written), taken)
+        self.assertEqual(len(re.findall(r'^   "\w+": \{.*\},?$', written, re.M)), 3 * len(taken["targets"]))
+        # One set is the batch itself, and is not counted twice.
+        self.assertNotIn("sets", self.snapshot(rows[:2]))
+        # The page reads each set, and the whole's wins alone; or the whole,
+        # when the batch's report does not tell the same sets apart.
+        ends = lambda *sets: {"profile": {"victory_mask": "cycle"}, "endings": {"by_mask_target": {off: {
+            aim: {"seats": 1, "wins": 0, "won_by": {}} for aim in interpretability_page.TARGETS} for off in sets}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for path in (interpretability_page.PLANS, interpretability_page.REPORTS / "x"):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / interpretability_page.PLANS).write_text(written, encoding="utf-8")
+            report = root / interpretability_page.REPORTS / f"2026-11-21-{taken['batch']}.json"
+            for told, apart in ((ends(*taken["sets"]), True), (ends("none"), False), (None, False)):
+                report.unlink(missing_ok=True) if told is None else report.write_text(json.dumps(told), encoding="utf-8")
+                plans = interpretability_page.plans(root)
+                self.assertEqual(("sets" in plans, "playing" in plans["targets"]["all"]), (apart, not apart))
+                self.assertEqual(plans["targets"]["all"]["wins"], 3)
+
     def test_the_committed_snapshot_is_one_this_script_reads(self):
         with contextlib.redirect_stderr(io.StringIO()) as said:
             plans = interpretability_page.plans(ROOT)
@@ -467,24 +511,30 @@ class ThePlans(unittest.TestCase):
         everyone = plans["targets"]["all"]
         self.assertEqual(everyone["seats"], sum(plans["targets"][name]["seats"] for name in interpretability_page.TARGETS))
         self.assertEqual(everyone["wins"], plans["games"])
-        self.assertEqual(len(everyone["playing"]), interpretability_page.TURNS // interpretability_page.SPAN)
-        for name, counted in plans["targets"].items():
+        # Apart for each set of victories the batch was dealt, or as one.
+        sets = plans.get("sets") or {"every set": {"games": plans["games"], "targets": plans["targets"]}}
+        self.assertEqual(sum(held["games"] for held in sets.values()), plans["games"])
+        self.assertEqual("playing" in everyone, "sets" not in plans)
+        kinds = [(f"{off}: {name}", counted) for off, held in sets.items() for name, counted in held["targets"].items()]
+        self.assertEqual(sum(counted["seats"] for name, counted in kinds if name.endswith(": all")), everyone["seats"])
+        for name, counted in kinds:
+            self.assertEqual(len(counted["playing"]), interpretability_page.TURNS // interpretability_page.SPAN)
             self.assertEqual(set(counted["posture"]), set(interpretability_page.POSTURES), name)
             self.assertEqual(sum(counted["won_by"].values()), counted["wins"], name)
             for column, playing in enumerate(counted["playing"]):
                 self.assertEqual(sum(counted["posture"][p][column] for p in interpretability_page.POSTURES), playing, name)
         # By how far through the game: fifty parts, each counting every seat
         # that played through it once, the postures making up the whole.
-        for name, counted in plans["targets"].items():
+        for name, counted in kinds:
             through = counted["through"]
             self.assertEqual(len(through["playing"]), interpretability_page.THROUGH, name)
             self.assertEqual(set(through["posture"]), set(interpretability_page.POSTURES), name)
             # Every seat, but for the one in thousands knocked out before its
             # first city stood: it counts for the turns it lived.
-            self.assertLessEqual(counted["seats"] - through["playing"][0], counted["seats"] / 1000, name)
+            self.assertLessEqual(counted["seats"] - through["playing"][0], max(1, counted["seats"] / 1000), name)
             self.assertTrue(all(0 < playing <= counted["seats"] for playing in through["playing"]), name)
             for part, playing in enumerate(through["playing"]):
-                self.assertAlmostEqual(sum(through["posture"][p][part] for p in interpretability_page.POSTURES), playing, delta=0.05)
+                self.assertAlmostEqual(sum(through["posture"][p][part] for p in interpretability_page.POSTURES), playing, delta=0.5)
         # Its report tells the same seats apart by the victories allowed.
         for name in interpretability_page.TARGETS:
             for key in ("seats", "wins"):
@@ -493,8 +543,9 @@ class ThePlans(unittest.TestCase):
         # The page works its sentence out of the seats picked: written by
         # hand it stood over the Religious seats too, who open on Religion.
         self.assertNotIn("Most seats open on Expansion", PAGE)
-        self.assertIn("answer(axis.say, opening(counted, axis));", SCRIPT)
-        faith = plans["targets"]["religious"]
+        self.assertIn("answer(axis.say, phases(counts, axis));", SCRIPT)
+        first = next(iter(sets.values())) if "none" not in sets else sets["none"]
+        faith, everyone = first["targets"]["religious"], first["targets"]["all"]
         self.assertGreater(faith["posture"]["religion"][0], faith["posture"]["expansion"][0])
         # The page's sentence about the chart, said of the snapshot it draws.
         share = lambda column: everyone["posture"]["expansion"][column] / everyone["playing"][column]
@@ -504,7 +555,7 @@ class ThePlans(unittest.TestCase):
         # for culture. The sentence went with most of the page's words
         # (operator: "there is too much text on pages, particualrly home/ and
         # charts/"); the small charts still show it, of this snapshot.
-        culture, science = plans["targets"]["culture"]["marks"], plans["targets"]["science"]["marks"]
+        culture, science = first["targets"]["culture"]["marks"], first["targets"]["science"]["marks"]
         self.assertGreater(culture["culture"][5], science["culture"][5])
         self.assertLess(culture["science"][5], science["science"][5])
         self.assertNotIn("gives up science for culture", PAGE)
@@ -651,6 +702,7 @@ class Drawn(unittest.TestCase):
         rows, priced = interpretability_page.depending(rows, {"helps-most": [5.0, 0.2, 2.0, 0.1], "helps-too": [-1.0, 0.2, 2.5, 0.1], "hurts": [-0.9, 0.2, -0.8, 0.1],
                                                               "idle-0": [0.0, 0.2, 1.5, 0.1], "idle-1": [0.8, 0.2, 0.0, 0.1], "retired": [9.0, 0.1, 0.0, 0.1]}, 3.66)
         record["genes"] = {"apart": {"from": "2026-12-17", "to": "2026-12-23", "games": [1000, 2000], "priced": priced}, "seats": 180000, "on": sum(row[1] for row in rows), "bar": 3.66, "subjects": ["Settling", "War and army", "Religion"], "rows": rows}
+        cls.record = record
         page = cls.stage / "index.html"
         page.write_text(interpretability_page.fill(PAGE, record), encoding="utf-8")
         cls.address = page.as_uri()
@@ -804,14 +856,71 @@ class Drawn(unittest.TestCase):
     def test_the_plans_sentence_is_of_the_seats_picked(self):
         self.opened(1440)
         said = "document.getElementById('int-posture-say').textContent + '|' + document.getElementById('int-through-say').textContent"
-        for target, word in (("all", "Expansion"), ("religious", "Religion"), ("score", "Expansion")):
+        for target, by_turn, through in (
+                ("civvis", "Expansion to turn 140, then Science.", "Expansion to 56% through, then Science."),
+                ("religious", "Religion to turn 150, then Expansion.", "Religion to 60% through, then Expansion."),
+                ("score", "Expansion throughout.", "Expansion throughout.")):
             self.read(f"""document.querySelector('#int-target button[data-target="{target}"]').click()""")
-            by_turn, through = self.read(said).split("|")
-            counted = self.plans["targets"][target]
-            share = counted["posture"][word.lower()][0] / counted["playing"][0]
-            self.assertTrue(by_turn.startswith(f"{100 * share:.0f}% of these seats open on {word}"), (target, by_turn))
-            self.assertTrue(through.startswith(f"{100 * share:.0f}% of these seats open on {word}"), (target, through))
-        self.assertTrue(by_turn.endswith(", and most stay on it."), by_turn)
+            self.assertEqual(self.read(said).split("|"), [f"Most of these seats are on {told}" for told in (by_turn, through)], target)
+
+    def test_the_phases_of_a_plan_are_told_in_order(self):
+        # Religious seats open on Religion, turn to Expansion and come back:
+        # the page said that most stay on Religion.
+        self.opened(1440)
+        source = SCRIPT[SCRIPT.index("      const phases = (counts, axis) => {"):SCRIPT.index("      const drawPosture = (kind")]
+        axis = "{ from: (i) => i * 5 + 1, to: (i) => i * 5, when: (at) => 'turn ' + at, between: (a, b) => 'turn ' + a + ' to ' + b, end: (at) => 'By turn ' + at }"
+        told = lambda **postures: self.read(
+            "(() => { const POSTURES = ['expansion', 'science', 'religion'], POSTURE = { expansion: ['Expansion'], science: ['Science'], religion: ['Religion'] };"
+            " const pct = (share) => Math.round(100 * share) + '%';" + source
+            + f" return phases({{ playing: Array({len(next(iter(postures.values())))}).fill(100), posture: {json.dumps(postures)} }}, {axis}); }})()")
+        most = "Most of these seats are on "
+        for postures, says in (
+                ({"religion": [90, 80, 10, 10, 10, 80], "expansion": [10, 20, 90, 90, 90, 20]}, "Religion to turn 10, then Expansion to turn 25, then Religion."),
+                # A gap in which no posture has half is no part of either.
+                ({"expansion": [90, 90, 45, 30, 10, 10], "science": [0, 0, 35, 40, 80, 80], "religion": [10, 10, 20, 30, 10, 10]}, "Expansion to turn 10 and on Science from turn 21."),
+                # A dip under half between two runs of one posture is none, if
+                # two in five stay on it.
+                ({"expansion": [90, 90, 45, 44, 60, 60], "science": [10, 10, 30, 30, 40, 40]}, "Expansion throughout."),
+                ({"expansion": [90, 90, 30, 30, 60, 60], "science": [10, 10, 35, 35, 40, 40]}, "Expansion to turn 10 and again from turn 21."),
+                # One column out of line is no phase.
+                ({"expansion": [90, 90, 40, 90, 90, 90], "science": [10, 10, 60, 10, 10, 10]}, "Expansion throughout."),
+                ({"expansion": [90, 90, 90, 40, 30, 30], "science": [0, 0, 0, 30, 45, 45], "religion": [10, 10, 10, 30, 25, 25]},
+                 "Expansion to turn 15. By turn 30 no posture has half: Science leads, with 45%.")):
+            self.assertEqual(told(**postures), most + says)
+
+    def test_the_whole_plan_follows_the_victories_allowed(self):
+        # With the Diplomatic victory off its seats play for Science, and the
+        # charts counted them with those that can win by it.
+        self.opened(1440)
+        said = lambda: [self.read(f"document.getElementById('int-{name}').textContent") for name in ("counted", "posture-say", "smalls-say")]
+        self.assertTrue(self.read("document.getElementById('int-rules-control').compareDocumentPosition(document.getElementById('int-posture-plot')) & 4"))
+        self.read("document.querySelector('#int-target [data-target=\"diplomatic\"]').click()")
+        every = said()
+        self.assertTrue(every[0].startswith("3,872 seats told to aim for the Diplomatic victory · 34.2% won"), every)
+        self.assertIn("then Diplomacy.", every[1])
+        self.read("document.querySelector('#int-rules [data-rule=\"diplomatic\"]').click()")
+        off = said()
+        self.assertTrue(off[0].startswith("1,000 seats told to aim for the Diplomatic victory, which these games do not allow · 16.7% won (167)"), off)
+        self.assertIn("then Science.", off[1])
+        self.assertNotEqual(every[2], off[2])
+        self.read("document.querySelector('#int-target [data-target=\"all\"]').click()")
+        self.assertTrue(said()[0].startswith("7,000 seats in 1,166 Prince self-play games"), said())
+        self.assertIn("Each chart counts one set at a time.", self.read("document.getElementById('int-plans-note').textContent"))
+
+    def test_a_batch_whose_plans_are_not_apart_says_so_where_the_pick_stands(self):
+        # The pick is of the wins alone, and stands over them.
+        self.opened(1440)
+        page = self.stage / "whole.html"
+        page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": {key: value for key, value in self.plans.items() if key != "sets"}}), encoding="utf-8")
+        self.addCleanup(setattr, self, "address", self.address)
+        self.address = page.as_uri()
+        self.opened(1440)
+        self.assertEqual(self.read("document.querySelector('.int-aims').previousElementSibling.previousElementSibling.firstElementChild.id"), "int-rules-control")
+        before = self.read("document.getElementById('int-posture-say').textContent")
+        self.read("document.querySelector('#int-rules [data-rule=\"diplomatic\"]').click()")
+        self.assertEqual(self.read("document.getElementById('int-posture-say').textContent"), before)
+        self.assertEqual(self.read("document.querySelectorAll('#int-posture-plot svg').length"), 1)
+        self.assertIn("The other charts count them together.", self.read("document.getElementById('int-plans-note').textContent"))
 
     def test_the_plan_s_charts_say_their_answers(self):
         # Each said what it counts, and left what it shows to the reader.

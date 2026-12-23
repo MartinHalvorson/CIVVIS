@@ -229,18 +229,22 @@ addEventListener("scroll", hideHudExplain, true);
 // cul, tour, fpt, gpt, mil, suz, wonders, score. we can box the leading cols
 // like we do in the player hud").
 //
-// The line: the turn, who won it and as which civilization, and how, with the
-// star in the winner's colour between them. A table that names no players
-// says the civilization alone.
+// The headline is two lines since 2026-12-23 (operator: "top line is player
+// (civ) - victory type. second line is Turn N (dot symbol) 9.86s"): who won it
+// and as which civilization, and how, with the star in the winner's colour
+// between them; under it the turn and the live time the game took. A table that
+// names no players says the civilization alone, and a game this page did not
+// time whole says its turn alone.
 function watchedResultHeadline(st, winnerIds, verdict) {
   const star = `<span class="winner-mark" aria-hidden="true">✦</span>`;
   const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
     const name = player.player_username || player.ai_username;
     return name ? `${escapeAttr(name)} (${escapeAttr(player.civ)})` : escapeAttr(player.civ);
   }).join(" + ");
-  return `<strong class="winner-title"><span class="winner-turn">Turn ${reportedTurn(st)}</span> ${star} ` +
-    `<span class="winner-who">${who}</span> ${star} ` +
-    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span></strong>`;
+  const took = liveClockResult();
+  return `<strong class="winner-title"><span class="winner-who">${who}</span> ${star} ` +
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span> ` +
+    `<span class="winner-turn">Turn ${reportedTurn(st)}${took ? ` · ${took}` : ""}</span></strong>`;
 }
 
 // The figures of the standings the table carries, in its order, each under
@@ -326,7 +330,9 @@ function finalStandingsMarkup(st, winnerIds) {
     return `<tr class="${won ? "final-winner" : ""}${player.alive === false ? " final-dead" : ""}"` +
       `${won ? ` aria-label="${escapeAttr(player.civ)}, the winner"` : ``}>` +
       `<th scope="row" class="final-civ"><span class="final-jersey" style="background:${pcol(player.id)};color:${hudJerseyInk(player.id)}" ` +
-      `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span></th>` +
+      `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
+      // Under its civilization on a phone, where the Player column is not shown.
+      `<span class="final-name">${escapeAttr(name)}</span></th>` +
       `<td class="final-player">${escapeAttr(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
@@ -482,12 +488,10 @@ function setTextIfChanged(el, text, title) {
 // Text node's last fitted value in a WeakMap (seeded by `patchHudChildren`
 // before its first write) so the observer needs no `characterDataOldValue`.
 const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .victory-entry, [data-live-time], .diplomacy-rank, .diplomacy-elo-value, .diplomacy-elo-delta-value, .diplomacy-expected span";
-const TABULAR_HUD_NUMBER = /^[\s+\-\u2212]?\d[\d.,:/% ]*$/;
 const tabularHudLastValue = new WeakMap();
 function hudTextSameTabularShape(prev, next) {
   if (typeof prev !== "string" || typeof next !== "string") return false;
   if (next === prev) return true;
-  if (!TABULAR_HUD_NUMBER.test(prev) || !TABULAR_HUD_NUMBER.test(next)) return false;
   return prev.replace(/\d/g, "0") === next.replace(/\d/g, "0");
 }
 function noteHudTextBeforeWrite(node) {
@@ -511,6 +515,63 @@ function hudNumericTickKeepsShape(record) {
 function hudOutsideTheFitter(record) {
   const target = record.target;
   return Boolean((target?.closest ? target : target?.parentElement)?.closest?.(".victory-ribbon, .reason-list, .event-list"));
+}
+
+// ★★★ A SIZE THE STANDINGS HAVE HELD IS NOT MEASURED AGAIN. A cell's room is its
+// column's, so a figure that gains a digit, or two rows that change places, ask
+// for a size some cell of that column has had: 84 of 100 fits over a game
+// (2026-12-23), each of three layouts of the page. Kept for as long as the
+// panel's own size and tracks are (`responsiveTypeRootEpoch`); a page that comes
+// to rest is still fitted from nothing (`settleResponsiveType`).
+const hudFitsKnown = new WeakMap();
+function hudFitsOf(root) {
+  const epoch = responsiveTypeRootEpoch.get(root) || 0;
+  let known = hudFitsKnown.get(root);
+  if (known?.epoch !== epoch) hudFitsKnown.set(root, known = {epoch, fits:new Map(), columns:new Map()});
+  return known;
+}
+function hudFitPlace(element, root) {
+  // All the cell says, for the marks beside a name take their room from it.
+  const cell = root?.id === "playerhud" ? element.closest("[data-hud-col]") : null;
+  if (!cell) return null;
+  let place = `${element.textContent}|${cell.textContent}|${element.className}`.replace(/\d/g, "0");
+  for (let up = element.parentElement; up && up !== root; up = up.parentElement)
+    place += `|${up.className}|${up.dataset.hudCol || ""}`;
+  return place;
+}
+// A column fitted `together` has the size of its tightest cell: that size holds
+// for as long as the column holds the same cells, in whichever rows. Listed
+// once a pass (`fitResponsiveType` clears it): no cell's words change within one.
+const hudColumnsThisPass = new Map();
+function hudColumnCells(rule, root, targets) {
+  let cells = hudColumnsThisPass.get(rule);
+  if (cells === undefined) {
+    const places = [];
+    for (const [element, its] of targets) if (its === rule) places.push(hudFitPlace(element, root));
+    hudColumnsThisPass.set(rule, cells = places.sort().join("\n"));
+  }
+  return cells;
+}
+function rememberHudFit(element, fit, root, targets) {
+  const place = hudFitPlace(element, root);
+  if (place === null) return;
+  const known = hudFitsOf(root);
+  let fits = known.fits.get(fit.rule);
+  if (!fits) known.fits.set(fit.rule, fits = new Map());
+  fits.set(place, {css:fit.css, clipped:fit.clipped, box:fit.box});
+  if (fit.rule.together) known.columns.set(fit.rule, hudColumnCells(fit.rule, root, targets));
+}
+function recallHudFit(element, rule, root, targets) {
+  const place = hudFitPlace(element, root);
+  if (place === null) return false;
+  const known = hudFitsOf(root), fit = known.fits.get(rule)?.get(place);
+  if (!fit || (rule.together && known.columns.get(rule) !== hudColumnCells(rule, root, targets))) return false;
+  if (element.style.fontSize !== fit.css) element.style.fontSize = fit.css;
+  if (fit.clipped) element.dataset.fitClipped = "true";
+  else if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
+  responsiveTypeFits.set(element, {rule, text:element.textContent, look:element.className,
+                                   css:element.style.fontSize, clipped:fit.clipped, box:fit.box, epoch:known.epoch});
+  return true;
 }
 
 // A paused poll that returns the exact same unchanged world snapshot owes no

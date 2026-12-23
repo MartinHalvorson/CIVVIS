@@ -121,7 +121,7 @@ impl EmbarkUnitTables {
             }
             if matches!(
                 spec.promotion_class.as_str(),
-                "melee" | "anti_cavalry" | "naval_melee"
+                "melee" | "anti_cavalry" | "naval_melee" | "warrior_monk"
             ) {
                 flags |= EmbarkUnitMeta::OLIGARCHY_APPLIES;
             }
@@ -806,9 +806,6 @@ impl Game {
                 });
             }
         }
-        if let (Some(minor), Some(suzerain)) = (city_state_origin, minor_suzerain) {
-            bonus += self.envoys_at(suzerain, minor) as f64;
-        }
         bonus
     }
 
@@ -1087,7 +1084,7 @@ impl Game {
         no_attached: bool,
     ) -> f64 {
         let mut bonus = 0.0;
-        let wounded_penalty = (10.0 - u.hp.clamp(0, 100) as f64 / 10.0).round();
+        let wounded_penalty = super::wounded_penalty(u.hp);
         if !u.promotions.is_empty()
             && EmbarkUnitTables::promo_sum(
                 &tables.promo_no_wounded_penalty,
@@ -1154,6 +1151,7 @@ impl Game {
             } else {
                 0.0
             }
+            + self.oligarchic_legacy_strength(u)
             + if u.formation > 0 {
                 self.unit_formation_bonus(u)
             } else {
@@ -1283,6 +1281,7 @@ impl Game {
         if owner_is_minor || u.levied_from.is_some() {
             s += self.minor_or_levied_combat_strength_bonus(u, owner, tables);
         }
+        s += self.leader_unit_strength(u) + self.commander_strength(u);
         if !owner.strategic_resource_shortages.is_empty() {
             if let Some(resource) = maintenance_resource {
                 s -= self.strategic_shortage_penalty(u.owner, resource) as f64;

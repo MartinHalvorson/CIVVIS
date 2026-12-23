@@ -1355,8 +1355,7 @@ impl BasicAi {
                         let defense = effective_strength(g.unit_strength(u, true), u.hp);
                         s -= self.w.mv_threat
                             * threat_caution
-                            * 30.0
-                            * ((attack - defense) / 25.0).exp();
+                            * crate::game::blow_centre(attack, defense);
                     }
                 }
             }

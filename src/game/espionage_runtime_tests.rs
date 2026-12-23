@@ -188,6 +188,40 @@ fn install_spy_district(game: &mut Game, city: u32, district: &str) -> Pos {
     position
 }
 
+/// Units.xml:769 has no PrereqCivic on UNIT_SPY. The Agency's
+/// GOV_GRANT_SPY and GOV_ADD_SPY_UNIT (Expansion1_Buildings.xml:187-188)
+/// give it its own slot. In civvis-t12-20261222T081858Z at turn 88 the
+/// host offered a replacement in eight cities before Diplomatic Service.
+#[test]
+fn the_agency_can_replace_a_lost_spy_before_diplomatic_service() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_272);
+    install_spy_district(&mut game, home, "government_plaza");
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    assert_eq!(game.spy_capacity(0), 0);
+    assert!(!game.can_produce(0, home, &spy));
+
+    let agency = Item::Building {
+        building: crate::name!("intelligence_agency"),
+    };
+    assert!(game.complete_item(0, home, &agency));
+    assert_eq!(game.spy_capacity(0), 1);
+    assert_eq!(game.spy_agents(0), 1);
+    assert!(!game.can_produce(0, home, &spy));
+
+    let agent = *game.spies.keys().next().unwrap();
+    game.spies.remove(&agent);
+    assert!(!game.players[0]
+        .civics
+        .contains(&crate::name!("diplomatic_service")));
+    assert!(game.can_produce(0, home, &spy));
+    assert!(game.producible_items(0, home).contains(&spy));
+    assert!(game.complete_item(0, home, &spy));
+    assert_eq!(game.spy_agents(0), 1);
+    assert!(!game.can_produce(0, home, &spy));
+}
+
 #[test]
 fn the_agency_grants_one_spy_in_its_city_and_counts_toward_the_next_quote() {
     let (mut game, home, _, _) = game_with_spy_cities(774_272);

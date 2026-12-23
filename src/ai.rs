@@ -216,11 +216,11 @@ pub(crate) const VETERAN_HP_MARGIN_CAP: i32 = 30;
 /// full health and break off early instead of trading down.
 pub(crate) const RANGED_HP_RESERVE: i32 = 20;
 
-/// `game::damage` rolls every blow at `uniform(0.8, 1.2)` around the centre
+/// `game::damage` rolls every blow from 24 to 35 around the centre of 29.5
 /// this controller prices with, so the average is not the number a survival
 /// question wants: a unit that lives through the mean still dies on the good
 /// rolls. `one_shot_recovery` reads the top of the roll instead.
-pub(crate) const COMBAT_ROLL_MAX: f64 = 1.2;
+pub(crate) const COMBAT_ROLL_MAX: f64 = crate::game::BLOW_HIGH_SHARE;
 
 /// Unlevied city-state forces defend the state and its immediate approaches;
 /// ownership transfers to the Suzerain while levied, so those units naturally
@@ -4557,9 +4557,7 @@ impl BasicAi {
                     };
                     let defender_strength =
                         *defense + river_defense + Self::class_matchup_strength(g, uid, enemy_id);
-                    (30.0
-                        * ((effective_strength(attack, enemy.hp) - defender_strength) / 25.0).exp())
-                    .clamp(1.0, 100.0)
+                    expected_damage(effective_strength(attack, enemy.hp), defender_strength)
                 })
                 .fold(IncomingDamage::default(), IncomingDamage::with)
         };
@@ -4582,8 +4580,7 @@ impl BasicAi {
             if !centre && districts == 0 {
                 continue;
             }
-            let damage = (30.0 * ((g.city_ranged_strength(city.id) - *defense) / 25.0).exp())
-                .clamp(1.0, 100.0);
+            let damage = expected_damage(g.city_ranged_strength(city.id), *defense);
             if centre {
                 city_damage = city_damage.with(damage);
             }
@@ -8121,9 +8118,9 @@ impl BasicAi {
         }
         let sites = g.district_sites(cid, Name::new(dname.as_str()));
         let best = sites.iter().copied().max_by(|a, b| {
-            g.district_site_yields(dname, *a)
+            g.district_yields(dname, *a)
                 .total()
-                .partial_cmp(&g.district_site_yields(dname, *b).total())
+                .partial_cmp(&g.district_yields(dname, *b).total())
                 .unwrap()
                 .then(a.cmp(b))
         })?;
@@ -8319,7 +8316,7 @@ impl BasicAi {
     }
 
     /// Chess-style static exchange evaluation: expected damage traded if we
-    /// attack `pos` (combat model: 30·e^((att−def)/25), sans rng).
+    /// attack `pos` (combat model: 29.5·1.04^(att−def), sans rng).
     fn exchange_score(&self, g: &Game, uid: u32, pos: Pos, ranged: bool) -> f64 {
         let u = &g.units[&uid];
         let att = effective_strength(g.unit_strength(u, false), u.hp);
@@ -8349,7 +8346,7 @@ impl BasicAi {
             Some(o) => o,
         };
         let def = effective_strength(g.unit_strength(o, true), o.hp);
-        let deal = 30.0 * ((att - def) / 25.0).exp();
+        let deal = crate::game::blow_centre(att, def);
         let mut s = deal.min(o.hp as f64);
         if deal >= o.hp as f64 {
             s += self.w.kill_bonus;
@@ -8357,7 +8354,7 @@ impl BasicAi {
             let recv = {
                 let their_att = effective_strength(g.unit_strength(o, false), o.hp);
                 let my_def = effective_strength(g.unit_strength(u, true), u.hp);
-                30.0 * ((their_att - my_def) / 25.0).exp()
+                crate::game::blow_centre(their_att, my_def)
             };
             s -= self.w.trade_caution * recv.min(u.hp as f64);
             if recv >= u.hp as f64 {
