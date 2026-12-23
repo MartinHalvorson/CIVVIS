@@ -740,6 +740,9 @@ mod national_park_tests;
 mod belief_runtime_tests;
 
 #[cfg(test)]
+mod one_time_yields_tests;
+
+#[cfg(test)]
 mod religion_belief_count_tests;
 
 #[cfg(test)]

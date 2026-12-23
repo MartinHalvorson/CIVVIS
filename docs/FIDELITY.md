@@ -447,7 +447,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | +1/rung, **two** modifiers | `ai_era_boosts` 1/2/3/4, granted as both a Eureka and an Inspiration set ✅ |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
-| `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ |
+| `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ below Prince; −5 to −20 from King to Deity ✅ logged |
 | `MajorStartingUnits` (25 gated rows) | Warriors +1/rung from King, Builders +0.5, Settlers +0.5 from Emperor | `ai_bonus_units` ✅ exact, truncation and all |
 | `BonusMinorStartingUnits` (8 gated rows) | 2 Warriors, +1/rung from Emperor | ✅ exact, but **in code**, not in the ladder |
 | `BarbarianAttackForces` (12 gated rows) | three bands, split at Chieftain/Warlord and Emperor/Immortal | `barb_force_scale`, `barb_spawn_scale` — bands exact, sizes approximated |
@@ -1324,6 +1324,34 @@ gives Ecstatic a +10% yield bonus where `Happinesses.NonFoodYieldModifier`
 ships +20. Both readings were used to "correct" already-correct engine code.
 Cite a table and a column, not a sentence.
 
+## Closed: villages, camps and kills pay by game speed
+
+2026-12-23, from 60 logged Online games: our Gold and Faith before and after
+each reward. Online pays half, and the half is rounded down. The simulator paid
+the Standard amount at every speed, except for God of War.
+
+| reward | Standard | logged at Online |
+|---|---|---|
+| Village Gold | 40 / 75 / 120 | 20, 37 (no 120 seen) |
+| Village Faith | 20 / 60 / 100 | 10, 30 (no 100 seen) |
+| Village strategic resources | 20 | 10 Iron, twice |
+| Camp, Prince / King / Emperor / Immortal / Deity | 50 / 45 / 40 / 35 / 30 | 25 / 22 / 20 / 17 / 15 |
+| Kill, 50% of the dead unit's Strength | Galley 15, Musketman 27.5 | 7, 13 |
+
+A kill's percentage is of the base Strength the host shows for the dead unit in
+that fight, not the number on its card. That explains 36 of 36 logged kills: a
+three-unit Artillery Army counts 77, a Battleship Fleet 70, and a Courser or
+Warrior killed at sea its era's embarked Strength, 35 and 15. Terrain, wounds
+and promotions do not count. `Game::strength_a_kill_pays_on` is that number and
+`Game::one_time_yield` the speed and rounding. Native Conquest and the Boarding
+and Trehsool Mukh promotions use the same modifier effect as God of War, so
+they follow it; no log shows them.
+
+Paid in full, as before: Favor, experience, Envoys and Governor titles, which
+carry no speed marker. Initiation Rites' 50 Faith carries none either, and no
+logged seat of ours has held it. Not modelled: Julius Caesar's 300 to 700 Gold
+for a captured city and Gorgo's Culture for kills.
+
 ## Closed: Barbarian camps belong to their tribes
 
 `Base/Assets/Gameplay/Data/Barbarians.xml` ships three tribes: `TRIBE_NAVAL`
@@ -2194,7 +2222,7 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 | Desert Folklore | Holy Sites +1 Faith per adjacent Desert | `PANTHEON_HOLY_SITE_ADJACENCY`, one loop in `district_adjacency` |
 | Dance of the Aurora | …per adjacent Tundra | same predicate, second row |
 | Sacred Path | …per adjacent Rainforest | same predicate, third row |
-| God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site | `kill_rewards`, beside the identical promotion arm |
+| God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
 | God of Healing | +30 healing on and beside your own Holy Site | `pantheon_holy_site_heal`, added to every branch of `unit_heal_rate` |
 | River Goddess | +2 Amenities **and** +2 Housing from a Holy Site on a river | `pantheon_river_holy_site`, one plot test, two callers |
 | City Patron Goddess | +25% district Production while the city has no specialty district | `item_prod_mult`, District arm |
