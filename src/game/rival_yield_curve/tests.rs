@@ -16,7 +16,7 @@ fn field(on: bool) -> Game {
             .find(|unit| unit.owner == pid && unit.kind == "settler")
             .map(|unit| unit.pos)
             .expect("a settler");
-        let cid = g.found_city_for(pid, at, None).expect("ground to settle");
+        let cid = g.found_city_for(pid, at, None);
         g.cities.get_mut(&cid).unwrap().pop = 4 + pid as i32;
     }
     g.turn = 100;

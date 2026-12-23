@@ -19763,8 +19763,6 @@ mod movement_rule_tests;
 mod movement_zoc_memo_tests;
 
 #[cfg(test)]
-mod rival_yield_curve;
-pub use rival_yield_curve::RivalYieldCurve;
 mod victory_conditions;
 
 #[cfg(test)]
@@ -19781,6 +19779,8 @@ mod government_deck;
 
 #[cfg(test)]
 mod district_mechanics;
+mod rival_yield_curve;
+pub use rival_yield_curve::RivalYieldCurve;
 
 #[cfg(test)]
 mod diplomatic_relations_tests;
