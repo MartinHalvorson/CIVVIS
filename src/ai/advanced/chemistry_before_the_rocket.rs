@@ -50,11 +50,21 @@ impl AdvancedAi {
         objective: GrandStrategy,
         science_lane_active: bool,
     ) -> Option<&'static str> {
-        if !self.chemistry_before_the_rocket || !science_lane_active {
+        let drive_chemistry = self.science_drive_active()
+            && self.victory_target == Some(VictoryTarget::Science)
+            && g.players[pid]
+                .techs
+                .contains(&crate::name!("industrialization"))
+            && !g.players[pid].techs.contains(&crate::name!("chemistry"))
+            && Self::science_drive_universities(g, pid) >= 1;
+        if (!self.chemistry_before_the_rocket && !drive_chemistry) || !science_lane_active {
             return None;
         }
         if Self::science_victory_tech_goal(g, pid, objective) != Some("rocketry") {
             return None;
+        }
+        if drive_chemistry && !self.chemistry_before_the_rocket {
+            return Some("chemistry");
         }
         let tech = self.unreachable_science_building_tech(g, pid)?;
         self.tech_leads_to(g, tech, "rocketry").then_some(tech)

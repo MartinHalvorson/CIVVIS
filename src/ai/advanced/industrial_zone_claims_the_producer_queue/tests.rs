@@ -326,3 +326,29 @@ fn an_immediate_campus_claim_leaves_the_zone_turn_to_another_city() {
         .is_some());
     assert_eq!(ai.producer_zone_claim_item(&game, 0, cid, &plan), None);
 }
+
+#[test]
+fn science_seat_yields_extra_zone_claim_to_research_lab_but_not_first_zone() {
+    let (mut game, ranked) = producer_empire("ZONECLAIM", 93_109, 1);
+    let cid = ranked[0];
+    game.players[0].techs.insert(crate::name!("education"));
+    game.players[0].techs.insert(crate::name!("chemistry"));
+    game.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("university"));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_industrial_zone_claims_the_producer_queue();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.producer_zone_claim_item(&game, 0, cid, &plan).is_some(),
+        "the empire's first Industrial Zone is never deferred"
+    );
+    crate::game::install_test_district(&mut game, ranked[1], "industrial_zone");
+    assert_eq!(
+        ai.producer_zone_claim_item(&game, 0, cid, &plan),
+        None,
+        "once an Industrial Zone exists, a buildable Research Lab goes ahead of another zone"
+    );
+}
