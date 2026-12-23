@@ -1833,7 +1833,9 @@ class Page(unittest.TestCase):
         )
         # The charts of one kind share a scale, so the two sides' charts
         # stand against the first; self-play has its own.
-        self.assertIn("for (const chart of CHARTS) drawStacks(chart, ymax[chart.kind]);", PAGE)
+        # ... but for CIVVIS's wins, on a scale of their own since 2026-12-23
+        # (`test_civvis_wins_are_drawn_on_their_own_scale_and_say_so`).
+        self.assertIn("for (const chart of CHARTS) drawStacks(chart, ymax[scaleOf(chart)]);", PAGE)
         # On the page a chart stands under its kind's name, so its title
         # there is the short one, `head`; `label` is the whole name.
         heads = re.findall(r'\{ id: "([\w-]+)", kind: "\w+", side: "\w+", label: "[^"]+", head: "([^"]+)"', PAGE)
@@ -2109,6 +2111,18 @@ class Page(unittest.TestCase):
                                            " (6 days ago: the 226 games since were against AI mods)",
                                            " (3 hours ago: the 1 game since was against an AI mod)", ""])
         self.assertIn('document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now(), Number(BENCH.mods_since) || 0);', PAGE)
+
+    def test_civvis_wins_are_drawn_on_their_own_scale_and_say_so(self):
+        # Operator 2026-12-23, asked which change would help the three charts
+        # against the AI: "Own scale for CIVVIS wins". On the shared scale
+        # their tallest column stood at 4% of a 20% axis.
+        self.assertIn('    const scaleOf = (chart) => (chart.id === "ai-civvis" ? chart.id : chart.kind);\n', PAGE)
+        self.assertIn("        ymax[scaleOf(chart)] = Math.max(ymax[scaleOf(chart)] || 0, s ? Math.max(...s.totals) / s.w.games : 0);\n", PAGE)
+        self.assertIn("      for (const chart of CHARTS) drawStacks(chart, ymax[scaleOf(chart)]);\n", PAGE)
+        self.assertNotIn("ymax[chart.kind]", PAGE)
+        # The chart whose scale is not its kind's says so beside its count.
+        self.assertIn('          + (scaleOf(chart) === chart.kind ? "" : " · on its own scale");\n', PAGE)
+        self.assertEqual(PAGE.count('id: "ai-civvis"'), 1)
 
     def test_the_turn_axis_opens_where_the_games_begin_to_end(self):
         # 2026-12-22: no game ends in its first hundred turns, and an axis
