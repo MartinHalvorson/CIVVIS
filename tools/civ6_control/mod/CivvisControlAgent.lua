@@ -2185,6 +2185,20 @@ function CivvisK.unitLevy(unit, turn)
 	end, nil);
 end
 
+-- Whether the host sells us this city-state's army now, and for how much. It
+-- refuses while an earlier levy runs, even if every hired unit has died, and it
+-- prices units we cannot see.
+function CivvisK.levyQuote(player, target)
+	return try(function()
+		local influence = player:GetInfluence();
+		local allowed = influence:CanLevyMilitary(target);
+		if type(allowed) ~= "boolean" then return nil; end
+		local cost = allowed and influence:GetLevyMilitaryCost(target) or nil;
+		if type(cost) ~= "number" or cost < 0 then cost = nil; end
+		return { can = allowed, cost = cost };
+	end, nil) or {};
+end
+
 -- Facts that decide what a unit may do next. Reconstructing every live unit from
 -- its type defaults reset Apostles to full charges with no promotion and military
 -- units to level one on every turn, so CIVVIS repeatedly chose actions Firaxis had
@@ -11418,11 +11432,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 			if civilization == "CIVILIZATION_FREE_CITIES"
 				and #theirCities == 0 and #theirUnits == 0 then return; end
 			local influence = try(function() return minor:GetInfluence(); end);
+			local levy = CivvisK.levyQuote(player, mid);
 			minors[#minors + 1] = {
 				player = mid,
 				civ = civilization,
 				at_war = try(function() return diplomacy:IsAtWarWith(mid); end, false),
 				can_send_envoy = CivvisCanSendEnvoy(player, mid),
+				can_levy = levy.can,
+				levy_cost = levy.cost,
 				score = try(function() return minor:GetScore(); end, -1),
 				military = try(function() return minor:GetStats():GetMilitaryStrength(); end, -1),
 				envoys = influence ~= nil and try(function()
