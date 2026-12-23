@@ -8,7 +8,7 @@ use std::sync::Arc;
 /// where some city can build its first Harbor with room for the Statue. The
 /// same fixture as `diplo_statue_harbor`'s tests. Returns the game and the
 /// city that would claim the Harbor.
-fn coastal_empire() -> (Game, u32) {
+pub(in crate::ai::advanced) fn coastal_empire() -> (Game, u32) {
     for seed in 1..60 {
         let mut game = Game::new_full(
             1,

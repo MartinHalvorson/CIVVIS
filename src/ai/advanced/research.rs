@@ -1145,6 +1145,10 @@ impl AdvancedAi {
                 _ if self.culture_drama_before_government(g, pid) => Some("drama_poetry"),
                 _ if first_government => Some("political_philosophy"),
                 _ if self.culture_drama_after_government(g, pid) => Some("drama_poetry"),
+                // `statue-civic-comes-first`: the Statue of Liberty's civic, right
+                // after the first government. See
+                // `advanced/statue_road_starts_sooner.rs`. No-op with the gene off.
+                _ if let Some(goal) = self.statue_civic_comes_first_goal(g, pid) => Some(goal),
                 // `diplo-match-point-beelines-the-points`: the civic's point,
                 // whatever the plan reads -- ahead of the war civics and the
                 // government ladder. Live Immortal civvis-20261030T190332Z

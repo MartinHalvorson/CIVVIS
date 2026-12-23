@@ -5333,6 +5333,12 @@ pub const GENES: &[Gene] = &[
     // Rocketry runs in the 108 Science losses hit a rival that did not win.
     // See `advanced/spies_mass_on_the_leading_racer.rs`.
     Gene { tag: "spies-mass-on-the-leading-racer", field: "spies_mass_on_the_leading_racer", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_mass_on_the_leading_racer, disable: AdvancedAi::disable_spies_mass_on_the_leading_racer },
+    // 282 simulated Deity games: 118 of the 134 seats that lived and lost ended
+    // on 16 to 19 of the twenty points, and in 77 of those the Statue of Liberty
+    // waited on its civic last. Opt-in; see
+    // `advanced/statue_road_starts_sooner.rs`.
+    Gene { tag: "statue-civic-comes-first", field: "statue_civic_comes_first", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_comes_first, disable: AdvancedAi::disable_statue_civic_comes_first },
+    Gene { tag: "statue-harbor-from-sixty", field: "statue_harbor_from_sixty", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_harbor_from_sixty, disable: AdvancedAi::disable_statue_harbor_from_sixty },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

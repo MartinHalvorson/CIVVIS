@@ -105,7 +105,7 @@ impl AdvancedAi {
     pub(super) fn every_lane_reaches_for_the_statue(&self, g: &Game) -> bool {
         self.diplo_seat_statue_harbor_2
             && g.victory_conditions.diplomatic
-            && g.turn >= g.standard_duration(EVERY_LANE_STATUE_FROM_STANDARD)
+            && g.turn >= g.standard_duration(self.every_lane_statue_turn())
             && matches!(
                 self.active_victory_target(g),
                 Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
@@ -132,4 +132,4 @@ impl AdvancedAi {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

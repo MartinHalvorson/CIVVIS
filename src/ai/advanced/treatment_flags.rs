@@ -1025,6 +1025,12 @@ impl AdvancedAi {
         /// `statue-road-takes-celestial-navigation`: see
         /// `advanced/statue_road_takes_celestial_navigation.rs`.
         statue_road_takes_celestial_navigation => enable_statue_road_takes_celestial_navigation, disable_statue_road_takes_celestial_navigation;
+        /// Opt-in gene `statue-civic-comes-first`; see
+        /// `advanced/statue_road_starts_sooner.rs`.
+        statue_civic_comes_first => enable_statue_civic_comes_first, disable_statue_civic_comes_first;
+        /// Opt-in gene `statue-harbor-from-sixty`; see
+        /// `advanced/statue_road_starts_sooner.rs`.
+        statue_harbor_from_sixty => enable_statue_harbor_from_sixty, disable_statue_harbor_from_sixty;
         /// Opt-in gene `science-lane-outlasts-the-futile-counter`; see
         /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
         science_lane_outlasts_the_futile_counter => enable_science_lane_outlasts_the_futile_counter, disable_science_lane_outlasts_the_futile_counter;

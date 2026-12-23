@@ -8708,6 +8708,13 @@ pub struct AdvancedAi {
     /// Celestial Navigation by turn 60 Online. See
     /// `advanced/statue_road_takes_celestial_navigation.rs`. Opt-in.
     statue_road_takes_celestial_navigation: bool,
+    /// `statue-civic-comes-first`: Civil Engineering, the Statue of Liberty's
+    /// civic, right after the first government. See
+    /// `advanced/statue_road_starts_sooner.rs`. Off by default.
+    statue_civic_comes_first: bool,
+    /// `statue-harbor-from-sixty`: the Statue's Harbor claim opens at turn 60
+    /// on Online instead of 90. Same module. Off by default.
+    statue_harbor_from_sixty: bool,
     /// `stranded-scientist-passes-the-claim-2`: v1 plus Hildegard without a
     /// Holy Site and the space-race people with the technology victory off.
     /// See `advanced/stranded_scientist_passes_the_claim.rs`. Off by default.
@@ -10494,6 +10501,9 @@ mod stacked_soldiers_step_apart;
 /// `statue-claim-counts-to-twenty`: see
 /// `advanced/statue_claim_counts_to_twenty.rs`.
 mod statue_claim_counts_to_twenty;
+/// `statue-civic-comes-first` and `statue-harbor-from-sixty`: see
+/// `advanced/statue_road_starts_sooner.rs`.
+mod statue_road_starts_sooner;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;
