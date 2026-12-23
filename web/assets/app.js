@@ -2683,7 +2683,7 @@ function closestVictoryTitle(player) {
   const others = rest.length
     ? ` · then ${rest.map(([other, count]) => `${titleCase(other)} ${closestVictoryTurnsLabel(count)}`).join(", ")}`
     : "";
-  return `${head}${others} · the victory planner's estimate, expecting the economy to keep growing`;
+  return `${head}${others} · estimated from this board and the pace of past games`;
 }
 
 function comparePlayerHudSortValues(left, right) {
