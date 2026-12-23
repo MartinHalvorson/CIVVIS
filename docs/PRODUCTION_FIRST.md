@@ -41,9 +41,9 @@ share the map, the civilization and the start. Unpaired, 48 games could not
 tell a 5% change from none.
 
 ```text
-cargo run --release --bin production_curve -- \
+cargo run --release --features developer-tools --bin production_curve -- \
     --agents jack,foundry --games 96 --jobs 2 --start-seed 1 --out rows.jsonl
-cargo run --release --bin production_curve -- --read rows.jsonl --against jack
+cargo run --release --features developer-tools --bin production_curve -- --read rows.jsonl --against jack
 ```
 
 `--until 125` closes each table at turn 125, on the full game's clock, for a
