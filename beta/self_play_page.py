@@ -45,8 +45,12 @@ What a tournament carries, all of it off its own report:
 - **level**: the rung its seats play at. A report that records none played
   the simulator's own default, Prince (`docs/GENE_SCREEN.md`, "every source
   in `docs/gene_ledger.json` records `prince` or nothing").
-- **endings**: the share of its games each victory ended.
-- **lanes**: each dealt lane's seats and win share (`endings.by_target`),
+- **endings**: the share of its games each victory ended, of the games that
+  allowed every victory. That is all of them until 2026-12-12 and a third of
+  a batch since, which deals its games three sets of victories in turn: over
+  all three, Diplomatic won 30% of a batch it won 89% of where it was allowed.
+- **lanes**: each dealt lane's seats, win share and the victories its wins
+  came by (`endings.by_target`),
   `civvis` being the unassigned seat that picks its own; and `lane_masks`,
   the same within each victory mask (`endings.by_mask_target`). A report
   from before 2026-12-11 carries neither. The record's `lanes` is the newest
@@ -291,21 +295,37 @@ def changes(before: set[str], after: set[str]) -> dict:
 
 
 def endings(report: dict) -> list[list]:
-    """The share of a tournament's games each victory ended, in the order
-    of `VICTORIES`, or `[]` for a report that does not count them."""
-    kinds = (report.get("endings") or {}).get("by_kind") if isinstance(report.get("endings"), dict) else None
-    if not isinstance(kinds, dict):
+    """The share of a tournament's games each victory ended, in the order of
+    `VICTORIES`, of the games that allowed every victory, or `[]` for a report
+    that does not count them. Batches dealt different sets of victories can
+    be read down the list only on the set they all have."""
+    census = report.get("endings") if isinstance(report.get("endings"), dict) else {}
+    kinds, sets = census.get("by_kind"), census.get("by_mask_target")
+    if isinstance(sets, dict) and sets:
+        games = {kind: 0 for kind in VICTORIES}
+        for row in (sets.get("none") or {}).values():
+            for kind, count in won_by(row):
+                games[kind] += count
+    elif isinstance(kinds, dict):
+        games = {kind: row.get("games") for kind, row in kinds.items() if isinstance(row, dict)}
+    else:
         return []
-    games = {kind: row.get("games") for kind, row in kinds.items() if isinstance(row, dict)}
     total = sum(count for count in games.values() if isinstance(count, int))
     if not total:
         return []
     return [[kind, round(games[kind] / total, 4)] for kind in VICTORIES if isinstance(games.get(kind), int) and games[kind]]
 
 
+def won_by(row: dict) -> list[list]:
+    """The victories a lane's wins came by, `[victory, wins]` in the order of
+    `VICTORIES`, one that won nothing left out."""
+    found = row.get("won_by") if isinstance(row.get("won_by"), dict) else {}
+    return [[kind, found[kind]] for kind in VICTORIES if isinstance(found.get(kind), int) and found[kind]]
+
+
 def lanes(by_target) -> list[list]:
-    """Each dealt lane's `[lane, seats, win share]` in the order of `LANES`,
-    or `[]` for a census that does not record them."""
+    """Each dealt lane's `[lane, seats, win share, won_by]` in the order of
+    `LANES`, or `[]` for a census that does not record them."""
     if not isinstance(by_target, dict):
         return []
     out = []
@@ -315,7 +335,7 @@ def lanes(by_target) -> list[list]:
             continue
         seats, wins = row.get("seats"), row.get("wins")
         if isinstance(seats, int) and seats > 0 and isinstance(wins, int):
-            out.append([lane, seats, round(wins / seats, 4)])
+            out.append([lane, seats, round(wins / seats, 4), won_by(row)])
     return out
 
 
