@@ -2324,6 +2324,7 @@ impl Game {
             occupation_grievance: None,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
+            keepsakes: Default::default(),
         };
         // A newly founded city receives any Urban Defenses already unlocked.
         city.wall_hp = self.city_max_wall_hp(&city);

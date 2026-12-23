@@ -49,7 +49,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
+     ["civ-carried", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -1267,6 +1267,63 @@ class CitiesSaid(InChrome):
             time.sleep(0.1)
         self.assertEqual(said, ["With 8 or more cities at turn 100, the Science seat won 25% and the Religious seat won 25%;"
                                 " with under six, 5% and 5%.", "is-bare"])
+
+
+class DistrictsSaid(InChrome):
+    """How many districts win (2026-12-23): the win rate with fewer and with
+    more finished districts a city, held at the same number of cities."""
+
+    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "cities50", "cities100", "districts100"]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+
+        def games(level: int, cities: int, districts: int, n: int, won: int) -> None:
+            rows.extend([level, 1 + i % 2, 1, int(i < won), i % 14, 0, 3, cities, districts] for i in range(n))
+
+        # Deity: at either size, two districts a city won 40% and one 10%.
+        for cities in (4, 9):
+            games(8, cities, cities, 40, 4)
+            games(8, cities, 2 * cities, 40, 16)
+        # Lv 7: the wide empires won more and held more districts, and at one
+        # size the districts made no difference.
+        for cities, fewer, more, rate in ((4, 80, 20, 0.05), (9, 20, 80, 0.4)):
+            games(7, cities, cities, fewer, round(fewer * rate))
+            games(7, cities, 2 * cities, more, round(more * rate))
+        # Lv 6: too few to say. A game with no reading is in no bar.
+        games(6, 9, 18, 5, 5)
+        games(6, 9, 9, 5, 0)
+        games(8, 9, -1, 30, 30)
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
+                          "finished": {"8": 190}, "level": 8, "targets": ["Science", "Religious"]}, "self_play": None}
+
+    def test_the_answer_holds_the_number_of_cities(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Page.navigate", {"url": self.address})
+        seen, deadline = None, time.time() + 20
+        while time.time() < deadline and not seen:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate("""document.querySelector('#civ-districts-grid svg') && [8, 7, 6].map((level) => {
+                    document.querySelector(`#rnd-civ-f-games [data-value="${level}"]`).click();
+                    return [document.getElementById('civ-districts-says').textContent,
+                      [...document.querySelectorAll('#civ-districts-grid .civ-gap-panel:first-child .bar-value')].map((n) => n.textContent).join(' ')];
+                  })""")
+            time.sleep(0.1)
+        self.assertEqual(seen, [
+            ["At the same number of cities, games with 1.5 or more districts a city at turn 100 won 40% and those with fewer 10%.", "10% 40% 10% 40%"],
+            ["At the same number of cities, games with 1.5 or more districts a city at turn 100 won 23% and those with fewer 23%: too close to call.",
+             "5% 5% 40% 40%"],
+            ["At the same number of cities, do more districts win?", "0% 100%"]])
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- How many districts win"):PAGE.index("// ---- Live screens, gene by gene")]
+        self.assertIn('const DISTRICTS100 = F("districts100");', script)
+        for field in self.FIELDS:
+            self.assertIn(field, civs_page.FIELDS)
 
 
 class Answered(InChrome):

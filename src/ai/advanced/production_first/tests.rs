@@ -45,7 +45,7 @@ fn zone(game: &Game, cid: u32) -> Pos {
 
 /// The Factory's own return, and how many of our cities its zone reaches.
 fn factory(game: &Game, cid: u32) -> (Option<returns::Return>, usize) {
-    let works = Works::read(game, 0);
+    let works = Works::read(game, 0, returns::LEARNING);
     let zone = zone(game, cid);
     let reach = game
         .player_city_ids(0)
@@ -118,7 +118,7 @@ fn a_cheaper_build_and_a_stronger_city_pay_back_sooner() {
 #[test]
 fn the_choice_pays_back_soonest() {
     let (game, ranked) = industrial_empire(3);
-    let works = Works::read(&game, 0);
+    let works = Works::read(&game, 0, returns::LEARNING);
     let mut chose = 0;
     for cid in ranked {
         let made = game.city_yields(cid).production;
@@ -130,7 +130,7 @@ fn the_choice_pays_back_soonest() {
             .iter()
             .filter_map(payback)
             .fold(f64::INFINITY, f64::min);
-        let choice = AdvancedAi::production_first_choice(&game, 0, cid);
+        let choice = AdvancedAi::production_first_choice(&game, 0, cid, returns::LEARNING);
         let limit = game.game_speed.scale(QUEUE_PAYBACK);
         assert_eq!(choice.is_some(), soonest <= limit);
         if let Some(item) = choice {
@@ -149,9 +149,13 @@ fn only_idle_and_safe_cities_are_claimed() {
     let ai = armed();
     // Four cities with one district slot open, so each has a choice.
     let open = &ranked[2..];
-    assert!(open
-        .iter()
-        .all(|cid| AdvancedAi::production_first_choice(&game, 0, *cid).is_some()));
+    assert!(open.iter().all(|cid| AdvancedAi::production_first_choice(
+        &game,
+        0,
+        *cid,
+        returns::LEARNING
+    )
+    .is_some()));
     let mut plan = ai.assess(&game, 0);
     let busy = Item::Unit {
         unit: crate::name!("warrior"),
@@ -164,6 +168,53 @@ fn only_idle_and_safe_cities_are_claimed() {
     assert_eq!(head(&game, open[1]), Some(busy));
     assert_eq!(head(&game, open[2]), None);
     assert_eq!(head(&game, open[3]), None);
+}
+
+/// Science counts for little while cities are few and for most once the seat
+/// has turned to it. After the opening a seat on any other lane, like one
+/// without the gene, hands its queues back.
+#[test]
+fn learning_counts_for_more_as_the_game_goes_on() {
+    let (mut game, _) = industrial_empire(8);
+    let mut ai = armed();
+    let mut at = |ai: &AdvancedAi, turn: u32| {
+        game.turn = turn;
+        ai.production_first_learning(&game)
+    };
+    assert_eq!(at(&ai, 49), Some(EARLY_LEARNING));
+    assert_eq!(at(&ai, 50), Some(returns::LEARNING));
+    assert_eq!(at(&ai, 119), Some(returns::LEARNING));
+    ai.retarget(VictoryTarget::Culture);
+    assert_eq!(at(&ai, 119), Some(returns::LEARNING));
+    assert_eq!(at(&ai, 120), None);
+    ai.retarget(VictoryTarget::Science);
+    assert_eq!(at(&ai, 120), Some(LATE_LEARNING));
+    assert_eq!(at(&ai, 249), Some(LATE_LEARNING));
+    let plain = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(at(&plain, 30), None);
+    assert_eq!(at(&plain, 200), None);
+}
+
+/// A Library pays back sooner the more learning counts, and a Workshop's
+/// return does not move.
+#[test]
+fn only_what_teaches_moves_with_learning() {
+    let (mut game, ranked) = industrial_empire(9);
+    let cid = ranked[2];
+    install_test_district(&mut game, cid, "campus");
+    install_test_district(&mut game, cid, "industrial_zone");
+    let gain = |name: &str, learning: f64| {
+        let works = Works::read(&game, 0, learning);
+        returns::item_return(&game, 0, cid, &building(name), &works)
+            .expect("fixture: a building that returns something")
+            .gain
+    };
+    assert!(gain("library", EARLY_LEARNING) < gain("library", returns::LEARNING));
+    assert!(gain("library", returns::LEARNING) < gain("library", LATE_LEARNING));
+    assert_eq!(
+        gain("workshop", EARLY_LEARNING),
+        gain("workshop", LATE_LEARNING)
+    );
 }
 
 /// The Builder is trained for bare worked tiles, once, and not when the

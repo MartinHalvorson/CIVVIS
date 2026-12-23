@@ -165,6 +165,43 @@ def fresh():
               f"{was['phases']['all']['right']:.0%} | {now['phases']['all']['right']:.0%} |")
 
 
+def same(scores):
+    """The winner's own clock where the forecaster and the fit both have one."""
+    both = scores.get("same_readings", {}).get("all")
+    return f"{both['both']} | {both['before']:.1f} | {both['after']:.1f}" if both else "- | - | -"
+
+
+def setups(record):
+    """Games of setups of the player's own, by the shipped clocks, and how far each is carried."""
+    own = record.get("setups")
+    if not own or not own["held_out"]:
+        return
+    print("\n### Setups of the player's own, never fitted on\n")
+    print(f"| Setup | Tables | {GATHERED} | Readings both speak on | before | after | Closer |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for name, scores in own["held_out"].items():
+        print(f"| {name.replace('_', ' ')} | {'; '.join(scores['tables'])} | {gathered(scores)} | "
+              f"{same(scores)} | {'yes' if scores['closer'] else 'no'} |")
+    print(f"\nCarried: {json.dumps(own['carried'], sort_keys=True)}; a value is closer on "
+          f"{own['fewest_games']} games or more that read closer on both measures.")
+
+
+def borrowed(mirror, levels):
+    """The mirrored tables asked whether the fit of the engine's own games reads them closer."""
+    lent = mirror.get("borrowed")
+    if not lent or not lent["held_out"]:
+        return
+    print("\n### Mirrored tables by the fit of the engine's own games\n")
+    print(f"| Table | {GATHERED} | Readings both speak on | before | after | Borrowed |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for key, scores in lent["held_out"].items():
+        seats, limit, level = (int(part) for part in key.split(","))
+        print(f"| {seats} majors, {limit} turns, {levels[level]} | {gathered(scores)} | {same(scores)} | "
+              f"{'yes' if [seats, limit, level] in lent['tables'] else 'no'} |")
+    print(f"\nBorrowed where at least {lent['fewest_games']} mirrored games were recorded and the "
+          f"whole 95% interval taken off both clocks is above zero: {lent['tables']}.")
+
+
 def rule(part):
     made = part["tables"]
     needed = made["together_needed"]
@@ -200,6 +237,7 @@ def main():
     rule(record)
     print("\n### The shipped models\n")
     models(record)
+    setups(record)
     mirror = record["mirror"]
     if not mirror["models"]:
         fresh()
@@ -222,6 +260,7 @@ def main():
     rule(mirror)
     print("\n### The shipped models\n")
     models(mirror)
+    borrowed(mirror, levels)
     fresh()
 
 

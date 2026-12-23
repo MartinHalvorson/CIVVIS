@@ -437,23 +437,93 @@ fn a_table_the_fit_never_saw_keeps_the_forecasters_clocks() {
 }
 
 /// A game mirrored from Civilization VI is read by the fit made on mirrored
-/// games and never by the engine's own. The stock table is Prince, and no
-/// mirrored game was recorded there: it keeps the forecaster's clocks.
+/// games. Where that fit is not published, the stock table among them
+/// (Prince, whose rivals have no bonus of the difficulty), a mirror borrows
+/// the fit of the engine's own games at the tables the record shows it the
+/// closer at on the mirrored games recorded there, and keeps the
+/// forecaster's clocks at every other.
 #[test]
-fn a_mirrored_game_is_not_read_by_the_engines_own_games() {
-    let mut g = late_board();
+fn a_mirrored_game_borrows_the_engines_own_fit_only_where_the_record_lends_it() {
+    let mirrored = |mut g: Game| {
+        Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(1)
+            .or_default()
+            .domestic_tourists = Some(40);
+        g
+    };
+    let level = |name: &str| {
+        crate::civ6::DIFFICULTIES
+            .iter()
+            .position(|rung| rung.civvis == name)
+            .expect("a difficulty of the game")
+    };
+    let read = |shape: &(usize, u32, usize)| {
+        (
+            super::clock_model::MIRROR_TABLES.contains(shape),
+            super::clock_model::MIRROR_BORROWED_TABLES.contains(shape),
+        )
+    };
+    let played = learned_clock::Fit::Played;
+
+    let g = late_board();
     assert_ne!(
         published(&g, VictoryTarget::Diplomacy).finish_turn,
         growing(&g, VictoryTarget::Diplomacy).finish_turn
     );
-    Arc::make_mut(&mut g.observed_public_empire_stats)
-        .entry(1)
-        .or_default()
-        .domestic_tourists = Some(40);
-    assert!(!learned_clock::fitted_for(&g));
-    for target in VictoryTarget::ALL {
-        assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
+    let g = mirrored(g);
+    let (own, lent) = read(&(6, 250, level("prince")));
+    assert_eq!(learned_clock::fitted_for(&g), own || lent);
+    if lent {
+        assert_eq!(learned_clock::Fit::of(&g), played);
+        let yields = empire_yields(&g, 0);
+        let seat = learned_clock::Seat::read(&g, 0);
+        let now = f64::from(g.turn);
+        for target in VictoryTarget::ALL {
+            if learned_clock::fitted(played, target) {
+                assert_eq!(
+                    published(&g, target).finish_turn,
+                    learned_clock::turns_left(&g, 0, target, yields, &seat)
+                        .map(|turns| now + turns),
+                    "{target:?}"
+                );
+            } else {
+                assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
+            }
+        }
+        assert_ne!(
+            published(&g, VictoryTarget::Diplomacy).finish_turn,
+            growing(&g, VictoryTarget::Diplomacy).finish_turn
+        );
+    } else if !own {
+        for target in VictoryTarget::ALL {
+            assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
+        }
     }
+
+    // A table neither fit speaks for on a mirror keeps the forecaster's
+    // clocks, though the engine's own game there shows the fitted ones.
+    let size = crate::setup::MapSize::for_players(6);
+    let mut spoken_for = 0;
+    for name in ["king", "emperor", "immortal"] {
+        if read(&(6, 250, level(name))) != (false, false) {
+            spoken_for += 1;
+            continue;
+        }
+        let dealt = Game::new_with(GameOptions {
+            speed: "online".into(),
+            difficulty: name.into(),
+            ..GameOptions::new(6, size.width, size.height, 914_356_900, 250, 0)
+        });
+        let mut g = launch_ready(founded(dealt), 150, 300.0);
+        g.players[0].dvp = 8;
+        assert!(learned_clock::fitted_for(&g), "the engine's own at {name}");
+        let g = mirrored(g);
+        assert!(!learned_clock::fitted_for(&g), "a mirror at {name}");
+        for target in VictoryTarget::ALL {
+            assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
+        }
+    }
+    assert!(spoken_for < 3, "no table left to show a mirror unread at");
 }
 
 /// At a table mirrored games were recorded at, a mirrored game publishes the

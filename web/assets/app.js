@@ -15871,7 +15871,7 @@ function planetGpuMapResources(gpu) {
     ["aCorner"]);
   const ground = planetGpuMapProgram(gl, groundLinked,
     ["uOut", "uRight", "uUp", "uCenter", "uViewport", "uRadius", "uRadiusCss",
-     "uBleed", "uMarksOn", "uMarkTexels", "uMarkSlot", "uMarkInradius", "uMarkAtlas",
+     "uBleed", "uSheet", "uBehind", "uMarksOn", "uMarkTexels", "uMarkSlot", "uMarkInradius", "uMarkAtlas",
      "uInk", "uLines", "uMarks", "uClose", "uCloseSide", "uCloseSheet", "uClosePlaces", "uCloseInk"]);
   const ocean = ground && planetGpuMapProgram(gl, oceanLinked, ["uCenter", "uViewport", "uRadius", "uStops"]);
   if (!ground || !ocean) {
@@ -16467,7 +16467,7 @@ function planetGpuMapMarks(gl, map, frame) {
   let slot = map.closeOn ? Math.min(288, 16 * Math.ceil(texels / 16))
     : Math.max(16, Math.min(128, 2 ** Math.round(Math.log2(Math.max(1, texels * PLANET_GPU_MAP_MARK_QUALITY)))));
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
-                 shouldDrawResourceBadges(), frame.spectator, state.view_player ?? ""].join("|");
+                 shouldDrawResourceBadges()].join("|"), seenBy = `${about}|${frame.spectator}|${state.view_player ?? ""}`;
   let signature = about + "|" + planetGpuMapMarkDetail(map), scale = cam.scale;
   let marks = map.marks_;
   // The detail waits for the camera to stop, as the size does, unless the
@@ -16482,9 +16482,9 @@ function planetGpuMapMarks(gl, map, frame) {
   // Every mark on the map, worked out once per state.
   let keys = map.markKeys;
   if (!keys || keys.state !== state || keys.visible !== frame.visible ||
-      keys.about !== about) {
-    const prevKeys = keys && keys.about === about ? keys : null;
-    keys = map.markKeys = {state, visible:frame.visible, about,
+      keys.about !== seenBy) {
+    const prevKeys = keys && keys.about === seenBy ? keys : null;
+    keys = map.markKeys = {state, visible:frame.visible, about:seenBy,
                            ...planetGpuMapMarkKeys(frame, prevKeys)};
     for (const item of keys.wanted)
       if (item.center === undefined) item.center = map.cells[map.cellIndex.get(item.tileKey)]?.center || null;
@@ -16521,7 +16521,7 @@ function planetGpuMapMarks(gl, map, frame) {
   if (!plan) return "too many marks for one atlas";
   // Another size or another detail: a sheet of its own, a few rows a frame,
   // while the marks there are still serve (none yet, if none were shown).
-  if (marks ? marks.about === about && (marks.signature !== signature || marks.asked !== slot) : planetGpuMapSettling(map)) {
+  if (marks ? marks.about === about && (marks.signature !== signature || marks.asked !== slot) : map.ahead || planetGpuMapSettling(map)) {
     if (planetGpuMapMarksAhead(gl, map, {signature, scale, about, asked:slot}, {wanted, plan, stage}, context)) marks = map.marks_;
     else if (!marks) return "";
     else { ({signature, scale} = marks); slot = marks.asked; ({wanted, plan, stage} = lay()); }
@@ -16587,14 +16587,16 @@ function planetGpuMapMarks(gl, map, frame) {
 function planetGpuMapStage(frame) {
   const pad = Math.max(MAPW, MAPH) * (frame.close ? .08 : .25);
   const cell = Math.max(48, frame.radius * (frame.close ? 1.6 : 4) / Math.max(1, PLANET?.frequency || 1));
-  return {right:[...frame.basis.right], up:[...frame.basis.up], out:[...frame.basis.out],
+  return {right:[...frame.basis.right], up:[...frame.basis.up], out:[...frame.basis.out], sheet:frame.sheet,
           radius:frame.radius, centerX:frame.centerX, centerY:frame.centerY, pad, reach:pad + cell};
 }
 function planetGpuMapOnStage(stage, center) {
-  if (dot3(center, stage.out) <= -.03) return false;
-  const x = stage.centerX + dot3(center, stage.right) * stage.radius;
+  const out = dot3(center, stage.out), right = dot3(center, stage.right), up = dot3(center, stage.up);
+  if (out <= (stage.sheet ?? -.03)) return false;
+  const radius = stage.radius * planetGpuSpread(stage.sheet != null, right, up, out);
+  const x = stage.centerX + right * radius;
   if (x < -stage.reach || x > MAPW + stage.reach) return false;
-  const y = stage.centerY - dot3(center, stage.up) * stage.radius;
+  const y = stage.centerY - up * radius;
   return y >= -stage.reach && y <= MAPH + stage.reach;
 }
 // No point of the globe has moved further across the screen than this since
@@ -16603,7 +16605,8 @@ function planetGpuMapStageHolds(stage, frame) {
   const turned = name => Math.hypot(frame.basis[name][0] - stage[name][0],
                                     frame.basis[name][1] - stage[name][1],
                                     frame.basis[name][2] - stage[name][2]);
-  return frame.radius * Math.max(turned("right"), turned("up")) +
+  if ((stage.sheet == null) !== (frame.sheet == null)) return false;
+  return frame.radius * planetGpuSheetStretch(frame) * Math.max(turned("right"), turned("up")) +
     Math.abs(frame.radius - stage.radius) + Math.abs(frame.centerX - stage.centerX) +
     Math.abs(frame.centerY - stage.centerY) <= stage.pad;
 }
@@ -16673,7 +16676,8 @@ function planetGpuMapInstances(gl, map, frame) {
 function planetGpuMapDeclines(camera) {
   if (!PLANET_GPU_MAP) return "off";
   if (PLANET_GPU?.failed || PLANET_GPU?.lost || PLANET_GPU?.map === null) return "no GPU";
-  if (!state || !PLANET || !planetReady() || !knowsGlobe() || camera.chart) return "not a known globe";
+  if (!state || !PLANET || !planetReady() || !knowsGlobe()) return "not a known globe";
+  if (camera.chart && planetGpuSheetDeclines(camera)) return "a chart";
   if (PLANET.solid) return "flat faces";
   // A hundred-seat world has its own tuned path (the narrow surface and the
   // ink-only frame); this one has not been measured at that size.
@@ -16710,7 +16714,9 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   if (!map) return false;
   const {gl} = gpu;
   const basis = planetViewBasis(camera);
-  const frame = {scale, radius, visible, spectator, centerX, centerY, basis, lens:""};
+  const reach = camera.chart ? planetStageReach(centerX, centerY) : 0;
+  const frame = {scale, radius, visible, spectator, centerX, centerY, basis, lens:"",
+                 sheet:reach ? Math.max(planetChartHorizon(camera, scale, reach), planetChartAntipodeFloor()) : null};
   planetGpuMapGeometry(gl, map);
   // Zoomed past what a bake can hold, the cells are few and large: the GPU
   // still lays the ground under them, and the Canvas inks the ones on the
@@ -16766,7 +16772,7 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   gl.depthFunc(gl.ALWAYS);
   gl.uniform2f(ocean.at.uCenter, centerPx[0], centerPx[1]);
   gl.uniform2f(ocean.at.uViewport, gpu.width, gpu.height);
-  gl.uniform1f(ocean.at.uRadius, radius * DPR);
+  gl.uniform1f(ocean.at.uRadius, (reach || radius) * DPR);
   gl.uniform3fv(ocean.at.uStops, planetGpuOceanStops(spectator));
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
@@ -16784,6 +16790,8 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   gl.uniform1f(ground.at.uRadius, radius * DPR);
   gl.uniform1f(ground.at.uRadiusCss, radius);
   gl.uniform1f(ground.at.uBleed, .8 * DPR);
+  gl.uniform1f(ground.at.uSheet, reach ? 1 : 0);
+  gl.uniform1f(ground.at.uBehind, frame.sheet ?? -.03);
   gl.uniform1f(ground.at.uMarksOn, marks && !near ? 1 : 0);
   gl.uniform1f(ground.at.uInk, near ? 0 : 1);
   gl.uniform1f(ground.at.uMarkTexels, marks ? marks.slot / (2 * PLANET_GPU_MAP_MARK_HALF) : 1);
@@ -16854,6 +16862,7 @@ function planetGpuMapProbe(gpu, centerPx) {
 // and every cell of a natural wonder, which is placed by all of them whether
 // they are on the stage or not.
 function planetGpuMapNearCells(map, camera, scale, centerX, centerY) {
+  if (camera.chart) return planetCells(camera, scale, centerX, centerY);
   // planetCells projects every corner of every cell facing the viewer before
   // it can ask whether the cell is on the stage. Zoomed in, nearly none are:
   // place each centre first, which is three products, and project the rest of
@@ -16938,10 +16947,10 @@ function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visib
   }
   for (const b of anim.blasts) { if (Array.isArray(b.pos)) addKey(key(b.pos)); if (Array.isArray(b.from)) addKey(key(b.from)); }
   for (const k of mapSearchMatches()) addKey(k);
-  const out = [];
+  const out = [], behind = planetEdge(camera, scale, centerX, centerY);
   for (const tileKey of keys) {
     const tile = TMAP.get(tileKey);
-    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY);
+    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, behind);
     if (entry) out.push(entry);
   }
   out.sort((a, b) => a.center.z - b.center.z);
@@ -16959,11 +16968,14 @@ function planetHitCellAt(sx, sy) {
     for (let index = cells.length - 1; index >= 0; index--) if (inside(cells[index])) return cells[index].tile.pos;
     return null;
   };
-  if (camera.chart || camera.solid) return fullScan();
+  if (camera.solid) return fullScan();
   const u = (sx - centerX) / radius, v = -(planetGroundInputY(sy, centerY) - centerY) / radius, reach = u * u + v * v;
-  if (reach > 1.02) return null;
-  const basis = planetViewBasis(camera), w = Math.sqrt(Math.max(0, 1 - reach));
-  const p = [0, 1, 2].map(i => basis.right[i] * u + basis.up[i] * v + basis.out[i] * w);
+  // On a chart the length is the angle (`planetProject`).
+  const angle = Math.sqrt(reach);
+  if (camera.chart ? angle > Math.PI : reach > 1.02) return null;
+  const basis = planetViewBasis(camera), w = camera.chart ? Math.cos(angle) : Math.sqrt(Math.max(0, 1 - reach));
+  const across = camera.chart && angle > 1e-9 ? Math.sin(angle) / angle : 1;
+  const p = [0, 1, 2].map(i => (basis.right[i] * u + basis.up[i] * v) * across + basis.out[i] * w);
   let best = planetHitCellAt._w === PLANET && planetHitCellAt._c ? planetHitCellAt._c : PLANET.cells.values().next().value;
   if (!best) return null;
   let bestDot = dot3(best.center, p);
@@ -16977,10 +16989,10 @@ function planetHitCellAt(sx, sy) {
     best = next;
   }
   planetHitCellAt._w = PLANET; planetHitCellAt._c = best;
-  const entries = [];
+  const entries = [], behind = planetEdge(camera, scale, centerX, centerY);
   for (const cellKey of [key(best.pos), ...best.nbrs]) {
     const tile = cellKey && TMAP.get(cellKey);
-    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY);
+    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, behind);
     if (entry) entries.push(entry);
   }
   entries.sort((a, b) => b.center.z - a.center.z);
@@ -25215,7 +25227,7 @@ function drawPlanetMap() {
   // The planet is another projection of the strategic map, not a lower-detail
   // terrain mode. Its rivers, cliffs, landmarks, improvements, deposits and
   // yields therefore use the same authored vocabulary as the flat board.
-  const cullScreen = !camera.chart && planetGroundProjection() >= .999999;
+  const cullScreen = (!camera.chart || gpuMap) && planetGroundProjection() >= .999999;
   const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
     planetGpuOverlayBegin(PLANET_GPU, spectator);
   if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {

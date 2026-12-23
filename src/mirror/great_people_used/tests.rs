@@ -1,5 +1,9 @@
 use super::super::*;
-use super::before;
+use super::{names, places, through};
+use std::path::Path;
+
+/// A run nothing came before.
+const RUN: &str = "runs/civvis-t12-20261222T123730Z/events.jsonl";
 
 const EINSTEIN: &str = "albert_einstein";
 
@@ -23,9 +27,10 @@ fn an_activation_is_read_once_and_only_from_before_the_frame() {
         activation(110, "activated", "CHARLES_DARWIN"),
     ]
     .join("\n");
-    let used = before(&raw, raw.find(state).unwrap());
-    assert_eq!(used.into_iter().collect::<Vec<_>>(), [EINSTEIN]);
-    assert_eq!(before(&raw, raw.len()).len(), 2);
+    let used = |end| names(&through(Path::new(RUN), &raw, end));
+    let then = used(raw.find(state).unwrap());
+    assert_eq!(then.into_iter().collect::<Vec<_>>(), [EINSTEIN]);
+    assert_eq!(used(raw.len()).len(), 2);
 }
 
 /// A Campus with all three buildings at (1, 1), and who has been used.
@@ -96,4 +101,106 @@ fn the_space_race_people_we_used_speed_up_a_rebuilt_boards_projects() {
     };
     let gained = rate(&["wernher_von_braun", "robert_goddard"]) - rate(&[]);
     assert!((gained - 1.2).abs() < 1e-9, "+100% and +20%, got {gained}");
+}
+
+#[test]
+fn a_charge_is_counted_once_for_each_place_and_turn() {
+    let row = |turn: u32, action: &str, who: &str, x: i32, y: i32| {
+        format!(
+            r#"{{"kind":"gp","turn":{turn},"action":"{action}","individual":"GREAT_PERSON_INDIVIDUAL_{who}","x":{x},"y":{y}}}"#
+        )
+    };
+    let raw = [
+        row(146, "activated_by_civvis", "NIKOLA_TESLA", 18, 30),
+        row(146, "activated", "NIKOLA_TESLA", 18, 30),
+        row(150, "moving", "JOHN_A_ROEBLING", 20, 25),
+        row(151, "activated", "JOHN_A_ROEBLING", 19, 29),
+        row(152, "activated", "JOHN_A_ROEBLING", 19, 29),
+    ]
+    .join("\n");
+    let at = crate::hex::offset_to_axial;
+    assert_eq!(
+        places(&through(Path::new(RUN), &raw, raw.len())),
+        [
+            ("nikola_tesla".to_string(), at(18, 30)),
+            ("john_a_roebling".to_string(), at(19, 29)),
+            ("john_a_roebling".to_string(), at(19, 29)),
+        ]
+    );
+}
+
+#[test]
+fn what_a_person_left_in_a_city_is_on_the_board_and_stays_one_gift() {
+    let told = |turn: u32, used: &[(&str, i32, i32)]| {
+        let mut told = state(turn, &[]);
+        told.great_people_used_at = used
+            .iter()
+            .map(|(name, x, y)| (name.to_string(), crate::hex::offset_to_axial(*x, *y)))
+            .collect();
+        told
+    };
+    let keeps = |mirror: &LiveMirror| {
+        let city = mirror
+            .game
+            .city_at(crate::hex::offset_to_axial(1, 1))
+            .unwrap();
+        mirror.game.cities[&city].keepsakes
+    };
+    let drew = [("jane_drew", 1, 1)];
+    let mut mirror = LiveMirror::new(&ground(110), &told(110, &drew), 2, 0, 250, 0);
+    assert_eq!((keeps(&mirror).housing, keeps(&mirror).amenities), (4, 3));
+    mirror.sync(&ground(111), &told(111, &drew), 0);
+    assert_eq!((keeps(&mirror).housing, keeps(&mirror).amenities), (4, 3));
+    // Somewhere that is nobody's any more, and somebody who leaves nothing.
+    mirror.sync(
+        &ground(112),
+        &told(112, &[("jane_drew", 9, 9), ("albert_einstein", 1, 1)]),
+        0,
+    );
+    assert!(keeps(&mirror).is_empty());
+}
+
+/// Turns as in civvis-t12-20261222T123730Z: the first run went on to turn 122
+/// and used da Vinci on 118, and the second took the game up from turn 116.
+#[test]
+fn a_resumed_game_remembers_who_was_used_before_the_break() {
+    let runs = std::env::temp_dir().join(format!("civvis-great-people-{}", std::process::id()));
+    let row = |turn: u32, who: &str| {
+        format!(
+            r#"{{"kind":"gp","turn":{turn},"action":"activated","individual":"GREAT_PERSON_INDIVIDUAL_{who}","x":1,"y":1}}"#
+        )
+    };
+    let state = |turn: u32| format!(r#"{{"kind":"state","turn":{turn}}}"#);
+    let write = |run: &str, rows: &[String]| {
+        let log = runs.join(run).join("events.jsonl");
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        std::fs::write(&log, rows.join("\n")).unwrap();
+        log
+    };
+    let first = [state(1), row(55, "HYPATIA"), row(118, "LEONARDO_DA_VINCI")];
+    write("game", &first);
+    let second = [state(116), row(138, "ALBERT_EINSTEIN"), row(150, "EUCLID")];
+    let second_log = write("game-cont1", &second);
+    let third = [state(140), row(141, "JAMES_YOUNG")];
+    let third_log = write("game-cont2", &third);
+    let known = |log: &Path, rows: &[String]| {
+        let raw = rows.join("\n");
+        let used = names(&through(log, &raw, raw.len()));
+        used.into_iter().collect::<Vec<_>>()
+    };
+    assert_eq!(
+        known(&second_log, &second),
+        ["albert_einstein", "euclid", "hypatia"]
+    );
+    assert_eq!(
+        known(&third_log, &third),
+        ["albert_einstein", "hypatia", "james_young"]
+    );
+    // The earlier log may be gone, and a log need not be a run's at all.
+    assert_eq!(
+        known(&runs.join("lost-cont1/events.jsonl"), &third),
+        ["james_young"]
+    );
+    assert_eq!(known(Path::new("events.jsonl"), &third), ["james_young"]);
+    std::fs::remove_dir_all(&runs).unwrap();
 }
