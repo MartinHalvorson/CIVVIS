@@ -42,10 +42,10 @@
     },
     {
       "category": "capability",
-      "label": "Games won against the Lv 8 Deity AI",
-      "was": "0.3%",
+      "label": "Lv 8 Deity games won, every victory allowed",
+      "was": "0.7%",
       "now": "27%",
-      "span": "1 of 340 in the week of 2026-11-09, then 84 of 312 in the 30 days to 12-16",
+      "span": "The first 766, to 2026-11-15: 5 won, then 84 of 312 in the 30 days to 12-16",
       "live": "deity"
     },
     {
@@ -288,7 +288,7 @@
       "date": "2026-11-22",
       "category": "capability",
       "title": "Deity wins stop being rare",
-      "detail": "The week of 11-09: 1 win in 340 Deity games on six-player Continents, or 0.3%. The week of 11-16: 46 in 385, or 12%.",
+      "detail": "With every victory allowed, six players on Continents: 5 wins in the first 766 Deity games, to 11-15, or 0.7%. In the week of 11-16, 42 in 240, or 18%.",
       "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "the ledger's results"}]
     },
     {
