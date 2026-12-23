@@ -37442,6 +37442,24 @@ if type(cfg.AiFixSeats) == "string" and ExposedMembers ~= nil then
 	-- A lever screen (tools/civ6_ai_fix_screen.py, rivals/levers.py): which
 	-- levers of the game's own AI each computer seat holds, ";1=ac;2=;".
 	ExposedMembers.CivvisAiFixLevers = cfg.AiFixLevers;
+	if cfg.AiFixLevers then
+		-- What the game lets a seat research, and shows it, is asked here: a
+		-- gameplay script has neither call (seen in the game, 2026-12-22).
+		-- Plain values only cross between the two contexts.
+		ExposedMembers.CivvisTech = function(id, index)
+			local techs = Players[id]:GetTechs();
+			local shown = techs:IsTechRevealed(index) == true;
+			return shown, shown and techs:CanResearch(index) == true;
+		end
+		ExposedMembers.CivvisTechNeeds = function()
+			local needs = {};
+			for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do
+				needs[node.TechType] = {};
+				for _, before in ipairs(node.PrereqTechTypes) do table.insert(needs[node.TechType], before); end
+			end
+			return needs;
+		end
+	end
 end
 function CivvisSelfPlay.flush(after)
 	emit("self_play_flush", { after = after,
@@ -37479,6 +37497,10 @@ function CivvisSelfPlay.measure(row, player)
 	end
 	if cfg.AiFixLevers then
 		row.levers = try(function() return player:GetProperty("CivvisTrialLevers"); end, nil);
+		-- How many of the technologies on the way to Mars it has, and what became
+		-- of the research orders of lever m.
+		row.path = try(function() return player:GetProperty("CivvisTrialPath"); end, nil);
+		row.orders = try(function() return player:GetProperty("CivvisTrialOrders"); end, nil);
 	end
 	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
 	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);

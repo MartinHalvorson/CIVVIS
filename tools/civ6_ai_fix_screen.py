@@ -20,7 +20,7 @@ more push, not how the mod's planner chooses between them.
 `report` fits every lever together, on a log scale, inside each game: a seat
 is compared only with the other seats of its own game. A lever's number is what
 holding it adds to a seat that holds an average half of the others. One reading
-in twenty lies outside its 95% interval by chance alone and there are twelve
+in twenty lies outside its 95% interval by chance alone and there are thirteen
 levers, so a lever that stands out here is a candidate for a test of its own,
 not a result.
 
@@ -53,7 +53,8 @@ from civ6_control.rivals import levers  # noqa: E402
 
 SEATS = bench.COMPUTER_SEATS
 MARKS = (50, 75, 100, 125, 150)
-METRICS = ("cities", "science", "culture", "score")
+#: `path` is how many of the technologies on the way to Mars the seat has.
+METRICS = ("cities", "science", "culture", "score", "path")
 #: The turn by which the game has to have asked for each lever a seat was dealt.
 ASKED_BY = 5
 
@@ -143,18 +144,20 @@ def inverse(matrix: list[list[float]]) -> list[list[float]] | None:
 
 
 def fit(samples: list[tuple[dict[int, str], dict[int, float]]]) -> dict[str, dict] | None:
-    """Least squares over all levers, each game with a level of its own.
+    """Least squares over every lever somebody held, each game with a level of its own.
 
     `samples` holds one (levers dealt, reading by seat) a game. None when there
     are too few games to tell the levers apart.
     """
+    letters = [letter for letter in levers.LETTERS
+               if any(letter in letters for held, _ in samples for letters in held.values())]
     rows: list[tuple[list[float], float]] = []
     for held, value in samples:
         level = statistics.mean(value.values())
-        share = [sum(letter in held[seat] for seat in SEATS) / len(SEATS) for letter in levers.LETTERS]
-        rows += [([(letter in held[seat]) - s for letter, s in zip(levers.LETTERS, share)], value[seat] - level)
+        share = [sum(letter in held[seat] for seat in SEATS) / len(SEATS) for letter in letters]
+        rows += [([(letter in held[seat]) - s for letter, s in zip(letters, share)], value[seat] - level)
                  for seat in SEATS]
-    k = len(levers.LETTERS)
+    k = len(letters)
     free = len(rows) - len(samples) - k
     if free < 1:
         return None
@@ -166,12 +169,12 @@ def fit(samples: list[tuple[dict[int, str], dict[int, float]]]) -> dict[str, dic
     noise = sum((y - sum(b * v for b, v in zip(beta, x))) ** 2 for x, y in rows) / free
     t = bench.T95[free - 1] if free <= len(bench.T95) else 1.96
     return {letter: {"mean": beta[i], "reach": t * math.sqrt(noise * inv[i][i])}
-            for i, letter in enumerate(levers.LETTERS)}
+            for i, letter in enumerate(letters)}
 
 
 def wins(games: list[dict], letter: str) -> dict:
     """Games a holder of the lever won, against its share of the seats."""
-    decided = [g for g in games if g["winner"] in SEATS]
+    decided = [g for g in games if g["winner"] in SEATS and any(letter in held for held in g["held"].values())]
     share = [sum(letter in g["held"][seat] for seat in SEATS) / len(SEATS) for g in decided]
     spread = math.sqrt(sum(p * (1 - p) for p in share))
     won = sum(letter in g["held"][g["winner"]] for g in decided)
@@ -181,8 +184,11 @@ def wins(games: list[dict], letter: str) -> dict:
 
 def report(games: list[dict], build: str | None = None) -> dict:
     """Every lever of one build. Other builds had other doses: they are named, not pooled."""
+    idle = {} if build else levers.EARLIER
     build = build or levers.stamp()
-    good = [g for g in games if not g["problem"] and g["build"] == build]
+    games = [{**g, "held": {seat: "".join(c for c in letters if c not in idle.get(g["build"], ""))
+                            for seat, letters in g["held"].items()}} for g in games]
+    good = [g for g in games if not g["problem"] and g["build"] in {build, *idle}]
     marks = {}
     for turn in MARKS:
         for metric in METRICS:
@@ -202,7 +208,9 @@ def show(result: dict) -> str:
         lines.append(f"\n{letter}  {name}: holders won {won['won']} of {won['games']}, "
                      f"even odds {won['expected']:.1f}" + ("" if won["z"] is None else f" (z {won['z']:+.1f})"))
         for mark, block in result["marks"].items():
-            read = block["levers"][letter]
+            read = block["levers"].get(letter)
+            if read is None:
+                continue
             low, high = read["mean"] - read["reach"], read["mean"] + read["reach"]
             star = "  *" if low > 0 or high < 0 else ""
             lines.append(f"    {mark:13}{bench.percent(read['mean']):+6.0%}   {bench.percent(low):+6.0%} to "
