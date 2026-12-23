@@ -1940,5 +1940,6 @@ function planetCellInradiusFromCache(cell, center, camera, scale, centerX, cente
     const across = (ax - mx) * ey - (ay - my) * ex;
     least = Math.min(least, across * across / length);
   }
-  return Number.isFinite(least) ? Math.sqrt(least) : 0;
+  const inradius = Math.sqrt(least);
+  return Number.isFinite(inradius) ? inradius : 0;
 }

@@ -17701,7 +17701,8 @@ function planetCellInradius(cell) {
     const across = (a.x - center.x) * ey - (a.y - center.y) * ex;
     least = Math.min(least, across * across / length);
   }
-  return cell.inradius = Number.isFinite(least) ? Math.sqrt(least) : 0;
+  const inradius = Math.sqrt(least);
+  return cell.inradius = Number.isFinite(inradius) ? inradius : 0;
 }
 
 function pointInsidePlanetCell(x, y, points) {
