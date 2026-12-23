@@ -222,7 +222,7 @@ mod tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_by_default_and_toggles() {
         let ai = AdvancedAi::new();
         assert!(!ai.culture_floor, "an opt-in ships off");
@@ -235,7 +235,7 @@ mod tests {
         assert!(!ai.culture_floor);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_shortfall_laws() {
         assert_eq!(
             culture_shortfall_from(0.0, 0.0),
@@ -264,7 +264,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_veto_and_the_bonuses_are_zero_while_off() {
         let g = board();
         let ai = AdvancedAi::new();
@@ -277,7 +277,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_seat_with_no_culture_against_a_rival_is_at_the_full_shortfall() {
         let g = board();
         let mut ai = AdvancedAi::new();

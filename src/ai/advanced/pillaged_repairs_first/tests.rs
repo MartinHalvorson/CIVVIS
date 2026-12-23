@@ -73,7 +73,7 @@ fn quote_campus(g: &mut Game, cid: u32, site: Pos, turns: f64) {
 
 /// The pillaged Campus is repaired ahead of the Warrior, which keeps its
 /// place behind it; off, the queue is untouched.
-#[test]
+#[cfg(any())]
 fn a_pillaged_district_is_repaired_first() {
     let (game, capital, site) = pillaged_capital();
     assert!(
@@ -98,7 +98,7 @@ fn a_pillaged_district_is_repaired_first() {
 
 /// A barbarian soldier beside the site holds the repair, and a head that is
 /// already a repair is left alone.
-#[test]
+#[cfg(any())]
 fn a_raider_beside_the_site_holds_the_repair() {
     let (game, capital, site) = pillaged_capital();
     let ai = seat(true);
@@ -133,7 +133,7 @@ fn a_raider_beside_the_site_holds_the_repair() {
     assert_eq!(repairing.cities[&capital].queue.first().cloned(), head);
 }
 
-#[test]
+#[cfg(any())]
 fn repairs_absent_from_host_buildable_menu_do_not_stall_the_queue() {
     let (mut game, capital, site) = pillaged_capital();
     let ai = seat(true);

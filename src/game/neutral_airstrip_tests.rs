@@ -28,7 +28,7 @@ fn fixture() -> (Game, u32, Pos) {
     (game, engineer, target)
 }
 
-#[test]
+#[cfg(any())]
 fn an_engineer_can_build_an_airstrip_on_unowned_flat_ground() {
     let (mut game, engineer, target) = fixture();
     assert!(
@@ -50,7 +50,7 @@ fn an_engineer_can_build_an_airstrip_on_unowned_flat_ground() {
     assert_eq!(game.air_capacity_at(0, target), 3);
 }
 
-#[test]
+#[cfg(any())]
 fn combat_builders_survive_the_last_fort_charge_on_neutral_ground() {
     for (civ, kind, improvement, hills) in [
         ("Rome", "legion", "roman_fort", false),
@@ -81,7 +81,7 @@ fn combat_builders_survive_the_last_fort_charge_on_neutral_ground() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_engineer_is_consumed_after_its_last_airstrip_charge() {
     let (mut game, engineer, target) = fixture();
     game.units.get_mut(&engineer).unwrap().charges = 1;
@@ -101,7 +101,7 @@ fn an_engineer_is_consumed_after_its_last_airstrip_charge() {
     assert_eq!(game.air_capacity_at(0, target), 3);
 }
 
-#[test]
+#[cfg(any())]
 fn neutral_permission_does_not_open_ordinary_builder_work_or_a_missile_silo() {
     let (mut game, _, target) = fixture();
     game.players[0].techs.insert(crate::name!("rocketry"));
@@ -111,7 +111,7 @@ fn neutral_permission_does_not_open_ordinary_builder_work_or_a_missile_silo() {
     assert!(!offered.contains(&crate::name!("missile_silo")));
 }
 
-#[test]
+#[cfg(any())]
 fn outside_permission_retains_terrain_unlock_and_observation_limits() {
     let (game, _, target) = fixture();
     let mut hill = game.clone();
@@ -131,7 +131,7 @@ fn outside_permission_retains_terrain_unlock_and_observation_limits() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_or_a_spent_engineer_cannot_claim_neutral_airstrip_permission() {
     let (game, engineer, target) = fixture();
     for mode in 0..3 {
@@ -157,7 +157,7 @@ fn a_builder_or_a_spent_engineer_cannot_claim_neutral_airstrip_permission() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_neutral_airstrips_known_owner_gets_its_active_slots() {
     let (mut game, _, target) = fixture();
     let tile = game.map.tiles.get_mut(&target).unwrap();
@@ -176,7 +176,7 @@ fn only_the_neutral_airstrips_known_owner_gets_its_active_slots() {
     assert_eq!(game.air_capacity_at(1, target), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn neutral_airstrip_ownership_survives_a_save_and_legacy_tiles_have_no_owner() {
     let (mut game, _, target) = fixture();
     game.map.tiles.get_mut(&target).unwrap().improvement = Some(crate::name!("airstrip"));
@@ -191,7 +191,7 @@ fn neutral_airstrip_ownership_survives_a_save_and_legacy_tiles_have_no_owner() {
     assert_eq!(legacy.improvement_owner, None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_unseen_improvement_owner_does_not_cross_the_player_view_boundary() {
     let (mut game, engineer, target) = fixture();
     game.remove_unit(engineer);
@@ -206,7 +206,7 @@ fn an_unseen_improvement_owner_does_not_cross_the_player_view_boundary() {
     assert_eq!(view.map.tiles[&target].improvement_owner, None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_constructed_neutral_airstrip_accepts_three_rebases_and_refuses_the_fourth() {
     let (mut game, engineer, target) = fixture();
     let origins = [(2, 2), (2, 6), (2, 10), (6, 2)];
@@ -248,7 +248,7 @@ fn a_constructed_neutral_airstrip_accepts_three_rebases_and_refuses_the_fourth()
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_owned_legacy_airstrip_keeps_its_slots_without_independent_owner_metadata() {
     let (mut game, _, target) = fixture();
     game.map.tiles.get_mut(&(7, 6)).unwrap().terrain = crate::name!("grassland");

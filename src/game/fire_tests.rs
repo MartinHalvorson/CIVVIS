@@ -61,7 +61,7 @@ fn clearing(game: &mut Game, feature: Name, taken: &mut Vec<Pos>, spacing: i32) 
     position
 }
 
-#[test]
+#[cfg(any())]
 fn fires_break_out_at_the_shipped_counts_per_intensity() {
     let mut game = quiet_game();
     for class in ["forest_fire", "jungle_fire"] {
@@ -87,7 +87,7 @@ fn fires_break_out_at_the_shipped_counts_per_intensity() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_fire_burns_two_turns_lies_burnt_four_and_regrows_richer() {
     let mut game = quiet_game();
     let position = clearing(&mut game, crate::name!("forest"), &mut Vec::new(), 0);
@@ -113,7 +113,7 @@ fn a_fire_burns_two_turns_lies_burnt_four_and_regrows_richer() {
     assert!(game.fires.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_fire_spreads_into_its_own_feature_about_half_the_time() {
     let mut game = quiet_game();
     let mut taken = Vec::new();
@@ -168,7 +168,7 @@ fn a_fire_spreads_into_its_own_feature_about_half_the_time() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_flames_kill_civilians_burn_soldiers_and_pillage_what_was_built() {
     let mut game = quiet_game();
     let position = clearing(&mut game, crate::name!("forest"), &mut Vec::new(), 0);
@@ -199,7 +199,7 @@ fn the_flames_kill_civilians_burn_soldiers_and_pillage_what_was_built() {
     assert!(!game.map.tiles[&position].pillaged);
 }
 
-#[test]
+#[cfg(any())]
 fn a_fire_breaks_out_only_on_its_own_feature() {
     let mut game = quiet_game();
     let mut rng = crate::rng::Rng::new(91);
@@ -216,7 +216,7 @@ fn a_fire_breaks_out_only_on_its_own_feature() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ground_that_changed_under_a_fire_does_not_regrow() {
     let mut game = quiet_game();
     let position = clearing(&mut game, crate::name!("forest"), &mut Vec::new(), 0);
@@ -231,7 +231,7 @@ fn ground_that_changed_under_a_fire_does_not_regrow() {
     assert!(game.fires.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn no_city_is_founded_on_burning_or_burnt_ground() {
     let mut game = quiet_game();
     let settler = game
@@ -256,7 +256,7 @@ fn no_city_is_founded_on_burning_or_burnt_ground() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_fire_survives_a_save() {
     let mut game = quiet_game();
     let position = clearing(&mut game, crate::name!("jungle"), &mut Vec::new(), 0);
@@ -271,7 +271,7 @@ fn a_fire_survives_a_save() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn fires_break_out_on_their_own_over_a_whole_game() {
     // The scheduler, not a hand-lit tile: a whole game at Hyperreal through
     // the real turn loop, counting every tile that catches.

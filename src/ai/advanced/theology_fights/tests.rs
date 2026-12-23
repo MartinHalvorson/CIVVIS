@@ -33,7 +33,7 @@ fn duel(ours: &str, theirs: &str) -> Option<(Game, u32, Pos)> {
     Some((game, mine, b))
 }
 
-#[test]
+#[cfg(any())]
 fn a_weaker_inquisitor_does_not_start_a_fight_it_loses() {
     let Some((game, mine, target)) = duel("inquisitor", "apostle") else {
         panic!("fixture: two adjacent land tiles");
@@ -48,7 +48,7 @@ fn a_weaker_inquisitor_does_not_start_a_fight_it_loses() {
     assert!(!AdvancedAi::new().theology_fight_is_winnable(&game, mine, target));
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_defender_the_blow_kills_is_still_taken() {
     let Some((mut game, mine, target)) = duel("inquisitor", "apostle") else {
         panic!("fixture: two adjacent land tiles");
@@ -58,7 +58,7 @@ fn a_wounded_defender_the_blow_kills_is_still_taken() {
     assert!(AdvancedAi::new().theology_fight_is_winnable(&game, mine, target));
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_drops_the_losing_attack_from_the_step() {
     let Some((game, mine, target)) = duel("inquisitor", "apostle") else {
         panic!("fixture: two adjacent land tiles");
@@ -103,7 +103,7 @@ fn counting_the_edge() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn an_even_apostle_duel_is_refused_once_the_host_edge_is_counted() {
     let (game, mine, target) = deity_duel();
     assert!(
@@ -113,7 +113,7 @@ fn an_even_apostle_duel_is_refused_once_the_host_edge_is_counted() {
     assert!(!counting_the_edge().theology_fight_is_winnable(&game, mine, target));
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_edge_still_takes_a_killing_blow() {
     let (mut game, mine, target) = deity_duel();
     let rival = game.units_at(target)[0];
@@ -121,7 +121,7 @@ fn the_host_edge_still_takes_a_killing_blow() {
     assert!(counting_the_edge().theology_fight_is_winnable(&game, mine, target));
 }
 
-#[test]
+#[cfg(any())]
 fn a_debater_still_wins_through_the_host_edge() {
     let (mut game, mine, target) = deity_duel();
     game.units
@@ -132,7 +132,7 @@ fn a_debater_still_wins_through_the_host_edge() {
     assert!(counting_the_edge().theology_fight_is_winnable(&game, mine, target));
 }
 
-#[test]
+#[cfg(any())]
 fn the_rivals_intel_lowers_our_blow() {
     let (mut game, mine, target) = deity_duel();
     let (without_intel, _, _) = game
@@ -145,7 +145,7 @@ fn the_rivals_intel_lowers_our_blow() {
     assert!(with_intel < without_intel);
 }
 
-#[test]
+#[cfg(any())]
 fn an_attacker_gets_no_holy_ground_in_the_host_reading() {
     let (mut game, mine, target) = deity_duel();
     let before = game

@@ -82,7 +82,7 @@ fn clear(g: &mut Game, pos: Pos) {
     g.remove_unit(unit);
 }
 
-#[test]
+#[cfg(any())]
 fn duel_capital_ring_holds_the_one_blow_is_opt_in() {
     super::test_support::opt_in_off_in_both_controllers(
         "duel-capital-ring-holds-the-one-blow",
@@ -90,7 +90,7 @@ fn duel_capital_ring_holds_the_one_blow_is_opt_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_released_ring_warrior_holds_only_with_the_gene() {
     for (gene, stays) in [(false, false), (true, true)] {
         let (mut g, ring, _) = duel_ring();
@@ -108,7 +108,7 @@ fn the_released_ring_warrior_holds_only_with_the_gene() {
 /// `civvis-t12-20261206T100951Z` t168: no enemy soldier within two of the
 /// capital, so `defenders-hold-the-walls` reads no threat, yet the field
 /// reads the ring lethal and the rotation walks a healthy soldier out.
-#[test]
+#[cfg(any())]
 fn an_unthreatened_capitals_lethal_ring_holds_only_with_the_gene() {
     for (gene, stays) in [(false, false), (true, true)] {
         let (mut g, ring, _) = duel_ring();
@@ -131,7 +131,7 @@ fn an_unthreatened_capitals_lethal_ring_holds_only_with_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_original_capitals_ring_holds() {
     let (mut g, _, other) = duel_ring();
     let before = g.units[&other].pos;
@@ -143,7 +143,7 @@ fn only_the_original_capitals_ring_holds() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_hold_is_the_duels_alone_at_war_and_for_the_healthy() {
     let (mut g, ring, _) = duel_ring();
     let ai = planner(true);

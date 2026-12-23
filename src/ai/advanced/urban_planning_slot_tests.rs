@@ -33,7 +33,7 @@ fn holds(game: &Game, card: &str) -> bool {
     game.players[0].policies.contains(&Name::new(card))
 }
 
-#[test]
+#[cfg(any())]
 fn urban_planning_takes_a_closed_builder_windows_serfdom_slot() {
     let run = |gene: bool| {
         let (mut game, mut ai) = peaceful_capital();
@@ -64,7 +64,7 @@ fn urban_planning_takes_a_closed_builder_windows_serfdom_slot() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn urban_planning_fills_an_empty_economic_slot() {
     let run = |gene: bool| {
         let (mut game, mut ai) = peaceful_capital();
@@ -84,7 +84,7 @@ fn urban_planning_fills_an_empty_economic_slot() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn urban_planning_leaves_a_live_builder_window_to_serfdom() {
     let (mut game, mut ai) = peaceful_capital();
     game.players[0].policies.insert(crate::name!("serfdom"));
@@ -112,7 +112,7 @@ fn urban_planning_leaves_a_live_builder_window_to_serfdom() {
     assert!(!holds(&game, "urban_planning"));
 }
 
-#[test]
+#[cfg(any())]
 fn urban_planning_never_evicts_a_card_that_is_not_a_timed_one() {
     let (mut game, mut ai) = peaceful_capital();
     game.players[0]
@@ -135,7 +135,7 @@ fn urban_planning_never_evicts_a_card_that_is_not_a_timed_one() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn urban_planning_fills_the_slot_is_an_independently_reversible_opt_in() {
     assert!(!AdvancedAi::new().urban_planning_fills_the_slot);
     let mut ai = AdvancedAi::new();

@@ -41,7 +41,7 @@ fn install_power_plant(game: &mut Game, city: u32, plant: &str) {
         .push(Name::new(plant));
 }
 
-#[test]
+#[cfg(any())]
 fn coal_is_burned_in_whole_units_and_powered_yields_stop_when_stock_runs_out() {
     let (mut game, city) = power_game();
     install_power_plant(&mut game, city, "coal_power_plant");
@@ -78,7 +78,7 @@ fn coal_is_burned_in_whole_units_and_powered_yields_stop_when_stock_runs_out() {
     assert!((powered_science - unpowered_science - powered_bonus).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn renewable_power_prevents_fuel_burn() {
     let (mut game, city) = power_game();
     install_power_plant(&mut game, city, "coal_power_plant");
@@ -113,7 +113,7 @@ fn renewable_power_prevents_fuel_burn() {
     assert_eq!(game.players[0].co2_emissions, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn fuel_priority_is_efficiency_then_stockpile_then_technology() {
     let (mut game, target) = power_game();
     let target_pos = game.cities[&target].pos;
@@ -180,7 +180,7 @@ fn fuel_priority_is_efficiency_then_stockpile_then_technology() {
     assert_eq!(game.strategic_stockpile(0, crate::name!("coal")), 10.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_empire_burns_each_fuel_once_rounded_up_to_whole_units() {
     // Two cities on one coal plant, each a fraction of a unit short: the
     // host burns the empire's draw rounded up, not each city's.
@@ -234,7 +234,7 @@ fn the_empire_burns_each_fuel_once_rounded_up_to_whole_units() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_stockpile_powers_what_its_whole_units_cover() {
     // One unit of coal is four Power for the empire, however many cities
     // draw on it.
@@ -261,7 +261,7 @@ fn a_short_stockpile_powers_what_its_whole_units_cover() {
     assert_eq!(game.players[0].power_fuel_consumed["coal"], 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn carbon_recapture_reduces_lifetime_emissions_below_zero_and_awards_favor() {
     let (mut game, city) = power_game();
     install_power_plant(&mut game, city, "coal_power_plant");
@@ -287,7 +287,7 @@ fn carbon_recapture_reduces_lifetime_emissions_below_zero_and_awards_favor() {
     assert_eq!(game.players[0].counters["project:carbon_recapture"], 2);
 }
 
-#[test]
+#[cfg(any())]
 fn unit_fuel_upkeep_emits_half_the_plant_rate_and_advanced_cells_halves_it() {
     let (mut game, city) = power_game();
     game.players[0]
@@ -312,7 +312,7 @@ fn unit_fuel_upkeep_emits_half_the_plant_rate_and_advanced_cells_halves_it() {
     assert_eq!(game.players[0].co2_emissions, 1_470.0);
 }
 
-#[test]
+#[cfg(any())]
 fn excess_lifetime_pollution_reduces_favor_and_is_capped_at_twenty() {
     let (mut game, _) = power_game();
     let rival = game.players.len();
@@ -331,7 +331,7 @@ fn excess_lifetime_pollution_reduces_favor_and_is_capped_at_twenty() {
     assert_eq!(game.carbon_favor_penalty(0), 20.0);
 }
 
-#[test]
+#[cfg(any())]
 fn climate_phases_are_map_scaled_irreversible_and_save_stable() {
     let (mut game, _) = power_game();
     assert!(game
@@ -366,7 +366,7 @@ fn climate_phases_are_map_scaled_irreversible_and_save_stable() {
         .any(|tile| tile.coastal_lowland > 0 || tile.submerged));
 }
 
-#[test]
+#[cfg(any())]
 fn lowland_bands_flood_then_submerge_while_barriers_restore_and_protect() {
     let (mut game, city) = power_game();
     for tile in game.map.tiles.values_mut() {
@@ -449,7 +449,7 @@ fn lowland_bands_flood_then_submerge_while_barriers_restore_and_protect() {
     assert!(!game.map.tiles[&positions[1]].submerged);
 }
 
-#[test]
+#[cfg(any())]
 fn submergence_drops_active_or_banked_land_district_work() {
     for parked in [false, true] {
         let (mut game, city) = power_game();

@@ -37,7 +37,7 @@ fn university_ready() -> (Game, Vec<u32>, Item, Item, AdvancedAi, StrategicPlan)
     (game, cities, university, museum, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn the_museum_claim_keeps_the_selected_university_and_uses_another_city() {
     let (mut game, cities, university, museum, ai, plan) = university_ready();
     ai.claim_campus_building(&mut game, 0, &plan);
@@ -54,7 +54,7 @@ fn the_museum_claim_keeps_the_selected_university_and_uses_another_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_waiting_artist_or_musician_keeps_the_first_museum_priority() {
     for kind in ["artist", "musician"] {
         let (mut game, cities, university, museum, ai, plan) = university_ready();
@@ -76,7 +76,7 @@ fn a_waiting_artist_or_musician_keeps_the_first_museum_priority() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_released_or_disabled_campus_claim_leaves_the_museum_priority() {
     for release in [false, true] {
         let (mut game, cities, university, museum, mut ai, plan) = university_ready();

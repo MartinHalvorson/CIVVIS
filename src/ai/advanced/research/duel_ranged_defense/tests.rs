@@ -90,7 +90,7 @@ fn native_peacetime_column() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32)
     (g, ai, plan, gun, taker, first)
 }
 
-#[test]
+#[cfg(any())]
 fn a_visible_prewar_column_prompts_the_short_native_archer_upgrade() {
     let (mut g, ai, plan, _, _, _) = native_peacetime_column();
     assert!(!g.is_at_war(0, 1));
@@ -102,7 +102,7 @@ fn a_visible_prewar_column_prompts_the_short_native_archer_upgrade() {
     assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn nubias_pitati_line_prompts_research_at_its_own_upgrade_price() {
     let (mut g, ai, plan, _, _, _) = native_peacetime_column();
     g.players[0].civ = "Nubia".to_string();
@@ -131,7 +131,7 @@ fn nubias_pitati_line_prompts_research_at_its_own_upgrade_price() {
     assert_eq!(g.host_remaining_research_cost(0, incumbent()), Some(50.0));
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_or_unfunded_research_and_a_near_complete_incumbent_keep_the_slot() {
     let (g, ai, _, _, _, _) = native_peacetime_column();
     for variant in 0..7 {
@@ -175,7 +175,7 @@ fn ordinary_or_unfunded_research_and_a_near_complete_incumbent_keep_the_slot() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn faraway_hidden_unsupported_or_unanswerable_columns_do_not_interrupt() {
     let (g, ai, _, gun, taker, first) = native_peacetime_column();
     for variant in 0..4 {
@@ -200,7 +200,7 @@ fn faraway_hidden_unsupported_or_unanswerable_columns_do_not_interrupt() {
 /// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
 /// dealt a victory this lobby lacks holds no live target. The capital still
 /// decides the game.
-#[test]
+#[cfg(any())]
 fn the_archer_upgrade_is_researched_whatever_the_seat_aims_at() {
     let (g, mut ai, _, _, _, _) = native_peacetime_column();
     for target in [

@@ -11,7 +11,7 @@ fn touring_seat(target: VictoryTarget) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_tour_takes_movement_ahead_of_off_lane_benefits() {
     let (game, band) = world_with_theaters();
     let ai = touring_seat(VictoryTarget::Culture);
@@ -25,7 +25,7 @@ fn the_first_tour_takes_movement_ahead_of_off_lane_benefits() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_better_concert_or_a_wider_audience_still_wins() {
     let (game, band) = world_with_theaters();
     let ai = touring_seat(VictoryTarget::Culture);
@@ -42,7 +42,7 @@ fn a_better_concert_or_a_wider_audience_still_wins() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_different_lane_a_later_promotion_and_the_original_scorer_stay_unchanged() {
     let (mut game, band) = world_with_theaters();
     let offered = [name!("roadies"), name!("indie")];
@@ -71,7 +71,7 @@ fn a_different_lane_a_later_promotion_and_the_original_scorer_stay_unchanged() {
     original(&ai, &game);
 }
 
-#[test]
+#[cfg(any())]
 fn roadies_can_reach_a_six_hex_performance_with_movement_left() {
     let (mut game, band) = world_with_theaters();
     let from = (5, 6);

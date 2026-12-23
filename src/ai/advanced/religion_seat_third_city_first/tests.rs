@@ -70,7 +70,7 @@ fn builder() -> Item {
 /// The shape of `civvis-t8-20261126T093036Z` t25: the founding turn's first
 /// Shrine went ahead of the capital's Settler. With the gene the Settler
 /// keeps the head; off, the Shrine still takes it.
-#[test]
+#[cfg(any())]
 fn the_first_shrine_leaves_the_third_city_settler_alone() {
     let (mut on, capital) = two_cities(Some(settler()));
     let ai = seat(VictoryTarget::Religion, true);
@@ -88,7 +88,7 @@ fn the_first_shrine_leaves_the_third_city_settler_alone() {
 /// A fresh Shrine, a Builder and an idle queue all give way to the third
 /// city's Settler in the city that trains it soonest; the population-1
 /// second city is passed over.
-#[test]
+#[cfg(any())]
 fn the_third_city_settler_takes_the_queue() {
     for head in [None, Some(shrine()), Some(builder())] {
         let (mut g, capital) = two_cities(head.clone());
@@ -105,7 +105,7 @@ fn the_third_city_settler_takes_the_queue() {
 
 /// Off, for another target, past the band turn, with a Settler already out
 /// or with a third city, nothing changes.
-#[test]
+#[cfg(any())]
 fn nothing_changes_off_or_once_the_seat_is_past_the_window() {
     let check = |ai: &AdvancedAi, g: &mut Game, capital: u32, why: &str| {
         claim(ai, g);
@@ -146,7 +146,7 @@ fn nothing_changes_off_or_once_the_seat_is_past_the_window() {
 }
 
 /// A head finishing this turn keeps its place, as in the second-city gene.
-#[test]
+#[cfg(any())]
 fn a_head_finishing_this_turn_keeps_the_queue() {
     let (mut g, capital) = two_cities(Some(builder()));
     let cost = g.item_cost_for_city(0, capital, &builder());

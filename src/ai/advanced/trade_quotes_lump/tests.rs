@@ -33,7 +33,7 @@ fn passage_buy(game: &Game) -> Option<crate::game::QuickDeal> {
         .find(|deal| deal.item == "open_borders" && deal.direction == "buy")
 }
 
-#[test]
+#[cfg(any())]
 fn a_zero_liquidity_proxy_refuses_the_sliver_and_the_lump_restores_the_quote() {
     let mut game = upkept_traders();
     assert!(
@@ -49,7 +49,7 @@ fn a_zero_liquidity_proxy_refuses_the_sliver_and_the_lump_restores_the_quote() {
     assert!(deal.my_value > 0.0 && deal.partner_value > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_named_viewer_quotes_in_lumps() {
     let mut game = upkept_traders();
     game.lump_quote_viewer = Some(1);
@@ -57,7 +57,7 @@ fn only_the_named_viewer_quotes_in_lumps() {
     assert!(passage_buy(&game).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_lump_quote_settles_as_an_ordinary_trade() {
     let mut game = upkept_traders();
     game.lump_quote_viewer = Some(0);

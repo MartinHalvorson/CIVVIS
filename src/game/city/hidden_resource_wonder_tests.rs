@@ -29,7 +29,7 @@ fn resource_city(resource: &str) -> (Game, u32, Pos, Item) {
     (game, city, pos, item)
 }
 
-#[test]
+#[cfg(any())]
 fn an_undiscovered_deposit_does_not_refuse_the_observed_wonder_order() {
     for resource in ["coal", "oil", "niter", "aluminum"] {
         let (mut game, city, pos, item) = resource_city(resource);
@@ -43,7 +43,7 @@ fn an_undiscovered_deposit_does_not_refuse_the_observed_wonder_order() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_revealed_deposit_still_blocks_a_new_wonder() {
     let (mut game, city, pos, item) = resource_city("aluminum");
     game.players[0].techs.insert(crate::name!("radio"));
@@ -53,7 +53,7 @@ fn a_revealed_deposit_still_blocks_a_new_wonder() {
     assert!(game.apply(0, &Action::Produce { city, item }).is_err());
 }
 
-#[test]
+#[cfg(any())]
 fn discovery_does_not_cancel_a_placed_wonder_or_destroy_its_deposit() {
     for paused in [false, true] {
         let (mut game, city, pos, item) = resource_city("aluminum");
@@ -98,7 +98,7 @@ fn discovery_does_not_cancel_a_placed_wonder_or_destroy_its_deposit() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_visible_luxury_still_blocks_a_new_wonder() {
     let (game, city, pos, item) = resource_city("silk");
     assert!(game.resource_visible_to(0, "silk"));

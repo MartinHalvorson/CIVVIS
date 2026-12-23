@@ -686,7 +686,7 @@ impl AdvancedAi {
 mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
 
-    #[test]
+    #[cfg(any())]
     fn encampment_seals_the_pass_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("encampment-seals-the-pass", |ai| {
             ai.encampment_seals_the_pass

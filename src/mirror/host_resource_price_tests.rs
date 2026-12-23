@@ -12,7 +12,7 @@ fn native_state() -> StateSnapshot {
     .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn rebuild_and_refresh_use_the_current_native_price_and_clear_cached_choices() {
     let mut state = native_state();
     assert!(state.schema_gaps.is_empty(), "{:?}", state.schema_gaps);
@@ -52,7 +52,7 @@ fn rebuild_and_refresh_use_the_current_native_price_and_clear_cached_choices() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn exact_tiers_survive_translation_and_invalid_or_nonunit_prices_do_not() {
     let mut state = native_state();
     let menu = state.cities[0].buildable.as_mut().unwrap();

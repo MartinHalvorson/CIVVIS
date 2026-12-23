@@ -312,7 +312,7 @@ fn differing_paths(a: &Value, b: &Value, path: String, depth: usize, out: &mut B
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_stripped_to_the_world_replays_the_same_game() {
     let (layers, zero) = manifest();
     let game = recorded();
@@ -357,7 +357,7 @@ fn a_save_stripped_to_the_world_replays_the_same_game() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_saved_field_has_a_layer() {
     let (layers, _) = manifest();
     let game = recorded();

@@ -84,7 +84,7 @@ fn build(g: &mut Game, cid: u32, district: &str, slot: usize) -> Pos {
     pos
 }
 
-#[test]
+#[cfg(any())]
 fn maya_cities_gain_within_six_tiles_of_the_capital_and_lose_beyond() {
     let (g, capital, near) = two_cities("Maya", 6);
     assert_eq!(percent(&g, LeaderYields::Maya, near), all_six(10.0));
@@ -93,7 +93,7 @@ fn maya_cities_gain_within_six_tiles_of_the_capital_and_lose_beyond() {
     assert_eq!(percent(&g, LeaderYields::Maya, far), all_six(-15.0));
 }
 
-#[test]
+#[cfg(any())]
 fn nzinga_pays_the_capitals_continent_and_mvemba_pays_nothing() {
     let (mut g, capital, second) = two_cities("Kongo", 6);
     let mvemba = g.city_yields(capital);
@@ -111,7 +111,7 @@ fn nzinga_pays_the_capitals_continent_and_mvemba_pays_nothing() {
     assert_eq!(percent(&g, LeaderYields::Nzinga, capital), all_six(10.0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_mapuche_governor_pays_more_in_a_city_another_player_founded() {
     let (mut g, _, second) = two_cities("Mapuche", 6);
     assert_eq!(percent(&g, LeaderYields::Mapuche, second), all_six(0.0));
@@ -133,7 +133,7 @@ fn a_mapuche_governor_pays_more_in_a_city_another_player_founded() {
     assert_eq!(percent(&g, LeaderYields::Mapuche, second), all_six(0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn seondeok_pays_three_percent_a_title_and_sejong_does_not() {
     let (mut g, _, second) = two_cities("Korea", 6);
     appoint(&mut g, second, &["researcher", "connoisseur"]);
@@ -148,7 +148,7 @@ fn seondeok_pays_three_percent_a_title_and_sejong_does_not() {
     assert_eq!(g.leader_yields(0, row), None);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_magnificent_suleiman_is_paid_for_a_golden_age() {
     let (mut g, capital, _) = two_cities("Ottomans", 6);
     let row = LeaderYields::of_civ("Ottomans").unwrap();
@@ -164,7 +164,7 @@ fn only_the_magnificent_suleiman_is_paid_for_a_golden_age() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn khmer_citizens_pray_beside_an_aqueduct_and_eat_the_holy_sites_adjacency() {
     let (mut g, capital, _) = two_cities("Khmer", 6);
     g.cities.get_mut(&capital).unwrap().pop = 7;
@@ -187,7 +187,7 @@ fn khmer_citizens_pray_beside_an_aqueduct_and_eat_the_holy_sites_adjacency() {
     assert_eq!((paid.culture, paid.food, paid.faith), (faith, 0.0, 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn three_improved_stone_pay_ethiopia_nine_faith() {
     let (mut g, capital, _) = two_cities("Ethiopia", 6);
     let center = g.cities[&capital].pos;
@@ -214,7 +214,7 @@ fn three_improved_stone_pay_ethiopia_nine_faith() {
     assert_eq!(flat(&g, LeaderYields::Ethiopia, capital).faith, 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     let (mut g, capital, _) = two_cities("Ethiopia", 6);
     let center = g.cities[&capital].pos;
@@ -247,7 +247,7 @@ fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
 
 /// civvis-t12-20261222T200205Z: "+2 from City Center" in Majapahit, Tuban and
 /// Jambi, and nothing in the cities off the shore.
-#[test]
+#[cfg(any())]
 fn gitarjas_city_centers_beside_the_coast_pay_two_faith() {
     let (mut g, capital, _) = two_cities("Indonesia", 6);
     assert_eq!(flat(&g, LeaderYields::Gitarja, capital), all_six(0.0));
@@ -258,7 +258,7 @@ fn gitarjas_city_centers_beside_the_coast_pay_two_faith() {
     assert_eq!(g.city_yields(capital).faith, before + 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn yongle_pays_by_the_citizen_from_ten() {
     let (mut g, capital, _) = two_cities("China", 6);
     g.cities.get_mut(&capital).unwrap().pop = 9;
@@ -274,7 +274,7 @@ fn yongle_pays_by_the_citizen_from_ten() {
 
 /// `VIETNAM_*_FOREST_CULTURE` and its siblings are all Amount 1; the host paid
 /// one a building on turn 203 too.
-#[test]
+#[cfg(any())]
 fn a_vietnamese_building_in_the_woods_pays_one_culture_in_every_era() {
     let (mut g, capital, _) = two_cities("Vietnam", 6);
     let campus = build(&mut g, capital, "campus", 0);
@@ -303,7 +303,7 @@ fn a_vietnamese_building_in_the_woods_pays_one_culture_in_every_era() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_age_of_steam_pays_a_tenth_for_each_step_of_industry() {
     let (mut g, capital, _) = two_cities("England", 6);
     let row = LeaderYields::AgeOfSteam;

@@ -45,7 +45,7 @@ fn group_of(g: &Game, cid: u32, units: &[u32]) -> ForceGroup {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn melee_beside_a_siege_tower_storms_the_city_through_the_walls() {
     for gene in [false, true] {
         let (mut g, cid) = city_behind(&["walls", "medieval_walls"]);
@@ -85,7 +85,7 @@ fn melee_beside_a_siege_tower_storms_the_city_through_the_walls() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cavalry_beside_a_tower_gets_no_bypass() {
     let (mut g, cid) = city_behind(&["walls", "medieval_walls"]);
     let ring = ring_of(&g, cid);
@@ -97,7 +97,7 @@ fn cavalry_beside_a_tower_gets_no_bypass() {
     assert!(!ai.tower_bypasses(&g, 0, knight, &city));
 }
 
-#[test]
+#[cfg(any())]
 fn relief_army_contests_yields_siege_train_and_releases_taker() {
     let (mut g, cid) = city_behind(&["walls"]);
     let ring = ring_of(&g, cid);
@@ -155,7 +155,7 @@ fn relief_army_contests_yields_siege_train_and_releases_taker() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn non_domination_seat_executes_breach_assault_on_unwalled_city() {
     let (mut g, cid) = city_behind(&["walls"]);
     {

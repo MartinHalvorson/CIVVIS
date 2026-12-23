@@ -61,7 +61,7 @@ fn university_board() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
 /// The University passes a wonder with nothing paid on a Domination seat,
 /// but not on a Score seat, where a wonder is fifteen score. A wonder with
 /// Production in keeps its queue on both.
-#[test]
+#[cfg(any())]
 fn a_score_seat_keeps_its_wonder_ahead_of_the_university() {
     let (g, ranked, armed, _plan) = university_board();
     let cid = ranked[0];

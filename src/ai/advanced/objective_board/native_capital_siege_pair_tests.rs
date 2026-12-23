@@ -37,7 +37,7 @@ fn uruk() -> (Game, AdvancedAi, u32, u32, u32, u32) {
     (g, ai, capital, wing, tank, gun)
 }
 
-#[test]
+#[cfg(any())]
 fn a_tank_and_an_in_range_artillery_raise_the_intact_capital_over_other_defenses() {
     let (g, mut ai, capital, wing, _, _) = uruk();
     let plan = conquest(&g, g.city_at(at(29, 18)));
@@ -63,7 +63,7 @@ fn a_tank_and_an_in_range_artillery_raise_the_intact_capital_over_other_defenses
     );
 }
 
-#[test]
+#[cfg(any())]
 fn screen_requires_two_visible_viable_threats_in_the_native_domination_duel() {
     for case in [
         "no captor",

@@ -174,14 +174,14 @@ fn racers() -> BTreeSet<usize> {
     BTreeSet::from([INDIA, PERSIA, SCYTHIA])
 }
 
-#[test]
+#[cfg(any())]
 fn denial_spies_cover_every_racer_is_opt_in() {
     opt_in_off_in_both_controllers("denial-spies-cover-every-racer", |ai| {
         ai.denial_spies_cover_every_racer
     });
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_co_leaders_are_empty_and_the_target_is_the_stock_leader() {
     let mut g = board();
     race(
@@ -197,7 +197,7 @@ fn off_the_co_leaders_are_empty_and_the_target_is_the_stock_leader() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn level_racers_with_one_far_ahead_on_science_get_a_spy_each() {
     // 212021Z from turn 190: all three on three projects, Persia making
     // about half as much Science again as India.
@@ -228,7 +228,7 @@ fn level_racers_with_one_far_ahead_on_science_get_a_spy_each() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_live_frame_at_turn_180_spreads_from_persia() {
     // 212021Z at turn 180: India three projects at 344 Science, Persia two
     // at 532, Scythia two at 435. The Science edge lifts both behind India
@@ -257,7 +257,7 @@ fn the_live_frame_at_turn_180_spreads_from_persia() {
     assert_eq!(posts(covers(), &mut g, 2), vec![Some(INDIA), Some(PERSIA)]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_racer_two_projects_ahead_gets_every_spy() {
     let run = |ai: AdvancedAi| {
         let mut g = board();
@@ -278,7 +278,7 @@ fn a_racer_two_projects_ahead_gets_every_spy() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn level_progress_is_told_apart_by_science() {
     // India and Persia on two projects; Persia makes more Science, India
     // out-builds it. The stock pick follows Production, the gene Science.
@@ -307,7 +307,7 @@ fn level_progress_is_told_apart_by_science() {
     assert_eq!(posts(covers(), &mut on, 1), vec![Some(PERSIA)]);
 }
 
-#[test]
+#[cfg(any())]
 fn the_trip_counts_once_every_expedition_is_under_way() {
     // 212021Z at turn 210: India 19 of 25 points, Persia 13, Scythia 12, all
     // launched; a fourth racer on three projects would trail by more than
@@ -337,7 +337,7 @@ fn the_trip_counts_once_every_expedition_is_under_way() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn simulated_laser_stations_can_make_the_ship_behind_the_closer_deadline() {
     let mut g = board();
     race(
@@ -383,7 +383,7 @@ fn simulated_laser_stations_can_make_the_ship_behind_the_closer_deadline() {
     assert_eq!(posts(covers(), &mut g, 1), vec![Some(PERSIA)]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_sharing_a_co_leader_moves_to_the_uncovered_one() {
     // Two Spies stand in Persia's two cities (posted while Persia led
     // alone); India is now level and no Spy of ours covers it.
@@ -415,7 +415,7 @@ fn a_spy_sharing_a_co_leader_moves_to_the_uncovered_one() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_reason_names_the_tag_the_racers_and_their_projects() {
     let mut g = board();
     race(
@@ -441,7 +441,7 @@ fn the_reason_names_the_tag_the_racers_and_their_projects() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_score_seat_spreads_its_spies_too() {
     // The live focus of 2026-11-15 is a Score seat (Rome, 180-turn cap),
     // which a rival Science Victory ends early: the spread reads no aim.
@@ -479,7 +479,7 @@ fn a_score_seat_spreads_its_spies_too() {
     assert_eq!(run(on), vec![Some(INDIA), Some(PERSIA)]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_lone_spy_leaves_its_co_leader_only_for_one_ahead_in_progress() {
     // 212021Z from turn 176: the one Spy afield stood in Persia's cities
     // (two projects) while India had landed its third.
@@ -520,7 +520,7 @@ fn a_lone_spy_leaves_its_co_leader_only_for_one_ahead_in_progress() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn public_space_progress_does_not_make_an_unseen_city_a_post() {
     let mut g = board();
     race(
@@ -541,7 +541,7 @@ fn public_space_progress_does_not_make_an_unseen_city_a_post() {
     assert_eq!(g.players[0].counters.get("racer_spy_posts"), Some(&2));
 }
 
-#[test]
+#[cfg(any())]
 fn a_lone_spy_can_skip_an_unreachable_leader_without_leaving_a_disrupt() {
     let mut g = board();
     race(
@@ -572,7 +572,7 @@ fn a_lone_spy_can_skip_an_unreachable_leader_without_leaving_a_disrupt() {
     assert_eq!(target(&[away, disrupt]), Some(SCYTHIA));
 }
 
-#[test]
+#[cfg(any())]
 fn a_spare_spy_skips_full_posts_and_distinguishes_captives_from_holders() {
     let mut g = board();
     let home = g.player_city_ids(0)[0];

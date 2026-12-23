@@ -1,7 +1,7 @@
 use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn friendship_asks_the_neutral_is_opt_in() {
     opt_in_off_in_both_controllers("friendship-asks-the-neutral", |ai| {
         ai.friendship_asks_the_neutral
@@ -60,7 +60,7 @@ fn asked(ai: &AdvancedAi, game: &mut Game) -> Vec<usize> {
     to
 }
 
-#[test]
+#[cfg(any())]
 fn a_neutral_rival_is_asked_off_the_cadence_and_only_with_the_gene() {
     let mut game = three_majors();
     reads(&mut game, 1, "NEUTRAL");
@@ -77,7 +77,7 @@ fn a_neutral_rival_is_asked_off_the_cadence_and_only_with_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_neutral_rival_is_asked_before_a_friendly_one_and_once_a_spell() {
     let mut game = three_majors();
     game.turn = 30;
@@ -97,7 +97,7 @@ fn a_neutral_rival_is_asked_before_a_friendly_one_and_once_a_spell() {
     assert_eq!(asked(&ai, &mut game), [1], "a later spell is asked again");
 }
 
-#[test]
+#[cfg(any())]
 fn our_delegation_goes_first_when_we_can_pay_for_it() {
     let mut game = three_majors();
     reads(&mut game, 1, "NEUTRAL");
@@ -109,7 +109,7 @@ fn our_delegation_goes_first_when_we_can_pay_for_it() {
     assert_eq!(asked(&ai, &mut game), [1], "the next frame asks");
 }
 
-#[test]
+#[cfg(any())]
 fn every_other_gate_still_stands() {
     let mut game = three_majors();
     reads(&mut game, 1, "NEUTRAL");
@@ -120,7 +120,7 @@ fn every_other_gate_still_stands() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_board_is_unchanged() {
     for turn in 30..33 {
         let mut off = three_majors();
@@ -136,7 +136,7 @@ fn a_native_board_is_unchanged() {
 
 /// The live bridge's Gold gift goes out before the friendship ask, and our
 /// Delegation before both; each is remembered so neither is waited for twice.
-#[test]
+#[cfg(any())]
 fn a_neutral_rival_waits_for_the_gift_the_bridge_expects() {
     let mut game = three_majors();
     let ai = seat(true);

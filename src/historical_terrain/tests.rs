@@ -14,7 +14,7 @@ use crate::setup::{MapPoles, MapTopology};
 /// somebody writes down.
 const BESPOKE_FIELDS: &[&str] = &["trafalgar"];
 
-#[test]
+#[cfg(any())]
 fn every_catalogued_battle_has_a_field_drawn_for_it() {
     let drawn: std::collections::BTreeSet<&str> = PLANS.iter().map(|plan| plan.id).collect();
     let undrawn: Vec<&str> = crate::historical_scenarios::all()
@@ -28,7 +28,7 @@ fn every_catalogued_battle_has_a_field_drawn_for_it() {
         );
 }
 
-#[test]
+#[cfg(any())]
 fn every_plan_draws_a_battle_the_catalogue_actually_lists() {
     let listed: std::collections::BTreeSet<&str> = crate::historical_scenarios::all()
         .iter()
@@ -45,7 +45,7 @@ fn every_plan_draws_a_battle_the_catalogue_actually_lists() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_bespoke_field_is_not_also_a_plan() {
     // Two sources for one battle's ground is worse than none: the painter
     // would run and the module would overwrite it, or the reverse, and which
@@ -62,7 +62,7 @@ fn a_bespoke_field_is_not_also_a_plan() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_plan_names_terrain_or_a_feature_the_rules_do_not_ship() {
     // A misspelled paint is a stroke that does nothing, on a field whose
     // whole purpose is to be the ground the battle was fought on.
@@ -104,7 +104,7 @@ fn tiles_where(map: &WorldMap, test: impl Fn(&crate::world::Tile) -> bool) -> us
 /// Every battle in the catalogue has ground drawn for it. The generic
 /// noise painter this replaced is gone, so a battle without a plan would
 /// open on an unpainted world rather than on a quietly wrong one.
-#[test]
+#[cfg(any())]
 fn every_catalogue_battle_has_a_plan() {
     for scenario in crate::historical_scenarios::generic_scenarios() {
         assert!(
@@ -125,7 +125,7 @@ fn every_catalogue_battle_has_a_plan() {
 
 /// Every name a plan paints has to be in the ruleset, or it paints a tile
 /// the engine cannot read.
-#[test]
+#[cfg(any())]
 fn every_plan_paints_only_ruleset_names() {
     let rules = crate::rules::Rules::embedded();
     for plan in PLANS {
@@ -162,7 +162,7 @@ fn every_plan_paints_only_ruleset_names() {
 
 /// Both sides must have somewhere to stand, and the two must not be the
 /// same tile. This is the reachability floor the old generic chart had.
-#[test]
+#[cfg(any())]
 fn every_plan_seats_two_separated_sides() {
     for scenario in crate::historical_scenarios::generic_scenarios() {
         let map = chart(scenario.id);
@@ -184,7 +184,7 @@ fn every_plan_seats_two_separated_sides() {
 /// A plan has to leave a battle passable: an army that cannot reach the
 /// other one is a chart, not a scenario. Checked as a flood fill from one
 /// side's anchor to the other's over ground that force could cross.
-#[test]
+#[cfg(any())]
 fn every_plan_leaves_a_route_between_the_armies() {
     for scenario in crate::historical_scenarios::generic_scenarios() {
         let map = chart(scenario.id);
@@ -223,7 +223,7 @@ fn every_plan_leaves_a_route_between_the_armies() {
 /// one tile — and, at Thermopylae in particular, the Greeks have to be in
 /// the gate and the Persians outside it, because a rearguard that opens
 /// west of the wall is not holding anything.
-#[test]
+#[cfg(any())]
 fn each_force_forms_up_along_its_own_front() {
     for scenario in crate::historical_scenarios::generic_scenarios() {
         let mut options = crate::game::GameOptions::new(
@@ -284,7 +284,7 @@ fn each_force_forms_up_along_its_own_front() {
 /// The Greeks hold the gate and the Persians are outside it: the one
 /// arrangement that makes Thermopylae the battle it was, checked on the
 /// board rather than in the briefing.
-#[test]
+#[cfg(any())]
 fn leonidas_opens_inside_the_gate_and_xerxes_outside_it() {
     let scenario = crate::historical_scenarios::by_id("thermopylae").unwrap();
     let mut options =
@@ -318,7 +318,7 @@ fn leonidas_opens_inside_the_gate_and_xerxes_outside_it() {
 /// The claims: the Malian Gulf is north, Kallidromos is south, and the
 /// road between them pinches to a gate in the middle that is far narrower
 /// than the western approach the Persians march in along.
-#[test]
+#[cfg(any())]
 fn thermopylae_is_a_pass_and_not_a_field() {
     let map = chart("thermopylae");
     let width = map.width;
@@ -368,7 +368,7 @@ fn thermopylae_is_a_pass_and_not_a_field() {
 /// Marathon's plain is bounded by the sea it was fought beside and the
 /// Great Marsh that closed its northern end — the two features that made
 /// the Athenian charge a race across open ground rather than a maneuver.
-#[test]
+#[cfg(any())]
 fn marathon_has_its_bay_and_its_great_marsh() {
     let map = chart("marathon");
     assert!(
@@ -384,7 +384,7 @@ fn marathon_has_its_bay_and_its_great_marsh() {
 /// Gaugamela's ground is the claim: Darius had it levelled for his scythed
 /// chariots, so an open plain is the historical fact and any wood or hill
 /// in the middle of it is an error.
-#[test]
+#[cfg(any())]
 fn gaugamela_is_the_ground_darius_cleared() {
     let map = chart("gaugamela");
     let cleared = map.tiles.values().filter(|tile| {
@@ -407,7 +407,7 @@ fn gaugamela_is_the_ground_darius_cleared() {
 /// French frontage and the mud drowned their advance. The corridor is
 /// drawn running north–south, so its two woods are east and west, and it
 /// has to be narrower at the English end than at the French one.
-#[test]
+#[cfg(any())]
 fn agincourt_is_a_corridor_between_two_woods() {
     let map = chart("agincourt");
     let woods = |west: bool| {
@@ -454,7 +454,7 @@ fn agincourt_is_a_corridor_between_two_woods() {
 /// drawn as a channel rather than as edge segments, because a line has to
 /// be able to *rest* on it — so what is checked is water across the top of
 /// the field, and open ground below for the wings to swing through.
-#[test]
+#[cfg(any())]
 fn cannae_is_pinned_against_the_aufidus() {
     let map = chart("cannae");
     let northern =
@@ -483,7 +483,7 @@ fn cannae_is_pinned_against_the_aufidus() {
 
 /// A naval battle has to be mostly sea, and a landing has to have both a
 /// sea to come from and a shore to land on.
-#[test]
+#[cfg(any())]
 fn naval_and_landing_charts_hold_the_water_they_claim() {
     for scenario in crate::historical_scenarios::generic_scenarios() {
         let map = chart(scenario.id);

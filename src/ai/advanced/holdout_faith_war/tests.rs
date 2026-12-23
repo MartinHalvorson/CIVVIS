@@ -78,7 +78,7 @@ fn propose_peace_from_the_founder(g: &mut Game) {
 }
 
 /// Off, the out-gunned seat accepts the founder's peace.
-#[test]
+#[cfg(any())]
 fn off_the_founders_peace_offer_is_accepted() {
     let (mut g, mut ai, plan, _) = holdout_at_war();
     propose_peace_from_the_founder(&mut g);

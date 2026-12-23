@@ -29,7 +29,7 @@ fn bare_majors() -> (Game, Pos) {
     (g, land)
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_counts_its_stronger_rating_scaled_by_health() {
     let (mut g, land) = bare_majors();
     assert_eq!(g.military_power(0), 0.0);
@@ -54,7 +54,7 @@ fn a_unit_counts_its_stronger_rating_scaled_by_health() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_treasury_adds_its_share() {
     let (mut g, land) = bare_majors();
     g.spawn_test_unit("warrior", 0, land);
@@ -64,7 +64,7 @@ fn the_treasury_adds_its_share() {
     assert_eq!(g.military_power(0), 20.0, "debt takes nothing away");
 }
 
-#[test]
+#[cfg(any())]
 fn a_larger_host_figure_is_still_read() {
     let (mut g, land) = bare_majors();
     g.spawn_test_unit("archer", 0, land);

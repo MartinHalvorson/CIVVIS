@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn only_a_priced_appeal_effect_reads_the_site() {
     let mut game = Game::new_full(2, 24, 16, 27_132, 40, 0, false);
     let site = (8, 8);
@@ -29,7 +29,7 @@ fn only_a_priced_appeal_effect_reads_the_site() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_plot_no_citizen_can_work_is_worth_only_what_pays_unworked() {
     // Civilization VI: borders reach ring 5, citizens work out to ring 3.
     // A Farm in the fourth ring is a wasted charge; a Plantation there

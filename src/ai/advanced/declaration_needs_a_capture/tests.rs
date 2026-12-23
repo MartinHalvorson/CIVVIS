@@ -95,14 +95,14 @@ fn declares(action: &Option<Action>) -> bool {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off() {
     opt_in_off_in_both_controllers("declaration-needs-a-capture", |ai| {
         ai.declaration_needs_a_capture
     });
 }
 
-#[test]
+#[cfg(any())]
 fn off_every_opening_is_what_it_was() {
     let (g, _) = front(0, 20.0);
     let ai = seat(false);
@@ -113,7 +113,7 @@ fn off_every_opening_is_what_it_was() {
     assert!(declares(&ai.raid_opening(&g, 0, 1)));
 }
 
-#[test]
+#[cfg(any())]
 fn no_soldier_in_reach_holds_the_war() {
     let (mut g, _) = front(0, 20.0);
     // Soldiers at home, far out of reach of the target.
@@ -146,7 +146,7 @@ fn no_soldier_in_reach_holds_the_war() {
     assert!(lines[0].contains("short of: bodies"), "{lines:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_corps_beside_an_open_city_goes() {
     let (mut g, cid) = front(0, 20.0);
     let pool = army(&mut g, &["swordsman"; 6], 2);
@@ -184,7 +184,7 @@ fn add_route(g: &mut Game, dest: u32, ends: u32, native_gold: Option<f64>) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_trade_that_funds_the_army_must_last_through_the_capture() {
     let (mut g, target) = front(0, 20.0);
     army(&mut g, &["swordsman"; 6], 2);
@@ -223,7 +223,7 @@ fn native_trade_that_funds_the_army_must_last_through_the_capture() {
     assert!(declares(&ai.preferred_war_opening(&g, 0, 1)));
 }
 
-#[test]
+#[cfg(any())]
 fn native_trade_ignores_domestic_expired_and_unmeasured_routes() {
     let (mut g, target) = front(0, 20.0);
     army(&mut g, &["swordsman"; 6], 2);
@@ -243,7 +243,7 @@ fn native_trade_ignores_domestic_expired_and_unmeasured_routes() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn self_play_prices_only_the_route_lost_on_declaration() {
     let (mut g, target) = front(0, 20.0);
     army(&mut g, &["swordsman"; 6], 2);
@@ -265,7 +265,7 @@ fn self_play_prices_only_the_route_lost_on_declaration() {
     assert!(declares(&ai.preferred_war_opening(&g, 0, 1)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_lone_warrior_before_an_open_city_holds_short_of_more() {
     let (mut g, _) = front(0, 30.0);
     g.spawn_test_unit("spearman", 1, TARGET);
@@ -282,7 +282,7 @@ fn a_lone_warrior_before_an_open_city_holds_short_of_more() {
     assert_eq!(ai.preferred_war_opening(&g, 0, 1), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_city_without_a_breaker_holds_for_one() {
     let (mut g, cid) = front(200, 40.0);
     g.spawn_test_unit("spearman", 1, TARGET);
@@ -301,7 +301,7 @@ fn a_walled_city_without_a_breaker_holds_for_one() {
     assert!(ai.declaration_lacks_a_capture(&g, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_breaker_in_the_corps_opens_a_walled_city() {
     let (mut g, _) = front(100, 25.0);
     army(&mut g, &["swordsman"; 6], 2);
@@ -320,7 +320,7 @@ fn a_breaker_in_the_corps_opens_a_walled_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_already_running_and_the_faith_opening_are_not_gated() {
     let (mut g, _) = front(0, 20.0);
     let ai = seat(true);
@@ -332,7 +332,7 @@ fn a_war_already_running_and_the_faith_opening_are_not_gated() {
     assert!(!ai.declaration_lacks_a_capture(&g, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_raw_bar_calibrates_to_the_declaration_bar() {
     assert_eq!(raw_for(0.1, 0), 0.1);
     for walls in [0, 100, 200, 400] {

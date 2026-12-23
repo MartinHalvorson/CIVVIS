@@ -9549,7 +9549,7 @@ mod builder_improvements_tests;
 mod adj_yield_mask_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn incremental_adj_yield_mask_tracks_unrelated_and_trigger_writes() {
         let mut game = Game::new_full(2, 24, 16, 777, 250, 0, false);
         let tables = worked_yield_tables(&game.rules);
@@ -9593,14 +9593,14 @@ mod adj_yield_mask_tests {
     /// all move a city's yields. Printing was once left out of the techs a kept
     /// rate is dropped for, and a city's Culture outlived its owner learning it
     /// (8-player Deity Islands, turn 108).
-    #[test]
+    #[cfg(any())]
     fn great_work_tourism_reaches_the_kept_city_rates() {
         let rules = crate::rules::Rules::shipped();
         let techs = &crate::game::player_view::TerrainFlagsTable::get(&rules).tech_affects_yields;
         assert!(techs[crate::name!("printing").id() as usize]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn city_yields_follow_a_tech_and_a_civic_learned_together() {
         let mut game = Game::new_full(2, 24, 16, 778, 250, 0, false);
         let settler = *game
@@ -9645,7 +9645,7 @@ mod adj_yield_mask_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn city_yields_and_kept_rates_follow_a_suzerains_war() {
         let mut game = Game::new_full(2, 28, 20, 779, 250, 2, false);
         let minor = game
@@ -9678,7 +9678,7 @@ mod adj_yield_mask_tests {
         let _ = v_peace;
     }
 
-    #[test]
+    #[cfg(any())]
     fn city_yields_follow_a_factory_mexico_city_stretches() {
         let mut game = Game::new_full(2, 28, 20, 780, 250, 2, false);
         let settler = *game

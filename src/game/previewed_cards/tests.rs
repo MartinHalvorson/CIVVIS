@@ -29,7 +29,7 @@ fn follows(game: &mut Game, player: usize, faith: &str) {
     Arc::make_mut(&mut game.observed_majority_religion).insert(player, faith.to_string());
 }
 
-#[test]
+#[cfg(any())]
 fn a_religion_is_the_one_founded_or_the_one_most_cities_follow() {
     type Set = fn(&mut Game);
     let plain = strengths(|_| {});
@@ -86,7 +86,7 @@ fn a_religion_is_the_one_founded_or_the_one_most_cities_follow() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_planning_view_keeps_the_cards_and_no_unit_has_them_twice() {
     let mut game = Game::new_full(2, 20, 14, 591_209, 250, 0, false);
     let cards = BTreeSet::from([

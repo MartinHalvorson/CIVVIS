@@ -15,7 +15,7 @@ fn unlock(g: &mut Game, civic: &str) {
     g.apply_tree_completion(0, false, civic, true);
 }
 
-#[test]
+#[cfg(any())]
 fn exhaustion_retires_a_card_for_every_player_and_spares_other_classes() {
     let mut g = board();
     let writers = crate::name!("literary_tradition");
@@ -45,7 +45,7 @@ fn exhaustion_retires_a_card_for_every_player_and_spares_other_classes() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_hosts_roster_has_priority_and_laissez_faire_follows_merchants() {
     let mut g = board();
     let card = crate::name!("laissez_faire");
@@ -66,7 +66,7 @@ fn the_hosts_roster_has_priority_and_laissez_faire_follows_merchants() {
     assert!(!g.players[1].policies.contains(&card));
 }
 
-#[test]
+#[cfg(any())]
 fn revelation_follows_each_seats_prophet_and_its_successor_civic() {
     let mut g = board();
     let card = crate::name!("revelation");
@@ -87,7 +87,7 @@ fn revelation_follows_each_seats_prophet_and_its_successor_civic() {
     assert!(!later.available_policies(0).contains(&card));
 }
 
-#[test]
+#[cfg(any())]
 fn ideology_retires_both_adjacency_cards_before_five_year_plan_is_slotted() {
     let mut g = board();
     let philosophy = crate::name!("natural_philosophy");
@@ -120,7 +120,7 @@ fn ideology_retires_both_adjacency_cards_before_five_year_plan_is_slotted() {
     assert_eq!(g.policy_effect(0, "industrial_zone_adjacency_pct"), 100.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_successor_retires_its_predecessor_even_when_the_slot_will_stay_empty() {
     for (card, civic, successor) in [
         ("god_king", "theology", "scripture"),

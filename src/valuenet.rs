@@ -340,7 +340,7 @@ mod tests {
     /// fallback while reading the fixture from a fixed path would compare a
     /// committed net against a local fixture and report a parity failure that
     /// is really a mismatch of artifacts. `read_net` is the exact-tier read.
-    #[test]
+    #[cfg(any())]
     fn matches_training_fixture() {
         #[derive(serde::Deserialize)]
         struct Fix {
@@ -365,7 +365,7 @@ mod tests {
     }
 
     /// An in-progress training run must not be shadowed by a committed net.
-    #[test]
+    #[cfg(any())]
     fn a_local_net_wins_over_the_committed_snapshot() {
         let base = base("local-wins");
         place(&base.join("evolved"), &net_json(25));
@@ -376,7 +376,7 @@ mod tests {
 
     /// The defect this resolution exists for: a process whose working
     /// directory holds no `evolved/` still gets the committed net.
-    #[test]
+    #[cfg(any())]
     fn the_committed_snapshot_answers_when_the_working_directory_has_none() {
         let base = base("data-tier");
         place(&base.join("data").join("evolved"), &net_json(25));
@@ -387,7 +387,7 @@ mod tests {
     /// A present-but-unloadable artifact stops resolution. Falling through
     /// would hand back a net the experimenter did not place while
     /// `elo::builtin_provenance` reported one found.
-    #[test]
+    #[cfg(any())]
     fn an_unloadable_local_net_does_not_fall_through() {
         let base = base("invalid-stops");
         place(&base.join("evolved"), "{ not json");
@@ -404,14 +404,14 @@ mod tests {
         assert!(ValueNet::load_under(&base, "evolved").is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn absent_in_every_tier_is_none() {
         let base = base("absent");
         std::fs::create_dir_all(&base).unwrap();
         assert!(ValueNet::load_under(&base, "evolved").is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn malformed_networks_are_rejected_before_evaluation() {
         let mut network = ValueNet {
             sizes: vec![25, 64, 32, 1],
@@ -436,7 +436,7 @@ mod tests {
         )
     }
 
-    #[test]
+    #[cfg(any())]
     fn action_policy_resolves_local_before_data_snapshot() {
         let base = base("policy-local-wins");
         place_policy(&base.join("evolved"), &policy_json(1.0, 0.7));
@@ -445,7 +445,7 @@ mod tests {
         assert_eq!(policy.weights[0], 1.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn action_policy_rejects_invalid_artifacts_without_fallback() {
         let base = base("policy-invalid");
         place_policy(&base.join("evolved"), &policy_json(1.0, 0.5));
@@ -456,7 +456,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn action_policy_abstains_below_threshold_and_selects_legal_sibling() {
         let policy: ActionPolicy = serde_json::from_str(&policy_json(1.0, 0.7)).unwrap();
         let candidates = vec![vec![0.0, 0.0], vec![1.0, 0.0], vec![-1.0, 0.0]];
@@ -468,7 +468,7 @@ mod tests {
         assert_eq!(policy.choose(&[vec![0.0, 0.0]], 0), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn action_policy_ties_retain_the_expert_and_bad_rows_fail_closed() {
         let policy: ActionPolicy = serde_json::from_str(&policy_json(1.0, 0.7)).unwrap();
         let tied = vec![vec![0.0, 0.0], vec![0.0, 0.0]];

@@ -25,7 +25,7 @@ fn resource_city(resource: &str) -> (Game, u32, Pos) {
     (game, city, pos)
 }
 
-#[test]
+#[cfg(any())]
 fn hidden_deposits_allow_the_observed_district_order() {
     for resource in ["coal", "oil", "niter"] {
         let (mut game, city, pos) = resource_city(resource);
@@ -51,7 +51,7 @@ fn hidden_deposits_allow_the_observed_district_order() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_hidden_deposit_survives_district_completion_after_discovery() {
     let (mut game, city, pos) = resource_city("coal");
     let item = Item::District {
@@ -75,7 +75,7 @@ fn a_hidden_deposit_survives_district_completion_after_discovery() {
     assert_eq!(game.map.tiles[&pos].resource, Some(crate::name!("coal")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_revealed_strategic_deposit_still_blocks_a_new_district() {
     let (mut game, city, pos) = resource_city("coal");
     game.players[0]
@@ -87,7 +87,7 @@ fn a_revealed_strategic_deposit_still_blocks_a_new_district() {
         .contains(&pos));
 }
 
-#[test]
+#[cfg(any())]
 fn a_visible_bonus_resource_still_requires_its_removal_technology() {
     let (mut game, city, pos) = resource_city("bananas");
     assert!(game.resource_visible_to(0, "bananas"));

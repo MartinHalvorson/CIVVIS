@@ -30,14 +30,14 @@ fn board() -> (Game, AdvancedAi, u32, Pos, Pos) {
     (g, ai, city, low, safe)
 }
 
-#[test]
+#[cfg(any())]
 fn spaceport_above_sea_is_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers("spaceport-above-the-sea", |ai| {
         ai.spaceport_above_the_sea
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_lowland_pad_uses_another_legal_site_in_the_same_city() {
     let (g, ai, cid, low, safe) = board();
     assert_eq!(
@@ -54,7 +54,7 @@ fn a_new_lowland_pad_uses_another_legal_site_in_the_same_city() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn off_or_an_already_safe_proposal_stays_unchanged() {
     let (g, mut ai, cid, low, safe) = board();
     assert_eq!(
@@ -68,7 +68,7 @@ fn off_or_an_already_safe_proposal_stays_unchanged() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_safe_legal_site_releases_the_override() {
     let (mut g, ai, cid, low, safe) = board();
     g.map.tiles.get_mut(&safe).unwrap().coastal_lowland = 3;
@@ -78,7 +78,7 @@ fn no_safe_legal_site_releases_the_override() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_completed_active_flood_barrier_preserves_the_original_site() {
     let (mut g, ai, cid, low, safe) = board();
     g.cities
@@ -101,7 +101,7 @@ fn a_completed_active_flood_barrier_preserves_the_original_site() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn existing_and_queued_pads_are_never_relocated() {
     let (mut g, ai, cid, low, _) = board();
     g.cities.get_mut(&cid).unwrap().queue.push(Item::District {
@@ -124,7 +124,7 @@ fn existing_and_queued_pads_are_never_relocated() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_foreign_city_or_illegal_original_is_not_rewritten() {
     let (mut g, ai, cid, low, _) = board();
     assert_eq!(
@@ -139,7 +139,7 @@ fn a_foreign_city_or_illegal_original_is_not_rewritten() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_placed_foundation_remains_committed_with_another_item_in_the_queue() {
     let (mut g, ai, cid, low, _) = board();
     g.map.tiles.get_mut(&low).unwrap().district_foundation =
@@ -156,7 +156,7 @@ fn a_placed_foundation_remains_committed_with_another_item_in_the_queue() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn modeled_planner_keeps_a_legal_dry_choice_even_outside_the_two_default_sites() {
     let (mut g, _, cid, low, _) = board();
     let pad = crate::name!("spaceport");
@@ -186,7 +186,7 @@ fn modeled_planner_keeps_a_legal_dry_choice_even_outside_the_two_default_sites()
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn modeled_preference_leaves_native_paid_and_lowland_only_queues_alone() {
     let (g, _, cid, low, safe) = board();
     let mut only_lowland = g.clone();

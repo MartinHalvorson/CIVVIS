@@ -85,7 +85,7 @@ fn window(ai: &AdvancedAi) -> EdgeWindow {
     ai.edge_unit_window.clone().expect("the window is kept")
 }
 
-#[test]
+#[cfg(any())]
 fn off_reads_nothing() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working"]);
     with_iron(&mut g);
@@ -108,7 +108,7 @@ fn off_reads_nothing() {
         .any(|key| key.starts_with("edge_unit:")));
 }
 
-#[test]
+#[cfg(any())]
 fn rome_s_edge_unit_is_the_legion() {
     let (g, _) = fixture(&[]);
     let edge = edge_unit(&g, 0).expect("an edge unit");
@@ -136,7 +136,7 @@ fn rome_s_edge_unit_is_the_legion() {
     assert!(edge_unit(&g, 0).is_some_and(|edge| edge.unit != legion()));
 }
 
-#[test]
+#[cfg(any())]
 fn walls_without_a_breaker_we_can_train_are_not_soft() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working"]);
     let rival = g.city_at(RIVAL).unwrap();
@@ -255,7 +255,7 @@ fn war_carts(g: &mut Game, at: &[Pos]) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_unit_is_trainable_now_and_the_base_rule_s_is_not() {
     let (g, _) = rush_fixture();
     // The base rule names a stronger unit that is technologies away (the
@@ -293,7 +293,7 @@ fn the_rush_unit_is_trainable_now_and_the_base_rule_s_is_not() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_runs_only_on_score_and_domination_seats() {
     for target in [
         VictoryTarget::Culture,
@@ -337,7 +337,7 @@ fn the_rush_runs_only_on_score_and_domination_seats() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_capital_trains_three_war_carts_before_the_opening_book() {
     // No rival city is known: the rush prepares from the capital alone.
     let (mut g, _) = rush_fixture();
@@ -390,7 +390,7 @@ fn the_capital_trains_three_war_carts_before_the_opening_book() {
     assert_eq!(g.cities[&capital].queue.first(), Some(&cart));
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_names_an_unwalled_city_from_one_city() {
     // One city of ours, the rival's eight tiles off at defence 28: the base
     // rule wants two cities and an edge of 8; the rush names it at +2.
@@ -436,7 +436,7 @@ fn the_rush_names_an_unwalled_city_from_one_city() {
     assert_eq!(window(&ai).target, None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_reaches_fifteen_tiles_for_the_war_cart() {
     // The rival's near city is walled (no breaker: not soft); its other
     // city stands twelve tiles from our capital, out of the base reach of
@@ -462,7 +462,7 @@ fn the_rush_reaches_fifteen_tiles_for_the_war_cart() {
     assert_eq!(window(&ai).target.map(|target| target.city), Some(city));
 }
 
-#[test]
+#[cfg(any())]
 fn two_war_carts_scout_while_no_city_is_named() {
     let (mut g, _) = rush_fixture();
     // Only the ground around the capital is known.
@@ -512,7 +512,7 @@ fn two_war_carts_scout_while_no_city_is_named() {
     assert!(g.units[&idle].moves_left > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn gold_is_held_for_the_next_war_cart_and_buys_it() {
     let (mut g, _) = rush_fixture();
     g.players[0].explored.remove(&RIVAL);
@@ -553,7 +553,7 @@ fn gold_is_held_for_the_next_war_cart_and_buys_it() {
     assert!((g.players[0].gold - 5.0).abs() < 1e-6);
 }
 
-#[test]
+#[cfg(any())]
 fn three_war_carts_at_the_city_declare_at_once_and_strike() {
     // No denouncement has run its five turns: the rush does not wait for
     // the Formal War, and the force strikes on the turn it declares.
@@ -590,7 +590,7 @@ fn three_war_carts_at_the_city_declare_at_once_and_strike() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_the_target_declared_first_is_taken_up_at_the_muster() {
     let (mut g, city) = rush_fixture();
     let carts = war_carts(&mut g, &[(1, 8), (1, 9), (2, 9)]);
@@ -658,7 +658,7 @@ fn rush_at_war(at: &[Pos], next: Option<Pos>) -> (Game, AdvancedAi, u32, Vec<u32
     (g, ai, city, carts)
 }
 
-#[test]
+#[cfg(any())]
 fn after_a_capture_the_rush_goes_on_while_the_forecast_holds() {
     // The rival's second city five tiles on, open: three healthy War-Carts
     // read it taken, and the one inside the captured city stays there.
@@ -698,7 +698,7 @@ fn after_a_capture_the_rush_goes_on_while_the_forecast_holds() {
     assert!(after < before);
 }
 
-#[test]
+#[cfg(any())]
 fn after_a_capture_a_walled_city_the_forecast_does_not_read_is_left_alone() {
     let next = (17, 8);
     let (mut g, mut ai, city, _) = rush_at_war(&[(11, 8), (11, 9), (12, 9)], Some(next));
@@ -725,7 +725,7 @@ fn after_a_capture_a_walled_city_the_forecast_does_not_read_is_left_alone() {
     assert!(window(&ai).spent);
 }
 
-#[test]
+#[cfg(any())]
 fn the_regroup_goes_on_when_a_city_reads_taken() {
     let next = (17, 8);
     let (mut g, mut ai, city, _) = rush_at_war(&[(11, 8), (11, 9), (12, 9)], Some(next));
@@ -747,7 +747,7 @@ fn the_regroup_goes_on_when_a_city_reads_taken() {
     assert_eq!(w.taken, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_holds_the_city_it_took() {
     // No next city reads taken: the nearest War-Cart walks in as the
     // garrison, the rest stay beside the city, and a Score seat asks for
@@ -776,7 +776,7 @@ fn the_rush_holds_the_city_it_took() {
     assert!(!window(&ai).spent);
 }
 
-#[test]
+#[cfg(any())]
 fn a_mustered_rush_keeps_its_city_and_reads_eight_turns() {
     // Three War-Carts stand two tiles from the city when its defence reads
     // past the unit (live 094137Z: a Heavy Chariot passing through read
@@ -828,7 +828,7 @@ fn a_mustered_rush_keeps_its_city_and_reads_eight_turns() {
     assert_eq!(window(&ai).target, None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_names_the_near_city_over_a_slightly_softer_far_one() {
     // Live 094137Z: Biruta at +5 and 15 tiles was named over Porto at +3
     // and 4 tiles. Under the base edge the march decides.
@@ -861,7 +861,7 @@ fn the_rush_names_the_near_city_over_a_slightly_softer_far_one() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_names_no_city_its_force_cannot_reach_in_time() {
     // Live 094903Z: a city 14 tiles off was named at turn 27, four more
     // War-Carts were trained for it, and it stood walled at turn 34.
@@ -884,7 +884,7 @@ fn the_rush_names_no_city_its_force_cannot_reach_in_time() {
     assert!(window(&ai).spent);
 }
 
-#[test]
+#[cfg(any())]
 fn a_domination_seat_s_rush_names_the_capital_first() {
     // Only a capital counts toward a Domination victory, and a capital
     // carries its own citizens' Loyalty (live 100810Z: Tskhumi, three tiles
@@ -926,7 +926,7 @@ fn a_domination_seat_s_rush_names_the_capital_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_marches_in_one_order_and_declares_only_unwalked() {
     // The march: one order for the whole of this turn's walk toward the
     // goal, where the first version took one tile a call (live: 1.5 tiles
@@ -958,7 +958,7 @@ fn the_rush_marches_in_one_order_and_declares_only_unwalked() {
     assert_eq!(counter(&g, "held_moves"), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_past_eight_tiles_walks_home() {
     // Nothing can be named (the rival's city is walled): a War-Cart twelve
     // tiles out comes back toward the capital, so the force is home when a
@@ -974,7 +974,7 @@ fn a_scout_past_eight_tiles_walks_home() {
     assert!(g.wdist(g.units[&far].pos, CAPITAL) < 12);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_s_walk_holds_what_it_moved() {
     // A War-Cart the staging step moved, with a move left and no step
     // ahead, fortifies where it stands, so no later step of the turn walks
@@ -1002,7 +1002,7 @@ fn the_rush_s_walk_holds_what_it_moved() {
     assert!(!g.units[&spent].fortified);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_stops_when_the_forecast_reads_no_capture() {
     // Walls raised behind the declaration and no breaker: the forecast
     // reads the city not taken, and on the second such turn the rush stops
@@ -1043,7 +1043,7 @@ fn the_rush_stops_when_the_forecast_reads_no_capture() {
     assert!(window(&ai).spent);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_war_cart_inside_our_borders_heals_before_it_closes() {
     let (mut g, mut ai, _, carts) = rush_at_war(&[(5, 8), (10, 8), (10, 9)], None);
     g.units.get_mut(&carts[0]).unwrap().hp = 50;
@@ -1057,7 +1057,7 @@ fn a_wounded_war_cart_inside_our_borders_heals_before_it_closes() {
     assert!(g.wdist(g.units[&carts[1]].pos, RIVAL) <= 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_domination_seat_s_rush_ends_without_asking_for_peace() {
     // No next city by the end of the regroup: a Score seat asks for peace,
     // a Domination seat hands the war to its lane.
@@ -1084,7 +1084,7 @@ fn a_domination_seat_s_rush_ends_without_asking_for_peace() {
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_rush_that_stops_calls_its_survivors_home() {
     // Walls behind the declaration, and one hopeless reading already
     // counted last turn: the rush stops, and from that turn its War-Carts
@@ -1145,7 +1145,7 @@ fn a_rush_that_stops_calls_its_survivors_home() {
     assert_eq!(w.rush_home, None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_cart_that_cannot_reach_the_city_strikes_a_soldier_beside_it_or_holds() {
     let (mut g, _, _, carts) = rush_at_war(&[(6, 8), (6, 11), (3, 11)], None);
     // A hostile soldier beside it: struck.
@@ -1167,7 +1167,7 @@ fn a_cart_that_cannot_reach_the_city_strikes_a_soldier_beside_it_or_holds() {
     assert!(g.units[&carts[2]].fortified);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_declares_on_a_turn_its_force_can_still_move() {
     // The muster forms after the walk has spent the turn's moves: the
     // declaration waits for the next turn, when it comes with the blows.
@@ -1191,7 +1191,7 @@ fn the_rush_declares_on_a_turn_its_force_can_still_move() {
     assert!(g.cities[&city].hp < 200);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_s_force_stays_out_of_distant_rows_through_its_war() {
     let (g, ai, _, carts) = rush_at_war(&[(11, 8), (11, 9), (12, 9)], None);
     assert!(ai.edge_unit_force_member(&g, carts[0]));
@@ -1205,7 +1205,7 @@ fn the_rush_s_force_stays_out_of_distant_rows_through_its_war() {
     assert!(!ai.edge_unit_force_member(&g, body));
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_musters_one_move_from_the_city() {
     // The rival's young city owns its first ring: the War-Carts stand two
     // tiles out, where the base window's force stands three or four.

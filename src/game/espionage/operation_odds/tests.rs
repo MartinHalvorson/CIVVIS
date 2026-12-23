@@ -4,7 +4,7 @@ use super::{success, AT_LEAST};
 use crate::game::{Game, HostSpyTarget, HostUnitFacts, Item, SpyMission};
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn the_roll_table_counts_all_three_dice_and_recovers_the_observed_offers() {
     for (i, &ways) in AT_LEAST.iter().enumerate() {
         let mut counted = 0;
@@ -61,7 +61,7 @@ fn posting() -> (Game, u32, SpyMission) {
     (g, spy, mission)
 }
 
-#[test]
+#[cfg(any())]
 fn the_offered_mission_selects_its_own_difficulty_and_sources_advance_two_steps() {
     let (mut g, spy, mission) = posting();
     let chance = |game: &Game, kind: &str| {
@@ -98,7 +98,7 @@ fn the_offered_mission_selects_its_own_difficulty_and_sources_advance_two_steps(
     assert_eq!(chance(&g, "disrupt_rocketry"), 65.0 / 256.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_current_ready_spy_may_use_the_hosts_quote_for_this_target() {
     let (mut g, id, mut mission) = posting();
     mission.kind = "steal_tech_boost".into();

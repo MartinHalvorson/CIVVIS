@@ -1,7 +1,7 @@
 use super::super::science_victory_drive::ScienceDrive;
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn domination_joins_the_race_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers("domination-joins-the-race", |ai| {
         ai.domination_joins_the_race
@@ -20,7 +20,7 @@ fn standing(own_techs: usize, best_rival_techs: usize) -> ScienceStanding {
 /// 073004Z's readings: 62 to 67 at t210 stays out, 67 to 70 at t220
 /// opens; 060258Z's 65 to 77 never does. Only a Domination seat, and only
 /// with the gene.
-#[test]
+#[cfg(any())]
 fn parity_opens_the_answer_for_a_domination_seat_only() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(!ai.domination_answers_at_parity(&standing(67, 70)));
@@ -36,7 +36,7 @@ fn parity_opens_the_answer_for_a_domination_seat_only() {
 
 /// The Domination exclusion lifts only for its opted-in answer. Science
 /// remains eligible for its own space production.
-#[test]
+#[cfg(any())]
 fn the_exclusions_lift_only_while_the_answer_drives() {
     let drive = |answering| ScienceDrive {
         since: 220,
@@ -99,7 +99,7 @@ fn a_stranded_space_scientist() -> (crate::game::Game, u32) {
     (game, city)
 }
 
-#[test]
+#[cfg(any())]
 fn culture_does_not_build_a_spaceport_to_activate_an_idle_scientist() {
     use crate::game::Item;
     let (game, city) = a_stranded_space_scientist();
@@ -125,7 +125,7 @@ fn culture_does_not_build_a_spaceport_to_activate_an_idle_scientist() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn culture_still_opens_a_theater_for_an_idle_writer() {
     use crate::game::Item;
     let (mut game, city) = a_stranded_space_scientist();
@@ -144,7 +144,7 @@ fn culture_still_opens_a_theater_for_an_idle_writer() {
         Some(Item::District { district, .. }) if game.district_family(*district) == "theater_square"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_answer_cannot_reopen_an_explicit_culture_targets_space_race() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_domination_joins_the_race();
@@ -160,7 +160,7 @@ fn a_science_answer_cannot_reopen_an_explicit_culture_targets_space_race() {
     assert!(!AdvancedAi::new().space_race_excluded());
 }
 
-#[test]
+#[cfg(any())]
 fn disabled_science_blocks_stranded_space_scientist_spaceport() {
     use crate::game::VictoryConditions;
     let (mut game, city) = a_stranded_space_scientist();

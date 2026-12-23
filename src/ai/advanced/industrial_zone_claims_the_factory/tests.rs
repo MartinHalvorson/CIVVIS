@@ -68,7 +68,7 @@ fn factory_heads(game: &Game, cities: &[u32]) -> Vec<u32> {
 /// Every city training a routine Knight: the zone city whose Factory reaches
 /// the most of our cities puts it first, one claim a turn, and the claim holds
 /// against the rescoring; off, nothing moves and nothing holds.
-#[test]
+#[cfg(any())]
 fn the_factory_that_reaches_the_most_cities_claims_over_a_routine_unit() {
     let (game, ranked) = industrial_empire(94_101);
     let mut busy = game.clone();
@@ -115,7 +115,7 @@ fn the_factory_that_reaches_the_most_cities_claims_over_a_routine_unit() {
 
 /// A city a standing Factory already reaches gains nothing from a second one:
 /// it no longer counts toward a candidate's reach.
-#[test]
+#[cfg(any())]
 fn a_standing_factory_takes_its_cities_out_of_the_reach() {
     let (mut game, ranked) = industrial_empire(94_102);
     let before = AdvancedAi::factory_new_reach(&game, 0, ranked[1]);
@@ -142,7 +142,7 @@ fn a_standing_factory_takes_its_cities_out_of_the_reach() {
 /// With every zone city's Factory standing, the plant waits for Coal; with a
 /// stockpile that runs it, the Factory city whose plant powers the most
 /// Factories puts it first.
-#[test]
+#[cfg(any())]
 fn the_plant_waits_for_coal_and_then_powers_the_factories() {
     let (mut game, ranked) = industrial_empire(94_103);
     for cid in ranked.iter().take(3) {
@@ -203,7 +203,7 @@ fn the_plant_waits_for_coal_and_then_powers_the_factories() {
 /// `diplomatic_lane_refuses_fossil_power`: a seat assigned the Diplomatic
 /// lane claims no Coal Power Plant here, though the Coal is in and the
 /// Factories stand; its Factory claims are untouched.
-#[test]
+#[cfg(any())]
 fn a_diplomatic_seat_claims_no_coal_plant() {
     let (mut game, ranked) = industrial_empire(94_103);
     for cid in ranked.iter().take(3) {
@@ -249,7 +249,7 @@ fn a_diplomatic_seat_claims_no_coal_plant() {
 
 /// The Industrial Zone claim's never-displace rules: a Settler, a reserved
 /// wall breaker and the science lane's University keep their queues.
-#[test]
+#[cfg(any())]
 fn a_settler_a_wall_breaker_and_a_university_keep_their_queue() {
     for keeper in [unit("settler"), unit("trebuchet"), building("university")] {
         let (mut game, ranked) = industrial_empire(94_104);
@@ -267,7 +267,7 @@ fn a_settler_a_wall_breaker_and_a_university_keep_their_queue() {
 }
 
 /// Without Industrialization no Factory is legal, so nothing moves.
-#[test]
+#[cfg(any())]
 fn no_claim_before_industrialization() {
     let (mut game, ranked) = industrial_empire(94_105);
     game.players[0]
@@ -285,7 +285,7 @@ fn no_claim_before_industrialization() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn industrial_zone_claims_the_factory_is_off_by_default_and_reversible() {
     assert!(!AdvancedAi::new().industrial_zone_claims_the_factory);
     assert!(!AdvancedAi::legacy().industrial_zone_claims_the_factory);

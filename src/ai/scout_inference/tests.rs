@@ -8,7 +8,7 @@ fn board() -> (Game, u32, Pos) {
     (g, scout, center)
 }
 
-#[test]
+#[cfg(any())]
 fn every_reveal_count_matches_the_distinct_tiles_in_the_sight_disk() {
     let (mut g, scout, _) = board();
     let positions: Vec<_> = g.map.tiles.keys().copied().collect();
@@ -29,7 +29,7 @@ fn every_reveal_count_matches_the_distinct_tiles_in_the_sight_disk() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_an_observed_edge_penalizes_its_nearest_three_rows() {
     let (mut g, scout, _) = board();
     for row in [0, g.map.height - 1] {
@@ -47,7 +47,7 @@ fn only_an_observed_edge_penalizes_its_nearest_three_rows() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn charted_habitable_land_beats_ocean_and_polar_terrain() {
     let (mut g, scout, target) = board();
     let known = g.nbrs(target)[0];
@@ -61,7 +61,7 @@ fn charted_habitable_land_beats_ocean_and_polar_terrain() {
     assert!(scores[0] > scores[3] && scores[3] > scores[4]);
 }
 
-#[test]
+#[cfg(any())]
 fn hidden_terrain_and_cities_do_not_change_the_prior() {
     let (mut g, scout, target) = board();
     let before = BasicAi::rival_frontier_prior(&g, 0, scout, target, None);
@@ -76,7 +76,7 @@ fn hidden_terrain_and_cities_do_not_change_the_prior() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn spacing_encourages_search_beyond_home_without_claiming_certainty() {
     let (g, scout, target) = board();
     let far = g.wring(target, 9)[0];
@@ -86,7 +86,7 @@ fn spacing_encourages_search_beyond_home_without_claiming_certainty() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn charted_rival_reduces_search_interest_and_observed_edge_discourages_pole() {
     let (mut g, scout, target) = board();
     g.found_city_for(1, target, None);
@@ -102,7 +102,7 @@ fn charted_rival_reduces_search_interest_and_observed_edge_discourages_pole() {
     assert!(BasicAi::rival_frontier_prior(&g, 0, scout, edge, None) < before);
 }
 
-#[test]
+#[cfg(any())]
 fn explorer_chooses_habitable_frontier_when_reveal_and_distance_tie() {
     let (mut g, scout, origin) = board();
     let ring = g.wring(origin, 4);

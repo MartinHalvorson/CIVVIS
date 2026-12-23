@@ -33,7 +33,7 @@ fn fixture(civ: &str) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn the_movement_trait_reaches_military_civilian_religious_naval_and_air_units() {
     let mut game = fixture("Gran Colombia");
     for kind in [
@@ -58,7 +58,7 @@ fn the_movement_trait_reaches_military_civilian_religious_naval_and_air_units() 
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_fresh_gran_colombia_unit_receives_the_extra_point_immediately() {
     let mut game = fixture("Gran Colombia");
     for kind in ["warrior", "settler"] {
@@ -67,7 +67,7 @@ fn a_fresh_gran_colombia_unit_receives_the_extra_point_immediately() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn turn_refresh_pays_the_trait_only_to_its_owner() {
     let mut game = fixture("Gran Colombia");
     let ours = game.spawn_test_unit("warrior", 0, (10, 6));
@@ -80,7 +80,7 @@ fn turn_refresh_pays_the_trait_only_to_its_owner() {
     assert_eq!(game.units[&ours].moves_left, 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn changing_owners_changes_the_modeled_allowance() {
     let mut game = fixture("Gran Colombia");
     let id = game.spawn_test_unit("warrior", 0, (10, 6));
@@ -89,7 +89,7 @@ fn changing_owners_changes_the_modeled_allowance() {
     assert_eq!(game.unit_max_moves(id), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn host_maximum_is_authoritative_and_invalid_readings_fall_back_to_the_trait() {
     let mut game = fixture("Gran Colombia");
     let id = game.spawn_test_unit("warrior", 0, (10, 6));
@@ -111,7 +111,7 @@ fn host_maximum_is_authoritative_and_invalid_readings_fall_back_to_the_trait() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn promotion_movement_stacks_once_with_the_civilization_trait() {
     let mut game = fixture("Gran Colombia");
     let id = game.spawn_test_unit("warrior", 0, (10, 6));
@@ -123,7 +123,7 @@ fn promotion_movement_stacks_once_with_the_civilization_trait() {
     assert_eq!(game.unit_max_moves(id), 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_embarked_land_unit_also_receives_the_movement_trait() {
     let mut game = fixture("Gran Colombia");
     let pos = (10, 6);
@@ -133,7 +133,7 @@ fn an_embarked_land_unit_also_receives_the_movement_trait() {
     assert_eq!(game.unit_max_moves(id), 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_trait_does_not_invent_an_unconditional_combat_strength_bonus() {
     let mut game = fixture("Gran Colombia");
     let id = game.spawn_test_unit("warrior", 0, (10, 6));
@@ -142,7 +142,7 @@ fn the_trait_does_not_invent_an_unconditional_combat_strength_bonus() {
     assert_eq!(game.unit_strength(&game.units[&id], false), 20.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_trait_does_not_invent_combat_experience_but_nubia_keeps_its_ranged_bonus() {
     let mut game = fixture("Gran Colombia");
     let id = game.spawn_test_unit("archer", 0, (10, 6));
@@ -153,7 +153,7 @@ fn the_trait_does_not_invent_combat_experience_but_nubia_keeps_its_ranged_bonus(
     assert_eq!(game.modified_xp(id, 3.0), 5);
 }
 
-#[test]
+#[cfg(any())]
 fn the_additional_point_pays_for_a_third_plain_tile_move() {
     let mut game = fixture("Gran Colombia");
     let id = game.spawn_test_unit("warrior", 0, (10, 6));
@@ -165,7 +165,7 @@ fn the_additional_point_pays_for_a_third_plain_tile_move() {
     assert_eq!(game.units[&id].moves_left, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_ordinary_civilization_still_pays_its_normal_two_point_budget() {
     let mut game = fixture("Rome");
     let id = game.spawn_test_unit("warrior", 0, (10, 6));

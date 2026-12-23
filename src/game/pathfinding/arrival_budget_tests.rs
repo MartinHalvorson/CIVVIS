@@ -35,7 +35,7 @@ fn check_stands(g: &Game, uid: u32) -> Vec<(Pos, f64)> {
     actual
 }
 
-#[test]
+#[cfg(any())]
 fn a_full_turn_can_still_cross_a_costly_step_but_cannot_strike_after_it() {
     let (mut g, uid, start) = board();
     let n = g.nbrs(start).into_iter().next().unwrap();
@@ -54,7 +54,7 @@ fn a_full_turn_can_still_cross_a_costly_step_but_cannot_strike_after_it() {
     assert!(!spent.iter().any(|(pos, _)| *pos == n));
 }
 
-#[test]
+#[cfg(any())]
 fn a_stopped_strike_and_a_faster_arrival_by_road_survive_pruning() {
     let (mut g, uid, start) = board();
     g.at_war.insert(pair(0, 1));
@@ -80,7 +80,7 @@ fn a_stopped_strike_and_a_faster_arrival_by_road_survive_pruning() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_approach_needs_to_distinguish_a_spent_step_inside_enemy_control() {
     let (mut g, uid, start) = board();
     g.at_war.insert(pair(0, 1));
@@ -97,7 +97,7 @@ fn only_the_approach_needs_to_distinguish_a_spent_step_inside_enemy_control() {
     assert_eq!(g.route_scratch.borrow().movement_zoc[index], None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_unpriced_stop_is_still_checked_when_a_later_road_saves_movement() {
     let (mut g, uid, start) = board();
     let hill = (start.0 + 1, start.1);

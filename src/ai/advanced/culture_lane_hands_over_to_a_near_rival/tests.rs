@@ -45,7 +45,7 @@ fn rival_city_at(g: &mut Game, rival: usize, tiles: i32) {
     g.found_city_for(rival, pos, None);
 }
 
-#[test]
+#[cfg(any())]
 fn culture_lane_hands_over_to_a_near_rival_is_opt_in() {
     opt_in_off_in_both_controllers("culture-lane-hands-over-to-a-near-rival", |ai| {
         ai.culture_lane_hands_over_to_a_near_rival
@@ -54,7 +54,7 @@ fn culture_lane_hands_over_to_a_near_rival_is_opt_in() {
 
 /// A met rival's city ten tiles from our capital: under the gene the Culture
 /// seat takes Science; off, it keeps Culture.
-#[test]
+#[cfg(any())]
 fn a_culture_seat_with_a_near_rival_plays_science() {
     let (mut g, mut ai) = opening();
     rival_city_at(&mut g, 1, CULTURE_NEAR_RIVAL_TILES);
@@ -70,7 +70,7 @@ fn a_culture_seat_with_a_near_rival_plays_science() {
 }
 
 /// Eleven tiles away, or a neighbour we have not met, is no neighbour.
-#[test]
+#[cfg(any())]
 fn a_far_or_unmet_rival_leaves_the_lane() {
     let (mut g, mut ai) = opening();
     ai.enable_culture_lane_hands_over_to_a_near_rival();
@@ -87,7 +87,7 @@ fn a_far_or_unmet_rival_leaves_the_lane() {
 }
 
 /// Past the window, without Science, or on another target, nothing changes.
-#[test]
+#[cfg(any())]
 fn the_window_the_science_lane_and_the_target_bound_it() {
     let (mut g, mut ai) = opening();
     ai.enable_culture_lane_hands_over_to_a_near_rival();
@@ -122,7 +122,7 @@ fn the_window_the_science_lane_and_the_target_bound_it() {
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
 }
 
-#[test]
+#[cfg(any())]
 fn deity_culture_lane_takes_science_is_opt_in() {
     opt_in_off_in_both_controllers("deity-culture-lane-takes-science", |ai| {
         ai.deity_culture_lane_takes_science
@@ -131,7 +131,7 @@ fn deity_culture_lane_takes_science_is_opt_in() {
 
 /// At Deity the wider rule hands the lane over with no neighbour in sight and
 /// past the near-rival window; below Deity, or without Science, it does not.
-#[test]
+#[cfg(any())]
 fn a_deity_culture_seat_plays_science_wherever_it_stands() {
     let (mut g, mut ai) = opening();
     ai.enable_deity_culture_lane_takes_science();

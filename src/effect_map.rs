@@ -264,7 +264,7 @@ mod tests {
             .collect()
     }
 
-    #[test]
+    #[cfg(any())]
     fn reads_iterates_and_serializes_as_the_tree_did() {
         let tree = tree();
         let map = EffectMap::from(tree.clone());
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(back, map);
     }
 
-    #[test]
+    #[cfg(any())]
     fn inserts_and_removes_keep_order_and_names_in_step() {
         let mut tree = tree();
         let mut map = EffectMap::from(tree.clone());

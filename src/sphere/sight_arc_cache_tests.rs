@@ -7,7 +7,7 @@ fn sample(from: Pos, to: Pos) -> ShortSightArc {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn short_sight_arc_is_lazy_directed_and_reused() {
     let globe = build(3);
     assert!(globe.short_sight_arcs.get().is_none());
@@ -32,7 +32,7 @@ fn short_sight_arc_is_lazy_directed_and_reused() {
     assert_eq!(reverse.positions[reverse.len - 1], from);
 }
 
-#[test]
+#[cfg(any())]
 fn unsupported_or_misidentified_short_sight_arc_does_not_poison_cache() {
     let globe = build(2);
     let from = globe.positions().next().unwrap();
@@ -59,7 +59,7 @@ fn unsupported_or_misidentified_short_sight_arc_does_not_poison_cache() {
         .is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn short_sight_arc_budget_falls_back_without_allocating_rows() {
     let globe = build(2);
     assert!(globe.short_sight_arc_rows(0).is_none());

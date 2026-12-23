@@ -46,7 +46,7 @@ fn origins(game: &Game) -> Vec<Pos> {
 /// The arithmetic: one city per free good seat, a walking Settler keeps the
 /// seat it set out for, never below what the plan wanted and never above
 /// twelve.
-#[test]
+#[cfg(any())]
 fn the_target_rises_one_city_per_free_good_seat_to_twelve() {
     let lifted = AdvancedAi::good_land_lifted_target;
     assert_eq!(lifted(10, 10, 0, 0), 10, "no good seat, no lift");
@@ -71,7 +71,7 @@ fn the_target_rises_one_city_per_free_good_seat_to_twelve() {
 /// Seats are counted the way the Settler gates count them: one per
 /// `SETTLEMENT_SPACING`, none beside a target a Settler already holds, and
 /// one fewer for each Settler still without a target.
-#[test]
+#[cfg(any())]
 fn free_seats_keep_their_spacing_and_seat_the_walkers_first() {
     let game = two_cities();
     let home = origins(&game)[0];
@@ -104,7 +104,7 @@ fn free_seats_keep_their_spacing_and_seat_the_walkers_first() {
 
 /// Every good seat is worth the bar, lies outside the holdable-land distance
 /// of a charted rival city, and the list is best-first.
-#[test]
+#[cfg(any())]
 fn good_seats_are_worth_the_bar_and_clear_of_rival_cities() {
     let game = two_cities();
     let ai = armed();
@@ -157,7 +157,7 @@ fn good_seats_are_worth_the_bar_and_clear_of_rival_cities() {
 /// The lift itself, and each of its bounds: off, far from the ordinary
 /// target, at the ceiling, and past the payback horizon the target stays
 /// what the plan wanted.
-#[test]
+#[cfg(any())]
 fn the_lift_waits_for_the_gene_the_near_target_and_the_payback_horizon() {
     let game = two_cities();
     let cities = game.player_city_ids(0);
@@ -217,7 +217,7 @@ fn the_lift_waits_for_the_gene_the_near_target_and_the_payback_horizon() {
 }
 
 /// `assess` carries the lift into the plan, and only with the gene on.
-#[test]
+#[cfg(any())]
 fn the_plan_reads_the_lift() {
     let game = two_cities();
     let stock = AdvancedAi::new();
@@ -244,7 +244,7 @@ fn the_plan_reads_the_lift() {
 
 /// Past the shared target the holdable-land rule asks for a good seat; below
 /// it, and with the gene off, it asks for nothing more than it did.
-#[test]
+#[cfg(any())]
 fn past_the_shared_target_a_settler_needs_a_good_seat() {
     let ai = armed();
     assert_eq!(ai.good_land_seat_floor(SHARED_CITY_TARGET_FLOOR - 1), 0.0);

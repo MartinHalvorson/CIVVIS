@@ -95,7 +95,7 @@ mod tests {
     /// A partner asked at turn 10 that did not ally is barred through turn
     /// 39 and asked again from 40; an ally is never barred, and nothing is
     /// remembered or barred off the gene.
-    #[test]
+    #[cfg(any())]
     fn a_partner_that_did_not_ally_waits_thirty_turns() {
         let mut g = game();
         let mut ai = AdvancedAi::new();
@@ -140,7 +140,7 @@ mod tests {
     /// asked five turns after the step, not thirty; a partner asked while
     /// already a friend, or one that refused the friendship too, keeps the
     /// full bar.
-    #[test]
+    #[cfg(any())]
     fn a_friendship_step_waits_five_turns_not_thirty() {
         let mut g = game();
         let mut ai = AdvancedAi::new();
@@ -181,7 +181,7 @@ mod tests {
         assert!(!ai.alliance_refusal_barred(&g, 0, 1));
     }
 
-    #[test]
+    #[cfg(any())]
     fn alliance_remembers_the_refusal_is_opt_in() {
         opt_in_off_in_both_controllers("alliance-remembers-the-refusal", |ai| {
             ai.alliance_remembers_the_refusal

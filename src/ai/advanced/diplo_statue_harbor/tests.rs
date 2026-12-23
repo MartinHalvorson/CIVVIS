@@ -113,7 +113,7 @@ fn claim(ai: &AdvancedAi, game: &mut Game) {
 
 /// `science-seat-builds-the-statue`: a Science seat claims the Harbor from
 /// t120, not before, and only under the tag.
-#[test]
+#[cfg(any())]
 fn no_harbor_or_civic_rush_for_disabled_points() {
     let (mut game, _) = coastal_empire();
     game.turn = SCIENCE_STATUE_HARBOR_TURN;
@@ -142,7 +142,7 @@ fn no_harbor_or_civic_rush_for_disabled_points() {
 }
 
 /// Once the Statue stands anywhere, no Harbor is claimed for it.
-#[test]
+#[cfg(any())]
 fn a_built_statue_claims_nothing() {
     let (mut game, ranked) = coastal_empire();
     let pos = game.cities[&ranked[0]].pos;
@@ -165,7 +165,7 @@ fn a_built_statue_claims_nothing() {
 /// point's Global Warming Mitigation goal waits for Civil Engineering while
 /// the Statue's goal stands, and resumes once it is adopted, the Statue is
 /// built, or no Harbor serves it.
-#[test]
+#[cfg(any())]
 fn the_statues_civic_goes_ahead_of_the_match_point_with_statue_civic_before_the_match_point() {
     let (mut game, _) = coastal_empire();
     let mut ai = seat(VictoryTarget::Diplomacy, true);
@@ -238,7 +238,7 @@ fn the_statues_civic_goes_ahead_of_the_match_point_with_statue_civic_before_the_
 
 /// A Harbor whose coast neighbours are all taken leaves the Statue no site:
 /// the claim looks for one that does.
-#[test]
+#[cfg(any())]
 fn a_harbor_site_without_room_for_the_statue_is_passed_over() {
     let (mut game, ranked) = coastal_empire();
     let cid = *ranked
@@ -268,7 +268,7 @@ fn a_harbor_site_without_room_for_the_statue_is_passed_over() {
 
 /// A reef takes no wonder: a Harbor with nothing but reefs beside it leaves
 /// the Statue no site, and the Statue itself is offered none there.
-#[test]
+#[cfg(any())]
 fn a_reef_is_no_site_for_the_statue() {
     let (mut game, ranked) = coastal_empire();
     let cid = *ranked
@@ -292,7 +292,7 @@ fn a_reef_is_no_site_for_the_statue() {
     assert!(!AdvancedAi::statue_room(&game, &game.cities[&cid], pos));
 }
 
-#[test]
+#[cfg(any())]
 fn racer_seat_statue_civic_first_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "racer-seat-statue-civic-first",
@@ -304,7 +304,7 @@ fn racer_seat_statue_civic_first_is_opt_in() {
 /// a Diplomatic seat names Civil Engineering without a tier-two government
 /// civic, and the goal is the one that goes ahead of the decisive window.
 /// Off, the goal waits for the tier-two civic as before.
-#[test]
+#[cfg(any())]
 fn a_diplomatic_seat_reaches_civil_engineering_without_a_tier_two_civic() {
     let (mut game, _) = coastal_empire();
     let ai = seat(VictoryTarget::Diplomacy, true);

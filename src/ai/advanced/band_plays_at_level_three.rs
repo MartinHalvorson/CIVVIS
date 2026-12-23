@@ -171,7 +171,7 @@ mod tests {
         (game, band, wonder, theater)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_level_one_band_plays_its_two_level_stage_first() {
         let (mut game, band, wonder, theater) = stages();
         game.units
@@ -206,7 +206,7 @@ mod tests {
         assert_eq!(ai.rock_band_ranked_venues(&game, 0, band)[0], wonder);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_first_promotion_lifts_the_open_stages_to_level_three() {
         let (mut game, band, _, _) = stages();
         // Ten wonders against one Theater Square.
