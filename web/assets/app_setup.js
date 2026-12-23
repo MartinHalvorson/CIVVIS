@@ -3338,6 +3338,135 @@ function wonderPicture(feature, entries, scale) {
   };
 }
 
+// ---- Zoomed in, a lean page stamps a tile's landmark from a picture too
+//
+// Zoomed past what the ground's bake can hold, every tile on the stage is inked
+// by the canvas on every frame: its hill, woods, mine or badge as shapes inside
+// a clip of its own hex, some sixty calls each (docs/VIEWER_SMOOTHNESS.md,
+// "Zoomed in, the landmarks were painted again on every frame").
+//
+// The pictures are the GPU globe's own marks: the same painter, asked again
+// when the same key changes (`planetGpuMapMarkKeys`). The sheet is a grid of
+// equal squares, as large as the zoom asks and as small as it takes for every
+// landmark on the stage to have one, so none is left to be painted by hand.
+// All that are missing are painted before any is stamped: writing to a canvas
+// already drawn from in this frame makes the browser copy it, 16 MB a time.
+const MARK_PICTURE_STEP = 1.25, MARK_REFRESH_MS = 3, MARK_SHEET_SIDE = 2048, MARK_SHEET_IDLE_MS = 8000;
+const markSheet = {
+  canvas: null, context: null, places: new Map(), free: [], next: 0, side: 0, step: 0, asked: NaN,
+  capacity: 0, frame: 0, keys: null, light: {}, usedAt: 0, timer: 0, painted: 0, begun: 0, entries: [], items: [],
+};
+const markPictureSide = step => 2 * (Math.ceil(PLANET_GPU_MAP_MARK_HALF * MARK_PICTURE_STEP ** step) + 1);
+// A new grid for `count` landmarks, of which the largest is `exact` steps.
+function beginMarkSheet(exact, count) {
+  const sheet = markSheet;
+  let step = Math.round(exact), across;
+  for (;; step--) {
+    across = Math.floor(MARK_SHEET_SIDE / markPictureSide(step));
+    if (across * across >= count * 1.15 || step < -12) break;
+  }
+  if (!sheet.canvas) {
+    sheet.canvas = document.createElement("canvas");
+    sheet.canvas.width = sheet.canvas.height = MARK_SHEET_SIDE;
+    sheet.context = sheet.canvas.getContext("2d");
+  }
+  sheet.places.clear(); sheet.free.length = sheet.next = 0;
+  Object.assign(sheet, {step, asked: exact, side: markPictureSide(step), capacity: across * across});
+  sheet.context.setTransform(1, 0, 0, 1, 0, 0);
+  sheet.context.clearRect(0, 0, MARK_SHEET_SIDE, MARK_SHEET_SIDE);
+  sheet.begun++;
+}
+// Eight seconds without a zoomed-in frame and the sheet's memory goes back.
+function markSheetIdle() {
+  const sheet = markSheet, left = sheet.usedAt + MARK_SHEET_IDLE_MS - performance.now();
+  if (left > 0) { sheet.timer = setTimeout(markSheetIdle, left + 50); return; }
+  if (sheet.canvas) sheet.canvas.width = sheet.canvas.height = 1;
+  sheet.places.clear(); sheet.entries.length = sheet.items.length = 0;
+  Object.assign(sheet, {timer: 0, canvas: null, context: null, keys: null, asked: NaN, capacity: 0});
+}
+function paintMarkPicture(item, place, step, context) {
+  const g = markSheet.context, page = cx, {x, y} = place, made = MARK_PICTURE_STEP ** step, side = markPictureSide(step);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(x, y, markSheet.side, markSheet.side);
+  g.save();
+  g.beginPath(); g.rect(x, y, side, side); g.clip();
+  g.setTransform(made, 0, 0, made, x + side / 2, y + side / 2);
+  g.globalAlpha = item.alpha;
+  cx = g;
+  try {
+    drawPlanetStrategicMark(item.tile, item.tileKey, context.cityTiles, context.campSet, context.districtBuildings);
+  } finally { cx = page; g.restore(); }
+  markSheet.painted++;
+  return {x, y, side, half: side / 2 / made, step};
+}
+// What stamps the landmarks of this frame's `cells`: told a cell, it draws the
+// tile's picture. Null when the page is not a lean one.
+function planetMarkStamper(cells, visible, spectator) {
+  if (!leanEffects()) return null;
+  const sheet = markSheet, now = performance.now(), log = Math.log(MARK_PICTURE_STEP);
+  const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
+                 shouldDrawResourceBadges(), spectator, state.view_player ?? ""].join("|");
+  let keys = sheet.keys;
+  if (!keys || keys.state !== state || keys.visible !== visible || keys.about !== about)
+    keys = sheet.keys = {state, visible, about,
+                         ...planetGpuMapMarkKeys({visible, spectator}, keys?.about === about ? keys : null)};
+  const detail = about + "|" + planetGpuMapMarkDetail(sheet.light);
+  const moving = Boolean(PLANET_GPU?.map && planetGpuMapSettling(PLANET_GPU.map));
+  const frame = ++sheet.frame, {entries, items} = sheet;
+  sheet.usedAt = now;
+  if (!sheet.timer) sheet.timer = setTimeout(markSheetIdle, MARK_SHEET_IDLE_MS + 50);
+  let count = 0, largest = 0;
+  for (const entry of cells) {
+    const tileKey = PLANET_GPU_MARK_TILES.get(entry.tile)?.tileKey ?? key(entry.tile.pos);
+    const item = keys.byIndex[keys.indexByKey.get(tileKey)];
+    if (!item || planetCellInradius(entry) < 2) continue;
+    entries[count] = entry; items[count++] = item;
+    largest = Math.max(largest, planetStrategicScale(entry));
+  }
+  if (count) {
+    const exact = Math.log(largest * DPR) / log;
+    // Under a moving zoom the pictures are stretched or shrunk up to twofold.
+    if (count > sheet.capacity || !(Math.abs(exact - sheet.asked) <= (moving ? 3 : .75))) beginMarkSheet(exact, count);
+  }
+  const missing = [];
+  for (let i = 0; i < count; i++) {
+    const item = items[i], old = sheet.places.get(item.tileKey);
+    const step = Math.min(sheet.step, Math.round(Math.log(planetStrategicScale(entries[i]) * DPR) / log));
+    if (old) {
+      old.used = frame;
+      if (old.key === item.markKey && old.detail === detail) {
+        // A tile that nears the edge of the world shrinks; its picture follows
+        // in steps, a few milliseconds a frame, so that it does not sparkle.
+        const off = old.step - step;
+        if (moving ? Math.abs(off) <= 3 : off >= 0 && off <= 2) continue;
+        if (performance.now() - now > MARK_REFRESH_MS) continue;
+      }
+      sheet.places.set(item.tileKey, {...paintMarkPicture(item, old, step, keys.context), key: item.markKey, detail, used: frame});
+    } else missing.push(item, step);
+  }
+  // The tiles that have left the stage give their squares to those that came.
+  if (missing.length / 2 > sheet.free.length + sheet.capacity - sheet.next)
+    for (const [tileKey, picture] of sheet.places)
+      if (picture.used !== frame) { sheet.places.delete(tileKey); sheet.free.push({x: picture.x, y: picture.y}); }
+  const across = Math.floor(MARK_SHEET_SIDE / sheet.side);
+  for (let i = 0; i < missing.length; i += 2) {
+    const item = missing[i];
+    let place = sheet.free.pop();
+    if (!place) { const n = sheet.next++; place = {x: n % across * sheet.side, y: Math.floor(n / across) * sheet.side}; }
+    sheet.places.set(item.tileKey, {...paintMarkPicture(item, place, missing[i + 1], keys.context), key: item.markKey, detail, used: frame});
+  }
+  return (entry, tileKey) => {
+    const picture = sheet.places.get(tileKey);
+    if (picture?.used !== frame) return;                 // bare ground, or a sliver at the edge of the world
+    const {center} = entry, half = picture.half * planetStrategicScale(entry);
+    cx.save();
+    planetPath(cx, entry.points); cx.clip();
+    cx.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
+                 center.x - half, center.y - half, half * 2, half * 2);
+    cx.restore();
+  };
+}
+
 // ---- Active movement tails resolve their planet cells once per turn
 //
 // `state.unit_move_trails` carries up to ~512 routes while only the last

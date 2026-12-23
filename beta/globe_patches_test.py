@@ -890,6 +890,93 @@ assert.ok(Math.abs(draw(trail(1, 17, "a", "b"))[0].alpha - .3) < 1e-9);
 assert.equal(draw(trail(1, 14, "a", "b"), trail(1, 20, "a", "back")).length, 0);
 """)
 
+    def test_zoomed_in_a_landmark_is_painted_once_and_stamped_on_every_frame_after(self):
+        terrain = between(APP, "function drawPlanetStrategicTerrain(", "\n}\n")
+        self.assertIn("planetMarkStamper(cells, visible, spectator)", terrain)
+        self.assertIn("if (stamp) { stamp(entry, tileKey); continue; }", terrain)
+        marks_src = between(APP, "// --- marks", "// The stage as the camera has it now")
+        stamps_src = between(SETUP, "// ---- Zoomed in, a lean page stamps", "// ---- Active movement tails")
+        self.check_js(marks_src + """
+const DPR=1, PLANET_STRATEGIC_INRADIUS=31, PLANET_GPU_MAP_MARK_HALF=36, PLANET_GPU={map:{}},
+      RES_BADGE_DETAIL_SCALE=1, RES_WORD_LABEL_SCALE=2, WORLD_WONDER_LABEL_SCALE=2,
+      SHOW_RESOURCES=true, RESOURCE_DISPLAY="all", SHOW_ARTIFACT_SITES=false;
+let cam={scale:1.2,rot:0}, dragState=null, touchGesture=null, cameraFlight=null, cameraZoom=null, lean=true, cx=null, timers=[], clock=1000;
+performance.now=()=>clock;
+globalThis.setTimeout=(f,ms)=>(timers.push([f,ms]), timers.length);
+const PLANET_GPU_MAP_SETTLE_MS=100, leanEffects=()=>lean, FINE=()=>true, shouldDrawResourceBadges=()=>true,
+      districtBuildingsByTile=()=>new Map(), isNaturalWonder=()=>false, resourceMarkerVisible=()=>false,
+      planetStrategicAlpha=()=>1, hillSeatsLow=()=>false, planetCellInradius=e=>e.inradius,
+      planetStrategicScale=e=>e.inradius/PLANET_STRATEGIC_INRADIUS, planetPath=(c,points)=>c.path(points);
+// What reaches the page, and what reaches the sheet.
+const log=[];
+const surface=name=>({path(p){this.points=p;}, save(){}, restore(){}, beginPath(){}, rect(...r){this.box=r;}, clip(){},
+  clearRect(){}, setTransform(a,b,c,d,e,f){this.at=[a,e,f];}, drawImage(...a){log.push({stamp:a.slice(1), from:a[0], inside:this.points, on:name});}});
+const page=surface("page"), sheets=[];
+globalThis.document={createElement:()=>{const c={getContext:()=>c.context, context:surface("sheet")}; sheets.push(c); return c;}};
+cx=page;
+function drawPlanetStrategicMark(t, tileKey) { assert.notEqual(cx, page); log.push({paint:tileKey, at:cx.at, box:cx.box}); }
+""" + stamps_src + """
+let tiles=Array.from({length:900}, (_,i)=>({pos:[i,0], terrain:"grass", hills:i%3>0}));
+const world=()=>{state={seed:1, turn:(state?.turn||0)+1, camps:[], cities:[], active_disasters:[], map:{tiles}};};
+state=null; world();
+const VISIBLE=new Set();
+// A frame of the globe over tiles `from` to `to`, each `inradius` across.
+function draw(from, to, inradius=40) {
+  log.length=0; clock+=16;
+  const cells=[]; for (let i=from;i<to;i++) cells.push({tile:tiles[i], inradius, center:{x:i*10,y:50}, points:["hex", i]});
+  const stamp=planetMarkStamper(cells, VISIBLE, true);
+  for (const c of cells) stamp(c, key(c.tile.pos));
+  assert.equal(cx, page);
+  const stamps=log.filter(o=>o.stamp), paints=log.filter(o=>o.paint);
+  // Bare ground gets nothing; every landmark its own hex, from the sheet, in its own place.
+  assert.deepEqual(stamps.map(o=>o.inside[1]), cells.filter(c=>c.tile.hills).map(c=>c.tile.pos[0]));
+  for (const o of stamps) { assert.equal(o.on, "page"); assert.equal(o.from, markSheet.canvas); }
+  assert.equal(new Set(stamps.map(o=>o.stamp[0]+","+o.stamp[1])).size, stamps.length);
+  for (const {stamp:[x,y,w,h]} of stamps) assert.ok(x>=0 && y>=0 && w===h && x+w<=MARK_SHEET_SIDE && y+h<=MARK_SHEET_SIDE);
+  // All the painting comes before any stamp, or the browser copies the sheet.
+  if (paints.length) assert.ok(log.findLastIndex(o=>o.paint) < log.findIndex(o=>o.stamp));
+  return {stamps, paints:paints.map(o=>o.paint), all:paints};
+}
+const full=draw(0, 300); assert.equal(markSheet.step, 1);
+assert.equal(full.paints.length, 200);
+// The picture's middle is the painter's origin, and lands on the tile's middle at the tile's own size.
+for (const [i,o] of full.stamps.entries()) {
+  const [x,y,w,,dx,dy,dw]=o.stamp, {at:[k,e,f]}=full.all[i], tile=o.inside[1];
+  assert.deepEqual([e,f], [x+w/2, y+w/2]);
+  assert.ok(Math.abs(dx+dw/2-tile*10)<1e-9 && Math.abs(dy+dw/2-50)<1e-9);
+  assert.ok(Math.abs(dw/w*k-40/31)<1e-9 && dw>=2*PLANET_GPU_MAP_MARK_HALF*40/31);
+}
+assert.deepEqual(draw(0, 300).paints, []);
+// A turn paints what changed on the map, and not what no painter reads.
+tiles=tiles.map((t,i)=>i===4 ? {...t, improvement:"farm"} : i<40 ? {...t, appeal:9, yields:[3]} : t); world();
+assert.deepEqual(draw(0, 300).paints, [key([4,0])]);
+// The globe turns: the tiles that come take the squares of those that went, on the same sheet.
+for (let from=30; from<=600; from+=30) assert.equal(draw(from, from+300).paints.length, 20);
+assert.equal(markSheet.begun, 1); assert.equal(sheets.length, 1);
+// More landmarks than there is room for at this size: smaller pictures, one for each still.
+draw(0, 900); assert.equal(markSheet.begun, 2); assert.ok(markSheet.capacity >= 600 && markSheet.step === 0);
+assert.deepEqual(draw(0, 900).paints, []);
+// A zoom stretches what there is, and is painted sharp when it stops.
+draw(0, 90, 31); const begun=markSheet.begun; cameraZoom={};
+for (const r of [36, 42, 50]) assert.deepEqual(draw(0, 90, r).paints, []);
+cameraZoom=null; clock+=200; assert.equal(draw(0, 90, 50).paints.length, 60); assert.equal(markSheet.begun, begun+1);
+assert.deepEqual(draw(0, 90, 50).paints, []);
+// Towards the edge of the world a tile shrinks, and its picture is made again before it sparkles.
+assert.deepEqual(draw(0, 90, 49).paints, []);
+const cells=[{tile:tiles[1], inradius:50, center:{x:0,y:0}, points:["hex",1]}, {tile:tiles[2], inradius:12, center:{x:0,y:0}, points:["hex",2]}];
+log.length=0; planetMarkStamper(cells, VISIBLE, true); assert.deepEqual(log.filter(o=>o.paint).map(o=>o.paint), [key([2,0])]);
+// A sliver is left bare, as it always was.
+log.length=0; const sliver={tile:tiles[1], inradius:1.5, center:{x:0,y:0}, points:["hex",1]};
+planetMarkStamper([sliver], VISIBLE, true)(sliver, key([1,0])); assert.equal(log.length, 0);
+// Out of sight for eight seconds, the sheet's memory goes back; the next look makes another.
+const canvas=markSheet.canvas; assert.equal(canvas.width, 2048);
+timers.pop()[0](); assert.equal(markSheet.canvas, canvas);
+clock+=9000; timers.pop()[0](); assert.equal(canvas.width, 1); assert.equal(markSheet.canvas, null);
+assert.equal(draw(0, 300).paints.length, 200); assert.equal(sheets.length, 2);
+// Full effects: painted on the page, as ever.
+lean=false; assert.equal(planetMarkStamper(cells, VISIBLE, true), null);
+""")
+
     def test_a_wonder_is_painted_once_and_stamped_on_every_frame_after(self):
         setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
         sheet = between(setup, "const CITY_BADGE_SHEET_SIDE", "function cityBadgeStamp(")
