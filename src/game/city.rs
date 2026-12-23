@@ -818,6 +818,7 @@ struct CivCityYields {
     city_science: f64,
     city_culture: f64,
     city_faith: f64,
+    science_pct: f64,
     happy_science_pct: f64,
     happy_production_pct: f64,
     has_platos_republic: bool,
@@ -1696,6 +1697,9 @@ impl WorkedYieldTables {
                         any = true;
                     } else if key == names.city_faith {
                         c.city_faith = value;
+                        any = true;
+                    } else if key == names.science_pct {
+                        c.science_pct = value;
                         any = true;
                     } else if key == names.happy_science_pct {
                         c.happy_science_pct = value;
@@ -7799,6 +7803,7 @@ impl Game {
         }
         // A civilization whose signature ability is a flat yield in every city
         // pays it here, once per city, alongside the policy that does the same.
+        let mut civ_science_pct = 0.0;
         let mut happy_science = 0.0;
         let mut happy_production = 0.0;
         let mut civ_platos_republic = false;
@@ -7811,6 +7816,7 @@ impl Game {
                 ys.science += cy.city_science;
                 ys.culture += cy.city_culture;
                 ys.faith += cy.city_faith;
+                civ_science_pct = cy.science_pct;
                 happy_science = cy.happy_science_pct;
                 happy_production = cy.happy_production_pct;
                 civ_platos_republic = cy.has_platos_republic;
@@ -8096,6 +8102,7 @@ impl Game {
         // then +10% at Ecstatic. Like every other city-yield modifier, these
         // are terms in Civ VI's one additive percentage sum, not a chained
         // multiplier over the ordinary +10% / +20% Happiness bonus.
+        pct.science += civ_science_pct;
         if happy_science != 0.0 || happy_production != 0.0 {
             let scottish_happiness = self.scottish_enlightenment_happiness_scale(city);
             pct.science += scottish_happiness * happy_science;

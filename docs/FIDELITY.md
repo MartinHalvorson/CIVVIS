@@ -552,6 +552,28 @@ That gap has a cost on the record: #2049 read the compiled cache directly to
 get around this, bypassing the ruleset refusal, and shipped Vanilla belief
 values as Gathering Storm. #2050 retracted them the next day.
 
+## Babylon: a Eureka is the technology (2026-12-23)
+
+`TRAIT_CIVILIZATION_BABYLON` adjusts the technology boost by 100 and every
+city's Science by -50%. Until now `data/civs.json` paid Babylon an invented +1
+Science a city, and nothing else.
+
+A Eureka completes its technology on the spot (`Game::learn_from_eureka`), and
+it does not wait for the prerequisites. That is what the host does: over 67
+logged runs a rival Babylon gained 101 technologies, 32 of them with a
+prerequisite still unknown (Computers on turn 93, Electricity on 109, in
+`civvis-20261222T113401Z-cont1`), against 8 of 880 for every other rival.
+Inspirations stay ordinary, and Science already spent on the technology goes to
+the next one.
+
+Hammurabi's `TRAIT_LEADER_HAMMURABI` is `Game::first_district_gift`: the first
+district of each specialty brings the cheapest building it can hold now; the
+Government Plaza and every other kind bring an Envoy.
+
+Two readings are the shipped text's and not yet seen on the host: that spent
+Science carries over, and that a Eureka from a hut, a spy or a Great Scientist
+is worth the whole technology like any other.
+
 ## The Great Person roster
 
 `data/great_people.json` holds **148 of Gathering Storm's 212 individuals**
