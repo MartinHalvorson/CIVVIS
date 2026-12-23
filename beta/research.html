@@ -936,7 +936,7 @@
                 <button type="button" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
                 <button type="button" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
                 <button type="button" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
-                <button type="button" data-window="all" aria-pressed="false">Every game</button>
+                <button type="button" data-window="all" aria-pressed="false">All</button>
               </div>
             </div>
           </header>
@@ -1022,7 +1022,9 @@
             <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              Every game that ended in a victory, by the turn it ended on and the victory that ended it.
+              Games that ended in a victory, by the turn they ended on and the victory that ended them.
+              Self-play&#8217;s turns are a sample: one timed hour of games in about every six since Dec 9, and whole tournament batches up to Nov 24.
+              Its endings by the victories allowed count the batches in full.
               Both kinds of game are six players on a Continents map at Online speed, 250 turns.
               A column is the share of the games counted that ended in its span of turns.
               The games against Civilization VI&#8217;s own AI are shown one level at a time, Lv 4 Prince to Lv 8 Deity, by the slider over them,
@@ -1436,9 +1438,10 @@
         : fmt(s.games) + " of " + fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + pct(s.games / s.w.games) + medText;
       // Self-play's count of games stands out in big white type, its days
       // after it as before (operator 2026-11-24: "hightlight the civvis self
-      // play game count in the chart. 13k is a very solid number").
+      // play game count in the chart. 13k is a very solid number"). It is
+      // "sampled": the chart under it counts ten times as many games.
       if (s && chart.kind === "self_play") {
-        tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " · " + days(s.w));
+        tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " sampled · " + days(s.w));
         if (onlyVictory) tally.append(" · " + NAMES[onlyVictory] + " " + fmt(s.games) + " (" + pct(s.games / s.w.games) + ")");
         if (s.med != null) tally.append(" · med t" + s.med);
       }
