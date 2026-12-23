@@ -945,6 +945,42 @@ fn enter_the_prophet_race_2_waits_for_a_feasible_commitment() {
     );
 }
 
+/// With every victory open the wonder claim brings the Prophet race with it:
+/// only a founder may build the Mahabodhi Temple.
+#[test]
+fn a_diplomat_races_for_a_prophet_where_diplomacy_settles_the_game() {
+    let mut game = Game::new_full(4, 34, 20, 76_108, 120, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let capital = game.player_city_ids(0)[0];
+    let anchor = game.cities[&capital].pos;
+    found_nearby_test_city(&mut game, 0, anchor);
+    let diplomacy = Some(VictoryTarget::Diplomacy);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    assert!(!ai.prophet_race_enterable_for(&game, 0, diplomacy));
+    ai.enable_diplo_seat_wonder_claim();
+    assert!(!ai.enter_the_prophet_race_2, "the rule needs no other gene");
+    assert!(ai.prophet_race_enterable_for(&game, 0, diplomacy));
+    for other in [
+        None,
+        Some(VictoryTarget::Science),
+        Some(VictoryTarget::Culture),
+    ] {
+        assert!(!ai.prophet_race_enabled_for(&game, other), "{other:?}");
+    }
+
+    let mut closed = game.clone();
+    closed.victory_conditions.diplomatic = false;
+    assert!(!ai.prophet_race_enabled_for(&closed, diplomacy));
+    let duel = Game::new_full(2, 34, 20, 76_108, 120, 0, false);
+    assert!(!ai.prophet_race_enabled_for(&duel, diplomacy));
+}
+
 #[test]
 fn conquest_and_score_do_not_start_a_defensive_prophet_race_when_religious_victory_is_off() {
     let mut game = Game::new_full(4, 34, 20, 76_108, 120, 0, false);
@@ -1007,7 +1043,7 @@ fn an_explicit_science_seat_stays_out_of_the_prophet_race() {
     let mut treated = AdvancedAi::targeting(VictoryTarget::Science);
     treated.enable_enter_the_prophet_race_2();
 
-    assert!(!treated.prophet_race_enabled_for(Some(VictoryTarget::Science)));
+    assert!(!treated.prophet_race_enabled_for(&game, Some(VictoryTarget::Science)));
     treated.advanced_research(&mut game, 0, &plan);
     assert_ne!(
         game.players[0].research.as_deref(),
