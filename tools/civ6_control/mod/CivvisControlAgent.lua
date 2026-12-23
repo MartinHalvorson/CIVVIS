@@ -32509,6 +32509,28 @@ local function applyOrders(player, pid, turn, rows)
 			end
 		end
 	end
+	-- A trade can occupy the leader screen until our turn ends. In
+	-- civvis-t12-20261220T082237Z t111 the sale to 3 opened first and
+	-- the peace with 1 closed unasked. Give the first major peace the
+	-- first session, ahead of independent purchases and sales only.
+	-- Unit orders (including concerts) have already had their turn.
+	if cfg.CivvisDecides == true and cfg.Hotseat ~= true and cfg.DealSessions == true
+			and not CivvisTrade.disabled then
+		local trades;
+		for index, row in ipairs(rows) do
+			if not ordered[index] then
+				local other = tonumber(row.subject);
+				if other == nil then break; end
+				if row.kind == "peace" and trades and not trades[other]
+						and try(function() return Players[other]:IsMajor(); end, false) == true then
+					runOrder(index, row);
+				end
+				if row.kind ~= "buy" and row.kind ~= "sell" then break; end
+				trades = trades or {};
+				trades[other] = true;
+			end
+		end
+	end
 	for index, row in ipairs(rows) do
 		if not ordered[index] then runOrder(index, row); end
 	end
