@@ -367,12 +367,12 @@ class Ledger(unittest.TestCase):
         # across M5 Max cores to 1 game per second").
         every = next(entry for entry in entries if entry["key"] == "all_cores")
         self.assertRegex(every["rate"], r"^\d+(\.\d+)? games/s$")
-        self.assertRegex(every["goal"], r"^goal 1 game/s, 18,000x(: met \d\d-\d\d)?$")
+        self.assertRegex(every["goal"], r"^goal 1 game/s, 18,000x(: met [A-Z][a-z]{2} \d{1,2})?$")
         self.assertEqual(": met" in every["goal"], every["multiplier"] / base >= 1)
         # One game on one core is no amortized time, and its goal is a
         # game's time.
         alone = next(entry for entry in entries if entry["key"] == "self_play")
-        self.assertRegex(alone["goal"], r"^goal 10 s, 1,800x(: met \d\d-\d\d)?$")
+        self.assertRegex(alone["goal"], r"^goal 10 s, 1,800x(: met [A-Z][a-z]{2} \d{1,2})?$")
         self.assertEqual(": met" in alone["goal"], alone["seconds"] <= 10)
         # The page takes the lead from the slot and words the second
         # measure to match.
@@ -828,7 +828,7 @@ class TheHour(unittest.TestCase):
         deity["beside"] = {"of": "self_play", "ratio": 0.8, "taken": "2026-11-30", "from": "Timed on one build."}
         row = {row["key"]: row for row in self.shown(speedup_timeline.worked)["games"]}["deity_sim"]
         self.assertEqual((row["time"], row["times"], row["was"], row["taken"], row["worked"], row["sum"]),
-                         ("4 s", "4,500x", "600x on 11-22", "2026-12-04", True, "18,000 s ÷ 4 s"))
+                         ("4 s", "4,500x", "600x on Nov 22", "2026-12-04", True, "18,000 s ÷ 4 s"))
         self.assertIn("0.8 times a self-play game's 5 s, its newest reading. Timed on one build.", row["from"])
         # One timed since is what it is.
         deity["readings"].append({"taken": "2026-12-09", "seconds": 3, "from": "twelve games on one core"})
@@ -838,10 +838,10 @@ class TheHour(unittest.TestCase):
     def test_a_goal_that_was_met_says_the_day_it_first_was(self):
         stops = {stop["key"]: stop for stop in self.shown(speedup_timeline.timeline)["stops"]}
         # Not the day of the record: the first full hour under the goal.
-        self.assertEqual(stops["self_play"]["goal"], "goal 10 s, 1,800x: met 12-03")
-        self.assertRegex(stops["all_cores"]["goal"], r": met 12-03$")
+        self.assertEqual(stops["self_play"]["goal"], "goal 10 s, 1,800x: met Dec 3")
+        self.assertRegex(stops["all_cores"]["goal"], r": met Dec 3$")
         rows = {row["key"]: row for row in self.shown(speedup_timeline.worked)["games"]}
-        self.assertEqual(rows["self_play"]["goal"], "10 s, 1,800x: met 12-03")
+        self.assertEqual(rows["self_play"]["goal"], "10 s, 1,800x: met Dec 3")
         met = {row["key"]: row.get("met") for row in self.shown(speedup_timeline.history)["rows"]}
         self.assertEqual((met["self_play"], met["all_cores"]), ("2026-12-03", "2026-12-03"))
         # The page words it on the chart's goal line.
@@ -966,17 +966,17 @@ class Following(unittest.TestCase):
         stops = {stop["key"]: stop for stop in shown["stops"]}
         self.assertEqual([stop["key"] for stop in shown["stops"]], ["hand", "self_play", "all_cores"])
         self.assertEqual((stops["self_play"]["time"], stops["self_play"]["times"]), ("20 s", "900x"))
-        self.assertEqual(stops["self_play"]["was"], "450x on 11-22")
+        self.assertEqual(stops["self_play"]["was"], "450x on Nov 22")
         self.assertEqual(stops["self_play"]["goal"], "goal 10 s, 1,800x")
         self.assertEqual(stops["self_play"]["taken"], "12-01")
         self.assertEqual((stops["all_cores"]["time"], stops["all_cores"]["times"]), ("2 s", "9,000x"))
-        self.assertEqual(stops["all_cores"]["was"], "5,400x on 11-22")
+        self.assertEqual(stops["all_cores"]["was"], "5,400x on Nov 22")
         self.assertEqual(stops["all_cores"]["goal"], "goal 1 s, 18,000x")
         self.assertIn("30 games a minute", stops["all_cores"]["from"])
         # A stop with one reading has not moved, and one with no goal has none.
         self.assertNotIn("was", stops["hand"])
         self.assertNotIn("goal", stops["hand"])
-        self.assertEqual((shown["speedup"], shown["fastest"], shown["was"]), ("9,000x", "all_cores", "5,400x on 11-22"))
+        self.assertEqual((shown["speedup"], shown["fastest"], shown["was"]), ("9,000x", "all_cores", "5,400x on Nov 22"))
         self.assertEqual(shown["goals"], [{"key": "million", "times": "1,000,000x", "multiplier": 1000000, "time": "18 ms", "at": 1.0, "side": "above"}])
         # The line runs by tenfolds from 1x at one end to the goal at the other.
         self.assertEqual([tick["times"] for tick in shown["ticks"]],
@@ -1203,7 +1203,7 @@ class Worked(unittest.TestCase):
         # The newest reading is the one shown, with its goal and where the
         # stop started, and the day in full for the page to word.
         self.assertEqual((self_play["time"], self_play["an_hour"], self_play["times"], self_play["sum"]), ("60 s", "60", "300x", "18,000 s ÷ 60 s"))
-        self.assertEqual((self_play["goal"], self_play["was"], self_play["taken"]), ("10 s, 1,800x", "200x on 11-22", "2026-12-01"))
+        self.assertEqual((self_play["goal"], self_play["was"], self_play["taken"]), ("10 s, 1,800x", "200x on Nov 22", "2026-12-01"))
         self.assertEqual(self_play["from"], "twelve games on one core")
         self.assertNotIn("goal", control)
         self.assertNotIn("was", control)
@@ -1798,7 +1798,7 @@ class History(unittest.TestCase):
         self.assertIn("400 games", stop["from"])
         self.assertIn("A tenth took under 7 min and a tenth over 11.5 min", stop["from"])
         # It moved from the reading written down, and both pages say so.
-        self.assertEqual(stop["was"], "24x on 11-22")
+        self.assertEqual(stop["was"], "24x on Nov 22")
         self.assertEqual(next(row for row in tables["games"] if row["key"] == "control")["times"], "36x")
         # Its chart is the record's days, and its pace is first week to last.
         row = next(row for row in charts["rows"] if row["key"] == "control")

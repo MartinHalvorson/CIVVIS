@@ -10643,12 +10643,6 @@ const TOMORROW_STYLE = `
      They stood in a column beside the tracker from 2026-11-26 ("move the
      menu with quick deals and other stuff inside, to the left of the victory
      tracker"). */
-  /* The standings open short here (\`measureTurnPlateNeed\`, below), so the
-     turn box is shorter than what it lists. Its rows down to the turn count
-     keep their own height rather than giving way (the age, which hides its
-     overflow, would fold to nothing and the turn's numeral ride up over it),
-     and the box's own edge covers the rest. */
-  html.tomorrow #playerhud .victory-turn > :not(.turn-settings) { min-height: min-content; }
 `;
 
 const tomorrow = {

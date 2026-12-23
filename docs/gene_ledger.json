@@ -139,7 +139,6 @@
       "defence-holds-under-fire",
       "defend-force-holds-the-city-2",
       "defenders-keep-the-city-in-reach",
-      "deity-culture-lane-takes-science",
       "delegated-settler-asks-the-walker",
       "denial-charts-the-racer",
       "denial-needs-a-road",
@@ -3250,11 +3249,6 @@
         6,
         17
       ],
-      "nusantara-reads-the-coast": [
-        1,
-        7,
-        3
-      ],
       "nusantara-settles-the-shore": [
         10,
         0,
@@ -5448,7 +5442,6 @@
       "never-an-empty-queue-2": "on",
       "no-city-limit": "off",
       "nuclear-goal-needs-a-launcher": "off",
-      "nusantara-reads-the-coast": "on",
       "nusantara-settles-the-shore": "off",
       "objective-board": "off",
       "one-launch-pad": "off",
@@ -6961,7 +6954,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261223T060705Z-3963 continuous result was built from clean 0a1054d3e9103f33c967925bb2ea4683f6c829d4. #8755 removed nusantara-reads-the-coast, which it prices: the engine now pays Indonesia's Coast adjacency itself, so the gene would have counted it twice. Its row is history."
     },
     {
       "path": "docs/gene_screens/2026-12-23-standard-continuous-60000-total-seats-20261222T190258Z-c887.json",
@@ -7008,7 +7002,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261222T190258Z-c887 continuous result was built from clean 528d9fbdb0826d5481f03506021136e9210431fc. #8755 removed nusantara-reads-the-coast, which it prices: the engine now pays Indonesia's Coast adjacency itself, so the gene would have counted it twice. Its row is history."
     },
     {
       "path": "docs/gene_screens/2026-12-23-standard-continuous-60000-total-seats-20261223T034140Z-8e1f.json",
@@ -7055,7 +7050,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261223T034140Z-8e1f continuous result was built from clean 1de910a8fc9ad5f90efa592b78a7cca55af4663c. #8755 removed nusantara-reads-the-coast, which it prices: the engine now pays Indonesia's Coast adjacency itself, so the gene would have counted it twice. Its row is history."
     }
   ],
   "counts": {

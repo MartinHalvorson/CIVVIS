@@ -6092,49 +6092,6 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         }
         format!("{:+.0}%", 100.0 * (ours - theirs) / theirs)
     };
-    // ★★★★★ A DRIFT THAT CANNOT NAME ITS OWN CAUSE GETS RE-INVESTIGATED FOREVER.
-    //
-    // The single largest term is known, expected, and has nothing to do with the
-    // reconstruction being wrong: **CIVVIS's civilization abilities are not
-    // Civilization VI's**. `data/civs.json` gives eleven civs a flat
-    // `city_science` and many more a flat `city_culture`/`city_gold` — Arabia's
-    // entry reads "House of Wisdom: +1 science and +1 faith in every city", where
-    // the real ability is a Madrasa/religion effect granting no flat per-city
-    // yield. So a mirrored seat plays a different civilization from the one the
-    // game dealt, by exactly `effect x cities`.
-    //
-    // Measured on run civvis-20260802T064240Z (Arabia, 4-5 cities): science ran
-    // **+18% median** while culture sat at **-0%** — the palace double-pay having
-    // been fixed — and the absolute gap was +3.2 to +3.6 against `city_science: 1`
-    // across four cities. That is the whole residual.
-    //
-    // ⚠ Reported, NOT silently subtracted. The gap is real: CIVVIS is planning on
-    // yields the game will not pay it, and hiding that would be the same class of
-    // error as the instruments this file exists to repair. What changes is that a
-    // reader can now tell the KNOWN offset from a NEW defect at a glance, which is
-    // the difference between a number and a shrug.
-    //
-    // Fixing the underlying data moves `Rules::source_fingerprint`, which only the
-    // pin in `src/rules/tests.rs` reads (checked 2026-11-29, #6141: no ledger or tool
-    // refuses a game on it). Until the data is fixed, this line is how the cost
-    // stays visible.
-    let cities = game.cities.values().filter(|city| city.owner == 0).count() as f64;
-    let civ_science = game.civ_effect(0, "city_science") * cities;
-    let civ_culture = game.civ_effect(0, "city_culture") * cities;
-    let attributed = if civ_science > 0.0 || civ_culture > 0.0 {
-        format!(
-            "; of which civ ability {} accounts for science {:+.1} culture {:+.1} over {} cities",
-            game.players
-                .get(0)
-                .map(|player| player.civ.as_str())
-                .unwrap_or("?"),
-            civ_science,
-            civ_culture,
-            cities as u32,
-        )
-    } else {
-        String::new()
-    };
     // Omitted rather than printed as 0.0/x when no city reported a figure, so an
     // older mod is silent here instead of claiming a 100% drift.
     let production_part = match host_production.filter(|value| *value > 0.0) {
@@ -6147,7 +6104,7 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         None => String::new(),
     };
     Some(format!(
-        "economy civ6/civvis science {:.1}/{:.1} {} culture {:.1}/{:.1} {}{}{}{}{}",
+        "economy civ6/civvis science {:.1}/{:.1} {} culture {:.1}/{:.1} {}{}{}{}",
         science_host,
         science,
         pct(science, science_host),
@@ -6155,7 +6112,6 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         culture,
         pct(culture, culture_host),
         production_part,
-        attributed,
         host_amenity_report(state),
         host_envoy_report(state),
     ))

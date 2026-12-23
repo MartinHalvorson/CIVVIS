@@ -113,9 +113,7 @@ impl AdvancedAi {
     /// What a first Campus site yields, the measure the site picker ranks by.
     fn first_campus_site_yield(g: &Game, campus: &Item) -> Option<f64> {
         match campus {
-            Item::District { district, pos } => {
-                Some(g.district_site_yields(*district, *pos).total())
-            }
+            Item::District { district, pos } => Some(g.district_yields(*district, *pos).total()),
             _ => None,
         }
     }

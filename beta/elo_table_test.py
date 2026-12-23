@@ -916,9 +916,9 @@ class Drawn(unittest.TestCase):
             self.pages[page, "four"] = path.as_uri()
             self.scored("four", 1280, page)
             for column, says in (
-                    ("continents6_no_diplo", "JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller are too close to call."),
-                    ("continents6", "JackOfAllTrades leads the CIVVIS strategies, but all three others are too close to call."),
-                    ("pangaea2_domination", "JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
+                    ("continents6_no_diplo", "With Diplomatic off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller are too close to call."),
+                    ("continents6", "With every victory on, JackOfAllTrades leads the CIVVIS strategies, but all three others are too close to call."),
+                    ("pangaea2_domination", "In the 2P duel, JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
                 self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
                 self.assertEqual(self.dev.evaluate("document.querySelector('[data-fair-sub] b').textContent"), says, page)
 
@@ -1030,18 +1030,18 @@ class Drawn(unittest.TestCase):
         self.assertIn("no official game leads to Lv 4 Prince yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         # The mods' games are among them, and it says so.
-        self.assertEqual(read["sub"], "HolyRoller is clearly ahead of MoonshotMaven. "
+        self.assertEqual(read["sub"], "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven. "
                                       "Lv 4 Prince is 1000 in every column. Rated from 270 games in Civilization VI over the last 30 days, "
                                       "against the Firaxis AI and AI mods.")
         # Before it, which strategy leads the column it is ranked by, and
         # whether the games can tell: the medals cannot say, nor can the ±,
         # which is measured from Prince.
         lead = "(() => { const b = document.querySelector('[data-fair-sub] b'); return b && b.textContent; })()"
-        self.assertEqual(self.dev.evaluate(lead), "HolyRoller is clearly ahead of MoonshotMaven.")
+        self.assertEqual(self.dev.evaluate(lead), "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven.")
         self.assertTrue(read["titles"][1][4].endswith("\n170 behind HolyRoller: over the 150 that luck could make"), read["titles"][1][4])
         self.assertNotIn("behind", read["titles"][0][4])
-        for column, says in (("continents6", "MoonshotMaven leads the CIVVIS strategies, but HolyRoller is too close to call."),
-                             ("pangaea2_domination", None), ("continents6_no_diplo", "HolyRoller is clearly ahead of MoonshotMaven.")):
+        for column, says in (("continents6", "With every victory on, MoonshotMaven leads the CIVVIS strategies, but HolyRoller is too close to call."),
+                             ("pangaea2_domination", None), ("continents6_no_diplo", "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven.")):
             self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
             self.assertEqual(self.dev.evaluate(lead), says, column)
         # Not of self-play, whose error is its own, nor with no strategy listed.
