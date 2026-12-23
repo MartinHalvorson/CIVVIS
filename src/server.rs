@@ -3056,13 +3056,20 @@ impl Session {
         self.name_human_players(&mut o);
         // Your own road to a win is yours to read. A rival's would be priced
         // off the production and research the fog is keeping from you, so
-        // its row stays a dash here.
-        if let Some(eta) = victory_eta_json(&self.game, 0) {
-            if let Some(me) = o["players"]
-                .as_array_mut()
-                .and_then(|players| players.iter_mut().find(|p| p["id"] == json!(0)))
-            {
-                me["victory_eta"] = eta;
+        // its row stays a dash here, until it wins: the result screen names
+        // the winner to everybody, and its row says the same.
+        let winners = self.game.winning_players();
+        if let Some(players) = o["players"].as_array_mut() {
+            for player in players {
+                let Some(id) = player["id"].as_u64().map(|id| id as usize) else {
+                    continue;
+                };
+                if id != 0 && !winners.contains(&id) {
+                    continue;
+                }
+                if let Some(eta) = victory_eta_json(&self.game, id) {
+                    player["victory_eta"] = eta;
+                }
             }
         }
         o["spectate"] = json!(false);
@@ -4231,7 +4238,15 @@ fn held_frame(token: &str) -> Option<SpectatorFrame> {
 /// army able to take a capital — is left out rather than guessed at, so a
 /// seat with no such road at all sends an empty list. Ties keep the victory
 /// order the forecaster lists them in.
+///
+/// A winner has nothing left to estimate: once the game is won, every
+/// civilization credited with it reads the victory it won, at 0 turns, and
+/// that alone. The forecaster prices a board and does not know the game is
+/// over, so asked anyway it put more turns on a victory already declared.
 fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
+    if game.winning_players().contains(&pid) {
+        return Some(json!([[game.victory_type.as_deref()?, 0]]));
+    }
     let seat = game.players.get(pid)?;
     if seat.is_minor || seat.is_barbarian || !seat.alive {
         return None;

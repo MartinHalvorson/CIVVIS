@@ -59,6 +59,7 @@ One JSON object on one line.
 | `asked` | The minutes it was asked to watch. Readings from before 2026-11-25 have none. |
 | `games`, `games_an_hour` | The games finished, and that count scaled to an hour. |
 | `p` | A game's wall-clock seconds at the 10th, 50th and 90th percentile, nearest rank. They include time a worker was held by the governor, so they are long on a busy machine. |
+| `spans` | From 2026-12-23: the same games counted by how long they took, forty spans of time to a tenfold: span `i` is 10^(i/40) seconds up to 10^((i+1)/40). |
 | `cpu_a_turn`, `cpu_a_game` | The middle game's processor seconds for one turn and for the whole game, by the game thread's own clock (`cpu_secs`). The machine's load does not stretch these. |
 | `turns` | The middle game's length. |
 | `workers`, `running`, `cores` | The tournament's workers, how many were running, and the cores they were given. |
@@ -116,7 +117,7 @@ Three rules follow.
 - **The page takes no game time from an hour with fewer than five games.**
   `beta/self_play_hours.py` calls such an hour `thin` (`MIN_GAMES`). It keeps
   the hour, its count, its rate and its conditions, and leaves `p`,
-  `cpu_a_turn`, `cpu_a_game` and `turns` empty. The 20:00Z line stays on the
+  `spans`, `cpu_a_turn`, `cpu_a_game` and `turns` empty. The 20:00Z line stays on the
   ledger as it was written and is read this way.
 - **The page leads with the best `full` hour.** An hour is full when the
   workers kept at least half of the processors busy and finished a hundred
