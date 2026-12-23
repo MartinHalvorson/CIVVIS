@@ -820,10 +820,10 @@
       // hardest of theirs. The gap between their lines does not say: a level
       // is placed by its games at our agents' self-play ratings of the day,
       // and on 2026-12-23 HolyRoller stood "at least 45 above" Deity by it,
-      // or 23 below with the same games read at that day's ratings. The agent
-      // is rated in Civilization VI too, from its own games against the
-      // levels (`firaxis.agents`), and that is the figure that answers: its
-      // margin holds the levels' already, and a gap inside it settles nothing.
+      // or 23 below with the same games read at that day's ratings. The table
+      // above rates both in Civilization VI itself, and its record says how
+      // well the distance between them is known (`hardest`): far better than
+      // either's from Lv 4 Prince, and a gap inside it settles nothing.
       const newest = (line) => line.points[line.points.length - 1];
       const ours = lines.filter((l) => l.agent).sort((a, b) => newest(b).elo - newest(a).elo)[0];
       const theirs = lines.filter((l) => !l.agent).sort((a, b) => Number(b.key.slice(2)) - Number(a.key.slice(2)))[0];
@@ -831,12 +831,16 @@
       say.textContent = "";
       say.hidden = !ours || !theirs || !!newest(theirs).bound;
       if (!say.hidden) {
-        const met = ((firaxis && firaxis.agents) || []).find((a) => a.id === ours.key), real = met && met.now && !met.now.bound ? met.now : null;
+        const table = data.scoreboard || {}, column = side === "on" ? "continents6" : "continents6_no_diplo";
+        const row = (kind, is) => ((table.rows || []).find((r) => r.kind === kind && !(kind === "agent" && r.cheat) && is(r)) || { elo: {} }).elo[column];
+        const hardest = ((table.columns || []).find((c) => c.key === column) || {}).hardest;
+        const real = row("agent", (r) => r.id === ours.key), deity = row("level", (r) => "lv" + r.level === theirs.key);
+        const known = hardest && "lv" + hardest.level === theirs.key ? hardest.margins[ours.key] : 0;
         const who = ours.name + ", our best by self-play, ";
-        if (real) {
-          const gap = Math.round(real.elo) - Math.round(newest(theirs).elo), margin = Math.round(Number(real.margin) || 0);
+        if (known && real && deity && !real.bound && !deity.bound) {
+          const gap = Math.round(real.elo) - Math.round(deity.elo), margin = known;
           say.append(el("b", "", who + "is " + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above " : " below ") : "level with ") + theirs.short + " in Civilization VI itself."),
-            Math.abs(gap) > margin ? " That is clear of its \u00b1" + count(margin) + " margin." : " Its margin there is \u00b1" + count(margin) + ", so either could be the stronger.");
+            Math.abs(gap) > margin ? " That is clear of its \u00b1" + count(margin) + " margin." : " The gap is known to \u00b1" + count(margin) + ", so either could be the stronger.");
         } else {
           say.append(el("b", "", who + "has too few games in Civilization VI to be set against " + theirs.short + "."));
         }

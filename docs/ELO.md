@@ -589,11 +589,65 @@ and the levels together from the benchmark games of the last 30 days, on the
 benchmark's model (our seat wins against `k` AIs rated `r` with probability
 `s / (s + k·10^(r/400))`), with Lv 4 Prince held at 1000: Civilization VI
 hands its own AI no bonus there, and every other figure is measured from it.
-Each other player gets the usual imaginary pair, one game won and one lost,
-here against a player at 1000. A category with no game against Prince in the
+What the fit takes for granted before a game is read is below ("Levels climb
+in steps"). A category with no game against Prince in the
 window has no figures, because nothing in it can be measured from Prince:
 6P Continents with the Diplomatic and the Religious victory off had never met
 Prince on 2026-12-07. Home's scoreboard, below, is read from it.
+
+**Levels climb in steps.** Until 2026-12-23 each player here had the usual
+imaginary pair, one game won and one lost against a player at 1000, and
+nothing else: Lv 7 Immortal's games said nothing of Lv 8 Deity, and every
+margin was about ±370, because each is a distance to Prince, which has won one
+of its 103 games against us. But the levels are one AI given one more helping
+of the same bonuses each time (`data/difficulties.json`), and the fit now knows
+it (`elo_page.kin`). An AI at a level is Prince and a step for each level over
+it, the steps alike and not the same; a mod is that ladder moved by an amount
+of its own; our strategies are a group. How much a step is worth, and how far
+our strategies stand from the AIs, is left open for the games to say. Each
+category is still rated from its own games alone.
+
+On the games to 2026-12-22 (2,135 tables):
+
+| | One pair each | Steps |
+|---|---|---|
+| Typical margin of a Firaxis level | ±371 | ±223 |
+| of a CIVVIS strategy | ±377 | ±266 |
+| of a mod at a level | ±442 | ±315 |
+| Tables held out ten ways, log loss (lower is better) | 750 | 711 |
+
+A narrower margin is worth nothing if it is wrong, so it was tried where the
+answer was known. With every game against one level of one category hidden, the
+fit was asked how many of them the AI had won, for each of the twenty: 19 of
+the 20 answers lay inside its 95% range (the miss is Lv 5 King with the
+Diplomatic and Religious victories off, which won 1 of 10 where 2 to 9 were
+foretold).
+
+It leans on the levels climbing. On 60 made-up seasons each, with the same
+tables played, its 95% margins held the truth this often:
+
+| Where the truth | Levels | Strategies | Mods |
+|---|---|---|---|
+| climbs in steps like the ladder's | 98% | 97% | 98% |
+| climbs in much less even steps | 92% | 93% | 90% |
+| is the old figures, which in one category had King 102 below Prince | 51% | 68% | 74% |
+
+So if the levels did not climb, these margins would be too narrow. The games say
+they do: on the real ones the new fit foretells held-out tables 39 points
+better than the old, where the first kind of season gives 29 to 47 and the last
+never gave more than 23 in 40.
+
+The settings (`KIN`) are wider than the likeliest on those games, so that the
+margins err to the wide side; that costs 2 of the 41 points gained. They are
+fixed, so that a figure moves because a game was played. A person's rating has
+no relations to lean on and is placed as before, and a category with few games
+has wider margins than it had, for nothing now says its players are near 1000.
+
+What is left is the distance to Prince that every figure shares, and only games
+near Prince make that smaller: about 100 more in a six-player category, most of
+them against Prince, would take its typical margin from about ±230 to ±160. How two
+players stand to each other is known far better than either margin, and the
+table and the graph say so where it matters (`lead`, `hardest`).
 
 **One table on every page.** Home, Tournaments and ELO Rankings show the same
 table, from one source (operator 2026-12-23: "we should use the format of the
