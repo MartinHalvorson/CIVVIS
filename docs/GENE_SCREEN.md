@@ -319,9 +319,15 @@ Divine Spark, so it was ours for nothing:
 On 120 fresh paired Deity maps a lane, our seat now holds 0.40 (Religion) and
 0.58 (Science) fewer cities at t40, and makes 2.3 and 3.9 less Production. Its
 wins do not move clearly (38 to 44, z 1.1, and 108 to 103, z -1.2). Rows from
-before and after are not comparable. In every simulated field the chairs also
-take Fertility Rites early, and our seat is left with God of the Sea; live, it
-gets Fertility Rites and its free Builder in 76 of 103 games.
+before and after are not comparable.
+
+**Rival chairs ask for Fertility Rites last since 2026-12-23**
+(`AdvancedAi::set_rival_leaves_fertility_rites`; `oldguard`,
+`firaxis-faithful` and the RHAI fields). RHAI weighs that pantheon at 1 to 3 in
+every strategy, and in 72 live games at Emperor and above a rival held it in 3.
+Our seat took it, with its free Builder, in 57. The chairs asked for it second
+or third, which left our seat with God of the Sea. Rows from before and after
+are not comparable.
 
 **War is what costs the seat its games here.** On Science seats with Diplomatic
 closed it wins 26% with no war pace (77 of 300), 14% at pace 100 (28 of 200), 11% at 200,
