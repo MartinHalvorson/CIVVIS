@@ -535,8 +535,8 @@ pixels, 1,011 are then more than 16 levels from the canvas's, and none more
 than 64.
 
 What is drawn on the page's own canvas is above the overlay. So the wash of
-land changing hands now passes over a unit it used to pass under. A lens never
-meets it: the GPU globe declines one.
+land changing hands now passes over a unit it used to pass under. (No lens
+met it then; Political and Government do since they are on the GPU globe.)
 
 ### The natural wonders are in the overlay too (2026-12-22)
 
