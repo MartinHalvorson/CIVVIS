@@ -520,6 +520,41 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(elo_page.fit_tables([(seats, ("level", 8))] + tables[:6], prince)[1], tables[:6])
         self.assertIsNone(elo_page.fit_tables([([(holy, 1), (("level", 8), 5)], holy)], prince))
 
+    def test_how_far_apart_two_players_stand_has_an_error_of_its_own(self):
+        # Two of ours meet Deity often and Prince seldom: where they stand
+        # from Prince is known badly, and from each other well.
+        prince, deity = ("level", 4), ("level", 8)
+        holy, moon = ("agent", "holy", 0), ("agent", "moonshot", 0)
+        tables = [([(holy, 1), (deity, 5)], holy if k < 100 else deity) for k in range(300)]
+        tables += [([(moon, 1), (deity, 5)], moon if k < 60 else deity) for k in range(300)]
+        tables += [([(holy, 1), (prince, 5)], holy if k < 9 else prince) for k in range(10)]
+        apart: dict = {}
+        ratings, _ = elo_page.fit_tables(tables, prince, apart=apart)
+        between = elo_page.MARGIN_Z * apart[holy, moon]
+        self.assertLess(between, 80)
+        self.assertGreater(min(ratings[holy][1], ratings[moon][1]), 250)
+        # It is the margin of one were the other the baseline, and with the
+        # baseline it is the margin on the page.
+        from_moon, _ = elo_page.fit_tables(tables, moon)
+        self.assertAlmostEqual(between, from_moon[holy][1], places=6)
+        self.assertAlmostEqual(ratings[holy][0] - ratings[moon][0], from_moon[holy][0] - 1000, places=6)
+        self.assertAlmostEqual(elo_page.MARGIN_Z * apart[prince, holy], ratings[holy][1], places=6)
+        # The leader, and the gap each other strategy has to show: 95% over
+        # all of them, so with one other it is the plain margin.
+        self.assertEqual(elo_page.leading(ratings, apart), {"id": "holy", "gaps": {"moonshot": round(between)}})
+        third = ("agent", "swing", 0)
+        tables += [([(third, 1), (deity, 5)], third if k < 3 else deity) for k in range(10)]
+        # Neither a strategy given bonuses nor one the game cannot test leads.
+        tables += [([(player, 1), (deity, 5)], player) for player in (("agent", "holy", 2), ("agent", "ByTheBook", 0)) for _ in range(9)]
+        apart.clear()
+        ratings, _ = elo_page.fit_tables(tables, prince, apart=apart)
+        lead = elo_page.leading(ratings, apart)
+        self.assertEqual((lead["id"], sorted(lead["gaps"])), ("holy", ["moonshot", "swing"]))
+        self.assertAlmostEqual(lead["gaps"]["moonshot"], 2.2414 * apart[holy, moon], delta=0.51)
+        self.assertGreater(lead["gaps"]["swing"], 2 * lead["gaps"]["moonshot"])
+        self.assertIsNone(elo_page.leading({prince: (1000.0, 0.0), holy: (1500.0, 90.0)}, apart))
+        self.assertIsNone(elo_page.leading(ratings, {}))
+
     def test_one_seat_against_k_of_another_is_the_fit_the_benchmark_always_had(self):
         # 1 / (1 + k * 10^((them - us) / 400)): a seat that wins 2 in 7
         # against five Princes stands 400 log10(2) over them.
