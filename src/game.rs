@@ -740,6 +740,9 @@ mod national_park_tests;
 mod belief_runtime_tests;
 
 #[cfg(test)]
+mod one_time_yields_tests;
+
+#[cfg(test)]
 mod religion_belief_count_tests;
 
 #[cfg(test)]
@@ -8996,8 +8999,12 @@ const RULE_HOT_GP_STRAT_ROUTE: u16 = 1 << 8;
 const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
 const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
-const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 =
-    RULE_HOT_GP_LIBRARY | RULE_HOT_GP_UNIVERSITY | RULE_HOT_GP_RESEARCH_LAB | RULE_HOT_GP_WORKSHOP;
+const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
+const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
+    | RULE_HOT_GP_UNIVERSITY
+    | RULE_HOT_GP_RESEARCH_LAB
+    | RULE_HOT_GP_WORKSHOP
+    | RULE_HOT_GP_FACTORY;
 const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
     | RULE_HOT_GP_BUILDING_YIELD_MASK
     | RULE_HOT_GP_STRAT_ROUTE
@@ -9031,6 +9038,7 @@ fn rule_hot_bit(key: &str) -> u16 {
                     b"university_science" => RULE_HOT_GP_UNIVERSITY,
                     b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
+                    b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold" => RULE_HOT_GP_STRAT_ROUTE,
                     _ => 0,
                 }
@@ -9165,7 +9173,8 @@ impl Counters {
     }
 
     /// True if any Great Person building-yield bonus counter (`library_science`,
-    /// `university_science`, `research_lab_science`, `workshop_culture`) may exist.
+    /// `university_science`, `research_lab_science`, `workshop_culture`,
+    /// `factory_production`) may exist.
     #[inline]
     pub(crate) fn has_gp_building_yield_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_GP_BUILDING_YIELD_MASK) != 0
@@ -10045,6 +10054,13 @@ pub enum Action {
         unit: u32,
         city: u32,
     },
+    /// Move an idle Trader to another of this player's cities, whatever the
+    /// distance, for the rest of its turn: Civilization VI's
+    /// `UNITOPERATION_TELEPORT_TO_CITY`.
+    TransferTrader {
+        unit: u32,
+        city: u32,
+    },
     SendEnvoy {
         player: usize,
     },
@@ -10208,6 +10224,7 @@ impl Action {
                 | Action::SlotPolicy { .. }
                 | Action::UnslotPolicy { .. }
                 | Action::TradeRoute { .. }
+                | Action::TransferTrader { .. }
                 | Action::SendEnvoy { .. }
                 | Action::LevyMilitary { .. }
                 | Action::RecruitGreatPerson { .. }
@@ -11067,6 +11084,9 @@ pub struct HostMirror {
     /// Exact host trade-route capacity for mirrored seats. Native games derive
     /// this from their own infrastructure and leave the map empty.
     pub observed_trade_capacity: Arc<BTreeMap<usize, i64>>,
+    /// Own Spy limit reported by the live host, including leader bonuses.
+    /// Only the mirrored player (seat zero) has an observation.
+    pub observed_spy_capacity: Option<i64>,
     /// Exact Firaxis leader type for mirrored seats. CIVVIS models one leader
     /// per civilization, while Civ VI can seat alternates and personas; keeping
     /// the host type separate preserves identity without claiming their rules
@@ -12268,6 +12288,8 @@ struct GameSer {
     observed_strategic_income_adjustments: BTreeMap<usize, BTreeMap<Name, f64>>,
     #[serde(default)]
     observed_trade_capacity: BTreeMap<usize, i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observed_spy_capacity: Option<i64>,
     #[serde(default)]
     observed_leader_types: BTreeMap<usize, String>,
     #[serde(default)]
@@ -12578,6 +12600,7 @@ impl From<GameSer> for Game {
                     s.observed_strategic_income_adjustments,
                 ),
                 observed_trade_capacity: Arc::new(s.observed_trade_capacity),
+                observed_spy_capacity: s.observed_spy_capacity,
                 observed_leader_types: Arc::new(s.observed_leader_types),
                 observed_yield_adjustments: Arc::new(s.observed_yield_adjustments),
                 observed_public_empire_stats: Arc::new(s.observed_public_empire_stats),
@@ -12833,6 +12856,7 @@ impl From<Game> for GameSer {
                 host.observed_strategic_income_adjustments,
             ),
             observed_trade_capacity: Arc::unwrap_or_clone(host.observed_trade_capacity),
+            observed_spy_capacity: host.observed_spy_capacity,
             observed_leader_types: Arc::unwrap_or_clone(host.observed_leader_types),
             observed_yield_adjustments: Arc::unwrap_or_clone(host.observed_yield_adjustments),
             observed_public_empire_stats: Arc::unwrap_or_clone(host.observed_public_empire_stats),
@@ -13417,6 +13441,7 @@ impl Game {
                 observed_city_faiths: Arc::new(BTreeMap::new()),
                 observed_strategic_income_adjustments: Arc::new(BTreeMap::new()),
                 observed_trade_capacity: Arc::new(BTreeMap::new()),
+                observed_spy_capacity: None,
                 observed_leader_types: Arc::new(BTreeMap::new()),
                 observed_yield_adjustments: Arc::new(BTreeMap::new()),
                 observed_public_empire_stats: Arc::new(BTreeMap::new()),
@@ -15250,6 +15275,7 @@ impl Game {
 
     pub fn war_weariness_multiplier(&self, pid: usize, home_territory: bool) -> f64 {
         let reduction = self.policy_effect(pid, crate::name!("war_weariness_reduction_pct"))
+            + self.great_person_bonus(pid, "great_person:war_weariness_reduction_pct")
             + self.gov_effects(pid).war_weariness_reduction_pct
             + if home_territory {
                 self.policy_effect(pid, crate::name!("home_war_weariness_reduction_pct"))
@@ -16701,13 +16727,18 @@ impl Game {
                             / 100.0;
                     }
                 }
-                if spec.promotion_class == "naval_ranged" && !player.counters.is_empty() {
-                    bonus += player
-                        .counters
-                        .get("great_person:naval_ranged_production_pct")
-                        .copied()
-                        .unwrap_or(0) as f64
-                        / 100.0;
+                if spec.class == "military" && !player.counters.is_empty() {
+                    let of = |key: &str| self.great_person_bonus(pid, key) / 100.0;
+                    bonus += of("great_person:military_unit_production_pct");
+                    match spec.promotion_class.as_str() {
+                        "naval_ranged" => {
+                            bonus += of("great_person:naval_ranged_production_pct");
+                        }
+                        "naval_raider" => {
+                            bonus += of("great_person:naval_raider_production_pct");
+                        }
+                        _ => {}
+                    }
                 }
                 if (spec.domain.as_deref() == Some("sea") || unit == "settler")
                     && !city.districts.is_empty()
@@ -17047,11 +17078,24 @@ impl Game {
                 let mut pct = self.civ_effect(pid, crate::name!("unit_production_pct"));
                 if unit == "settler" {
                     pct += self.civ_effect(pid, crate::name!("settler_production_pct"));
+                } else if unit == "military_engineer" {
+                    pct += self.civ_effect(pid, crate::name!("military_engineer_production_pct"));
                 }
                 pct
             }
-            Some(Item::Building { .. }) => {
-                let pct = self.civ_effect(pid, crate::name!("building_production_pct"));
+            Some(Item::Building { building }) => {
+                let mut pct = self.civ_effect(pid, crate::name!("building_production_pct"));
+                let industrial =
+                    self.civ_effect(pid, crate::name!("industrial_zone_building_production_pct"));
+                if industrial != 0.0
+                    && self.rules.buildings[building]
+                        .district
+                        .is_some_and(|district| {
+                            self.district_is_family(district, crate::name!("industrial_zone"))
+                        })
+                {
+                    pct += industrial;
+                }
                 if pct != 0.0 && self.owns_civ_unique(pid, "Mali") {
                     building_rate += pct / 100.0;
                     0.0

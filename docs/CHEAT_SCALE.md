@@ -223,7 +223,7 @@ also join each other's wars):
 | Part | Set from |
 | --- | --- |
 | Army: a chair short of the live army upgrades, buys and trains soldiers (`rival_army`) | the live rivals' mean army by turn, 33 games |
-| Assaults on our cities (`RHAI_RATES`) | 35 live games; odds x2.5, so that as many strikes land as live |
+| Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×2.5 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
 | Joint wars: 35% to join a war just opened on us (`JOINS`) | 1.48 rivals at war with us on a live war turn, 1.15 before |
 | +3 Combat Strength | RHAI's extra level of Diplomatic Visibility |
@@ -249,14 +249,39 @@ of 12-20..22 against RHAI v5.222:
 Seeds 905531000+ (tuned) and 905541000+ (fresh). The live sample is small: its
 64% is good to about 8 points either way.
 
-Still off: the chairs hold about half as many cities as live rivals from turn 50
-and make over half again as much Science, sail no ships at our cities (22% of
-the live strikes on them), and win too late.
+The chairs hold about half as many cities as live rivals from turn 50,
+make over half again as much Science and win too late. **Ships account for
+too few of their attacks on cities.** Use this field with care
+when judging coastal settlements, fleets or garrisons.
+
+Count each attack by another major on one of our city centers, including
+repeat shots. Through turn 100 the 35 live games had 12.9 attacks per game
+by land and air combined. The two simulator samples had 25.9 and 31.8. All three
+samples used six players, Small Continents and Online speed at Deity.
+
+| Sample | Naval attacks / all attacks through turn 100 | Games with one by turn 100 | Naval attacks / all attacks over the game |
+| --- | ---: | ---: | ---: |
+| Live RHAI v5, Dec 20–22 | 122 / 574 | 17 / 35 | 434 / 1,226 |
+| Religion, Diplomacy off, seeds 87427000–29 | 19 / 796 | 2 / 30 | 19 / 1,187 |
+| Science, Diplomacy and Religion off, seeds 87362000–29 | 23 / 978 | 5 / 30 | 44 / 1,665 |
+
+The two simulator samples use different maps and victory settings. Their
+counts describe the field and do not estimate the effect of a target.
+The full-game totals also depend on when a game ends.
+
+In the measured seat's `chair_tactics`, sum both elements of each
+`naval share of city strikes` pair across games before dividing. The first
+counts attacks by sea units and the second counts attacks with a known
+domain. The keys ending in `through turn 60` and `through turn 100` include
+the named turn. Check `city strikes with known domain` for coverage. A unit
+created and lost within one turn can leave only its ID in the log. The
+older land-unit measures still use their own visibility and war filters.
 
 ### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
 
-**Use this field for a rule about friendship, delegations or deterrence**
-(2026-12-23). In the two fields above a denouncement moves a rival's war odds by
+**Use this field for a rule about friendship, delegations or deterrence, not for
+early defence** (2026-12-23). Its first war comes too late; `rhai-5-live` times
+that better. In the two fields above a denouncement moves a rival's war odds by
 x1.27, no rival ever denounces our seat, and friendships are dealt by turn
 whatever our seat does. `rhai-5-moods` is `rhai-5-live` with those three
 replaced. It takes the same flags, but `--rival-war-pace 100`: 100 is the live
@@ -277,7 +302,7 @@ The friendship, delegation, garrison and wall rules that wait for that reading
 run here; on every other simulated board they are idle.
 
 Deity, 6p Continents, the live seat's genome, 100 fresh maps (seeds 906200000+)
-an arm, against 34 live Deity games:
+an arm, against 34 live Deity games, 27 of which the fit used:
 
 | | Live | `rhai-5-live` | `rhai-5-moods` |
 | --- | ---: | ---: | ---: |
@@ -290,14 +315,29 @@ an arm, against 34 live Deity games:
 | Seat alive at turn 100 | 67% | 69% | 73% |
 | Eliminated in the end | 59% | 78% | 63% |
 
+Against only the live games held back from the fit:
+
+| | Live Deity (7) | Live Emperor+ (16) | `rhai-5-live` | `rhai-5-moods` |
+| --- | ---: | ---: | ---: | ---: |
+| At war by turn 45 | 71% | 56% | 53% | 20% |
+| At war by turn 60 | 86% | 75% | 63% | 45% |
+| Median first war | t36 | t41 | t44 | t64 |
+| Wars on our seat by turn 100 | 2.29 | 1.81 | 2.39 | 1.57 |
+| Cities lost by turn 100 | 2.29 | 1.69 | 1.53 | 1.54 |
+
+The seven Deity games are among the 16. The first three rows put `rhai-5-moods`
+outside the 95% range of both live groups, and `rhai-5-live` inside it; the last
+two rows separate neither field from live.
+
 `friendship-asks-the-neutral` on and off, the same 40 maps: friends within three
 turns of 37 of 151 contacts and 7 of 142 (25% and 5%). Live with it on: 14 of 72
 (19%); off: 4% in the games fitted, 11% in those held back.
 
 Still off:
 
-- The first war comes about 17 turns late, and there are fewer by turn 100. Our
-  seat meets fewer rivals early than it does live, and more of them befriend it.
+- The first war comes 17 turns late against all 34 games and 24 to 28 against
+  those held back, and there are fewer by turn 100. Our seat meets about half as
+  many rivals before turn 30 as it does live, and more of them befriend it.
 - Too many friends: 22% of rival-turns in t31-60 and 37% in t61-100. The live
   games where our seat asks Neutral rivals had 4% and 20% (18 games).
 - The chairs stand closer when they declare: 5 or more fighters in sight of one

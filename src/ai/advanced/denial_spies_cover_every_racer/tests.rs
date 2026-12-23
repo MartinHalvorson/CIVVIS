@@ -519,3 +519,92 @@ fn a_lone_spy_leaves_its_co_leader_only_for_one_ahead_in_progress() {
         "level on progress: Science alone does not move it"
     );
 }
+
+#[test]
+fn public_space_progress_does_not_make_an_unseen_city_a_post() {
+    let mut g = board();
+    race(
+        &mut g,
+        [(INDIA, 3, 500.0), (PERSIA, 2, 400.0), (SCYTHIA, 2, 300.0)],
+    );
+    for cid in g.player_city_ids(INDIA) {
+        g.players[0].explored.remove(&g.cities[&cid].pos);
+    }
+    let ai = covers();
+    assert_eq!(
+        ai.racer_cover_co_leaders(&g, &racers()),
+        [INDIA, PERSIA, SCYTHIA]
+    );
+    // Both assignments must come from the denial rule, even if the
+    // generic assignment scorer would also have found one of these cities.
+    assert_eq!(posts(ai, &mut g, 2), [Some(PERSIA), Some(SCYTHIA)]);
+    assert_eq!(g.players[0].counters.get("racer_spy_posts"), Some(&2));
+}
+
+#[test]
+fn a_lone_spy_can_skip_an_unreachable_leader_without_leaving_a_disrupt() {
+    let mut g = board();
+    race(
+        &mut g,
+        [(INDIA, 3, 500.0), (PERSIA, 3, 400.0), (SCYTHIA, 2, 300.0)],
+    );
+    let home = g.player_city_ids(SCYTHIA)[0];
+    let spy = idle_spy(&mut g, home);
+    let city = g.player_city_ids(PERSIA)[0];
+    let other = g.player_city_ids(INDIA)[0];
+    let ranked = [INDIA, PERSIA, SCYTHIA];
+    let target = |legal: &[Action]| {
+        AdvancedAi::racer_cover_target(&g, spy, Some(INDIA), &ranked, legal, &BTreeSet::new())
+    };
+    assert_eq!(target(&[]), Some(INDIA), "the preliminary patience check");
+    let away = Action::AssignSpy { spy, city };
+    let wrong = Action::AssignSpy {
+        spy: spy + 1,
+        city: other,
+    };
+    assert_eq!(target(std::slice::from_ref(&wrong)), Some(SCYTHIA));
+    assert_eq!(target(&[wrong, away.clone()]), Some(PERSIA));
+    let disrupt = Action::SpyMission {
+        spy,
+        mission: "disrupt_rocketry".into(),
+        target: g.cities[&home].pos,
+    };
+    assert_eq!(target(&[away, disrupt]), Some(SCYTHIA));
+}
+
+#[test]
+fn a_spare_spy_skips_full_posts_and_distinguishes_captives_from_holders() {
+    let mut g = board();
+    let home = g.player_city_ids(0)[0];
+    let spy = idle_spy(&mut g, home);
+    let a = g.player_city_ids(INDIA);
+    let b = g.player_city_ids(PERSIA);
+    // The only known Indian post is already reserved. Persia has
+    // a second post that becomes available after a capture.
+    g.players[0].explored.remove(&g.cities[&a[0]].pos);
+    Arc::make_mut(&mut g.host_inbound_spy_posts).insert(a[1]);
+    idle_spy(&mut g, b[0]);
+    let captive = idle_spy(&mut g, b[1]);
+    let target = |g: &Game| {
+        AdvancedAi::racer_cover_target(
+            g,
+            spy,
+            Some(INDIA),
+            &[INDIA, PERSIA],
+            &g.legal_spy_actions(0, spy),
+            &BTreeSet::new(),
+        )
+    };
+    assert_eq!(
+        target(&g),
+        Some(INDIA),
+        "no free post retains the usual ranking"
+    );
+    g.spies.get_mut(&captive).unwrap().captured_by = Some(PERSIA);
+    assert_eq!(target(&g), Some(PERSIA));
+    Arc::make_mut(&mut g.host_inbound_spy_posts).clear();
+    let guard = idle_spy(&mut g, a[1]);
+    assert_eq!(target(&g), Some(PERSIA), "the Indian post is now held");
+    g.spies.get_mut(&guard).unwrap().captured_by = Some(INDIA);
+    assert_eq!(target(&g), Some(INDIA));
+}

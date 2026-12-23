@@ -2395,7 +2395,9 @@ CivvisRivalAi = function(turn)
 		for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
 			local history = try(function() return Players[id]:GetProperty(own .. "History1"); end, nil);
 			local stage = type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
-			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered }; end
+			-- The last order of the mod's that failed ("74: could not go to war: ...").
+			local fault = try(function() return Players[id]:GetProperty(own .. "Fault1"); end, nil);
+			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered, Fault = fault }; end
 		end
 	end
 	if type(data) ~= "table" then return nil; end
@@ -2407,6 +2409,7 @@ CivvisRivalAi = function(turn)
 			out[tostring(id)] = {
 				strategy = type(strategy) == "string" and strategy or nil,
 				refreshed = type(refreshed) == "number" and refreshed or nil,
+				fault = type(row.Fault) == "string" and row.Fault or nil,
 			};
 			any = true;
 		end
@@ -16118,32 +16121,29 @@ CivvisOnDealSessionClosed = function(sessionID)
 end;
 
 -- ★★ OPT-IN (`LuxuryQuoteProposals`, off unless set): A LUXURY'S PRICE IS
--- PROPOSED BACK, AS AN OPEN BORDERS OR GREAT WORK QUOTE IS. 58 live Lv 8
--- Deity Science games from 2026-11-19 02:01Z answered 598 `LUXURY_ANY` asks:
--- 277 closed (every one ACCEPTED, none costing us Gold), and 159 of the 324
--- declined came back REJECTED with the rival's price on OUR side of the deal
--- (`ours` "RESOURCES:22=1x30,GOLD=4x30", `theirs` "RESOURCES:25=1x30"), 140
--- of them inside our own ceiling (median 77 Gold-equivalent against 205). We
--- walked away from all of them, while 58-60% of our cities ran the −10%
--- amenity penalty from turn 100. This lets `CivvisOnIncomingDeal` take such
--- an answer through the quote lifecycle the Great Work and Open Borders asks
--- already use (317 re-proposals since 2026-11-15, every one answered ADJUSTED
--- in the same instant and closed). It decides only WHICH asks qualify; every
--- guard of that lifecycle still applies: REJECTED, the luxury alone on their
--- side, our offered spares (or fewer) plus Gold on ours, a price above zero
--- and inside the ceiling, equal working deals, no proposal while the engine
--- holds one, and one proposal per ask.
+-- TAKEN, AS AN OPEN BORDERS OR GREAT WORK QUOTE IS. 58 live Lv 8 Deity Science
+-- games from 2026-11-19 02:01Z answered 598 `LUXURY_ANY` asks: 277 closed
+-- (every one ACCEPTED, none costing us Gold), and 159 of the 324 declined came
+-- back REJECTED with the rival's price on OUR side of the deal (`ours`
+-- "RESOURCES:22=1x30,GOLD=4x30", `theirs` "RESOURCES:25=1x30"), 140 of them
+-- inside our own ceiling (median 77 Gold-equivalent against 205). We walked
+-- away from all of them, while 58-60% of our cities ran the −10% amenity
+-- penalty from turn 100. This lets `CivvisOnIncomingDeal` wait for the quote
+-- behind such an answer, as it does for Great Works and Open Borders. (The
+-- name is from the first version, which proposed the price back: that bought 48
+-- of the 87 luxuries whose Gold can be read from 2026-12-15 to 12-22 twice.)
+-- It decides only WHICH asks qualify; every guard still applies: REJECTED, the
+-- luxury alone on their side, our offered spares (or fewer) plus Gold on ours,
+-- a price above zero and inside the ceiling, and equal working deals.
 --   A luxury ask is a `RESOURCES:` want that is not a strategic block
 -- (`pending.strategic`) and carries no cash bid; the rival may add nothing of
 -- its own (`worth`), which on a swap is not counted as foreign.
 --   ⚠ THE TWO RESOURCE STALLS ARE A DIFFERENT ANSWER. Native 131031Z (an
--- Aluminum barter) and 135842Z (ten Iron) re-proposed a REJECTED deal the
+-- Aluminum barter) and 135842Z (ten Iron) proposed back a REJECTED deal the
 -- rival had NOT priced (`pay` 0: the equalizer failed), received that
 -- EQUALIZE's late EQUALIZE_FAILED and closed the session over the core's
--- pending proposal. `pay > 0` keeps unpriced answers out, the quote is copied,
--- never changed (135842Z added Gold to it), and a late EQUALIZE_FAILED that
--- finds the engine still holding our proposal waits for its verdict or the
--- answer hold instead of closing under it.
+-- pending proposal. `pay > 0` keeps unpriced answers out and nothing is
+-- proposed, so no engine deal is left behind a close.
 CivvisTrade.luxuryQuote = function(pending, worth)
 	return cfg.LuxuryQuoteProposals == true and type(pending.want) == "string"
 		and string.find(pending.want, "^RESOURCES:") ~= nil
@@ -18004,11 +18004,25 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	local withinBudget = buying and pay <= (pending.ceiling or 0)
 		and (pending.gold_cap == nil or payGold <= pending.gold_cap)
 		and (pending.gpt_cap == nil or payGpt <= pending.gpt_cap);
+	-- ★ ACCEPTED TO A DEAL WE PROPOSED IS THE END OF IT, NOT AN OFFER. The shipped
+	-- screen leaves the deal and sends nothing: Base/Assets/UI/
+	-- DiplomacyActionView.lua:2559 `elseif (kStatement.RespondingToDealAction ~=
+	-- DealProposalAction.EQUALIZE and ... statementSubTypeName == "AI_ACCEPT_DEAL"`.
+	-- Only the answer to an EQUALIZE leaves the player to accept
+	-- (DiplomacyDealView.lua:562). All 7 cash bids rivals accepted from
+	-- 2026-12-15 to 12-22 delivered their Iron. In 5 the Gold had already left
+	-- when this ran, so taking the price off the treasury again logged a paid deal
+	-- as declined; in civvis-t12-20261220T232724Z t51 it had not, and our own
+	-- ACCEPTED bought the ten Iron a second time (80 Gold for 20).
+	local finished = buying and pending.cash_bid_requested == true
+		and action == DealProposalAction.ACCEPTED;
 	if withinBudget and pending.cash_bid_requested then
-		local cash = try(function() return Players[pid]:GetTreasury():GetGoldBalance(); end, nil);
-		withinBudget = type(cash) == "number" and cash < math.huge
-			and type(pending.cash_reserve) == "number"
-			and cash - payGold >= pending.cash_reserve;
+		if not finished then
+			local cash = try(function() return Players[pid]:GetTreasury():GetGoldBalance(); end, nil);
+			withinBudget = type(cash) == "number" and cash < math.huge
+				and type(pending.cash_reserve) == "number"
+				and cash - payGold >= pending.cash_reserve;
+		end
 		if pending.cash_offer_bid ~= nil then
 			withinBudget = withinBudget and payGpt == 0 and payGold <= pending.cash_offer_bid;
 		end
@@ -18038,28 +18052,23 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		closable = closable,
 	});
 	if pending == nil then return; end
-	-- Great Work quote re-proposals retain their existing lifecycle. Resource
-	-- cash bids are built before the session opens: native 135842Z t146
+	-- Resource cash bids are built before the session opens: native 135842Z t146
 	-- re-entered EQUALIZE with PROPOSED, then received its late EQUALIZE_FAILED
 	-- and stalled. Never send a second resource request from this callback.
 	--
-	-- ★ AN OPEN BORDERS QUOTE TAKES THE SAME TWO STEPS. The rival answers our
-	-- EQUALIZE with REJECTED and its own price on our side of the deal, and
-	-- this handler walked away from it. Measured on the two full Pericles games
-	-- of 2026-11-15 (civvis-20261115T071444Z, civvis-20261115T082538Z): 24 of 34
-	-- and 25 of 31 Open Borders asks came back that way with the passage alone
-	-- on their side and a price inside our ceiling (median 10 and 9 Gold against
-	-- 28), and 1 and 3 closed. The Great Work lifecycle below closed all 7 of
-	-- the quotes it re-proposed in those same games, each answered ADJUSTED in
-	-- the same instant. It is the shipped deal screen's own sequence and names
-	-- no item: Base/Assets/UI/DiplomacyDealView.lua:2765-2772
-	-- (`OnDiplomacyIncomingDeal` copies the incoming deal to the outgoing one
-	-- and records the action) and :544-560 (`OnProposeOrAcceptDeal`: after
-	-- REJECTED the button proposes the working deal; after ADJUSTED or ACCEPTED
-	-- with equal working deals it sends ACCEPTED). The quote is copied, never
-	-- changed, and every guard below applies unchanged: the passage and Gold
-	-- only, a price above zero and inside the ceiling and its caps, and no
-	-- proposal while the engine still holds one.
+	-- ★ A PRICED REFUSAL IS HALF AN ANSWER: THE QUOTE FOLLOWS IT. A rival that will
+	-- sell at its own price answers our EQUALIZE with two statements in the same
+	-- instant, REJECTED and then ADJUSTED. This handler used to walk away at the
+	-- first (24 of 34 and 25 of 31 Open Borders asks on 2026-11-15), and then to
+	-- send the quote back as PROPOSED between the two. The rival answers that
+	-- proposal as well, so when it says yes the deal is done, and our ACCEPTED to
+	-- the quote behind it does it again. The engine's own logs of five live games
+	-- of 2026-12-22 (DiplomacyDeals.log, DiplomacyManager.csv) hold 26 such
+	-- purchases: 11 were enacted twice, while all 31 deals closed on an EQUALIZE
+	-- answer alone were enacted once. The quote needs no proposal: it followed 11
+	-- of 11 priced refusals (9 sales, 2 purchases) we sent nothing after. So keep
+	-- the session and wait for it; `closable` below then accepts it once, as the
+	-- shipped button does for ADJUSTED (Base/Assets/UI/DiplomacyDealView.lua:555-562).
 	local activeSession = trade.sessions[fromPlayer];
 	-- A luxury's priced refusal, under `LuxuryQuoteProposals` (see above).
 	-- Only the host's actual answer to a matched luxury request counts.
@@ -18070,56 +18079,29 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 				trade.unpriced[fromPlayer][pending.luxury] = nil;
 			end
 		elseif action == DealProposalAction.REJECTED and pay == 0
-				and not pending.purchase_quote_proposed then
+				and not pending.quote_awaited then
 			trade.unpriced[fromPlayer] = trade.unpriced[fromPlayer] or {};
 			trade.unpriced[fromPlayer][pending.luxury] = turn;
 		end
 	end
 	local luxuryQuote = buying and trade.luxuryQuote(pending, worth);
-	local proposalQuote = buying and type(pending.want) == "string"
+	local quoted = buying and type(pending.want) == "string"
 		and (string.find(pending.want, "^GREATWORK:") ~= nil
 			or pending.want == "OPEN_BORDERS" or luxuryQuote);
-	if proposalQuote
-			and activeSession ~= nil and activeSession.kind == "buy" and activeSession.sent then
-		local enginePending = try(function()
-			return DealManager.HasPendingDeal(pid, fromPlayer);
-		end, nil);
-		if pending.purchase_quote_proposed and (action == DealProposalAction.REJECTED
-					or (luxuryQuote and action == DealProposalAction.EQUALIZE_FAILED))
-				and enginePending == true then
-			-- Incoming-deal and statement callbacks may describe the old
-			-- rejection while the core is still evaluating our new proposal.
-			emit("deal_proposal_wait", { turn = turn, from = fromPlayer,
-				want = pending.want, reason = action == DealProposalAction.EQUALIZE_FAILED
-					and "late_equalize_failed" or "engine_pending" });
-			return true;
-		end
-		if not pending.purchase_quote_proposed and action == DealProposalAction.REJECTED
-				and matches and foreign == 0
-				and pay > 0
-				and withinBudget and enginePending == false then
-			-- Mark and hold before sending: the engine may answer inside it.
-			pending.purchase_quote_proposed = true;
-			pending.turn = turn;
-			activeSession.reply_at = try(function() return CivvisClock.now(); end, nil);
-			activeSession.end_turn_hold_expired = nil;
-			activeSession.end_turn_hold_reported = nil;
-			CivvisK.guard(function()
-				LuaEvents.CivvisDealSession(fromPlayer, true, cfg.DealAnswerHoldSeconds or 30);
-			end);
-			local ok, sent = pcall(function()
-				DealManager.CopyIncomingToOutgoingWorkingDeal(pid, fromPlayer);
-				if not DealManager.AreWorkingDealsEqual(pid, fromPlayer) then return false; end
-				DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, pid, fromPlayer);
-				return true;
-			end);
-			emit("deal_reproposed", { turn = turn, from = fromPlayer, direction = "buy", action = "PROPOSED",
-				want = pending.want, verb = pending.verb, strategic = pending.strategic,
-				pay = pay, ceiling = pending.ceiling, cash_bid = pending.cash_offer_bid,
-				cash_reserve = pending.cash_reserve,
-				sent = (ok and sent) and true or false, threw = not ok });
-			if ok and sent then return true; end
-		end
+	if quoted and not pending.quote_awaited and action == DealProposalAction.REJECTED
+			and activeSession ~= nil and activeSession.kind == "buy" and activeSession.sent
+			and matches and foreign == 0 and pay > 0 and withinBudget then
+		pending.quote_awaited = true;
+		pending.turn = turn;
+		activeSession.reply_at = try(function() return CivvisClock.now(); end, nil);
+		activeSession.end_turn_hold_expired = nil;
+		activeSession.end_turn_hold_reported = nil;
+		CivvisK.guard(function()
+			LuaEvents.CivvisDealSession(fromPlayer, true, cfg.DealAnswerHoldSeconds or 30);
+		end);
+		emit("deal_quote_wait", { turn = turn, from = fromPlayer, direction = "buy",
+			want = pending.want, verb = pending.verb, pay = pay, ceiling = pending.ceiling });
+		return true;
 	end
 	-- The final answer settles the ask, whichever way it went.
 	trade.pending[fromPlayer] = nil;
@@ -18150,6 +18132,10 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		return;
 	end
 	local ok, sent = pcall(function()
+		if finished then
+			DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, fromPlayer);
+			return false;
+		end
 		DealManager.CopyIncomingToOutgoingWorkingDeal(pid, fromPlayer);
 		if not DealManager.AreWorkingDealsEqual(pid, fromPlayer) then return false; end
 		DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, pid, fromPlayer);
@@ -18157,6 +18143,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	end);
 	emit("deal_closed", {
 		turn = turn, from = fromPlayer, gold = gold, gold_per_turn = gpt, worth = worth,
+		finished = finished or nil,
 		direction = buying and "buy" or "sell", pay = pay,
 		floor = pending.floor, ceiling = pending.ceiling, want = pending.want,
 		gave = pending.verb, sent = (ok and sent) and true or false,
@@ -34265,8 +34252,7 @@ end;
 --    and the `counter_answered` step: it answers whatever verdict or counter
 --    the rival still holds for us. NOT while the engine reports a pending
 --    deal (`HasPendingDeal`, true live in the frame an accepted deal closes):
---    no arm here sends into one (`deal_proposal_wait engine_pending`,
---    `*_host_pending`), and the record says `pending_left`;
+--    no arm here sends into one (`*_host_pending`), and the record says `pending_left`;
 --  - a session still open with that rival, or the one the ask went out in,
 --    is closed (`DiplomacyManager.CloseSession`, :610, `CivvisTrade.close`);
 --  - the outgoing working deal is cleared once nothing is pending, the
@@ -37550,16 +37536,29 @@ function CivvisSelfPlay.majors()
 end
 -- What a strength test compares, and whether the seat really played with the
 -- mod: `fix` is the plan the mod saved for it, absent for a stock seat, and
--- `fix_rest` the published copy's plan in a game that tests a trial build. The
--- readings are the World Rankings' and the diplomacy ribbon's own
--- (WorldRankings.lua, DiplomacyRibbon.lua:159). A reading the host refuses is
--- left out, never written as a zero.
+-- `fix_rest` the published copy's plan in a game that tests a trial build.
+-- `fix_job` is what the seat is doing for the plan in `fix`. The readings are
+-- the World Rankings' and the diplomacy ribbon's own (WorldRankings.lua,
+-- DiplomacyRibbon.lua:159). A reading the host refuses is left out, never
+-- written as a zero.
 function CivvisSelfPlay.measure(row, player)
 	row.fix = try(function() return player:GetProperty("CivvisRivalsMemory1"); end, nil);
 	if cfg.AiFixTrial then
 		row.fix_rest = row.fix;
 		row.fix = try(function() return player:GetProperty("CivvisTrialRivalsMemory1"); end, nil);
 	end
+	-- What it is working on for that plan, and what it put first ("CAMPUS/EXPAND",
+	-- "-" for nothing): the newest entry of the mod's saved history.
+	-- `fix_rest_job` is the published copy's, beside `fix_rest`.
+	local function job(key)
+		local history = try(function() return player:GetProperty(key); end, nil);
+		return type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
+	end
+	row.fix_job = job(cfg.AiFixTrial and "CivvisTrialRivalsHistory1" or "CivvisRivalsHistory1");
+	row.fix_rest_job = cfg.AiFixRest and job("CivvisRivalsHistory1") or nil;
+	-- The last order of the mod's that failed, and why ("74: could not go to war: ...").
+	row.fix_fault = try(function()
+		return player:GetProperty(cfg.AiFixTrial and "CivvisTrialRivalsFault1" or "CivvisRivalsFault1"); end, nil);
 	if cfg.AiFixLevers then
 		row.levers = try(function() return player:GetProperty("CivvisTrialLevers"); end, nil);
 		-- How many of the technologies on the way to Mars it has, and what became

@@ -3679,21 +3679,17 @@ fn own_tourist_counters_reach_the_observed_table() {
     assert_eq!(rebuilt.game.domestic_tourists(0), 31);
 }
 
-/// ★★★ `Game::spies` was empty for the whole of a live game, so the AI's
-/// entire espionage layer — twelve missions, per-lane promotion
-/// priorities, a +90 weight on the denial target — iterated an empty map
-/// and could not choose anything. And the blanket production block is why
-/// the seat never held a Spy to seat: over twelve completed live games it
-/// finished holding the Diplomatic Service civic in 12 of 12 and fielded
-/// zero Spies.
-#[test]
-fn live_spies_are_seated_and_the_block_follows_capacity() {
+fn spy_slot_fixture() -> (Snapshot, StateSnapshot) {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 120,
         width: 8,
         height: 8,
         chunk: 1,
-        plots: vec![plot(3, 3, "TERRAIN_GRASS"), plot(4, 4, "TERRAIN_GRASS")],
+        plots: vec![
+            plot(3, 3, "TERRAIN_GRASS"),
+            plot(4, 4, "TERRAIN_GRASS"),
+            plot(6, 6, "TERRAIN_GRASS"),
+        ],
     }]);
     let mut state = StateSnapshot {
         turn: 120,
@@ -3718,6 +3714,153 @@ fn live_spies_are_seated_and_the_block_follows_capacity() {
         y: 3,
         ..StateUnit::default()
     });
+    (snapshot, state)
+}
+
+#[test]
+fn live_spy_capacity_reaches_the_menu_and_reserves_the_last_slot() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
+    state.cities.push(StateCity {
+        id: 2,
+        name: "Ostia".to_string(),
+        x: 6,
+        y: 6,
+        pop: 3,
+        ..StateCity::default()
+    });
+    let live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let first = live.cid_of[&1];
+    let second = live.cid_of[&2];
+    assert_eq!(live.game.spy_agents(0), 1);
+    assert_eq!(
+        live.game.spy_capacity(0),
+        2,
+        "one civic slot plus the host's leader slot"
+    );
+    assert_eq!(
+        live.game.spy_capacity(1),
+        0,
+        "our observation belongs only to us"
+    );
+    assert!(live.game.can_produce(0, first, &spy));
+    assert!(live.game.producible_items(0, first).contains(&spy));
+
+    let saved = serde_json::to_string(&live.game).unwrap();
+    let mut game: crate::game::Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(game.spy_capacity(0), 2);
+    assert!(game.can_produce(0, second, &spy));
+    game.cities.get_mut(&first).unwrap().queue = vec![spy.clone()];
+    assert!(
+        game.can_produce(0, first, &spy),
+        "the city may finish its own order"
+    );
+    assert!(
+        !game.can_produce(0, second, &spy),
+        "two cities cannot claim the same slot"
+    );
+}
+
+#[test]
+fn a_free_spy_slot_preserves_the_city_menu_and_refusal_cooldown() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let quote = |t: &str| {
+        Some(vec![StateMenuItem {
+            t: t.to_string(),
+            ..StateMenuItem::default()
+        }])
+    };
+    state.cities[0].buildable = quote("UNIT_WARRIOR");
+    let mut live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let city = live.cid_of[&1];
+    assert!(
+        !live.game.can_produce(0, city, &spy),
+        "the host menu excludes the Spy"
+    );
+
+    state.cities[0].buildable = quote("UNIT_SPY");
+    state
+        .refused_production
+        .entry(1)
+        .or_default()
+        .insert("UNIT_SPY".to_string());
+    live.sync(&snapshot, &state, 0);
+    assert!(
+        !live.game.can_produce(0, city, &spy),
+        "a refusal lasts even if the menu still offers the item"
+    );
+    state.refused_production.clear();
+    live.sync(&snapshot, &state, 0);
+    assert!(live.game.can_produce(0, city, &spy));
+    assert!(live.game.producible_items(0, city).contains(&spy));
+}
+
+#[test]
+fn live_spy_capacity_refreshes_and_missing_observations_stay_blocked() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
+    let mut live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let city = live.cid_of[&1];
+    assert!(live.game.producible_items(0, city).contains(&spy));
+    // Exercise the same-turn refresh as well as the next-turn reconstruction.
+    for (turn, quote, expected, allowed) in [
+        (120, Some(1), 1, false),
+        (120, Some(2), 2, true),
+        (121, Some(0), 0, false),
+        (122, Some(3), 3, true),
+        (122, Some(-1), 1, false),
+        (122, Some(2), 2, true),
+        (123, None, 1, false),
+    ] {
+        state.turn = turn;
+        state.spy_capacity = quote;
+        live.sync(&snapshot, &state, 0);
+        assert_eq!(live.game.spy_capacity(0), expected, "quote {quote:?}");
+        assert_eq!(
+            live.game.can_produce(0, city, &spy),
+            allowed,
+            "quote {quote:?}"
+        );
+        assert_eq!(
+            live.game.producible_items(0, city).contains(&spy),
+            allowed,
+            "cached menu for {quote:?}"
+        );
+    }
+    let old = serde_json::to_string(&live.game).unwrap();
+    assert!(!old.contains("observed_spy_capacity"));
+    let restored: crate::game::Game = serde_json::from_str(&old).unwrap();
+    assert_eq!(
+        restored.spy_capacity(0),
+        1,
+        "old saves derive the civic slot"
+    );
+    assert!(
+        !restored.can_produce(0, city, &spy),
+        "a silent live host still blocks production"
+    );
+}
+
+/// ★★★ `Game::spies` was empty for the whole of a live game, so the AI's
+/// entire espionage layer — twelve missions, per-lane promotion
+/// priorities, a +90 weight on the denial target — iterated an empty map
+/// and could not choose anything. And the blanket production block is why
+/// the seat never held a Spy to seat: over twelve completed live games it
+/// finished holding the Diplomatic Service civic in 12 of 12 and fielded
+/// zero Spies.
+#[test]
+fn live_spies_are_seated_and_the_block_follows_capacity() {
+    let (snapshot, state) = spy_slot_fixture();
     let rebuilt = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
     let seated: Vec<_> = rebuilt
         .game

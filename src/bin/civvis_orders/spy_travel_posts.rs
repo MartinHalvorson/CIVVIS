@@ -1,6 +1,6 @@
 //! Preserve native Spy coverage between a verified departure and arrival.
 
-use super::{IssuedOrder, SpyLossLedger};
+use super::{IssuedOrder, Order, SpyLossLedger};
 use civvis::{game::Game, hex::offset_to_axial, mirror::StateSnapshot};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -8,6 +8,28 @@ use std::sync::Arc;
 // Base/Assets/Gameplay/Data/UnitOperations.xml sets travel to three
 // Standard turns. A host arrival replaces the original Spy with a new ID.
 const SPY_TRAVEL_STANDARD: u32 = 3;
+const TRAVEL: &str = "SPY_TRAVEL_NEW_CITY";
+
+/// A promotion can spend the Spy's movement. In civvis-t12-20261222T154244Z
+/// the host refused travel twice on turn 150 after the promotion, then the
+/// same Spy left on turn 151. Hold just the travel request on a replan.
+/// Leave the planner's choice intact and keep the unsent destination out of
+/// the departure ledger. Older exports cannot tell us the remaining moves.
+pub(super) fn hold_spent_departures(orders: &mut Vec<Order>, state: &StateSnapshot) -> usize {
+    if state.frame == 0 || !state.seat.moves_at_turn_start {
+        return 0;
+    }
+    let before = orders.len();
+    orders.retain(|order| {
+        if order.kind != "unit" || order.verb.as_deref() != Some(TRAVEL) {
+            return true;
+        }
+        !state.units.iter().any(|unit| {
+            Some(unit.id) == order.subject && unit.kind == "UNIT_SPY" && unit.moves == 0.0
+        })
+    });
+    before - orders.len()
+}
 
 #[derive(Debug)]
 struct Trip {
@@ -57,7 +79,7 @@ impl Posts {
 
     pub(super) fn note_orders(&mut self, state: &StateSnapshot, orders: &[IssuedOrder]) {
         for order in orders {
-            if order.kind != "unit" || order.verb.as_deref() != Some("SPY_TRAVEL_NEW_CITY") {
+            if order.kind != "unit" || order.verb.as_deref() != Some(TRAVEL) {
                 continue;
             }
             let (Some(unit), Some(destination)) = (order.subject, order.pos) else {

@@ -43,6 +43,22 @@ LEAGUE_DOC = (ROOT / "docs" / "closed" / "LEAGUE.md").read_text(encoding="utf-8"
 LEDGER = json.loads((ROOT / "docs" / "gene_ledger.json").read_text(encoding="utf-8"))
 
 
+#: The repository's reports are over a gigabyte of JSON and are asked for
+#: eight times here. The publish keeps what it read of them for its next page
+#: (`CIVVIS_FILL_CACHE`, by each file's size and time), and so does this:
+#: 5 s of processor in place of 13.
+KEPT = tempfile.TemporaryDirectory(prefix="civvis-self-play-reports-")
+
+
+def setUpModule() -> None:
+    os.environ["CIVVIS_FILL_CACHE"] = KEPT.name
+
+
+def tearDownModule() -> None:
+    os.environ.pop("CIVVIS_FILL_CACHE", None)
+    KEPT.cleanup()
+
+
 def screen(tags: list[str], prior: list[float], *, families=(), games=100, design="independent", **more) -> dict:
     """A report of the standard shape that drew `tags`, each at `prior`."""
     profile = {"players": 6, "map": "continents", "turns": 250, "design": design, "genes": tags, "screened": tags,
@@ -354,10 +370,10 @@ class Repository(unittest.TestCase):
         cls.rows = cls.record["tournaments"]
 
     def test_the_reports_are_found_not_listed(self):
-        analyses = 0
-        for path in (ROOT / "docs" / "gene_screens").glob("*.json"):
-            report = json.loads(path.read_text(encoding="utf-8"))
-            analyses += isinstance(report, dict) and report.get("kind") == "gene_screen_analysis"
+        # Counted off the text, a member of the report itself in either of
+        # the layouts they have had, and not by what the page reads them with.
+        kind = (b'\n  "kind": "gene_screen_analysis"', b'\n"kind":"gene_screen_analysis"')
+        analyses = sum(any(line in raw for line in kind) for raw in (path.read_bytes() for path in (ROOT / "docs" / "gene_screens").glob("*.json")))
         self.assertGreaterEqual(analyses, 109)   # the day this was written
         self.assertEqual(len(self.rows), analyses)
         self.assertEqual(self.record["totals"]["tournaments"], analyses)
