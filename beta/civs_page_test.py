@@ -26,6 +26,7 @@ import urllib.request
 from unittest import mock
 
 import civs_page
+import pages_draw_test
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -107,6 +108,38 @@ class TheOrderOfThePage(unittest.TestCase):
         why = re.sub(r"\s+", " ", PAGE[PAGE.index('<p class="civ-why">'):PAGE.index("</p>", PAGE.index('<p class="civ-why">'))])
         self.assertIn("the bonuses Civilization VI gives it", why)
         self.assertIn("how well the AI&#8217;s strategy makes use of them", why)
+
+    def test_the_build_orders_say_whether_one_is_better_and_show_each_rate_s_range(self):
+        def drawn(clear, width=1280):
+            orders = {"level": 8, "games": 1000, "wins": 90, "finished": 1000, "from": "2026-10-31", "to": "2026-12-22", "depth": 8,
+                      "items": ["Settler", "Scout", "Slinger"], "stands": {"least": 30, "tested": 3, "clear": clear},
+                      "tree": [[0, 18, 2], [1, 782, 70, [[2, 60, 12]]], [2, 200, 18]]}
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-builds-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            page.write_text(civs_page.fill(PAGE, {"civs": None, "games": None, "policy_tech": None, "self_play": None, "build_orders": orders}), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const at = (node) => node.getBoundingClientRect();
+              return { say: document.querySelector("#res-builds-say b").textContent, key: document.getElementById("res-builds-say").lastChild.textContent,
+                note: document.getElementById("res-builds-luck").textContent,
+                rows: [...document.querySelectorAll("#res-builds > li > .res-build")].map((row) => { const box = at(row.querySelector(".res-build-range")), bar = at(row.querySelector("u")), dot = at(row.querySelector("b")), mean = at(row.querySelector("i"));
+                  return { wide: bar.width / box.width, over: dot.x + 3 - mean.x, inside: dot.x >= box.x - 0.5, under: box.y > at(row.querySelector(".res-build-name")).y + 8 }; }) }; })()""")
+        seen = drawn([])
+        self.assertEqual(seen["say"], "No opening clearly wins more. Of 3 with 30 games or more, 1 misses the 9.0% average; luck alone gives about 1.")
+        self.assertEqual(seen["key"], "Dot: win rate. Bar: its 95% range. Line: all 1,000 games, 9.0%.")
+        self.assertIn("than luck would put any of the 3 compared", seen["note"])
+        # The Settler's 11% of 18 games leads the list: its range is the
+        # widest by far, and the Scout's 782 games stand on the average.
+        settler, scout, slinger = seen["rows"]
+        self.assertGreater(settler["wide"], 5 * scout["wide"])
+        self.assertGreater(slinger["wide"], scout["wide"])
+        self.assertGreater(settler["over"], 5)
+        self.assertLess(abs(scout["over"]), 1.5)
+        self.assertTrue(all(row["inside"] and not row["under"] for row in seen["rows"]))
+        # On a phone the range is a line of its own, under the name.
+        self.assertTrue(all(row["under"] for row in drawn([], 360)["rows"]))
+        # An opening past luck is named, with its rate and its games.
+        self.assertEqual(drawn([[[1, 2], 60, 12]])["say"], "Scout, Slinger wins more often than luck explains: 20% of 60 games.")
 
     def test_one_row_of_filters_scopes_the_cities_and_the_faith(self):
         # Operator: "filterable by the typical stuff (lvs, etc)"; the cities

@@ -763,6 +763,35 @@ class BuildOrders(unittest.TestCase):
         tree = research_page.build_orders(games, {key: builds for key, _, builds in played})
         self.assertEqual([(tree["items"][node[0]], node[1], node[2]) for node in tree["tree"]], [("Settler", 4, 2), ("Scout", 2, 1), ("Slinger", 2, 1)])
 
+    def test_an_opening_stands_out_only_past_what_luck_gives_so_many(self):
+        # `(builds, games, wins)`: the games of each opening.
+        def stands(*openings):
+            games, known = [], {}
+            for at, (builds, played, won) in enumerate(openings):
+                for n in range(played):
+                    key = f"{at}-{n}"
+                    games.append((key, [key], n < won, "2026-11-20"))
+                    known[key] = builds
+            tree = research_page.build_orders(games, known)
+            found = tree["stands"]
+            self.assertEqual(found["least"], research_page.BUILD_STANDS)
+            return found["tested"], [([tree["items"][at] for at in path], n, w) for path, n, w in found["clear"]]
+        scout, slinger, settler = [self.SCOUT], [self.SLINGER], [self.SETTLER]
+        # 2026-12-22, near enough: the thin Settler leads the list and is not
+        # compared, and Scout and Slinger are one rate.
+        self.assertEqual(stands((scout, 1494, 130), (slinger, 231, 19), (settler, 18, 2)), (2, []))
+        # One that wins twice as often over as many games is clear, and the
+        # rest with it, below: they are what it is set against.
+        self.assertEqual(stands((scout, 500, 40), (slinger, 500, 90)), (2, [(["Scout"], 500, 40), (["Slinger"], 500, 90)]))
+        # A second build is compared as well, named down to it.
+        tested, clear = stands((scout, 400, 20), ([self.SCOUT, self.SETTLER], 100, 30), (slinger, 500, 40))
+        self.assertEqual((tested, clear[0]), (3, (["Scout", "Settler"], 100, 30)))
+        # Alone it would pass at 5%; among three it is what luck gives.
+        gap = stands((scout, 1000, 80), ([self.SCOUT, self.SETTLER], 60, 10), (slinger, 1000, 80))
+        self.assertEqual(gap, (3, []))
+        # Every game opening alike leaves nothing to set it against.
+        self.assertEqual(stands((scout, 200, 20)), (0, []))
+
     def test_the_tree_is_no_deeper_than_its_depth_and_a_game_without_an_opening_is_left_out(self):
         games = [("a", ["a", "a-cont1"], True, "2026-11-20"), ("b", ["b"], False, "2026-11-21"), ("c", ["c"], False, "2026-11-22")]
         # A game's opening is asked of its first run, then of the rest.
@@ -2035,7 +2064,7 @@ class Page(unittest.TestCase):
         self.assertIn('document.getElementById("res-builds-left").textContent = left > 0', draw)
         # The two figures keep their widths, so they stand in columns down
         # the tree, and the builds after a build are set in under a rule.
-        self.assertIn(".res-build { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) 52px 58px;", PAGE)
+        self.assertIn(".res-build { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) 150px 52px 58px;", PAGE)
         self.assertIn(".res-builds ul { margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--border-strong); }", PAGE)
         self.assertIn(".res-builds ul[hidden] { display: none; }", PAGE)
         self.assertIn('.res-build[aria-expanded="true"] > .res-build-mark { border-left-color: var(--accent); transform: rotate(90deg); }', PAGE)
