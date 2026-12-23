@@ -801,14 +801,21 @@ class LikeWithLike(InChrome):
 
     #: From Monday 2026-11-02, (week, Diplomatic victory, victory aimed for,
     #: games, won); the aims are places in `targets`, 0 for none.
+    #: Of the Science seat's fifty games, a rival won thirty with a Science
+    #: victory; of its nine wins three are Science ones and six Diplomatic.
     PLAYED = [(0, 1, 6, 30, 0), (0, 1, 1, 10, 0),
               (1, 1, 4, 40, 24), (1, 1, 2, 40, 4), (1, 1, 1, 20, 7), (1, 0, 1, 20, 2), (2, 0, 0, 20, 12)]
 
     @classmethod
     def record(cls) -> dict:
-        rows = [[8, diplo, int(i < won), 7 * week + i % 7, aim, 150, 0, 0]
-                for week, diplo, aim, games, won in cls.PLAYED for i in range(games)]
-        return {"games": {"fields": ["level", "diplo", "won", "day", "victory", "spaceport", "launches", "space_lost"],
+        rows = []
+        for week, diplo, aim, games, won in cls.PLAYED:
+            for i in range(games):
+                science = i < won and (i == 0 or diplo == 0)   # won by Science: one with the Diplomatic victory on, two with it off
+                lost = 185 if i >= won and i % 4 else 0
+                rows.append([8, diplo, int(i < won), 7 * week + i % 7, aim, 150 if i % 2 == 0 else 0, 0, lost,
+                             170 if science else 0, 1 if science or lost else 3 if i < won else 0])
+        return {"games": {"fields": ["level", "diplo", "won", "day", "victory", "spaceport", "launches", "space_lost", "exoplanet", "ended"],
                           "first": "2026-11-02", "names": [], "screens": [], "rows": rows, "finished": {"8": len(rows)},
                           "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]},
                 "self_play": None}
@@ -870,12 +877,35 @@ class LikeWithLike(InChrome):
         # with it on to most with it off.
         lines = self.read()["lines"]
         self.assertEqual(lines["CIVVIS won"], ["Diplomatic on: 0% \u2192 35%", "Diplomatic off: 10% \u2192 60%"])
-        self.assertEqual(lines["How the games ended"][:2], ["We won, Diplomatic on: 0% \u2192 35%", "We won, Diplomatic off"])
-        self.assertEqual(len(lines["How the games ended"]), 3)   # and the rival's
         # One setting picked is one line.
         lines = self.read(diplo="on")["lines"]
         self.assertEqual(lines["CIVVIS won"], ["Share of the games: 0% \u2192 35%"])
-        self.assertEqual(lines["How the games ended"][0], "We won: 0% \u2192 35%")
+
+    def test_the_space_race_is_our_science_victories_against_a_rivals(self):
+        # "How the games ended" set our wins of any kind, most of them
+        # Diplomatic, against a rival's Science victories alone.
+        science = [row for row in self.record()["games"]["rows"] if row[4] == 1]
+        ours, lost, built, launched = (sum(1 for row in science if hit(row)) for hit in (
+            lambda row: row[2] and row[9] == 1, lambda row: row[7] > 0, lambda row: row[5] > 0, lambda row: row[8] > 0))
+        self.assertEqual((len(science), sum(row[2] for row in science), ours, launched), (50, 9, 3, 3))
+        seen = self.read()
+        self.assertEqual(self.dev.evaluate("document.getElementById('civ-space-says').textContent"),
+                         f"A rival won the space race {lost} times, CIVVIS 3. Of 50 games, CIVVIS finished a Spaceport in {built} and launched the last stage in 3.")
+        self.assertEqual(self.dev.evaluate("""(() => {
+          const panel = [...document.querySelectorAll("#civ-space-grid .civ-gap-panel")][0];
+          return [panel.querySelector(".civ-gap-name").textContent, [...panel.querySelectorAll(".bar-value")].map((n) => n.textContent),
+            [...panel.querySelectorAll(".bar")].map((n) => n.getAttribute("fill")), [...panel.querySelectorAll(".hit")].map((n) => n.dataset.tipText.split(",")[0])]; })()"""), [
+            "How far the space race got", [f"{round(100 * n / 50)}%" for n in (built, launched, ours, lost)],
+            ["#3987e5", "#3987e5", "#3987e5", "#d95926"],
+            ["How far the space race got: we finished a Spaceport", "How far the space race got: we launched the Exoplanet Expedition",
+             "How far the space race got: we won with a Science victory", "How far the space race got: a rival won with a Science victory"]])
+        week = [row for row in science if row[3] // 7 == 1]
+        share = lambda rows, hit: math.floor(100 * sum(1 for row in rows if hit(row)) / len(rows) + 0.5)
+        first = [row for row in science if row[3] // 7 == 0]
+        self.assertEqual(seen["lines"]["Won with a Science victory"], [
+            f"By us: 0% \u2192 {share(week, lambda row: row[2] and row[9] == 1)}%",
+            f"By a rival: {share(first, lambda row: row[7] > 0)}% \u2192 {share(week, lambda row: row[7] > 0)}%"])
+        self.assertEqual(self.dev.console, [])
 
 
 class Drawn(InChrome):
