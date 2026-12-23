@@ -610,6 +610,8 @@ impl Game {
             .unwrap_or_else(|| {
                 1 + (city.pop.max(1) - 1) as usize / 3
                     + usize::try_from(city.keepsakes.district_slots).unwrap_or(0)
+                    // Germany, Free Imperial Cities: one more in every city.
+                    + usize::from(self.owns_civ_unique(city.owner, "Germany"))
             })
     }
 

@@ -599,7 +599,7 @@ fi
 if [ -f "$random_page" ]; then
   mkdir -p "$out/$random_at"
   cp "$random_page" "$out/$random_at/index.html"
-  for filler in insights_page.py civs_page.py research_page.py elo_page.py performance_page.py; do
+  for filler in insights_page.py civs_page.py research_page.py performance_page.py; do
     fill "$filler" "$out/$random_at/index.html"
   done
   pages+=("$random_at")

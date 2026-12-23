@@ -2937,3 +2937,18 @@ The engine before this change measures **17,749 decisions /
 `0x11ab_e0bc_d4e8_d9f5`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v76 (2026-12-23) — build times follow the host
+
+A rules correction in what a city puts into a build (`src/game.rs`:
+`item_prod_mult`; `src/game/leader_production.rs`), measured on the work that
+landed in 60 logged games (`docs/FIDELITY.md`, "What a city puts into a build").
+Of the civilizations the anchor plays only Egypt has a row that changed: +15%
+toward districts on a river, as well as the wonders it already had. The golden
+To Arms! and Heartbeat of Steam reach whichever seat earns them.
+
+The engine before this change measures **17,793 decisions /
+`0x11ab_e0bc_d4e8_d9f5`**. The corrected engine measures **17,484 decisions /
+`0xd4c2_85f3_4a1e_a59b`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

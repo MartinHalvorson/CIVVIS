@@ -912,6 +912,47 @@ data change. Adding a **class** is not: `comandante_general` would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
 `GreatPersonClasses`-derived district for its points.
 
+## What a city puts into a build (2026-12-23)
+
+`civvis_orders --mirror <run-dir> --audit-builds` replays a log and compares
+`item_prod_mult` with two readings of each city: the work that landed in its
+build from one turn to the next, over its Production, and the turns the host's
+menu names for everything else it could build.
+
+**The menu leaves bonuses out; landed work does not.** Merchant Republic's +15%
+toward districts is in no menu row and landed in most of 618 district turns.
+Use the menu to find a gap and landed work to settle it.
+
+Over 60 logged games:
+
+| | We had | The game pays |
+|---|---|---|
+| Ottomans, Mongolia, Macedon | +15%, +15%, +20% toward every unit | nothing; the Ottomans +50% toward siege units |
+| Germany | +20% toward districts | nothing; one more district in every city |
+| Phoenicia | +50% toward Settlers | nothing; Dido +50% toward districts beside a Government Plaza in the city |
+| Hungary | +15% toward buildings | +50% toward districts across a river from the City Center, and their buildings |
+| Japan | +100% toward three districts | that is Hojo's; Tokugawa has nothing |
+| Nubia | +50% toward ranged units | +30%, land only; +20% toward districts, +40% with a Nubian Pyramid beside the City Center |
+| Norway | nothing | Hardrada +50% toward naval melee units |
+| Georgia, Netherlands | nothing | +50% toward walls; toward Flood Barriers |
+| France, Spain, Egypt | wonders on a river (Egypt) | +20% toward Medieval to Industrial wonders; +25% toward districts off the home continent; +15% toward districts on a river |
+| To Arms!, golden | +25% toward military units, +50% experience | +15%, support units too; the other numbers are the Dramatic Ages card's |
+| Heartbeat of Steam, golden | nothing | +10% toward Industrial and later wonders |
+
+The logs show the Ottoman, Mongol, Macedonian, Nubian, Norwegian, Georgian,
+German and Tokugawa rows and both Dedications. Dido, Hojo, Hungary's river,
+Spain, Egypt's districts, the Dutch barriers and Nubia's Pyramid are the shipped
+database's word (`src/game/leader_production.rs`).
+
+Landed work agrees in 17,780 of 23,334 city turns (16,902 before) and the menu
+in 658,898 of 768,750 rows (615,997 before). Of the 109,852 rows left, 26,563
+are districts that agree without Merchant Republic's 15%, and 88,715 are one
+turn off. What is left of the landed work is a point of rounding, and what the
+last build left over: 2,895 of the 3,241 turns with more than 1.5 Production to
+spare are the first of a new build, and the overflow of the one before explains
+2,282 of them. Of the 17,416 turns in the middle of a build, 333 landed that
+much more than ours, harvests among them.
+
 ## What the host's combat previews say (2026-12-23)
 
 The control mod asks the host for a preview before each strike, and the host

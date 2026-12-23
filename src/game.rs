@@ -561,6 +561,8 @@ mod great_commanders;
 pub use great_commanders::{GreatCommander, Leads};
 /// Leaders' own Combat Strength. See `game/leader_combat.rs`.
 mod leader_combat;
+/// What leaders add toward one kind of build. See `game/leader_production.rs`.
+mod leader_production;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;
@@ -16796,9 +16798,12 @@ impl Game {
                 {
                     bonus += 0.15;
                 }
-                if spec.class == "military" && self.dedication_active(pid, "to_arms") {
-                    // POLICY_TO_ARMS_GA_PRODUCTION ships 25, not 15.
-                    bonus += 0.25;
+                // COMMEMORATION_MILITARY_GA_PRODUCTION: 15, support units too.
+                // (POLICY_TO_ARMS_GA_PRODUCTION's 25 is Dramatic Ages' card.)
+                if matches!(spec.class.as_str(), "military" | "support")
+                    && self.dedication_active(pid, "to_arms")
+                {
+                    bonus += 0.15;
                 }
                 if unit == "builder" {
                     bonus +=
@@ -16875,12 +16880,6 @@ impl Game {
                 }
                 if unit == "spy" {
                     bonus += self.policy_effect(pid, crate::name!("spy_production_pct")) / 100.0;
-                }
-                if spec.ranged_strength > 0.0
-                    && spec.class == "military"
-                    && self.has_ability(pid, "ta_seti")
-                {
-                    bonus += 0.5; // Nubia: Ta-Seti
                 }
                 if spec.class == "military" {
                     let early_pct =
@@ -16982,15 +16981,6 @@ impl Game {
                 }
                 let civ_pct = match family.as_str() {
                     "dam" => self.civ_effect(pid, crate::name!("dam_district_production_pct")),
-                    "encampment" => {
-                        self.civ_effect(pid, crate::name!("encampment_district_production_pct"))
-                    }
-                    "holy_site" => {
-                        self.civ_effect(pid, crate::name!("holy_site_district_production_pct"))
-                    }
-                    "theater_square" => {
-                        self.civ_effect(pid, crate::name!("theater_square_district_production_pct"))
-                    }
                     other => {
                         const SUFFIX: &str = "_district_production_pct";
                         let mut buf = [0u8; 96];
@@ -17046,6 +17036,12 @@ impl Game {
                             .policy_effect(pid, crate::name!("renaissance_wonder_production_pct"))
                             / 100.0;
                     }
+                }
+                // COMMEMORATION_INDUSTRIAL_GA_INDUSTRIALINFORMATION.
+                if self.dedication_active(pid, "heartbeat_of_steam")
+                    && (4..=7).contains(&self.wonder_era(wonder))
+                {
+                    bonus += 0.10;
                 }
                 if self.has_ability(pid, "iteru") && self.map.tiles[pos].has_river() {
                     bonus += 0.15; // Egypt: Iteru (river cities)
@@ -17162,7 +17158,10 @@ impl Game {
             }
             _ => {}
         }
-        // Civilization percentages are declared in civs.json. Mali's
+        if let Some(item) = item {
+            bonus += self.leader_production_pct(pid, city, item) / 100.0;
+        }
+        // Other civilization percentages are declared in civs.json. Mali's
         // TRAIT_LESS_BUILDING_PRODUCTION scales the rate with item bonuses.
         // Under Limes a Castle at 12 Production earned 17 progress at t140
         // of civvis-t11-20261208T215049Z (12 x 2 x 0.7, rounded).

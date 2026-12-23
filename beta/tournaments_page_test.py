@@ -32,7 +32,7 @@ from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
-PAGE = (BETA / "tournaments.html").read_text(encoding="utf-8")
+PAGE = elo_page.with_scoreboard((BETA / "tournaments.html").read_text(encoding="utf-8"))
 LANDING = (BETA / "landing.html").read_text(encoding="utf-8")
 VIEWER = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
@@ -775,9 +775,8 @@ class TournamentsPage(unittest.TestCase):
         # Since 2026-12-13 the table is a copy of Home's, its scoreboard
         # (operator: "change the elo table in tournaments to be a copy of the
         # elo table on home/"): the title that table's script writes, who is
-        # listed, the way to ELO Rankings, and the block itself, which
-        # `beta/elo_table_test.py` holds to Home's byte for byte. From
-        # 2026-11-28 it was the one table ELO Rankings shows.
+        # listed, the way to ELO Rankings, and the block itself, from the one
+        # source all three pages take it from (`beta/elo_table_test.py`).
         section = record[record.index('id="tour-elo"'):]
         section = section[:section.index("</section>")]
         self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
@@ -1661,7 +1660,7 @@ class Drawn(unittest.TestCase):
         # top of the right, over the benchmark; its table drawn, Home's
         # scoreboard (operator 2026-12-13: "change the elo table in
         # tournaments to be a copy of the elo table on home/";
-        # `beta/elo_table_test.py` holds what it says, and to Home's copy).
+        # `beta/elo_table_test.py` holds what it says).
         self.rows(1500)
         drawn = self.dev.evaluate("""(() => { const card = document.getElementById('tour-elo');
           const box = id => document.getElementById(id).getBoundingClientRect();
