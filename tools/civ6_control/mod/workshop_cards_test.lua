@@ -75,6 +75,7 @@ local function choose(slots, cities, options)
     for i, spec in ipairs(cities) do cityList[i] = city(spec) end
     local player = {GetCulture = constant(culture), GetCities = constant({Members = function() return ipairs(cityList) end})}
     local env = setmetatable({GameInfo = info, Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(40)},
+        GameConfiguration = {GetRuleSet = options.ruleset and constant(options.ruleset)},
         eligible = constant(options.eligible ~= false),
         read = function(object, method, fallback, ...) if object[method] then return object[method](object, ...) end return fallback end}, {__index = _G})
     local run = assert(loadstring(text .. "return chooseCards"))
@@ -134,6 +135,29 @@ local shelf = {"LIBRARY", "UNIVERSITY", "ORACLE"}
 assert(not choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 3, pop = 14, has = shelf}, {CAMPUS = 3, pop = 14, has = shelf}}, late))
 assert(not choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 4, pop = 15}, {CAMPUS = 4, pop = 15, has = {"ORACLE"}}}, late))
 same(choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 4, pop = 15, has = shelf}}, late), {"RATIONALISM"})
+-- A Library and University give six Science, as three Amphitheaters give six
+-- Culture. A full bonus beats Civil Prestige. One half alone falls short.
+local function policies(ruleset, pop, adjacent, full)
+    local slot = {{ECO, "CIVIL_PRESTIGE"}}
+    local campus = {CAMPUS = adjacent, pop = pop, has = shelf}
+    local theater = {THEATER = adjacent, pop = pop, has = {"AMPHITHEATER"}}
+    local function check(card, cities)
+        local result = choose(slot, cities, {ruleset = ruleset, known = {card}})
+        if full then same(result, {card}) else assert(not result, card) end
+    end
+    check("RATIONALISM", {campus})
+    check("GRAND_OPERA", {theater, theater, theater})
+end
+policies("RULESET_STANDARD", 4, 0, true)
+policies("RULESET_EXPANSION_1", 10, 3, true)
+policies("RULESET_EXPANSION_1", 9, 3, false)
+policies("RULESET_EXPANSION_1", 10, 2, false)
+policies("RULESET_EXPANSION_2", 10, 3, false)
+policies("RULESET_EXPANSION_2", 15, 4, true)
+-- Each half counts on its own when more than one city qualifies.
+local rise = {ruleset = "RULESET_EXPANSION_1", known = {"RATIONALISM"}}
+same(choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 0, pop = 10, has = shelf},
+    {SEOWON = 3, pop = 9, has = shelf}}, rise), {"RATIONALISM"})
 -- The Five-Year Plan counts the factories too.
 same(choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 1, INDUSTRIAL_ZONE = 5}}, {known = {"FIVE_YEAR_PLAN"}}), {"FIVE_YEAR_PLAN"})
 print("ok: policy cards")
