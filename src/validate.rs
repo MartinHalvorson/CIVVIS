@@ -827,6 +827,30 @@ fn people(check: &mut Check) {
         if spec.charges == 0 && spec.effects.is_empty() {
             check.warn(&subject, "has no charges and no effects");
         }
+        if let Some(gifts) = &spec.gifts {
+            let rules = check.rules;
+            for (named, known) in [
+                (
+                    &gifts.district,
+                    gifts
+                        .district
+                        .is_none_or(|n| rules.districts.contains_key(n)),
+                ),
+                (
+                    &gifts.unit,
+                    gifts.unit.is_none_or(|n| rules.units.contains_key(n)),
+                ),
+            ] {
+                if let Some(name) = named.filter(|_| !known) {
+                    check.error(&subject, format!("gives {name:?}, which no rule defines"));
+                }
+            }
+            for &building in &gifts.buildings {
+                if !rules.buildings.contains_key(building) {
+                    check.error(&subject, format!("gives an unknown building {building:?}"));
+                }
+            }
+        }
     }
 
     for (id, spec) in &check.rules.governors.clone() {

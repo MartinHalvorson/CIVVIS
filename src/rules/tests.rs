@@ -423,9 +423,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // their shipped actions, and Omar Khayyam gives up Hypatia's Library.
     // The Spy has no PrereqCivic in Units.xml. Diplomatic Service
     // and the Intelligence Agency can each provide a slot.
+    // 2026-12-23: 31 Great People join the roster, and eleven Merchants,
+    // Generals, Admirals and Scientists give what they ship instead of a
+    // substitute.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:d7ad1b699bffa696"
+        "fnv1a64:8cd6722a7e508fe1"
     );
 }
 
