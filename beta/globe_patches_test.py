@@ -1354,6 +1354,14 @@ assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 6], ["inst", 4, 1
 assert.deepEqual(sent[1].filter((_, i) => i % 11 === 8), [3, -3, 6, 2, -2, 4]);
 near(sent[1].filter((_, i) => i % 11 === 7), [.5, .5, .5, 1, 1, 1]);
 assert.ok(sent[1].filter((_, i) => i % 11 > 8).every(fade => fade === 1)); // and an outline does not fade
+// Which is so for the very same corner only: not its mirror, nor one a hair away.
+const near2 = [[-10.25, 3.1, 20.7, -4.2], [20.7, -4.2, 3.1, 20.7], [20.7, 3.1, 1, 1], [-4.2, 20.7, 2, 2], [20.7000001, -4.2, 3, 3], [20.7, -4.1999999, 4, 4], [4, 4, -10.25, 3.1], [1300.5, 700.25, 0, 5], [0, 5, 6, 0]];
+const goes = near2.map(([x, y]) => near2.some(([, , bx, by]) => bx === x && by === y));
+assert.equal(planetGpuOverlayBegin(gpu), true); assert.equal(planetGpuOverlayQueueEdges(new Map([[1, near2]]), [["#ffffff", 2, 1]]), true);
+const was = sent.splice(0), drew = draws.splice(0); planetGpuOverlayFlush();
+assert.deepEqual([...sent[0]].filter((_, i) => i % 11 === 8).map(width => width < 0), goes);
+assert.equal(goes.filter(Boolean).length, 4);
+sent.splice(0, sent.length, ...was); draws.splice(0, draws.length, ...drew);
 assert.deepEqual(uploads.splice(0), [["full", 512, 512]]);
 // A wonder painted on the page's own canvas is over all of this, so its outline has to go there too.
 assert.equal(planetGpuOverlayBegin(gpu), true);

@@ -2533,8 +2533,10 @@ function planetGpuOverlayQueueEdges(byWeight, lanes) {
   if (!planetGpuOverlayActive()) return false;
   const joined = new Map();
   for (const [weight, segments] of byWeight) {
-    const ends = new Set(segments.map(([, , bx, by]) => `${bx},${by}`));
-    joined.set(weight, segments.map(([ax, ay]) => ends.has(`${ax},${ay}`)));
+    // A corner as one number: written out as text, 900 of them took a quarter of a player's frame.
+    const ends = new Set(), corner = (x, y) => x * 8192 + y;
+    for (const at of segments) ends.add(corner(at[2], at[3]));
+    joined.set(weight, segments.map(at => ends.has(corner(at[0], at[1]))));
   }
   for (const [color, width, alpha] of lanes) {
     const c = planetGpuOverlayColor(color);
