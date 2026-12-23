@@ -72,6 +72,13 @@ impl Game {
     }
 
     pub fn spy_capacity(&self, pid: usize) -> i64 {
+        // GetSpyCapacity already counts every source. In particular, adding
+        // the civic slots again would let two cities claim the last slot.
+        if pid == 0 {
+            if let Some(capacity) = self.observed_spy_capacity {
+                return capacity;
+            }
+        }
         (self.tree_effect(pid, "spy_capacity")
             + self.empire_building_sum(pid, |building| {
                 building.effects.get("spy_capacity").copied().unwrap_or(0.0)

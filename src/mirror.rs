@@ -5249,10 +5249,8 @@ fn blocked_production_from(
     out
 }
 
-/// Civilization VI grants Spies through civics and governments; cities cannot train them.
-///
-/// CIVVIS models Spies as ordinary units for standalone simulations, so keep that model
-/// intact and block the host-only mismatch only on reconstructed live boards.
+/// Keep the production block and the AI's count of remaining Spy slots in
+/// agreement, including for leaders who earn a slot outside the civic tree.
 fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>) {
     // ★★★★ THE BLANKET BLOCK IS WHY THE SEAT HAS NEVER HELD A SPY, AND WITH
     // IT THE WHOLE ESPIONAGE LAYER WAS DEAD.
@@ -5277,7 +5275,8 @@ fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>
         .values()
         .filter(|spy| spy.owner == 0 && spy.captured_by.is_none())
         .count() as i64;
-    let room = capacity.is_some_and(|capacity| held < capacity);
+    game.observed_spy_capacity = capacity.filter(|&limit| limit >= 0);
+    let room = game.observed_spy_capacity.is_some_and(|limit| held < limit);
     let spy = crate::game::Item::Unit {
         unit: crate::name!("spy"),
     };

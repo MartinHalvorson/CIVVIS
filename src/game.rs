@@ -11053,6 +11053,9 @@ pub struct HostMirror {
     /// Exact host trade-route capacity for mirrored seats. Native games derive
     /// this from their own infrastructure and leave the map empty.
     pub observed_trade_capacity: Arc<BTreeMap<usize, i64>>,
+    /// Own Spy limit reported by the live host, including leader bonuses.
+    /// Only the mirrored player (seat zero) has an observation.
+    pub observed_spy_capacity: Option<i64>,
     /// Exact Firaxis leader type for mirrored seats. CIVVIS models one leader
     /// per civilization, while Civ VI can seat alternates and personas; keeping
     /// the host type separate preserves identity without claiming their rules
@@ -12254,6 +12257,8 @@ struct GameSer {
     observed_strategic_income_adjustments: BTreeMap<usize, BTreeMap<Name, f64>>,
     #[serde(default)]
     observed_trade_capacity: BTreeMap<usize, i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observed_spy_capacity: Option<i64>,
     #[serde(default)]
     observed_leader_types: BTreeMap<usize, String>,
     #[serde(default)]
@@ -12564,6 +12569,7 @@ impl From<GameSer> for Game {
                     s.observed_strategic_income_adjustments,
                 ),
                 observed_trade_capacity: Arc::new(s.observed_trade_capacity),
+                observed_spy_capacity: s.observed_spy_capacity,
                 observed_leader_types: Arc::new(s.observed_leader_types),
                 observed_yield_adjustments: Arc::new(s.observed_yield_adjustments),
                 observed_public_empire_stats: Arc::new(s.observed_public_empire_stats),
@@ -12819,6 +12825,7 @@ impl From<Game> for GameSer {
                 host.observed_strategic_income_adjustments,
             ),
             observed_trade_capacity: Arc::unwrap_or_clone(host.observed_trade_capacity),
+            observed_spy_capacity: host.observed_spy_capacity,
             observed_leader_types: Arc::unwrap_or_clone(host.observed_leader_types),
             observed_yield_adjustments: Arc::unwrap_or_clone(host.observed_yield_adjustments),
             observed_public_empire_stats: Arc::unwrap_or_clone(host.observed_public_empire_stats),
@@ -13403,6 +13410,7 @@ impl Game {
                 observed_city_faiths: Arc::new(BTreeMap::new()),
                 observed_strategic_income_adjustments: Arc::new(BTreeMap::new()),
                 observed_trade_capacity: Arc::new(BTreeMap::new()),
+                observed_spy_capacity: None,
                 observed_leader_types: Arc::new(BTreeMap::new()),
                 observed_yield_adjustments: Arc::new(BTreeMap::new()),
                 observed_public_empire_stats: Arc::new(BTreeMap::new()),
