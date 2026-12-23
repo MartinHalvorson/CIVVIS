@@ -74,7 +74,7 @@ impl Game {
     pub fn spy_capacity(&self, pid: usize) -> i64 {
         // GetSpyCapacity already counts every source. In particular, adding
         // the civic slots again would let two cities claim the last slot.
-        if pid == 0 {
+        if pid == MIRRORED_SEAT {
             if let Some(capacity) = self.observed_spy_capacity {
                 return capacity;
             }

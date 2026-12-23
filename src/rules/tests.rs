@@ -413,9 +413,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // (`DIPLOMATIC_QUARTER_EMBASSY_FAVOR` and `_DELEGATION_FAVOR`).
     // 2026-12-23: Goddard and Kwolek join the roster, and von Braun adds Space
     // Race production where he had carried a Wonder's.
+    // The Spy has no PrereqCivic in Units.xml. Diplomatic Service
+    // and the Intelligence Agency can each provide a slot.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:f6affed7224644e0"
+        "fnv1a64:d768f46bd6632220"
     );
 }
 
