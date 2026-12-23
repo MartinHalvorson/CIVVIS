@@ -41,8 +41,6 @@ import first_frame_test as first_frame  # noqa: E402
 WEB = HERE.parent / "web"
 NODE = shutil.which("node")
 
-#: Upright, on its side, and the smallest there is.
-PHONES = ((390, 844), (844, 390), (320, 568))
 #: The least a finger hits reliably, in CSS pixels, less a rounding.
 FINGER = 43.5
 
@@ -142,24 +140,28 @@ BOX_JS = """(() => {
 
 
 class OnAPhone(first_frame.Drawn):
-    """Drawn once for each phone, and worked by touch."""
+    """One phone: the page is opened on it once and worked by touch. No engine
+    is behind it, so it stands still, and each test leaves it as it was."""
+
+    phone: tuple[int, int] | None = None
 
     @classmethod
-    def tearDownClass(cls):
-        dev = first_frame.Drawn.visits.dev
-        dev.call("Emulation.clearDeviceMetricsOverride")
-        dev.call("Emulation.setTouchEmulationEnabled", {"enabled": False})
-
-    def open(self, wide, tall):
-        dev = self.visits.dev
+    def setUpClass(cls):
+        if cls.phone is None:
+            raise unittest.SkipTest("the tests are in the classes made from this one")
+        super().setUpClass()
+        cls.wide, cls.tall = cls.phone
+        dev = cls.visits.dev
         dev.call("Emulation.setDeviceMetricsOverride", {
-            "width": wide, "height": tall, "deviceScaleFactor": 3, "mobile": True,
-            "screenWidth": wide, "screenHeight": tall})
+            "width": cls.wide, "height": cls.tall, "deviceScaleFactor": 3, "mobile": True,
+            "screenWidth": cls.wide, "screenHeight": cls.tall})
         dev.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
-        seen = self.visits.visit()
+        cls.addClassCleanup(dev.call, "Emulation.clearDeviceMetricsOverride")
+        cls.addClassCleanup(dev.call, "Emulation.setTouchEmulationEnabled", {"enabled": False})
+        seen = cls.visits.visit()
         if not (seen["handed"] and seen["drawn"]):
-            self.skipTest("the page drew nothing from the live lane's world\n" + self.said(seen))
-        return dev
+            raise unittest.SkipTest("the page drew nothing from the live lane's world")
+        cls.before = dev.evaluate(BOX_JS)
 
     def tap(self, selector):
         dev = self.visits.dev
@@ -171,48 +173,51 @@ class OnAPhone(first_frame.Drawn):
         return dev.evaluate(BOX_JS)
 
     def test_the_map_has_the_screen_and_a_finger_can_work_it(self):
-        for wide, tall in PHONES:
-            with self.subTest(phone=f"{wide}x{tall}"):
-                dev = self.open(wide, tall)
-                page = dev.evaluate(BOX_JS)
-                self.assertEqual(page["map"], [0, 0, wide, tall])
-                self.assertEqual(page["drawn"], wide * 2, "drawn at two pixels to a point")
-                self.assertEqual([page[name] for name in ("players", "victory", "minimap", "deck", "tag")], [None] * 5)
-                self.assertEqual((page["wide"], page["tall"]), (wide, tall), "nothing hangs off the screen")
-                self.assertRegex(page["says"].replace("\n", " "), r"^Turn \d+ / \d+ \S.*(%|leads)")
-                controls = dev.evaluate(CONTROLS_JS)
-                self.assertGreaterEqual(len(controls), 7, controls)
-                small = [one for one in controls if min(one[1], one[2]) < FINGER]
-                self.assertEqual(small, [], "controls a finger misses")
+        page = self.before
+        self.assertEqual(page["map"], [0, 0, self.wide, self.tall])
+        self.assertEqual(page["drawn"], self.wide * 2, "drawn at two pixels to a point")
+        self.assertEqual([page[name] for name in ("players", "victory", "minimap", "deck", "tag")], [None] * 5)
+        self.assertEqual((page["wide"], page["tall"]), (self.wide, self.tall), "nothing hangs off the screen")
+        self.assertRegex(page["says"].replace("\n", " "), r"^Turn \d+ / \d+ \S.*(%|leads)")
+        controls = self.visits.dev.evaluate(CONTROLS_JS)
+        self.assertGreaterEqual(len(controls), 7, controls)
+        small = [one for one in controls if min(one[1], one[2]) < FINGER]
+        self.assertEqual(small, [], "controls a finger misses")
 
     def test_each_panel_rises_alone_and_is_put_away_by_its_own_button(self):
-        for wide, tall in PHONES:
-            with self.subTest(phone=f"{wide}x{tall}"):
-                before = self.open(wide, tall).evaluate(BOX_JS)
-                for name in ("players", "victory", "minimap"):
-                    button = f'.phone-button[data-phone-sheet="{name}"]'
-                    up = self.tap(button)
-                    self.assertEqual(up["pressed"], [name])
-                    self.assertEqual([other for other in ("players", "victory", "minimap") if up[other]], [name])
-                    left, top, right, bottom = up[name]
-                    self.assertTrue(0 <= left < right <= wide, up)
-                    self.assertGreaterEqual(top, up["strip"][3], "under the strip")
-                    self.assertTrue(bottom <= up["bar"][1] or left >= up["bar"][2], f"clear of the bar: {up}")
-                    self.assertEqual((up["map"], up["bar"]), (before["map"], before["bar"]), "and moves nothing")
-                # The last one goes by the button that brought it.
-                self.assertEqual(self.tap(button), before)
+        for name in ("players", "victory", "minimap"):
+            button = f'.phone-button[data-phone-sheet="{name}"]'
+            up = self.tap(button)
+            self.assertEqual(up["pressed"], [name])
+            self.assertEqual([other for other in ("players", "victory", "minimap") if up[other]], [name])
+            left, top, right, bottom = up[name]
+            self.assertTrue(0 <= left < right <= self.wide, up)
+            self.assertGreaterEqual(top, up["strip"][3], "under the strip")
+            self.assertTrue(bottom <= up["bar"][1] or left >= up["bar"][2], f"clear of the bar: {up}")
+            self.assertEqual((up["map"], up["bar"]), (self.before["map"], self.before["bar"]), "and moves nothing")
+        # The last one goes by the button that brought it.
+        self.assertEqual(self.tap(button), self.before)
 
     def test_the_deck_lies_between_the_bars_and_shares_the_ground(self):
-        for wide, tall in PHONES:
-            with self.subTest(phone=f"{wide}x{tall}"):
-                before = self.open(wide, tall).evaluate(BOX_JS)
-                self.tap('.phone-button[data-phone-sheet="players"]')
-                up = self.tap("#paneltoggle")
-                self.assertIsNone(up["players"], "the standings make way for the deck")
-                self.assertGreaterEqual(up["deck"][1], up["strip"][3])
-                self.assertLessEqual(up["deck"][3], up["bar"][1])
-                self.assertEqual((up["map"], up["bar"]), (before["map"], before["bar"]))
-                self.assertIsNone(self.tap("#paneltoggle")["deck"])
+        self.tap('.phone-button[data-phone-sheet="players"]')
+        up = self.tap("#paneltoggle")
+        self.assertIsNone(up["players"], "the standings make way for the deck")
+        self.assertGreaterEqual(up["deck"][1], up["strip"][3])
+        self.assertLessEqual(up["deck"][3], up["bar"][1])
+        self.assertEqual((up["map"], up["bar"]), (self.before["map"], self.before["bar"]))
+        self.assertIsNone(self.tap("#paneltoggle")["deck"])
+
+
+class Upright(OnAPhone):
+    phone = (390, 844)
+
+
+class OnItsSide(OnAPhone):
+    phone = (844, 390)
+
+
+class TheSmallest(OnAPhone):
+    phone = (320, 568)
 
 
 def tearDownModule():

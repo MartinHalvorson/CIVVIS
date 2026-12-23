@@ -17129,7 +17129,7 @@ fn the_world_turns_about_its_own_poles_until_a_hand_stops_it() {
         js.contains(r#"let WORLD_SPIN = localStorage.getItem(WORLD_SPIN_STORAGE_KEY) === "1";"#)
     );
     assert!(EMBEDDED_INDEX.contains(
-        r#"<button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn">"#
+        r#"<button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn" data-phone-label="Spin">"#
     ));
     // The poles, not the camera's up and not the screen's sideways.
     assert!(js.contains("const WORLD_POLE = [0, 0, 1];"));
