@@ -88,9 +88,11 @@ local function nextOrder(player, city, queue, plan, settled)
 end
 
 -- Work that can wait for a school: walls, wonders, Encampments, city projects and,
--- in peace, soldiers. The game keeps what a city has already put into it.
+-- in peace, soldiers. The game keeps what a city has already put into it. The Statue
+-- of Liberty never waits: its four points can win the game.
 local function canWait(hash, atWar)
     local row = GameInfo.Buildings[hash]
+    if row and row.BuildingType == "BUILDING_STATUE_LIBERTY" then return false end
     if row then return row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 or row.PrereqDistrict == "DISTRICT_ENCAMPMENT" end
     row = GameInfo.Districts[hash]
     if row then return row.DistrictType == "DISTRICT_ENCAMPMENT" end
