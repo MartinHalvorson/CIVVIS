@@ -252,3 +252,67 @@ Seeds 905531000+ (tuned) and 905541000+ (fresh). The live sample is small: its
 Still off: the chairs hold about half as many cities as live rivals from turn 50
 and make over half again as much Science, sail no ships at our cities (22% of
 the live strikes on them), and win too late.
+
+### `--rival-lanes` and `--rival-no-era-boosts`: rivals that also win on Culture
+
+**Use this field for anything about when or how a rival wins** (2026-12-23):
+
+```
+gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
+  --rival-pace --rival-host-tactics --rival-mod rhai-5 --rival-war-pace 1500 \
+  --rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175 \
+  --rival-rung -1 --rival-no-era-boosts \
+  --rival-lanes culture:40,science:50,own-choice:10
+```
+
+Live RHAI v5 wins about as often on Culture as on Science. The fields above win
+on Science nine times in ten, for two reasons, and each has its switch:
+
+- **Few chairs try.** One chair in ten plays for Culture (`LIVE_IMMORTAL_LANES`,
+  fitted before RHAI v5). `--rival-lanes` states the mix. It needs `--rivals
+  firaxis-faithful` and refuses a victory the lobby has closed.
+- **The bar is too high.** The engine hands every AI above Prince free Eurekas and
+  Inspirations at each new era, on techs and civics of any era, and an
+  Inspiration credits 40% of its civic's cost to lifetime Culture. The chairs
+  hold two to three times the live rivals' home tourists for the Culture they
+  earn, and a Culture victory has to pass the largest of those.
+  `--rival-no-era-boosts` takes the boosts away. **Gathering Storm does not give
+  them:** they are the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`,
+  and the expansions delete both attachments
+  (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`). RHAI does not restore them.
+
+On the same 48 maps the rivals won on Culture 5 times with neither switch, 8
+without the boosts, 13 with the lanes (45:45:10) and 18 with both.
+`--rival-rung -1` then sets the date: without it both victories come about ten
+turns early.
+
+Six players, a Religion seat on the live rule list, Emperor, Immortal and Deity
+in equal parts, against live Emperor+ games of 12-15..22. Rival wins are counted
+while our seat lives, since a live game ends with it:
+
+| | Live, all (81 games) | Live, not fitted to (32) | `oldguard` (60) | `rhai-5` (150) | This field, tuned maps (60) | This field, fresh maps (60) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rival win turn, quartiles | 149 / 160 / 175 | 154 / 166 / 176 | 194 / 206 / 224 | 144 / 155 / 168 | 153 / 163 / 182 | 154 / 162 / 175 |
+| Culture among Culture and Science wins | 14 of 28 | 4 of 8 | 0 of 9 | 12 of 77 | 17 of 38 | 20 of 35 |
+| Rivals' mean Science at turn 100 | 129 | 127 | 87 | 159 | 122 | 121 |
+| Rivals' mean Culture at turn 100 | 129 | 121 | 91 | 148 | 133 | 129 |
+| Most home tourists at turn 150 | 328 | 320 | 237 | 373 | 287 | 267 |
+| Most techs at turn 150 | 66 | 67 | 53 | 68 | 63 | 62 |
+| Our seat wins | 4 (5%) | 2 (6%) | 46 (77%) | 0 | 0 | 0 |
+| Our seat eliminated | 57% | 66% | 7% | 48% | 37% | 42% |
+
+Tuned on seeds 77100000+ and 84100000+, confirmed on 84200000+. "Not fitted to"
+is the live games of 12-22 and of before 12-20: the targets were set on those of
+12-20..21, but the later ones had been looked at when the rung was picked, so the
+fresh maps are the stricter test.
+
+Still off: our seat dies less often than live, and the chairs hold about eight
+cities at turn 125 where live rivals hold thirteen. For survival use
+`rhai-5-live` above. Both switches work with it, without `--rival-rung`: 45 games
+gave Culture 38% of all rival wins against 9% without them, at 154 / 161 / 173.
+Like the other fields but `rhai-5-live`, this one plays the defaults of the day,
+so check the turns again after a publication moves many of them.
+
+Neither switch changes a game that does not name it: 6 games on a build of the
+base commit gave the same 36 rows. The standing tournament passes neither, and
+its Prince games grant no era boosts in any case.

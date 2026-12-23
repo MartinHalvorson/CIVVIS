@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import tempfile
 import unittest
 
@@ -841,6 +842,68 @@ class ThePath(unittest.TestCase):
         self.assertIsNone(re.search(r"\d", text), re.findall(r".{0,20}\d.{0,20}", text)[:3])
         for unsafe in ("innerHTML", "insertAdjacentHTML", "outerHTML"):
             self.assertNotIn(unsafe, self.SCRIPT)
+
+
+class WhereATurnGoes(unittest.TestCase):
+    """The time of a turn at Civilization VI's controls, in three parts."""
+
+    READING = {
+        "taken": "2026-12-23", "from": "2026-12-11", "to": "2026-12-22", "games": 40, "turns": 7000, "parts": ["others", "orders", "deciding"],
+        "a_turn": [2.0, 1.5, 0.5],
+        "stretches": [{"from": 1, "to": 25, "games": 40, "a_turn": [0.3, 1.0, 0.2]}, {"from": 26, "to": 50, "games": 39, "a_turn": [1.2, 0.8, 0.0]},
+                      {"from": 51, "to": 75, "games": 21, "a_turn": [4.0, 2.0, 0.6]}],
+    }
+
+    def read(self, reading) -> dict | None:
+        root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / "data" / "performance").mkdir(parents=True)
+        (root / performance_page.TURN).write_text(json.dumps(reading), encoding="utf-8")
+        return performance_page.turn_split(root)
+
+    def test_a_reading_that_is_not_three_parts_of_seconds_shows_nothing(self):
+        shown = self.read(self.READING)
+        self.assertEqual((shown["games"], shown["a_turn"], len(shown["stretches"])), (40, [2.0, 1.5, 0.5], 3))
+        bad = [{**self.READING, "parts": ["others", "deciding", "orders"]}, {**self.READING, "stretches": []}, {**self.READING, "a_turn": [1.0, 2.0]},
+               {**self.READING, "a_turn": [1.0, 2.0, -1.0]}, {**self.READING, "a_turn": [0, 0, 0]}, {"parts": performance_page.TURN_PARTS}, [], None]
+        for reading in bad:
+            self.assertIsNone(self.read(reading), reading)
+        self.assertIsNone(performance_page.turn_split(pathlib.Path("/nowhere")))
+
+    def test_the_committed_reading_reaches_the_page(self):
+        shown = performance_page.performance(ROOT)["turn"]
+        self.assertEqual([row["from"] for row in shown["stretches"]], [1 + 25 * n for n in range(len(shown["stretches"]))])
+        self.assertLessEqual(max(row["games"] for row in shown["stretches"]), shown["games"])
+
+    def test_it_says_who_takes_the_time_and_draws_a_column_a_stretch(self):
+        control = {"days": [{"day": "2026-12-22", "games": 3, "p": [600, 700, 800], "a_turn": [3, 4, 5]}], "week": {"from": "2026-12-22", "to": "2026-12-22", "games": 3, "p": [600, 700, 800]}}
+        dev, stage = browser(self), pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
+
+        def look(turn: dict | None, width: int) -> list:
+            page = stage / "index.html"
+            page.write_text(performance_page.fill(PAGE, {"control": control, "turn": turn}), encoding="utf-8")
+            opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const part = document.getElementById("perf-turn"), plot = document.getElementById("perf-turn-plot"), of = (name) => [...part.querySelectorAll(name)];
+              const edge = plot.getBoundingClientRect();
+              return [part.hidden, document.getElementById("perf-turn-say").textContent, of("#perf-turn-keys li").map((li) => li.textContent),
+                of("#perf-turn-plot svg path").map((path) => [Math.round(path.getBBox().height), path.style.fill]), of("#perf-turn-plot .perf-end").map((text) => text.textContent),
+                [...part.querySelectorAll("tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent)),
+                of("#perf-turn-plot text").every((text) => { const at = text.getBoundingClientRect(); return at.left >= edge.left - 1 && at.right <= edge.right + 1; }),
+                document.getElementById("perf-turn-note").hidden]; })()""")
+
+        for width in (1280, 320):
+            hidden, say, keys, blocks, ends, table, inside, quiet = look(self.READING, width)
+            self.assertEqual((hidden, quiet, inside), (False, False, True), width)
+            self.assertEqual(say, "Civilization VI takes 88% of a turn: 50% to play the other seats and 38% to carry out CIVVIS’s orders. CIVVIS decides in 0.50 s.")
+            self.assertEqual(keys, ["Civilization VI plays the other seats", "Civilization VI carries out CIVVIS’s orders", "CIVVIS decides"])
+            self.assertEqual(len(blocks), 9)
+            # Each block's height is its seconds, less the gap between two.
+            tall = [height for height, _ in blocks]
+            self.assertAlmostEqual(tall[6] / tall[3], 4.0 / 1.2, delta=0.2)
+            self.assertEqual(ends, ["1.5 s", "6.6 s"])
+            self.assertEqual(table[2], ["51–75", "21", "4.00 s", "2.00 s", "0.60 s", "6.60 s"])
+        self.assertEqual((look(None, 1280)[0], look({**self.READING, "stretches": self.READING["stretches"][:1]}, 1280)[0]), (True, True))
 
 
 class ThePage(unittest.TestCase):

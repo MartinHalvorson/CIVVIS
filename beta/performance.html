@@ -623,12 +623,12 @@
     .rank-table.perf-headless-table td { font-size: 12px; }
     .rank-table.perf-headless-table td small { font-size: 11px; }
     .rank-table.perf-headless-table td b { display: block; font-size: 13px; }
-    #perf-control-table, #perf-control-table tbody, #perf-path-table, #perf-path-table tbody { display: block; }
-    #perf-control-table thead, #perf-path-table thead { display: none; }
-    #perf-control-table tbody tr, #perf-path-table tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 8px; padding: 8px 0; border-top: 1px solid var(--border); }
+    #perf-control-table, #perf-control-table tbody, #perf-path-table, #perf-turn-table, #perf-path-table tbody, #perf-turn-table tbody { display: block; }
+    #perf-control-table thead, #perf-path-table thead, #perf-turn-table thead { display: none; }
+    #perf-control-table tbody tr, #perf-path-table tbody tr, #perf-turn-table tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 8px; padding: 8px 0; border-top: 1px solid var(--border); }
     #perf-path-table tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    #perf-control-table td, #perf-path-table td { padding: 0; border: 0; text-align: left; white-space: normal; }
-    #perf-control-table td::before, #perf-path-table td::before { content: attr(data-label); display: block; color: var(--faint); font-size: 10.5px; font-weight: 400; line-height: 1.35; }
+    #perf-control-table td, #perf-path-table td, #perf-turn-table td { padding: 0; border: 0; text-align: left; white-space: normal; }
+    #perf-control-table td::before, #perf-path-table td::before, #perf-turn-table td::before { content: attr(data-label); display: block; color: var(--faint); font-size: 10.5px; font-weight: 400; line-height: 1.35; }
   }
   /* The benchmarks processor by processor. A figure worked out from the
      scores has its sum under it, which wraps to a second line and no
@@ -666,6 +666,9 @@
   .res-axis-title { fill: var(--faint); font: 11px var(--sans); }
   .res-cross { stroke: var(--muted); stroke-width: 1; shape-rendering: crispEdges; }
   .perf-end { fill: var(--muted); font: 600 11px var(--sans); }
+  /* A total over a column can stand on a grid line. */
+  .perf-turn .perf-says { font-size: 13px; line-height: 1.5; }
+  .perf-turn .perf-end { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
   .perf-says { display: block; color: var(--text); font-weight: 600; }
   .perf-says:empty { display: none; }
   /* A game's steps and what they cost, side by side; one over the other on a phone. */
@@ -1511,6 +1514,28 @@
           <li id="perf-control-busy" hidden><span class="res-swatch" style="width: 10px; height: 10px; background: none; border: 1.5px solid var(--muted); border-radius: 50%"></span>Games on a busy computer, not counted</li>
         </ul>
         <div class="res-plot" id="perf-control-plot"></div>
+        <!-- What that time is spent on, so what there is to save can be seen:
+             measured from the games' recordings (`tools/turn_split.py`). -->
+        <div class="res-kind perf-turn" id="perf-turn" hidden>
+          <h3 class="res-kind-title">Where a turn goes</h3>
+          <b class="perf-says" id="perf-turn-say"></b>
+          <ul class="perf-keys" id="perf-turn-keys"></ul>
+          <div class="res-plot" id="perf-turn-plot"></div>
+          <details class="res-details">
+            <summary>Every stretch as a table</summary>
+            <div class="res-scroll">
+              <table class="rank-table" id="perf-turn-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Turns</th><th scope="col">Games</th><th scope="col">Other seats</th><th scope="col">Orders</th>
+                    <th scope="col">Deciding</th><th scope="col">A turn</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
         <details class="res-details">
           <summary>Every day as a table</summary>
           <div class="res-scroll">
@@ -1532,6 +1557,7 @@
           <summary>How it is counted</summary>
           <div class="rank-note">
             <p id="perf-control-note"></p>
+            <p id="perf-turn-note" hidden></p>
           </div>
         </details>
         <div class="rank-note">
@@ -3624,12 +3650,96 @@
       });
       document.getElementById("perf-control").hidden = false;
       drawControl = drawControlPlot;
+
+      // ---- Where a turn goes: its three parts, for each stretch of the
+      // game (`performance_page.turn_split`). What Civilization VI does for
+      // the other seats stands on nought, so its growth reads off the axis.
+      const goes = data.turn && typeof data.turn === "object" && Array.isArray(data.turn.stretches) ? data.turn : null;
+      const PARTS = [["Civilization VI plays the other seats", "the other seats", "var(--series)", ""],
+        ["Civilization VI carries out CIVVIS’s orders", "CIVVIS’s orders", "var(--series-2)", "is-second"],
+        ["CIVVIS decides", "CIVVIS deciding", "var(--series-3)", "is-third"]];
+      const whole = (row) => row.a_turn.reduce((sum, part) => sum + part, 0);
+      if (goes && goes.stretches.length > 1) {
+        const all = whole(goes), share = (i) => Math.round(100 * goes.a_turn[i] / all);
+        document.getElementById("perf-turn-say").textContent = "Civilization VI takes " + (share(0) + share(1)) + "% of a turn: "
+          + share(0) + "% to play the other seats and " + share(1) + "% to carry out CIVVIS’s orders. CIVVIS decides in " + turnTime(goes.a_turn[2]) + ".";
+        for (const [name, , , cls] of PARTS) {
+          const item = el("li");
+          item.append(el("i", "is-block" + (cls ? " " + cls : "")), name);
+          document.getElementById("perf-turn-keys").append(item);
+        }
+        const table = document.querySelector("#perf-turn-table tbody");
+        for (const row of goes.stretches) {
+          const tr = el("tr");
+          tr.append(el("td", "", row.from + "–" + row.to), el("td", "", fmt(row.games)), ...row.a_turn.map((part) => el("td", "", turnTime(part))), el("td", "", turnTime(whole(row))));
+          table.append(tr);
+        }
+        const note = document.getElementById("perf-turn-note");
+        note.textContent = "Where a turn goes is measured on " + count(goes.games) + " of " + days(goes.from, goes.to) + ", from their recordings: the mean over games of each game’s own mean. "
+          + "It leaves out the launch and the ending, which the tile’s turn has in it. CIVVIS decides from the moment it has the board to the moment its orders are back.";
+        note.hidden = false;
+        document.getElementById("perf-turn").hidden = false;
+        const plot = document.getElementById("perf-turn-plot");
+        watched(plot, (width) => {
+          const rows = goes.stretches, n = rows.length, height = 230, m = { l: 34, r: 8, t: 22, b: 40 };
+          const top = Math.max(...rows.map(whole)), step = top > 4 ? 2 : 1, ceiling = Math.ceil(top / step) * step;
+          const slot = (width - m.l - m.r) / n, bar = Math.min(44, slot * 0.62);
+          const x = (i) => m.l + (i + 0.5) * slot, y = (v) => m.t + (1 - v / ceiling) * (height - m.t - m.b);
+          const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
+          root.setAttribute("aria-label", "Seconds a turn by the turn of the game, in three parts: " + turnTime(whole(rows[0])) + " in turns " + rows[0].from + " to " + rows[0].to
+            + ", " + turnTime(whole(rows[n - 1])) + " in turns " + rows[n - 1].from + " to " + rows[n - 1].to + ". Every stretch is in the table below.");
+          const grid = svg("g", { class: "res-grid" });
+          for (let v = 0; v <= ceiling; v += step) {
+            if (v) grid.append(svg("line", { x1: m.l, x2: width - m.r, y1: Math.round(y(v)) + 0.5, y2: Math.round(y(v)) + 0.5 }));
+            const label = svg("text", { class: "res-tick", x: m.l - 6, y: y(v) + 3.5, "text-anchor": "end" });
+            label.textContent = v ? v + " s" : "0";
+            root.append(label);
+          }
+          root.append(grid);
+          // A stretch under every column, or under every other where they are close.
+          const every = slot < 50 ? 2 : 1;
+          rows.forEach((row, i) => {
+            const left = x(i) - bar / 2, right = x(i) + bar / 2;
+            let from = 0;
+            row.a_turn.forEach((part, k) => {
+              const last = k === row.a_turn.length - 1, foot = y(from) - (k ? 1 : 0), peak = Math.min(foot - 1, y(from + part) + (last ? 0 : 1)), round = last ? Math.min(4, foot - peak, bar / 2) : 0;
+              const block = svg("path", { d: "M" + left + "," + foot + "V" + (peak + round) + "Q" + left + "," + peak + " " + (left + round) + "," + peak
+                + "H" + (right - round) + "Q" + right + "," + peak + " " + right + "," + (peak + round) + "V" + foot + "Z" });
+              block.style.fill = PARTS[k][2];
+              root.append(block);
+              from += part;
+            });
+            if (i === 0 || i === n - 1) {
+              const label = svg("text", { class: "perf-end", x: x(i), y: y(from) - 6, "text-anchor": "middle" });
+              label.textContent = from.toFixed(1) + " s";
+              root.append(label);
+            }
+            if ((n - 1 - i) % every === 0) {
+              const label = svg("text", { class: "res-tick", x: x(i), y: height - m.b + 15, "text-anchor": "middle" });
+              label.textContent = row.from + "–" + row.to;
+              root.append(label);
+            }
+            const hit = svg("rect", { x: x(i) - slot / 2, y: m.t, width: slot, height: height - m.t - m.b, fill: "transparent" });
+            hit.addEventListener("pointermove", (event) => showTip(event, "Turns " + row.from + "–" + row.to + " · " + count(row.games), [
+              { value: turnTime(whole(row)), name: "a turn" },
+              ...PARTS.map(([, name, colour], k) => ({ colour, tall: true, value: turnTime(row.a_turn[k]), name })).reverse(),
+            ]));
+            hit.addEventListener("pointerleave", hideTip);
+            root.append(hit);
+          });
+          root.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
+          const title = svg("text", { class: "res-axis-title", x: m.l + (width - m.l - m.r) / 2, y: height - 4, "text-anchor": "middle" });
+          title.textContent = "Turn of the game";
+          root.append(title);
+          plot.replaceChildren(root);
+        });
+      }
     }
 
     document.getElementById("perf-empty").hidden = true;
     // Each figure of a table of sums carries its column's name, which a
     // window too narrow for the columns writes over it.
-    for (const table of document.querySelectorAll(".perf-sum-table, #perf-control-table, #perf-path-table")) {
+    for (const table of document.querySelectorAll(".perf-sum-table, #perf-control-table, #perf-path-table, #perf-turn-table")) {
       const names = Array.from(table.querySelectorAll("thead tr:last-child th"), (th) => th.textContent.trim());
       for (const tr of table.querySelectorAll("tbody tr")) {
         Array.from(tr.cells).forEach((cell, i) => {
