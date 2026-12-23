@@ -1,10 +1,45 @@
 -- A new Reports button, no replacement of a stock UI script. This context
 -- also exposes the current seat's own measurements to its gameplay callback.
 if not civvisGame then
-    if ExposedMembers then ExposedMembers.CivvisRivalsObserve = nil end
+    if ExposedMembers then
+        ExposedMembers.CivvisRivalsObserve = nil
+        ExposedMembers.CivvisRivalsBeyond = nil
+    end
     return
 end
-if ExposedMembers then ExposedMembers.CivvisRivalsObserve = observe end
+
+-- The technologies a rival still needs past Mars, as far as the tree shows them
+-- to that rival (TechTree.lua:1248, :1423). While something on the way is still
+-- hidden, everything up to the Information Era counts too: finishing those is
+-- what uncovers it. Plain indexes only.
+local function beyond(id)
+    local techs, needs, list, seen, hidden = Players[id]:GetTechs(), {}, {}, {}, false
+    -- The live tree names a technology by its hash, the player's calls by its index.
+    for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do
+        needs[GameInfo.Technologies[node.TechType].Index] = node.PrereqTechTypes
+    end
+    local function need(index)
+        if seen[index] or techs:HasTech(index) then return end
+        seen[index] = true
+        if not techs:IsTechRevealed(index) then hidden = true return end
+        list[#list+1] = index
+        for _, prereq in ipairs(needs[index] or {}) do need(GameInfo.Technologies[prereq].Index) end
+    end
+    for _, name in ipairs({"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}) do
+        local info = GameInfo.Technologies[name]
+        if info and not techs:HasTech(info.Index) then need(info.Index) break end
+    end
+    if hidden then
+        for row in GameInfo.Technologies() do
+            if row.EraType == "ERA_INFORMATION" then need(row.Index) end
+        end
+    end
+    return list
+end
+if ExposedMembers then
+    ExposedMembers.CivvisRivalsObserve = observe
+    ExposedMembers.CivvisRivalsBeyond = beyond
+end
 
 local books = {
     {"HolyRoller", "Religion", "Rush a Prophet, establish a second Holy Site, then send Apostles.",
