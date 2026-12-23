@@ -190,6 +190,23 @@ class Graph(unittest.TestCase):
             self.assertEqual(rows[1][1:], [["Lv 8 Deity", "1800±170"], ["Lv 4 Prince", "≤500±380"]], width)
             self.assertEqual(sorted(rows[3][1:]), [["HolyRoller", "1900±110"], ["Lv 4 Prince", "≤500±380"], ["Lv 8 Deity", "1800±170"], ["MoonshotMaven", "1500±80"]], width)
 
+    def test_ci_bands_respect_one_sided_bounds(self):
+        opened(self.dev, self.address, 1280)
+        bands = self.picked("6p", "off", """(() => {
+            document.querySelector('#elo-ci-toggle [data-ci="on"]').click();
+            const svg = document.querySelector("#elo-plot svg");
+            const paths = [...svg.querySelectorAll(".elo-band")];
+            const princeLine = [...svg.querySelectorAll(".elo-line.is-level")].at(-1);
+            const princeY = Number(princeLine.getAttribute("d").match(/M[\\d.]+,([\\d.]+)/)[1]);
+            const princeBand = paths.at(-1).getAttribute("d");
+            const firstBandTopY = Number(princeBand.match(/M[\\d.]+,([\\d.]+)/)[1]);
+            return {count: paths.length, princeY: Math.round(princeY), firstBandTopY: Math.round(firstBandTopY)};
+        })()""")
+        self.assertEqual(bands["count"], 4)
+        # Lv 4 Prince is an upper bound ("≤500±380"): its band must sit at/below
+        # the ceiling line, never extending above the ceiling (smaller SVG y).
+        self.assertEqual(bands["firstBandTopY"], bands["princeY"])
+
 
 if __name__ == "__main__":
     unittest.main()
