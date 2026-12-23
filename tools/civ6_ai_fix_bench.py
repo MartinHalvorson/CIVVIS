@@ -149,6 +149,9 @@ def read_game(events: Path) -> dict | None:
     if game["seats"] is None:
         return None
     game["problem"] = game["problem"] or fault(game)
+    # An order of the mod's that failed: the game still counts, the build needs a look.
+    game["failed"] = sorted({m["fix_fault"] for majors in game["turns"].values() for m in majors.values()
+                             if m.get("fix_fault")}, key=lambda why: int(why.split(":")[0]))
     return game
 
 
@@ -270,7 +273,8 @@ def report(games: list[dict]) -> dict:
                     readings[metric] = {**read, **{k: percent(read[k]) for k in ("mean", "low", "high")}}
             marks[name] = readings
         name = " ".join(key[:2]) + ("" if key[2] == "stock" else f" against {key[2]}")
-        out["builds"][name] = {"games": len(group), "versus": key[2], "wins": wins(group), "edges": marks}
+        out["builds"][name] = {"games": len(group), "versus": key[2], "wins": wins(group), "edges": marks,
+                               "failed_orders": {g["tag"]: g["failed"] for g in group if g["failed"]}}
     return out
 
 
@@ -285,6 +289,8 @@ def show(result: dict) -> str:
             lines.append(f"  wins: {won['won']} of {won['games']} a computer seat won; an equal AI "
                          f"in those seats takes {won['expected']:.1f}"
                          + (f" (z {won['z']:+.1f})" if won["z"] is not None else ""))
+        for tag, failed in block["failed_orders"].items():
+            lines.append(f"  orders that failed in {tag}: {len(failed)}, first on turn {failed[0]}")
         for name, readings in block["edges"].items():
             if not readings:
                 continue
