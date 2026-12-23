@@ -4941,7 +4941,7 @@
       const counts = Object.fromEntries(Object.entries(w.spans || {}).map(([i, n]) => [Number(i), Number(n) || 0]));
       const filled = Object.keys(counts).map(Number);
       if (!filled.length) return;
-      const width = Math.max(280, plot.clientWidth), height = 236, m = { l: 44, r: 12, t: 24, b: 40 };
+      const width = Math.max(240, plot.clientWidth), height = 236, m = { l: 44, r: 12, t: 24, b: 40 };
       const inner = width - m.l - m.r;
       // The axis runs from the fastest game to the slowest, but no further
       // than a little past four times the p99: a handful of games ran for
@@ -5073,7 +5073,7 @@
       plot.replaceChildren();
       const n = POINTS.length;
       if (!n) return;
-      const width = Math.max(280, plot.clientWidth), height = 290, m = { l: 48, r: 36, t: 24, b: 34 };
+      const width = Math.max(240, plot.clientWidth), height = 290, m = { l: 48, r: 36, t: 24, b: 34 };
       const inner = width - m.l - m.r, slot = inner / (n + GAP);
       const seen = POINTS.flatMap((q) => q.p.filter((s) => s != null));
       const lo = Math.log10(Math.min(...seen) / 1.3), hi = Math.log10(Math.max(...seen) * 1.3);
@@ -5103,9 +5103,11 @@
       if (GAP) {
         const cut = Math.round(m.l + (BATCHES.length + 0.5) * slot) + 0.5;
         root.append(svg("line", { class: "perf-mark", x1: cut, x2: cut, y1: 4, y2: height - m.b }));
-        for (const [at, anchor, words] of [[cut - 7, "end", "Batches, 7 at once"], [cut + 7, "start", (inner < 420 ? "Hours, " : "Benchmark hours, ") + atOnce()]]) {
+        // The longest wording there is room for.
+        for (const [at, anchor, room, names, load] of [[cut - 7, "end", cut - 7, ["Batches, ", ""], "7 at once"],
+          [cut + 7, "start", width - cut - 7, ["Benchmark hours, ", "Hours, ", ""], atOnce()]]) {
           const label = svg("text", { class: "res-tick", x: at, y: 13, "text-anchor": anchor });
-          label.textContent = words;
+          label.textContent = (names.find((name) => 6.4 * (name + load).length <= room) || "") + load;
           root.append(label);
         }
       }

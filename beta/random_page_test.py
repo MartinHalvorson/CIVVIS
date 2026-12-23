@@ -1272,14 +1272,15 @@ class GameTimes(InChrome):
         self.fail(f"the page never drew its game times ({self.dev.console[-5:]})")
 
     def test_the_chart_runs_on_from_the_last_batch(self):
-        for width in (1440, 320):
+        # 305 is what a scrollbar that takes room leaves of 320.
+        for width in (1440, 320, 305):
             seen = self.look(False, width)
             self.assertEqual(seen["says"], "The median game took 92.6 s on Nov 21 and 5.0 s on Dec 22.")
             # Three batches and the two hours after the last of them, two lines:
             # none joins a batch to an hour, played under another load.
             self.assertEqual((seen["dots"], seen["runs"]), (5, 2))
             self.assertIn("Batches, 7 at once", seen["words"])
-            self.assertIn(("Hours, " if width == 320 else "Benchmark hours, ") + "14\u201316 at once", seen["words"])
+            self.assertIn(("" if width < 400 else "Benchmark hours, ") + "14\u201316 at once", seen["words"])
             self.assertEqual([row[0] for row in seen["rows"]],
                              ["2026-12-22 16:00", "2026-12-09 22:07", "2026-11-21 18:41", "2026-11-20 18:41", "2026-11-15 18:41"])
             self.assertEqual(seen["rows"][0][1:], ["60eb43fec", "9,000", "\u2014", "4.0 s", "5.0 s", "7.0 s", "\u2014", "\u2014", "200 turns", "0.025 s"])
@@ -1294,7 +1295,7 @@ class GameTimes(InChrome):
         self.assertEqual(seen["washes"], 1)
 
     def test_it_opens_on_the_newest_hour_once_one_says_its_spread(self):
-        for width in (1440, 320):
+        for width in (1440, 320, 305):
             seen = self.look(True, width)
             self.assertEqual(seen["buttons"][0], ["Newest hour", "true"])
             self.assertEqual(len(seen["buttons"]), 4)
