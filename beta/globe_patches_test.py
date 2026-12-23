@@ -28,7 +28,8 @@ SOURCE = """
 const assert = require('node:assert/strict');
 const key = pos => pos.join(',');
 let state, TMAP, RULES;
-""" + between(PALETTE, "const isWater =", "// Cliffs live") + between(
+""" + between(PALETTE, "function sameTilePosition(", "// Mountain ground") + between(
+    PALETTE, "const isWater =", "// Cliffs live") + between(
     PALETTE, "const VOLCANO_FEATURES =", "// A footprint continues"
 ) + between(
     APP, "function falloutStrength(", "// The ☢ glyph"
@@ -64,6 +65,14 @@ function dirty(changes, expected, options={}) {
   state = {map:{tiles}, turn:31};
   TMAP = new Map(tiles.map(t => [key(t.pos),t]));
   const frame = {spectator:!options.fog, visible:new Set([now])};
+  assert.deepEqual([...planetGpuMapDirtyCells(map, bake, frame)].sort(), expected);
+  // The same turn as a patch of the list before (`adoptTiles`), grown or not.
+  const added = options.found ? [0] : undefined, before = added ? withGaps(bake.tiles, added) : bake.tiles;
+  const patch = tiles.slice(), changed = [];
+  patch.forEach((t, i) => { if (t !== before[i]) changed.push(i); });
+  Object.defineProperties(patch, {_prevTiles:{value:bake.tiles}, _changedIndices:{value:changed}, _before:{value:before}, _added:{value:added}});
+  state = {map:{tiles:patch}, turn:31};
+  map.falloutIndices = undefined;
   assert.deepEqual([...planetGpuMapDirtyCells(map, bake, frame)].sort(), expected);
 }
 const all = [0,1,2,3,4];
@@ -394,7 +403,14 @@ cameraZoom={}; cam.scale=.5; painted.length=0; planetGpuMapMarks(gl, map, bigger
 assert.equal(map.marksAhead, null); assert.deepEqual(painted, []);
 cameraZoom=null; clock+=1000; planetGpuMapMarks(gl, map, bigger); assert.ok(map.marksAhead);
 for (let i=0; i<20 && map.marksAhead; i++) planetGpuMapMarks(gl, map, bigger);
-assert.ok(map.marks_.signature.includes("|000")); cam.scale=1; planetGpuMapDropMarksAhead(gl, map);
+assert.ok(map.marks_.signature.includes("|000")); planetGpuMapDropMarksAhead(gl, map);
+// A camera that follows an empire crosses a step and comes back before it stops. A mark
+// that changes meanwhile is painted as the sheet is, or the sheet kept would be mixed.
+const drawMark=drawPlanetStrategicMark, zooms=[]; drawPlanetStrategicMark=(...a)=>{ zooms.push(cam.scale); drawMark(...a); };
+const turnOf=improvement=>{ state={...state, turn:state.turn+.1, map:{tiles:state.map.tiles.map((t,i)=>i===1 ? {...t, improvement} : t)}}; };
+cameraZoom={}; cam.scale=1.4; turnOf("camp"); planetGpuMapMarks(gl, map, bigger);
+assert.deepEqual(zooms, [.5]); assert.equal(cam.scale, 1.4); assert.equal(map.marks_.scale, .5);
+drawPlanetStrategicMark=drawMark; cameraZoom=null; clock+=1000; cam.scale=1;
 
 // A zoom through size after size from afar, no marks yet: the sheet begun is the one that is shown.
 const held=map.marks_; map.marks_=null; cameraZoom={}; painted.length=0;
@@ -436,7 +452,7 @@ const draw=()=>{ painted=[]; assert.equal(planetGpuMapMarks(gl, map, frame), "")
 function whole() {
   const {marks_:m, markKeys:{context:c, wanted}} = map, cols=m.atlas/m.slot, uses=new Map(); let checked=0;
   for (const item of wanted) { if (!m.slotOf.has(item.tileKey)) { assert.ok(m.stage); continue; } const slot=m.slotOf.get(item.tileKey), t=item.tile; assert.ok(slot<m.capacity);
-    cx={globalAlpha:item.alpha}; const keep=painted; drawPlanetStrategicMark(t, item.tileKey, c.cityTiles, c.campSet); painted=keep; painted.pop();
+    cx={globalAlpha:1}; const keep=painted; drawPlanetStrategicMark(t, item.tileKey, c.cityTiles, c.campSet); painted=keep; painted.pop();
     assert.equal(sheet.get(slot%cols*m.slot+","+Math.floor(slot/cols)*m.slot), now, item.tileKey); uses.set(item.markKey, (uses.get(item.markKey)||0)+1); checked++; }
   for (const [markKey, look] of m.looks) assert.equal(look.uses, uses.get(markKey)||0); assert.ok(m.looks.size<=m.capacity); assert.equal(m.slotOf.size, checked); return checked;
 }
@@ -452,12 +468,10 @@ assert.equal(map.marks_.slotOf.get("0,0"), map.marks_.slotOf.get("3,0"));
 turn((t,i)=>i===1 ? {...t, feature:"jungle"} : i===2 ? {...t, terrain:"grass", hills:true, owner:2} : {...t, owner:t.resource&&t.improvement ? t.owner : 2}); assert.equal(draw(), 1); whole();
 const still=map.marks_.serial; turn(t=>({...t, planned_district:"harbor", appeal:4})); assert.equal(draw(), 0); assert.equal(map.marks_.serial, still);
 
-// Fog that comes and goes over the same tiles, as a scout walks: each look is painted dim once, and then never more.
+// Fog that comes and goes over the same tiles, as a scout walks: the shader makes a mark faint, so a picture serves in sight and out of it.
 const fog=hidden=>{ frame={...frame, spectator:false, visible:new Set(tiles.filter((t,i)=>!hidden(i)).map(t=>key(t.pos)))}; const n=draw(); assert.equal(whole(), 420); return n; };
-fog(()=>false); assert.ok(fog(i=>i<40)>0); fog(i=>i>=40&&i<80);
-for (let k=0; k<8; k++) assert.equal(fog(i=>k%2 ? i>=40&&i<80 : i<40), 0, "painted again");
-// Half the world at once is more looks than the sheet has room to keep: still each at most once a turn.
-for (let k=0; k<4; k++) assert.ok(fog(i=>i%420<210===(k%2>0))<=2*first);
+fog(()=>false); // a seat's own sheet
+for (const hidden of [i=>i<40, i=>i>=40&&i<80, i=>i%2, ()=>true]) assert.equal(fog(hidden), 0, "sight painted a mark");
 
 // Looks come and go for two hundred turns: places are handed on, never doubly, never past the end.
 frame={...frame, spectator:true}; draw(); const sheets=new Set(); let handedOn=0;
@@ -1106,16 +1120,16 @@ performance.now=()=>clock;
 globalThis.setTimeout=(f,ms)=>(timers.push([f,ms]), timers.length);
 const PLANET_GPU_MAP_SETTLE_MS=100, leanEffects=()=>lean, FINE=()=>true, shouldDrawResourceBadges=()=>true,
       districtBuildingsByTile=()=>new Map(), isNaturalWonder=()=>false, resourceMarkerVisible=()=>false, resourceIsImproved=()=>false, hash2=()=>0,
-      planetStrategicAlpha=()=>1, hillSeatsLow=()=>false, planetCellInradius=e=>e.inradius,
+      planetStrategicAlpha=(e,visible,spectator)=>spectator || visible.has(key(e.tile.pos)) ? 1 : .52, hillSeatsLow=()=>false, planetCellInradius=e=>e.inradius,
       planetStrategicScale=e=>e.inradius/PLANET_STRATEGIC_INRADIUS, planetPath=(c,points)=>c.path(points);
 // What reaches the page, and what reaches the sheet.
 const log=[];
-const surface=name=>({path(p){this.points=p;}, save(){}, restore(){}, beginPath(){}, rect(...r){this.box=r;}, clip(){},
-  clearRect(){}, setTransform(a,b,c,d,e,f){this.at=[a,e,f];}, drawImage(...a){log.push({stamp:a.slice(1), from:a[0], inside:this.points, on:name});}});
+const surface=name=>({globalAlpha:1, held:[], path(p){this.points=p;}, save(){this.held.push(this.globalAlpha);}, restore(){this.globalAlpha=this.held.pop();}, beginPath(){}, rect(...r){this.box=r;}, clip(){},
+  clearRect(){}, setTransform(a,b,c,d,e,f){this.at=[a,e,f];}, drawImage(...a){log.push({stamp:a.slice(1), from:a[0], inside:this.points, on:name, alpha:this.globalAlpha});}});
 const page=surface("page"), sheets=[];
 globalThis.document={createElement:()=>{const c={getContext:()=>c.context, context:surface("sheet")}; sheets.push(c); return c;}};
 cx=page;
-function drawPlanetStrategicMark(t, tileKey) { assert.notEqual(cx, page); log.push({paint:tileKey, at:cx.at, box:cx.box}); }
+function drawPlanetStrategicMark(t, tileKey) { assert.notEqual(cx, page); log.push({paint:tileKey, at:cx.at, box:cx.box}); assert.equal(cx.globalAlpha, 1); }
 """ + stamps_src + """
 let tiles=Array.from({length:900}, (_,i)=>({pos:[i,0], terrain:"grass", hills:i%3>0}));
 const world=()=>{state={seed:1, turn:(state?.turn||0)+1, camps:[], cities:[], active_disasters:[], map:{tiles}};};
@@ -1174,6 +1188,12 @@ const canvas=markSheet.canvas; assert.equal(canvas.width, 2048);
 timers.pop()[0](); assert.equal(markSheet.canvas, canvas);
 clock+=9000; timers.pop()[0](); assert.equal(canvas.width, 1); assert.equal(markSheet.canvas, null);
 assert.equal(draw(0, 300).paints.length, 200); assert.equal(sheets.length, 2);
+// A seat's view: what is out of sight is faint, and sight that moves paints nothing.
+const near=Array.from({length:60}, (_,i)=>({tile:tiles[i], inradius:40, center:{x:i*10,y:50}, points:["hex", i]}));
+for (const [turn, edge] of [30, 20, 45].entries()) { log.length=0; const sight=new Set(near.slice(0, edge).map(c=>key(c.tile.pos))), stamp=planetMarkStamper(near, sight, false);
+  for (const c of near) stamp(c, key(c.tile.pos));
+  assert.equal(log.filter(o=>o.paint).length, turn ? 0 : 40);
+  for (const o of log) if (o.stamp) assert.equal(o.alpha, o.inside[1]<edge ? 1 : .52); assert.equal(page.globalAlpha, 1); }
 // Full effects: painted on the page, as ever.
 lean=false; assert.equal(planetMarkStamper(cells, VISIBLE, true), null);
 """)

@@ -3391,7 +3391,6 @@ function paintMarkPicture(item, place, step, context) {
   g.save();
   g.beginPath(); g.rect(x, y, side, side); g.clip();
   g.setTransform(made, 0, 0, made, x + side / 2, y + side / 2);
-  g.globalAlpha = item.alpha;
   cx = g;
   try {
     drawPlanetStrategicMark(item.tile, item.tileKey, context.cityTiles, context.campSet, context.districtBuildings);
@@ -3460,6 +3459,7 @@ function planetMarkStamper(cells, visible, spectator) {
     if (picture?.used !== frame) return;                 // bare ground, or a sliver at the edge of the world
     const {center} = entry, half = picture.half * planetStrategicScale(entry);
     cx.save();
+    cx.globalAlpha = planetStrategicAlpha(entry, visible, spectator); // out of sight is faint: a picture serves both
     planetPath(cx, entry.points); cx.clip();
     cx.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
                  center.x - half, center.y - half, half * 2, half * 2);
