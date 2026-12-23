@@ -2634,6 +2634,34 @@ to 30.
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.
 
+## A new border repaints its own tile (2026-12-23)
+
+In a spectated game a turn changes about twelve borders and two roads on the painted
+ground, and no land. For a border the tile was painted again together with every
+neighbour of its old and new owner, because a neighbour's edge changes too. That edge
+lies within the margin every patch has round its tile, so the tile's own patch already
+repaints it. On a lean page only the tile that changed hands is painted now
+(`planetGpuMapDirtyCells`); roads and changed land take their neighbours as before.
+
+| lean page, quarter speed | before | now |
+|---|---|---|
+| ground painted a turn, whole globe, worlds 5150 and 77 | .047 and .060 Mpx | .029 and .034 Mpx |
+| ground painted a turn at ×3, world 5150 | .51 Mpx | .28 and .35 Mpx |
+| map moves a second, whole globe, 5150 (5 pairs) and 77 (9 pairs) | 31.8 and 27.9 | 33.5 and 30.1 |
+| map moves a second at ×3, 5150 (5 pairs) and 77 (8 pairs) | 21.8 and 26.8 | 22.9 and 27.3 |
+
+A small gain, 2 to 8%. Four more pairs of world 77 were thrown away because the
+machine's load halved half-way through them.
+
+- **The pixels are the same.** The ground of six turns was compared with the same
+  ground painted afresh, at ×.35, ×.6, ×.85, ×1, ×1.6 and ×3. As many texels differ as
+  before, the soft edges of lines, except at ×.35, where a fifth more do.
+- **Full effects keep the neighbours.** There the graphics process paints the canvas,
+  and in a patch of 43 by 41 texels the thin light line along a border came out
+  fainter than in a large one: 400 texels round one tile at ×.85, in every run.
+
+`beta/globe_patches_test.py` holds which tiles are painted, on both kinds of page.
+
 ## A turn in two pictures (2026-12-23)
 
 On a slow computer the globe turned only when a turn was drawn. A turn held the page
