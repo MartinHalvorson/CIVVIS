@@ -109,11 +109,28 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("the bonuses Civilization VI gives it", why)
         self.assertIn("how well the AI&#8217;s strategy makes use of them", why)
 
+    def test_capital_settlement_says_whether_to_settle_at_once(self):
+        def said(first, *later, odds):
+            tiles = {str(turn): {"games": games, "wins": wins, "par": 0.1, "odds": odds} for turn, (games, wins) in enumerate([first, *later], 1)}
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-capital-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            games = {"fields": civs_page.FIELDS, "first": "2026-11-20", "names": [], "screens": [], "rows": [], "finished": {}, "capital_settlement": tiles, "level": 8, "targets": []}
+            page.write_text(civs_page.fill(PAGE, {"civs": None, "games": games, "policy_tech": None, "self_play": None, "build_orders": None}), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), 1280)
+            return dev.evaluate("(() => { const say = document.getElementById('civ-capital-say'); return say.hidden ? null : say.textContent; })()")
+        # Turn 1 against every later turn together, on turn 1's own odds.
+        self.assertEqual(said((2000, 300), (300, 30), (50, 5), odds=0.0002), "Settled on turn 1, 15.0% won; later, 10.0%.")
+        self.assertEqual(said((2000, 300), (300, 30), (50, 5), odds=0.3), "Settled on turn 1, 15.0% won; later, 10.0%, about as far apart as their pars.")
+        self.assertEqual(said((2000, 300), (40, 5), odds=0.3), "Settled on turn 1, 15.0% won; later, 12.5%, which could be luck.")
+        # Too few later games to set it against.
+        self.assertIsNone(said((2000, 300), (20, 0), odds=0.01))
+
     def test_the_build_orders_say_whether_one_is_better_and_show_each_rate_s_range(self):
-        def drawn(clear, width=1280):
+        def drawn(clear, width=1280, apart=1):
             orders = {"level": 8, "games": 1000, "wins": 90, "finished": 1000, "from": "2026-10-31", "to": "2026-12-22", "depth": 8,
-                      "items": ["Settler", "Scout", "Slinger"], "stands": {"least": 30, "tested": 3, "clear": clear},
-                      "tree": [[0, 18, 2], [1, 782, 70, [[2, 60, 12]]], [2, 200, 18]]}
+                      "items": ["Settler", "Scout", "Slinger"], "stands": {"least": 30, "tested": 3, "apart": apart, "clear": clear},
+                      "tree": [[0, 18, 2, 50], [1, 782, 70, 90, [[2, 60, 12, 100]]], [2, 200, 18, 140]]}
             page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-builds-")) / "index.html"
             self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
             page.write_text(civs_page.fill(PAGE, {"civs": None, "games": None, "policy_tech": None, "self_play": None, "build_orders": orders}), encoding="utf-8")
@@ -123,23 +140,31 @@ class TheOrderOfThePage(unittest.TestCase):
               return { say: document.querySelector("#res-builds-say b").textContent, key: document.getElementById("res-builds-say").lastChild.textContent,
                 note: document.getElementById("res-builds-luck").textContent,
                 rows: [...document.querySelectorAll("#res-builds > li > .res-build")].map((row) => { const box = at(row.querySelector(".res-build-range")), bar = at(row.querySelector("u")), dot = at(row.querySelector("b")), mean = at(row.querySelector("i"));
-                  return { wide: bar.width / box.width, over: dot.x + 3 - mean.x, inside: dot.x >= box.x - 0.5, under: box.y > at(row.querySelector(".res-build-name")).y + 8 }; }) }; })()""")
+                  return { said: row.title, wide: bar.width / box.width, over: dot.x + 3 - mean.x, inside: dot.x >= box.x - 0.5, under: box.y > at(row.querySelector(".res-build-name")).y + 8 }; }) }; })()""")
         seen = drawn([])
-        self.assertEqual(seen["say"], "No opening clearly wins more. Of 3 with 30 games or more, 1 misses the 9.0% average; luck alone gives about 1.")
-        self.assertEqual(seen["key"], "Dot: win rate. Bar: its 95% range. Line: all 1,000 games, 9.0%.")
+        self.assertEqual(seen["say"], "No opening clearly wins more. Of 3 with 30 games or more, 1 stands apart from par; luck alone gives about 1.")
+        self.assertEqual(drawn([], apart=0)["say"], "No opening clearly wins more. Of 3 with 30 games or more, none stands apart from par.")
+        self.assertEqual(seen["key"], "Dot: win rate. Bar: its 95% range. Line: par, what the same weeks\u2019 games won.")
         self.assertIn("than luck would put any of the 3 compared", seen["note"])
         # The Settler's 11% of 18 games leads the list: its range is the
-        # widest by far, and the Scout's 782 games stand on the average.
+        # widest by far, and the Scout's 782 games stand on their par. The
+        # Slinger's rate is the Scout's, and its own weeks won half as much
+        # again: it stands left of its line.
         settler, scout, slinger = seen["rows"]
         self.assertGreater(settler["wide"], 5 * scout["wide"])
         self.assertGreater(slinger["wide"], scout["wide"])
         self.assertGreater(settler["over"], 5)
         self.assertLess(abs(scout["over"]), 1.5)
+        self.assertLess(slinger["over"], -5)
+        self.assertIn("Slinger: CIVVIS won 9.0% of 200 games", slinger["said"])
+        self.assertTrue(slinger["said"].endswith(". Par 14%."), slinger["said"])
         self.assertTrue(all(row["inside"] and not row["under"] for row in seen["rows"]))
         # On a phone the range is a line of its own, under the name.
         self.assertTrue(all(row["under"] for row in drawn([], 360)["rows"]))
         # An opening past luck is named, with its rate and its games.
-        self.assertEqual(drawn([[[1, 2], 60, 12]])["say"], "Scout, Slinger wins more often than luck explains: 20% of 60 games.")
+        self.assertEqual(drawn([[[1, 2], 60, 12, 100]])["say"], "Scout, Slinger wins more often than luck explains: 20% of 60 games, par 10%.")
+        # More or less is against its own par, not the average of them all.
+        self.assertEqual(drawn([[[2], 200, 18, 140]])["say"], "Slinger wins less often than luck explains: 9.0% of 200 games, par 14%.")
 
     def test_one_row_of_filters_scopes_the_cities_and_the_faith(self):
         # Operator: "filterable by the typical stuff (lvs, etc)"; the cities
@@ -587,6 +612,8 @@ class TheRecord(unittest.TestCase):
                     "b": {"screen": "", "arm": -1},
                     "e": {"cities50": 5, "victory": 1, "screen": "", "arm": -1, "rival_mods": True}}), \
                 mock.patch.object(civs_page.research_page, "switches", return_value={"a": True, "b": False}), \
+                mock.patch.object(civs_page.research_page, "summaries", side_effect=lambda source, tags, read: (
+                    {"a": "on", "b": "religion_off"} if read is civs_page.research_page.rate_table else {})), \
                 mock.patch.object(civs_page, "_held_openings", return_value={
                     # "b"'s opening is in the snapshot alone: a Settler dropped
                     # for Walls, one for a Builder.
@@ -610,7 +637,7 @@ class TheRecord(unittest.TestCase):
                                          "techs100", "rival_techs100", "techs150", "rival_techs150",
                                          "boosted100", "inspired100",
                                          "met50", "seen100", "public100",
-                                         "raid_wars", "raid_pillages", "edge_turns", "soft_seen"])
+                                         "raid_wars", "raid_pillages", "edge_turns", "soft_seen", "victories_on"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -633,9 +660,12 @@ class TheRecord(unittest.TestCase):
         # rivals and the raids we ran (unread here too).
         people = [-1, -1, -1]
         scouting = [-1] * 7
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1, *people, *research, *scouting],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1, *people, *research, *scouting],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people, *research, *scouting]])
+        # Last, the table its victories put it in: "b" was played with the
+        # Religious victory off too, and no summary says of "c".
+        on, religion_off = (1 + [name for name, _ in civs_page.research_page.RATE_TABLES].index(name) for name in ("on", "religion_off"))
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1, *people, *research, *scouting, on],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1, *people, *research, *scouting, 0],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people, *research, *scouting, religion_off]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
@@ -663,19 +693,22 @@ class TheRecord(unittest.TestCase):
             out = civs_page.game_rows(repo, rows, held)
         self.assertEqual(out["capital_settlement"], {
             # Deity won 3 of its 5 games here and Emperor 1 of its 2.
-            1: {"games": 3, "wins": 2, "par": round((0.6 + 0.6 + 0.5) / 3, 4)}, 2: {"games": 1, "wins": 0, "par": 0.5},
-            3: {"games": 1, "wins": 1, "par": 0.6}, 4: {"games": 1, "wins": 0, "par": 0.6},
-            5: {"games": 1, "wins": 1, "par": 0.6},
+            1: {"games": 3, "wins": 2, "par": round((0.6 + 0.6 + 0.5) / 3, 4), "odds": 1.0}, 2: {"games": 1, "wins": 0, "par": 0.5, "odds": 1.0},
+            3: {"games": 1, "wins": 1, "par": 0.6, "odds": 1.0}, 4: {"games": 1, "wins": 0, "par": 0.6, "odds": 0.8},
+            5: {"games": 1, "wins": 1, "par": 0.6, "odds": 1.0},
         })
 
     def test_a_turn_s_par_is_what_its_levels_alone_would_win(self):
         # Turn 1 looks three times as good as turn 2, and is not: it was
         # played at Prince, and at each level the two turns won alike.
         settled = {(1, 4): [90, 45], (1, 8): [10, 1], (2, 4): [10, 5], (2, 8): [90, 9]}
-        out = civs_page.level_pars(settled)
-        self.assertEqual((out[1], out[2]), ({"games": 100, "wins": 46, "par": 0.46}, {"games": 100, "wins": 14, "par": 0.14}))
-        self.assertEqual(out[3], {"games": 0, "wins": 0, "par": None})
+        out = civs_page.turn_pars(settled)
+        self.assertEqual((out[1], out[2]), ({"games": 100, "wins": 46, "par": 0.46, "odds": 1.0}, {"games": 100, "wins": 14, "par": 0.14, "odds": 1.0}))
+        self.assertEqual(out[3], {"games": 0, "wins": 0, "par": None, "odds": None})
         self.assertEqual(list(out), list(civs_page.CAPITAL_TURNS))
+        # So with two weeks at one level: turn 2 was founded in the good one.
+        weeks = {(1, (8, "on", 1)): [90, 0], (1, (8, "on", 2)): [10, 4], (2, (8, "on", 1)): [10, 0], (2, (8, "on", 2)): [90, 36]}
+        self.assertEqual([civs_page.turn_pars(weeks)[turn]["par"] for turn in (1, 2)], [0.04, 0.36])
         self.assertIn('"Par " + (100 * par).toFixed(1) + "%"', PAGE)
 
     def test_a_settler_counts_when_the_next_step_finished_is_a_soldier_or_walls(self):
@@ -1259,17 +1292,21 @@ def made_record() -> dict:
     return {
         "build_orders": None, "self_play": None, "civs": None,
         "games": {"fields": ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
-                             "cities50", "rival_cities50", "science100", "cities100"],
+                             "cities50", "rival_cities50", "science100", "cities100", "victories_on"],
                   "first": "2026-11-01", "names": ["Tithe", "Pilgrimage"], "screens": [], "finished": {"8": 2000}, "capital_settlement": {},
-                  "level": 8, "targets": [], "rows": [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1] for i in range(24)]
+                  "level": 8, "targets": [], "rows": [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1, 1] for i in range(24)]
                   # Wide and won half, narrow and won none; and at turn 50
                   # five cities or two, which won 5 of 20 each.
-                  + [[8, 1, int(i < 10), 10, 15, 30, 0, 0, 0, 60, 5 if i < 5 or i > 24 else 2, 4, 40, 10 if i < 20 else 2] for i in range(40)]
+                  + [[8, 1, int(i < 10), 10, 15, 30, 0, 0, 0, 60, 5 if i < 5 or i > 24 else 2, 4, 40, 10 if i < 20 else 2, 1] for i in range(40)]
                   # At Lv 6, a week that won 2 of 20 and the next, which won
                   # 10 of 20: Sunday 11-15 and Monday 11-16. Pilgrimage was
                   # picked in the first and Tithe in the second.
-                  + [[6, 1, int(i < 2), 14, 12 if i < 10 else 18, 0, 1, 2 if i < 10 else 0, 0, -1, -1, -1, -1, -1] for i in range(20)]
-                  + [[6, 1, int(i < 10), 15, 18, 0, 1, 1 if 5 <= i < 15 else 0, 0, -1, -1, -1, -1, -1] for i in range(20)]},
+                  + [[6, 1, int(i < 2), 14, 12 if i < 10 else 18, 0, 1, 2 if i < 10 else 0, 0, -1, -1, -1, -1, -1, 1] for i in range(20)]
+                  + [[6, 1, int(i < 10), 15, 18, 0, 1, 1 if 5 <= i < 15 else 0, 0, -1, -1, -1, -1, -1, 1] for i in range(20)]
+                  # At Lv 5, one week with the Diplomatic victory off: 20 games
+                  # won 10, and 20 with the Religious victory off too won none.
+                  # Tithe was picked in ten of those.
+                  + [[5, 0, int(i < 10), 15, 18, 30 if i < 20 else 0, 1, 1 if 20 <= i < 30 else 0, 0, -1, -1, -1, -1, -1, 2 if i < 20 else 3] for i in range(40)]},
         "policy_tech": {"span": 10, "spans": 25, "cards": ["Professional Army of the Long Name", "Raid"], "slots": ["military", "wildcard"],
                         "techs": ["Clear", "Small", "Luck", "Worse"], "tree_places": [2, 3, 4, 5], "tree": 8,
                         "finished": {"8": 2000}, "tables": tables},
@@ -1399,6 +1436,15 @@ class Drawn(unittest.TestCase):
                           ((200, 80, 200, 20), (1000, 150, 1000, 80), (10, 4, 10, 2), (200, 20, 200, 60, 0.15, 0.25))])
         self.assertEqual([re.search(r"is-(up|down|unsure)", row["look"])[1] for row in told], ["up", "up", "unsure", "down"])
 
+    def test_a_gap_that_is_the_games_and_not_the_choice_is_said_to_be_par_s(self):
+        # At Lv 5 a third city went down in the twenty games that won ten, and
+        # in none of the twenty with the Religious victory off, which won none:
+        # 50% to 0% of twenty is no luck, and each is its own games' par.
+        self.opened(1440)
+        self.press("civ-f-games", "5")
+        self.assertEqual(self.dev.evaluate("document.querySelector('#civ-city3 .civ-says').textContent"),
+                         "Founded by turn 41, 50% won; later or never, 0%, about as far apart as their pars.")
+
     def test_a_chart_says_its_answer_and_when_it_could_be_luck(self):
         for width in (1440, 390):
             self.opened(width)
@@ -1445,6 +1491,16 @@ class Drawn(unittest.TestCase):
             self.assertEqual(json.loads(self.dev.evaluate(
                 "JSON.stringify([...document.querySelectorAll('#civ-religion .civ-tile-sub')].map((n) => n.textContent))")),
                 ["CIVVIS won 7 of 20 games \u00b7 par 30%", "CIVVIS won 5 of 20 games \u00b7 par 30%"])
+
+    def test_games_with_the_religious_victory_off_are_their_own_par(self):
+        # One week, the Diplomatic victory off throughout: Tithe's ten games
+        # had the Religious victory off as well, and none of those twenty was
+        # won. Beside the week's other games as well, par would say 25%.
+        self.opened(1440)
+        self.press("civ-f-games", "5")
+        told = self.dev.evaluate("document.querySelector('#civ-founders .civ-row').dataset.tipText")
+        self.assertIn("Tithe", told)
+        self.assertTrue(told.endswith(". Par 0% (0.0 points)."), told)
 
     def test_no_figure_hides_its_column_s_par(self):
         for width in (1440, 390):
