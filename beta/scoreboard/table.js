@@ -177,7 +177,8 @@
         + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
           .map((c) => " " + nameOf(c.key) + " is read from the nearest kind played: " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
-      : "Rated from " + count(total) + " games in Civilization VI over the last " + days + " days, against the Firaxis AI" + (modded ? " and AI mods." : "."));
+      : "Rated from " + count(total) + " games in Civilization VI over the last " + days + " days, against the Firaxis AI" + (modded ? " and AI mods." : ".")
+        + " Each level’s games help place its neighbors too.");
     // Which strategy leads the column it is ranked by, and which others the
     // games cannot tell from it. Every ± on the table is measured from
     // Prince; how far two strategies stand apart is known better than that,
