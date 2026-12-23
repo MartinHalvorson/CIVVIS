@@ -236,6 +236,10 @@ impl AdvancedAi {
         // Under an actual war hold the wonder claim admits only a Statue
         // that wins on the points in hand, and only behind the front.
         self.claim_diplo_wonder(g, pid, plan);
+        // `last-points-take-any-wonder`: a one- or two-point wonder beside
+        // the Statue once the seat is within six of twenty. Exact no-op while
+        // the gene is off. See `advanced/last_points_take_any_wonder.rs`.
+        self.claim_last_points_wonder(g, pid, plan);
         // `diplo-seat-claims-the-competition`: one scored competition's
         // project in the city that finishes it soonest, after the
         // Diplomatic-point wonder. Exact no-op while the gene is off. See

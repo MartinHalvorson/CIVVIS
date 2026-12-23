@@ -299,7 +299,7 @@ impl AdvancedAi {
     /// Producible Diplomatic-point wonders for `cid` matching `want_wonder`,
     /// mirroring `Game::producible_items`'s wonder loop without enumerating
     /// every unit, building, non-diplomatic wonder, project, and district.
-    fn diplo_wonder_items(
+    pub(super) fn diplo_wonder_items(
         g: &Game,
         pid: usize,
         cid: u32,
@@ -802,10 +802,19 @@ impl AdvancedAi {
             g.cities[cid]
                 .queue
                 .first()
-                .is_some_and(|head| diplomatic_points(g, head) > 0.0)
+                .is_some_and(|head| self.point_wonder_bars_the_statue(diplomatic_points(g, head)))
         }) {
             return;
         }
+        // `last-points-take-any-wonder`: a lesser wonder in one city leaves
+        // room for the Statue in another, and for nothing else. Only that
+        // gene lets a lesser wonder through the test above.
+        let lesser_in_work = city_ids.iter().any(|cid| {
+            g.cities[cid]
+                .queue
+                .first()
+                .is_some_and(|head| diplomatic_points(g, head) > 0.0)
+        });
         let at_major_war = g.players.iter().any(|other| {
             other.id != pid
                 && other.alive
@@ -818,6 +827,9 @@ impl AdvancedAi {
             let Some((item, points, turns)) = self.diplo_wonder_item(g, pid, cid, plan) else {
                 continue;
             };
+            if lesser_in_work && points < DIPLO_FINISHER_POINTS {
+                continue;
+            }
             if let Some(head) = g.cities[&cid].queue.first() {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, head)

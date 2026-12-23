@@ -8734,6 +8734,10 @@ pub struct AdvancedAi {
     /// points, with the Congress's before it lands, make twenty. See
     /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
     statue_claim_counts_to_twenty: bool,
+    /// `last-points-take-any-wonder`: a seat within six of the twenty
+    /// Diplomatic points also builds the Potala Palace or the Mahabodhi
+    /// Temple. See `advanced/last_points_take_any_wonder.rs`. Off by default.
+    last_points_take_any_wonder: bool,
     /// `statue-starts-the-day-it-can`: the Statue of Liberty is claimed the
     /// first turn a city can build it, past the 30-turn bar. See
     /// `advanced/statue_starts_the_day_it_can.rs`. Off by default.
@@ -9615,6 +9619,9 @@ mod last_civ_standing;
 /// Which step last ordered each military unit that died. Observes only; see
 /// `advanced/last_orders.rs`.
 mod last_orders;
+/// `last-points-take-any-wonder`: see
+/// `advanced/last_points_take_any_wonder.rs`.
+mod last_points_take_any_wonder;
 /// `launched-racer-yields-the-capital`: see `advanced/launched_racer.rs`.
 mod launched_racer;
 

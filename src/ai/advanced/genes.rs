@@ -5333,6 +5333,11 @@ pub const GENES: &[Gene] = &[
     // Rocketry runs in the 108 Science losses hit a rival that did not win.
     // See `advanced/spies_mass_on_the_leading_racer.rs`.
     Gene { tag: "spies-mass-on-the-leading-racer", field: "spies_mass_on_the_leading_racer", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_mass_on_the_leading_racer, disable: AdvancedAi::disable_spies_mass_on_the_leading_racer },
+    // 37 live games with the Diplomatic victory on that the seat lived through
+    // and lost: 21 ended on 16-19 of twenty points, at least 4 of them with
+    // Potala or Mahabodhi on offer in time. Opt-in; see
+    // `advanced/last_points_take_any_wonder.rs`.
+    Gene { tag: "last-points-take-any-wonder", field: "last_points_take_any_wonder", kind: Kind::OptIn, enable: AdvancedAi::enable_last_points_take_any_wonder, disable: AdvancedAi::disable_last_points_take_any_wonder },
     // 374 simulated Emperor games with every victory on: 67 of the 99 seats that
     // lived and lost ended within three points of twenty, and 28 of 58 with the
     // Statue's Harbor and civic waited ten turns or more on the claim's 30-turn

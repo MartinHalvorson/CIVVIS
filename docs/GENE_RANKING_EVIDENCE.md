@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `last-points-take-any-wonder` | off (unmeasured) | Opt-in gene `last-points-take-any-wonder`: a seat within six of the twenty Diplomatic points also builds the Potala Palace or the Mahabodhi Temple; see `advanced/last_points_take_any_wonder.rs`. | 1 \| 1 |
 | `statue-starts-the-day-it-can` | off (unmeasured) | Opt-in gene `statue-starts-the-day-it-can`: the Statue of Liberty is claimed the first turn a city can build it; see `advanced/statue_starts_the_day_it_can.rs`. | 1 \| 1 |
 
 ## Removed from the code
