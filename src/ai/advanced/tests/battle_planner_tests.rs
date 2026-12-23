@@ -5646,6 +5646,9 @@ fn a_rising_stock_pressure_reads_urgent_a_congress_earlier() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    // Which plan answers a Culture leader is `counter-culture-by-conquest`'s to
+    // say, and the ledger may switch it; this test is about when.
+    live.disable_counter_culture_by_conquest();
     assert!(
         live.projected_stock_denial,
         "the live seat carries the treatment"
@@ -5684,6 +5687,7 @@ fn a_rising_stock_pressure_reads_urgent_a_congress_earlier() {
 
     let mut targeted = AdvancedAi::targeting(VictoryTarget::Culture);
     targeted.enable_live_bridge();
+    targeted.disable_counter_culture_by_conquest();
     targeted.deny_while_targeted = true;
     targeted.stock_pressure_history = live.stock_pressure_history.clone();
     assert_eq!(
