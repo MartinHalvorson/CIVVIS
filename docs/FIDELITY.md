@@ -937,9 +937,11 @@ database's word (`src/game/leader_production.rs`).
 Landed work agrees in 17,780 of 23,334 city turns (16,902 before) and the menu
 in 658,898 of 768,750 rows (615,997 before). Of the 109,852 rows left, 26,563
 are districts that agree without Merchant Republic's 15%, and 88,715 are one
-turn off. What is left of the landed work is mostly harvests and overflow, which
-land in the same number, a point of rounding, and gaps of 2 to 4 Production that
-look like city-state envoys, which `item_prod_mult` does not hold.
+turn off. What is left of the landed work is a point of rounding, and what the
+last build left over: 2,895 of the 3,241 turns with more than 1.5 Production to
+spare are the first of a new build, and the overflow of the one before explains
+2,282 of them. Of the 17,416 turns in the middle of a build, 333 landed that
+much more than ours, harvests among them.
 
 ## What the host's combat previews say (2026-12-23)
 
