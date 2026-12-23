@@ -960,6 +960,11 @@ impl Game {
             .collect()
     }
 
+    /// One point of CO2 as the host's climate screen counts it, in our
+    /// `co2_emissions`: a small map's first climate point is 750 there and
+    /// 750,000 here.
+    pub(crate) const CO2_PER_POINT: f64 = 1_000.0;
+
     pub fn global_co2_emissions(&self) -> f64 {
         // A mirrored board carries the host's world total; its rivals'
         // emissions never cross, so the sum below would be ours alone.

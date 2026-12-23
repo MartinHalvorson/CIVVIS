@@ -23,6 +23,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::PerformConcert { .. } => "perform_concert",
         Action::Pillage { .. } => "pillage",
         Action::RepairImprovement { .. } => "repair_improvement",
+        Action::ClearContamination { .. } => "clear_contamination",
         Action::CoastalRaid { .. } => "coastal_raid",
         Action::AirRebase { .. } => "air_rebase",
         Action::AirStrike { .. } => "air_strike",

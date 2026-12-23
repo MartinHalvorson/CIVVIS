@@ -81,7 +81,7 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertEqual(sections, [
             "civ-capital-settlement", "res-side-builds",
             "civ-filtered", "civ-city2", "civ-city3", "civ-cities50", "civ-cities100", "civ-techs", "civ-cards",
-            "civ-pantheons", "civ-founders", "civ-followers",
+            "civ-pantheons", "civ-founders",
             "civ-invaded", "civ-science100",
             "civ-civs", "rank-civs", "rank-civs-self",
         ])
@@ -238,8 +238,6 @@ class TheOrderOfThePage(unittest.TestCase):
             self.assertIn(f'class="civ-seg" id="{box}"', part)
         self.assertIn("OPENING_LEVEL = 8", (BETA / "civs_page.py").read_text(encoding="utf-8"))
         self.assertIn("pick.games === \"self\"", PAGE)
-        # A belief's bar is drawn: its fill is a block, sized by the width set on it.
-        self.assertIn(".civ-row-fill { display: block; height: 100%;", PAGE)
         # A step dropped unfinished is not listed (operator 2026-11-26: "lets
         # also not list the dropped in the trie for Capital Build ORder").
         self.assertIn("one it put production into and dropped unfinished is not listed.", PAGE)
@@ -1545,7 +1543,7 @@ def made_record() -> dict:
         "games": {"fields": ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
                              "cities50", "rival_cities50", "science100", "cities100", "victories_on", "victory"],
                   "first": "2026-11-01", "names": ["Tithe", "Pilgrimage"], "screens": [], "finished": {"8": 2000}, "capital_settlement": {},
-                  "level": 8, "targets": [], "rows": [[*row, 1][:16] for row in [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1, 1] for i in range(24)]
+                  "level": 8, "targets": list(civs_page.TARGET_NAMES), "rows": [[*row, 1][:16] for row in [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1, 1] for i in range(24)]
                   # Wide and won half, narrow and won none; and at turn 50
                   # five cities or two, which won 5 of 20 each.
                   + [[8, 1, int(i < 10), 10, 15, 30, 0, 0, 0, 60, 5 if i < 5 or i > 24 else 2, 4, 40, 10 if i < 20 else 2, 1] for i in range(40)]
@@ -1561,7 +1559,18 @@ def made_record() -> dict:
                   # At Lv 4, one week with every victory on: 20 games aimed at
                   # the Religious victory won 10 and 20 at Science none. Tithe
                   # was picked in ten of the second.
-                  + [[4, 1, int(i < 10), 15, 18, 30 if i < 20 else 0, 1, 1 if 20 <= i < 30 else 0, 0, -1, -1, -1, -1, -1, 1, 4 if i < 20 else 1] for i in range(40)]]},
+                  + [[4, 1, int(i < 10), 15, 18, 30 if i < 20 else 0, 1, 1 if 20 <= i < 30 else 0, 0, -1, -1, -1, -1, -1, 1, 4 if i < 20 else 1] for i in range(40)]
+                  # At Lv 3, one week: aimed at the Religious victory, 20
+                  # games with a religion won 10 and 10 without won none;
+                  # aimed at Science, 10 with one won 1 and 40 without won 4.
+                  # Tithe was in the ten that won and Pilgrimage in the rest,
+                  # and the follower belief was Pilgrimage every time.
+                  + [[3, 1, int(i < 10), 15, 18, 0, 1, 1 if i < 10 else 2, 2, 0, -1, -1, -1, -1, 1, 4] for i in range(20)]
+                  + [[3, 1, 0, 15, 18, 0, 2, 0, 0, 0, -1, -1, -1, -1, 1, 4] for _ in range(10)]
+                  + [[3, 1, int(i < 1), 15, 18, 0, 1, 2, 2, 0, -1, -1, -1, -1, 1, 1] for i in range(10)]
+                  + [[3, 1, int(i < 4), 15, 18, 0, 2, 0, 0, 0, -1, -1, -1, -1, 1, 1] for i in range(40)]
+                  # At Lv 2, both beliefs were taken as the follower's.
+                  + [[2, 1, i % 2, 15, 18, 0, 0, 1, 1 if i < 12 else 2, 0, -1, -1, -1, -1, 1, 1] for i in range(24)]]},
         "policy_tech": {"span": 10, "spans": 25, "cards": ["Professional Army of the Long Name", "Raid"], "slots": ["military", "wildcard"],
                         "techs": ["Clear", "Small", "Luck", "Worse"], "tree_places": [2, 3, 4, 5], "tree": 8,
                         "finished": {"8": 2000}, "tables": tables},
@@ -1734,14 +1743,14 @@ class Drawn(unittest.TestCase):
             self.opened(width)
             self.press("civ-f-games", "6")
             told = json.loads(self.dev.evaluate(
-                "JSON.stringify([...document.querySelectorAll('#civ-founders .civ-row')].map((r) => { const t = r.querySelector('.civ-row-track').getBoundingClientRect(),"
-                " p = r.querySelector('.civ-row-par').getBoundingClientRect(), f = r.querySelector('.civ-row-fill').getBoundingClientRect();"
-                " return [r.querySelector('.civ-row-name').textContent, Math.round(20 * f.width / t.width), Math.round(20 * ((p.left + p.right) / 2 - t.left) / t.width), r.dataset.tipText]; }))"))
+                "JSON.stringify([...document.querySelectorAll('#civ-founders .civ-row')].map((r) => { const at = (n) => { const b = r.querySelector('.civ-range ' + n).getBoundingClientRect(); return (b.left + b.right) / 2; };"
+                " return [r.querySelector('.civ-row-name').textContent, Math.abs(at('b') - at('i')) <= 1, at('b'), r.dataset.tipText]; }))"))
             # Founder beliefs are conditioned on religion-founding games in
             # each week so founding a religion does not inflate every belief's
             # edge over par (Tithe = 50% vs week-2 religion par 50%, Pilgrimage
             # = 20% vs week-1 religion par 20%).
-            self.assertEqual([row[:3] for row in told], [["Tithe", 20, 20], ["Pilgrimage", 8, 8]])
+            self.assertEqual([row[:2] for row in told], [["Tithe", True], ["Pilgrimage", True]])
+            self.assertGreater(told[0][2], told[1][2] + 20)
             self.assertTrue(told[0][3].endswith(". Par 50% (0.0 points)."), told[0][3])
             self.assertTrue(told[1][3].endswith(". Par 20% (0.0 points)."), told[1][3])
             # The second city: turn 12 in ten games of the first week, turn 18
@@ -1781,6 +1790,49 @@ class Drawn(unittest.TestCase):
         told = self.dev.evaluate("document.querySelector('#civ-founders .civ-row').dataset.tipText")
         self.assertIn("Tithe", told)
         self.assertTrue(told.endswith(". Par 0% (0.0 points)."), told)
+
+    def test_a_religion_is_read_by_the_victory_the_games_aimed_for(self):
+        for width in (1440, 390):
+            self.opened(width)
+            self.press("civ-f-games", "3")
+            self.assertEqual(self.dev.evaluate("document.querySelector('#civ-religion-say .civ-says').textContent"),
+                             "Aimed at the Religious victory, 50% won with a religion, 0% without."
+                             " Aimed at another, 10% won with a religion, 10% without, which could be luck.")
+            # The two figures over every game stand, and each game is in one
+            # row under one of them.
+            self.assertEqual(json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-religion .civ-tile')].map((t) => [t.querySelector('.civ-tile-value').textContent, t.querySelector('.civ-tile-sub').textContent,"
+                " ...[...t.querySelectorAll('.civ-row')].map((r) => r.querySelector('.civ-row-name').textContent + ' ' + r.querySelector('.civ-row-value').textContent)]))")),
+                [["37%", "CIVVIS won 11 of 30 games \u00b7 par 26%", "Aimed at Religious 50%(20)", "Aimed at another 10%(10)"],
+                 ["8.0%", "CIVVIS won 4 of 50 games \u00b7 par 15%", "Aimed at Religious 0%(10)", "Aimed at another 10%(40)"]])
+            # One scale for both: 10% stands at the same place in each, and
+            # none of the ten at the left end, short of its line.
+            at = json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-religion .civ-range')].map((r) => { const box = r.getBoundingClientRect(), of = (n) => { const b = r.querySelector(n).getBoundingClientRect(); return (b.left + b.right) / 2 - box.left; };"
+                " return [of('b'), of('i'), r.querySelector('u').getBoundingClientRect().width, box.width]; }))"))
+            self.assertEqual(len(at), 4)
+            self.assertAlmostEqual(at[1][0], at[3][0], delta=1)
+            self.assertAlmostEqual(at[2][0], 3, delta=1)
+            self.assertGreater(at[2][1], at[2][0] + 10)
+            self.assertGreater(at[0][0], at[0][1] + 10)
+            # A range over more games is the narrower.
+            self.assertLess(at[3][2], at[1][2])
+            self.assertGreater(at[0][3], 60)
+
+    def test_a_belief_s_list_says_which_clearly_mattered(self):
+        said = "document.querySelector('#civ-{} [data-sub]').textContent"
+        self.opened(1440)
+        self.press("civ-f-games", "3")
+        # Two beliefs, both clear: there is no other to speak of.
+        self.assertEqual(self.dev.evaluate(said.format("founders")),
+                         "Tithe went with more wins, and Pilgrimage with fewer.The follower belief was Pilgrimage every time.")
+        self.assertFalse(self.dev.evaluate("!!document.getElementById('civ-followers')"))
+        # Two follower beliefs are a choice, and have their chart.
+        self.press("civ-f-games", "2")
+        self.assertEqual(self.dev.evaluate(said.format("followers")), "Neither clearly went with more wins or fewer.")
+        self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-followers .civ-row-name')].map((n) => n.textContent).join()"), "Pilgrimage,Tithe")
+        # One founder belief is set against none, so the list has no answer.
+        self.assertEqual(self.dev.evaluate(said.format("founders")), "")
 
     def test_no_figure_hides_its_column_s_par(self):
         for width in (1440, 390):

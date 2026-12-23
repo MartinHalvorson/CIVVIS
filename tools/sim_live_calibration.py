@@ -214,7 +214,7 @@ def engine_levels(paths: list[str], rival_kind: str | None = None) -> tuple[dict
                 f"rival_chairs={header.get('rival_chairs')!r}); a self-play batch predicts "
                 f"1/{players or '?'} for every seat by symmetry and says nothing about the live seat")
         knobs = [f"{key}={header[key]}" for key in (
-            "rivals", "rival_rung", "rival_pace", "rival_late_science", "rival_space_floor",
+            "rivals", "rival_rung", "rival_pace", "rival_late_science", "rival_live_yields", "rival_space_floor",
             "rival_victory_pace", "rival_war_pace", "target_mix") if header.get(key) not in (None, "", False)]
         kinds = {(row.get("seed"), row.get("arm", 0)): row.get("rival_mix")
                  for row in rows if row.get("kind") == "rival"}

@@ -816,7 +816,7 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
 /// site: the boat carries the range to the target.
 /// Shipped Civilopedia (`NUKES_2`): "units occupying the affected tiles are
 /// destroyed", over the whole radius; `GDR_WMD_RESISTANCE`: `Blast` 50,
-/// `Fallout` 100. The City Center is emptied and does not heal under fallout.
+/// `Fallout` 100. The City Center is ruined, as 80 of ours were in live games.
 #[test]
 fn a_blast_kills_its_whole_radius_but_the_robot_and_empties_the_city() {
     let (mut game, cities) = game_with_capitals(91_802);
@@ -873,7 +873,8 @@ fn a_blast_kills_its_whole_radius_but_the_robot_and_empties_the_city() {
         let seat = game.current;
         let _ = game.apply(seat, &Action::EndTurn);
     }
-    assert_eq!(game.cities[&struck].hp, 0, "nothing heals under fallout");
+    assert!(game.cities[&struck].center_pillaged);
+    assert_eq!(game.cities[&struck].hp, 0, "a ruined city heals nothing");
 }
 
 #[test]

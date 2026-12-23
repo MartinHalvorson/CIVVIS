@@ -1317,6 +1317,7 @@ impl Game {
                 }
             }
         }
+        view.concert_halls = self.revealed_concert_halls(pid, &view);
         view
     }
 
@@ -1360,6 +1361,7 @@ impl Game {
             track_war_ledger: self.track_war_ledger,
             planning_role: self.planning_role,
             observed_by: Some(pid),
+            concert_halls: BTreeMap::new(),
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
             rng: Rng::new(seed),
@@ -1374,6 +1376,7 @@ impl Game {
             ai_yield_rung: self.ai_yield_rung.clone(),
             ai_space_project_cost_pct: self.ai_space_project_cost_pct,
             ai_late_science_pct: self.ai_late_science_pct,
+            ai_yield_curve: self.ai_yield_curve,
             ai_space_tech_floor: self.ai_space_tech_floor,
             ai_leaves_the_statue: self.ai_leaves_the_statue,
             ai_statue_opens: self.ai_statue_opens,
@@ -3252,6 +3255,11 @@ impl Game {
                 self.turn >= self.standard_duration(AI_LATE_SCIENCE_FROM_STANDARD)
             }),
         );
+        if let Some(curve) = self.ai_yield_curve {
+            for factor in [curve.production, curve.science, curve.culture] {
+                h.u64(factor.to_bits());
+            }
+        }
         h.usize(self.game_modes.len());
         h.bool(self.game_mode("monopolies"));
         if fallout_active {
@@ -3616,6 +3624,7 @@ impl Game {
                 ch.usize(c.original_owner);
                 ch.usize(c.owned_tiles.len());
                 ch.bool(c.encampment_pillaged);
+                ch.bool(c.center_pillaged);
                 ch.u64(cache.city_tile_epoch.get(&cid).copied().unwrap_or(0));
 
                 ch.usize(c.buildings.len());
@@ -6365,6 +6374,7 @@ impl Game {
         h.usize(c.original_owner);
         h.u64(c.occupied_from.map_or(u64::MAX, |o| o as u64));
         h.bool(c.encampment_pillaged);
+        h.bool(c.center_pillaged);
         h.usize(c.districts.len());
         for &(d, ref positions) in &c.districts.0 {
             for &dpos in positions {
@@ -8100,6 +8110,7 @@ fn public_city(c: &RememberedCity) -> City {
         encampment_extra_strikes_used: 0,
         encampment_last_attacked: 0,
         encampment_pillaged: c.encampment_pillaged,
+        center_pillaged: false,
         defending_districts: c.defending_districts.clone(),
         last_attacked: 0,
         pressure: c.religion.iter().map(|r| (r.clone(), 100.0)).collect(),
@@ -8115,6 +8126,8 @@ fn public_city(c: &RememberedCity) -> City {
         keepsakes: Default::default(),
     }
 }
+
+mod concert_halls;
 
 #[cfg(test)]
 mod tests;

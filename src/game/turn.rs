@@ -1091,17 +1091,14 @@ impl Game {
         let (need_city_heal, need_encampment_heal, need_fort_heal) = {
             let city = &self.cities[&cid];
             (
-                city.hp < 200,
+                city.hp < 200 && !city.center_pillaged,
                 !city.encampment_pillaged && city.encampment_hp < 100,
                 city.defending_districts
                     .iter()
                     .any(|s| !s.pillaged && s.hp < 100),
             )
         };
-        // Nothing heals under fallout, a City Center included.
-        let heal_city = need_city_heal
-            && !self.fallout_at(self.cities[&cid].pos)
-            && !self.city_under_siege(cid);
+        let heal_city = need_city_heal && !self.city_under_siege(cid);
         let heal_encampment = need_encampment_heal
             && self
                 .city_district_family_position(&self.cities[&cid], crate::name!("encampment"))

@@ -403,6 +403,28 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
                     self.assertAlmostEqual(got, wanted, places=2)
             self.assertEqual([said["styles"], said["back"]], [["style of warrior", "style of warrior"], True])
 
+    def test_a_new_picture_brings_its_pixels_when_the_overlay_stamps_from_the_sheet(self):
+        steps = ("const read = []; const planetGpuOverlayState = {active: ACTIVE};"
+                 "const make = document.createElement; document.createElement = () => { const c = make(), g = c.context;"
+                 " g.getImageData = (x, y, w, h) => { read.push([g.label, x, y, w, h]); return {width: w, height: h}; }; return c; };"
+                 "drawPlanetUnitFlag(warrior, 100, 50, 8, 1.2); drawPlanetUnitFlag(scout, 100, 50, 8, 1.2); drawPlanetUnitFlag(warrior, 101, 50, 8, 1.2);"
+                 "const sheet = unitFlagSheet, side = sheet.dirty[0].w;"
+                 "const first = {read: read.slice(), side, serial: sheet.serial, dirty: sheet.dirty.map(d => ({...d, pixels: d.pixels && d.pixels.width}))};"
+                 "for (let i = 0; i < 40; i++) { clock += 100; drawPlanetUnitFlag({...warrior, type: 'kind ' + i}, 0, 0, 8, 1.2); }"
+                 "console.log(JSON.stringify({...first, later: [sheet.serial, sheet.dirty.length, read.length], most: PICTURE_SHEET_DIRTY}));")
+        for why in ('""', '"memory"'):
+            said = self.flags(steps.replace("ACTIVE", "true"), why)
+            side = said["side"]
+            # Read off the canvas the processor painted, which is in memory, and never off the sheet.
+            self.assertEqual(said["read"], [["making", 0, 0, side, side]] * 2)
+            self.assertEqual(said["dirty"], [{"x": x, "y": 0, "w": side, "h": side, "pixels": side} for x in (0, side)])
+            self.assertEqual(said["serial"], 2)
+            # Past what the overlay takes one by one nothing more is read: the sheet goes whole.
+            self.assertEqual(said["later"], [42, said["most"] + 1, said["most"] + 1])
+            # With no overlay to stamp from the sheet, nothing is read at all.
+            said = self.flags(steps.replace("ACTIVE", "false"), why)
+            self.assertEqual([said["read"], [d["pixels"] for d in said["dirty"]], said["later"][2]], [[], [None, None], 0])
+
     def test_a_flag_seen_close_on_a_page_that_is_not_lean_is_painted(self):
         said = self.flags(
             "const seen = [];"
@@ -836,12 +858,12 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
         self.assertLess(owed, render.index("  updateBuildMarker(st);"))  # the refit that painted the second globe
         self.assertLess(owed, cleared)
         # Nothing may leave `render` in between, or the refits after it would never paint, but a turn drawn in
-        # two pictures, whose first is that paint. A `return` in a callback written there later is harmless:
+        # two pictures or three, whose first is that paint. A `return` in a callback written there later is harmless:
         # teach this test to tell the two apart then.
         between = render[owed:cleared]
         self.assertEqual(between.count("{ paintTurnMapFirst(st); return; }"), 1)
         self.assertIsNone(re.search(r"\breturn\b", between.replace("{ paintTurnMapFirst(st); return; }", "")))
-        self.assertIn("{\n  renderOwesMapPaint = false;\n  draw(); drawMini();\n", function("app.js", "paintTurnMapFirst"))
+        self.assertRegex(function("app.js", "paintTurnMapFirst"), r"\{\n  renderOwesMapPaint = false;\n  sidesOwed = .*\n  draw\(\);")
         # A render that threw on the way leaves nothing owed to the next one.
         opening = render[:render.index("if (!acceptingSupervisedSuccessor")]
         self.assertIn("renderOwesMapPaint = false;", opening)
@@ -896,7 +918,7 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
 
     def test_draw_planet_map_hooks_webgl_overlay_without_touching_draw_planet_gpu_map(self):
         planet = function("app.js", "drawPlanetMap")
-        self.assertIn("planetGpuOverlayBegin(PLANET_GPU, spectator)", planet)
+        self.assertIn("planetGpuOverlayBegin(PLANET_GPU)", planet)
         self.assertIn("planetGpuOverlayPause(true)", planet)
         self.assertIn("planetGpuOverlayQueueRim(centerX, centerY, radius)", planet)
         self.assertIn("planetGpuOverlayFlush();", planet)

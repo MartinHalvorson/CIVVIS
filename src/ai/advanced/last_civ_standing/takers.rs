@@ -11,9 +11,9 @@ const TAKERS_PER_CITY: usize = 2;
 /// fallout or not: the thermonuclear blast radius and a tile to start from.
 const FALLOUT_CROSSING: i32 = 3;
 
-/// Turns of marching past which a soldier is left to the campaign. Ground
-/// zero stays poisoned, and a City Center under fallout does not heal, for
-/// ten turns at least.
+/// Turns of marching past which a soldier is left to the campaign. A ruined
+/// city cannot be repaired, or heal, until its fallout is gone: ten turns at
+/// least.
 const TAKER_TURNS: i32 = 8;
 
 /// Tiles from every rival city past which a soldier is out of the war and is
@@ -22,6 +22,9 @@ const TAKER_TURNS: i32 = 8;
 /// three worlds of twelve did not end in 300 turns where all twelve do
 /// without.
 const MARCH_FROM: i32 = 14;
+
+/// Rival cities a march tries, nearest first, before it is given up.
+const MARCH_CHOICES: usize = 3;
 
 /// Tiles from a rival city a marching soldier stops at.
 const MARCH_STAGE: i32 = 5;
@@ -193,7 +196,8 @@ impl AdvancedAi {
                 MARCH_STAGE
             };
             let here = unit.pos;
-            let Some((gap, target)) = cities
+            let from = if spec.wmd_capable { stage } else { MARCH_FROM };
+            let mut targets: Vec<(i32, i32, Pos)> = cities
                 .iter()
                 .filter(|(_, coastal)| !sea || spec.wmd_capable || *coastal)
                 .map(|(pos, _)| {
@@ -206,24 +210,27 @@ impl AdvancedAi {
                     };
                     (gap - lean, gap, *pos)
                 })
-                .min()
-                .map(|(_, gap, pos)| (gap, pos))
-            else {
-                continue;
-            };
-            if gap <= if spec.wmd_capable { stage } else { MARCH_FROM } {
+                .collect();
+            targets.sort_unstable();
+            if targets.first().is_none_or(|(_, gap, _)| *gap <= from) {
                 continue;
             }
+            // The nearest may be across water a ship of ours cannot reach.
             let mut moved = false;
-            for _ in 0..12 {
-                let Some(unit) = g.units.get(&uid) else { break };
-                if unit.moves_left <= 0.0
-                    || g.wdist(unit.pos, target) <= stage
-                    || !self.base.step_toward_range(g, pid, uid, target, stage)
-                {
+            for (_, _, target) in targets.into_iter().take(MARCH_CHOICES) {
+                for _ in 0..12 {
+                    let Some(unit) = g.units.get(&uid) else { break };
+                    if unit.moves_left <= 0.0
+                        || g.wdist(unit.pos, target) <= stage
+                        || !self.final_war_step(g, pid, uid, target, stage)
+                    {
+                        break;
+                    }
+                    moved = true;
+                }
+                if moved {
                     break;
                 }
-                moved = true;
             }
             if moved {
                 ordered.insert(uid);
@@ -236,6 +243,31 @@ impl AdvancedAi {
                 "nothing at home can end this war; they stage {MARCH_STAGE} tiles out, clear of our own next strike");
         }
         ordered
+    }
+
+    /// One step of a march, along the whole route: the ordinary step looks at
+    /// the tiles around it and stops at a coast (152 soldiers and 16 devices
+    /// never crossed to the last three cities of a rival without a soldier,
+    /// seed 23). The ordinary step has it where the route enters fallout.
+    fn final_war_step(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        stop_range: i32,
+    ) -> bool {
+        let unit = &g.units[&uid];
+        let safe = g.fallout_damage(unit) == 0;
+        if let Some(to) = g
+            .route_step(uid, target, stop_range)
+            .filter(|to| safe || !g.fallout_at(*to))
+        {
+            if g.apply(pid, &Action::Move { unit: uid, to }).is_ok() {
+                return true;
+            }
+        }
+        self.base.step_toward_range(g, pid, uid, target, stop_range)
     }
 
     /// One soldier's turn toward an open city: in, if it can get there, and
@@ -298,7 +330,7 @@ impl AdvancedAi {
             let stepped = close
                 && g.route_step(uid, target, 1)
                     .is_some_and(|to| g.apply(pid, &Action::Move { unit: uid, to }).is_ok())
-                || self.base.step_toward_range(g, pid, uid, target, 1);
+                || self.final_war_step(g, pid, uid, target, 1);
             if !stepped {
                 break;
             }

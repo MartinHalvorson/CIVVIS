@@ -24,6 +24,8 @@ pub(super) struct Arsenal {
     carriers: usize,
     silos: usize,
     engineers: usize,
+    /// Whether a silo or a carrier of ours has a rival city in range.
+    in_reach: bool,
 }
 
 impl AdvancedAi {
@@ -39,15 +41,32 @@ impl AdvancedAi {
                 _ => {}
             }
         }
-        let silos = cities
+        let silo_tiles: Vec<Pos> = cities
             .iter()
             .flat_map(|cid| g.cities[cid].owned_tiles.iter())
+            .copied()
             .filter(|pos| {
-                g.map.get(**pos).is_some_and(|tile| {
+                g.map.get(*pos).is_some_and(|tile| {
                     tile.improvement.as_deref() == Some("missile_silo") && !tile.pillaged
                 })
             })
-            .count();
+            .collect();
+        let silos = silo_tiles.len();
+        let range = g.rules.wmds["nuclear_device"].icbm_strike_range;
+        let launch_tiles: Vec<Pos> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .map(|uid| &g.units[&uid])
+            .filter(|unit| g.rules.units[unit.kind].wmd_capable)
+            .map(|unit| unit.pos)
+            .chain(silo_tiles)
+            .collect();
+        let in_reach = g.cities.values().any(|city| {
+            final_war_enemy(g, pid, city.owner)
+                && launch_tiles
+                    .iter()
+                    .any(|pos| g.wdist(*pos, city.pos) <= range)
+        });
         let units = g.player_unit_ids(pid);
         Arsenal {
             manhattan: player.science_projects.contains("manhattan_project"),
@@ -76,6 +95,7 @@ impl AdvancedAi {
                     .filter(|name| name.as_str() == "military_engineer")
                     .count(),
             silos,
+            in_reach,
             queued,
         }
     }
@@ -112,9 +132,11 @@ impl AdvancedAi {
             }
         }
         // A silo fires for free and as often as there are devices, but it
-        // stands still: it is for an empire its ports do not arm. With both,
-        // twelve worlds ended no sooner than with submarines alone.
-        if arsenal.carriers + arsenal.silos + arsenal.engineers == 0
+        // stands still: it is for an empire whose boats, if it has any, cannot
+        // sail to the war. With both, twelve worlds ended no sooner than with
+        // submarines alone.
+        if !arsenal.in_reach
+            && arsenal.engineers == 0
             && self.final_war_silo_site(g, pid, None).is_some()
         {
             if let Some(engineer) = unit("military_engineer") {
@@ -276,7 +298,13 @@ impl AdvancedAi {
             }
             let busy = !g.cities[&cid].queue.is_empty();
             let offered = g.producible_items(pid, cid);
-            let program = self.final_war_program_item(g, pid, &arsenal, &offered);
+            // A city struck once stays open until its center is repaired.
+            let center = g.cities[&cid].pos;
+            let ruin = offered
+                .iter()
+                .find(|item| matches!(item, Item::Repair { repair, pos } if repair == "district" && *pos == center))
+                .cloned();
+            let program = ruin.or_else(|| self.final_war_program_item(g, pid, &arsenal, &offered));
             if program.is_none()
                 && busy
                 && g.cities[&cid]

@@ -110,7 +110,7 @@ the action from the UI without a debugger.
 | Area | Engine actions | Client |
 |------|----------------|--------|
 | Turn loop | `end_turn` | yes — blockers, notifications, unit cycling |
-| Unit orders | `move`, `move_to`, `attack`, `ranged`, `fortify`, `promote`, `upgrade`, `improve`, `pillage`, `repair_improvement`, air ops, religious ops | yes — contextual unit bar |
+| Unit orders | `move`, `move_to`, `attack`, `ranged`, `fortify`, `promote`, `upgrade`, `improve`, `pillage`, `repair_improvement`, `clear_contamination`, air ops, religious ops | yes — contextual unit bar |
 | Research | `research`, `civic` | yes — cards and both trees |
 | Cities | `produce`, `buy`, `buy_building`, `buy_district` | yes — the city's panels on the map, with prices on purchases, a production queue the page keeps, a yield focus (`POST /city-focus`) and citizens placed by hand (`POST /city-citizen`) |
 | Government | `government`, `slot_policy`, `unslot_policy` | yes — Empire ▸ Government |

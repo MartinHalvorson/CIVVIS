@@ -8,9 +8,10 @@
 //! occupying the affected tiles are destroyed ... districts and buildings in
 //! the affected tiles are also pillaged", over the whole blast radius. The one
 //! exception is `GDR_WMD_RESISTANCE` (`Expansion2_UnitAbilities.xml`: `Blast`
-//! 50, `Fallout` 100). No shipped row says what a hit City Center keeps, so
-//! its health and Outer Defenses going to zero rest on players' accounts and
-//! the community wiki, which agree.
+//! 50, `Fallout` 100). What a City Center keeps is read off 80 of ours that
+//! were ruined in live games: no health, no walls, and a center that has to be
+//! repaired before anything heals (`docs/FIDELITY.md`, "A ruined City
+//! Center").
 
 use super::*;
 
@@ -53,11 +54,12 @@ impl Game {
             let turn = self.turn;
             let city = self.cities.get_mut(&struck).unwrap();
             // Half the population goes with the blast, and with it the
-            // garrison's health and the Outer Defenses: whoever walks in
-            // next takes the city, as after a bombardment that emptied it.
+            // city's health and its Outer Defenses: until its center is
+            // repaired, whoever walks in takes it.
             city.pop = (city.pop - (city.pop / 2)).max(1);
             city.wall_hp = 0;
             city.hp = 0;
+            city.center_pillaged = true;
             city.last_attacked = turn;
         }
     }
