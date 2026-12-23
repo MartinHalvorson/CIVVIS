@@ -421,12 +421,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // in place of an invented +1 a city.
     // 2026-12-23: ten Scientists take the named technologies and era windows of
     // their shipped actions, and Omar Khayyam gives up Hypatia's Library.
+    // The Spy has no PrereqCivic in Units.xml. Diplomatic Service
+    // and the Intelligence Agency can each provide a slot.
     // 2026-12-23: 31 Great People join the roster, and eleven Merchants,
     // Generals, Admirals and Scientists give what they ship instead of a
     // substitute.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:0713fe6b5d6b015f"
+        "fnv1a64:8cd6722a7e508fe1"
     );
 }
 

@@ -20,7 +20,6 @@
     "maintenance": 4,
     "moves": 1,
     "sight": 3,
-    "civic": "diplomatic_service",
     "promotion_class": "espionage"
   },
   "scout": {
