@@ -9431,6 +9431,13 @@ impl Game {
         {
             return;
         }
+        // A request is a special session of the World Congress, which first
+        // sits in the Medieval era (`process_congress`). The earliest of 126
+        // live requests opened on turn 55 (189 games on Online, 2026-12-12 to
+        // 12-23); without this gate over a third of ours opened before that.
+        if self.world_era < 2 {
+            return;
+        }
         let Some(competition) = Self::NATIVE_COMPETITIONS.iter().find(|competition| {
             competition.trigger == trigger
                 // No aid request carries a civilization requirement today, so

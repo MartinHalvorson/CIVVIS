@@ -51,6 +51,7 @@ mod city_power;
 mod dedication_history;
 mod great_people;
 use great_people::*;
+mod great_commanders;
 mod great_people_used;
 mod host_deaths;
 mod laser_power;
@@ -7472,6 +7473,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("rival_wars", BOTH, step_rival_wars),
             ("great_person_points", BOTH, step_great_person_points),
             ("great_people_used", BOTH, great_people_used::apply),
+            ("great_commanders", BOTH, great_commanders::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),
             ("player_ages", BOTH, step_player_ages),
             ("host_congress", BOTH, step_host_congress),

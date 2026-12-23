@@ -893,6 +893,18 @@ CivvisK.readRivalTree = function(subject, getter, rows, predicate, field)
 end;
 -- END single rival research walk
 
+-- Which Great Person a rival's visible unit is, by the name its flag shows. A
+-- General or an Admiral helps the units beside it by the era of the person.
+CivvisK.seenGreatPerson = function(unit)
+	return try(function()
+		local gp = unit:GetGreatPerson();
+		if gp == nil or not gp:IsGreatPerson() then return nil; end
+		local row = GameInfo.GreatPersonIndividuals[gp:GetIndividual()];
+		if row == nil then return nil; end
+		return { individual = row.GreatPersonIndividualType };
+	end, nil);
+end;
+
 -- A resource promised in a pending deal cannot back another offer.
 CivvisK.resourcePromised = function(forType)
 	local trade = CivvisTrade;
@@ -10860,6 +10872,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 								fortified = try(function()
 									return (unit:GetFortifyTurns() or 0) > 0;
 								end, false),
+								great_person = CivvisK.seenGreatPerson(unit),
 								-- The same three enemy combat facts `hostiles[]` carries, for a rival's unit;
 								-- see the note in `addUnitsOf` below for the shipped reads and
 								-- for why an unreadable value stays nil / -1.

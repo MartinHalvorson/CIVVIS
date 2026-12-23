@@ -150,6 +150,9 @@ class Corpus:
         index = len(self.games)
         majors = game["majors"]
         winners = set(game["winners"] or [])
+        # A team wins together: the seat whose road it was is the one whose clock is scored.
+        if game.get("teams") and game.get("winner") is not None:
+            winners = {game["winner"]}
         end, limit = game["end_turn"], game["max_turns"]
         # The engine reads a game on its speed's own clock, whatever turn limit it was given.
         pace = SPEED_LIMITS[game["speed"]]
@@ -183,6 +186,12 @@ class Corpus:
             "era": game.get("start_era", 0),
             "size": (MAP_SIZES.index(game["map_size"]) - MAP_SIZES.index(game["dealt_size"])
                      if game.get("map_size") else 0),
+            # The setup's other rules (`clock_export --mercy-rule`, `--required-victories`,
+            # `--teams`): whether the Mercy Rule could end the game, how many victory types
+            # a winner needs, and how many teams the majors were dealt into (none: 0).
+            "mercy": bool(game.get("mercy_rule")),
+            "need": int(game.get("required_victories") or 1),
+            "teams": int(game.get("teams") or 0),
         })
         if self.pulse:
             self.games[-1]["pulse"] = np.array(game["pulse"], dtype=np.float32)
@@ -244,7 +253,8 @@ class Corpus:
         # A game given a turn limit of its own is not one the engine publishes a fit for.
         self.own_limit = np.array([g["limit"] != g["pace"] for g in self.games])
         # Nor is one begun in a later era or on another size of map.
-        self.own_setup = np.array([g["era"] != 0 or g["size"] != 0 for g in self.games])
+        self.own_setup = np.array([g["era"] != 0 or g["size"] != 0 or g["mercy"] or g["need"] > 1
+                                   or g["teams"] > 0 for g in self.games])
         for regime, rows in self.rows.items():
             rows["sample"] = np.array(rows["sample"], dtype=int)
             width = len(self.names[regime])
