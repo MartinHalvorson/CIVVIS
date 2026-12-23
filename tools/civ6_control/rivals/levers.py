@@ -7,11 +7,14 @@ two are never installed together) and is never uploaded. What proves itself
 here goes into `priorities.py`.
 
 Lever `m` is not a list but an order. In 19 recorded science wins 16 winners
-held all 77 technologies, and a launch needs 56 (54% of the research cost). At
-their own science per turn they would have had the last of those at median turn
-147; they won at 181. So when a seat is on an expensive technology no launch
-needs, the script puts it on the cheapest one it can research that a launch
-does. A person makes the same choice on the same screen; nothing is given.
+held all 77 technologies when they won, and the launches up to Mars rest on 55
+(51% of the research cost). Straight there, at their own science per turn, four
+winners could have started Mars 12 to 28 turns earlier than they did. So when a
+seat is on an expensive technology those launches do not need, the script puts
+it on the cheapest one they do. It orders only what the game lets the seat
+research at that moment and shows it: the Future Era's prerequisites are drawn
+for each game and hidden at first. A person makes the same choice on the same
+screen; nothing is given.
 
 A lever is on for a seat from its first turn to its last. Values use the units
 of each native system, as in `priorities.py`: a per cent change of what the AI
@@ -97,12 +100,14 @@ GameEvents.CivvisTrialLever.Add(function(id, number)
     asked[id][letter] = true
     return true
 end)
--- Lever m. The technologies every space project needs, with all they rest on.
-local path, before
+-- Lever m. The technologies the launches to Mars rest on: the tree everyone can
+-- read. The Future Era's own prerequisites are drawn for each game and stay
+-- hidden until the seat uncovers them, so those are read from the live tree and
+-- only where the game shows them to this seat.
+local path, last, count = nil, {{}}, {{}}
 local function launchPath()
     if path then return path end
-    local found = {{}}
-    before = {{}}
+    local before, found = {{}}, {{}}
     for row in GameInfo.TechnologyPrereqs() do
         before[row.Technology] = before[row.Technology] or {{}}
         table.insert(before[row.Technology], row.PrereqTech)
@@ -113,36 +118,49 @@ local function launchPath()
         found[info.Index] = info
         for _, prereq in ipairs(before[name] or {{}}) do need(prereq) end
     end
-    for _, name in ipairs({{"TECH_ROCKETRY", "TECH_SATELLITES", "TECH_NANOTECHNOLOGY",
-        "TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}}) do need(name) end
+    for _, name in ipairs({{"TECH_ROCKETRY", "TECH_SATELLITES", "TECH_NANOTECHNOLOGY"}}) do need(name) end
     path = found
     return path
 end
-local function open(techs, info)
-    for _, prereq in ipairs(before[info.TechnologyType] or {{}}) do
-        if not techs:HasTech(GameInfo.Technologies[prereq].Index) then return false end
+local function futurePath(techs)
+    local nodes, found = {{}}, {{}}
+    for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do nodes[node.TechType] = node end
+    local function need(index)
+        if found[index] or techs:HasTech(index) or not techs:IsTechRevealed(index) then return end
+        found[index] = GameInfo.Technologies[index]
+        for _, prereq in ipairs(nodes[index] and nodes[index].PrereqTechTypes or {{}}) do need(prereq) end
     end
-    return true
+    for _, name in ipairs({{"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}}) do
+        local info = GameInfo.Technologies[name]
+        if info then need(info.Index) end
+        if next(found) then break end
+    end
+    return found
 end
 -- Early technologies are cheap and feed growth: those stay the AI's own choice.
 local EXPENSIVE = 1000
-local last, count = {{}}, {{}}
 local function research(id, player)
-    local techs, needed = player:GetTechs(), launchPath()
-    local have, best = 0, nil
-    for index, info in pairs(needed) do
-        if techs:HasTech(index) then have = have + 1
-        elseif open(techs, info) and (not best or info.Cost < best.Cost
-            or info.Cost == best.Cost and index < best.Index) then best = info end
+    local techs, needed, have, missing = player:GetTechs(), launchPath(), 0, false
+    for index in pairs(needed) do
+        if techs:HasTech(index) then have = have + 1 else missing = true end
     end
     player:SetProperty("CivvisTrialPath", have)
     if not held(id):find("m", 1, true) then return end
-    local now, seen = techs:GetResearchingTech(), count[id] or {{set = 0, kept = 0, lost = 0}}
+    if not missing then needed = futurePath(techs) end
+    -- Only what the game itself lets this seat research now.
+    local best
+    for index, info in pairs(needed) do
+        if not techs:HasTech(index) and techs:IsTechRevealed(index) and techs:CanResearch(index)
+            and (not best or info.Cost < best.Cost or info.Cost == best.Cost and index < best.Index) then
+            best = info
+        end
+    end
+    local now, seen = techs:GetResearchingTech(), count[id] or {{set = 0, kept = 0, lost = 0, hash = 0, refused = 0}}
     count[id] = seen
     -- Does the game keep an order? One that is finished counts as kept.
     if last[id] then
-        local kept = now == last[id] or techs:HasTech(last[id])
-        seen[kept and "kept" or "lost"] = seen[kept and "kept" or "lost"] + 1
+        local mark = (now == last[id] or techs:HasTech(last[id])) and "kept" or "lost"
+        seen[mark] = seen[mark] + 1
         if now ~= last[id] then last[id] = nil end
     end
     local current = now and now >= 0 and GameInfo.Technologies[now]
@@ -151,13 +169,13 @@ local function research(id, player)
         last[id], seen.set = best.Index, seen.set + 1
         -- The shipped tutorial passes a hash and a scenario an index.
         if techs:GetResearchingTech() ~= best.Index then
-            seen.hash = (seen.hash or 0) + 1
+            seen.hash = seen.hash + 1
             techs:SetResearchingTech(best.Hash)
-            if techs:GetResearchingTech() ~= best.Index then seen.refused = (seen.refused or 0) + 1 end
+            if techs:GetResearchingTech() ~= best.Index then seen.refused = seen.refused + 1 end
         end
     end
     player:SetProperty("CivvisTrialOrders", ("set %d kept %d lost %d hash %d refused %d"):format(
-        seen.set, seen.kept, seen.lost, seen.hash or 0, seen.refused or 0))
+        seen.set, seen.kept, seen.lost, seen.hash, seen.refused))
 end
 -- What the game really asked for and was given, for the report to check. A
 -- condition may not write, so it is written as the seat's turn starts.

@@ -37450,7 +37450,7 @@ function CivvisSelfPlay.measure(row, player)
 	end
 	if cfg.AiFixLevers then
 		row.levers = try(function() return player:GetProperty("CivvisTrialLevers"); end, nil);
-		-- How many of the technologies a launch needs it has, and what became
+		-- How many of the technologies on the way to Mars it has, and what became
 		-- of the research orders of lever m.
 		row.path = try(function() return player:GetProperty("CivvisTrialPath"); end, nil);
 		row.orders = try(function() return player:GetProperty("CivvisTrialOrders"); end, nil);

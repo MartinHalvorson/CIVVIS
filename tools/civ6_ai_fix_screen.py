@@ -53,7 +53,7 @@ from civ6_control.rivals import levers  # noqa: E402
 
 SEATS = bench.COMPUTER_SEATS
 MARKS = (50, 75, 100, 125, 150)
-#: `path` is how many of the technologies a launch needs the seat has.
+#: `path` is how many of the technologies on the way to Mars the seat has.
 METRICS = ("cities", "science", "culture", "score", "path")
 #: The turn by which the game has to have asked for each lever a seat was dealt.
 ASKED_BY = 5
