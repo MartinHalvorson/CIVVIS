@@ -15,7 +15,18 @@
 //! | 16 or more | 26 of 30 (87%) |
 //!
 //! so our seat took the +2 in 20 sessions and the -2 in 7, a net +1.44 a
-//! game. A chair playing our own genome instead votes `B` on whoever leads
+//! game. The bands hid the line itself. In 336 sessions of 189 six-player
+//! games (2026-12-12 to 12-23, every level and rival mod), with our seat
+//! leading on the board of the turn before the vote:
+//!
+//! | our DVP | 10-13 | 14 | 15 | 16 | 17 | 18 |
+//! |---|---|---|---|---|---|---|
+//! | rival ballots `B:us` | 9% | 18% | 88% | 87% | 84% | 92% |
+//!
+//! The field turns at fifteen, five short of the win and the most one session
+//! can pay. Until 2026-12-23 the chairs waited for sixteen.
+//!
+//! A chair playing our own genome instead votes `B` on whoever leads
 //! the Diplomatic race from the first session (`congress_choice` scores it
 //! 900), and the measured seat on the calibrated Deity proxy netted -1.9 to
 //! -2.7 a game from World Leader.
@@ -24,8 +35,8 @@
 //! points or more, the chair votes `B` on it with
 //! [`HOST_WORLD_LEADER_VETO_VOTES`]; otherwise `A` on itself with
 //! [`HOST_WORLD_LEADER_SELF_VOTES`], each capped by the Favor it holds. The
-//! 12-15 band's one ballot in five is left out, so a leader there meets a
-//! slightly kinder field than live.
+//! one ballot in ten against a leader short of fifteen is left out, so it
+//! meets a slightly kinder field than live.
 //!
 //! The ballot is cast before any other writer reaches the resolution, and
 //! `do_congress_vote` keeps the first ballot, so neither the match-point veto
@@ -36,7 +47,7 @@ use super::*;
 
 /// The leading rival's Diplomatic Victory Points at which the live field turns
 /// its World Leader ballots on it.
-pub(super) const HOST_WORLD_LEADER_VETO_DVP: i64 = 16;
+pub(super) const HOST_WORLD_LEADER_VETO_DVP: i64 = 15;
 /// The live field's median `A:self` ballot.
 pub(super) const HOST_WORLD_LEADER_SELF_VOTES: u32 = 5;
 /// The live field's median `B` ballot against the leader.
@@ -150,20 +161,20 @@ mod tests {
 
     #[test]
     fn a_faithful_chair_votes_for_itself_until_the_leader_nears_twenty() {
-        let mut game = session([12, 4, 3]);
+        let mut game = session([14, 4, 3]);
         chair().vote_in_congress(&mut game, 1, GrandStrategy::Science);
         assert_eq!(
             ballot(&game, 1),
             ("A:1".to_string(), HOST_WORLD_LEADER_SELF_VOTES),
-            "live, the field votes A on itself while the leader is under 16"
+            "live, the field votes A on itself while the leader is under 15"
         );
 
-        let mut game = session([16, 4, 3]);
+        let mut game = session([15, 4, 3]);
         chair().vote_in_congress(&mut game, 1, GrandStrategy::Science);
         assert_eq!(
             ballot(&game, 1),
             ("B:0".to_string(), HOST_WORLD_LEADER_VETO_VOTES),
-            "and turns on a leader holding 16"
+            "and turns on a leader holding 15"
         );
     }
 

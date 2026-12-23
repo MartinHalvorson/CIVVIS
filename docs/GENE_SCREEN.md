@@ -288,6 +288,12 @@ It makes a field that was already too easy with the Diplomatic victory open a
 little easier. Read a gene there by the turn we win, not by wins: in the live
 games a rival had won 15% of the time by t153, 45% by t177 and 87% by t193.
 
+**The faithful chairs turn on a Diplomatic leader at 15 points since 2026-12-23**
+(`HOST_WORLD_LEADER_VETO_DVP`; 16 before). In 336 real World Leader votes a
+rival voted against our leading seat with 18% of its ballots at 14 points and
+88% at 15, whatever its mod. From there a session pays about one point instead
+of five.
+
 **The chairs ask for Religious Settlements first since 2026-12-23**
 (`AdvancedAi::oldguard_rival_chair`), as RHAI does. That pantheon gives a free
 Settler. Our seat asks for it first everywhere, and the old chairs asked for
