@@ -295,7 +295,7 @@ impl Game {
     }
 
     fn kilwa_city_pct(&self, city: &City) -> f64 {
-        if city.wonders.contains_key(&crate::name!("kilwa_kisiwani")) {
+        if city.wonder_works(&crate::name!("kilwa_kisiwani")) {
             self.rules.wonders["kilwa_kisiwani"]
                 .effects
                 .get("suzerain_type_city_bonus_pct")

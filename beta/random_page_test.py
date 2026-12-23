@@ -18,9 +18,11 @@ from __future__ import annotations
 import contextlib
 import html.parser
 import importlib
+import itertools
 import json
 import math
 import pathlib
+import random
 import re
 import shutil
 import statistics
@@ -2007,6 +2009,94 @@ class ScreensOfLuck(InChrome):
                   return document.readyState === "complete" && orange ? [orange, document.getElementById("civ-screens-says").textContent] : null; })()""")
             time.sleep(0.05)
         self.assertEqual(seen, [1, "No gene has clearly helped or hurt. 1 of 20 ranges leaves zero, and luck alone gives about 1."])
+
+
+class WhatGoesWithWinning(InChrome):
+    """Every lead read the same way, against games alike, the best first."""
+
+    FIELDS = ["level", "victory", "diplo", "victories_on", "won", "day", "cities100", "districts100", "population100", "techs100"]
+
+    @classmethod
+    def record(cls) -> dict:
+        # Wins come of districts and of cities. Citizens only follow the
+        # cities, and techs only the kind of game that is won more often.
+        cls.rows, chance = [], random.Random(5)
+        for easy, wide, built in itertools.product((0, 1), repeat=3):
+            for i in range(80):
+                won = i < 80 * (0.05 + 0.3 * easy + 0.2 * wide + 0.3 * built)
+                often = lambda yes: chance.random() < (0.85 if yes else 0.15)
+                cls.rows.append([8, 1, easy, 2 - easy, int(won), 3, 11 if wide else 5, 14 if built else 6, 60 if often(wide) else 30, 40 if often(easy) else 20])
+        # A Culture seat's games are not among them, nor a level's not picked.
+        cls.rows += [[8, 2, 1, 1, 0, 3, 11, 14, 60, 40]] * 50
+        cls.rows += [[7, 1, 1, 1, i % 2, 3, 5 + i % 7, 14, 60, 40] for i in range(60)]
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": cls.rows,
+                          "finished": {"8": len(cls.rows)}, "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious"]}, "self_play": None}
+
+    def gap(self, field: str, cut: int, *alike: str) -> float:
+        """The win rate at `cut` or over less the rest's, in points, among
+        games with the same `alike` figures, each kind by its games."""
+        total = weight = 0.0
+        rows = [dict(zip(self.FIELDS, row)) for row in self.rows if row[0] == 8 and row[1] == 1]
+        for kind in {tuple(row[name] for name in alike) for row in rows}:
+            sides = [[row["won"] for row in rows if tuple(row[name] for name in alike) == kind and (row[field] >= cut) == over] for over in (True, False)]
+            w = 1 / sum(1 / len(side) for side in sides)
+            total += w * (statistics.mean(sides[0]) - statistics.mean(sides[1]))
+            weight += w
+        return 100 * total / weight
+
+    def drawn(self, level: int = 8, width: int = 1440) -> dict:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        self.dev.call("Page.navigate", {"url": self.address + f"?{level}-{width}"})
+        look = """(() => { const pick = document.querySelector('#rnd-civ-f-games button[data-value="%d"]');
+          if (document.readyState !== "complete" || !location.href.endsWith("?%d-%d") || !pick) return null;
+          pick.click();
+          return { says: document.getElementById("civ-wins-says").textContent, wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth],
+            rows: [...document.querySelectorAll("#civ-wins-rows .win-row:not(.is-head)")].map((row) => ({ name: row.querySelector(".scr-name").firstChild.textContent,
+              where: row.querySelector("small").textContent, value: row.querySelector(".car-value").textContent, better: row.classList.contains("is-better"),
+              ring: row.querySelector(".is-ring") ? row.querySelector(".is-ring").classList.contains("is-clear") : null, tip: row.querySelector(".scr-track").dataset.tipText,
+              dots: [...row.querySelectorAll("em")].map((dot) => dot.getBoundingClientRect().left + dot.offsetWidth / 2) })) }; })()""" % (level, level, width)
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(look)
+                if seen:
+                    return seen
+            time.sleep(0.05)
+        self.fail(f"the page never drew its leads ({self.dev.console[-5:]})")
+
+    def test_a_lead_is_read_against_games_alike_and_the_best_stands_first(self):
+        seen = self.drawn()
+        rows = {row["name"]: row for row in seen["rows"]}
+        signed = lambda v: ("+" if v > 0 else "\u2212") + str(round(abs(v)))
+        for name, field, cut in (("Districts", "districts100", 14), ("Cities", "cities100", 11), ("Citizens", "population100", 60)):
+            self.assertEqual(rows[name]["value"], signed(self.gap(field, cut, "diplo")), name)
+            self.assertTrue(rows[name]["better"], name)
+        self.assertEqual([row["name"] for row in seen["rows"]], ["Districts", "Cities", "Citizens", "Techs"])
+        self.assertEqual(rows["Districts"]["where"], "14 or more at turn 100")
+        # Techs go with the easier kind of game and with nothing in it: every
+        # game together would have them well ahead.
+        self.assertGreater(self.gap("techs100", 40), 15)
+        self.assertFalse(rows["Techs"]["better"])
+
+    def test_the_ring_is_the_same_lead_at_the_same_number_of_cities(self):
+        rows = {row["name"]: row for row in self.drawn()["rows"]}
+        # Districts keep it, citizens only followed the cities, and cities
+        # are not set against themselves.
+        self.assertEqual({name: row["ring"] for name, row in rows.items()}, {"Districts": True, "Cities": None, "Citizens": False, "Techs": False})
+        ring = self.gap("districts100", 14, "diplo", "cities100")
+        self.assertIn(f"At the same number of cities +{round(ring)} (", rows["Districts"]["tip"])
+        held, own = rows["Citizens"]["dots"]
+        self.assertLess(held, own)
+
+    def test_the_answer_names_what_stands_clear_and_nothing_where_nothing_does(self):
+        seen = self.drawn()
+        self.assertEqual(seen["says"], f"Districts go with the most wins, {seen['rows'][0]['value']} points. At the same number of cities, districts still do. "
+                                       f"Least: techs, {seen['rows'][-1]['value']}.")
+        self.assertEqual(self.drawn(7)["says"], "No lead here clearly goes with more wins.")
+        phone = self.drawn(8, 390)
+        self.assertEqual(phone["wide"][0], phone["wide"][1])
 
 
 if __name__ == "__main__":
