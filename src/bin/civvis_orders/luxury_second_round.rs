@@ -114,7 +114,7 @@ pub(super) fn append(state: &StateSnapshot, orders: &mut Vec<Order>) -> Option<&
     let mut sellers: Vec<&StateRival> = state
         .rivals
         .iter()
-        .filter(|rival| listens(state, rival) && rival.luxury_asks_unpriced != Some(true))
+        .filter(|rival| listens(state, rival) && !rival.luxury_asks_unpriced)
         .filter(|rival| {
             rival
                 .tradeable_luxuries
@@ -193,7 +193,7 @@ mod tests {
             turn: 103,
             gold: 400,
             gold_per_turn: Some(40.0),
-            cities: vec![city(-1.0), city(-1.0), city(1.0)],
+            cities: vec![city(-1.0), city(-1.0), city(0.0)],
             luxury_counts: Some([("RESOURCE_SILK".to_string(), 1.0)].into()),
             rivals: vec![
                 seller(1, 100.0, "RESOURCE_WINE"),
@@ -238,7 +238,11 @@ mod tests {
             state.cities = balances.into_iter().map(city).collect();
             assert_eq!(lifts(&state), copies);
         }
-        state.cities = vec![StateCity::default()];
+        state.cities = vec![StateCity {
+            amenities: -1.0,
+            amenities_needed: 0.0,
+            ..Default::default()
+        }];
         assert!(lifts(&state).is_empty(), "an unread city is not short");
     }
 
@@ -284,7 +288,7 @@ mod tests {
         };
         state.rivals[0].tradeable_luxuries =
             Some(names(&["AMBER", "COTTON", "INCENSE", "MERCURY", "SPICES"]));
-        state.rivals[1].luxury_asks_unpriced = Some(true);
+        state.rivals[1].luxury_asks_unpriced = true;
         assert_eq!(lifts(&state), [4, 2]);
         assert_eq!(asked(&state), [(1, 53), (5, 53)]);
 
@@ -336,7 +340,7 @@ mod tests {
         let mut state = board();
         state.rivals[1].their_denounce_turn = Some(90);
         assert_eq!(asked(&state), [(3, 150), (1, 150)]);
-        state.rivals[2].luxury_asks_unpriced = Some(true);
+        state.rivals[2].luxury_asks_unpriced = true;
         assert_eq!(asked(&state), [(1, 150)]);
         state.rivals[0].tradeable_luxuries = None;
         assert!(asked(&state).is_empty());
