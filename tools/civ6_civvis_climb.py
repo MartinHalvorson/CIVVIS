@@ -78,7 +78,7 @@ CLEANUP_OWNERSHIP_FILE = "cleanup-ownership.json"
 
 sys.path.insert(0, str(HERE))
 from civ6_control import rival_mods  # noqa: E402
-from civ6_control import (game_speed, gamelock, install, launcher,  # noqa: E402
+from civ6_control import (game_speed, gamelock, host_health, install, launcher,  # noqa: E402
                           live_pause, macos_input, macos_window, popup_clear,
                           restart_handoff)
 import civ6_env as env  # noqa: E402
@@ -1500,7 +1500,7 @@ def blocked_reason() -> str | None:
     binary = launcher.game_binary()
     if not binary.is_file():
         return f"game binary not found: {binary}"
-    return None
+    return host_health.too_busy()
 
 
 def wake_steam() -> None:

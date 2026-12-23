@@ -3238,3 +3238,87 @@ fn consumed_prophet_entering_belief_confirmation_verifies_religion_order() {
         failed("not_founded")
     );
 }
+
+#[test]
+fn retreating_rock_band_capture_verifies_via_same_turn_displacement_and_arrival() {
+    // Mirrors native civvis-t12-20261222T154244Z t123/t125: our Galley steps
+    // onto an enemy UNIT_ROCK_BAND (CanRetreatWhenCaptured="True"), pushing it
+    // back to its owner's city at full HP while our Galley keeps moving.
+    let seat = civvis::mirror::Seat {
+        local_player: 0,
+        players: 6,
+        civ: "CIVILIZATION_OTTOMAN".into(),
+        leader: "LEADER_SULEIMAN".into(),
+        ..civvis::mirror::Seat::default()
+    };
+    let make_band = |x, y| {
+        let mut u = unit(17_235_975, "UNIT_ROCK_BAND", x, y);
+        u.player = 4;
+        u.hp = 100.0;
+        u
+    };
+    let mut before = frame(123);
+    before.seat = seat.clone();
+    before.units = vec![unit(4_259_880, "UNIT_GALLEY", 18, 8)];
+    before.hostiles = vec![make_band(18, 7)];
+
+    let mut same_turn_after = frame(123);
+    same_turn_after.frame = 1;
+    same_turn_after.seat = seat.clone();
+    same_turn_after.units = vec![unit(4_259_880, "UNIT_GALLEY", 16, 5)];
+    same_turn_after.hostiles = vec![make_band(19, 4)];
+
+    let mut next_turn = frame(124);
+    next_turn.seat = seat.clone();
+    next_turn.units = vec![unit(4_259_880, "UNIT_GALLEY", 16, 5)];
+    next_turn.hostiles = vec![make_band(19, 4)];
+
+    let capture = order("unit", Some(4_259_880), Some("CAPTURE"), Some((18, 7)));
+    let pending = PendingOrders {
+        turn: 123,
+        frame: 0,
+        orders: vec![
+            capture.clone(),
+            order("unit", Some(4_259_880), Some("MOVE_TO"), Some((16, 5))),
+        ],
+        before: before.clone(),
+    };
+
+    // 1. Same-turn displacement of the retreating Rock Band verifies CAPTURE
+    // even when the Rock Band remains visible at full HP in its home city.
+    let via_displacement = verify_orders_with_later_fortifications(
+        &pending,
+        &next_turn,
+        &Snapshot::from_chunks(&[]),
+        &[],
+        &pending.orders,
+        LaterOrderEvidence {
+            states: std::slice::from_ref(&same_turn_after),
+            fortified: &std::collections::BTreeSet::new(),
+            moved: &std::collections::BTreeSet::new(),
+            policy_deck: false,
+        },
+    );
+    assert_eq!(via_displacement[0].verdict, Verdict::Verified);
+
+    // 2. Native host_move arrival at (18, 7) also verifies CAPTURE even when
+    // the Galley kept sailing and no intermediate frame saw it at (18, 7).
+    let mut arrivals = host_move_postconditions::ArrivalLog::default();
+    let seat_ev = serde_json::json!({"ctx":"agent","run":"rb-test","kind":"seat"});
+    let wake_ev = serde_json::json!({"ctx":"agent","run":"rb-test","kind":"orders_peek_wake","turn":123,"frame":0});
+    let move_ev = serde_json::json!({
+        "ctx":"agent","run":"rb-test","kind":"host_move","turn":123,
+        "unit":4_259_880,"unit_kind":"UNIT_GALLEY","locally_visible":true,
+        "from_x":18,"from_y":8,"x":18,"y":7
+    });
+    arrivals.note_seat(&seat_ev);
+    arrivals.note(&wake_ev, "orders_peek_wake", Some(&seat));
+    arrivals.note(&move_ev, "host_move", Some(&seat));
+    assert!(arrivals.reached(&pending, &capture, &pending.orders));
+
+    // 3. Without same-turn displacement or arrival evidence, a Rock Band that
+    // merely walked away on the rival's own turn between t123 and t124 does not
+    // falsely verify a failed CAPTURE.
+    let unverified = verify_orders(&pending, &next_turn, &Snapshot::from_chunks(&[]), &[], &[]);
+    assert_eq!(unverified[0].verdict, failed("not_captured"));
+}

@@ -362,6 +362,34 @@ ask(1, 1)
 bid(1, 3, 30)
 assert(#sends == 2, "reject a deteriorated bid even if still above the floor")
 
+-- civvis-t12-20261222T130815Z t178-179: rivals 5, 3 and 1 were asked to sell a
+-- luxury, and the next turn's sale of three spare Silk priced none of them,
+-- because the ask had put all three on the retry wait. Here rivals 1 and 2.
+local function waiting(at, luxuryAt)
+	trade.asked = { [1] = at, [2] = at, ["luxury:1"] = luxuryAt, ["luxury:2"] = luxuryAt }
+end
+assert(sale("2", 3))
+waiting(70, 70)
+ask(1, 1)
+bid(1, 2, 0)
+ask(2, 1)
+bid(2, 5, 30)
+ask(2, 1)
+bid(2, 5, 30)
+assert(#sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2,
+	"yesterday's luxury ask does not hold up today's sale")
+for name, case in pairs({
+	["a Favor sale two turns ago"] = { 69, nil },
+	["a Favor sale after an older luxury ask"] = { 70, 64 },
+	["a luxury ask of this very turn"] = { 71, 71 },
+}) do
+	assert(sale("2", 3))
+	waiting(case[1], case[2])
+	trade.favorMarketTick()
+	trade.favorMarketTick()
+	assert(#asks == 0, name .. " still holds the rival")
+end
+
 -- A strategic lot leaves the stockpile at once, all ten or none, and only
 -- above the ten units kept back.
 local iron = GameInfo.Resources.RESOURCE_IRON

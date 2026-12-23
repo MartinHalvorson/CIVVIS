@@ -22,7 +22,7 @@ pub(super) fn observed_endpoint(
     order: &IssuedOrder,
     states: &[StateSnapshot],
 ) -> bool {
-    if order.kind != "unit" || order.verb.as_deref() != Some("MOVE_TO") {
+    if order.kind != "unit" || !matches!(order.verb.as_deref(), Some("MOVE_TO" | "CAPTURE")) {
         return false;
     }
     let (Some(id), Some(want)) = (order.subject, order.pos) else {
@@ -136,7 +136,10 @@ impl ArrivalLog {
                 line: self.line,
             });
         } else if kind == "move_refused"
-            || event.get("verb").and_then(Value::as_str) == Some("MOVE_TO")
+            || matches!(
+                event.get("verb").and_then(Value::as_str),
+                Some("MOVE_TO" | "CAPTURE")
+            )
         {
             self.refusals
                 .entry(key)
@@ -151,7 +154,7 @@ impl ArrivalLog {
         order: &IssuedOrder,
         same_turn_orders: &[IssuedOrder],
     ) -> bool {
-        if order.kind != "unit" || order.verb.as_deref() != Some("MOVE_TO") {
+        if order.kind != "unit" || !matches!(order.verb.as_deref(), Some("MOVE_TO" | "CAPTURE")) {
             return false;
         }
         let (Some(id), Some(want)) = (order.subject, order.pos) else {
@@ -168,13 +171,12 @@ impl ArrivalLog {
         if !same_seat(&wake.seat, &pending.before.seat) || (unit.x, unit.y) == want {
             return false;
         }
-        // Do not let one callback account for multiple requests for this unit.
+        // Do not let one callback account for multiple requests of the same
+        // verb for this unit.
         if same_turn_orders
             .iter()
             .filter(|other| {
-                other.subject == Some(id)
-                    && other.kind == "unit"
-                    && other.verb.as_deref() == Some("MOVE_TO")
+                other.subject == Some(id) && other.kind == "unit" && other.verb == order.verb
             })
             .take(2)
             .count()

@@ -448,6 +448,20 @@
       "title": "Ten thousand games an hour",
       "detail": "The benchmark's hour from 10:00 UTC finishes 10,381 games on one M5 Max, 2.9 a second. The median game takes 5.3 s.",
       "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
+    },
+    {
+      "date": "2026-12-20",
+      "category": "features",
+      "title": "On the Steam Workshop",
+      "detail": "Anyone can play CIVVIS's strategies in Civilization VI itself: a public beta, installed through Steam, for single-player games. First called CIVVIS Rivals, it is CIVVIS AI fix from 12-22.",
+      "sources": [{"kind": "pr", "ref": 8347}, {"kind": "data", "ref": "docs/CIV6_WORKSHOP.md", "says": "how to install it"}]
+    },
+    {
+      "date": "2026-12-23",
+      "category": "features",
+      "title": "The simulator on a phone",
+      "detail": "A phone opens the simulator on its map, with the panels folded to one strip and buttons big enough for a thumb.",
+      "sources": [{"kind": "pr", "ref": 8711}]
     }
   ]
 }
