@@ -2699,14 +2699,25 @@ impl BasicAi {
         cid: u32,
         science: bool,
     ) -> Option<Item> {
-        if !g.city_has_district_family(&g.cities[&cid], crate::name!("government_plaza")) {
-            return None;
-        }
         let tiers = if science {
             ["ancestral_hall", "intelligence_agency"]
         } else {
             ["warlords_throne", "grand_masters_chapel"]
         };
+        Self::plaza_tier_from(g, pid, cid, tiers)
+    }
+
+    /// The first of `tiers` that `cid` can build in the Government Plaza it
+    /// holds; `None` in a city without one.
+    pub(crate) fn plaza_tier_from(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        tiers: [&str; 2],
+    ) -> Option<Item> {
+        if !g.city_has_district_family(&g.cities[&cid], crate::name!("government_plaza")) {
+            return None;
+        }
         tiers
             .into_iter()
             .find_map(|building| Self::civ_building(g, pid, cid, building))

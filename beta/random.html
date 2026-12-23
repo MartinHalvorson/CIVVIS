@@ -581,8 +581,8 @@
 
   /* The filters (operator, 2026-11-23: "filterable by the typical stuff
      (lvs, etc)"): which games (a level of Civilization VI's AI, Lv 8 Deity
-     first picked, or CIVVIS self-play), the Diplomatic victory on or off,
-     and how many days back. Each is a row of buttons, the one picked
+     first picked, or CIVVIS self-play), the victories they allowed, and
+     how many days back. Each is a row of buttons, the one picked
      filled. */
   .rnd-civs .civ-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
   .rnd-civs .civ-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
@@ -1191,11 +1191,12 @@
             <div class="civ-seg" id="rnd-civ-f-games"></div>
           </div>
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-diplo-name">
-            <span class="civ-filter-name" id="rnd-civ-f-diplo-name">Diplomatic victory</span>
+            <span class="civ-filter-name" id="rnd-civ-f-diplo-name">Victories allowed</span>
             <div class="civ-seg" id="rnd-civ-f-diplo">
-              <button type="button" data-value="any" aria-pressed="true">Any</button>
-              <button type="button" data-value="on" aria-pressed="false">On</button>
-              <button type="button" data-value="off" aria-pressed="false">Off</button>
+              <button type="button" data-value="any" aria-pressed="true">All games</button>
+              <button type="button" data-value="on" aria-pressed="false">Every victory</button>
+              <button type="button" data-value="off" aria-pressed="false">Diplomatic off</button>
+              <button type="button" data-value="religion_off" aria-pressed="false">Diplomatic and Religious off</button>
             </div>
           </div>
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-days-name">
@@ -1225,8 +1226,8 @@
              games: 1% won with two cities or fewer at turn 50, half with
              five (the Religious lane), none with Diplomatic off under 40% of
              the leader's science at turn 100, 3% when invaded before turn 50
-             against 14% never invaded. It follows the Games and Diplomatic
-             victory picks, not Days: every week on record. The fifth chart
+             against 14% never invaded. It follows the Games and Victories
+             allowed picks, not Days: every week on record. The fifth chart
              (2026-12-07) is why our cities are small: at Deity the rival's
              city makes 2.5x our production and holds 1.5x our people, and a
              census of 40 games' boards found half our cities housing-capped
@@ -1278,7 +1279,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               The Statue of Liberty pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it, in any of a game&#8217;s runs; each is a share of the week&#8217;s games that hold the reading, recorded from December 7, 2026.
-              Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. A week of under ten games is counted with the week before it; the Diplomatic victory pick and Days do not apply.
+              Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. A week of under ten games is counted with the week before it; the Victories allowed and Days picks do not apply.
               The Diplomatic race is read on the first board of turn 150 (or the next two), recorded from December 9, 2026: our Diplomatic Victory points against the most any rival we had met held, and our Diplomatic Favor a turn, whole. A game that ended sooner is not in it. Its wins are split between the Science seat, which takes most of our Diplomatic victories, and every other seat, so the seats&#8217; mix does not pass for the race.
               In the first week the Science seat&#8217;s Diplomatic wins stood a median four points clear at turn 150 and made 7 Favor a turn; its losses stood one and a half clear and made 4, and the gap was the Favor from Embassies.
             </p>
@@ -1444,10 +1445,10 @@
             <p class="rank-note">
               Each game of a live screen is dealt one gene on or off from the game&#8217;s own tag, so both arms play through the same days and builds; a game carried on later keeps its arm.
               A block is genes dealt together with no screen named: one row, named for its first gene and how many more it holds. The host has dealt several at once, each game a draw of each, so one game can count in several rows.
-              On less off is worked out lane by lane, a lane being the victory a game aimed for with the Diplomatic victory on or off, and the lanes&#8217; differences are averaged by their games: lanes win and grow very differently, and the two arms need not have drawn them alike. A gene made for one seat is read on that seat&#8217;s games alone. A row needs ten games in each arm that can be set against each other.
+              On less off is worked out lane by lane, a lane being the victory a game aimed for under one set of allowed victories, and the lanes&#8217; differences are averaged by their games: lanes win and grow very differently, and the two arms need not have drawn them alike. A gene made for one seat is read on that seat&#8217;s games alone. A row needs ten games in each arm that can be set against each other.
               Invaded is a game another civilization first invaded before turn 100: at Deity such a game is won about a third as often (4% against 10% over 2,108 games to December 9), so a gene that keeps rivals off shows here long before it can in games won. Science is our own a turn, which tells a Deity win from a loss as well as any earlier figure.
               Under a gene&#8217;s name is its verdict: won more or less, or invaded less or more, once a range leaves zero; a screen can stop once the gene cannot be worth 8 more games won in a hundred; otherwise about how many more games each arm needs to rule that out, at the difference shown so far.
-              In the table each pair is off / on, over every seat. The level and Diplomatic victory picks apply, Days does not.
+              In the table each pair is off / on, over every seat. The level and Victories allowed picks apply, Days does not.
             </p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
@@ -2205,6 +2206,12 @@
       diplo: "any",
       days: "all",
     };
+    // What the Victories allowed pick keeps, and how the count above says it.
+    // Its three sets are never read together as "off": to 2026-12-22 Deity
+    // won 36 of 318 with the Diplomatic victory off and 5 of 308 with the
+    // Religious off too, and one button showed the two as 6.5%.
+    const ALLOWED = { on: "every victory allowed", off: "Diplomatic victory off", religion_off: "Diplomatic and Religious victories off" };
+    const allowed = (r) => pick.diplo === "any" || (bothOff(r) ? "religion_off" : r[DIPLO] === 1 ? "on" : r[DIPLO] === 0 ? "off" : "") === pick.diplo;
     // The game picker: Deity first, down to Prince, then self-play.
     const gamesBox = document.getElementById("rnd-civ-f-games");
     for (const lv of levels) {
@@ -2263,7 +2270,7 @@
       let rows = GAMES.rows.filter((r) => r[LEVEL] === lv);
       const newest = Math.max(...rows.map((r) => r[DAY]));
       if (pick.days !== "all") rows = rows.filter((r) => r[DAY] > newest - Number(pick.days));
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       for (const r of rows) {
         const won = r[WON];
         out.games += 1;
@@ -2385,14 +2392,14 @@
     // Together they read "1% → 40%" on 2026-12-22, over weeks that ran from
     // every game with all on to most with some off.
     const winLines = (weeks) => {
-      const held = [["won1", "Diplomatic on", CIVVIS_INK], ["won0", "Diplomatic off", AMENITY_INK], ["wonNeither", "Religious off too", NEITHER_INK]]
+      const held = [["won1", "Every victory", CIVVIS_INK], ["won0", "Diplomatic off", AMENITY_INK], ["wonNeither", "Religious off too", NEITHER_INK]]
         .filter(([key]) => weeks.reduce((n, w) => n + (w[key] ? w[key][1] : 0), 0) >= FEW);
       return held.length > 1 ? held.map(([key, name, ink]) => [name, ink, key]) : [["Share of the games", CIVVIS_INK, "won"]];
     };
     const weekly = () => {
       const lv = Number(pick.games);
       let rows = GAMES.rows.filter((r) => r[LEVEL] === lv);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = isoDay(GAMES.first);
       const byWeek = new Map();
       for (const r of rows) {
@@ -2618,7 +2625,7 @@
       const scienceTop = ceiling(top("science"), 20, 60);
       const growthTop = ceiling(Math.max(top("capped"), top("short")), 20, 60);
       const lv = Number(pick.games);
-      const read = GAMES.rows.filter((r) => r[LEVEL] === lv && (pick.diplo === "any" || r[DIPLO] === (pick.diplo === "on" ? 1 : 0))
+      const read = GAMES.rows.filter((r) => r[LEVEL] === lv && allowed(r)
         && r[CITIES] >= 0 && r[RIVAL] >= 0);
       const leading = (rs, lo, hi) => rs.filter((r) => r[CITIES] - r[RIVAL] >= lo && r[CITIES] - r[RIVAL] < hi);
       const leads = LEAD_BANDS.map(([label, lo, hi]) => ({ label, share: wonShare(leading(read, lo, hi)) }));
@@ -2856,7 +2863,7 @@
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || FOLLOW100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === RELIGIOUS);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -2975,7 +2982,7 @@
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || SPACEPORT < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -3097,7 +3104,7 @@
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || CITIES100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -3187,7 +3194,7 @@
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || TECHS100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE && r[TECHS100] >= 0 && r[RIVAL_TECHS100] > 0);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -3370,7 +3377,7 @@
       const figures = document.getElementById("civ-army-figures");
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || ARMY50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -3489,7 +3496,7 @@
       const figures = document.getElementById("civ-raids-figures");
       const lv = Number(pick.games);
       let rows = pick.games === "self" || !GAMES || MET50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const byWeek = new Map();
       for (const r of rows) {
@@ -3598,7 +3605,7 @@
       const lv = Number(pick.games);
       const names = (GAMES && GAMES.targets) || [];
       let rows = pick.games === "self" || !GAMES ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] > 0);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       // The seats dealt a game in the last two weeks on record.
       const newest = Math.max(-1, ...rows.map((r) => r[DAY]));
       const seats = names.map((name, i) => [name, i + 1]).filter(([, lane]) => rows.some((r) => r[VICTORY] === lane && r[DAY] > newest - 14));
@@ -3682,7 +3689,7 @@
       const [SCI, REL, DIP, DOM] = [named("Science"), named("Religious"), named("Diplomatic"), named("Domination")];
       let rows = pick.games === "self" || !GAMES || ENDED < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && [SCI, REL, DOM].includes(r[VICTORY]));
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
       const weekly = (seat) => {
@@ -3780,7 +3787,7 @@
       const [SCI, REL] = [names.indexOf("Science") + 1, names.indexOf("Religious") + 1];
       let rows = pick.games === "self" || !GAMES || CITIES100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && (r[VICTORY] === SCI || r[VICTORY] === REL) && r[CITIES100] >= 0);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
       const seats = [["Science", SCI], ["Religious", REL]].map(([seat, lane]) => {
         const rs = rows.filter((r) => r[VICTORY] === lane);
@@ -3919,7 +3926,7 @@
         }
       }
       rows = rows.filter((r) => r[LEVEL] === lv);
-      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      rows = rows.filter(allowed);
       const byGene = new Map();
       for (const r of rows) {
         if (!byGene.has(r[SCREEN])) byGene.set(r[SCREEN], []);
@@ -4193,17 +4200,18 @@
       for (const [id, key] of BOXES) {
         for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
       }
-      // Self-play is played with every victory on: no switch to pick.
+      // A self-play batch here adds up games under all three (dealt in
+      // turn since 2026-12-12): nothing to pick.
       for (const b of document.getElementById("rnd-civ-f-diplo").querySelectorAll("button")) {
         b.disabled = pick.games === "self";
-        b.title = b.disabled ? "Every self-play game is played with the Diplomatic victory on." : "";
+        b.title = b.disabled ? "The self-play figures here are not split by the victories allowed." : "";
       }
       const c = counted();
       const span = c.from && c.to ? " · " + days(c) : "";
       document.getElementById("rnd-civ-counted").textContent = pick.games === "self"
         ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(c.batches, "batch", "batches") + span + " · par 16.7%, one seat in six"
         : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span
-          + (pick.diplo === "any" ? "" : " · Diplomatic victory " + pick.diplo)
+          + (ALLOWED[pick.diplo] ? " · " + ALLOWED[pick.diplo] : "")
           + " · CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
       const aimed = c.beliefs ? targeted(c.victory, c.par) : [];
       document.getElementById("civ-victories-says").textContent = aimed.length ? against(aimed) : "";
