@@ -17,24 +17,29 @@
 // A world watched at Max plays a whole game in about ten seconds, so a Moon
 // landing took most of the space race it was the first step of (operator,
 // 2026-12-22: "lets make the rocket launch animations faster on faster game
-// speeds. maybe up to 4x the current speed at max speed").
+// speeds. maybe up to 4x the current speed at max speed"). It was four times at
+// Max for an afternoon and is half that now (operator, the same day: "cut the
+// new speed in half for rocket launches on max speed"). The paces below Max came
+// down in step, or a capped world would launch faster than Max does.
 //
 // So a launch is played at a rate set by the pace the world is watched at: the
 // film's own at one turn a second and slower, rising with the turns a second
-// (1.6 at two, 2.4 at five, three times at ten) to four times at Max. A seat
-// somebody is playing and a live Civilization VI game go at a person's pace
-// whatever the control reads, and keep the film's own.
+// (1.2 at two, 1.5 at five, 1.7 at ten) to twice at Max. A seat somebody is
+// playing and a live Civilization VI game go at a person's pace whatever the
+// control reads, and keep the film's own.
 //
 // The rate is settled as the rocket leaves and rides on its record, so a pace
 // changed mid-flight neither jumps a rocket along its route nor leaves a
 // landing out of step with the flight that brought it in.
-const SKY_LAUNCH_TOP_RATE = 4;
+const SKY_LAUNCH_TOP_RATE = 2;
 function skyLaunchRate(st = state) {
   if (!st?.spectate || livePause.available) return 1;
   const pace = Number(st.pace);
   if (!Number.isFinite(pace)) return 1;
   if (pace <= 0) return SKY_LAUNCH_TOP_RATE;
-  return Math.max(1, Math.min(SKY_LAUNCH_TOP_RATE - 1, 1 + 2 * Math.log10(1000 / pace)));
+  // Two thirds of the way to Max at ten turns a second, and no further under a cap.
+  const share = Math.max(0, Math.min(1, Math.log10(1000 / pace))) * 2 / 3;
+  return 1 + (SKY_LAUNCH_TOP_RATE - 1) * share;
 }
 // How long a stretch of a launch's film takes on the clock at that launch's rate.
 function skyLaunchMs(launch, ms) {
