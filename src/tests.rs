@@ -716,7 +716,7 @@ fn difficulty_and_speed_survive_a_save_round_trip() {
     assert_eq!(restored.difficulty, "immortal");
     assert_eq!(restored.speed, "epic");
     assert_eq!(restored.human_seats, BTreeSet::from([0]));
-    assert_eq!(restored.handicap_combat_strength(1), 2.0);
+    assert_eq!(restored.handicap_combat_strength(1), 3.0);
     // Saves written before difficulty existed still load, at the stock level.
     let mut raw: serde_json::Value =
         serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();

@@ -336,7 +336,7 @@ fn death_value(cost: f64) -> f64 {
 /// same base can be re-read at a planned hit-point total through
 /// `effective_strength` itself.
 pub(super) fn wounded_penalty(hp: i32) -> f64 {
-    (10.0 - hp.clamp(0, 100) as f64 / 10.0).round()
+    crate::game::wounded_penalty(hp)
 }
 
 /// Whether `pid` is the live seat on a mirrored board: the one place the host
