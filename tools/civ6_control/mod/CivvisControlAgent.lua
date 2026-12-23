@@ -16573,8 +16573,8 @@ CivvisTrade.seatAdd = function(deal, from, to, spec)
 	return "deal_item_unsupported:" .. tostring(name);
 end;
 -- Our outgoing working deal to `other`, cleared and built from the order's
--- two sides. Returns the deal and its id, or nil and the refusal (the
--- working deal is then cleared again: nothing half-built is left behind).
+-- two sides. Return the deal, its id and the items that gave it that id.
+-- On refusal clear the working deal and return nil and the reason.
 CivvisTrade.seatBuild = function(pid, other, give, get)
 	local ran, deal, why = pcall(function()
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other);
@@ -16597,12 +16597,12 @@ CivvisTrade.seatBuild = function(pid, other, give, get)
 		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
 		return nil, why;
 	end
-	local _, _, id, count = CivvisTrade.seatSides(deal, pid);
+	local sentGive, sentGet, id, count = CivvisTrade.seatSides(deal, pid);
 	if count == 0 then
 		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
 		return nil, "deal_empty";
 	end
-	return deal, id;
+	return deal, id, sentGive, sentGet;
 end;
 -- ★★ AN ACCEPT SENDS THE DEAL IT ACCEPTS (live trade-live-2c, 2026-11-28).
 -- In hotseat a deal one seat proposes never reaches the other seat's
@@ -16729,7 +16729,11 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	end
 	if action == "PROPOSE" or action == "COUNTER" then
 		if #give + #get == 0 then return false, "deal_empty"; end
-		local built, builtId = CivvisTrade.seatBuild(pid, other, give, get);
+		-- Keep the validated items for the outcome and any refusal. The host
+		-- can cap amounts and set durations. The parsed order also lacks the
+		-- item type BoardItem::from_json needs to remember a refused price.
+		local built, builtId;
+		built, builtId, give, get = CivvisTrade.seatBuild(pid, other, give, get);
 		if built == nil then return false, builtId; end
 		if kind == "person" and seat.refused[builtId] ~= nil then
 			pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
