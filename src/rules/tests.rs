@@ -417,13 +417,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // modifier each has in `GovernorPromotionModifiers`; none adds Production.
     // Babylon's cities make 50% less Science (`TRAIT_CIVILIZATION_BABYLON`)
     // in place of an invented +1 a city.
+    // 2026-12-23: ten Scientists take the named technologies and era windows of
+    // their shipped actions, and Omar Khayyam gives up Hypatia's Library.
     // 2026-12-23: 31 Great People join the roster, and eleven Merchants,
     // Generals, Admirals and Scientists give what they ship instead of a
     // substitute.
-    assert_eq!(
-        Rules::shipped().source_fingerprint(),
-        "fnv1a64:67eb533bed5e1662"
-    );
+    assert_eq!(Rules::shipped().source_fingerprint(), "fnv1a64:065660cd2d81c410");
 }
 
 #[test]

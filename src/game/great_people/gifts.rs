@@ -1,5 +1,5 @@
-//! What a named Great Person hands over when they retire: units, buildings,
-//! Eurekas and one-off yields. What stays for good is `LASTING_EFFECTS`.
+//! What a named Great Person hands over when they retire: units, buildings
+//! and one-off yields. What stays for good is `LASTING_EFFECTS`.
 //!
 //! The amounts are `ModifierArguments` rows of
 //! `GreatPersonIndividualActionModifiers`. Those marked `ScaleByGameSpeed`
@@ -68,9 +68,6 @@ impl Game {
     }
 
     fn grant_named_gifts(&mut self, pid: usize, kind: &str, gifts: &GreatPersonGifts) {
-        for &tech in &gifts.eurekas {
-            self.grant_eureka(pid, tech);
-        }
         if !gifts.buildings.is_empty() {
             if let Some(city) = self.city_for_buildings(pid, gifts) {
                 for &family in &gifts.buildings {

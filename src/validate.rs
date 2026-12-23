@@ -850,11 +850,6 @@ fn people(check: &mut Check) {
                     check.error(&subject, format!("gives an unknown building {building:?}"));
                 }
             }
-            for &tech in &gifts.eurekas {
-                if !rules.techs.contains_key(tech) {
-                    check.error(&subject, format!("gives an unknown Eureka {tech:?}"));
-                }
-            }
         }
     }
 
