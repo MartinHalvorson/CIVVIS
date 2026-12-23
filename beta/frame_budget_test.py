@@ -1421,8 +1421,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
     def test_lean_gpu_memory_guards(self):
         gpu = function("app.js", "createPlanetGpu")
         self.assertIn("const antialias = !(typeof leanEffects === \"function\" && leanEffects());", gpu)
-        res = function("app.js", "planetGpuMapResources")
-        self.assertIn('const bakeOpts = typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;', res)
+        res = function("app.js", "planetGpuMapHolds")
+        self.assertIn('const bakeOpts = made.soft || typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;', res)
         self.assertIn('faceCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('patchCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('markCanvas.getContext("2d", bakeOpts)', res)
