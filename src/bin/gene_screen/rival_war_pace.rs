@@ -118,6 +118,7 @@ use civvis::game::{Action, DiplomaticDeal, Game, Item};
 use civvis::reasoning::Journal;
 
 use super::rival_army;
+use super::rival_moods::{self, Moods};
 
 /// The fitted logit's terms. See the module documentation.
 const BIAS: f64 = -4.96;
@@ -193,6 +194,10 @@ pub struct Pace {
     /// (`rival_army`) and joins a war just opened on a measured seat at
     /// [`JOINS`].
     pub live_army: bool,
+    /// `--rival-mod rhai-5-moods`: the chair's wars and friendships follow its
+    /// relationship with each measured seat (`rival_moods`), in place of the
+    /// hazard, the opening lift, [`JOINS`] and the warm set here.
+    pub moods: bool,
 }
 
 /// ⭐ THE PILE-ON (2026-12-22): the chance a `live_army` chair joins a war that
@@ -211,6 +216,11 @@ impl Pace {
     /// Whether the roll carries the Deity opening's [`OPENING`] lift.
     pub fn lifts_the_opening(&self) -> bool {
         self.opening && !self.own_wars
+    }
+
+    /// Whether the chair befriends the measured seats at the live Deity rate.
+    fn befriends(&self) -> bool {
+        self.opening && self.pct > 0 && !self.moods
     }
 }
 
@@ -234,6 +244,8 @@ pub struct PacedSeat {
     /// Deity: the measured seats this chair was friends with at its last
     /// turn, to see a friendship lapse.
     friends_before: BTreeSet<usize>,
+    /// [`Pace::moods`]: what this chair is to each measured seat.
+    pub moods: Moods,
     /// Friendships with a measured seat the knob struck or offered.
     pub befriended: u32,
     /// The friendship census, per measured seat and band of [`BOND_BANDS`]:
@@ -254,6 +266,7 @@ impl PacedSeat {
             footing: None,
             warm: BTreeSet::new(),
             friends_before: BTreeSet::new(),
+            moods: Moods::default(),
             befriended: 0,
             bond_census: BTreeMap::new(),
         }
@@ -272,7 +285,14 @@ impl PacedSeat {
     /// withdrawn after its turn); at Deity a warm chair takes the seat's
     /// friendship instead, and offers its own.
     fn settle_bonds(&mut self, g: &mut Game, pid: usize, pace: &Pace) {
-        let befriends = pace.opening && pace.pct > 0;
+        if pace.moods {
+            let (struck, refused) = self.moods.begin(g, pid, &pace.targets, pace.seed);
+            self.befriended += struck;
+            self.refused += refused;
+            self.note_bonds(g, pid, pace);
+            return;
+        }
+        let befriends = pace.befriends();
         if befriends {
             self.warm_up(g, pid, pace);
         }
@@ -440,11 +460,18 @@ impl Ai for PacedSeat {
                     break;
                 }
                 let joins = pace.live_army && self.a_war_opened(g, pid, target);
-                let Some(chance) = turn_chance(g, pid, target, pace.pct, pace.lifts_the_opening())
-                else {
+                let (chance, join) = if pace.moods {
+                    let mood = self.moods.toward(target);
+                    let chance = rival_moods::turn_chance(g, pid, target, mood, pace.pct);
+                    (chance, rival_moods::joins(mood))
+                } else {
+                    let lift = pace.lifts_the_opening();
+                    (turn_chance(g, pid, target, pace.pct, lift), JOINS)
+                };
+                let Some(chance) = chance else {
                     continue;
                 };
-                let chance = if joins { chance.max(JOINS) } else { chance };
+                let chance = if joins { chance.max(join) } else { chance };
                 if roll(pace.seed, g.turn, pid, target) < chance
                     && g.apply(pid, &Action::DeclareWar { player: target }).is_ok()
                     && g.is_at_war(pid, target)
@@ -461,8 +488,11 @@ impl Ai for PacedSeat {
         // The chair's turn has ended here (`AdvancedAi::take_turn` sends
         // `EndTurn`); its pending offers to the seat are still on the table.
         if let Some(pace) = &self.pace {
+            if pace.moods {
+                self.moods.settle(g, pid, &pace.targets);
+            }
             let before = g.pending_deals.len();
-            let befriends = pace.opening && pace.pct > 0;
+            let befriends = pace.befriends();
             let warm = &self.warm;
             g.pending_deals.retain(|deal| {
                 pace.pct == 0
@@ -609,7 +639,37 @@ fn bond_open(g: &Game, rival: usize, target: usize) -> bool {
 /// declaration is not on the table at all (same seat, dead, unmet, at war).
 /// `opening`: the game is at Deity (see [`opening_logit`]).
 pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: bool) -> Option<f64> {
-    if rival == target || pct == 0 {
+    if pct == 0 {
+        return None;
+    }
+    let (nearest, soldiers, ratio) = reach(g, rival, target)?;
+    let (us, them) = (&g.players[target], &g.players[rival]);
+    let denounced = them
+        .denounced_until
+        .get(&target)
+        .is_some_and(|until| *until > g.turn)
+        || us
+            .denounced_until
+            .get(&rival)
+            .is_some_and(|until| *until > g.turn);
+    let logit = hazard_logit(
+        nearest,
+        soldiers,
+        denounced,
+        g.are_friends(rival, target),
+        ratio,
+        g.turn >= g.standard_duration(LATE_STANDARD_TURN),
+    ) + opening_logit(opening, g.turn)
+        + (pct as f64 / 100.0).ln();
+    Some(per_turn(logit))
+}
+
+/// How `rival` stands to `target` on the map: the distance from its nearest
+/// city to one of ours, its land soldiers within [`SOLDIER_TILES`] of our
+/// cities, and ln(its power / ours). `None` when it cannot declare at all (same
+/// seat, dead, unmet, at war, or no city of ours).
+pub fn reach(g: &Game, rival: usize, target: usize) -> Option<(Option<i32>, usize, f64)> {
+    if rival == target {
         return None;
     }
     let (Some(us), Some(them)) = (g.players.get(target), g.players.get(rival)) else {
@@ -647,25 +707,8 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: boo
                     .any(|&pos| g.wdist(unit.pos, pos) <= SOLDIER_TILES)
         })
         .count();
-    let denounced = them
-        .denounced_until
-        .get(&target)
-        .is_some_and(|until| *until > g.turn)
-        || us
-            .denounced_until
-            .get(&rival)
-            .is_some_and(|until| *until > g.turn);
     let ratio = (g.military_power(rival).max(1.0) / g.military_power(target).max(1.0)).ln();
-    let logit = hazard_logit(
-        nearest,
-        soldiers,
-        denounced,
-        g.are_friends(rival, target),
-        ratio,
-        g.turn >= g.standard_duration(LATE_STANDARD_TURN),
-    ) + opening_logit(opening, g.turn)
-        + (pct as f64 / 100.0).ln();
-    Some(per_turn(logit))
+    Some((nearest, soldiers, ratio))
 }
 
 /// Whether a war footing that runs through raw turn `until` ends on `turn`:
@@ -859,6 +902,7 @@ mod tests {
             opening: deity,
             own_wars: false,
             live_army: false,
+            moods: false,
         };
         (
             g,

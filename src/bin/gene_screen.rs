@@ -154,6 +154,8 @@ mod one_upgrade_lifts_every_city_tests;
 mod replay;
 #[path = "gene_screen/rival_army.rs"]
 mod rival_army;
+#[path = "gene_screen/rival_moods.rs"]
+mod rival_moods;
 #[path = "gene_screen/rival_war_pace.rs"]
 mod rival_war_pace;
 #[path = "gene_screen/seat_fit.rs"]
@@ -1157,9 +1159,11 @@ fn faithful_genome(genes: &[Gene]) -> Vec<bool> {
 }
 
 /// The AI mods `--rival-mod` can seat in the rival chairs.
-const RIVAL_MODS: &[&str] = &["rhai-5", RHAI_LIVE];
+const RIVAL_MODS: &[&str] = &["rhai-5", RHAI_LIVE, RHAI_MOODS];
 /// RHAI v5's rules, and its army, assaults and strength as live games show them.
 const RHAI_LIVE: &str = "rhai-5-live";
+/// [`RHAI_LIVE`] with wars and friendships that follow the relationship.
+const RHAI_MOODS: &str = "rhai-5-moods";
 /// Combat Strength a `rhai-5-live` chair's soldiers carry over the rung's own:
 /// RHAI's extra level of Diplomatic Visibility (audit: `docs/CHEAT_SCALE.md`).
 const RHAI_LIVE_EDGE: f64 = 3.0;
@@ -1179,9 +1183,15 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 /// does. They keep its army (`rival_army`), attack our cities at its rates
 /// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`] and play a
 /// frozen genome ([`rhai_live_genome`]). It needs `--rival-host-tactics` and `--rival-war-pace`.
+///
+/// ⭐ `rhai-5-moods` (2026-12-22): `rhai-5-live` whose wars and friendships
+/// follow what each chair thinks of our seat (`rival_moods`). Its
+/// `--rival-war-pace` counts from RHAI's own fit: 100 is the live rate.
 fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
     match name {
-        "rhai-5" | RHAI_LIVE => Some(&["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"]),
+        "rhai-5" | RHAI_LIVE | RHAI_MOODS => {
+            Some(&["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"])
+        }
         _ => None,
     }
 }
@@ -1757,6 +1767,13 @@ struct Row {
     /// [`rival_war_pace`]). Empty — and absent — without the flag.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rival_friend_census: Vec<[u32; 2]>,
+    /// ⭐ `--rival-mod`: the rivals' turns at peace with this seat by what they
+    /// were to it, with the wars that opened out of each state, and every war
+    /// as it opened ([`rival_moods::Census`]). Empty, and absent, without it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rival_moods: Vec<rival_moods::MoodRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rival_openings: Vec<rival_moods::Opening>,
     /// ⭐ `--trace` or `--rival-war-pace`: the turns this seat entered a war
     /// with another major, whoever declared it — the live ladder's war
     /// census, for calibrating the knob. Empty — and absent — otherwise.
@@ -3643,7 +3660,8 @@ fn play_game_with_target(
                 .unwrap_or_else(|why| panic!("--rival-mod: {why}"));
         }
     }
-    let rhai_live = profile.rival_mod.as_deref() == Some(RHAI_LIVE);
+    let rhai_moods = profile.rival_mod.as_deref() == Some(RHAI_MOODS);
+    let rhai_live = rhai_moods || profile.rival_mod.as_deref() == Some(RHAI_LIVE);
     if rhai_live {
         // The measured seats are off the handicap, so the rung's bonus is the
         // chairs' alone.
@@ -3782,8 +3800,14 @@ fn play_game_with_target(
         .filter(|(index, _)| rival_chair(*index).is_some())
         .map(|(_, &pid)| pid)
         .collect();
+    let mut mood_census = rival_moods::Census::default();
     let mut observe = |g: &Game| {
         test_observe(g);
+        if profile.rival_mod.is_some() {
+            for &seat in &measured {
+                mood_census.note(g, seat, chairs.iter().copied());
+            }
+        }
         if war_census {
             for &seat in &measured {
                 for &other in &majors {
@@ -3907,6 +3931,7 @@ fn play_game_with_target(
                     // An oldguard chair declares for itself after it.
                     own_wars: profile.oldguard && difficulty == "deity",
                     live_army: rhai_live,
+                    moods: rhai_moods,
                 });
                 rival_war_pace::PacedSeat::new(ai, pace)
             })
@@ -4004,6 +4029,7 @@ fn play_game_with_target(
             row.project_turns = std::mem::take(&mut project_turns[seat]);
             row.rival_war_turns = std::mem::take(&mut rival_war_turns[seat]);
             row.rival_friend_census = std::mem::take(&mut rival_friend_census[seat]);
+            (row.rival_moods, row.rival_openings) = mood_census.take(seat);
             if war_census && this_rival.is_none() {
                 row.war_starts = std::mem::take(&mut war_starts[seat]);
                 row.cities_lost_100 = marks_100.as_ref().map(|marks| marks[seat].0);
@@ -4182,6 +4208,8 @@ fn row_for_seat(
         project_turns: BTreeMap::new(),
         rival_war_turns: Vec::new(),
         rival_friend_census: Vec::new(),
+        rival_moods: Vec::new(),
+        rival_openings: Vec::new(),
         war_starts: Vec::new(),
         cities_lost_100: None,
         cities_taken_100: None,
@@ -9280,13 +9308,13 @@ fn main() {
             eprintln!("--rival-mod sets the rival chairs' rules, so it needs --rivals");
             std::process::exit(2);
         }
-        if name == RHAI_LIVE
+        if (name == RHAI_LIVE || name == RHAI_MOODS)
             && !(rival_host_tactics
                 && present(&args, "--rival-war-pace")
                 && handicap_arg.as_deref() == Some(HANDICAP_RIVALS))
         {
             eprintln!(
-                "--rival-mod {RHAI_LIVE} needs --handicap rivals, --rival-host-tactics and --rival-war-pace"
+                "--rival-mod {name} needs --handicap rivals, --rival-host-tactics and --rival-war-pace"
             );
             std::process::exit(2);
         }
@@ -10296,6 +10324,8 @@ mod tests {
             project_turns: BTreeMap::new(),
             rival_war_turns: Vec::new(),
             rival_friend_census: Vec::new(),
+            rival_moods: Vec::new(),
+            rival_openings: Vec::new(),
             war_starts: Vec::new(),
             cities_lost_100: None,
             cities_taken_100: None,
