@@ -1967,6 +1967,26 @@ def required_check_state(
     return "success", []
 
 
+#: The longest `ship` watches one pull request, whatever GitHub says of it. A
+#: check can read "queued" for ever: on 2026-12-23 the API still listed a run
+#: queued since 2026-07-24.
+SHIP_WATCH_LIMIT_SECONDS = 6 * 3600.0
+
+
+def checks_at_work(rows: Sequence[Dict[str, Any]]) -> bool:
+    """Whether GitHub still has a check of this head queued or running.
+
+    `ship` spends `--timeout-seconds` only while the answer is no. The budget
+    was twenty minutes of anything, and a wait for a runner used it up: in the
+    hour from 2026-12-23T06Z, with 140 runs queued, 10 of the 17 pull requests
+    `cargo-test` passed took longer than that (median 25 minutes, 38 at most).
+    `ship` arms auto-merge once the checks pass, so each was left green, open
+    and unwatched.
+    """
+    return any(str(row.get("status") or "completed").lower() != "completed"
+               for row in rows)
+
+
 def doomed_checks(rows: Sequence[Dict[str, Any]]) -> List[str]:
     """Required checks that can no longer pass, each with the job that says so.
 
@@ -3548,7 +3568,9 @@ def ship_task(args: argparse.Namespace) -> int:
     if errors:
         raise CommandError("; ".join(errors))
 
-    deadline = time.monotonic() + max(1.0, args.timeout_seconds)
+    budget = max(1.0, args.timeout_seconds)
+    deadline = time.monotonic() + budget
+    last_deadline = time.monotonic() + max(budget, SHIP_WATCH_LIMIT_SECONDS)
     ready_thresholds: Dict[str, str] = {}
     auto_merge_armed = False
     rerun_attempts: Dict[str, int] = {name: 0 for name in REQUIRED_CHECKS}
@@ -3844,6 +3866,8 @@ def ship_task(args: argparse.Namespace) -> int:
                     poll_seconds=args.poll_seconds,
                 )
 
+            if checks_at_work(rollup):
+                deadline = min(last_deadline, time.monotonic() + budget)
             print("waiting on: " + ", ".join(names))
             time.sleep(max(0.1, args.poll_seconds))
 
@@ -7597,7 +7621,10 @@ def build_parser() -> argparse.ArgumentParser:
         "ship",
         help="push a finished task, wait for green CI, merge it, and verify live",
     )
-    ship.add_argument("--timeout-seconds", type=float, default=1200.0)
+    ship.add_argument(
+        "--timeout-seconds", type=float, default=1200.0,
+        help="give up after this long with no check of the head queued or "
+             "running on GitHub (default %(default)g)")
     ship.add_argument("--poll-seconds", type=float, default=10.0)
     ship.add_argument(
         "--live-timeout-seconds",
