@@ -1515,10 +1515,16 @@ class Drawn(unittest.TestCase):
         return self.dev.evaluate(REEL)
 
     def on(self, place: str) -> dict:
-        """The row, once it says it is on `place` ("6 of 7") and has come to rest."""
+        """The row, once it says it is on `place` ("6 of 7") and has come to rest.
+
+        Each reading waits for the browser to draw. An overloaded computer
+        leaves half a second and more between two frames, and a glide stands
+        still there: read by the clock alone it was taken for at rest 25 px
+        short (2026-12-23, about 1 step in 80), and the next frame ended it."""
+        drawn = "(async () => { for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done)); return %s; })()" % REEL.strip().rstrip(";")
         deadline, seen, last = time.time() + 8, None, None
         while time.time() < deadline:
-            seen = self.dev.evaluate(REEL)
+            seen = self.dev.evaluate(drawn)
             if seen["at"] == place and last is not None and seen["left"] == last:
                 return seen
             last = seen["left"]

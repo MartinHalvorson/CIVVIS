@@ -21943,8 +21943,9 @@ fn production_and_opt_in_rows_are_real() {
 }
 
 /// `gene_screen --rivals oldguard`'s chair is the frozen anchor with the
-/// current controller's unit handling, and only that: the anchor keeps every
-/// one of those switches off, and the chair plans as the anchor does.
+/// current controller's unit handling and the live field's first pantheon,
+/// and only that: the anchor keeps every one of those switches off, and the
+/// chair plans as the anchor does.
 #[test]
 fn the_oldguard_chair_is_the_anchor_with_its_civilians_guarded() {
     let anchor = AdvancedAi::legacy();
@@ -21986,6 +21987,11 @@ fn the_oldguard_chair_is_the_anchor_with_its_civilians_guarded() {
         assert!(chair_on, "the oldguard chair carries {name}");
         assert!(current_on, "{name} is what a current controller carries");
     }
+    assert!(!anchor.expansion_pantheon && !anchor.base.expansion_pantheon);
+    assert!(
+        chair.expansion_pantheon && chair.base.expansion_pantheon,
+        "a live rival takes Religious Settlements first"
+    );
     // Everything it plans stays the anchor's.
     assert_eq!(chair.victory_target(), anchor.victory_target());
     assert_eq!(chair.plan_city_target, anchor.plan_city_target);

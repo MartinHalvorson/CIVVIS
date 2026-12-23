@@ -106,7 +106,7 @@ def files() -> dict[str, str]:
         "local ratings = " + install.lua_value(ratings()),
         "local conditions = " + install.lua_value(list(priorities.PRIORITIES)),
         source("Plan.lua"), source("Observe.lua"), source("Research.lua"), source("Civics.lua"),
-        source("CivvisRivals.lua"),
+        source("Coalition.lua"), source("CivvisRivals.lua"),
     ])
     payload = {
         MANIFEST: source(MANIFEST),
@@ -114,7 +114,7 @@ def files() -> dict[str, str]:
         "CivvisPriorities.sql": priorities.sql(),
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
-        "CivvisReport.lua": pace + source("Observe.lua") + source("CivvisReport.lua"),
+        "CivvisReport.lua": pace + source("Observe.lua") + source("Cards.lua") + source("CivvisReport.lua"),
     }
     # Which build a game played, read back from inside it by the strength test.
     # Hashed before the line is added: a file cannot hold its own digest.
