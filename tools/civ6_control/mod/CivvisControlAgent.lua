@@ -2395,7 +2395,9 @@ CivvisRivalAi = function(turn)
 		for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
 			local history = try(function() return Players[id]:GetProperty(own .. "History1"); end, nil);
 			local stage = type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
-			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered }; end
+			-- The last order of the mod's that failed ("74: could not go to war: ...").
+			local fault = try(function() return Players[id]:GetProperty(own .. "Fault1"); end, nil);
+			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered, Fault = fault }; end
 		end
 	end
 	if type(data) ~= "table" then return nil; end
@@ -2407,6 +2409,7 @@ CivvisRivalAi = function(turn)
 			out[tostring(id)] = {
 				strategy = type(strategy) == "string" and strategy or nil,
 				refreshed = type(refreshed) == "number" and refreshed or nil,
+				fault = type(row.Fault) == "string" and row.Fault or nil,
 			};
 			any = true;
 		end

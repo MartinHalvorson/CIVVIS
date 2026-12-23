@@ -89,6 +89,9 @@ assert(one.fix == "moonshot|moonshot|0|0" and one.fix_rest == "holy|holy|0|0" an
 assert(one.fix_rest_job == nil, "the published copy has no seat in this game")
 one = row(true, both, "1,3")
 assert(one.fix_job == "CAMPUS/EXPAND" and one.fix_rest_job == "FOUND/-", "each copy's own job")
+assert(one.fix_fault == nil)
+one = row(true, { CivvisTrialRivalsFault1 = "9: could not go to war", CivvisRivalsFault1 = "x" })
+assert(one.fix_fault == "9: could not go to war", "the last order that failed, of the build under test")
 one = row(true, {})
 assert(one.fix == nil and one.fix_rest == nil and one.fix_job == nil, "a stock seat has no plan and no job")
 

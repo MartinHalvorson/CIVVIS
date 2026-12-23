@@ -948,6 +948,14 @@ local function checkRunaway()
     assert(#feared==2)
     follow(1,1,3)
     assert(#feared==3)
+    -- An order that fails is written down, and the next one still goes out.
+    local attach,quiet=row.p.AttachModifierByID,row.env.print
+    row.p.AttachModifierByID=function() error("no such call\nstack traceback: ...") end
+    row.env.print,row.turn,row.p.atWar=function() end,row.turn+10,{}
+    follow(1,1,3)
+    assert(row.p.properties.CivvisRivalsFault1:match("^%d+: could not fear a winner: [^\n]*no such call$"),row.p.properties.CivvisRivalsFault1)
+    assert(#declared==2,"and it still goes to war")
+    row.p.AttachModifierByID,row.env.print=attach,quiet
     row.info.Modifiers.CIVVIS_FEARS_L2=nil
     row.turn=row.turn+10
     follow(1,1,3)
@@ -956,7 +964,7 @@ local function checkRunaway()
     row.off.VICTORY_RELIGIOUS=true
     row:load()
     wary=follow(1,2,3,4)
-    assert(not wary and #declared==1,"no threat with religious victories off")
+    assert(not wary and #declared==2,"no threat with religious victories off")
     -- The other races, from the plan's own fields.
     local s={mode="moonshot",enabled={moonshot=true,swing=true,tourist=true},duel=false,seat=1,seed=0,seats=5,age=150,
         era=4,goal=20,sites=0,theaters=0,tourism=0,culture=10,science=10,campuses=1,spaceports=0,dvp=6,favor=0,
