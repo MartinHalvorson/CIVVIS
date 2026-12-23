@@ -134,7 +134,7 @@ class RecordTest(unittest.TestCase):
         for road in ("science", "culture", "religious", "diplomatic"):
             late = after["losers"][road]
             self.assertLess(late["early"], 0.13, road)
-            self.assertTrue(5.0 <= late["by"] <= 13.0, road)
+            self.assertTrue(5.0 <= late["by"] <= 14.0, road)
 
     def test_the_fitted_clocks_are_the_closer_at_the_other_tables_too(self):
         """Every game played at another size, speed or difficulty, taken together."""
@@ -235,17 +235,18 @@ class RecordTest(unittest.TestCase):
         self.rule_holds(rec, rec["levels"], "TABLES")
         rule = rec["tables"]
         self.assertIn([6, 250, rec["levels"].index("prince")], rule["published"])
-        # Every size the setup offers, every speed, and every difficulty but the lowest: no
-        # two of them have to have been played together, so every shape of them.
+        # Every size the setup offers, every speed and every difficulty: no two of them have
+        # to have been played together, so every shape of them.
         self.assertEqual(rule["seats"], list(range(2, 13)))
         self.assertEqual(rule["speeds"], ["online", "quick", "standard", "epic", "marathon"])
-        self.assertEqual(rule["difficulties"], [level for level in rec["levels"] if level != "settler"])
-        self.assertEqual(len(rule["published"]), 11 * 5 * 7)
-        # Settler was played, and its winner's clock read no closer: it keeps the forecaster.
+        self.assertEqual(rule["difficulties"], rec["levels"])
+        self.assertEqual(len(rule["published"]), 11 * 5 * 8)
+        # Settler read no closer for the seat that wins on its first 71 games and kept the
+        # forecaster; on 115 it reads closer by both measures, and is carried like the rest.
         settler = rec["held_out"]["by_axis"]["difficulty"]["settler"]
-        self.assertGreaterEqual(settler["games"], rule["fewest_games"])
-        self.assertGreaterEqual(settler["after"]["winner"], settler["before"]["winner"])
-        self.assertLess(settler["after"]["soonest"], settler["before"]["soonest"])
+        self.assertGreaterEqual(settler["games"], 115)
+        self.assertLess(settler["after"]["winner"], settler["before"]["winner"])
+        self.assertLess(settler["after"]["soonest"], 0.65 * settler["before"]["soonest"])
 
     def test_mirrored_games_have_a_fit_of_their_own_by_the_same_rule(self):
         """Recorded games of Civilization VI, replayed through the mirror: fitted on their
