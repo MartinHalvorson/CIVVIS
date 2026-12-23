@@ -838,6 +838,36 @@ and compared: all 881 are the same to the last bit, at 64 and at 128 pixels.
 `PLANET_GPU_MARK_UNREAD` must not be read by one, or tiles will show each
 other's picture. `beta/globe_patches_test.py` looks for that.
 
+### A nameplate's glow is blurred once (2026-12-22)
+
+On a page that is not lean each major city's plate has a soft glow of its
+owner's colour. It was two canvas shadows with a blur of 7, one under the
+plate's fill and one under its outline, made again on every frame. A blurred
+shadow is about half a millisecond of the graphics process here, and the page's
+own clock does not show it.
+
+Sixteen plates, four of them of city-states (which have no glow), by the page's
+own painter, 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a bench page,
+each arm twice in a run, four runs with the arms in different orders:
+
+| arm | graphics ms a frame over an empty page |
+|---|---|
+| blurred each frame | +18.8, +13.5 and +12.9 |
+| **stamped (`cityPlateGlow`, app_setup.js)** | +5.4 and +6.0 |
+| no glow at all | +4.5 |
+
+The two shadows, and nothing of the plate, are kept on a small canvas and
+stamped where they fell. The plate, its lines and its letters are still drawn on
+the page, so nothing sharp is ever resampled. Of 165,000 to 820,000 inked pixels
+at four zooms and at 1, 1.25 and 2 device pixels to one, ten in all are more than
+4 levels of 255 from the page's own, the worst by 24. A glow serves a range of
+6% of scale, so a zoom makes one in some thirty frames and not one a frame. A
+flat map turned under its camera is still blurred by the page.
+
+Left: the yield icons cast one blurred shadow a group (`drawYieldPlate`) when
+they are shown, which is not the default. The rule: no `shadowBlur` on the page's
+canvas in anything drawn every frame. Not measured: a whole game on the site.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not
