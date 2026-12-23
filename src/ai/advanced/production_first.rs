@@ -35,9 +35,15 @@
 //!
 //! When the opening closes the seat turns to Science
 //! ([`AdvancedAi::production_first_names_its_victory`]), the victory that
-//! Production buys most directly, unless a lane was assigned to it. Its queues
+//! Production buys most directly, unless a lane was assigned to it or it opened
+//! on Religion or Culture (`adaptive-early-victory`). Its queues
 //! still go by payback, with Science and Culture counted double; Builders,
 //! citizens and research go back to the shared controller.
+//!
+//! **A seat assigned Diplomacy does not play it**
+//! ([`AdvancedAi::production_first_stands_aside`]). Its queues and research
+//! went ahead of the Statue of Liberty's Harbor, and the seat won 203 of 432
+//! simulated Deity games with this rule and 247 of the same games without it.
 //!
 //! What it measured, and what was tried and dropped, is in
 //! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
@@ -76,9 +82,21 @@ impl AdvancedAi {
     /// The share of the clock behind a seat that plays this gene, or `None`
     /// for one that does not.
     fn production_first_elapsed(&self, g: &Game) -> Option<f64> {
+        if self.production_first_stands_aside() {
+            return None;
+        }
         let clock = g.max_turns.min(g.game_speed.turn_limit());
         (self.production_first && !g.is_arena() && !self.base.minor && !self.base.barb)
             .then(|| f64::from(g.turn) / f64::from(clock.max(1)))
+    }
+
+    /// Whether this seat was assigned Diplomacy. It wins on the Statue of
+    /// Liberty's points, and the opening brought the Statue's Harbor at a
+    /// median of turn 123 where it had been turn 97 (Deity, Online, 432 paired
+    /// games of 2026-12-23). A seat that chose Diplomacy for itself keeps the
+    /// opening: it was not measured there.
+    fn production_first_stands_aside(&self) -> bool {
+        self.victory_target == Some(VictoryTarget::Diplomacy) && !self.chose_its_lane
     }
 
     /// Whether the opening is still being played.
@@ -134,13 +152,19 @@ impl AdvancedAi {
     }
 
     /// The opening is over: a seat that chose its own lane turns to Science.
-    /// An assigned lane and a counter-campaign are left alone.
+    /// An assigned lane and a counter-campaign are left alone, and so is an
+    /// opening on Religion or Culture: with six players and Diplomacy closed,
+    /// seats that kept theirs won 33 of 118 games and seats that turned 9 of 60.
     pub(super) fn production_first_names_its_victory(&mut self, g: &Game) {
         if !self.production_first
             || self.production_first_open(g)
             || self.base.minor
             || self.base.barb
             || (self.victory_target.is_some() && !self.chose_its_lane)
+            || matches!(
+                self.victory_target,
+                Some(VictoryTarget::Religion | VictoryTarget::Culture)
+            )
             || self.forced_target_player.is_some()
             || !g.victory_conditions.science
             || g.is_arena()

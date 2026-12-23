@@ -8,6 +8,9 @@ use crate::name::Name;
 use crate::sphere::trig;
 use crate::{hex, Pos};
 
+mod portals;
+use portals::PortalMap;
+
 type WriteLogSlice<'a> = &'a [(u64, u64, Option<Pos>)];
 
 /// A district site that has been placed but has not finished construction.
@@ -2218,6 +2221,8 @@ pub enum Topology {
     /// ([`hex::mobius_canon`]). The sheet has an odd number of rows, which is
     /// what lets its mirror image be the same hex grid.
     Mobius,
+    /// Disjoint disks with numbered, reciprocal edges on their rims.
+    Portals { zones: u16, radius: u16 },
 }
 
 impl Topology {
@@ -2235,7 +2240,7 @@ impl Topology {
     /// frequency. `None` for the two shapes that are a rectangle.
     pub const fn lattice(self) -> Option<(crate::sphere::Solid, i32)> {
         match self {
-            Self::Cylinder | Self::Rectangle | Self::Mobius => None,
+            Self::Cylinder | Self::Rectangle | Self::Mobius | Self::Portals { .. } => None,
             Self::Globe(frequency) => Some((crate::sphere::Solid::Icosahedron, frequency)),
             Self::Solid(solid, frequency) => Some((solid, frequency)),
         }
@@ -2249,6 +2254,7 @@ pub struct WorldMap {
     pub height: i32,
     pub tiles: TileGrid,
     pub topology: Topology,
+    portals: Option<std::sync::Arc<PortalMap>>,
     /// The globe this map is laid out on, when it is one. Geometry is a pure
     /// function of the frequency, so it is shared rather than saved.
     globe: Option<std::sync::Arc<crate::sphere::Sphere>>,
@@ -2401,11 +2407,13 @@ impl WorldMap {
         topology: Topology,
         globe: Option<std::sync::Arc<crate::sphere::Sphere>>,
     ) -> WorldMap {
+        let portals = PortalMap::build(&tiles, topology);
         let (adjacency, adjacency_indices) =
-            Self::build_adjacency(&tiles, topology, globe.as_deref());
+            Self::build_adjacency(&tiles, topology, globe.as_deref(), portals.as_deref());
         WorldMap {
             width: tiles.width,
             height: tiles.height,
+            portals,
             adjacency_slot: std::sync::Arc::clone(&tiles.slot),
             adjacency,
             adjacency_indices,
@@ -2420,6 +2428,7 @@ impl WorldMap {
         tiles: &TileGrid,
         topology: Topology,
         globe: Option<&crate::sphere::Sphere>,
+        portals: Option<&PortalMap>,
     ) -> (
         std::sync::Arc<Vec<hex::Neighbors>>,
         std::sync::Arc<Vec<NeighborIndices>>,
@@ -2431,7 +2440,11 @@ impl WorldMap {
                 if let Some(globe) = globe {
                     globe.neighbors(tile.pos)
                 } else {
-                    hex::neighbors(tile.pos)
+                    let mut steps = hex::neighbors(tile.pos);
+                    if let Some((heading, dest)) = portals.and_then(|p| p.link(tile.pos)) {
+                        steps[heading] = dest;
+                    }
+                    steps
                         .into_iter()
                         .filter_map(|neighbor| {
                             let neighbor =
@@ -2555,6 +2568,11 @@ impl WorldMap {
         if let Some(sphere) = self.sphere() {
             return sphere.neighbors(pos);
         }
+        if self.portals.is_some() {
+            return (0..6)
+                .filter_map(|heading| self.step(pos, heading))
+                .collect();
+        }
         let mut out = hex::Neighbors::new();
         for neighbor in hex::neighbors(pos) {
             let neighbor = self.fold(neighbor);
@@ -2616,7 +2634,11 @@ impl WorldMap {
         if self.sphere().is_some() {
             return self.neighbors(pos);
         }
-        hex::neighbors(pos)
+        let mut steps = hex::neighbors(pos);
+        if let Some((heading, dest)) = self.portals.as_ref().and_then(|p| p.link(pos)) {
+            steps[heading] = dest;
+        }
+        steps
             .into_iter()
             .map(|neighbor| self.fold(neighbor))
             .collect()
@@ -2630,7 +2652,10 @@ impl WorldMap {
             None if self.topology == Topology::Mobius => {
                 hex::mobius_distance(a, b, self.width, self.height)
             }
-            None => hex::distance(a, b),
+            None => self
+                .portals
+                .as_ref()
+                .map_or_else(|| hex::distance(a, b), |p| p.distance(self, a, b)),
         }
     }
 
@@ -2686,6 +2711,9 @@ impl WorldMap {
     pub fn disk(&self, center: Pos, radius: i32) -> Vec<Pos> {
         if let Some(sphere) = self.sphere() {
             return sphere.disk(center, radius);
+        }
+        if let Some(portals) = &self.portals {
+            return portals.disk(self, center, radius, false);
         }
         if self.interior_disk(center, radius) {
             return hex::disk(center, radius);
@@ -2791,6 +2819,13 @@ impl WorldMap {
             sphere.for_each_disk_with_distance(center, radius, visit);
             return;
         }
+        if let Some(portals) = &self.portals {
+            portals.visit(self, center, radius, |p, d| {
+                visit(p, Some(d));
+                false
+            });
+            return;
+        }
         self.for_each_disk(center, radius, |pos| visit(pos, None));
     }
 
@@ -2824,6 +2859,9 @@ impl WorldMap {
     fn flat_disk_any(&self, center: Pos, radius: i32, mut wanted: impl FnMut(Pos) -> bool) -> bool {
         if radius < 0 {
             return false;
+        }
+        if let Some(portals) = &self.portals {
+            return portals.visit(self, center, radius, |p, _| wanted(p));
         }
         let interior = self.interior_disk(center, radius);
         let clamp_rows = !interior && self.topology != Topology::Mobius;
@@ -2896,6 +2934,9 @@ impl WorldMap {
     pub fn ring(&self, center: Pos, radius: i32) -> Vec<Pos> {
         if let Some(sphere) = self.sphere() {
             return sphere.ring(center, radius);
+        }
+        if let Some(portals) = &self.portals {
+            return portals.disk(self, center, radius.max(0), true);
         }
         let radius = radius.max(0);
         if radius == 0 {
@@ -3056,6 +3097,11 @@ impl WorldMap {
             let neighbors = self.neighbors(pos);
             return neighbors.get(heading % neighbors.len().max(1)).copied();
         }
+        if let Some((outward, dest)) = self.portals.as_ref().and_then(|p| p.link(pos)) {
+            if heading % 6 == outward {
+                return Some(dest);
+            }
+        }
         let step = hex::DIRS[heading % 6];
         let next = self.fold((pos.0 + step.0, pos.1 + step.1));
         self.tiles.contains_key(&next).then_some(next)
@@ -3080,6 +3126,13 @@ impl WorldMap {
         }
         if let Some(sphere) = self.sphere() {
             return sphere.direction_to(from, to);
+        }
+        if let Some(portals) = &self.portals {
+            return direct_dir(to.0 - from.0, to.1 - from.1).or_else(|| {
+                portals
+                    .link(from)
+                    .and_then(|(heading, dest)| (dest == to).then_some(heading))
+            });
         }
         let dq = to.0 - from.0;
         let dr = to.1 - from.1;

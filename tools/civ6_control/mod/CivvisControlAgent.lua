@@ -14505,6 +14505,26 @@ CivvisTrade.unpricedLuxury = function(seller, resource, turn)
 	return at ~= nil and at <= turn and turn - at <= 12;
 end;
 
+-- Whether a barter ("RESOURCE_A=1,RESOURCE_B=2") puts up a strategic resource.
+CivvisTrade.paysStrategics = function(barter)
+	for name in string.gmatch(barter or "", "RESOURCE_[%w_]+") do
+		local row = try(function() return GameInfo.Resources[name]; end, nil);
+		if row ~= nil and row.ResourceClassType == "RESOURCECLASS_STRATEGIC" then return true; end
+	end
+	return false;
+end;
+
+-- Whether the retry wait on a rival comes from a luxury ask of an earlier
+-- turn. That ask goes out on turn 4 of the deal week, the sale of our spare
+-- luxuries on turn 5 and the planner's resource sale on turn 0. In 203
+-- six-player live games (2026-12-11 to 12-23) it kept the first from 497 of the
+-- 2,135 rivals who could buy, and refused 516 of the second as
+-- `sell_cooldown`. A sale asks a different question, so it does not wait for it.
+CivvisTrade.heldByLuxury = function(other, turn)
+	local at = CivvisTrade.asked[other];
+	return at ~= nil and at ~= turn and at == CivvisTrade.asked["luxury:" .. tostring(other)];
+end;
+
 CivvisTrade.allLuxuriesUnpriced = function(seller, names, turn)
 	if names == nil or #names == 0 then return nil; end
 	for _, name in ipairs(names) do
@@ -15046,7 +15066,8 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 			or DealManager.HasPendingDeal(pid, other)
 			or DiplomacyManager.FindOpenSessionID(pid, other) ~= nil
 			or (trade.quarantinedUntil(other) or -1) >= turn
-			or turn - (trade.asked[other] or -9999) < retry
+			or (turn - (trade.asked[other] or -9999) < retry
+				and not trade.heldByLuxury(other, turn))
 			or (not commit and turn - (probeAsked[other] or -9999) < retry) then
 		return false;
 	end
@@ -18200,8 +18221,11 @@ CivvisLedger = {
 };
 
 -- UnitCommands.xml:47 gives Condemn Heretic no target parameters. Record the
--- hostile religious units under the actor before RequestCommand: removal can
--- arrive synchronously, and a military actor has no spread charge to spend.
+-- condemnable religious units under the actor before RequestCommand: removal
+-- can arrive synchronously, and a military actor has no spread charge to spend.
+-- Expansion2_Congress.xml:91,143 (`WC_RES_WORLD_RELIGION` option B /
+-- `ANYONE_CONDEMNS_FOR_FAVOR`) also permits condemning units of the chosen
+-- religion during peacetime.
 CivvisLedger.expectCondemn = function(player, pid, unit, turn)
 	local actor = unit:GetID();
 	for key, pending in pairs(CivvisLedger.expected_condemn) do
@@ -18211,16 +18235,47 @@ CivvisLedger.expectCondemn = function(player, pid, unit, turn)
 	end
 	local x, y = unit:GetX(), unit:GetY();
 	CivvisK.guard(function()
+		local bannedReligions = nil;
+		local wc = Game ~= nil and Game.GetWorldCongress ~= nil and Game.GetWorldCongress() or nil;
+		if wc ~= nil and wc.GetResolutions ~= nil then
+			for i, r in pairs(wc:GetResolutions(pid) or {}) do
+				if type(i) == "number" and type(r) == "table" and r.Type ~= nil
+						and type(r.ChosenOption) == "string" and r.ChosenOption ~= "" then
+					local resInfo = GameInfo.Resolutions ~= nil and GameInfo.Resolutions[r.Type] or nil;
+					if resInfo ~= nil and resInfo.ResolutionType == "WC_RES_WORLD_RELIGION"
+							and r.ChosenOption == resInfo.Effect2Description
+							and r.ChosenThing ~= nil and tostring(r.ChosenThing) ~= "" then
+						bannedReligions = bannedReligions or {};
+						bannedReligions[tostring(r.ChosenThing)] = true;
+					end
+				end
+			end
+		end
+		local function targetBanned(target)
+			if bannedReligions == nil then return false; end
+			local rid = try(function() return target:GetReligionType(); end, -1);
+			if type(rid) ~= "number" or rid < 0 then return false; end
+			if bannedReligions[tostring(rid)] == true then return true; end
+			local relRow = GameInfo.Religions ~= nil and GameInfo.Religions[rid] or nil;
+			if relRow == nil then return false; end
+			return (relRow.Name ~= nil and bannedReligions[tostring(relRow.Name)] == true)
+				or (relRow.ReligionType ~= nil and bannedReligions[tostring(relRow.ReligionType)] == true);
+		end
+		local diplomacy = player:GetDiplomacy();
 		for _, otherId in ipairs(PlayerManager.GetAliveMajorIDs()) do
-			if otherId ~= pid and player:GetDiplomacy():IsAtWarWith(otherId) then
-				for _, target in Players[otherId]:GetUnits():Members() do
-					local info = GameInfo.Units[target:GetUnitType()];
-					if target:GetX() == x and target:GetY() == y and info ~= nil
-							and (tonumber(info.ReligiousStrength) or 0) > 0 then
-						local key = tostring(otherId) .. ":" .. tostring(target:GetID());
-						CivvisLedger.expected_condemn[key] = {
-							turn = turn, unit = actor, owner = pid, x = x, y = y,
-						};
+			if otherId ~= pid then
+				local atWar = diplomacy:IsAtWarWith(otherId) == true;
+				if atWar or bannedReligions ~= nil then
+					for _, target in Players[otherId]:GetUnits():Members() do
+						local info = GameInfo.Units[target:GetUnitType()];
+						if target:GetX() == x and target:GetY() == y and info ~= nil
+								and (tonumber(info.ReligiousStrength) or 0) > 0
+								and (atWar or targetBanned(target)) then
+							local key = tostring(otherId) .. ":" .. tostring(target:GetID());
+							CivvisLedger.expected_condemn[key] = {
+								turn = turn, unit = actor, owner = pid, x = x, y = y,
+							};
+						end
 					end
 				end
 			end
@@ -20533,8 +20588,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		local asked = peaceAsked[key];
 		-- A tribute is one whole gift: a second to the same rival inside this
 		-- window bought about +2 for 80 or 120 Gold on the live Deity lane.
+		-- An aid gift goes once a turn: the next turn's scoreboard already
+		-- counts it, so a second order there answers a rival that passed us.
+		-- At two turns, one gift barred the reply on the last turn that counts
+		-- (`civvis-20261223T062036Z`: 401 against 600 at t101 with 265 Gold).
 		local retry = verb == "TRIBUTE" and (cfg.TributeRetryTurns or 30)
-			or (cfg.AidGiftRetryTurns or 2);
+			or (cfg.AidGiftRetryTurns or 1);
 		if asked ~= nil and (turn - asked) < retry then
 			return false, "aid_gift_cooldown";
 		end
@@ -20642,7 +20701,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "sell_host_pending";
 		end
 		local asked = trade.asked[subject];
-		if asked ~= nil and (turn - asked) < (cfg.TradeRetryTurns or 3) then
+		if asked ~= nil and (turn - asked) < (cfg.TradeRetryTurns or 3)
+				and not trade.heldByLuxury(subject, turn) then
 			return false, "sell_cooldown";
 		end
 		local wanted = {};
@@ -20945,6 +21005,24 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "buy_host_pending";
 		end
 		local asked = trade.asked[subject];
+		-- ★ A LUXURY ASK WAITS FOR THE LAST LUXURY ASK, NOT FOR EVERY DEAL. The
+		-- wait is there so one question is not repeated every turn, but it was
+		-- one marker per rival for all of them, and the Favor sale goes out the
+		-- turn before the luxury slot, to the rival likeliest to trade. In 203
+		-- six-player live games (2026-12-11 to 12-23) 423 luxury asks were
+		-- refused here, beside 2,222 sent. civvis-t12-20261222T183345Z offered
+		-- rival 2 its Favor on t93 and t99 (2 Gold bid, declined) and so could
+		-- not ask it for a luxury on t94 and t100; civvis-t12-20261222T181724Z
+		-- lost t136 to a Great Work ask of t135 that opened no session at all. A
+		-- session the turn before does no harm: a rival the Favor market had
+		-- only priced (which sets no marker) closed 226 of 356 luxury asks the
+		-- next turn, against 925 of 1,839 with no session then. One deal a rival
+		-- a turn still holds, and `buy_pending` above still guards a deal in
+		-- flight. An ask that pays in strategics keeps the old wait while its
+		-- rule (`luxury-asks-pay-in-strategics-2`) is on trial.
+		if luxury and asked ~= turn and not trade.paysStrategics(barter) then
+			asked = trade.asked["luxury:" .. tostring(subject)];
+		end
 		if asked ~= nil and (turn - asked) < (cfg.TradeRetryTurns or 3) then
 			return false, "buy_cooldown";
 		end
@@ -21150,6 +21228,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- A cash bid may yet go unasked (`DealAskOnTick`), which puts this back.
 			if offeredCash ~= nil then CivvisTrade.noteAskMarker("buy", subject, asked); end
 			trade.asked[subject] = turn;
+			if luxury then trade.asked["luxury:" .. tostring(subject)] = turn; end
 		elseif trade.pending[subject] ~= nil and trade.pending[subject].turn == turn
 				and trade.pending[subject].direction == "buy" then
 			-- The ask itself threw after registering; nothing is in flight.
@@ -21171,6 +21250,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- lacks on its table; do not re-ask every turn for the same
 			-- answer.
 			trade.asked[subject] = turn;
+			if luxury then trade.asked["luxury:" .. tostring(subject)] = turn; end
 			pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject); end);
 		end
 		emit("deal_offer", {
@@ -25814,6 +25894,7 @@ CivvisWcJoinCast = function(q)
 	local rtype, pid = tostring(q.rtype), tonumber(q.pid);
 	local dv = rtype == "WC_RES_DIPLOVICTORY";
 	if (dv and q.dv ~= true) or pid == nil then return nil, nil, nil, nil; end
+	if dv and q.diplomaticOff then return nil, nil, nil, nil; end
 	local targets = type(q.targets) == "table" and q.targets or {};
 	local option, selection = tonumber(q.option) or 1, tonumber(q.selection) or 1;
 	local votes = math.max(1, tonumber(q.votes) or 1);
@@ -26140,6 +26221,9 @@ CivvisWcJoinCast = function(q)
 		return nil, nil, nil, rec;
 	end
 	if keepOption == option and keepTarget == mine then return trim("already"); end
+	-- The extra route, wildcard and military edge above change the result
+	-- for the seat. Joining a different winner below is for the point alone.
+	if q.diplomaticOff then return trim("points_disabled"); end
 	-- ★★★ OPT-IN (`WcCarryOffered`, off unless set): A RESULT WE WOULD MISS IS
 	-- OUTBID WITH THE FEWEST VOTES THE BALLOT OFFERS. What is left after the
 	-- join, the carry and the settle below: the rivals carry a target the
@@ -35042,6 +35126,22 @@ local function tick()
 			local costs = wc:GetVotesandFavorCost(pid);
 			if type(resolutions) ~= "table" then return 0, 0, "no_resolutions"; end
 			if type(costs) ~= "table" then costs = {}; end
+			-- The core keeps awarding points even with the victory off. Poland
+			-- reached 19 in civvis-t12-20261222T103440Z. Only an explicit false
+			-- overrides this ballot, never the seat's configuration.
+			local function disabled(victory)
+				local ok, enabled = pcall(Game.IsVictoryEnabled, victory);
+				return ok and enabled == false;
+			end
+			local diplomaticOff = disabled("VICTORY_DIPLOMATIC");
+			local cultureOff = disabled("VICTORY_CULTURE");
+			local cfg = cfg;
+			if diplomaticOff then
+				local ballot = {};
+				for k, v in pairs(cfg) do ballot[k] = v; end
+				ballot.DiploRacer, ballot.ParticipationDenial = false, false;
+				cfg = ballot;
+			end
 			-- ★★★★★ NINE HUNDRED AND SIXTY-ONE RESOLUTIONS, ONE VOTE EVERY TIME.
 			--
 			-- The ballot below has reported `spent 264-924` on every session
@@ -35140,6 +35240,7 @@ local function tick()
 			end
 			-- Equal DVP totals use score rather than arbitrary PlayerManager order.
 			local leader, leaderPoints, leaderScore = CivvisSelectCongressLeader(candidates);
+			local reservePoints = diplomaticOff and 0 or leaderPoints;
 			-- ★★★ AND WHO THE PENALTY BALLOTS SHOULD PUNISH. The culture race is
 			-- a rival's visiting tourists over the highest domestic count it has
 			-- to clear, which is the engine's own formula and reads off the same
@@ -35168,8 +35269,8 @@ local function tick()
 					local tourists = tonumber(try(function()
 						return Players[c.id]:GetCulture():GetTouristsTo();
 					end, 0)) or 0;
-					local culture = (against > 0) and (100 * tourists / against) or 0;
-					local diplo = 100 * (tonumber(c.points) or 0) / 20;
+					local culture = not cultureOff and against > 0 and (100 * tourists / against) or 0;
+					local diplo = diplomaticOff and 0 or 100 * (tonumber(c.points) or 0) / 20;
 					c.culture = culture;
 					c.progress = (culture > diplo) and culture or diplo;
 					if c.progress > 100 then c.progress = 100; end
@@ -35225,7 +35326,11 @@ local function tick()
 					-- would otherwise flip its B into an A on the racer's project.
 					local racerSlowed = false;
 					local targets = r.PossibleTargets or {};
-					if rtype == "WC_RES_DIPLOVICTORY" then
+					if rtype == "WC_RES_DIPLOVICTORY" and diplomaticOff then
+						-- Still submit the mandatory free vote if the host offers it.
+						envoyTally.dv_prediction = nil;
+						mode = "free";
+					elseif rtype == "WC_RES_DIPLOVICTORY" then
 						-- See `CivvisCongressDenialTarget`: never the default, us.
 						option, selection = CivvisCongressDenialTarget(targets, leader,
 							candidates, pid, 2, selection);
@@ -35501,7 +35606,7 @@ local function tick()
 						-- `RacerJoinsTheField = false`.
 						if counter and CivvisCongressRacer(cfg) and cfg.RacerJoinsTheField ~= false
 								and CivvisCultureEmbargoVotes(rtype, threat, candidates, favor, costs,
-									leaderPoints, envoyTally.wc_last_a, cfg) < 2 then
+									reservePoints, envoyTally.wc_last_a, cfg) < 2 then
 							counter = false;
 						end
 						if counter then
@@ -35598,7 +35703,7 @@ local function tick()
 					elseif option == 2 and tonumber(targets[selection]) == threat then
 						-- See `CivvisCultureEmbargoVotes`.
 						local want, price = CivvisCultureEmbargoVotes(rtype, threat, candidates,
-							favor, costs, leaderPoints, envoyTally.wc_last_a, cfg);
+							favor, costs, reservePoints, envoyTally.wc_last_a, cfg);
 						if want > 1 then
 							votes = want;
 							favor = favor - price;
@@ -35654,6 +35759,7 @@ local function tick()
 					envoyTally.wc_cast_join = nil;
 					do
 						local castOK, co, cs, cn, castRecord = pcall(CivvisWcJoinCast, {
+							diplomaticOff = diplomaticOff,
 							rtype = rtype, review = try(function() return wc:GetReview(pid); end, nil),
 							targets = targets, pid = pid, option = option, selection = selection,
 							votes = votes, config = cfg, dv = rtype == "WC_RES_DIPLOVICTORY",
