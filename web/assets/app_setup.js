@@ -4592,13 +4592,23 @@ function planetGpuMapBakeLines(gl, map, frame) {
 // pixel of the globe what the ground's shaders do
 // (docs/VIEWER_SMOOTHNESS.md, "Without a graphics processor").
 //
-// Its largest face serves a view up to PLANET_SOFT_STRETCH times closer than it
-// is sharpest for. A closer one is the canvas painter's still, with few and
-// large tiles on it.
+// What the canvas costs goes by tiles, and this by pixels. So a view with fewer
+// than PLANET_SOFT_TILES known tiles on it is the canvas's still (one people's
+// view, most of it bare parchment), and so is one closer than the largest face
+// serves, PLANET_SOFT_STRETCH times what that is sharpest for.
+const PLANET_SOFT_TILES = 1000;
 const PLANET_SOFT_FACE_MAX = 1536, PLANET_SOFT_STRETCH = 1.4, PLANET_SOFT_MINI_FACE = 256, PLANET_SOFT_NOBODY = 65535, PLANET_SOFT_STEPS = 4096;
 function planetSoftFaceSize(radius) {
   const size = planetGpuMapFaceSize(radius);
   return size > PLANET_SOFT_FACE_MAX && radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY <= PLANET_SOFT_FACE_MAX * PLANET_SOFT_STRETCH ? PLANET_SOFT_FACE_MAX : size;
+}
+// Whether so few known tiles face the viewer that the canvas is the quicker. A
+// tenth more than that hands them to the pixels, which then keep them until
+// they are fewer: a globe that turns on the line does not change hands.
+function planetSoftFewTiles(map, {basis:{out}, sheet}) {
+  const behind = sheet ?? -.03, enough = PLANET_SOFT_TILES * (map.soft.drawn ? 1 : 1.1); let known = 0;
+  for (let cell = 0; cell < map.cells.length && known < enough; cell++) if (dot3(map.cells[cell].center, out) > behind && TMAP.get(map.cellKeys[cell])) known++;
+  return !(map.soft.drawn = known >= enough);
 }
 function planetSoftGl() {
   const bound = {}, skip = {x:0, y:0}, none = () => {};
@@ -4715,21 +4725,18 @@ function planetSoftStage(gpu, frame) {
   return gpu.map.soft.stage = {width, height, dpr:DPR, radius:frame.radius, centerX:frame.centerX, centerY:frame.centerY, sheet:frame.sheet, R, X, Y,
     top, rows, from, to, start, toward, spread, rim, left, right, image, out:new Uint32Array(image.data.buffer), ocean:null, fresh:true};
 }
-// The bare sphere under tiles nobody has seen: the canvas's own gradient.
+// The bare sphere under tiles nobody has seen: the canvas's own gradient, one
+// look for every four pixels each way.
 function planetSoftOcean(stage, frame) {
   if (stage.ocean?.spectator === frame.spectator) return stage.ocean.ink;
   const canvas = document.createElement("canvas"), g = canvas.getContext("2d", {willReadFrequently:true});
-  const ink = new Uint32Array(stage.toward.length), wide = Math.max(1, stage.right - stage.left), tall = Math.max(1, stage.rows);
+  const wide = Math.max(1, stage.right - stage.left + 3 >> 2), tall = Math.max(1, stage.rows + 3 >> 2);
   const r = frame.sheet != null ? planetStageReach(frame.centerX, frame.centerY) * DPR : stage.R, x = stage.X - stage.left, y = stage.Y - stage.top;
-  canvas.width = wide; canvas.height = tall;
+  canvas.width = wide; canvas.height = tall; g.scale(.25, .25);
   const wash = g.createRadialGradient(x - r * .32, y - r * .36, r * .05, x, y, r);
   (frame.spectator ? ["#46679f", "#14315e", "#091a3a", "#020714"] : PARCH_SPHERE).forEach((stop, index) => wash.addColorStop([0, .52, .88, 1][index], stop));
-  g.fillStyle = wash; g.fillRect(0, 0, wide, tall);
-  const all = new Uint32Array(g.getImageData(0, 0, wide, tall).data.buffer);
-  for (let row = 0, at = 0; row < stage.rows; row++)
-    for (let x = stage.from[row]; x < stage.to[row]; x++, at++) ink[at] = all[row * wide + x - stage.left];
-  stage.ocean = {spectator:frame.spectator, ink};
-  return ink;
+  g.fillStyle = wash; g.fillRect(0, 0, 4 * wide, 4 * tall);
+  return (stage.ocean = {spectator:frame.spectator, ink:new Uint32Array(g.getImageData(0, 0, wide, tall).data.buffer)}).ink;
 }
 // What the vertex shader works out for a tile: its colour as it is lit, the
 // tint a lens lays over it, and where in the sheet its mark is from.
@@ -4778,7 +4785,7 @@ function planetSoftCells(map, frame, marks) {
 // The fragment shader, a pixel at a time. Colours are multiplied two channels
 // at a time, in 256ths.
 function planetSoftFill(stage, ocean, basis, size, faces, ids, soft, slot, sheet) {
-  const {width, top, rows, from, to, toward, spread, out, R, X, Y} = stage, {colour, kind, tint, tinted, markX, markY, markStep, slotX, slotY} = soft;
+  const {width, top, rows, from, to, toward, spread, out, R, X, Y, left, right} = stage, oceans = right - left + 3 >> 2, {colour, kind, tint, tinted, markX, markY, markStep, slotX, slotY} = soft;
   const [ox, oy, oz] = basis.out, [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, steps = PLANET_SOFT_STEPS;
   const column = soft.column, inks = [0, 1, 2].map(level => faces.map(face => face.inks[level])), slots = [0, 1, 2].map(level => (slot >> level) - 2);
   let at = 0;
@@ -4795,7 +4802,7 @@ function planetSoftFill(stage, ocean, basis, size, faces, ids, soft, slot, sheet
       const scale = steps / major, a = column[s * scale + steps | 0], b = column[t * scale + steps | 0];
       const cell = ids[face][(b + 8 >> 4) * size + (a + 8 >> 4)];
       let c = colour[cell] | 0;                             // 0 for no tile, too
-      if (c === 0) { out[pixel] = ocean[at]; continue; }
+      if (c === 0) { out[pixel] = ocean[(row >> 2) * oceans + (x - left >> 2)]; continue; }
       // Toward the edge a pixel covers several texels: there it looks at fewer, larger ones.
       let level = 0, line = size, p = a, q = b;
       if (spread === null && z < .55) {

@@ -16730,6 +16730,7 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   const frame = {scale, radius, visible, spectator, centerX, centerY, basis, lens:"",
                  sheet:reach ? Math.max(planetChartHorizon(camera, scale, reach), planetChartAntipodeFloor()) : null};
   planetGpuMapGeometry(gl, map);
+  if (gpu.soft && planetSoftFewTiles(map, frame)) { PLANET_GPU_MAP_STATS.declined = "few tiles"; return false; }
   // Zoomed past what a bake can hold, the cells are few and large: the GPU
   // still lays the ground under them, and the Canvas inks the ones on the
   // stage with its own painters at full sharpness.

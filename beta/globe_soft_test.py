@@ -34,7 +34,7 @@ def between(file, start, end):
     return source[begin:source.index(end, begin)]
 
 
-SOFT = between("app_setup.js", "const PLANET_SOFT_FACE_MAX =", "// ---- Zoomed in, only the squares on the stage are kept")
+SOFT = between("app_setup.js", "const PLANET_SOFT_TILES =", "// ---- Zoomed in, only the squares on the stage are kept")
 
 SOURCE = "\n".join([
     "const assert = require('node:assert/strict'); const key = pos => pos.join(',');",
@@ -53,13 +53,14 @@ function canvas(width = 1, height = 1) {
       for (let row = 0; row < h; row++) for (let column = 0; column < w; column++) out[row * w + column] = context.at(x + column, y + row);
       return {data:new Uint8ClampedArray(out.buffer)};
     },
-    at:(x, y) => context.wash ? 0xff00ff00 : made.ink[y * made.width + x],
-    createRadialGradient:() => ({addColorStop() {}}), fillRect() { context.wash = true; }, set fillStyle(_) {},
+    at:(x, y) => context.wash ? wash(x, y) : made.ink[y * made.width + x],
+    createRadialGradient:() => ({addColorStop() {}}), fillRect() { context.wash = true; }, set fillStyle(_) {}, scale() {},
   };
   made.getContext = () => context;
   return made;
 }
-const document = {createElement:() => canvas()};
+const document = {createElement:() => canvas()}, TMAP = new Map();
+let wash = () => 0xff00ff00;                                  // what the bare sphere is filled with
 """,
     between("app.js", "const dot3 =", "const cross3 ="),
     between("app.js", "const cross3 =", ";\n") + ";",
@@ -244,6 +245,33 @@ near(at(dark), [76, 76, 76], "ground nobody sees is dark");
 near(at(unseen), [0, 255, 0], "and ground nobody has seen is the bare sphere");
 """)
 
+    def test_the_bare_sphere_lies_where_the_globe_does(self):
+        self.check_js(r"""
+wash = (x, y) => (0xff000000 | y << 8 | x) >>> 0;
+const gpu = world(256, () => 0), {map} = gpu; let checked = 0;
+for (let cell = 0; cell < map.cells.length; cell++) map.instances.data[cell * 8 + 3] = -1;
+for (const chart of [false, true]) for (const radius of [61, 83, 200]) {
+  const frame = frameOf(radius, chart); planetSoftDraw(gpu, frame);
+  const {out} = map.soft.stage, reach = chart ? Math.acos(-.7) * radius : radius + .5, left = Math.max(0, Math.ceil(frame.centerX - reach - .5)), top = Math.max(0, Math.floor(frame.centerY - reach));
+  for (let i = 0; i < 300; i++) {
+    const x = whole(gpu.width), y = whole(gpu.height); if (Math.hypot(x + .5 - frame.centerX, y + .5 - frame.centerY) > reach - 2) continue;
+    const [across, down] = parts(out[y * gpu.width + x]); checked++;
+    assert.ok(Math.abs(across - (x - left) / 4) <= 1.3 && Math.abs(down - (y - top) / 4) <= 1.3, `${x},${y}: ${across},${down}`);
+  }
+}
+assert.ok(checked > 600);
+""")
+
+    def test_a_view_of_few_tiles_is_the_canvass(self):
+        self.check_js(r"""
+const {map} = world(256, () => 0), out = [0, 0, 1], frame = {basis:{out}, sheet:null};
+map.cells = Array.from({length:4 * 864}, (_, index) => map.cells[index % 864]); map.cellKeys = map.cells.map((_, index) => `${index}`);
+const facing = map.cells.map((_, index) => index).filter(index => map.cells[index].center[2] > -.03), know = count => { TMAP.clear(); map.cells.forEach((_, index) => { if (map.cells[index].center[2] <= -.03) TMAP.set(`${index}`, {}); }); facing.slice(0, count).forEach(index => TMAP.set(`${index}`, {})); };
+assert.ok(facing.length > PLANET_SOFT_TILES * 1.1);
+const few = count => { know(count); return planetSoftFewTiles(map, frame); };
+assert.deepEqual([900, 1050, 1099, 1100, 1050, 1000, 999, 1050].map(few), [true, true, true, false, false, false, true, true]);
+""")
+
     def test_a_turning_globe_leaves_nothing_behind(self):
         self.check_js(r"""
 const lines = () => ink(), gpu = world(256, lines), {map} = gpu;
@@ -303,6 +331,7 @@ for (let radius = 60; radius < 1400; radius += 7) {
 
     def test_the_page_draws_it_and_stands_aside_for_what_it_cannot(self):
         drawn = function("app.js", "drawPlanetGpuMap")
+        self.assertLess(drawn.index("planetSoftFewTiles(map, frame)"), drawn.index("planetGpuMapBakeLines("))
         self.assertLess(drawn.index("if (near && gpu.soft)"), drawn.index("planetSoftDraw(gpu, frame)"))
         self.assertLess(drawn.index("planetSoftDraw(gpu, frame)"), drawn.index("gl.viewport("))
         self.assertIn("if (gpuMap && PLANET_GPU.soft) cx.putImageData(PLANET_GPU.map.soft.image, 0, 0);", function("app.js", "drawPlanetMap"))
