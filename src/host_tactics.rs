@@ -1314,6 +1314,7 @@ struct Watch {
     /// City attacks are counted across domains, separately from the
     /// land-only fit. A ship can be lost in the attack it makes.
     ships: BTreeSet<u32>,
+    first_new_id: u32,
     turn: u32,
     /// The measured seats' units at the start: tile and id.
     victims_at: BTreeMap<Pos, u32>,
@@ -1409,6 +1410,7 @@ impl Watch {
         Watch {
             rows,
             ships,
+            first_new_id: g.next_id,
             turn: g.turn,
             victims_at,
             victim_cities,
@@ -1433,15 +1435,23 @@ impl Watch {
             };
             let city = self.victim_cities.get(target);
             if city.is_some() {
-                // Count every attack, even a second shot or a sortie on the
-                // turn war starts. A ship bought this turn can be new to us.
-                let naval = self.ships.contains(unit)
-                    || g.units
-                        .get(unit)
-                        .is_some_and(|u| g.rules.units[u.kind].domain.as_deref() == Some("sea"));
-                census.add("naval share of city strikes", naval);
-                if self.turn <= 100 {
-                    census.add("naval share of city strikes through turn 100", naval);
+                // A ship can sink in the attack. A unit both created and
+                // lost within this turn appears in neither roster, and the
+                // action log records its id alone. Report the gap explicitly.
+                let naval = g
+                    .units
+                    .get(unit)
+                    .map(|u| g.rules.units[u.kind].domain.as_deref() == Some("sea"))
+                    .or_else(|| (*unit < self.first_new_id).then(|| self.ships.contains(unit)));
+                census.add("city strikes with known domain", naval.is_some());
+                if let Some(naval) = naval {
+                    census.add("naval share of city strikes", naval);
+                    if self.turn <= 100 {
+                        census.add("naval share of city strikes through turn 100", naval);
+                    }
+                    if self.turn <= 60 {
+                        census.add("naval share of city strikes through turn 60", naval);
+                    }
                 }
             }
             // Preserve the original per-land-unit fit against the enemies

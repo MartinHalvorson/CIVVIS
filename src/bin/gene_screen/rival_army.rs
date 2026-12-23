@@ -12,7 +12,7 @@
 //!
 //! **What it does.** At the start of its turn a chair whose army is below
 //! [`live_army`] raises its oldest soldiers with Gold over [`RESERVE`], buys
-//! soldiers or ships with it, then turns the builds of its cities into soldiers,
+//! land soldiers with it, then turns the builds of its cities into soldiers,
 //! city by city, until it is there. A chair at the live army is left alone.
 use civvis::game::{Action, Game, Item};
 use civvis::name::Name;
@@ -72,13 +72,7 @@ fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64) {
             return;
         }
         let picks = soldiers(g, pid, city, roll(seed, g.turn, pid, index));
-        // An unaffordable ship must not crowd out any of the three
-        // land purchases the chair would have tried at this port.
-        let ships = picks
-            .iter()
-            .take_while(|&&u| g.rules.units[u].domain.as_deref() == Some("sea"))
-            .count();
-        for &unit in picks.iter().take(ships + 3) {
+        for &unit in picks.iter().take(3) {
             if g.players[pid].gold < RESERVE {
                 break;
             }
@@ -123,56 +117,32 @@ fn upgrade_the_oldest(g: &mut Game, pid: usize) {
     }
 }
 
-/// One siege, two ranged and two melee draws in five. At an open port
-/// one ranged draw and one melee draw prefer a ship of that role. Keep
-/// the original land choices as fallback when ships are locked or a
-/// purchase fails. No extra purchase, queue or army allowance.
+/// The land soldiers `city` can train, strongest first, of the kind `draw`
+/// (in `[0, 1)`) names: siege one time in five, a shooter two, a front-liner
+/// two.
 fn soldiers(g: &Game, pid: usize, city: u32, draw: f64) -> Vec<Name> {
     let slot = (draw * 5.0) as u32;
-    let port = matches!(slot, 1 | 3)
-        && g.nbrs(g.cities[&city].pos).into_iter().any(|p| {
-            g.map.get(p).is_some_and(|tile| {
-                matches!(tile.terrain.as_str(), "coast" | "ocean") && g.rules.is_passable(tile)
-            })
-        });
-    let mut picks: Vec<_> = g
+    let mut picks: Vec<(Name, f64)> = g
         .rules
         .units
         .iter()
-        .filter_map(|(&name, spec)| {
-            if spec.class != "military" || spec.strength <= 0.0 {
-                return None;
-            }
-            let ship = match spec.domain.as_deref() {
-                None | Some("land") => false,
-                Some("sea") if port => true,
-                _ => return None,
-            };
-            let role = if ship {
-                matches!(
-                    (slot, spec.promotion_class.as_str()),
-                    (1, "naval_ranged") | (3, "naval_melee")
-                )
-            } else {
-                match slot {
-                    0 => spec.siege,
-                    1 | 2 => spec.ranged_strength > 0.0 && !spec.siege,
-                    _ => spec.ranged_strength <= 0.0,
-                }
-            };
-            (role && g.can_produce(pid, city, &Item::Unit { unit: name })).then_some((
-                name,
-                ship,
-                spec.strength.max(spec.ranged_strength),
-            ))
+        .filter(|(_, spec)| {
+            let land = spec.domain.as_deref().is_none_or(|domain| domain == "land");
+            spec.class == "military" && land && spec.strength > 0.0
         })
+        .filter(|(_, spec)| match slot {
+            0 => spec.siege,
+            1 | 2 => spec.ranged_strength > 0.0 && !spec.siege,
+            _ => spec.ranged_strength <= 0.0,
+        })
+        .map(|(name, spec)| (*name, spec.strength.max(spec.ranged_strength)))
+        .filter(|(name, _)| g.can_produce(pid, city, &Item::Unit { unit: *name }))
         .collect();
     picks.sort_by(|a, b| {
-        b.1.cmp(&a.1)
-            .then_with(|| b.2.total_cmp(&a.2))
+        b.1.total_cmp(&a.1)
             .then_with(|| a.0.as_str().cmp(b.0.as_str()))
     });
-    picks.into_iter().map(|(name, _, _)| name).collect()
+    picks.into_iter().map(|(name, _)| name).collect()
 }
 
 #[cfg(test)]
@@ -247,68 +217,5 @@ mod tests {
         assert_eq!(g.players[1].gold, 1_000.0);
         raise(&mut g, 1, front_line_seed());
         assert!(g.players[1].gold < 1_000.0, "short of the live army");
-    }
-
-    #[test]
-    fn only_an_open_coast_can_trade_a_land_draw_for_a_ship() {
-        let mut g = chair_with_a_city(50);
-        let city = g.player_city_ids(1)[0];
-        let near = g.nbrs(g.cities[&city].pos);
-        for &p in near.iter() {
-            let tile = g.map.tiles.get_mut(&p).unwrap();
-            tile.terrain = civvis::name!("plains");
-            tile.feature = None;
-        }
-        let draw = |g: &Game, slot: u32| soldiers(g, 1, city, (slot as f64 + 0.5) / 5.0);
-        let land = draw(&g, 3);
-        assert!(!land.is_empty());
-        g.map.tiles.get_mut(&near[0]).unwrap().terrain = civvis::name!("coast");
-        assert_eq!(draw(&g, 3), land, "no Sailing");
-        g.players[1].techs.insert(civvis::name!("sailing"));
-        let first = draw(&g, 3);
-        assert_eq!(g.rules.units[first[0]].promotion_class, "naval_melee");
-        assert_eq!(&first[1..], land.as_slice());
-        assert_eq!(draw(&g, 4), land);
-        assert_eq!(draw(&g, 1), draw(&g, 2), "no Shipbuilding");
-        g.players[1].techs.insert(civvis::name!("shipbuilding"));
-        let shooters = draw(&g, 1);
-        assert_eq!(g.rules.units[shooters[0]].promotion_class, "naval_ranged");
-        assert_eq!(&shooters[1..], draw(&g, 2).as_slice());
-        g.map.tiles.get_mut(&near[0]).unwrap().feature = Some(civvis::name!("ice"));
-        assert_eq!(draw(&g, 3), land);
-        g.map.tiles.get_mut(&near[0]).unwrap().terrain = civvis::name!("lake");
-        g.map.tiles.get_mut(&near[0]).unwrap().feature = None;
-        assert_eq!(draw(&g, 3), land);
-    }
-
-    #[test]
-    fn a_galley_counts_toward_the_same_budget_and_army() {
-        let mut g = chair_with_a_city(50);
-        let city = g.player_city_ids(1)[0];
-        let shore = g
-            .nbrs(g.cities[&city].pos)
-            .into_iter()
-            .find(|p| !g.units.values().any(|u| u.pos == *p))
-            .unwrap();
-        let tile = g.map.tiles.get_mut(&shore).unwrap();
-        tile.terrain = civvis::name!("coast");
-        tile.feature = None;
-        g.players[1].techs.insert(civvis::name!("sailing"));
-        g.players[1].gold = 1_000.0;
-        let seed = (0..)
-            .find(|&s| (0.6..0.8).contains(&roll(s, 50, 1, 0)))
-            .unwrap();
-        let count = g.player_unit_ids(1).len();
-        let target = army(&g, 1) + 1.0;
-        let queue = g.cities[&city].queue.clone();
-        raise_to(&mut g, 1, seed, target);
-        assert_eq!(g.player_unit_ids(1).len(), count + 1);
-        assert!(g
-            .units
-            .values()
-            .any(|u| u.owner == 1 && g.rules.units[u.kind].promotion_class == "naval_melee"));
-        assert!(g.players[1].gold < 1_000.0);
-        assert!(army(&g, 1) >= target);
-        assert_eq!(g.cities[&city].queue, queue);
     }
 }
