@@ -2921,8 +2921,8 @@
   }
   /* The result screen's answers keep their hierarchy: the offer that replaces
      the world spans the row, while the three ways to keep it sit side by side
-     underneath. A simulation has one continuation, one hold and one
-     replacement, so those choices share a row, however many are on offer.
+     underneath. A simulation offers its charts and one continuation, so
+     those choices share a row, however many are on offer.
      `.winner-content > *` sets every child to `display: block` further down
      this sheet at the same specificity, so the grid has to be named through
      its parent to survive. */
@@ -2933,10 +2933,7 @@
   .winner-actions .winner-again { margin: 0; }
   .winner-actions .primary { grid-column: 1 / -1; justify-self: center; }
   .winner-content > .winner-actions.winner-actions-sim {
-    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-  }
-  .winner-content > .winner-actions.winner-actions-sim .primary {
-    grid-column: auto; justify-self: stretch;
+    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 260px); justify-content: center;
   }
   /* Playing on is quieter than replacing the world, while both continuation
      rules remain equally legible choices. */
@@ -3105,17 +3102,15 @@
      at top is turn. remove the word "victory". lets just go civ <star
      symbol> "Science" or whatever the win is. then the player line") is one
      line since 2026-12-20 (operator: "Turn N (symbol) Player (Civ) (symbol)
-     Victory type. game paused can be moved to be above this") and two since
-     2026-12-23 (operator: "top line is player (civ) - victory type. second
-     line is Turn N (dot symbol) 9.86s"): the player and its civilization and
-     the kind of win, with the star in the winner's colour between them, then
-     the turn and the time the game took, smaller. The count to the next game,
-     which is where Game paused is said, stands over both. The bar between the
+     Victory type") and two since 2026-12-23 (operator: "maybe have turn|time
+     on top. then player (civ) victory type"): the turn and the time the game
+     took, smaller, then the player and its civilization and the kind of win,
+     with the star in the winner's colour between them. The bar between the
      turn and the time stands on the card's centre line, however long either
      is (operator 2026-12-23: "lets use | instead of dot on the turn and time
      line and have the | centered"): equal columns on its two sides. */
   .winner-title:has(.winner-turn) { font-size: clamp(21px, 2.5vw, 30px); line-height: 1.15; text-wrap: balance; }
-  .winner-title .winner-turn { display: block; margin-top: .3em; color: #cbd3ce; font-size: .68em; font-variant-numeric: tabular-nums; }
+  .winner-title .winner-turn { display: block; margin-bottom: .3em; color: #cbd3ce; font-size: .68em; font-variant-numeric: tabular-nums; }
   .winner-title .winner-turn:has(.winner-bar) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }
   .winner-turn > :first-child { text-align: right; }
   .winner-turn > :last-child { text-align: left; }
@@ -3124,7 +3119,20 @@
      toward white until it reads on the card. */
   .winner-title:has(.winner-turn) .winner-mark { color: color-mix(in srgb, var(--winner-color, var(--gold-bright)) 62%, #fff); }
   .winner-title .winner-kind { color: #f3e5bd; }
-  .winner-content > .winner-countdown:first-child { margin: 0 0 8px; }
+  /* Under the title, the count to the next game, the pause that holds it and
+     the wait between games (watchedResultHold, app_standings.js; operator
+     2026-12-23: "then the countdown pause dropdown time line", with "pause /
+     unpause be the gold box"). The columns on its two sides are equal, so
+     Pause stands on the card's centre line, under the bar, and stays under the
+     pointer that pressed it while the words beside it change. */
+  .winner-content > .winner-hold {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 18px;
+    margin-top: 14px; container: winner-hold / inline-size;
+  }
+  .winner-hold > .winner-countdown { grid-column: 1; justify-self: end; }
+  /* As wide as its longer reading, Unpause, in both. */
+  .winner-hold > #finale-pause { grid-column: 2; min-width: 112px; margin: 0; }
+  .winner-hold > .winner-countdown-choice { grid-column: 3; justify-self: start; }
   /* Under the line, the final standings (finalStandingsMarkup,
      app_standings.js; operator 2026-12-20: "below the line, lets list the
      players in the final score order. we can place a box around the winner
@@ -3251,9 +3259,9 @@
      than this to read. */
   #winner:has(.game-stats-one-row) { height: min(600px, calc(100% - 24px)); }
   /* The band. Each part of the verdict is a child of the card's content and
-     gets a named place: what happened and when on the left, the count beside
-     the answers on the right. A watched game has the count and two or three
-     answers; a played one has its reign and four. */
+     gets a named place: what happened and when on the left, the answers on
+     the right. A watched game has the count and its Pause between them; a
+     played one has its reign and four answers. */
   #winner:has(.game-stats) .winner-content {
     display: grid; height: 100%; align-items: center; column-gap: 14px; text-align: left;
     grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
@@ -3265,12 +3273,13 @@
       "stats   stats   stats   stats   stats   stats";
   }
   #winner:has(.game-stats) .winner-content:has(> .winner-actions-sim) {
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(340px, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
-      "title  title  title  title   count actions"
-      "title  title  title  title   count choice"
-      "stats  stats  stats  stats   stats stats";
+      "title hold  actions"
+      "stats stats stats";
   }
+  #winner:has(.game-stats) .winner-content > .winner-hold { grid-area: hold; }
   /* The charts take the card, so the final standings give way to them until
      Hide charts. */
   #winner:has(.game-stats) .winner-content > .final-standings { display: none; }
@@ -3283,11 +3292,6 @@
   #winner:has(.game-stats) .winner-verdict { grid-area: verdict; align-self: baseline; font-size: 16px; }
   #winner:has(.game-stats) .winner-meta { grid-area: turn; }
   #winner:has(.game-stats) .winner-meta.winner-player { grid-area: player; }
-  /* The count is set smaller in the band, and the line keeps the height of
-     that smaller count when it says Game paused. */
-  #winner:has(.game-stats) .winner-countdown {
-    grid-area: count; min-width: 128px; text-align: center; line-height: 1.3; --winner-count-size: 26px;
-  }
   #winner:has(.game-stats) .reign {
     grid-area: reign; width: auto; gap: 16px; padding: 0; border: 0;
   }
@@ -3295,7 +3299,7 @@
   #winner:has(.game-stats) .winner-content > .winner-actions {
     grid-area: actions; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 10px;
   }
-  #winner:has(.game-stats) .winner-content:not(:has(> .winner-countdown-choice)) > .winner-actions {
+  #winner:has(.game-stats) .winner-content:not(:has(> .winner-countdown-choice)) > .winner-actions:not(.winner-actions-sim) {
     grid-column: 1 / -1;
   }
   #winner:has(.game-stats) .winner-actions .primary { grid-column: auto; justify-self: stretch; }
@@ -3304,15 +3308,8 @@
      three across, so on the short card it takes a line of its own, centred
      like the first; in the band the row simply has room for one more. */
   .winner-content > .winner-actions:not(.winner-actions-sim) #finale-charts { grid-column: 1 / -1; justify-self: center; }
-  /* A watched result with Charts has four answers in one row, so its short
-     card widens just enough to keep each answer on one line. */
-  #winner:has(.winner-actions-sim > :nth-child(4)):not(:has(.game-stats)) {
-    width: min(660px, calc(100% - 2 * var(--workspace-inline-inset)));
-  }
-  /* And one with the final standings under its line is as wide as their
-     columns need, where the map area has the room. Named through the card's
-     content so it outweighs the rule above, which every watched result with
-     four answers matches too. */
+  /* A watched result with the final standings under its lines is as wide as
+     their columns need, where the map area has the room. */
   #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {
     top: 47%; width: min(1080px, calc(100% - 2 * var(--workspace-inline-inset)));
     padding-inline: clamp(12px, 2.2vmin, 24px);
@@ -3326,9 +3323,6 @@
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content;
     justify-self: end; margin-top: 0;
   }
-  /* Pause here keeps the width of its longer reading while it says Unpause,
-     so the row does not re-divide under the pointer. */
-  #winner:has(.game-stats) #finale-pause { min-width: 110px; }
   #winner:has(.game-stats) .winner-content > .winner-countdown-choice {
     grid-area: choice; justify-self: end; margin-top: 4px;
   }
@@ -3338,8 +3332,7 @@
   /* A card too narrow for the band on one line gives the answers their own
      row, and a narrower one still stacks the verdict. */
   @container winner-stats (max-width: 940px) {
-    #winner .winner-content:has(> .game-stats),
-    #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
+    #winner .winner-content:has(> .game-stats) {
       grid-template-columns: auto auto auto minmax(0, 1fr) auto;
       grid-template-rows: auto auto auto auto minmax(0, 1fr);
       grid-template-areas:
@@ -3349,25 +3342,25 @@
         "actions actions actions actions choice"
         "stats   stats   stats   stats   stats";
     }
-    /* A watched result has one line where a played one has four parts. */
+    /* A watched result has one title where a played one has four parts. */
     #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto minmax(0, 1fr);
       grid-template-areas:
-        "title   title   title   title   count"
-        "title   title   title   title   count"
-        "reign   reign   reign   reign   reign"
-        "actions actions actions actions choice"
-        "stats   stats   stats   stats   stats";
+        "title actions"
+        "hold  hold"
+        "stats stats";
     }
+    #winner .winner-content:has(> .game-stats) > .winner-hold { margin-top: 8px; }
     #winner .winner-content:has(> .game-stats) > .reign { margin-top: 8px; }
     #winner .winner-content:has(> .game-stats) > .winner-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #winner .winner-content:has(> .game-stats) > .winner-actions.winner-actions-sim {
-      grid-template-columns: none; justify-self: start; margin-top: 8px;
+      grid-template-columns: none; margin-top: 0;
     }
     #winner .winner-content:has(> .game-stats) > .winner-countdown-choice { align-self: center; margin-top: 8px; }
   }
   @container winner-stats (max-width: 600px) {
-    #winner .winner-content:has(> .game-stats),
-    #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
+    #winner .winner-content:has(> .game-stats) {
       grid-template-columns: auto minmax(0, 1fr);
       grid-template-rows: repeat(7, auto) minmax(0, 1fr);
       grid-template-areas:
@@ -3380,13 +3373,16 @@
         "actions actions"
         "stats   stats";
     }
+    #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: repeat(3, auto) minmax(0, 1fr);
+      grid-template-areas: "title" "hold" "actions" "stats";
+    }
     #winner .winner-content:has(> .game-stats) > .winner-mark { display: none; }
     #winner .winner-content:has(> .game-stats) > .winner-title { font-size: 22px; }
-    #winner .winner-content:has(> .game-stats) > .winner-countdown { justify-self: start; text-align: left; }
     #winner .winner-content:has(> .game-stats) > .winner-actions.winner-actions-sim {
-      grid-auto-columns: minmax(0, 1fr); justify-self: stretch;
+      grid-auto-columns: minmax(0, 1fr); justify-self: stretch; margin-top: 8px;
     }
-    #winner:has(.game-stats) #finale-pause { min-width: 0; }
   }
   .winner-content > .game-stats {
     grid-area: stats; align-self: stretch; position: relative; display: flex; flex-direction: column;
@@ -3449,32 +3445,35 @@
   .game-stats-tip span { display: flex; justify-content: space-between; gap: 14px; font-variant-numeric: tabular-nums; }
   .game-stats-tip em { font-style: normal; color: #cbd3ce; }
   .winner-countdown {
-    margin-top: 16px; color: #f6edcf; font-size: var(--type-control); letter-spacing: .10em;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    color: #f6edcf; font-size: var(--type-control); line-height: 1.3; letter-spacing: .10em;
     text-shadow: 0 2px 10px #000, 0 0 18px color-mix(in srgb, var(--winner-color, #d7b66a) 40%, transparent);
   }
-  /* The line keeps the height of a running count when it says one thing
-     instead, Game paused or Starting the next game, so Pause here does not
-     slide out from under the pointer that pressed it. Named through its
-     parent to outrank the block rule above. */
-  .winner-content > .winner-countdown {
-    display: grid; align-content: center; min-height: calc(1.5em + var(--winner-count-size, 36px) + 2px);
-  }
   .winner-countdown-time {
-    display: block; margin-top: 2px; color: #fffaf0;
-    font: 700 var(--winner-count-size, 36px)/1 Georgia, serif; font-variant-numeric: tabular-nums; letter-spacing: .02em; text-transform: none;
+    color: #fffaf0;
+    font: 700 28px/1 Georgia, serif; font-variant-numeric: tabular-nums; letter-spacing: .02em; text-transform: none;
     text-shadow: 0 3px 16px #000, 0 0 24px color-mix(in srgb, var(--winner-color, #d7b66a) 65%, transparent);
   }
   /* The between-game interval, offered on the result screen itself and read
      from the same control as Display Settings. Named through its parent, as
      .winner-actions is, to outrank the block rule above; the select drops the
      row's spaced capitals so its own values read as values. */
-  .winner-content > .winner-countdown-choice {
-    display: inline-flex; align-items: center; justify-content: center; gap: 9px; margin-top: 14px;
+  .winner-hold > .winner-countdown-choice, .winner-content > .winner-countdown-choice {
+    display: inline-flex; align-items: center; justify-content: center; gap: 9px;
     color: #cbd3ce; font: 800 var(--type-small)/1.5 var(--font-ui); letter-spacing: .14em; text-transform: uppercase;
   }
+  .winner-content > .winner-countdown-choice { margin-top: 14px; }
   .winner-countdown-choice select {
     width: auto; min-width: 0; margin: 0; padding: 4px 8px;
     font-size: var(--type-small); letter-spacing: 0; text-transform: none;
+  }
+  /* A card too narrow for the hold's one line of words stands each side of
+     Pause on two. After the rules above, which weigh as much. */
+  @container winner-hold (max-width: 560px) {
+    .winner-hold > .winner-countdown, .winner-hold > .winner-countdown-choice {
+      flex-direction: column; gap: 2px; letter-spacing: .04em; text-align: center;
+    }
+    .winner-hold > .winner-countdown { min-height: 50px; }
   }
   /* A Tactics result is written in the final positions of the armies, so the
      arena's verdict card must not cover them: it sits in the upper-right
@@ -3495,21 +3494,12 @@
      third of the field. */
   #winner.winner-tactics .winner-title { font-size: 24px; }
   #winner.winner-tactics .winner-mark { margin-top: 6px; font-size: 18px; }
-  #winner.winner-tactics .winner-countdown { --winner-count-size: 28px; }
   /* Three ways to play on will not share a row a third of the map wide, so
-     the answers stack; the simulation's short answers still fit side by side. */
+     the answers stack; a simulation's one or two still fit side by side. */
   #winner.winner-tactics .winner-content > .winner-actions {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* Three of them in that width: each is as wide as its own words need, and
-     gives up its side padding and letter spacing to keep them together. */
-  #winner.winner-tactics .winner-content > .winner-actions.winner-actions-sim {
-    grid-template-columns: none; grid-auto-columns: auto; gap: 6px;
-  }
-  #winner.winner-tactics .winner-actions-sim .winner-again { padding-inline: 6px; letter-spacing: 0; }
-  /* Pause here keeps the width of its longer reading while it says Unpause,
-     so the row does not re-divide under the pointer. */
-  #winner.winner-tactics #finale-pause { min-width: 88px; }
+  #winner.winner-tactics .winner-content > .winner-actions.winner-actions-sim { grid-template-columns: none; }
 
   /* Rich panel content */
   .research-card { width: 100%; height: 55px; min-height: 55px; display: grid; grid-template-columns: 32px minmax(0, 1fr) 36px; align-items: center; gap: 10px; }

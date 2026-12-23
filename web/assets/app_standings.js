@@ -229,14 +229,14 @@ addEventListener("scroll", hideHudExplain, true);
 // cul, tour, fpt, gpt, mil, suz, wonders, score. we can box the leading cols
 // like we do in the player hud").
 //
-// The headline is two lines since 2026-12-23 (operator: "top line is player
-// (civ) - victory type. second line is Turn N (dot symbol) 9.86s"): who won it
-// and as which civilization, and how, with the star in the winner's colour
-// between them; under it the turn and the live time the game took, parted by a
-// bar that stands on the card's centre line (operator, 2026-12-23: "lets use |
-// instead of dot on the turn and time line and have the | centered"). A table
-// that names no players says the civilization alone, and a game this page did
-// not time whole says its turn alone, with no bar.
+// The headline is two lines since 2026-12-23 (operator: "maybe have turn|time on
+// top. then player (civ) victory type"): the turn and the live time the game
+// took, parted by a bar that stands on the card's centre line ("lets use |
+// instead of dot on the turn and time line and have the | centered"); under
+// them who won it and as which civilization, and how, with the star in the
+// winner's colour between them. A table that names no players says the
+// civilization alone, and a game this page did not time whole says its turn
+// alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
   const star = `<span class="winner-mark" aria-hidden="true">✦</span>`;
   const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
@@ -245,9 +245,22 @@ function watchedResultHeadline(st, winnerIds, verdict) {
   }).join(" + ");
   const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
   const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
-  return `<strong class="winner-title"><span class="winner-who">${who}</span> ${star} ` +
-    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span> ` +
-    `<span class="winner-turn">${when}</span></strong>`;
+  return `<strong class="winner-title"><span class="winner-turn">${when}</span> ` +
+    `<span class="winner-who">${who}</span> ${star} ` +
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span></strong>`;
+}
+
+// The line under it, over the table: the count to the next game, the pause
+// that holds it, and how long a finished game is shown (operator, 2026-12-23:
+// "then the countdown pause dropdown time line. we can drop "new game" and have
+// pause / unpause be the gold box"). Pause is the simulation's own pause: a
+// paused result stays up, and its count starts again on Unpause. The count's
+// own words are painted by render() and paintExhibitionCountdown(), app.js.
+function watchedResultHold() {
+  return `<span class="winner-hold"><span class="winner-countdown" id="respawn" role="timer"></span>
+    <button class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"
+      title="Keep this result on screen. The next game waits until you unpause.">Pause</button>
+    ${finaleCountdownChoiceMarkup()}</span>`;
 }
 
 // The figures of the standings the table carries, in its order, each under

@@ -1355,6 +1355,7 @@ const titleCase = n => (n || "").replace(/\b\w/g, c => c.toUpperCase());
 const reportedTurn = st => st.turn;
 let took = "9.86s";
 const liveClockResult = () => took;
+const finaleCountdownChoiceMarkup = () => "[between games]";
 let battlefield = false;
 const worldStandingsInPlay = () => !battlefield;
 const metPlayer = player => player.met !== false;
@@ -1396,21 +1397,27 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: player and civilization, star, how; then the turn, bar, time.
+// Two lines: the turn, bar, time; then player and civilization, star, how.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Agent0 (Rome) ✦ Science Turn 187 | 9.86s", `the headline reads ${said}`);
-check(line.startsWith('<strong class="winner-title"><span class="winner-who">Agent0 (Rome)</span>'), "the winner opens the headline");
-check(line.endsWith('<span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span></strong>'),
-  "the turn, the bar and the time are the line under it, each its own part");
-check(line.split('<span class="winner-mark" aria-hidden="true">✦</span>').length === 2, "one star parts the first line");
+check(said === "Turn 187 | 9.86s Agent0 (Rome) ✦ Science", `the headline reads ${said}`);
+check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
+  "the turn, the bar and the time are the first line, each its own part");
+check(line.includes('<span class="winner-who">Agent0 (Rome)</span>') && line.endsWith('<span class="winner-kind">Science</span></strong>'), "who won it and how are the line under it");
+check(line.split('<span class="winner-mark" aria-hidden="true">✦</span>').length === 2, "one star parts the second line");
 took = null;
-check(watchedResultHeadline(st, [0], "Science victory").endsWith('<span class="winner-turn">Turn 187</span></strong>'),
+check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-who">'),
   "a game this page did not time says its turn, with no bar after it");
 check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Agent0 (Rome) + Agent1 (Korea)"), "a team is each player with its civ");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
-check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "&lt;Rome&gt; ✦ Mercy Rule - Science Turn 9",
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 &lt;Rome&gt; ✦ Mercy Rule - Science",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
+
+// The line under the title: the count, the pause that holds it in gold, the wait between games.
+const hold = watchedResultHold();
+const parts = ['id="respawn"', 'class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => hold.indexOf(part));
+check(parts.every(at => at > 0) && parts[0] < parts[1] && parts[1] < parts[2], `the hold reads count, pause, wait: ${hold}`);
+check(hold.includes(">Pause</button>") && !hold.includes("New Game"), "its one button is Pause");
 
 // The table.
 const table = finalStandingsMarkup(st, [0]);
@@ -1464,7 +1471,7 @@ console.log("final standings checks passed");
 
 
 class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
-    """A watched game's result card: the count, two lines, the final standings.
+    """A watched game's result card: two lines, the count and its Pause, the standings.
 
     Operator 2026-11-26: "on the final civvis game screen, at top is turn.
     remove the word "victory". lets just go civ <star symbol> "Science" or
@@ -1478,20 +1485,23 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     box the leading cols like we do in the player hud". Operator 2026-12-23:
     "lets split [it] into 2 lines. top line is player (civ) - victory type.
     second line is Turn N (dot symbol) 9.86s", then "lets use | instead of
-    dot on the turn and time line and have the | centered". A played game's
-    card keeps its Victory or Defeat, its "wins" and its verdict.
+    dot on the turn and time line and have the | centered", then "maybe have
+    turn|time on top. then player (civ) victory type. then the countdown pause
+    dropdown time line. we can drop "new game" and have pause / unpause be the
+    gold box. charts, then one more turn can remain at the bottom below the
+    table". A played game's card keeps its Victory or Defeat, its "wins" and
+    its verdict.
     """
 
     def setUp(self):
         self.app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.page = INDEX.read_text(encoding="utf-8")
 
-    def test_the_card_is_the_count_the_line_and_the_standings(self):
+    def test_the_card_is_the_lines_the_count_and_the_standings(self):
         headline = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      w.innerHTML = `<div class=\"winner-content\">\n        ${headline}")]
         watched, played = headline.split("\n        : `", 1)
-        # The count, which is where Game paused is said, stands over the line.
-        self.assertLess(watched.index('<span class="winner-countdown" id="respawn" role="timer"></span>'),
-                        watched.index("${watchedResultHeadline(st, winnerIds, verdict)}"))
+        # The count, which is where Game paused is said, stands under the lines with its Pause.
+        self.assertTrue(watched.endswith("watchedResultHeadline(st, winnerIds, verdict) + watchedResultHold()"), watched)
         self.assertNotIn("winner-kicker", watched)
         self.assertNotIn("winner-verdict", watched)
         for kept in ('<span class="winner-kicker">${kicker}</span>', '" wins"', '<span class="winner-verdict">${verdict}</span>'):
@@ -1501,12 +1511,25 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         self.assertIn('${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}', card)
         # One count on the card, and no line of its own for who played it.
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
-        self.assertEqual(result.count('id="respawn"'), 1)
+        self.assertNotIn('id="respawn"', result)
+        self.assertEqual(final_standings_block().count('id="respawn"'), 1)
+        # Under the table Charts, then One more turn, and no New Game anywhere.
+        self.assertIn("? `${gameStatsButton(st)}${oneMoreTurn}`\n", self.app)
+        self.assertNotIn("finale-new-game", self.app)
+        # The wait between games is in the watched card's line, so only a
+        # played card has it at the foot, and a card left with no answers
+        # draws no row for them.
+        self.assertIn('        ${SPEC ? "" : finaleCountdownChoiceMarkup()}\n', result)
+        self.assertIn("        ${winnerActions && `<span class=", result)
+        # A watched draw is held by the same line, and its Pause is labelled at once.
+        draw = self.app[self.app.index('<span class="winner-kicker">Battle drawn</span>'):self.app.index("recordSimulationResult(st, signature, []);")]
+        self.assertIn("${SPEC ? watchedResultHold() : `<button", draw)
+        self.assertIn("      updateSpecPauseButtons();\n", draw)
         self.assertNotIn("Played by", self.app)
         self.assertNotIn("winner-player", self.app)
 
     def test_the_line_and_the_band(self):
-        # The turn and the time are a line of their own under the winner.
+        # The turn and the time are a line of their own over the winner.
         self.assertIn("  .winner-title .winner-turn { display: block;", self.page)
         # The bar between them is on the card's centre line: equal columns on
         # its two sides, the turn against it and the time against it. In the
@@ -1519,20 +1542,26 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         for rule in (centred, band):
             self.assertEqual(self.page.count(rule), 1, rule)
         self.assertIn("  .winner-title .winner-mark { display: inline;", self.page)
-        self.assertIn("  .winner-content > .winner-countdown:first-child { margin: 0 0 8px; }\n", self.page)
-        # With the charts open the verdict folds into a band: the line takes
-        # its left, and the standings give way to the charts.
-        self.assertIn('      "title  title  title  title   count actions"\n'
-                      '      "title  title  title  title   count choice"\n', self.page)
+        # Pause stands on the same centre line, between equal columns, and is
+        # as wide as Unpause in both its readings.
+        self.assertIn("  .winner-content > .winner-hold {\n"
+                      "    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;", self.page)
+        for rule in ("  .winner-hold > .winner-countdown { grid-column: 1; justify-self: end; }\n",
+                     "  .winner-hold > #finale-pause { grid-column: 2; min-width: 112px; margin: 0; }\n",
+                     "  .winner-hold > .winner-countdown-choice { grid-column: 3; justify-self: start; }\n"):
+            self.assertEqual(self.page.count(rule), 1, rule)
+        # The narrow card's two-line sides come after the rules they weigh as much as.
+        self.assertLess(self.page.index("  .winner-hold > .winner-countdown-choice, .winner-content > .winner-countdown-choice {\n"),
+                        self.page.index("  @container winner-hold (max-width: 560px) {\n"))
+        # With the charts open the verdict folds into a band: the title, the
+        # hold, the answers; and the standings give way to the charts.
+        self.assertIn('      "title hold  actions"\n'
+                      '      "stats stats stats";\n', self.page)
         self.assertIn("  #winner:has(.game-stats) .winner-content > .final-standings { display: none; }\n", self.page)
         self.assertNotIn('"kicker mark   title  verdict count actions"', self.page)
 
     def test_the_card_is_as_wide_as_the_standings_need(self):
-        # Every watched result with four answers matches the 660px rule, so
-        # the standings' rule has to weigh as much and come after it.
-        narrow = self.page.index("  #winner:has(.winner-actions-sim > :nth-child(4)):not(:has(.game-stats)) {\n")
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
-        self.assertLess(narrow, wide)
         # Fifteen columns of a long game's figures ask for about 1,020 px:
         # measured in Chrome, 2026-12-20, with four digits a yield and five
         # for the military. At 1010px the last column, the score the rows are
@@ -5401,7 +5430,7 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
 
         The card is built without the charts; its Charts button puts them in
         and takes them out. A watched game's count is the simulation's, so
-        opening the charts holds the result with Pause here."""
+        opening the charts holds the result with Pause."""
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.assertNotIn("${gameStatsMarkup(st)}", app)
         # Both rows of answers, a watched game's and a played one's.
