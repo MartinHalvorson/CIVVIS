@@ -257,6 +257,12 @@ async function fetchedWhole(what, url, options) {
   try {
     const response = await fetch(url, { ...options, signal: abort.signal });
     if (!response.ok) throw new Error(`${what}: ${response.status}`);
+    // Local cache reads (`only-if-cached`) already live on disk; reading via
+    // `arrayBuffer()` avoids holding streamed chunks beside the assembled copy
+    // (~20 MB peak RAM saved on the old WASM engine during delta patching).
+    if (options && options.cache === "only-if-cached") {
+      return new Uint8Array(await response.arrayBuffer());
+    }
     const encoded = response.headers && response.headers.get("content-encoding");
     const rawLen = !encoded && response.headers ? Number(response.headers.get("content-length")) : 0;
     const expected = Number.isSafeInteger(rawLen) && rawLen > 0 && rawLen <= 64 * 1024 * 1024 ? rawLen : 0;
