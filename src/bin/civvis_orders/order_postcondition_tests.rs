@@ -3189,7 +3189,12 @@ fn later_same_turn_queue_and_interturn_wall_damage_verify_bombarded_repairs() {
 
 #[test]
 fn consumed_prophet_entering_belief_confirmation_verifies_religion_order() {
-    let found = order("religion", None, Some("BELIEF_WORK_ETHIC,BELIEF_TITHE"), None);
+    let found = order(
+        "religion",
+        None,
+        Some("BELIEF_WORK_ETHIC,BELIEF_TITHE"),
+        None,
+    );
 
     let mut before = frame(62);
     before.prophet_pending = true;

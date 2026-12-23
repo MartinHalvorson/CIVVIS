@@ -12356,7 +12356,10 @@ fn found_religion_waits_for_en_route_prophet_and_allows_on_site_or_confirmation(
     let on_site = translate(&action, &mirror, &state)
         .expect("a Prophet standing on a Holy Site with moves and a Pantheon must emit religion");
     assert_eq!(on_site.kind, "religion");
-    assert_eq!(on_site.verb.as_deref(), Some("BELIEF_WORK_ETHIC,BELIEF_TITHE"));
+    assert_eq!(
+        on_site.verb.as_deref(),
+        Some("BELIEF_WORK_ETHIC,BELIEF_TITHE")
+    );
 
     // After activation consumes the Prophet, the host keeps `prophet_pending`
     // true until the earned-belief confirmation succeeds.
