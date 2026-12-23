@@ -51,6 +51,39 @@ function sameTilePosition(a, b) {
   return a.pos[0] === b.pos[0] && a.pos[1] === b.pos[1];
 }
 
+// A seat's list of tiles grows as it explores, and the engine sends only what
+// is new and what changed (`tiles_added`, where the new ones stand). `list`
+// with a gap at each of those places is as long as the new list and lined up
+// with it.
+function withGaps(list, places) {
+  const out = new Array(list.length + places.length);
+  for (let at = 0, from = 0, gap = 0; at < out.length; at++) {
+    if (places[gap] === at) { gap++; out[at] = undefined; } else out[at] = list[from++];
+  }
+  return out;
+}
+
+// The tiles of `held` in the order of `tiles`, when `tiles` is `held` patched,
+// or null. A tile found since is undefined there. Only `_changedIndices` differ.
+function tilesBefore(held, tiles) {
+  return held && tiles && held === tiles._prevTiles && Array.isArray(tiles._changedIndices)
+    ? tiles._before || held : null;
+}
+
+// The tiles that came into sight or left it. Every part of the page that keeps
+// something by tile asks this of the same two turns.
+let SIGHT_MOVED = null;
+function sightMoved(before, after) {
+  if (SIGHT_MOVED?.before === before && SIGHT_MOVED.after === after) return SIGHT_MOVED.keys;
+  const keys = [];
+  if (before !== after) {
+    for (const tileKey of after) if (!before?.has(tileKey)) keys.push(tileKey);
+    for (const tileKey of before || []) if (!after.has(tileKey)) keys.push(tileKey);
+  }
+  SIGHT_MOVED = {before, after, keys};
+  return keys;
+}
+
 function nextTileIndex(index, before, tiles) {
   if (before && before.length === tiles.length && index.size === tiles.length) {
     if (before === tiles._prevTiles && Array.isArray(tiles._changedIndices)) {
@@ -82,13 +115,13 @@ function fullTileIndex(tiles) {
 
 function territoryChanges(before, tiles, now) {
   const seized = [];
-  if (before && before === tiles._prevTiles && before.length === tiles.length &&
-      Array.isArray(tiles._changedIndices)) {
+  const lined = tilesBefore(before, tiles);
+  if (lined) {
     let aligned = true;
     for (const i of tiles._changedIndices) {
-      const tile = tiles[i], old = before[i];
-      if (tile === old) continue;
-      if (!old || !sameTilePosition(tile, old)) { aligned = false; break; }
+      const tile = tiles[i], old = lined[i];
+      if (tile === old || !old) continue; // Unchanged, or newly surveyed.
+      if (!sameTilePosition(tile, old)) { aligned = false; break; }
       if (old.owner === tile.owner) continue;
       const owner = tile.owner ?? old.owner;
       if (owner != null) seized.push({pos:tile.pos, owner, t0:now});

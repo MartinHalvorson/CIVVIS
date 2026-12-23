@@ -406,12 +406,10 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             });
             let sight_from_tiles = query_value(target, "sight") == Some("tiles");
             let places = BROWSER_TILE_PLACES.take();
-            let (mut o, tile_marks) = crate::obs::with_whole_map_as_text(
-                held_marks,
-                places,
-                sight_from_tiles,
-                || session.state(),
-            );
+            let (mut o, tile_marks) =
+                crate::obs::with_whole_map_as_text(held_marks, places, sight_from_tiles, || {
+                    session.state()
+                });
             if query_value(target, "planet") == Some("1") {
                 if let Some(geometry) = crate::obs::planet_geometry(&session.game) {
                     o["map"]["planet"] = geometry;
@@ -620,22 +618,16 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             SEARCH.with(|held| super::autosearch::route(&mut held.borrow_mut(), &parsed))
         }
 
-        // The page holds this answer's tiles from here on, so they are what the
-        // next turn's patch starts from. The marks left by the view before are
-        // of another list of tiles.
+        // The page draws this answer and keeps the tiles of its last `/state`, so
+        // the marks stay those of that list, whoever is watched from here on.
         ("POST", "/view") => with_session(|session| {
-            let (mut out, marks) =
-                crate::obs::with_whole_map_as_text(None, Vec::new(), false, || {
-                    crate::routes::view(session, &parsed)
-                });
+            let mut out = crate::routes::view(session, &parsed);
             decorate_browser(&mut out);
-            deliver_browser_tiles(current_frame(session), None, &mut out, marks);
             out
         }),
 
         ("POST", "/fog-honest") => with_session(|session| {
             let mut out = crate::routes::fog_honest(session, &parsed);
-            BROWSER_TILE_MARKS.take(); // of a list the page no longer holds
             decorate_browser(&mut out);
             out
         }),

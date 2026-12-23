@@ -520,7 +520,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         if let Some(request) = marks_asked {
             sight_from_tiles &= tile_docs.len() == vis.len();
             let marks: Vec<u64> = tile_docs.iter().map(tile_mark::mark_of).collect();
-            let places: Vec<Pos> = tile_docs.iter().map(|doc| doc.pos).collect();
+            let places: Vec<Pos> = tile_docs.iter().map(|doc| doc.pos.into()).collect();
             let prior_held = request.held;
             let added = prior_held
                 .as_deref()

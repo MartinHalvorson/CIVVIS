@@ -2830,7 +2830,8 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
 
         // Asked for as text, a spectator's whole map is the same bytes the
         // tree would have written. A seated view's is still built as tiles.
-        let (mut document, marked) = with_whole_map_as_text(None, Vec::new(), false, || observe(&game, 0));
+        let (mut document, marked) =
+            with_whole_map_as_text(None, Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
         assert_eq!(marked.marks, marks);
         if let Some(text) = marked.take_text() {
@@ -2848,7 +2849,8 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
         let mut held = marks.clone();
         held[3] ^= 1;
         held[9] ^= 1;
-        let (_, marked) = with_whole_map_as_text(Some(held), Vec::new(), false, || observe(&game, 0));
+        let (_, marked) =
+            with_whole_map_as_text(Some(held), Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
         assert!(marked.take_text().is_none(), "a patch is made of tiles");
         assert_eq!(marked.marks, marks);
@@ -3306,6 +3308,77 @@ fn the_spectator_tile_memo_preserves_documents_and_delta_marks() {
         assert_eq!(tiles.take(i), Value::Null, "unchanged tile {i}");
     }
     assert_eq!(observation_spectator(&game, 0), plain);
+}
+
+/// A seat's list grows on most turns. What is sent then is the tiles found
+/// since and the ones that changed, and a page that writes them round the list
+/// it holds has the whole list.
+#[test]
+fn a_seat_that_finds_land_is_sent_only_what_is_new_or_changed() {
+    let mut game = Game::new_full(2, 24, 16, 62_380, 40, 0, false);
+    // What it has in sight is in its list once it is explored. Known already:
+    // every fourth of those, so what is found falls between them, before the
+    // first and after the last.
+    let sight: Vec<Pos> = game.player_visibility(0).into_iter().collect();
+    let part = |of: usize| sight.iter().skip(of).step_by(4).copied();
+    game.players[0].explored = part(1).collect();
+    let whole = |game: &Game| -> Vec<Value> {
+        let document = observation_player_view(game, 0);
+        document["map"]["tiles"].as_array().unwrap().clone()
+    };
+    let ask = |game: &Game, held: Option<Vec<u64>>, places: Vec<Pos>| {
+        let view = || observation_player_view(game, 0);
+        let (_, marked) = with_whole_map_as_text(held, places, false, view);
+        marked.expect("marked")
+    };
+    let mut page = whole(&game);
+    let mut first = ask(&game, None, Vec::new());
+    assert_eq!(first.take_added(), None, "a page that holds nothing");
+    let (mut marks, mut places) = (first.marks.clone(), first.places.clone());
+    assert_eq!(places.len(), page.len());
+
+    for (turn, found) in [0, 2, 3].into_iter().enumerate() {
+        for place in part(found) {
+            game.players[0].explored.insert(place);
+        }
+        // A tile it knew changes as well.
+        game.map.tiles.get_mut(&places[2]).unwrap().road = 1 + turn as u8;
+        let now = whole(&game);
+        let mut answer = ask(&game, Some(marks.clone()), places.clone());
+        let added = answer.take_added().expect("the list grew");
+        let built = answer.take_built();
+        assert_eq!(added.len(), now.len() - page.len());
+        assert!(!added.is_empty() && built.len() > added.len());
+        assert!(built.len() < now.len(), "{} of {}", built.len(), now.len());
+        // As `adoptTiles` puts it together.
+        let mut held = page.into_iter();
+        let mut next: Vec<Value> = (0..now.len())
+            .map(|at| match added.contains(&at) {
+                true => Value::Null,
+                false => held.next().unwrap(),
+            })
+            .collect();
+        for (at, tile) in built {
+            next[at] = tile;
+        }
+        assert_eq!(next, now);
+        (page, marks, places) = (next, answer.marks.clone(), answer.places.clone());
+    }
+
+    // A list that lost a tile, or holds one the page has not got in its order,
+    // is sent whole; so is one whose places nobody kept.
+    let mut fewer = places.clone();
+    let lost = fewer.remove(4);
+    assert_eq!(tiles_added(&places, places.len(), &fewer), None);
+    assert_eq!(tiles_added(&places, places.len(), &places), None);
+    assert_eq!(tiles_added(&fewer, fewer.len(), &places), Some(vec![4]));
+    assert_eq!(tiles_added(&[], fewer.len(), &places), None);
+    fewer[4] = lost;
+    fewer.swap(0, 1);
+    assert_eq!(tiles_added(&fewer, fewer.len(), &places), None);
+    let mut answer = ask(&game, Some(marks[1..].to_vec()), Vec::new());
+    assert_eq!(answer.take_added(), None);
+    assert_eq!(answer.take_built().len(), page.len());
 }
 
 #[test]
