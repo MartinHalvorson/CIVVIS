@@ -138,6 +138,21 @@ BOX_JS = """(() => {
           wide: document.documentElement.scrollWidth, tall: document.documentElement.scrollHeight};
 })()"""
 
+#: Each row of the standings: its civ's name, the room it has, whether it is cut.
+NAMES_JS = """[...document.querySelectorAll('#playerhud [data-hud-col=civ][data-hud-action=capital]')]
+  .filter(cell => cell.offsetWidth).map(cell => {
+    const name = cell.querySelector('.diplomacy-civ');
+    return {name: name.textContent.trim(), wide: cell.clientWidth, cut: name.scrollWidth > name.clientWidth + 1};
+  })"""
+
+#: The turn box with the standings pulled down to 106 px, the Debugger's one row.
+TURN_BOX_JS = """(() => {
+  document.getElementById('maparea').style.setProperty('--player-hud-height', '106px');
+  const plate = document.querySelector('#playerhud .victory-turn');
+  const ends = selector => { const at = plate.querySelector(selector).getBoundingClientRect(); return [at.top, at.bottom]; };
+  return {room: plate.clientHeight, lists: plate.scrollHeight, age: ends('.turn-era'), turn: ends('.turn-count')};
+})()"""
+
 
 class OnAPhone(first_frame.Drawn):
     """One phone: the page is opened on it once and worked by touch. No engine
@@ -198,6 +213,16 @@ class OnAPhone(first_frame.Drawn):
         # The last one goes by the button that brought it.
         self.assertEqual(self.tap(button), self.before)
 
+    def test_the_standings_name_their_civs(self):
+        button = '.phone-button[data-phone-sheet="players"]'
+        self.assertEqual(self.tap(button)["pressed"], ["players"])
+        rows = self.visits.dev.evaluate(NAMES_JS)
+        self.assertGreaterEqual(len(rows), 2, rows)
+        # Nine letters is Byzantium; a longer one may end in an ellipsis.
+        self.assertEqual([row for row in rows if row["cut"] and len(row["name"]) <= 9], [], "names cut short")
+        self.assertEqual([row for row in rows if row["wide"] < 60], [], "no room for a name")
+        self.assertEqual(self.tap(button), self.before)
+
     def test_the_deck_lies_between_the_bars_and_shares_the_ground(self):
         self.tap('.phone-button[data-phone-sheet="players"]')
         up = self.tap("#paneltoggle")
@@ -218,6 +243,25 @@ class OnItsSide(OnAPhone):
 
 class TheSmallest(OnAPhone):
     phone = (320, 568)
+
+
+class AShortTurnBox(first_frame.Drawn):
+    """The standings can be shorter than what the turn box beside them lists:
+    the AI Debugger's one row, or a panel pulled short. The turn's numeral
+    stood on top of the age there, at every width."""
+
+    def test_the_age_stands_clear_of_the_turn(self):
+        dev = self.visits.dev
+        dev.call("Emulation.setDeviceMetricsOverride",
+                 {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        self.addCleanup(dev.call, "Emulation.clearDeviceMetricsOverride")
+        seen = self.visits.visit()
+        if not (seen["handed"] and seen["drawn"]):
+            raise unittest.SkipTest("the page drew nothing from the live lane's world")
+        box = dev.evaluate(TURN_BOX_JS)
+        self.assertLess(box["room"], box["lists"], f"the box is shorter than its list: {box}")
+        self.assertGreaterEqual(box["age"][1] - box["age"][0], 14, f"the age keeps its line: {box}")
+        self.assertLessEqual(box["age"][1], box["turn"][0] + 1, f"and the turn starts under it: {box}")
 
 
 def tearDownModule():

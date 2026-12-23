@@ -410,7 +410,7 @@ impl AdvancedAi {
             let Item::District { district, pos } = &item else {
                 return None;
             };
-            let gold = g.district_site_yields(*district, *pos).gold;
+            let gold = g.district_yields(*district, *pos).gold;
             Some((item, gold))
         };
         match (offer("commercial_hub"), offer("harbor")) {

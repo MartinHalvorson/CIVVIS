@@ -3262,11 +3262,6 @@
         -5,
         6
       ],
-      "nusantara-reads-the-coast": [
-        -19,
-        1,
-        7
-      ],
       "nusantara-settles-the-shore": [
         -1,
         10,
@@ -5460,7 +5455,6 @@
       "never-an-empty-queue-2": "on",
       "no-city-limit": "off",
       "nuclear-goal-needs-a-launcher": "off",
-      "nusantara-reads-the-coast": "off",
       "nusantara-settles-the-shore": "off",
       "objective-board": "off",
       "one-launch-pad": "off",
@@ -6972,7 +6966,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261223T081635Z-7f96 continuous result was built from clean 0c3ffd859b64dbbe4a507afaae55bb32a0a5d805; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally."
     },
     {
       "path": "docs/gene_screens/2026-12-23-standard-continuous-60000-total-seats-20261223T060705Z-3963.json",
@@ -7019,7 +7014,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261223T060705Z-3963 continuous result was built from clean 0a1054d3e9103f33c967925bb2ea4683f6c829d4. #8755 removed nusantara-reads-the-coast, which it prices: the engine now pays Indonesia's Coast adjacency itself, so the gene would have counted it twice. Its row is history."
     },
     {
       "path": "docs/gene_screens/2026-12-23-standard-continuous-60000-total-seats-20261222T190258Z-c887.json",
@@ -7066,7 +7062,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261222T190258Z-c887 continuous result was built from clean 528d9fbdb0826d5481f03506021136e9210431fc. #8755 removed nusantara-reads-the-coast, which it prices: the engine now pays Indonesia's Coast adjacency itself, so the gene would have counted it twice. Its row is history."
     }
   ],
   "counts": {
