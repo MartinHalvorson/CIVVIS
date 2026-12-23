@@ -138,6 +138,13 @@ SELF_PLAY = pathlib.Path("data/performance/self_play_times.json")
 #: (`tools/path_steps.py --record`).
 PATH = pathlib.Path("data/performance/path_steps.json")
 
+#: Where a turn goes at the controls of Civilization VI, measured from the
+#: games' recordings (`tools/turn_split.py --record`).
+TURN = pathlib.Path("data/performance/turn_split.json")
+
+#: The parts of a turn the page has words for, in the file's order.
+TURN_PARTS = ["others", "orders", "deciding"]
+
 #: The headless benchmark's runs, in the source tree
 #: (`tools/headless_benchmark.py --record`), and the games-per-minute runs
 #: beside them, which are every-core runs of the standard game too.
@@ -621,6 +628,31 @@ def headless(source: pathlib.Path) -> dict | None:
         return None
 
 
+def turn_split(source: pathlib.Path) -> dict | None:
+    """Where a turn goes, for the page: the days and the number of `games` it
+    is measured on, the mean seconds `a_turn` by `TURN_PARTS`, and the same
+    for each of the game's `stretches`, first turn to last. `None` when the
+    revision has no such reading, or one that cannot be drawn."""
+    def seconds(row: dict) -> list[float]:
+        parts = [round(float(part), 3) for part in row["a_turn"]]
+        if len(parts) != len(TURN_PARTS) or min(parts) < 0 or not sum(parts) > 0:
+            raise ValueError("a turn whose parts are not seconds")
+        return parts
+
+    try:
+        taken = json.loads((source / TURN).read_text(encoding="utf-8"))
+        if taken["parts"] != TURN_PARTS:
+            raise ValueError("a reading of other parts")
+        stretches = [{"from": int(row["from"]), "to": int(row["to"]), "games": int(row["games"]), "a_turn": seconds(row)}
+                     for row in taken["stretches"]]
+        if not stretches:
+            return None
+        return {"from": str(taken["from"]), "to": str(taken["to"]), "games": int(taken["games"]),
+                "a_turn": seconds(taken), "stretches": stretches}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def performance(source: pathlib.Path) -> dict | None:
     """The record, or `None` when neither the times, nor a video, nor the
     speedup, nor the computer control games can be read."""
@@ -647,6 +679,9 @@ def performance(source: pathlib.Path) -> dict | None:
     out["path"] = path(source)
     if out["path"] is None:
         print("performance_page: no path readings", file=sys.stderr)
+    out["turn"] = turn_split(source)
+    if out["turn"] is None:
+        print("performance_page: no reading of where a turn goes", file=sys.stderr)
     try:
         taken = json.loads((source / SELF_PLAY).read_text(encoding="utf-8"))
         windows = {key: taken["windows"][key] for key in WINDOWS if taken["windows"].get(key)}
