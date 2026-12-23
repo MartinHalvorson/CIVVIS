@@ -594,6 +594,60 @@ all, because a gradient from a point to itself paints nothing.
 
 The rule, for the next batch: join what is close together, not what is alike.
 
+### Zoomed in, the landmarks were painted again on every frame (2026-12-22)
+
+The ground's bake stops at faces of 2048 pixels. Past that (on a lean page a
+globe of about 870 CSS pixels' radius at this laptop's pixel ratio of 1.25, and
+nearer 360 on a phone at 3) `planetGpuMapBakeLines` answers "zoomed past the
+bake", and the canvas inks every tile on the stage on every frame. Each layer,
+priced by itself on a stage of land with the page's own painters, over an
+empty page:
+
+| layer | graphics ms a frame |
+|---|---|
+| survey grid | +1.0 |
+| coasts | +2.0 |
+| ground wash | +2.3 |
+| borders | +8.9 |
+| landmarks | +104 |
+
+A landmark is a hill, woods, a mine, a district or a deposit with its name: some
+sixty canvas calls each, text among them, inside a clip of its own hex.
+
+**The change** (`web/assets/app_setup.js`, `planetMarkStamper`; lean pages
+only): a tile's landmark is painted once onto a sheet and stamped inside the
+same clip. The pictures are painted again when the key of the GPU globe's own
+marks changes, so a turn paints the few tiles it touched.
+
+| 388 landmarks on a turning stage | graphics ms a frame | frames a second | script ms |
+|---|---|---|---|
+| painted | 109 | 9 | 34 |
+| stamped | 9.8 | 60 | 6.2 |
+
+An empty page is 3 to 6 ms on the same scale. These are the second of two runs
+of each arm: in the first, compiling the shaders and painting the pictures
+are counted too (466 and 17 ms).
+
+- The sheet is a grid of equal squares. The first version had a shelf for every
+  size, as the flags have. Tiles shrink towards the edge of the world, so the
+  sizes cut it up, 289 of the landmarks fitted, and the rest were still painted
+  on the page: 37 ms a frame.
+- When the stage holds more landmarks than the sheet has squares, all of them
+  are made a step smaller. A softer mark costs nothing; one painted by hand on
+  every frame costs a quarter of a millisecond.
+- Under a moving zoom the pictures are stretched or shrunk up to twofold, and
+  made sharp in one frame when it stops. That frame costs what every frame did.
+- Eight seconds after the last zoomed-in frame the sheet's 16 MB go back.
+
+On the crop compared, a stamped landmark is a little softer, most visibly in the
+name of a deposit: 2% of the stage's pixels are more than 16 levels of 255 away,
+0.1% more than 64.
+
+This is a bench page with the real painters and made-up tiles, all of them land.
+A stage with sea on it has fewer landmarks and gains less. Not measured in a
+whole game yet. Next here are the borders; cutting their paths into
+neighbourhoods of 256 pixels did not make them cheaper.
+
 ### Every landmark's shadow was read back from the graphics processor (2026-12-22)
 
 On a lean page the globe's landmarks are painted onto a canvas kept in memory

@@ -23440,6 +23440,7 @@ function drawPlanetStrategicTerrain(cells, visible, spectator) {
   const campSet = new Set(state.camps.map(key));
   const cityTiles = new Set(state.cities.map(c => key(c.pos)));
   const districtBuildings = districtBuildingsByTile();
+  const stamp = typeof planetMarkStamper === "function" ? planetMarkStamper(cells, visible, spectator) : null; // app_setup.js, lean pages
 
   for (const entry of cells) {
     const {tile: t} = entry;
@@ -23449,6 +23450,7 @@ function drawPlanetStrategicTerrain(cells, visible, spectator) {
       if (placement) drawPlanetNaturalWonder(placement, visible, spectator);
       continue;
     }
+    if (stamp) { stamp(entry, tileKey); continue; }
     withPlanetStrategicCell(entry, visible, spectator, () =>
       drawPlanetStrategicMark(t, tileKey, cityTiles, campSet, districtBuildings));
   }
