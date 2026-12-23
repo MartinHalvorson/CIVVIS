@@ -26,7 +26,7 @@ Castles, so a rival holding Castles is always one step from Renaissance walls.
 
 ### Breakers (bombard strength vs the walled City Center)
 
-A siege shot does `30·e^((B − C)/25)` to the walls, where C is the walled
+A siege shot does `29.5·1.04^(B − C)` to the walls, where C is the walled
 City Center strength (strongest unit − 10, +3 per wall level, +3 Palace).
 Two guns empty a pool in six turns when one shot does at least pool/12.
 

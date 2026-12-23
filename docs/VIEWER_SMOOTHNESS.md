@@ -887,6 +887,70 @@ and compared: all 881 are the same to the last bit, at 64 and at 128 pixels.
 `PLANET_GPU_MARK_UNREAD` must not be read by one, or tiles will show each
 other's picture. `beta/globe_patches_test.py` looks for that.
 
+### Every page stamps its cities (2026-12-23)
+
+A city on the globe is a glow, a disc, a skyline, a gate, a pennant and a ring.
+A lean page has stamped them from a sheet since 2026-12-14; every other page
+painted them on every frame. 55 cities on a turning globe, by the page's own
+painter, 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a bench page,
+each arm twice in a run, four runs, two with the arms in each order (the first
+two from before a city-state's badge was painted through, below):
+
+| arm | graphics ms a frame over an empty page | script ms |
+|---|---|---|
+| painted each frame | +13.2, +12.2, +9.3, +8.4 | 2.2 to 2.6 |
+| **stamped** (`cityBadgeStamp`, app_setup.js) | -0.8, +1.2, +1.0, +0.7 | 1.1 to 1.5 |
+
+As with the flags, a lean page's pictures would not do, so these are 1.8 times
+finer. How far each way is from the same badges painted at three or four times
+the resolution and averaged down (mean difference of 255):
+
+| pixels to one, badge radius | painted | a lean page's | as shipped |
+|---|---|---|---|
+| 1, 5.5 / 8 / 10.5 px | 3.2 / 3.4 / 3.6 | 7.8 / 9.2 / 9.0 | 3.3 / 2.8 / 2.9 |
+| 1.25 | 3.4 / 3.6 / 3.0 | 8.1 / 8.1 / 7.3 | 3.7 / 3.2 / 2.7 |
+| 2 | 3.5 / 2.2 / 2.1 | 8.6 / 7.4 / 6.6 | 2.8 / 2.7 / 2.5 |
+
+A city-state's badge is drawn through (.64). The lean sheet held it solid and
+faded the stamp, and its skyline came out greyer than a painted one, whose
+shapes each let some of the last through. It is now painted through into its
+picture, on lean pages as well, and stamped as it is.
+
+The sheet is 1,024 pixels a side (4 MB); forty kinds of the largest badge, at two
+pixels to one, stand on it together. The minimap of a page that is not lean
+paints its own as before, and `?fx=full` paints all of them. Not measured: a
+whole game on the site.
+
+### A nameplate's glow is blurred once (2026-12-22)
+
+On a page that is not lean each major city's plate has a soft glow of its
+owner's colour. It was two canvas shadows with a blur of 7, one under the
+plate's fill and one under its outline, made again on every frame. A blurred
+shadow is about half a millisecond of the graphics process here, and the page's
+own clock does not show it.
+
+Sixteen plates, four of them of city-states (which have no glow), by the page's
+own painter, 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a bench page,
+each arm twice in a run, over three runs:
+
+| arm | graphics ms a frame over an empty page |
+|---|---|
+| blurred each frame | +18.8, +13.5 and +12.9 |
+| **stamped (`cityPlateGlow`, app_setup.js)** | +5.4 and +6.0 |
+| no glow at all | +4.5 |
+
+The two shadows, and nothing of the plate, are kept on a small canvas and
+stamped where they fell. The plate, its lines and its letters are still drawn on
+the page, so nothing sharp is ever resampled. Of 165,000 to 820,000 inked pixels
+at four zooms and at 1, 1.25 and 2 device pixels to one, ten in all are more than
+4 levels of 255 from the page's own, the worst by 24. A glow serves a range of
+6% of scale, so a zoom makes one in some thirty frames and not one a frame. A
+flat map turned under its camera is still blurred by the page.
+
+Left: the yield icons cast one blurred shadow a group (`drawYieldPlate`) when
+they are shown, which is not the default. The rule: no `shadowBlur` on the page's
+canvas in anything drawn every frame. Not measured: a whole game on the site.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not
@@ -2378,6 +2442,46 @@ these were tried or worked out, and left out:
 `beta/globe_patches_test.py` turns a globe of 900 tiles through 400 random turns
 and flicks, and asks each time that every tile on this side is as it is now.
 
+## "Watch as" waited for ground nobody had seen yet (2026-12-23)
+
+Of all the controls on the page, each clicked once at quarter speed, "Watch as"
+took longest to answer: up to half a second. The click painted everything the
+other view would need before it showed anything: the lines on all the ground on
+the stage (60 to 190 ms), the pictures of the terrain's marks (70 to 100), and,
+zoomed in, every city's name at a new size (160).
+
+- The ground there is now stands in while the other view's is painted beside
+  it, as it does in a zoom (`standsIn`, `planetGpuMapBakeLines`). Terrain, sight,
+  units, names of empires and the standings are the new view's in the first
+  picture; some border lines follow in the next few. Zoomed in, the faces stand
+  in for the squares.
+- The sheet of marks is no longer thrown away. What a mark is painted from does
+  not name the viewer, and 160 of a seat's 180 pictures were there already.
+- City names get the allowance they have in a zoom: a few in the first picture,
+  twice as many in each one after.
+- A turn that comes meanwhile has all of it finished for its own frame. And only
+  "Watch as" does this: two people who take turns at one screen are never shown
+  each other's lines.
+
+Matched pairs on pages served from disk, `fx=lean`, quarter speed, the game
+paused, seven clicks a visit; the longest task after a click:
+
+| | before | after | shorter in |
+|---|---|---|---|
+| 1366x768, world 8, middle of all | 265 ms | 182 ms | 33 of 35 |
+| 1920x1080, world 5150, middle of all | 315 ms | 155 ms | 35 of 35 |
+| 1920x1080, the slowest seat | 471 ms | 225 ms | 5 of 5 |
+
+The last line is there 0.2 to 0.7 s after the click, where all of it took 0.1 to
+0.5 s before. On a fast computer it is all in the first picture still. The
+finished stage was compared with one painted from nothing in 21 views: at most 54
+pixels of 1.2 million differ by more than 24 levels, where a border's path is
+smoothed as a whole or in parts.
+
+Painting only the quarters of a face that show, to do less of it, was tried
+first and was no faster: what a face costs goes by its tiles. A border's cost is
+its three strokes; round ends and joins are a tenth of it.
+
 ## The swapped chart is drawn by the graphics processor (2026-12-23)
 
 "Swap maps" lays the world out as a sheet and puts the globe in the corner. The
@@ -2417,6 +2521,118 @@ under a moving camera the ground differs from one painted from nothing in at mos
 28 pixels of half a million, on the sheet and back on the globe.
 
 `beta/globe_chart_test.py` holds each question to the canvas's own projection.
+
+## Without a graphics processor (2026-12-23)
+
+A browser without graphics acceleration (a virtual machine, a remote desktop, a
+driver Chrome refuses) is given no WebGL, or one the processor plays. The page
+refuses that one, rightly: it took 850 ms of processor time a frame. Such a page
+drew the globe on its canvas, some 1,700 tiles filled, washed and stroked again on
+every frame, and the globe turns on every frame.
+
+The graphics processor's path needs little of a graphics processor: the ground is
+painted once, on the six squares of a cube, and each pixel looks up which tile it is
+on, that tile's colour, and the ink over it. So `planetSoftGl` keeps the squares in
+memory, handed over by the same calls from the same painting, and `planetSoftFill`
+does for each pixel what the ground's shaders do, in whole numbers, two channels at
+a time. The minimap's ground is looked up the same way.
+
+- Toward the globe's edge a pixel covers several texels, and one of them made
+  borders a row of dots. There it reads a copy at half or a quarter of the size.
+- What the canvas costs goes by tiles, and this by pixels. The home globe always
+  shows about 1,670 tiles. "Watch as" shows 200 to 900 on bare parchment, and
+  looked up it took 187 ms a turn where the canvas took 158. So a view of fewer
+  than 1,000 known tiles is the canvas's still, and so is one closer than the
+  largest square (1,536 texels a side) serves.
+- On a large screen the looking up is most of what is left: 45 ms a picture at
+  2560×1440 on this machine, before any slowing.
+- Each unit's flag is kept on a small canvas of its own, since one large sheet is
+  slow to copy from without a graphics processor.
+- A huge world keeps its own path, and `?map=canvas` still draws everything on the
+  canvas, to compare with.
+
+Chrome with `--disable-gpu` on a busy M5 Max, one game from turn 40 to 110 at top
+speed, old and new page by turns, the middle of 2 to 4 rounds. "Quarter speed"
+slows the page's own thread and not the engine's:
+
+| pictures a second, and page work a turn | before | after |
+|---|---|---|
+| home globe, 1366×768, quarter speed | 8.9, 113 ms | 13.6, 74 ms |
+| home globe, 1920×1080, quarter speed | 3.2, 309 ms | 5.7, 174 ms |
+| home globe, 2560×1440, quarter speed | 2.2, 446 ms | 2.9, 350 ms |
+| a closer globe, 1366×768, quarter speed | 3.4, 288 ms | 5.6, 177 ms |
+| "Swap maps", 1366×768, quarter speed | 7.1, 142 ms | 10.6, 94 ms |
+| "Watch as", 1366×768, quarter speed | 9.2, 110 ms | 10.0, 98 ms |
+| home globe, 1920×1080, full speed | 20.5, 84 ms | 40.9, 56 ms |
+| home globe, 1440×900 at two pixels a point, full effects, full speed | 7.3, 134 ms | 11.9, 88 ms |
+
+The home globe, the swapped chart, a lens, a closer globe and the minimap were
+compared by eye in one held world, drawn by the canvas, by this and by a graphics
+processor: this one and the graphics processor's look the same.
+
+Tried and left: software WebGL (above); one path for all tiles of a colour; marking
+which texels have no ink; working out every eighth pixel and stepping between (a
+tenth of the time saved, some pixels wrong); signed instead of unsigned arrays.
+
+`beta/globe_soft_test.py` holds each pixel to the shader's arithmetic done one float
+at a time, and the squares to what was handed over.
+## A panel's edge restyled the page (2026-12-23)
+
+Every button of a playing game was pressed on a page held to quarter speed (172 of
+them). Hiding the deck took 260 ms to show, a player's cities 200, folding the turn
+box 150. Two things stood behind all of them.
+
+**The next turn cut in.** A press is answered in its own task, and the browser then
+draws. But a turn that was ready was drawn first in that same frame, 50 to 60 ms of
+it, so the answer waited for a turn nobody had asked for. `specFrame` now leaves the
+picture after a press, a click or a key to the answer, and the turn has the one after.
+Never two in a row, so a held key cannot keep the turns away.
+
+**A dragged edge waited for turns too.** A hand on the camera has had the thread
+since 2026-12-22, with turns taking a third of the time at most. A pressed pointer
+that moves anywhere on the page now has the same: a panel's edge, a column's divider,
+a slider. And a move of a panel's edge painted the map twice, once for its new box and
+once for its new middle; it is painted once.
+
+**One measurement restyled 700 elements.** The script writes where the map and the
+panels stand as custom properties on `#maparea`, which holds everything. Custom
+properties are inherited, so one write restyled every element in it, whether it read
+the property or not: 14 to 22 ms, and one press wrote, measured and wrote again up to
+eight times. They are now declared as not inherited (`@property`), and the children of
+the five elements whose children read them ask for them (`inherit`). 700 restyled
+elements are 36, and a write is 2 ms. The standings' own five are the same: 425 are 8
+to 30.
+
+| from the press to the picture that shows it, 1366×768, quarter speed, 6 presses each | before | after |
+|---|---|---|
+| hide the deck | 260 ms | 192 ms |
+| list a player's cities | 204 ms | 108 ms |
+| fold the turn box | 148 ms | 88 ms |
+| open a dossier | 140 ms | 72 ms |
+| swap the maps | 92 ms | 68 ms |
+| hide the victory tracker | 72 ms | 36 ms |
+| eight buttons, the mean | 127 ms | 79 ms |
+
+| pictures a second while dragging, 3 drags of 2 s each | before | after |
+|---|---|---|
+| the standings' bottom edge | 8.9 | 14.4 |
+| a divider between two columns | 30.7 | 46.4 |
+| the victory tracker's edge | 38.0 | 46.1 |
+| the command deck's edge | 6.9 | 8.2 |
+
+- In a trace a style pass forced by a measurement is counted inside "Layout", with
+  the few boxes that moved beside it: "6 objects, 25 ms" was 700 elements restyled.
+  Look at `UpdateLayoutTree`'s `elementCount`.
+- Declaring the properties again on the panels, to stop them there, works for some
+  and not for others, and not for the same ones each time.
+- Every element's box was compared, old page and new at one held turn, in 66
+  arrangements (six window sizes; panels hidden, folded and swapped; the map area
+  editor; each full screen; a player's own frame): none differs.
+- What is left of hiding the deck is fitting its type to the new width, 40 ms, and
+  laying the standings out. A dragged deck does that for every picture.
+
+`beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
+every such property up in the page: one the rule does not reach fails there.
 
 ## A phone opens on the map (2026-12-22)
 

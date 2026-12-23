@@ -20,8 +20,9 @@
 //! clocks (`fitted_for`).
 
 use super::clock_model::{
-    LATEST_START_ERA, LONGER_TURN_LIMIT, MAP_SIZES_LARGER, MAP_SIZES_SMALLER,
-    MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES, MODELS, SHORTER_TURN_LIMIT, TABLES,
+    LATEST_START_ERA, LONGER_TURN_LIMIT, MAP_SIZES_LARGER, MAP_SIZES_SMALLER, MERCY_RULE,
+    MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES, MODELS, MOST_VICTORIES_NEEDED,
+    OWN_SETTINGS_TOGETHER, SHORTER_TURN_LIMIT, TABLES, TEAMS,
 };
 use super::{
     empire_yields, grown_turns, growth_origin, VictoryEstimate, VictoryTarget, MAX_CLOCK_TURNS,
@@ -1226,15 +1227,21 @@ pub(super) fn turns_left(
 /// its speed's own turn limit (the readings count on that clock) and on the
 /// map size its number of majors is dealt by default.
 ///
-/// The last three are a player's own to set, and each is waived as far as
-/// games the engine played with it set otherwise, which the fit never saw,
-/// read closer by the fitted clocks than by the forecaster's: an era up to
+/// All but a seat's own difficulty are a player's own to set, and each is
+/// waived as far as games the engine played with it set otherwise, which
+/// the fit never saw, read closer by the fitted clocks than by the
+/// forecaster's. The board's three first: an era up to
 /// [`LATEST_START_ERA`], a turn limit past the speed's own
 /// ([`LONGER_TURN_LIMIT`]) or short of it ([`SHORTER_TURN_LIMIT`]), a map
 /// [`MAP_SIZES_SMALLER`] sizes smaller or [`MAP_SIZES_LARGER`] larger
-/// (`docs/eval/2026-12-23-victory-clock-live-games.md`). One of the three
-/// at a time, as those games were played, and in the engine's own games
-/// only: no mirrored game was recorded with any of them.
+/// (`docs/eval/2026-12-23-victory-clock-live-games.md`). As many of the
+/// three at once as games played with them together read closer
+/// ([`OWN_SETTINGS_TOGETHER`]). Then the rules: victory types needed up to
+/// [`MOST_VICTORIES_NEEDED`], or teams ([`TEAMS`]), either of them on a
+/// board set up as recorded, which is how those games were played. A game
+/// under the Mercy Rule is its stock twin cut short, whatever else it is,
+/// and is read as the twin is ([`MERCY_RULE`]). All of it in the engine's
+/// own games only: no mirrored game was recorded with any of them.
 fn stock_setup(g: &Game) -> bool {
     let limit = g.game_speed.turn_limit();
     let sizes = &crate::setup::CIV6_MAP_SIZES;
@@ -1267,11 +1274,15 @@ fn stock_setup(g: &Game) -> bool {
     ];
     let set = own.iter().filter(|(set, _)| *set).count();
     let carried = own.iter().all(|(set, carried)| !set || *carried);
-    (set == 0 || (set == 1 && carried && !is_mirror(g)))
-        && g.required_victory_types <= 1
-        && g.mercy_rule.is_none()
+    let needed = g.effective_required_victories();
+    let teams = g.players.iter().any(|p| p.team.is_some());
+    let rules = usize::from(needed > 1) + usize::from(teams);
+    let rules_carried = needed <= MOST_VICTORIES_NEEDED && (!teams || TEAMS);
+    let engines_own = !is_mirror(g);
+    (set == 0 || (set <= OWN_SETTINGS_TOGETHER && carried && engines_own && rules == 0))
+        && (rules == 0 || (rules == 1 && rules_carried && engines_own))
+        && (g.mercy_rule.is_none() || (MERCY_RULE && engines_own))
         && g.seat_cheat_levels.is_empty()
-        && g.players.iter().all(|p| p.team.is_none())
 }
 
 /// Whether the fitted clocks speak for this game: one set up as the recorded

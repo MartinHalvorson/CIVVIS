@@ -556,6 +556,11 @@ pub(crate) use city_states::CachedCityStateTypes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// The generals and admirals of a live board. See `game/great_commanders.rs`.
+mod great_commanders;
+pub use great_commanders::{GreatCommander, Leads};
+/// Leaders' own Combat Strength. See `game/leader_combat.rs`.
+mod leader_combat;
 pub use combat_forecast::CombatForecast;
 /// Combat ledger: units each player killed and lost in combat, civilians it
 /// took and lost. See `game/combat_ledger.rs`.
@@ -1194,14 +1199,79 @@ const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
 /// after it expires the Scout goes back to looking for a new target.
 const BARBARIAN_SCOUT_ALERT_TURNS: u32 = 15;
 
+/// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
+/// point lost. The host's preview prints the whole number (0 at 95, 1 at 94 and
+/// at 85, 2 at 84) and strikes with the fraction: over 2,120 live previews the
+/// damage it names is this formula's to the point in 93%, and in 83% with the
+/// printed number (`docs/FIDELITY.md`, "The host's blow").
+#[inline]
+pub fn wounded_penalty(hp: i32) -> f64 {
+    f64::from(100 - hp.clamp(0, 100)) / 10.0
+}
+
 pub fn effective_strength(base: f64, hp: i32) -> f64 {
-    let wounded_penalty = (10.0 - hp.clamp(0, 100) as f64 / 10.0).round();
-    (base - wounded_penalty).max(0.0)
+    (base - wounded_penalty(hp)).max(0.0)
+}
+
+/// What the host rolls for a blow between equals: a whole number, each of
+/// [`BLOW_FACES`] equally likely from [`BLOW_LOW`] up, so 24 to 35 and never 36
+/// (shipped `COMBAT_BASE_DAMAGE` 24, `COMBAT_MAX_EXTRA_DAMAGE` 12). Of 1,154
+/// live blows brought to even strengths each face came up 77 to 106 times and
+/// 36 five times.
+pub const BLOW_LOW: f64 = 24.0;
+pub const BLOW_FACES: u32 = 12;
+/// The highest face, and the mean of them all.
+pub const BLOW_HIGH: f64 = 35.0;
+pub const BLOW_MEAN: f64 = 29.5;
+/// The lowest and the highest blow as shares of the mean one.
+pub const BLOW_LOW_SHARE: f64 = BLOW_LOW / BLOW_MEAN;
+pub const BLOW_HIGH_SHARE: f64 = BLOW_HIGH / BLOW_MEAN;
+/// The natural logarithm of 1.04: a point of strength is 4% more damage,
+/// compounding (shipped `COMBAT_POWER_SCALING` 0.04).
+const LN_BLOW_STEP: f64 = 0.039_220_713_153_281_33;
+
+/// How much harder than an even blow one lands at these strengths.
+#[inline]
+pub fn blow_scale(att: f64, def: f64) -> f64 {
+    ((att - def) * LN_BLOW_STEP).exp()
+}
+
+/// The mean blow, before any rounding or clamp.
+#[inline]
+pub fn blow_centre(att: f64, def: f64) -> f64 {
+    BLOW_MEAN * blow_scale(att, def)
+}
+
+/// One roll of the blow's die.
+#[inline]
+fn blow_roll(rng: &mut Rng) -> f64 {
+    BLOW_LOW
+        + rng
+            .uniform(0.0, f64::from(BLOW_FACES))
+            .floor()
+            .min(BLOW_HIGH - BLOW_LOW)
 }
 
 pub fn damage(att: f64, def: f64, rng: &mut Rng) -> i32 {
-    let d = 30.0 * ((att - def) / 25.0).exp() * rng.uniform(0.8, 1.2);
+    let d = blow_scale(att, def) * blow_roll(rng);
     (d.round() as i32).clamp(1, 100)
+}
+
+/// The damage each side of a melee exchange really takes, `(to the defender,
+/// to the attacker)`: one that would kill both kills one. The side carried
+/// further past its last hit point dies and the other stands on 1. All 12 live
+/// previews of such an exchange say so, and after a live melee kill the other
+/// side stood on exactly 1 in 24 fights and on 2, 3 or 5 in 9. No tie has been
+/// seen; one goes to the defender here.
+pub fn settle_melee(dealt: i32, defender_hp: i32, taken: i32, attacker_hp: i32) -> (i32, i32) {
+    let (past_defender, past_attacker) = (dealt - defender_hp, taken - attacker_hp);
+    if past_defender < 0 || past_attacker < 0 {
+        (dealt, taken)
+    } else if past_defender > past_attacker {
+        (dealt, attacker_hp - 1)
+    } else {
+        (defender_hp - 1, taken)
+    }
 }
 
 /// The most one blow takes from a city: its whole health. A unit has 100
@@ -1225,16 +1295,16 @@ pub const MILITARY_TREASURY_SHARE: f64 = 0.0835;
 /// [`damage`] for a blow on a city: the same roll and the same draw, capped
 /// at [`CITY_BLOW_CAP`] instead of a unit's 100.
 pub fn damage_to_city(att: f64, def: f64, rng: &mut Rng) -> i32 {
-    let d = 30.0 * ((att - def) / 25.0).exp() * rng.uniform(0.8, 1.2);
+    let d = blow_scale(att, def) * blow_roll(rng);
     (d.round() as i32).clamp(1, CITY_BLOW_CAP)
 }
 
-/// [`damage`] with its uniform factor taken at its mean: the blow a
+/// [`damage`] with its roll taken at its mean: the blow a
 /// controller should expect without consuming the game RNG or rounding to a
 /// particular roll. Stated here, beside the roll it is the centre of, so the
 /// two cannot drift.
 pub fn expected_damage(att: f64, def: f64) -> f64 {
-    (30.0 * ((att - def) / 25.0).exp()).clamp(1.0, 100.0)
+    blow_centre(att, def).clamp(1.0, 100.0)
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
@@ -10463,6 +10533,10 @@ pub struct GameOptions {
     /// it, sink Builder charges and Great Engineers into it, and are then
     /// turned away from it by `AdvancedAi::rival_leaves_the_statue` (200 to
     /// 2,700 Production left in it per chair per game, 2026-12-17).
+    ///
+    /// The same seats answer Aid Requests as the live field does: most they
+    /// leave alone, and none gets their Gold at the finish line
+    /// (`Game::leaves_the_aid_request`, [`Game::sends_no_aid_gift`]).
     pub ai_leaves_the_statue: bool,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
@@ -11099,6 +11173,10 @@ pub struct HostMirror {
     /// the host type separate preserves identity without claiming their rules
     /// have been folded into the modeled civilization.
     pub observed_leader_types: Arc<BTreeMap<usize, String>>,
+    /// The Great Generals, Great Admirals and Comandante Generals the host
+    /// shows this seat, which help the units beside them. Empty in native
+    /// games, where a Great Person is used the turn it is recruited.
+    pub great_commanders: Arc<Vec<GreatCommander>>,
     /// Host-to-model yield corrections for mirrored empires. Native games leave
     /// this empty. A correction, rather than an absolute replacement, preserves
     /// counterfactual deltas when the AI evaluates a policy or build on a clone.
@@ -12316,6 +12394,8 @@ struct GameSer {
     observed_tile_yield_adjustments: Vec<(Pos, crate::rules::Yields)>,
     #[serde(default)]
     observed_route_posts: Vec<((u32, u32), (i64, i64))>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    great_commanders: Vec<GreatCommander>,
     #[serde(default)]
     observed_great_work_housing: Option<BTreeMap<u32, BTreeMap<String, usize>>>,
     #[serde(default)]
@@ -12618,6 +12698,7 @@ impl From<GameSer> for Game {
                     s.observed_tile_yield_adjustments.into_iter().collect(),
                 ),
                 observed_route_posts: Arc::new(s.observed_route_posts.into_iter().collect()),
+                great_commanders: Arc::new(s.great_commanders),
                 observed_great_work_housing: s.observed_great_work_housing.map(Arc::new),
                 observed_route_yields: Arc::new(s.observed_route_yields.into_iter().collect()),
                 observed_incoming_route_deltas: Arc::new(s.observed_incoming_route_deltas),
@@ -12880,6 +12961,7 @@ impl From<Game> for GameSer {
             )
             .into_iter()
             .collect(),
+            great_commanders: Arc::unwrap_or_clone(host.great_commanders),
             observed_route_posts: Arc::unwrap_or_clone(host.observed_route_posts)
                 .into_iter()
                 .collect(),
@@ -13454,6 +13536,7 @@ impl Game {
                 observed_city_housing_adjustments: Arc::new(BTreeMap::new()),
                 observed_tile_yield_adjustments: Arc::new(BTreeMap::new()),
                 observed_route_posts: Arc::new(BTreeMap::new()),
+                great_commanders: Arc::new(Vec::new()),
                 observed_great_work_housing: None.map(Arc::new),
                 observed_route_yields: Arc::new(BTreeMap::new()),
                 observed_incoming_route_deltas: Arc::new(BTreeMap::new()),
@@ -17141,7 +17224,7 @@ impl Game {
             return embarked
                 + self.unit_formation_bonus(u)
                 + if defending {
-                    self.governor_unit_defense_bonus(u)
+                    self.ground_strength(u, u.pos)
                 } else {
                     0.0
                 };
@@ -17184,8 +17267,10 @@ impl Game {
             if u.kind == dnames.gdr {
                 s += self.tree_effect(u.owner, dnames.gdr_armor);
             }
-            if !owner.governor_roster.is_empty() {
-                s += self.governor_unit_defense_bonus(u);
+            s += self.ground_strength(u, u.pos);
+            // `ADJUST_PER_LUXURY_ATTACK_MODIFIER`: Montezuma's is for attacks.
+            if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
+                s -= self.empire_luxuries(u.owner) as f64;
             }
             s += 3.0 * u.fortify_turns.clamp(0, 2) as f64;
             if !u.promotions.is_empty() && !power.defend_promo_slot.is_empty() {
@@ -17210,7 +17295,7 @@ impl Game {
                         let tile = &self.map.tiles.values().as_slice()[idx];
                         if sums[1] != 0.0
                             && (self.city_by_pos.get_index(idx).is_some()
-                                || tile.district.is_some())
+                                || (tile.district.is_some() && !tile.pillaged))
                         {
                             s += sums[1];
                         }

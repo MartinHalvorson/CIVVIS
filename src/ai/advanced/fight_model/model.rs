@@ -4,7 +4,8 @@
 //! from the engine's own arithmetic once; from then on a turn costs
 //! microseconds instead of a board clone.
 
-use super::dice::{effective_strength, mean_damage};
+use super::dice::{blow_scale, effective_strength, mean_damage};
+use crate::game::BLOW_FACES;
 
 pub const NO_TILE: u16 = u16::MAX;
 pub const NO_UNIT: u16 = u16::MAX;
@@ -327,22 +328,28 @@ impl<'b> Sim<'b> {
     /// leaves every other unit's rolls alone, so two variants compare on the
     /// same luck.
     #[inline]
-    fn roll(&mut self, unit: usize) -> f32 {
+    fn chance(&mut self, unit: usize) -> f32 {
         self.draws[unit] = self.draws[unit].wrapping_add(1);
         let key = self.seed ^ ((unit as u64) << 40) ^ (self.draws[unit] as u64 & 0xff_ffff);
-        0.8 + 0.4 * ((mix(key) >> 40) as f32 / 16_777_216.0)
+        (mix(key) >> 40) as f32 / 16_777_216.0
+    }
+
+    /// One face of the blow's die, 24 to 35 (`game::damage`).
+    #[inline]
+    fn roll(&mut self, unit: usize) -> f32 {
+        crate::game::BLOW_LOW as f32 + (self.chance(unit) * BLOW_FACES as f32).floor()
     }
 
     #[inline]
     fn damage(&mut self, att: f32, def: f32, unit: usize) -> i16 {
-        let rolled = 30.0 * ((att - def) / 25.0).exp() * self.roll(unit);
+        let rolled = blow_scale(att, def) * self.roll(unit);
         (rolled.round() as i32).clamp(1, 100) as i16
     }
 
     /// `damage_to_city`: a blow on a city runs to its whole health.
     #[inline]
     fn damage_to_city(&mut self, att: f32, def: f32, unit: usize) -> i16 {
-        let rolled = 30.0 * ((att - def) / 25.0).exp() * self.roll(unit);
+        let rolled = blow_scale(att, def) * self.roll(unit);
         (rolled.round() as i32).clamp(1, crate::game::CITY_BLOW_CAP) as i16
     }
 
@@ -558,8 +565,14 @@ impl<'b> Sim<'b> {
         let (att, def) = self.melee_strengths(i, j);
         let out = self.damage(att, def, i);
         let back = self.damage(def, att, i);
-        self.s.units[j].hp -= out;
-        self.s.units[i].hp -= back;
+        let (out, back) = crate::game::settle_melee(
+            i32::from(out),
+            i32::from(self.s.units[j].hp),
+            i32::from(back),
+            i32::from(self.s.units[i].hp),
+        );
+        self.s.units[j].hp -= out as i16;
+        self.s.units[i].hp -= back as i16;
         self.spend_attack(i);
         let target = self.s.units[j].tile;
         let dead = self.s.units[j].hp <= 0;
@@ -1182,7 +1195,7 @@ impl<'b> Sim<'b> {
         // same first roll even when there is nothing in reach.
         if me.side == THEIRS
             && self.w.enemy_aggression < 1.0
-            && (self.roll(i) - 0.8) / 0.4 >= self.w.enemy_aggression
+            && self.chance(i) >= self.w.enemy_aggression
         {
             return;
         }

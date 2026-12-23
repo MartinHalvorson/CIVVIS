@@ -128,6 +128,24 @@ def rust(record):
         written = ("true" if value else "false") if kept == "bool" else str(int(value))
         lines += [f"/// {line}" for line in setup]
         lines += [f"pub(super) static {name}: {kept} = {written};", ""]
+    lines += ["/// The most victory types a game can ask of its winner and the fit still speak",
+              "/// for it: one in every recorded game, more as far as games played so read",
+              "/// closer by it.",
+              f"pub(super) static MOST_VICTORIES_NEEDED: usize = {max(1, int(carried.get('required_victories', 1)))};",
+              "",
+              "/// Whether the fit speaks for a game of teams.",
+              f"pub(super) static TEAMS: bool = {'true' if carried.get('teams') else 'false'};",
+              "",
+              "/// Whether it speaks for a game under the Mercy Rule: one is its stock twin cut",
+              "/// short, so it does once games played both ways bore that out.",
+              "pub(super) static MERCY_RULE: bool = "
+              f"{'true' if record.get('setups', {}).get('mercy_rule', {}).get('carried') else 'false'};",
+              ""]
+    at_once = record.get("setups", {}).get("together", {}).get("carried", 1)
+    lines += ["/// How many of those a game can have at once and the fit still speak for it:",
+              "/// games played with two or three together, each carried alone, read closer by",
+              "/// it that many at a time.",
+              f"pub(super) static OWN_SETTINGS_TOGETHER: usize = {int(at_once)};", ""]
     lines += table("MODELS", record["models"]) + [""]
     lines += table("MIRROR_MODELS", mirror["models"])
     return "\n".join(lines) + "\n"

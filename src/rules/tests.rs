@@ -430,9 +430,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // invented flat yield in every city no longer do.
     // 2026-12-23: seven more join, and five who were there leave what they
     // ship in one city (`keeps`): Tesla and Roebling had hurried a Wonder.
+    // 2026-12-23: seven civilizations lose an invented flat Combat Strength,
+    // and the AI's own is 1 at King, 2 at Emperor and 3 at Immortal, as the
+    // host's combat previews name it.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:0179b6c7ad5caf8d"
+        "fnv1a64:e67e5876e76ef077"
     );
 }
 

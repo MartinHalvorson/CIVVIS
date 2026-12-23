@@ -2888,3 +2888,52 @@ The engine before this change measures **17,734 decisions /
 `0x79e8_1c79_2c4e_3c2a`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v60 (2026-12-23) — leaders' own trade routes
+
+A rules addition, `src/game/trade_routes/leader_routes.rs`: ten leaders and
+civilizations are paid for routes as the shipped `TraitModifiers` rows say
+(`docs/FIDELITY.md`, "Leaders' own trade routes"). City yields are shared by
+every controller, the anchor's `AdvancedAi::legacy()` included. Egypt plays in
+all five anchor profiles, and Cleopatra now has 4 Gold from each route abroad.
+None of the other civilizations in them has a new rule: with hers alone taken
+out, the old pin holds.
+
+The engine before this change measures **17,735 decisions /
+`0x79e8_1c79_2c4e_3c2a`**. The corrected engine measures **18,044 decisions /
+`0x9243_c7b9_7f6f_4131`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v61 (2026-12-23) — combat strengths match the host's previews
+
+A rules correction in the shared combat code (`src/game/leader_combat.rs`,
+`matchup_bonus`, `unit_ranged_strength`, `wounded_penalty`), measured on 6,603
+logged strikes (`docs/FIDELITY.md`, "What the host's combat previews say").
+Every controller fights by it, the anchor's `AdvancedAi::legacy()` included:
+wounds round halves down, promotions that name only an opponent count on
+defense, Diplomatic Visibility counts between major civilizations only, and
+city-states' units have nothing for Envoys. Leaders' own traits replace the
+flat strength seven civilizations carried.
+
+The engine before this change measures **18,044 decisions /
+`0x9243_c7b9_7f6f_4131`**. The corrected engine measures **17,749 decisions /
+`0x61e8_0d74_61ad_017b`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v75 (2026-12-23) — a blow is the host's
+
+A rules correction in the shared combat code (`src/game.rs`: `blow_scale`,
+`damage`, `wounded_penalty`, `settle_melee`), measured on the same logs
+(`docs/FIDELITY.md`, "The host's blow"). A blow is a whole number from 24 to 35
+times 1.04 for each point of strength between the two, not 30 times e^0.04 with
+an even spread of a fifth; a wound takes a tenth of a point per hit point; a
+melee that would kill both sides kills one. Every controller fights by it, the
+anchor's `AdvancedAi::legacy()` included.
+
+The engine before this change measures **17,749 decisions /
+`0x61e8_0d74_61ad_017b`**. The corrected engine measures **17,793 decisions /
+`0x11ab_e0bc_d4e8_d9f5`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

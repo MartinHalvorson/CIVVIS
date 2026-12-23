@@ -91,6 +91,13 @@ class TheLessons(unittest.TestCase):
         kinds += [([8, 3, won, day, 0, 0, 0], n) for day in (0, 7) for won, n in ((1, 10), (0, 90))]
         self.assertEqual(carried_over.lessons(self.games(*kinds), self.BATCHES, {}, []), [{"name": "religion", "games": 400}])
 
+    def test_games_aimed_at_different_victories_stand_apart(self):
+        # Won one in two when told to aim for the Religious victory and one in
+        # ten for Science; only the first founded a religion.
+        kinds = [([8, 1, won, 0, 0, 0, 25, 4], n) for won, n in ((1, 50), (0, 50))] + [([8, 1, won, 0, 0, 0, 0, 1], n) for won, n in ((1, 10), (0, 90))]
+        games = {**self.games(*kinds), "fields": [*self.FIELDS, "victory"]}
+        self.assertEqual(carried_over.lessons(games, self.BATCHES, {}, []), [{"name": "religion", "games": 200}])
+
     def test_a_share_too_wide_to_read_is_not_told(self):
         row = lambda won, turn: [8, 1, won, 0, turn, 0, 0]
         self.assertEqual(carried_over.lessons(self.games((row(0, 12), 9), (row(1, 12), 1), (row(0, 30), 9), (row(1, 30), 1)), self.BATCHES, {}, []),

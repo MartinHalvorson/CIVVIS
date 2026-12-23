@@ -479,6 +479,23 @@ pub(super) static LONGER_TURN_LIMIT: bool = true;
 /// Whether it speaks for one with a turn limit short of its speed's own.
 pub(super) static SHORTER_TURN_LIMIT: bool = false;
 
+/// The most victory types a game can ask of its winner and the fit still speak
+/// for it: one in every recorded game, more as far as games played so read
+/// closer by it.
+pub(super) static MOST_VICTORIES_NEEDED: usize = 1;
+
+/// Whether the fit speaks for a game of teams.
+pub(super) static TEAMS: bool = true;
+
+/// Whether it speaks for a game under the Mercy Rule: one is its stock twin cut
+/// short, so it does once games played both ways bore that out.
+pub(super) static MERCY_RULE: bool = true;
+
+/// How many of those a game can have at once and the fit still speak for it:
+/// games played with two or three together, each carried alone, read closer by
+/// it that many at a time.
+pub(super) static OWN_SETTINGS_TOGETHER: usize = 3;
+
 pub(super) static MODELS: [Model; 8] = [
     // science_flight
     Model {

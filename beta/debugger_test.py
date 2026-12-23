@@ -6179,6 +6179,26 @@ def check_at_worlds_end(bar: Bar, address: str) -> None:
       panel.querySelector('.we-fold').click(); const folded = panel.classList.contains('is-folded'); panel.querySelector('.we-fold').click();
       return [centred, before, swapped, folded, panel.classList.contains('is-folded')]; })()""") == [
           [[-15, 31]], "3D strip", [True, "Flat map"], True, False]
+    # It stands under the standings and the Victory Tracker under them, not on
+    # them; a tracker dragged down the map is not in its way, and on a short
+    # window its head stays in view. It ends above a minimap in its column.
+    stands = bar.ev("""(() => { const panel = document.getElementById('worldsend'), area = document.getElementById('maparea').getBoundingClientRect();
+      // The stand-in page has not both cards: one it lacks is put up for this.
+      const lent = [], cards = ['playerhud', 'victoryhud'].map(id => document.getElementById(id) || (() => {
+        const card = document.createElement('div'); card.id = id; document.body.appendChild(card); lent.push(card); return card; })());
+      const were = cards.map(card => card.style.cssText);
+      const stand = (card, top, height) => { card.style.cssText = `display: block !important; position: fixed !important; box-sizing: border-box; margin: 0; ` +
+        `left: ${area.left}px !important; top: ${top}px !important; width: 400px !important; height: ${height}px !important; min-height: 0; max-height: none; transform: none;`; };
+      const place = (tracker, tall = 60) => { stand(cards[0], area.top, tall); stand(cards[1], tracker, 60); worldsendDraw();
+        return Math.round(panel.getBoundingClientRect().top - area.top); };
+      const room = top => { const chart = document.createElement('div'); chart.className = 'minimap-frame';
+        document.querySelectorAll('.minimap-frame').forEach(old => { old.style.display = 'none'; });
+        chart.style.cssText = `display: block !important; position: fixed !important; left: ${area.left}px !important; top: ${top}px !important; bottom: auto; width: 150px; height: 60px; margin: 0;`;
+        document.getElementById('maparea').prepend(chart); worldsendDraw(); const got = panel.style.getPropertyValue('--we-room');
+        chart.remove(); document.querySelectorAll('.minimap-frame').forEach(old => { old.style.display = ''; }); return got; };
+      const out = [place(area.top + 66), room(area.top + 300), room(area.top + 150), place(area.top + 300), innerHeight - area.top - place(innerHeight - 20, innerHeight - area.top - 20)];
+      cards.forEach((card, i) => { card.style.cssText = were[i]; }); lent.forEach(card => card.remove()); worldsendDraw(); return out; })()""")
+    assert stands == [136, "154px", "90px", 70, 80], stands
     # A new world starts the log again.
     assert bar.ev(f"{read}({{...window.__worldsendFrames[0], seed: 'another', turn: 1}})")["none"] is True
     bar.ev("delete window.__worldsendFrames, MOBIUS_H = 0, MOBIUS_W = 0, true")

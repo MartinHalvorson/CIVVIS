@@ -442,7 +442,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 |---|---|---|
 | `HIGH_DIFFICULTY_{SCIENCE,CULTURE,FAITH}_SCALING` | `LinearScaleFromDefaultHandicap` +8/rung off Prince | `ai_yield_pct` 8/16/24/32 ✅ |
 | `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING` | +20/rung | `ai_yield_pct` 20/40/60/80 ✅ |
-| `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native Deity preview +4 | Deity `ai_combat_strength`4; King/Emperor/Immortal 0/1/2 remain projected |
+| `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native previews +1 to +4 | `ai_combat_strength` 1/2/3/4 ✅ logged |
 | `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10/rung | `ai_xp_pct` 10/20/30/40 ✅ |
 | `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | +1/rung, **two** modifiers | `ai_era_boosts` 1/2/3/4, granted as both a Eureka and an Inspiration set ✅ |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
@@ -458,7 +458,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `AiLists`, `TreeData` (2 rows) | one AI list from Warlord, one behaviour-tree node from Immortal | **not carried**, and both are DLL-side AI plumbing |
 | `Difficulties` | eight rows, `DifficultyType` and a name — **nothing else** | the ladder's shape ✅ |
 
-Native Deity combat previews now establish **+4**, not the literal scaled-row projection of +3. The captured modifier text and totals are in [the native readback](fidelity/native-deity-combat-2026-11-05.json). The model uses 4 at Deity; the projector applies an explicit native calibration only to the unchanged Deity source-row form. Its generic raw XML calculation remains visible at 3, and no new waiver is added. Lower-rung combat values remain projected and have not been sealed by this readback.
+Native combat previews establish **+1, +2, +3 and +4** from King to Deity, one more at each than the literal scaled-row projection. Deity's captured text and totals are in [the first readback](fidelity/native-deity-combat-2026-11-05.json); the [second](fidelity/native-difficulty-combat-2026-12-23.json) has every reading of 51 games from Prince (+0) to Deity, 3,687 of them, with no exception at any rung. The projector applies the calibration only to these five rungs and the unchanged source-row form. Its generic raw XML calculation remains visible, and no new waiver is added.
 
 ### The gap that was open: city-states behind walls
 
@@ -902,6 +902,145 @@ data change. Adding a **class** is not: `comandante_general` would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
 `GreatPersonClasses`-derived district for its points.
 
+## What the host's combat previews say (2026-12-23)
+
+The control mod asks the host for a preview before each strike, and the host
+answers with both sides' total strength and the name and size of every modifier
+in it. That scores the whole combat model, not one rule at a time:
+
+```
+civvis_orders --audit-previews < events.jsonl
+```
+
+replays a log through the live readers, prices each strike on the board as it
+stood, and prints the host's totals beside ours. Over 6,603 strikes of 55
+six-player games (Prince to Deity, both melee and ranged):
+
+| | Attacker exact | total miss | Defender exact | total miss |
+|---|---:|---:|---:|---:|
+| Before | 3,684 (56%) | 17,674 | 2,849 (43%) | 11,673 |
+| After | 5,819 (88%) | 2,444 | 5,312 (80%) | 5,913 |
+
+What was wrong:
+
+- **Plot requirements read the tile under attack, for the attacker too.** Ba
+  Trieu's units had +10 in 82 of 82 strikes on a unit in her own woods,
+  wherever they struck from, and nothing in 80 of 80 struck out of woods at
+  open ground. Hills (Menelik) and city borders (Garrison Commander) agree.
+- **Ranged strikes had their own, shorter list.** Garrison, Garrison Commander
+  and every leader's trait were missing from them.
+- **A promotion that names an opponent and no side counts on defense**: Thrust,
+  Echelon, Caparison, Embolon, Zweihander and the like. Battlecry, Rout and the
+  others with `PLAYER_IS_ATTACKER_REQUIREMENTS` do not. Charge does not either,
+  for a unit that strikes has left its works.
+- **Garrison needs a district that is not pillaged** (10 of 10).
+- **Wounds print rounded, halves down**: 0 at 95 hit points, 1 at 94 and at 85.
+  The blow is struck with the fraction (next section).
+- **Diplomatic Visibility is between major civilizations**: named in none of
+  2,292 strikes on barbarians, Free Cities and city-states.
+- **An Emergency takes strength from its target** (2, or 3 for a Betrayal) and
+  gives its members none.
+- **City-states' units have nothing for the suzerain's Envoys.** The city's own
+  strength still does; no preview of one names it either way.
+- **The AI's bonus is 1, 2 and 3 at King, Emperor and Immortal**, not 0, 1 and
+  2 (the ladder's own section has the readback).
+
+Seven civilizations also carried a flat strength no preview named: Norway,
+Persia, Georgia, Ethiopia, Japan, the Ottomans and the Mapuche. The leaders'
+real traits are in `src/game/leader_combat.rs`:
+
+| Leader | Has | Seen in the live logs |
+|---|---|---|
+| Ba Trieu | +10 over her own Woods, Rainforest and Marsh, +5 over others'; land units | yes |
+| Lady Six Sky | +5 within 6 tiles of the Capital | yes |
+| Ambiorix | +2 for each fighting unit beside a melee, anti-cavalry or ranged one | yes |
+| Menelik II | +4 over Hills | yes |
+| Gorgo | +1 for each Military policy slotted | yes |
+| Philip II | +5 against players of another religion | yes |
+| Lautaro | +10 against civilizations in a Golden Age, and Free Cities | yes |
+| Hojo Tokimune | +5 over land beside the Coast, and for ships over Coast | no, database only |
+| Theodore Roosevelt (Rough Rider) | +5 over the Capital's continent | no, database only |
+| Suleiman the Magnificent | +4 outside Golden Ages against civilizations outside them | no, database only |
+| Nader Shah | +5 attacking a unit at full health | no, database only |
+| Tomyris | +5 attacking a wounded unit | no, database only |
+
+What still differs, largest first: a rival's Oligarchy and Wars of Religion
+(the policies and governments of others are not always visible), Great
+Generals' +5 (the engine has no aura for them), Support and Flanking counted on
+units a turn-start board no longer has in place, Comandante Generals, and
+rivals short of Oil or Coal.
+
+## The host's blow (2026-12-23)
+
+Damage was `30·e^(Δ/25)·U(0.8, 1.2)` here, with a unit's wounds taken off its
+strength in whole points. The host's is
+
+```
+(24 + one of 0..11) · 1.04^Δ, rounded, from 1 to the target's health
+```
+
+with a tenth of a point of strength off for each hit point lost. Two readings
+of the same 60 logs say so.
+
+**The previews** name the middle of the roll as 30, at whole strengths. Share
+of 2,120 unit-on-unit previews whose damage each formula gives to the point:
+
+| | Whole wounds | A tenth a hit point |
+|---|---:|---:|
+| `e^(Δ/25)` | 64% | 71% |
+| `1.04^Δ` | 83% | 93% |
+
+Almost all of the rest sit on a rounding edge. For melee's return damage the
+same four are 60, 69, 72 and 90%.
+
+**The damage then dealt** gives the roll. Of 1,154 blows brought to even
+strengths, each whole number from 24 to 35 came up 77 to 106 times; 36 came up
+5 times, no oftener than the strays below 24. The mean blow is therefore 29.5,
+not 30, and the best is 17% over the preview, not 20%.
+
+`game::blow_scale`, `game::blow_centre` and `BLOW_LOW`/`BLOW_FACES` are the one
+statement of it. Sixteen controllers and solvers had their own copy.
+`--audit-previews` now compares the damage too, wherever both strengths agree
+(`blows` in its summary line): 4,580 of 4,834 to
+the point (95%), where the old formula had 3,244 (67%).
+
+**A melee that would kill both sides kills one.** The side carried further past
+its last hit point dies and the other stands on 1. All 12 such previews say so;
+after a live melee kill the other side stood on exactly 1 in 24 fights and on
+2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
+(`game::settle_melee`). A tie, never seen, goes to the defender here.
+
+## Generals and Admirals (2026-12-23)
+
+In the host a Great General is a unit that gives +5 Combat Strength to its
+owner's land units within two tiles, a Great Admiral the same to ships, and a
+Comandante General (Gran Colombia) to land units of every era. The engine uses
+a Great Person the turn it is recruited, so the mirror left them off the board
+and nothing gave the +5. In the previews of 60 logged games it was named on our
+attacker 100 times and on a rival defender 252 times.
+
+What those previews say about the rule, which is also the database's:
+
+- A General helps units of its own era and the next (`AOE_CLASSICAL_REQUIREMENTS`
+  names Classical and Medieval), by the era of the tech or civic that unlocks
+  the unit. Of 232 previews with one rival General in range, 224 fit one such
+  pair of eras for each of the 24 Generals.
+- Two Generals are one +5. A Comandante's is another ability, so it is added to
+  a General's here; no preview had both.
+
+`src/mirror/great_commanders.rs` puts every one in sight on
+`Game::great_commanders`, and `src/game/great_commanders.rs` gives the +5. It is
+empty in a simulated game. Replayed on the logs, 185 strengths that were wrong
+are the host's and none that was right is wrong: 99 of the 100 attackers beside
+a Comandante, and 86 of the 94 defenders.
+
+The other 158 defenders named had a Great General or Admiral beside them. No log
+says which person a rival's is, and without that not whom it helps, so they
+stay 5 short. The control mod names them from now on (`rivals[].units[].great_person`),
+as the unit's flag does in the game.
+
+Not modelled: the +1 Movement.
+
 ## Nine leaders' own city yields (2026-12-23)
 
 Rows on a leader's or civilization's trait that adjust what a city yields. None
@@ -932,6 +1071,47 @@ percentages.
 
 Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
 2 from the third era and 3 from the fifth.
+
+## Leaders' own trade routes (2026-12-23)
+
+`src/game/trade_routes/leader_routes.rs` holds the `TraitModifiers` rows that
+change what a route pays. The city that sends it, the city it reaches and the
+AI choosing a destination read the same rule.
+
+| Who | At home | Abroad |
+| --- | --- | --- |
+| Spain | 3 Gold, 2 Faith, 1 Production; three times that between continents | the same |
+| Persia | 2 Gold, 1 Culture; Nader Shah's captured cities 3 Gold and 2 Faith more | |
+| Ethiopia | | half a Faith for each resource of the origin |
+| Portugal | | half as much again of all six |
+| Cleopatra | | 4 Gold; a foreign route to her pays her 2 Gold and its sender 2 Food |
+| Poundmaker | a Food, and a Gold for the destination, for each Camp and Pasture there | the same |
+| Wilhelmina | | 2 Culture, and 2 for each foreign route to her |
+| Pachacuti | a Food for each Mountain of the origin | |
+| Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
+| Elizabeth | | from a city-state, 3 Gold for each specialty district of the origin |
+
+Checked on the routes of seven logged games of 2026-12-22, by taking the plain
+rule from what the host paid:
+
+- Philip II: Madrid on turn 78, 3 Gold, 2 Faith and 1 Production; Valencia and
+  Toledo overseas, 9, 6 and 3.
+- Nader Shah: Pasargadae to Mashhad, 2 Gold and 1 Culture.
+- Pachacuti: Qusqu 2 Food with two Mountains, 3 with three.
+- Tokugawa: every home route to a city of 3, 4 or 5 districts, one Culture, one
+  Science and two Gold for each.
+- Menelik: Harar 4 Faith from 8 resources, Addis Ababa 2.5 from 5. Axum, Dessie
+  and Adigrat were paid for one or two more than the log shows them. We count
+  every resource the city owns, one under a district too, and have not shown
+  that those are the ones.
+- Wilhelmina and Poundmaker: both ends.
+
+Cleopatra, Elizabeth, Portugal, Tokugawa abroad and Nader Shah's captured
+cities are in none of these logs, so they rest on the shipped rows. Not
+modelled: Wilhelmina's Loyalty from her routes at home.
+
+Gitarja's row is with the city yields above: a City Center beside the Coast pays
+2 Faith. All 53 of her logged city readings match.
 
 ## The "only in Civ VI" column, and what is actually left in it
 
@@ -2812,7 +2992,7 @@ audited — 22 tables at zero unwaived divergences. The finds this wave:
 | Embarked strength was flat 10 | It climbs the shipped era ladder (10/15/15/30/35/50/55/55) via `data/eras.json` |
 | Border growth used a homebrew curve | Borders now grow on the city's Culture against the shipped cost curve, 10 + 6 × plots^1.3 (was 15 + 8 × plots fed by 1 + Culture/2) |
 | Great Person costs | Recruit costs follow the shipped per-era ladder (30…1320); two prophets carried invented prices |
-| Constants verified | Growth curve/thresholds, housing bands, fresh-water housing, amenity demand (GS zeroes the free Amenity), city spacing, corps/army bonuses, amphibious/river combat modifiers, barbarian XP caps — and the damage roll: CIVVIS' 30·e^(Δ/25)·U(0.8, 1.2) is the same distribution as the shipped 24 base with its 1.0–1.5 spread |
+| Constants verified | Growth curve/thresholds, housing bands, fresh-water housing, amenity demand (GS zeroes the free Amenity), city spacing, corps/army bonuses, amphibious/river combat modifiers, barbarian XP caps — and the damage roll: a whole number from 24 to 35 times 1.04^Δ ("The host's blow") |
 
 **Fifth wave (the unit lifecycle):** `UnitUpgrades` and the `Units` column
 `MandatoryObsoleteTech` are now projected alongside every other unit field,

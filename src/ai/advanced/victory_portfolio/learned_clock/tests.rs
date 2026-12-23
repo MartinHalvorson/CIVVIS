@@ -321,40 +321,143 @@ fn the_fit_speaks_only_for_a_game_set_up_as_the_recorded_ones_were() {
     assert_eq!(played_long.game_speed.turn_limit(), 250);
     assert_eq!(fitted_for(&played_long), LONGER_TURN_LIMIT);
     assert!(!fitted_for(&mirrored(played_long)));
-    // Two things of the player's own at once: no recorded game had both,
-    // so the fit speaks for neither, however far each is carried alone.
-    let larger = &sizes[small + 1];
+    // Several things of the player's own at once, each carried alone: read
+    // by the fit as many at a time as the record shows games set up so
+    // reading closer by it.
+    assert_eq!(
+        OWN_SETTINGS_TOGETHER as u64,
+        record["setups"]["together"]["carried"]
+            .as_u64()
+            .expect("how many at once")
+    );
+    assert!((1..=3).contains(&OWN_SETTINGS_TOGETHER));
     let options = |era: usize, limit: u32, size: &crate::setup::MapSize| GameOptions {
         speed: "online".into(),
         difficulty: "prince".into(),
         start_era: era,
         ..GameOptions::new(6, size.width, size.height, 914_356_900, limit, 0)
     };
+    let larger = &sizes[small + MAP_SIZES_LARGER.min(1)];
+    let smaller = &sizes[small - MAP_SIZES_SMALLER.min(1)];
+    let era = LATEST_START_ERA.min(1);
+    let limit = if LONGER_TURN_LIMIT { 400 } else { 250 };
     for (era, limit, size) in [
-        (1, 250, larger),
-        (1, 400, &sizes[small]),
-        (0, 400, larger),
-        (1, 400, larger),
+        (era, 250, larger),
+        (era, 250, smaller),
+        (era, limit, &sizes[small]),
+        (0, limit, larger),
+        (0, limit, smaller),
+        (era, limit, larger),
+        (era, limit, smaller),
     ] {
-        let both = Game::new_with(options(era, limit, size));
-        assert_eq!((both.start_era, both.max_turns), (era, limit));
-        assert!(!fitted_for(&both), "era {era}, {limit} turns, {}", size.id);
+        let set = usize::from(era != 0)
+            + usize::from(limit != 250)
+            + usize::from(size.id != sizes[small].id);
+        let several = Game::new_with(options(era, limit, size));
+        assert_eq!((several.start_era, several.max_turns), (era, limit));
+        assert_eq!(
+            fitted_for(&several),
+            set <= OWN_SETTINGS_TOGETHER,
+            "era {era}, {limit} turns, {}",
+            size.id
+        );
+        if set > 0 {
+            assert!(!fitted_for(&mirrored(several)));
+        }
     }
-    let two_victories = Game::new_with(GameOptions {
+    // One of them past where it is carried alone keeps the forecaster,
+    // however many at once are carried.
+    let too_late = Game::new_with(options(LATEST_START_ERA + 1, limit, larger));
+    assert!(!fitted_for(&too_late));
+    let too_large = &sizes[small + MAP_SIZES_LARGER + 1];
+    assert!(!fitted_for(&Game::new_with(options(era, 250, too_large))));
+    // The rules a setup can change. Each is read by the fit as far as the
+    // record shows games played under it reading closer, on a board set
+    // up as recorded, and never on a mirror.
+    let rules = &record["setups"];
+    assert_eq!(
+        MOST_VICTORIES_NEEDED as u64,
+        rules["carried"]["required_victories"]
+            .as_u64()
+            .expect("how many victories needed")
+    );
+    assert_eq!(
+        TEAMS,
+        rules["carried"]["teams"].as_bool().expect("teams or not")
+    );
+    assert_eq!(
+        MERCY_RULE,
+        rules["mercy_rule"]["carried"]
+            .as_bool()
+            .expect("the Mercy Rule or not")
+    );
+    assert!(MOST_VICTORIES_NEEDED >= 1);
+    for needed in 2..=4 {
+        let several = Game::new_with(GameOptions {
+            required_victory_types: needed,
+            ..stock()
+        });
+        assert_eq!(several.effective_required_victories(), needed);
+        assert_eq!(
+            fitted_for(&several),
+            needed <= MOST_VICTORIES_NEEDED,
+            "{needed} victories needed"
+        );
+        assert!(!fitted_for(&mirrored(several)));
+    }
+    let dealt = vec![Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)];
+    let teams = Game::new_with(GameOptions {
+        teams: dealt.clone(),
+        ..stock()
+    });
+    assert_eq!(fitted_for(&teams), TEAMS);
+    assert!(!fitted_for(&mirrored(teams)));
+    // A rule of the player's own on a board of the player's own: no game
+    // was played so.
+    let teams_on_a_larger_map = Game::new_with(GameOptions {
+        teams: dealt.clone(),
+        ..options(0, 250, larger)
+    });
+    assert!(!fitted_for(&teams_on_a_larger_map));
+    let two_from_a_later_era = Game::new_with(GameOptions {
+        required_victory_types: 2,
+        ..options(era, 250, &sizes[small])
+    });
+    assert_eq!(
+        fitted_for(&two_from_a_later_era),
+        era == 0 && MOST_VICTORIES_NEEDED >= 2
+    );
+    let teams_needing_two = Game::new_with(GameOptions {
+        teams: dealt,
         required_victory_types: 2,
         ..stock()
     });
-    assert!(!fitted_for(&two_victories));
+    assert!(!fitted_for(&teams_needing_two));
+    // The Mercy Rule ends a game and changes nothing before: a game under
+    // it is read as the same game without it is, whatever else is set.
     let mercy = Game::new_with(GameOptions {
         mercy_rule: Some(0.9),
         ..stock()
     });
-    assert!(!fitted_for(&mercy));
-    let teams = Game::new_with(GameOptions {
-        teams: vec![Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)],
-        ..stock()
-    });
-    assert!(!fitted_for(&teams));
+    assert_eq!(fitted_for(&mercy), MERCY_RULE);
+    assert!(!fitted_for(&mirrored(mercy)));
+    for (era, limit, size) in [
+        (era, 250, larger),
+        (0, limit, smaller),
+        (2, 250, &sizes[small]),
+    ] {
+        let plain = Game::new_with(options(era, limit, size));
+        let under_the_rule = Game::new_with(GameOptions {
+            mercy_rule: Some(0.9),
+            ..options(era, limit, size)
+        });
+        assert_eq!(
+            fitted_for(&under_the_rule),
+            MERCY_RULE && fitted_for(&plain),
+            "era {era}, {limit} turns, {}",
+            size.id
+        );
+    }
     let handicapped = Game::new_with(GameOptions {
         seat_cheat_levels: [(1, 5)].into_iter().collect(),
         ..stock()

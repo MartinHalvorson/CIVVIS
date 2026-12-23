@@ -205,7 +205,7 @@ __RUN__
 def page(run: str, **kind) -> None:
     app = "".join(function(name) + "\n}\n" for name in (
         "planetGpuShader", "planetGpuProgram", "planetGpuSoftwareRenderer", "createPlanetGpu", "planetGpuMapProgram",
-        "planetGpuMapTexture", "planetGpuMapResources"))
+        "planetGpuMapTexture", "planetGpuMapHolds", "planetGpuMapResources"))
     node(PAGE.replace("__PAGE__", json.dumps(kind)).replace("__EARLY__", early()).replace("__APP__", app)
          .replace("__SETUP__", block()).replace("__RUN__", run) + '\nconsole.log("1");')
 

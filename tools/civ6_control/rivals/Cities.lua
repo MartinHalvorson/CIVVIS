@@ -177,6 +177,85 @@ local function spaceProgram(player, taken)
     end
 end
 
+-- Builders for land that citizens work and nobody has improved. At turn 90 of our
+-- Deity test games a rival had 67 citizens and 31 improved tiles: half its people
+-- worked bare land, while a Builder costs less than a Library and serves three tiles.
+local improvements
+local function improvable(player, plot)
+    if not improvements then
+        improvements = {}
+        for _, name in ipairs({"IMPROVEMENT_FARM", "IMPROVEMENT_MINE", "IMPROVEMENT_LUMBER_MILL"}) do
+            local kind = {needs = GameInfo.Improvements[name], terrains = {}, features = {}}
+            for row in GameInfo.Improvement_ValidTerrains() do
+                if row.ImprovementType == name then kind.terrains[row.TerrainType] = row end
+            end
+            for row in GameInfo.Improvement_ValidFeatures() do
+                if row.ImprovementType == name then kind.features[row.FeatureType] = row end
+            end
+            improvements[#improvements+1] = kind
+        end
+    end
+    local function allowed(row)
+        return row and (not row.PrereqTech or player:GetTechs():HasTech(GameInfo.Technologies[row.PrereqTech].Index))
+            and (not row.PrereqCivic or player:GetCulture():HasCivic(GameInfo.Civics[row.PrereqCivic].Index))
+    end
+    -- What grows on a tile decides alone: a Farm fits plains, not the woods on them.
+    local feature, terrain = GameInfo.Features[plot:GetFeatureType()], GameInfo.Terrains[plot:GetTerrainType()]
+    for _, kind in ipairs(improvements) do
+        local place = feature and kind.features[feature.FeatureType] or not feature and terrain and kind.terrains[terrain.TerrainType]
+        if allowed(kind.needs) and place and allowed(place) then return true end
+    end
+    return false
+end
+
+-- As many Builders as there is such land for, counting the work of those it has and
+-- those under way, in the cities with the most of it.
+local function sendBuilders(player, taken, atWar)
+    local builder = GameInfo.Units.UNIT_BUILDER
+    if not builder then return end
+    -- The game wants to know a unit's formation as well when it is asked for one.
+    local ask = {Hash = {UnitType = builder.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
+    local work, rows = 0, {}
+    for _, unit in player:GetUnits():Members() do
+        if unit:GetType() == builder.Index then work = work - unit:GetBuildCharges() end
+    end
+    for _, city in player:GetCities():Members() do
+        local queue, bare = city:GetBuildQueue(), 0
+        for _, index in pairs(Map.GetCityPlots():GetPurchasedPlots(city) or {}) do
+            local plot = Map.GetPlotByIndex(index)
+            if plot and plot:GetWorkerCount() > 0 and plot:GetDistrictType() < 0 and plot:GetImprovementType() < 0
+                    and not plot:IsWater() and improvable(player, plot) then bare = bare + 1 end
+        end
+        local now = queue:GetCurrentProductionTypeHash()
+        work = work + bare
+        if now == builder.Hash then work = work - builder.BuildCharges end
+        if bare > 0 and not taken[city:GetID()] and (not now or now == 0 or canWait(now, atWar)) then
+            rows[#rows+1] = {city = city, queue = queue, bare = bare}
+        end
+    end
+    table.sort(rows, function(a, b)
+        if a.bare ~= b.bare then return a.bare > b.bare end
+        return a.city:GetID() < b.city:GetID()
+    end)
+    for _, row in ipairs(rows) do
+        if work < builder.BuildCharges then return end
+        if canMake(row.queue, ask) then
+            taken[row.city:GetID()] = true
+            work = work - builder.BuildCharges
+            CityManager.RequestOperation(row.city, CityOperationTypes.BUILD, buildOrder(builder, "UNIT"))
+        end
+    end
+end
+
+-- Leave room for Settlers until the fourth city or the equivalent of turn
+-- 45 on Online speed. Count turns since this game's start, as the report does.
+local function pastOpening(player)
+    if player:GetCities():GetCount() >= 4 then return true end
+    local turn = Game.GetCurrentGameTurn() - GameConfiguration.GetStartTurn() + 1
+    local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    return turn * 50 >= 45 * (speed and speed.CostMultiplier or 100)
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
@@ -189,8 +268,8 @@ local function directCities(id, lane, job, support)
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
-    -- Before that, a new city needs its Settlers more than a Campus.
-    local settled = player:GetCities():GetCount() >= 4 or Game.GetCurrentGameTurn() >= 45
+    local settled = pastOpening(player)
+    if settled and not guard and job ~= "LASER" then sendBuilders(player, taken, atWar) end
     for _, city in player:GetCities():Members() do
         local queue = city:GetBuildQueue()
         local current = queue:GetCurrentProductionTypeHash()

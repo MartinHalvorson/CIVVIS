@@ -229,6 +229,13 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
 
     game.native_competitions = true;
     game.disaster_population_loss(target_pos, 1);
+    assert!(
+        game.competition.is_none(),
+        "no World Congress sits before the Medieval era"
+    );
+    game.world_era = 2;
+    game.cities.get_mut(&target_city).unwrap().pop = 3;
+    game.disaster_population_loss(target_pos, 1);
     let running = game
         .competition
         .as_ref()
@@ -290,6 +297,59 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
         game.competition.is_none(),
         "a second casualty cannot bypass the request's own lockout"
     );
+}
+
+/// `GameOptions::ai_leaves_the_statue` (`gene_screen`'s calibrated rival
+/// chairs): a handicapped AI major leaves most Aid Requests alone and never
+/// sends the finishing gift. A request it leaves is not on its menu at all;
+/// the measured seat and every seat of an ordinary game keep it.
+#[test]
+fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
+    let aid = Item::Project {
+        project: crate::name!("send_aid"),
+    };
+    let mut game = game_with_capitals();
+    game.native_competitions = true;
+    game.world_era = 2;
+    let member_city = game.player_city_ids(1)[0];
+    let target_city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&target_city).unwrap().pop = 3;
+    let target_pos = game.cities[&target_city].pos;
+    game.turn = 60;
+    game.disaster_population_loss(target_pos, 1);
+    assert!(game.competition.is_some());
+    assert!(!game.sends_no_aid_gift(1));
+
+    let answers = |game: &Game, opened: u32| {
+        (0..600u64)
+            .filter(|seed| {
+                let mut one = game.clone();
+                one.seed = *seed;
+                one.turn = opened;
+                one.competition.as_mut().unwrap().ends = opened + one.standard_duration(30);
+                let answered = one.host_competition(1, "EMERGENCY_SEND_AID").is_some();
+                assert_eq!(one.can_produce(1, member_city, &aid), answered, "{seed}");
+                answered
+            })
+            .count() as f64
+            / 6.0
+    };
+    let late = game.standard_duration(172);
+    assert_eq!(
+        answers(&game, 60),
+        100.0,
+        "an ordinary game changes nothing"
+    );
+
+    game.ai_leaves_the_statue = true;
+    assert!(game.sends_no_aid_gift(1));
+    assert!((answers(&game, late - 1) - 19.0).abs() < 6.0);
+    assert!((answers(&game, late) - 45.0).abs() < 7.0);
+
+    // The measured seat is exempt from the handicap and keeps every request.
+    game.handicap_exempt.insert(1);
+    assert!(!game.sends_no_aid_gift(1));
+    assert_eq!(answers(&game, 60), 100.0);
 }
 
 #[test]

@@ -4176,9 +4176,14 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
         game.unit_base_max_moves(member),
         baseline.unit_base_max_moves(member) + 1.0
     );
+    // The Emergency takes its 2 off the target; the member's own is unmoved.
     assert_eq!(
         game.matchup_bonus(member, &game.units[&target], true),
-        baseline.matchup_bonus(member, &baseline.units[&target], true) + 2.0
+        baseline.matchup_bonus(member, &baseline.units[&target], true)
+    );
+    assert_eq!(
+        game.matchup_bonus(target, &game.units[&member], false),
+        baseline.matchup_bonus(target, &baseline.units[&member], false) - 2.0
     );
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();

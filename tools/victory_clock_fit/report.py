@@ -184,6 +184,30 @@ def setups(record):
               f"{same(scores)} | {'yes' if scores['closer'] else 'no'} |")
     print(f"\nCarried: {json.dumps(own['carried'], sort_keys=True)}; a value is closer on "
           f"{own['fewest_games']} games or more that read closer on both measures.")
+    mercy = own.get("mercy_rule")
+    if mercy and mercy["games"]:
+        b, a, gain = mercy["before"], mercy["after"], mercy["interval"]
+        print(f"\n### Under the Mercy Rule\n\n{mercy['games']} games beside their stock twins on the same "
+              f"seeds: {mercy['same']} with the twin's readings turn for turn, {mercy['ended_by_the_rule']} "
+              f"ended by the rule, {mercy['turns_cut']:.0f} turns before the twin on average. The readings "
+              f"up to there, against the twin's real end: winner's own clock {b['winner_mean']:.1f} by the "
+              f"forecaster and {a['winner_mean']:.1f} by the fit "
+              f"({gain['winner_mean']['gain'][0]:.1f} to {gain['winner_mean']['gain'][1]:.1f} taken off), "
+              f"soonest clock {b['phases']['all']['mean']:.1f} and {a['phases']['all']['mean']:.1f} "
+              f"({gain['soonest_mean']['gain'][0]:.1f} to {gain['soonest_mean']['gain'][1]:.1f}). "
+              f"{'Carried' if mercy['carried'] else 'Not carried'}.")
+    several = own.get("together")
+    if not several or not several["held_out"]:
+        return
+    print("\n### Several of them in one game, each carried alone\n")
+    print(f"| Together | Values played | {GATHERED} | Readings both speak on | before | after | Closer |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for name, scores in several["held_out"].items():
+        print(f"| {name.replace('_', ' ')} | {'; '.join(scores['values']).replace('_', ' ')} | "
+              f"{gathered(scores)} | {same(scores)} | {'yes' if scores['closer'] else 'no'} |")
+    print(f"\nCarried: {several['carried']} at once. Two when every pair of carried kinds one game "
+          f"can have read closer ({len(several['asked']['2'])} pairs), three when every three did "
+          f"too ({len(several['asked']['3'])}).")
 
 
 def borrowed(mirror, levels):

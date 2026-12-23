@@ -1704,7 +1704,7 @@ ENGINE_PARAMETERS = {
     "CITY_POP_PER_AMENITY": 2,  # game.rs city_amenities_required
     "CITY_AMENITIES_FOR_FREE": 0,  # ceil(pop/2), no free Amenity in GS
     "CITY_MIN_RANGE": 3,  # game.rs can_found_city (wdist < 4)
-    "COMBAT_BASE_DAMAGE": 24,  # game.rs damage: 30 * U(0.8,1.2) == 24 * U(1.0,1.5)
+    "COMBAT_BASE_DAMAGE": 24,  # game.rs BLOW_LOW
     "COMBAT_CORPS_STRENGTH_MODIFIER": 10,  # game.rs unit_formation_bonus
     "COMBAT_ARMY_STRENGTH_MODIFIER": 17,
     "COMBAT_AMPHIBIOUS_ATTACK_PENALTY": -10,  # attacks while embarked
@@ -1798,9 +1798,8 @@ ENGINE_PARAMETERS = {
     "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,  # game.rs TOURISM_PER_VISITOR
     "TOURISM_BASE_FROM_WONDER": 2,
     "TOURISM_FROM_HOLY_CITY": 8,
-    # game.rs `damage`: 30 * exp((att - def) / 25) * U(0.8, 1.2), clamped.
-    # 30 * 0.8 is the base 24 and 30 * 1.2 is 24 + the 12 of extra, and
-    # dividing the strength difference by 25 is the same as scaling it by 0.04.
+    # game.rs `damage`: the base 24 and one of twelve whole extras, 0 to 11,
+    # times 1.04 for every point of strength difference, clamped.
     "COMBAT_MAX_EXTRA_DAMAGE": 12,
     "COMBAT_MINIMUM_DAMAGE": 1,
     "COMBAT_MAX_HIT_POINTS": 100,
@@ -2611,25 +2610,34 @@ def handicap_amount(argument: dict, ladder: list[str], rung: str) -> float:
     return value + number(argument.get("Extra")) * (ladder.index(rung) - ladder.index(origin))
 
 
+# The Combat Strength the native previews name "due to difficulty", which is
+# also each rung's steps above Prince.
+NATIVE_COMBAT_RUNGS = {"DIFFICULTY_PRINCE": 0, "DIFFICULTY_KING": 1, "DIFFICULTY_EMPEROR": 2,
+                       "DIFFICULTY_IMMORTAL": 3, "DIFFICULTY_DEITY": 4}
+
+
 def projected_handicap_amount(modifier: str, argument: dict,
                               ladder: list[str], rung: str) -> float:
     """Keep raw scaling separate from a demonstrated native runtime result.
 
-    Leaders.xml's Deity combat row projects to 3, but the native preview
-    explicitly reports +4. See docs/fidelity/native-deity-combat-2026-11-05.json.
-    Calibrate only that observed rung and unchanged source-row form. Other
-    rungs, modifiers, explicit origins or changed arguments retain their raw
-    projection; this readback does not establish their DLL interpretation.
+    Leaders.xml's combat row projects to -1, 0, 1, 2 and 3 from Prince to
+    Deity, but the native previews name +0, +1, +2, +3 and +4. See
+    docs/fidelity/native-deity-combat-2026-11-05.json for Deity and
+    docs/fidelity/native-difficulty-combat-2026-12-23.json for the five.
+    Calibrate only those observed rungs and the unchanged source-row form.
+    Other rungs, modifiers, explicit origins or changed arguments retain their
+    raw projection; the readback does not establish their DLL interpretation.
     """
     raw = handicap_amount(argument, ladder, rung)
     if (modifier == "HIGH_DIFFICULTY_COMBAT_SCALING"
-            and rung == "DIFFICULTY_DEITY"
+            and rung in NATIVE_COMBAT_RUNGS
             and argument.get("Type") == "LinearScaleFromDefaultHandicap"
             and number(argument.get("Value")) == -1
             and number(argument.get("Extra")) == 1
             and not argument.get("SecondExtra")
-            and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP) == 4):
-        return 4.0
+            and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
+            == NATIVE_COMBAT_RUNGS[rung]):
+        return float(NATIVE_COMBAT_RUNGS[rung])
     return raw
 
 
@@ -3234,10 +3242,11 @@ def report(results: list[dict], install: Path) -> str:
     lines.append("")
     if any(result["table"] == "Difficulties" for result in results):
         lines.append(
-            "Difficulty projection: the unchanged Deity combat scaling row uses "
-            "the native +4 readback in "
+            "Difficulty projection: the unchanged combat scaling row uses the "
+            "native readbacks of +0 to +4 from Prince to Deity in "
+            "`docs/fidelity/native-difficulty-combat-2026-12-23.json` and "
             "`docs/fidelity/native-deity-combat-2026-11-05.json`; its raw XML "
-            "projection is 3. Other combat rungs remain uncalibrated."
+            "projection is one lower at each."
         )
         lines.append("")
     lines.append("| Table | Compared | Divergent | Waived | Only in CIVVIS | Only in Civ VI |")

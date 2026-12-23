@@ -36,7 +36,19 @@ local info = {
     Projects = rows("ProjectType", {{ProjectType = "PROJECT_ORBITAL_LASER", SpaceRace = true},
         {ProjectType = "PROJECT_TERRESTRIAL_LASER", SpaceRace = true}, {ProjectType = "PROJECT_ENHANCE_DISTRICT_CAMPUS", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
-    Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20}}),
+    Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
+        {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}}),
+    Improvements = rows("ImprovementType", {{ImprovementType = "IMPROVEMENT_FARM"}, {ImprovementType = "IMPROVEMENT_MINE", PrereqTech = "TECH_MINING"},
+        {ImprovementType = "IMPROVEMENT_LUMBER_MILL", PrereqTech = "TECH_MACHINERY"}}),
+    Improvement_ValidTerrains = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_FARM", TerrainType = "TERRAIN_PLAINS"},
+        {Row = 2, ImprovementType = "IMPROVEMENT_FARM", TerrainType = "TERRAIN_PLAINS_HILLS", PrereqCivic = "CIVIC_CIVIL_ENGINEERING"},
+        {Row = 3, ImprovementType = "IMPROVEMENT_MINE", TerrainType = "TERRAIN_PLAINS_HILLS"}}),
+    Improvement_ValidFeatures = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_FARM", FeatureType = "FEATURE_FLOODPLAINS"},
+        {Row = 2, ImprovementType = "IMPROVEMENT_LUMBER_MILL", FeatureType = "FEATURE_FOREST"}}),
+    Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_PLAINS_HILLS"}, {TerrainType = "TERRAIN_DESERT"}}),
+    Features = rows("FeatureType", {{FeatureType = "FEATURE_FLOODPLAINS"}, {FeatureType = "FEATURE_FOREST"}}),
+    Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"}}),
+    Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}}),
     Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}},
 }
 local function find(name)
@@ -45,12 +57,26 @@ local function find(name)
     end
     error("unknown " .. name)
 end
-local OPERATIONS = {BUILD = "build", PARAM_BUILDING_TYPE = "building", PARAM_DISTRICT_TYPE = "district", PARAM_PROJECT_TYPE = "project",
+local OPERATIONS = {BUILD = "build", PARAM_BUILDING_TYPE = "building", PARAM_DISTRICT_TYPE = "district", PARAM_PROJECT_TYPE = "project", PARAM_UNIT_TYPE = "unit",
     PARAM_INSERT_MODE = "mode", VALUE_REPLACE_AT = "replace", PARAM_QUEUE_DESTINATION_LOCATION = "place", PARAM_X = "x", PARAM_Y = "y"}
 -- Tiles 1 to 4: what a Campus gains from its neighbors there.
 local tiles = {1, 3, 3, 2}
 
--- A city: {now=, can={names it can start}, ever={names it could make one day}, has={districts}, tiles={offered}}.
+-- Land that citizens work: its terrain, and what else is there.
+local function land(spec) return {spec = spec} end
+local FIELD, WET, HILL, WOODS, SAND = land({"PLAINS"}), land({"DESERT", "FLOODPLAINS"}), land({"PLAINS_HILLS"}), land({"PLAINS", "FOREST"}), land({"DESERT"})
+local plots = {}
+local function plot(tile)
+    local spec, index = tile.spec, #plots + 101
+    local feature = spec[2] and info.Features["FEATURE_" .. spec[2]].Index or -1
+    plots[index] = {GetWorkerCount = constant(spec.idle and 0 or 1), GetDistrictType = constant(spec.district and 1 or -1),
+        GetImprovementType = constant(spec.improved and 0 or -1), IsWater = constant(spec.water or false),
+        GetFeatureType = constant(feature), GetTerrainType = constant(info.Terrains["TERRAIN_" .. spec[1]].Index)}
+    plots[#plots+1] = false
+    return index
+end
+
+-- A city: {now=, can={names it can start}, ever={names it could make one day}, has={districts}, tiles={offered}, land={worked}}.
 local function city(id, spec)
     local can, ever, districts = {}, {}, {}
     for _, name in ipairs(spec.can or {}) do can[find(name).Hash], ever[find(name).Hash] = true, true end
@@ -66,6 +92,10 @@ local function city(id, spec)
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
             GetDistrictProgress = function(_, index) return done(index, info.Districts) end,
             CanProduce = function(_, hash, first, second)
+                if type(hash) == "table" then
+                    assert(hash.MilitaryFormationType == "one unit", "a unit is asked for with its formation")
+                    hash = hash.UnitType
+                end
                 if first == true then return ever[hash] == true end
                 assert(first == false and second == true, "the panel's second question")
                 return can[hash] == true, {}
@@ -77,13 +107,30 @@ local function direct(cities, options)
     options = options or {}
     local list, orders = {}, {}
     for i, spec in ipairs(cities) do list[i] = city(i, spec) end
+    local crew = {}
+    for i, charges in ipairs(options.crew or {}) do
+        crew[i] = {GetType = constant(info.Units.UNIT_BUILDER.Index), GetBuildCharges = constant(charges)}
+    end
+    crew[#crew+1] = {GetType = constant(info.Units.UNIT_WARRIOR.Index)}
     local player = {GetID = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
+        GetUnits = constant({Members = function() return ipairs(crew) end}),
+        GetTechs = constant({HasTech = function(_, index) return (options.knows or {})[info.Technologies[index].TechnologyType] == true end}),
+        GetCulture = constant({HasCivic = function(_, index) return (options.knows or {})[info.Civics[index].CivicType] == true end}),
         GetStats = constant({GetNumProjectsAdvanced = function(_, index) return (options.flown or {})[info.Projects[index].ProjectType] and 1 or 0 end}),
         GetDiplomacy = constant({IsAtWarWith = function(_, id) assert(id ~= 1, "never asks about itself") return options.war == id end})}
-    local env = setmetatable({GameInfo = info, Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(options.turn or 60)},
+    local speeds = options.speed == false and {} or {[-27] = {CostMultiplier = options.speed or 50}}
+    local env = setmetatable({GameInfo = setmetatable({GameSpeeds = speeds}, {__index = info}),
+        GameConfiguration = {GetStartTurn = constant(options.start or 1), GetGameSpeedType = constant(-27)},
+        Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(options.turn or 60)},
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
         PlayerManager = {GetAliveMajors = constant({{GetID = constant(0)}, {GetID = constant(1)}, {GetID = constant(2)}})},
-        Map = {GetPlotByIndex = function(index)
+        MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = "one unit"},
+        Map = {GetCityPlots = constant({GetPurchasedPlots = function(_, town)
+            local own = {}
+            for i, tile in ipairs(town.spec.land or {}) do own[i] = plot(tile) end
+            return own
+        end}), GetPlotByIndex = function(index)
+            if index > 100 then return plots[index] end
             return {GetIndex = constant(index), GetX = constant(index * 10), GetY = constant(index * 10 + 1),
                 GetAdjacencyYield = function(_, owner, town, district, yield)
                     assert(owner == 1 and list[town] and info.Districts[district])
@@ -99,10 +146,11 @@ local function direct(cities, options)
             RequestOperation = function(town, kind, params)
                 assert(kind == "build" and params.mode == "replace" and params.place == 0, "in place of what is under way")
                 assert(not orders[town:GetID()], "one order for a city")
-                local hash = params.building or params.district or params.project
-                local row = info.Buildings[hash] or info.Districts[hash] or info.Projects[hash]
-                assert(info.Buildings[hash] and params.building or info.Districts[hash] and params.district or info.Projects[hash] and params.project)
-                local name = row.BuildingType or row.DistrictType or row.ProjectType
+                local hash = params.building or params.district or params.project or params.unit
+                local row = info.Buildings[hash] or info.Districts[hash] or info.Projects[hash] or info.Units[hash]
+                assert(info.Buildings[hash] and params.building or info.Districts[hash] and params.district or info.Projects[hash] and params.project
+                    or info.Units[hash] and params.unit)
+                local name = row.BuildingType or row.DistrictType or row.ProjectType or row.UnitType
                 if params.x then
                     assert(params.district and params.y == params.x + 1)
                     name = name .. " " .. params.x / 10
@@ -209,6 +257,54 @@ race({port, {can = {PORT, LIBRARY}, tiles = {1}, pace = 20}}, {job = "LAUNCH"}, 
 race({weak, strong}, {job = "LAUNCH", flown = {[EARTH] = true, [MOON] = true}}, {LIBRARY, LIBRARY})
 gets({now = "BUILDING_TEMPLE", can = {GROUND, LIBRARY}}, {job = "LASER", support = "GUARD"}, GROUND)
 gets({can = {LIBRARY}}, {job = "LASER", support = "GUARD"}, nil)
+
+-- A Builder for every three tiles of bare land that citizens work.
+local BUILDER = "UNIT_BUILDER"
+local bare = {FIELD, WET, FIELD}
+gets({can = {BUILDER, LIBRARY}, land = bare}, nil, BUILDER)
+gets({can = {LIBRARY}, land = bare}, nil, LIBRARY)
+gets({ever = {BUILDER}, can = {LIBRARY}, land = bare}, nil, LIBRARY)
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, WET}}, nil, LIBRARY)
+gets({now = "UNIT_WARRIOR", can = {BUILDER, LIBRARY}, land = bare}, nil, BUILDER)
+gets({now = "UNIT_WARRIOR", can = {BUILDER, LIBRARY}, land = bare}, {war = 2}, nil)
+gets({now = UNIVERSITY, can = {BUILDER}, land = bare}, nil, nil)
+gets({can = {BUILDER, LIBRARY}, land = bare}, {support = "GUARD"}, nil)
+gets({can = {BUILDER, LIBRARY}, land = bare}, {count = 3, turn = 44}, LIBRARY)
+-- The four-city threshold can be reached early. Otherwise count turns played
+-- at this speed, even if the starting era advances the calendar.
+for _, clock in ipairs({{50, 45}, {67, 61}, {100, 90}, {150, 135}, {300, 270}, {false, 90}}) do
+    for _, start in ipairs({1, 160}) do
+        local last = {count = 3, start = start, turn = start + clock[2] - 2, speed = clock[1]}
+        local ready = {count = 3, start = start, turn = last.turn + 1, speed = clock[1]}
+        local early = {count = 4, start = start, turn = start, speed = clock[1]}
+        gets({can = {CAMPUS}, tiles = {1}}, last, nil)
+        gets({can = {CAMPUS}, tiles = {1}}, ready, CAMPUS .. " 1")
+        gets({can = {CAMPUS}, tiles = {1}}, early, CAMPUS .. " 1")
+        gets({can = {BUILDER, LIBRARY}, land = bare}, last, LIBRARY)
+        gets({can = {BUILDER, LIBRARY}, land = bare}, ready, BUILDER)
+        gets({can = {BUILDER, LIBRARY}, land = bare}, early, BUILDER)
+    end
+end
+gets({can = {BUILDER, GROUND}, land = bare}, {job = "LASER"}, GROUND)
+-- Not for land nobody works, that is improved, built on, water, or that nothing fits yet.
+for _, spec in ipairs({{"PLAINS", idle = true}, {"PLAINS", improved = true}, {"PLAINS", district = true}, {"PLAINS", water = true},
+    {"DESERT"}, {"PLAINS", "FOREST"}, {"PLAINS_HILLS"}}) do
+    gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, land(spec)}}, nil, LIBRARY)
+end
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, HILL}}, {knows = {TECH_MINING = true}}, BUILDER)
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, HILL}}, {knows = {CIVIC_CIVIL_ENGINEERING = true}}, BUILDER)
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, WOODS}}, {knows = {TECH_MACHINERY = true}}, BUILDER)
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, SAND}}, {knows = {TECH_MINING = true, TECH_MACHINERY = true}}, LIBRARY)
+-- The work of Builders on the map and under way counts, and the city with the most bare land goes first.
+gets({can = {BUILDER, LIBRARY}, land = bare}, {crew = {1}}, LIBRARY)
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, FIELD, FIELD}}, {crew = {1}}, BUILDER)
+race({{can = {BUILDER, LIBRARY}, land = {FIELD, FIELD}}, {can = {BUILDER, LIBRARY}, land = bare}}, {}, {LIBRARY, BUILDER})
+race({{can = {BUILDER, LIBRARY}, land = bare}, {can = {BUILDER, LIBRARY}, land = bare}}, {}, {BUILDER, BUILDER})
+race({{can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, FIELD, WET, WET, WET}}, {can = {BUILDER, LIBRARY}}}, {}, {BUILDER, LIBRARY})
+race({{now = BUILDER, land = bare}, {can = {BUILDER, LIBRARY}, land = {FIELD}}}, {}, {nil, LIBRARY})
+race({{can = {BUILDER, LIBRARY}, land = {FIELD, FIELD}}, {can = {BUILDER, LIBRARY}, land = {FIELD}}}, {}, {BUILDER, LIBRARY})
+-- The city that races for space is not sent for one.
+race({{has = {PORT}, can = {EARTH, BUILDER}, land = bare}, {can = {BUILDER, LIBRARY}, land = {FIELD}}}, {job = "LAUNCH"}, {EARTH, BUILDER})
 
 -- Every city gets its own order.
 local all = direct({{can = {LIBRARY}}, {now = "UNIT_SETTLER", can = {LIBRARY}}, {can = {CAMPUS}, tiles = {3}}}, {turn = 50})

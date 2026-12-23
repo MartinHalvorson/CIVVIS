@@ -86,6 +86,9 @@ pub fn choose<'a, 'b>(
 /// Native facts use the same public tracker and own-city production estimate
 /// represented by the live export. No opponent production or treasury is read.
 pub(super) fn plan_native(game: &mut Game, pid: usize) {
+    if game.sends_no_aid_gift(pid) {
+        return;
+    }
     let Some(running) = game.competition.as_ref() else {
         return;
     };
