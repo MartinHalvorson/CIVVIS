@@ -45,7 +45,8 @@
 //! in all, and the rule read a siege on each: on 40 of 40 replayed turns the
 //! seat held 150 to 1,645 Gold. Without that reading it bought 27 times
 //! instead of 13, mostly Builders, which clean the fallout, and Traders. Lost
-//! health there tells of the strike, not of an army. Soldiers in sight at its door still hold the chest.
+//! health there tells of the strike, not of an army. Soldiers in sight at its
+//! door still hold the chest.
 //!
 //! In that turn:
 //! 1. The peacetime buyers stand down: the opening and backlog Builders,
