@@ -5789,6 +5789,9 @@ pub struct AdvancedAi {
     /// Science on its first turn. See
     /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`. Opt-in.
     deity_culture_lane_takes_science: bool,
+    /// The seat chose `victory_target` itself (`choose_early_victory`); no
+    /// one assigned it. Read by `production-first`.
+    chose_its_lane: bool,
     // ---- append: e-f ------------------------------------------------
     /// The Neutral seat the live bridge means to send Gold to this frame; its
     /// friendship ask waits for the gift. See `expect_friend_gift`.
@@ -7934,9 +7937,6 @@ pub struct AdvancedAi {
     /// seat turns to Science. See `advanced/production_first.rs`. Off by
     /// default.
     production_first: bool,
-    /// The seat chose `victory_target` itself (`choose_early_victory`); no
-    /// one assigned it.
-    chose_its_lane: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
