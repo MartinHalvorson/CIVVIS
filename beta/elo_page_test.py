@@ -1110,6 +1110,18 @@ class Agents(unittest.TestCase):
                 {"tables": 10, "ratings": {"jack": {"elo": 1150.0, "sd": 10.0, "margin95": 20.0}}}), encoding="utf-8")
             points = elo_page.history(root)
         self.assertEqual([p["ratings"]["jack"][0] for p in points], [1100, 1150.0])
+        # Whose games that newest fit pooled is not known, so it claims nothing.
+        self.assertEqual(elo_page.afresh(points), [])
+
+    def test_a_fit_that_shares_no_run_with_the_one_before_is_from_new_games_only(self):
+        fits = lambda *pooled: [{"at": f"2026-12-{10 + n}T00:00:00Z", **({"runs": runs} if runs is not None else {})} for n, runs in enumerate(pooled)]
+        for pooled, new in (((["a"], ["a", "b"], ["b", "c"]), []),
+                            ((["a", "b"], ["c"], ["c", "d"]), [["2026-12-11T00:00:00Z", 2]]),
+                            ((None, ["a"], None, ["b"]), []), ((["a"], []), []), ((["a"],), [])):
+            self.assertEqual(elo_page.afresh(fits(*pooled)), new, pooled)
+        view = elo_page.reading(ROOT, elo_page.history(ROOT), elo_page.PUBLISHED, None)
+        self.assertEqual(view["afresh"], elo_page.afresh(elo_page.history(ROOT)))
+        self.assertNotIn("afresh", elo_page._slim_elo_view(view, keep_series=False))
 
 
 class Readings(unittest.TestCase):
