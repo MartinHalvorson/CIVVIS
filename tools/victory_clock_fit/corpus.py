@@ -295,6 +295,8 @@ class Corpus:
         self.seed = np.array([g["seed"] for g in self.games])
         self.pool = np.array([g["pool"] for g in self.games])
         self.stock = np.array([(g["players"], g["pace"], g["difficulty"]) == STOCK for g in self.games])
+        # How many victory types a winner needs: one, but where the setup asks more.
+        self.need = np.array([g["need"] for g in self.games])
         # A game given a turn limit of its own is not one the engine publishes a fit for.
         self.own_limit = np.array([g["limit"] != g["pace"] for g in self.games])
         # Nor is one begun in a later era or on another size of map.

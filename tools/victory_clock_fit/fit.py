@@ -165,6 +165,61 @@ def assemble(corpus, turns, regimes):
     return out
 
 
+# The turns a road may wait behind a seat's soonest (`behind`), the ones tried.
+WAITS = tuple(range(0, 45, 5))
+
+
+def behind(corpus, clocks, own, wait):
+    """`clocks` with the wait of a game that asks more than one victory of its winner. A seat
+    there finishes one road and then the next, and the fit, which reads each road on its own,
+    calls the later ones early. So of the roads the fit gives a seat a clock on (`own`), the
+    ones it has finished apart, each behind the soonest waits `wait` turns, at the fitted
+    speed, for every road ahead of it that the seat has to finish first. A seat one road short
+    of winning has none ahead: a game of one victory reads as it did."""
+    done = (corpus.done >= 0) & (corpus.done < corpus.sample["turn"][:, None])
+    short = corpus.need[corpus.sample["game"]] - done.sum(axis=1)
+    rows = np.flatnonzero(short > 1)
+    if not wait or not len(rows):
+        return clocks
+    mine = np.where(own[rows] & ~done[rows] & np.isfinite(clocks[rows]), clocks[rows], np.inf)
+    rank = np.argsort(np.argsort(mine, axis=1, kind="stable"), axis=1, kind="stable")
+    ahead = np.minimum(rank, short[rows, None] - 1)
+    out = clocks.copy()
+    out[rows] = np.where(np.isfinite(mine), mine + wait * ahead * corpus.stretch(rows)[:, None],
+                         clocks[rows])
+    return out
+
+
+def wait_behind(corpus, clocks, own, part, log):
+    """The wait of `behind`, chosen by the end of the game: of `WAITS`, the one with the
+    smallest mean miss of the soonest clock on the games that ask two victories. A game is
+    read with the wait chosen without its part of the games. Returns the record's entry and
+    the clocks with every part's wait."""
+    game_of = corpus.sample["game"]
+    two = corpus.need == 2
+    waited = {wait: behind(corpus, clocks, own, wait) for wait in WAITS}
+
+    def end(wait, games):
+        return score.measure(corpus, waited[wait], games[game_of])["phases"]["all"]["mean"]
+
+    def chosen(games):
+        return min(WAITS, key=lambda wait: (round(end(wait, games), 6), wait))
+
+    out = {"waits": list(WAITS), "games": int(two.sum()), "turns": 0, "parts": [], "end": {}}
+    shown = clocks.copy()
+    if two.any():
+        out["end"] = {str(wait): end(wait, two) for wait in WAITS}
+        out["turns"] = chosen(two)
+        for k in range(FOLDS):
+            others = two & (part != k)
+            out["parts"].append(chosen(others) if others.any() else 0)
+            rows = (part == k)[game_of]
+            shown[rows] = waited[out["parts"][-1]][rows]
+    log(f"  a road behind a seat's soonest waits {out['turns']} turns for each ahead of it "
+        f"(by part {out['parts']}; the end's mean miss by wait {({k: round(v, 1) for k, v in out['end'].items()})})")
+    return out, shown
+
+
 def clocks(corpus, models):
     """Every sample's clocks as the engine would publish them with `models`: the fitted roads
     replaced, the others as exported."""
@@ -723,15 +778,15 @@ SET_UP_HOW = {"whole": C.SETUP}
 
 def closer(held):
     """Whether a group of games read closer by a fit's clocks than by the forecaster's: enough
-    games, no further on either measure and closer on one, and, where seats finished roads
-    short of winning, no further on those roads' clocks."""
+    games, no further on any measure and closer on one. The measures are the two headline
+    means and, where seats finished roads short of winning, those roads' own clocks."""
     before, after = held["before"], held["after"]
     pairs = [(before["winner_mean"], after["winner_mean"]),
              (before["phases"]["all"]["mean"], after["phases"]["all"]["mean"])]
     if "banked" in before:
-        pairs.append((before["banked"]["mean"], after["banked"]["mean"] - 1e-9))
+        pairs.append((before["banked"]["mean"], after["banked"]["mean"]))
     return bool(held["games"] >= FEWEST_GAMES and all(a <= b for b, a in pairs)
-                and any(a < b for b, a in pairs[:2]))
+                and any(a < b for b, a in pairs))
 
 
 def both_means(measured):
@@ -739,7 +794,7 @@ def both_means(measured):
     return measured["winner_mean"] + measured["phases"]["all"]["mean"]
 
 
-def set_up(corpus, record, log, jobs):
+def set_up(corpus, record, log, jobs, kept=None):
     """The fit that reads the setup. `corpus` is the games the fit of the engine's own games
     was made on and every game of a setup of the player's own together; every regime ends
     with the setup's readings (`corpus.SETUP`), nought in a game set up as dealt. Every game
@@ -751,14 +806,31 @@ def set_up(corpus, record, log, jobs):
     every = np.ones(len(corpus.games), bool)
     part = C.fold(corpus.seed, FOLDS)
     game_of = corpus.sample["game"]
-    parts, shipped = fit_parts(corpus, every, part, weight, HIDDEN, regimes, jobs, log,
-                               how=dict(SET_UP_HOW))
+    # The six fits take half an hour: `kept` is a file they are left in and taken from, as
+    # long as it was made on these same games.
+    made_on = [len(corpus.games), int(corpus.seed.sum()), len(game_of)]
+    if kept and os.path.exists(kept):
+        with open(kept, "rb") as handle:
+            was_on, parts, shipped = pickle.load(handle)
+        if was_on != made_on:
+            raise SystemExit(f"{kept} holds fits of other games")
+        log(f"the fits kept in {kept}")
+    else:
+        parts, shipped = fit_parts(corpus, every, part, weight, HIDDEN, regimes, jobs, log,
+                                   how=dict(SET_UP_HOW))
+        if kept:
+            with open(kept, "wb") as handle:
+                pickle.dump((made_on, parts, shipped), handle, protocol=4)
     turns = {regime: np.full(len(game_of), np.nan) for regime in regimes}
     for k, trained in enumerate(parts):
         for regime, model in trained.items():
             sid, left = predicted(corpus, model, regime, (part == k)[game_of])
             turns[regime][sid] = left
     apart = assemble(corpus, turns, regimes)
+    own = np.zeros(apart.shape, bool)
+    for regime in regimes:
+        own[:, C.ROAD[C.REGIME_ROAD[regime]]] |= np.isfinite(turns[regime])
+    waiting, apart = wait_behind(corpus, apart, own, part, log)
     lent = clocks(corpus, record["models"])
 
     def held_out(games, name):
@@ -777,7 +849,7 @@ def set_up(corpus, record, log, jobs):
            "games_of_own_setups": int(sum(bool(kinds) for kinds in found)),
            "hidden": {regime: HIDDEN[regime] for regime in regimes},
            "models": shipped, "checks": checks(corpus, shipped),
-           "held_out": {}, "carried": {}}
+           "wait_behind": waiting, "held_out": {}, "carried": {}}
     # One thing of the player's own, at the stock table.
     for kind in SETUPS:
         reads = {}
@@ -857,7 +929,8 @@ def set_up(corpus, record, log, jobs):
 
 
 # The record's part for the fit that reads the setup where none was made.
-NO_SET_UP = {"readings": C.SETUP, "models": {}, "checks": [], "held_out": {}}
+NO_SET_UP = {"readings": C.SETUP, "models": {}, "checks": [], "held_out": {},
+             "wait_behind": {"turns": 0}}
 
 
 def readers_without(record):
@@ -913,6 +986,9 @@ def main():
                              "of --setups together")
     parser.add_argument("--mirror", nargs="+", default=[],
                         help="odds_export --replay JSON lines: recorded games of Civilization VI")
+    parser.add_argument("--keep-set-up",
+                        help="a file the fits that read the setup are left in, and taken from "
+                             "when it is there: the same games scored again without the fits")
     parser.add_argument("--choose", action="store_true",
                         help="choose the censored weights again, road by road, on a fifth of the "
                              "games of the first part's fit")
@@ -984,7 +1060,8 @@ def main():
             if fitted_on != record["corpus"]["pools"]["site"]:
                 raise SystemExit(f"{fitted_on} games given as the record's own, which was made on "
                                  f"{record['corpus']['pools']['site']}")
-            record["set_up"], record["setups"]["readers"] = set_up(both, record, log, args.jobs)
+            record["set_up"], record["setups"]["readers"] = set_up(both, record, log, args.jobs,
+                                                                   args.keep_set_up)
         else:
             record["setups"]["readers"] = readers_without(record)
     elif "setups" not in record:

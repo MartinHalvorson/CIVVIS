@@ -243,12 +243,19 @@ def set_up(record):
     print(f"Made on {sum(made['corpus']['pools'].values())} games, {made['games_of_own_setups']} of them with a "
           f"setup of the player's own, the setup among the readings ({', '.join(made['readings'])}). Every "
           f"game is read by a fit made without its fifth of the games.\n")
+    wait = made.get("wait_behind") or {}
+    if wait.get("end"):
+        tried = ", ".join(f"{turns}: {wait['end'][str(turns)]:.1f}" for turns in wait["waits"])
+        print(f"Where a winner needs more than one victory, a road behind a seat's soonest waits "
+              f"{wait['turns']} turns for each road ahead of it. Mean miss of the soonest clock on the "
+              f"{wait['games']} games that ask two, by the wait: {tried}. Chosen without each fifth of "
+              f"those games: {', '.join(map(str, wait['parts']))}.\n")
     print("| One thing set, at the stock table " + head)
     print("|" + "---|" * 13)
     for name, held in made["held_out"].items():
         row(name, held, reader(name))
     print(f"\nCarried: {json.dumps(made['carried'], sort_keys=True)}; a value is closer on "
-          f"{made['fewest_games']} games or more that read no further on either measure and closer on one.")
+          f"{made['fewest_games']} games or more that read no further on any measure and closer on one.")
     several = made["together"]
     if several["held_out"]:
         print("\n| Several at once, each carried alone " + head)

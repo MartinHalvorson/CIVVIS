@@ -150,6 +150,13 @@ def rust(record):
               "pub(super) static MERCY_RULE: bool = "
               f"{'true' if record.get('setups', {}).get('mercy_rule', {}).get('carried') else 'false'};",
               ""]
+    wait = float(record.get("set_up", {}).get("wait_behind", {}).get("turns", 0))
+    lines += ["/// In a game that asks more than one victory of its winner, the turns, at the",
+              "/// fitted speed, that a road waits behind a seat's soonest for each road ahead of",
+              "/// it the seat has to finish first: the wait that brought the soonest clock",
+              "/// closest to the end of the games that ask two.",
+              f"pub(super) static WAIT_BEHIND: f64 = {wait!r};",
+              ""]
     lines += table("MODELS", record["models"]) + [""]
     lines += table("MIRROR_MODELS", mirror["models"]) + [""]
     lines += table("SET_UP_MODELS", record.get("set_up", {}).get("models", {}))

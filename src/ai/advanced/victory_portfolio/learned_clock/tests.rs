@@ -75,7 +75,10 @@ fn speed_of(limit: u32) -> &'static str {
 #[test]
 fn the_tables_published_to_are_the_records() {
     let record = record();
-    for fit in Fit::ALL {
+    // A setup of the player's own is read at the tables of the engine's own
+    // games, by whichever fit reads it.
+    assert_eq!(Fit::SetUp.tables(), Fit::Played.tables());
+    for fit in [Fit::Played, Fit::Mirrored] {
         let listed: Vec<(usize, u32, usize)> = part(&record, fit)["tables"]["published"]
             .as_array()
             .unwrap()
@@ -370,6 +373,14 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             .as_bool()
             .expect("every table or the stock one")
     );
+    // The wait behind a seat's soonest road, where a winner needs more than
+    // one victory: the record's, and a wait at all only with a fit to read
+    // such a game.
+    let wait = record["set_up"]["wait_behind"]["turns"]
+        .as_f64()
+        .expect("the wait behind a seat's soonest road");
+    assert_eq!(WAIT_BEHIND, wait);
+    assert!(wait >= 0.0);
     assert_eq!(
         MERCY_RULE,
         record["setups"]["mercy_rule"]["carried"]

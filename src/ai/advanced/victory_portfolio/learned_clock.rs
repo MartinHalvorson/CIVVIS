@@ -24,6 +24,7 @@
 use super::clock_model::{
     MERCY_RULE, MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES, MODELS,
     OWN_SETUPS_AT_EVERY_TABLE, PLAYED_READS, SET_UP_MODELS, SET_UP_READS, SET_UP_TOGETHER, TABLES,
+    WAIT_BEHIND,
 };
 use super::{
     empire_yields, grown_turns, growth_origin, VictoryEstimate, VictoryTarget, MAX_CLOCK_TURNS,
@@ -1491,24 +1492,54 @@ pub(super) fn fitted_for(g: &Game) -> bool {
     })
 }
 
+/// The fitted clocks of one seat's roads, each with its place in `forecasts`:
+/// a road with readings and a fit for their regime, the roads the seat has
+/// finished apart (a game that asks more than one victory of its winner
+/// plays on past them, and they have no clock left to fit). A seat more than
+/// one road short of winning finishes one and then the next, which the fit,
+/// reading each road on its own, calls early: each road behind the seat's
+/// soonest waits [`WAIT_BEHIND`] turns for every road ahead of it that the
+/// seat has to finish first.
+pub(super) fn fitted_clocks(
+    g: &Game,
+    pid: usize,
+    yields: Yields,
+    forecasts: &[VictoryEstimate],
+) -> Vec<(usize, f64)> {
+    let seat = Seat::read(g, pid);
+    let banked = g.victories_won.get(&pid);
+    let mut fitted: Vec<(usize, f64)> = forecasts
+        .iter()
+        .enumerate()
+        .filter(|(_, forecast)| {
+            !banked.is_some_and(|types| types.contains(forecast.target.as_str()))
+        })
+        .filter_map(|(slot, forecast)| {
+            Some((slot, turns_left(g, pid, forecast.target, yields, &seat)?))
+        })
+        .collect();
+    let short = g
+        .effective_required_victories()
+        .saturating_sub(banked.map_or(0, |types| types.len()));
+    if short > 1 {
+        let mut soonest_first: Vec<usize> = (0..fitted.len()).collect();
+        soonest_first.sort_by(|&a, &b| fitted[a].1.total_cmp(&fitted[b].1));
+        for (ahead, at) in soonest_first.into_iter().enumerate() {
+            fitted[at].1 += WAIT_BEHIND * stretch(g) * ahead.min(short - 1) as f64;
+        }
+    }
+    fitted
+}
+
 /// Replace the forecaster's clock with the fitted one wherever a road has
-/// readings and their regime a fit. Any other road keeps the forecaster's
-/// own clock, or its lack of one.
+/// one ([`fitted_clocks`]). Any other road keeps the forecaster's own clock,
+/// or its lack of one.
 pub(super) fn publish(g: &Game, pid: usize, yields: Yields, forecasts: &mut [VictoryEstimate]) {
     if !fitted_for(g) {
         return;
     }
-    let seat = Seat::read(g, pid);
-    // In a game that asks more than one victory of its winner, a road the
-    // seat has finished has no clock left to fit.
-    let banked = g.victories_won.get(&pid);
-    for forecast in forecasts {
-        if banked.is_some_and(|types| types.contains(forecast.target.as_str())) {
-            continue;
-        }
-        let Some(turns) = turns_left(g, pid, forecast.target, yields, &seat) else {
-            continue;
-        };
+    for (slot, turns) in fitted_clocks(g, pid, yields, forecasts) {
+        let forecast = &mut forecasts[slot];
         if forecast.bottleneck == "unmet_rivals" {
             forecast.bottleneck = "fitted_clock".into();
         }
