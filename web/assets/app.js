@@ -2647,7 +2647,8 @@ function playerHudSortValue(player, key, stats, rankById) {
 function playerClosestVictory(player) {
   const [victory, turns] = player?.victory_eta?.[0] || [];
   const count = Number(turns);
-  return victory && turns !== null && Number.isFinite(count) ? {victory, turns:count} : null;
+  return victory && turns !== null && Number.isFinite(count)
+    ? {victory:victory.replaceAll("_", " "), turns:count} : null;
 }
 
 function closestVictoryTurnsLabel(turns) {
@@ -2663,6 +2664,10 @@ const CLOSEST_VICTORY_PLAN_CLASS = {
 };
 
 function closestVictoryTitle(player) {
+  // The winner has no estimate left to explain: the server heads its list
+  // with the victory it won, at 0 turns.
+  if (gameFinished() && (state.winners || [state.winner]).includes(player.id))
+    return `Won: ${victoryVerdict(state.victory_type, state.victory_label)} on turn ${reportedTurn()}`;
   if (!Array.isArray(player.victory_eta)) return "Closest victory unavailable";
   const etas = player.victory_eta.filter(([victory, turns]) =>
     victory && turns !== null && Number.isFinite(Number(turns)));

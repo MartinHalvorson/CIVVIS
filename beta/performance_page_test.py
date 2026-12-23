@@ -892,13 +892,41 @@ class ThePage(unittest.TestCase):
         self.assertEqual(performance_page.newest_hour(ROOT), {
             "taken": "2026-12-22", "games": 11105, "minutes": 60, "p": [3.8, 5.0, 6.4], "cpu": 4.9, "turns": 201, "workers": 16,
             "build": "60eb43fec", "machine": performance_page.SELF_PLAY_CHIP})
+        # How the hour's games were spread goes with it once an hour says it.
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [older, {**read, "spans": {"13": 11105}}]}
+        spread = performance_page.newest_hour(ROOT)
+        self.assertEqual((spread["spans"], spread["per_tenfold"]), ({"13": 11105}, 40))
         speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [held, elsewhere]}
         self.assertIsNone(performance_page.newest_hour(ROOT))
+        self.assertEqual(performance_page.daily_hours(ROOT), [])
         # Three percentiles, so three tiles: the two it does not keep are not drawn.
         self.assertIn("p: [null, ...HOUR.p, null]", PAGE)
         self.assertIn("if (w.p[i] == null) return;", PAGE)
         # The machine is the one the snapshot's batches were played on.
         self.assertIn("on one MacBook Pro (M5 Max)", PAGE)
+
+    def test_a_day_of_hours_is_its_middle_one(self):
+        def hour(taken: str, middle: float, **more: object) -> dict:
+            return {"taken": taken + ":00:04Z", "minutes": 60.0, "games": 9000, "games_an_hour": 9000.0, "p": [middle - 1, middle, middle + 2],
+                    "cpu_a_game": 4.9, "turns": 200, "workers": 16, "build": "60eb43fec", "machine": performance_page.SELF_PLAY_CHIP, "full": True, **more}
+
+        real = speedup_timeline.self_play_hours.self_play
+        self.addCleanup(setattr, speedup_timeline.self_play_hours, "self_play", real)
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [
+            hour("2026-12-20T22", 9.0), hour("2026-12-20T04", 5.0), hour("2026-12-20T10", 6.0),
+            # Of two, the faster (nearest rank); and never an hour the machine
+            # was busy through, or another machine's.
+            hour("2026-12-22T04", 8.0), hour("2026-12-22T10", 7.0), hour("2026-12-22T16", 1.5, full=False),
+            hour("2026-12-23T04", 1.5, machine="AMD Threadripper 9985WX")]}
+        days = performance_page.daily_hours(ROOT)
+        self.assertEqual([(day["taken"], day["p"]) for day in days],
+                         [("2026-12-20T10:00", [5.0, 6.0, 8.0]), ("2026-12-22T10:00", [6.0, 7.0, 9.0])])
+        self.assertEqual(days[0], {"taken": "2026-12-20T10:00", "games": 9000, "p": [5.0, 6.0, 8.0], "turns": 200, "workers": 16, "build": "60eb43fec"})
+        # Unreviewed draws them and is sent them; this page is not.
+        record = {"days": days, "hour": {"p": [1, 2, 3]}, "videos": [1], "windows": {}}
+        random = (pathlib.Path(performance_page.__file__).resolve().parent / "random.html").read_text(encoding="utf-8")
+        self.assertEqual(performance_page.for_page(record, random), {"days": days, "hour": {"p": [1, 2, 3]}, "windows": {}})
+        self.assertEqual(performance_page.for_page(record, PAGE), {key: value for key, value in record.items() if key != "days"})
 
     def test_a_chart_is_drawn_from_its_second_reading(self):
         self.assertIn('<div class="res-kind" id="perf-path-kind" hidden>', PAGE)

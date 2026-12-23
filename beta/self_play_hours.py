@@ -22,7 +22,7 @@ says what each is.
 An hour with fewer than `MIN_GAMES` finished games is `thin`. It is kept,
 with its count, its rate and the conditions it was taken in, because that
 the tournament was held through it is true and worth seeing. It gives no
-time of a game (`p`, `cpu_a_turn`, `cpu_a_game`, `turns`): the middle of
+time of a game (`p`, `spans`, `cpu_a_turn`, `cpu_a_game`, `turns`): the middle of
 one or two games is not a benchmark. The hour of 2026-11-24 20:00Z finished
 one game, in 36 processor seconds, where the hour before it read 57 from 161
 games, and nothing about the simulator had changed. The tool now runs such
@@ -48,6 +48,7 @@ import datetime
 import json
 import math
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -68,7 +69,7 @@ FULL_SHARE = 0.5
 FULL_GAMES = 100
 
 #: The figures that are the time of a game, or go with one.
-OF_A_GAME = ("p", "cpu_a_turn", "cpu_a_game", "turns")
+OF_A_GAME = ("p", "spans", "cpu_a_turn", "cpu_a_game", "turns")
 
 #: The hours the page is given, the newest ones: a hundred days of four a day.
 KEEP = 400
@@ -137,6 +138,10 @@ def hour(row: dict) -> dict | None:
         out[name] = value if value else None
     p = row.get("p")
     out["p"] = list(p) if isinstance(p, list) and len(p) == 3 and all(number(v) for v in p) and p[0] <= p[1] <= p[2] else None
+    # The games by how long they took, only when they are all of them.
+    spans = row.get("spans")
+    whole = isinstance(spans, dict) and all(re.fullmatch(r"-?\d+", i) and type(n) is int and n > 0 for i, n in spans.items())
+    out["spans"] = dict(spans) if whole and sum(spans.values()) == out["games"] else None
     if out["games_an_hour"] is None:
         out["games_an_hour"] = round(out["games"] * 60 / minutes, 1)
     for name in WORDS:
