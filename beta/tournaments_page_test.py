@@ -363,6 +363,30 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(tournaments_page.rule({}), "every victory")
         self.assertEqual(tournaments_page.rule({"diplomatic": False, "religious": False}), "Diplomatic and Religious off")
 
+    def test_a_game_of_no_tournament_opens_no_finished_one(self):
+        """A single seat's games are tagged by the moment they were launched,
+        so a definition of them that ends at a prefix ends never. Tournament
+        5's ended at `civvis-t`: on 2026-12-23 a game against the CIVVIS AI
+        Fix mod became its fiftieth, a month after its last, and the next one
+        a "Tournament 9" under the name of the tournament still waiting."""
+        specs = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))["tournaments"]
+        moment = re.compile(r"civvis-\d{8}T\d{6}Z")
+        untagged = [spec for spec in specs if moment.fullmatch(spec["start"])]
+        self.assertGreaterEqual(len(untagged), 4)
+        for spec in untagged:
+            self.assertRegex(spec.get("end") or "", moment, spec["name"])
+        seat = {"difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua"}
+        rows = [
+            run("civvis-20261121T125957Z", "rival_victory", "CIVILIZATION_ROME", 0, utc="2026-11-21T13:11:00Z", **seat),
+            run("civvis-t6-20261121T211000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-11-21T21:30:00Z", **seat),
+            run("civvis-20261223T052403Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-23T05:40:42Z", **seat),
+        ]
+        record = tournaments_page.record(rows, specs, [])
+        self.assertEqual([(view["name"], view["games"], view["wins"], view["end"]) for view in record["finished"]],
+                         [("Lv 8 Deity 50-game series, best strategy per civ", 1, 0, "2026-11-21 13:11")])
+        self.assertEqual([view["name"] for view in record["running"]], ["Level ladder Lv 4-8, 1 CIVVIS agent + 5 AI"])
+        self.assertEqual(record["elsewhere"], {"games": 1, "through": "2026-12-23 05:40"})
+
     def test_the_benchmark_is_not_an_experiment(self):
         # Operator 2026-11-25: "tourney 7 is benchmark. please remove from
         # experiments and make the official benchmark for now." The
