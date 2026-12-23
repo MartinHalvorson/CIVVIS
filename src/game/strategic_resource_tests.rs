@@ -96,6 +96,86 @@ fn improved_sources_use_gathering_storm_rates_and_buildings_raise_capacity() {
 }
 
 #[test]
+fn a_source_under_a_district_accumulates_from_placement_until_it_is_pillaged() {
+    let mut game = strategic_game();
+    let city = game.player_city_ids(0)[0];
+    let site = install_test_district(&mut game, city, "holy_site");
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.resource = Some(crate::name!("niter"));
+    tile.improvement = None;
+    let both = |game: &Game| {
+        let one = game.strategic_resource_rate(0, "niter");
+        // Two resources, because one alone is not batched.
+        let asked = [crate::name!("niter"), crate::name!("iron")];
+        let batch = game.modeled_strategic_resource_rates_batch(0, &asked);
+        assert_eq!(batch[0].1, one, "the two ways of asking agree");
+        one
+    };
+    assert_eq!(both(&game), 2.0);
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert_eq!(both(&game), 0.0);
+
+    // Placed and not yet built.
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.pillaged = false;
+    tile.district = None;
+    assert_eq!(both(&game), 0.0, "bare ground is worked by nobody");
+    game.map.tiles.get_mut(&site).unwrap().district_foundation =
+        Some(crate::world::DistrictFoundation {
+            district: crate::name!("holy_site"),
+            cost: 54.0,
+        });
+    assert_eq!(both(&game), 2.0);
+}
+
+#[test]
+fn hattusas_bonus_ends_with_any_improvement_on_the_resource_and_not_with_a_district() {
+    let mut game = strategic_game();
+    let city = game.player_city_ids(0)[0];
+    let minor = game.players.len();
+    game.players.push(Player::new(minor, "Hattusa", true));
+    game.record_contact(0, minor);
+    game.players[0].envoys = vec![(minor, 6)];
+    assert!(game.grants_city_state_unique_bonus(0, "Hattusa"));
+    let both = |game: &Game| {
+        let one = game.strategic_resource_rate(0, "niter");
+        let asked = [crate::name!("niter"), crate::name!("iron")];
+        let batch = game.modeled_strategic_resource_rates_batch(0, &asked);
+        assert_eq!(batch[0].1, one, "the two ways of asking agree");
+        one
+    };
+    assert_eq!(both(&game), 2.0, "nothing of our own");
+
+    let site = install_test_district(&mut game, city, "holy_site");
+    game.map.tiles.get_mut(&site).unwrap().resource = Some(crate::name!("niter"));
+    assert_eq!(
+        both(&game),
+        4.0,
+        "the source under the district, and the bonus"
+    );
+
+    let field = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&pos| pos != site && pos != game.cities[&city].pos)
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&field).unwrap();
+    tile.resource = Some(crate::name!("niter"));
+    tile.improvement = Some(crate::name!("farm"));
+    assert_eq!(
+        both(&game),
+        2.0,
+        "a farm works no Niter, and ends the bonus"
+    );
+    let tile = game.map.tiles.get_mut(&field).unwrap();
+    tile.improvement = Some(crate::name!("mine"));
+    assert_eq!(both(&game), 4.0, "two sources");
+    game.map.tiles.get_mut(&field).unwrap().pillaged = true;
+    assert_eq!(both(&game), 2.0, "a pillaged mine still ends the bonus");
+}
+
+#[test]
 fn online_stockpile_limits_collection_and_receipts_to_the_same_room() {
     let mut game = strategic_game();
     game.game_speed = GameSpeed::Online;
