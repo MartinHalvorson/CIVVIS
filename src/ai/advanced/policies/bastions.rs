@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct Breach {
     pub(super) city: u32,
     wall_near_completion: bool,
+    siege_at_walls: bool,
 }
 
 impl Breach {
@@ -40,6 +41,25 @@ impl Breach {
     }
 
     pub(super) fn can_replace(&self, g: &Game, card: &Name, capital_limes: bool) -> bool {
+        // Classical Republic can have both Charismatic Leader and
+        // Diplomatic League, with the latter taking its only wildcard.
+        // Trading the dedicated diplomatic slot cannot create room.
+        if self.siege_at_walls && card.as_str() == "diplomatic_league" {
+            let pid = g.cities[&self.city].owner;
+            let slots = g.gov_slots(pid);
+            return slots.wildcard > 0
+                && g.players[pid]
+                    .policies
+                    .iter()
+                    .filter(|p| {
+                        g.rules
+                            .policies
+                            .get(*p)
+                            .is_some_and(|c| c.slot == "diplomatic")
+                    })
+                    .count() as i64
+                    > slots.diplomatic;
+        }
         g.rules.policies[card].slot == "military"
             && match card.as_str() {
                 "limes" => {
@@ -101,23 +121,32 @@ impl AdvancedAi {
             let Some(first) = attackers.next() else {
                 continue;
             };
-            // Utrecht had lost only 23 of 100 wall HP in the last free
-            // window on turn 118, and was gone two turns later. React to
-            // lighter damage only with multiple attackers and a stronger
-            // capture unit close enough to exploit the breach.
-            if city.hp >= CITY_MAX_HP && city.wall_hp * 2 > walls {
-                let Some(second) = attackers.next() else {
-                    continue;
-                };
-                let defense = g.city_strength(cid);
-                if ![first, second].into_iter().chain(attackers).any(|u| {
-                    g.wdist_capped(city.pos, u.pos, 2) <= 2
-                        && g.rules.units[u.kind].is_melee_capable()
-                        && crate::game::effective_strength(g.unit_strength(u, false), u.hp)
-                            > defense
-                }) {
+            // Utrecht fell to a stronger column with 77 wall HP left at
+            // the last free change. Alexandroupoli still had 94 when two
+            // Catapults and a wounded Warrior closed in on turn 54. Even
+            // a weak capture unit can take the city after the volley.
+            let light_damage = city.hp >= CITY_MAX_HP && city.wall_hp * 2 > walls;
+            let mut multiple = false;
+            let mut siege = false;
+            let mut taker = false;
+            let mut stronger = false;
+            for (i, u) in std::iter::once(first).chain(attackers).enumerate() {
+                multiple |= i > 0;
+                if g.wdist_capped(city.pos, u.pos, 2) > 2 {
                     continue;
                 }
+                let spec = &g.rules.units[u.kind];
+                siege |= spec.siege;
+                if spec.is_melee_capable() {
+                    taker = true;
+                    stronger |= light_damage
+                        && crate::game::effective_strength(g.unit_strength(u, false), u.hp)
+                            > g.city_strength(cid);
+                }
+            }
+            let siege_at_walls = siege && taker && multiple;
+            if light_damage && !(siege_at_walls || (multiple && stronger)) {
+                continue;
             }
             let wall_near_completion = city.queue.first().is_some_and(|item| {
                 if !matches!(item, Item::Building { building } if g.rules.buildings[building].outer_defense > 0)
@@ -137,6 +166,7 @@ impl AdvancedAi {
             breach = Some(Breach {
                 city: cid,
                 wall_near_completion,
+                siege_at_walls,
             });
             if wall_near_completion {
                 break;
