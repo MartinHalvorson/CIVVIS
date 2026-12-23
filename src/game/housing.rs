@@ -224,7 +224,10 @@ impl Game {
                 .copied()
                 .unwrap_or(0.0)
         };
-        self.city_housing_sources(city).total() + adj
+        let gift = seat_gift()
+            .filter(|_| self.is_handicap_exempt(city.owner))
+            .map_or(0.0, |gift| gift.housing);
+        self.city_housing_sources(city).total() + adj + gift
     }
 
     /// Where this city's housing comes from, in the categories the host reports.
