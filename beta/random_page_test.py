@@ -1017,7 +1017,7 @@ class TheVictoriesOn(LikeWithLike):
         self.assertEqual(len(drawn["pars"]), 2)
         self.assertAlmostEqual(drawn["pars"][0], 0, delta=1)
         self.assertAlmostEqual(drawn["pars"][1], max(drawn["bars"][0], drawn["bars"][-1]), delta=1)
-        self.assertIn("Par 50%, what the same weeks\u2019 games with the same victories on won.", drawn["tips"][-1])
+        self.assertIn("Par 50%: the win rate of the same weeks\u2019 games with the same victories allowed and aimed for.", drawn["tips"][-1])
         self.assertIn("over 5 games", drawn["tips"][1])
 
 
@@ -1226,6 +1226,19 @@ class Drawn(InChrome):
             "luck": ["luck", False], "bare": ["bare", True], "median": ["mix", False], "medianClear": ["clear", True],
             "mean": ["mix", False], "meanClear": ["clear", True]})
         self.assertEqual(said["mix"][2], [100, 100])
+
+    def test_par_is_of_games_aimed_at_the_same_victory(self):
+        # One week: the ten games aimed at the Religious victory won five and
+        # the ten at Science none, so par is 50% and 0%, not 25%. The chart of
+        # the aims themselves keeps the week's.
+        self.panels(1440)
+        source = PAGE[PAGE.index("    const sameWeek = (r) => {"):PAGE.index("    const counted = () => {")]
+        said = self.dev.evaluate("(() => { const [LEVEL, DIPLO, WON, DAY, VICTORY, RULES] = [0, 1, 2, 3, 4, 5], isoDay = (iso) => Date.parse(iso) / 864e5;"
+                                 " const add = (tally, key, won) => { const t = tally[key] || (tally[key] = [0, 0]); t[0] += 1; t[1] += won; };"
+                                 " const GAMES = { first: '2026-12-07', rows: [4, 1].flatMap((aim) => Array.from({ length: 10 }, (_, i) => [8, 1, aim === 4 && i < 5 ? 1 : 0, 0, aim, 1])) };"
+                                 + source + " return [GAMES.rows.slice(0, 10), GAMES.rows.slice(10)].map((rs) => [wonShare(rs).par, parOfAnyAim(rs[0])]); })()")
+        self.assertEqual(said, [[50, 0.25], [0, 0.25]])
+        self.assertEqual(PAGE.count("parOfAnyAim(r)"), 1)
 
     def test_the_weekly_charts_share_one_way_to_put_games_in_weeks(self):
         # Eleven copies of it stood here, and none knew what kinds of game a

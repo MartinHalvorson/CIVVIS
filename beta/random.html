@@ -1226,7 +1226,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              A choice&#8217;s edge is its odds of winning in self-play. Each game against Lv 8 Deity AI is set beside those begun the same week with the same victories on.
+              A choice&#8217;s edge is its odds of winning in self-play. Each game against Lv 8 Deity AI is set beside those begun the same week with the same victories on and the same one aimed for.
               Cities and religion read all of self-play, civs its newest week. These are what winners did, which does not prove it won them the game.
             </p>
           </details>
@@ -1309,7 +1309,7 @@
               Cities at turn 50 and science at turn 100 are read on the first board of that turn, in the first of a game&#8217;s runs whose summary holds it; the rival is the most cities any rival we had met held, and the best science of any. A week&#8217;s figure counts only its games that hold that reading.
               Invaded is the first turn another civilization&#8217;s unit fought us on our own ground: an attack on a city or district of ours, or on a unit of ours where it or its attacker stood on our land; a barbarian or city-state is not another civilization.
               A city that cannot grow freely is housing-capped (the game slows its growth: one under its housing or more) or short of Amenities (fewer than it needs), each a share of our cities at turn 100, recorded from December 7, 2026.
-              A bar of games won, here and in the charts below, has a gold line at its par: what the games begun the same weeks with the same victories on won, none under ten games.
+              A bar of games won, here and in the charts below, has a gold line at its par: what the games begun the same weeks with the same victories on and the same one aimed for won, none under ten games.
               The lead at turn 50 is our cities less the most any rival we had met held, over every week&#8217;s games that hold both; its table splits the wins by the victory each game aimed for.
             </p>
             <div class="civ-gap-wide" id="civ-gap-figures"></div>
@@ -2377,21 +2377,25 @@
       t[1] += won;
     };
     // The games one is fairly read against: those of its level begun the same
-    // week (its Monday) with the same victories on, as Civ Analytics'
-    // cards are (`research_page.cohort`).
-    const cohort = (r) => {
+    // week (its Monday) with the same victories on and the same one aimed
+    // for, as Civ Analytics' cards are (`research_page.cohort`). The chart of
+    // the victories aimed for sets those beside the week's games of any aim.
+    const sameWeek = (r) => {
       const d = isoDay(GAMES.first) + r[DAY];
       return r[LEVEL] + "/" + r[DIPLO] + "/" + r[RULES] + "/" + (d - ((d + 3) % 7));
     };
-    let cohorts = null;
-    const parOf = (r) => {
-      if (!cohorts) {
-        cohorts = {};
-        for (const row of GAMES.rows) add(cohorts, cohort(row), row[WON]);
-      }
-      const [games, wins] = cohorts[cohort(r)];
-      return wins / games;
+    const parAmong = (keyOf) => {
+      let cohorts = null;
+      return (r) => {
+        if (!cohorts) {
+          cohorts = {};
+          for (const row of GAMES.rows) add(cohorts, keyOf(row), row[WON]);
+        }
+        const [games, wins] = cohorts[keyOf(r)];
+        return wins / games;
+      };
     };
+    const parOf = parAmong((r) => sameWeek(r) + "/" + r[VICTORY]), parOfAnyAim = parAmong(sameWeek);
     // The games `rs` won, in percent, over how many, with their par: null for
     // no game.
     const wonShare = (rs) => (rs.length ? Object.assign([100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
@@ -2419,7 +2423,7 @@
         out.wins += won;
         if (VICTORY >= 0 && r[VICTORY] > 0) {
           add(out.victory, r[VICTORY], won);
-          out.par[r[VICTORY]] = (out.par[r[VICTORY]] || 0) + parOf(r);
+          out.par[r[VICTORY]] = (out.par[r[VICTORY]] || 0) + parOfAnyAim(r);
         }
       }
       if (rows.length) {
@@ -3567,7 +3571,7 @@
           const wide = slot / inks.length;
           const hit = svg("rect", { class: "hit", x: mid - slot / 2 + wide * j + 1, y: T, width: wide - 2, height: base - T });
           tipped(hit, say(value), name + ": " + about(b, j) + ", over " + plural(n, "game", "games") + ", " + ranging(value, n) + "."
-            + (par === undefined ? "" : " Par " + pct(par / 100) + ", what the same weeks’ games with the same victories on won."));
+            + (par === undefined ? "" : " Par " + pct(par / 100) + ": the win rate of the same weeks’ games with the same victories allowed and aimed for."));
           root.append(hit);
         }
       }
