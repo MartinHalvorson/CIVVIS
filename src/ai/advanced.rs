@@ -14179,7 +14179,7 @@ impl AdvancedAi {
         }
         let demand = g.city_power_demand(city) + spec.power;
         if demand <= 0.0 || g.city_power_supply(city) + 1e-9 >= demand {
-            powered
+            g.with_england_power(city.owner, Yields::default(), powered)
         } else {
             Yields::default()
         }

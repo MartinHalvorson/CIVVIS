@@ -278,3 +278,29 @@ fn a_vietnamese_building_in_the_woods_pays_one_culture_in_every_era() {
         assert_eq!(ys.culture, open.culture + 1.0, "world era {era}");
     }
 }
+
+#[test]
+fn the_age_of_steam_pays_a_tenth_for_each_step_of_industry() {
+    let (mut g, capital, _) = two_cities("England", 6);
+    let row = LeaderYields::AgeOfSteam;
+    assert!(
+        g.leader_yields(0, row).is_none(),
+        "a simulated England is led by the other Victoria"
+    );
+    led_by(&mut g, "LEADER_VICTORIA_ALT");
+    assert!(g.leader_yields(0, row).is_some());
+    build(&mut g, capital, "industrial_zone", 0);
+    for (building, expected) in [
+        ("workshop", 10.0),
+        ("factory", 20.0),
+        ("oil_power_plant", 30.0),
+    ] {
+        g.cities
+            .get_mut(&capital)
+            .unwrap()
+            .buildings
+            .push(Name::new(building));
+        let paid = percent(&g, row, capital);
+        assert_eq!((paid.production, paid.total()), (expected, expected));
+    }
+}

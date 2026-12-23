@@ -216,6 +216,22 @@ fn online_stockpile_limits_collection_and_receipts_to_the_same_room() {
 }
 
 #[test]
+fn england_works_two_more_iron_and_coal_from_each_source() {
+    let mut game = strategic_game();
+    let tile = resource_tile(&game, 0);
+    game.players[0].civ = "England".to_string();
+    for (resource, expected) in [("iron", 4.0), ("coal", 5.0), ("niter", 2.0)] {
+        let owned = game.map.tiles.get_mut(&tile).unwrap();
+        owned.resource = Some(Name::new(resource));
+        owned.improvement = Some(crate::name!("mine"));
+        assert_eq!(game.strategic_resource_rate(0, resource), expected);
+        let asked = [Name::new(resource), crate::name!("horses")];
+        let batch = game.modeled_strategic_resource_rates_batch(0, &asked);
+        assert_eq!(batch[0].1, expected, "{resource} asked with another");
+    }
+}
+
+#[test]
 fn england_gets_storage_from_each_active_harbor_building() {
     let mut game = strategic_game();
     game.game_speed = GameSpeed::Online;
