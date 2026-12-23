@@ -848,7 +848,7 @@ own clock does not show it.
 
 Sixteen plates, four of them of city-states (which have no glow), by the page's
 own painter, 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a bench page,
-each arm twice in a run, four runs with the arms in different orders:
+each arm twice in a run, over three runs:
 
 | arm | graphics ms a frame over an empty page |
 |---|---|
