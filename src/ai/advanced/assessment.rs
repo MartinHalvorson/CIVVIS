@@ -803,7 +803,17 @@ impl AdvancedAi {
                     one rival's {recovery_opponent_power:.0}; the Defend rows answer the threat",
                    duel_lead_keeps_the_offensive::DUEL_LEAD_POWER_RATIO);
         }
-        let threat_recovery = threat_recovery && !duel_lead_holds;
+        // A Domination seat one capital away from winning (`domination_finish`)
+        // keeps Conquest while none of its held original capitals is
+        // threatened and it matches or outguns the opponent: the Objective
+        // Board's Defend rows answer a peripheral non-capital threat without
+        // dropping the winning capital siege.
+        let held_capital_threatened = threatened_city
+            .is_some_and(|cid| g.cities.get(&cid).is_some_and(|city| city.is_capital));
+        let finish_holds_conquest = domination_finish.is_some()
+            && !held_capital_threatened
+            && my_power >= recovery_opponent_power;
+        let threat_recovery = threat_recovery && !duel_lead_holds && !finish_holds_conquest;
         // `score-seat-takes-what-pays`: the open city a Score seat takes
         // because it pays more points per Production than its queues, under
         // the gene's circumstances. `None` with the gene off and off the

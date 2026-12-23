@@ -362,7 +362,10 @@ hold:
 checks that the transition starts again (`collaboration-policy` and
 `overwrite-guard`, about two minutes) instead of for the gate. Anything else,
 including a run that does not say what it tested, is the old path.
-`ship --merge-main` takes the old path regardless. Why 50, and what was
+`ship --merge-main` takes the old path regardless. A pull request already
+marked ready is resumed on the head it has, unless a required check failed on
+that head and `main` has moved since: then `ship` merges `main` and starts a
+new run, because the old one can only fail again. Why 50, and what was
 measured, is written on `keepable_gate` in `tools/civvis_collab.py`; in short,
 of 95 gate runs in nine days that re-tested such a merge, none failed for what
 the merge joined, and the squash still runs the whole gate on `main`.

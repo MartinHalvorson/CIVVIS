@@ -30,6 +30,7 @@ import time
 import unittest
 import urllib.request
 
+import pages_draw_test
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -48,7 +49,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
+     ["civ-carried", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -113,6 +114,13 @@ class ThePage(unittest.TestCase):
 
 
 class TheCharts(unittest.TestCase):
+    def test_the_widest_self_play_window_is_not_called_every_game(self):
+        """It is a sample, one timed hour in about every six, as Win
+        Analytics says of the same games; those against the AI are not."""
+        for kind, said in (("self_play", "All"), ("ai", "Every game")):
+            control = PAGE[PAGE.index(f'id="res-window-{kind}"'):].split("</div>")[0]
+            self.assertIn(f'data-window="all" aria-pressed="false">{said}</button>', control)
+
     def test_the_groups_stand_in_the_order_of_charts(self):
         self.assertEqual(re.findall(r'<section class="rnd-group rnd-([a-z]+)"', PAGE), [g[0] for g in GROUPS])
 
@@ -848,6 +856,48 @@ class LikeWithLike(InChrome):
                 pass
             time.sleep(0.1)
         self.fail(f"the page never drew its victories ({self.dev.console[-5:]})")
+
+    def test_what_self_play_says_is_set_against_the_game_itself(self):
+        def drawn(carried, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-carried-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "carried": carried})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const at = (n) => { const r = n.getBoundingClientRect(); return (r.left + r.right) / 2; }; return {
+              shown: !document.getElementById("civ-carried").hidden, says: document.getElementById("civ-carried-says").textContent,
+              marks: [...document.querySelectorAll("#civ-carried .car-axis span")].map((n) => [n.textContent, at(n)]),
+              rows: [...document.querySelectorAll("#civ-carried .car-row:not(.is-head)")].map((row) => ({
+                name: row.querySelector(".scr-name").firstChild.textContent, value: row.querySelector(".car-value").textContent, tip: row.querySelector(".scr-track").getAttribute("aria-label"),
+                look: row.className, dot: row.querySelector("em") && at(row.querySelector("em")), lines: [...row.querySelectorAll("i")].map(at),
+                bar: [...row.querySelectorAll("u")].flatMap((n) => [n.getBoundingClientRect().left, n.getBoundingClientRect().right]) })),
+              over: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })()""")
+        lesson = lambda name, share, margin, games=1000: {"name": name, "share": share, "margin": margin, "games": games}
+        seen = drawn([lesson("city2", 0.9, 0.6), lesson("city3", 0.5, 0.3), lesson("religion", -0.8, 0.5), lesson("civ", 0.3, 0.4, 1072), lesson("moon", 1, 0.1)])
+        self.assertEqual(seen["says"], "Wins in both: an early second city and an early third. Not shown to hold in the game: which civ is strongest. "
+                                       "The other way round in the game: founding a religion.")
+        self.assertEqual([(row["name"], row["value"]) for row in seen["rows"]],
+                         [("An early second city", "90%"), ("An early third city", "50%"), ("Founding a religion", "\u221280%"), ("Which civ is strongest", "30%")])
+        self.assertEqual(["is-better" in row["look"] for row in seen["rows"]], [True, True, False, False])
+        self.assertEqual(["is-worse" in row["look"] for row in seen["rows"]], [False, False, True, False])
+        self.assertTrue(seen["rows"][3]["tip"].startswith("30% (\u221210% to 70%): Which civ is strongest: how much of its edge in self-play shows in 1,072 games"))
+        # The dot stands between the lines of none and of all, as its share does.
+        (nothing, none), (everything, whole) = seen["marks"]
+        self.assertEqual((nothing, everything), ("0%", "100%"))
+        for row, share, margin in zip(seen["rows"], (0.9, 0.5, -0.8, 0.3), (0.6, 0.3, 0.5, 0.4)):
+            for told, stands in ((share, row["dot"]), (share - margin, row["bar"][0]), (share + margin, row["bar"][1])):
+                self.assertAlmostEqual((stands - none) / (whole - none), told, delta=0.02)
+            for mark, line in zip((none, whole), row["lines"]):
+                self.assertAlmostEqual(mark, line, delta=1.5)
+        self.assertLessEqual(drawn([lesson("city2", 0.9, 0.6), lesson("civ", 0.3, 1.4)], 320)["over"], 0)
+        # Too few games: the row says so, and nothing is drawn on it.
+        thin = drawn([lesson("city2", 0.9, 0.6), {"name": "civ", "games": 20}])
+        self.assertEqual(thin["says"], "Wins in both: an early second city. Too few games to say: which civ is strongest.")
+        self.assertEqual([row["value"] for row in thin["rows"]], ["90%", "\u2013"])
+        self.assertIsNone(thin["rows"][1]["dot"])
+        self.assertFalse(drawn(None)["shown"])
+        self.assertFalse(drawn([])["shown"])
 
     def test_a_victory_s_win_rate_stands_beside_its_own_weeks_par(self):
         # On 2026-12-22 the list put Diplomatic first, at its weeks' own rate,
