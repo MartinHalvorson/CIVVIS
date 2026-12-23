@@ -2341,7 +2341,7 @@ function planetEmpireGroundSpots(cells, spacing) {
 // ("Every page's globe is drawn by the graphics processor" in
 // docs/VIEWER_SMOOTHNESS.md.)
 const PLANET_GPU_OVERLAY_STATS = {
-  frames: 0, wonders: 0, badges: 0, tails: 0, units: 0, health: 0, rims: 0, uploads: 0,
+  frames: 0, wonders: 0, badges: 0, tails: 0, units: 0, health: 0, yields: 0, rims: 0, uploads: 0,
 };
 const planetGpuOverlayRgbCache = new Map();
 function planetGpuOverlayColor(css) {
@@ -2372,7 +2372,7 @@ function planetGpuOverlayColor(css) {
 
 const planetGpuOverlayState = {
   active: false, paused: false, gpu: null, overlay: null,
-  citySheet: null, unitSheet: null, wonderSheet: null, rim: null,
+  citySheet: null, unitSheet: null, wonderSheet: null, yieldSheet: null, rim: null,
   // Set when a wonder was painted on the page's own canvas, which lies over
   // this one: its outline then has to be painted there too, over the wonder.
   wonderOnPage: false,
@@ -2386,6 +2386,8 @@ const planetGpuOverlayState = {
   // (nothing is, until `cuts`), and the tile the next ones will be.
   cut: {data: new Float32Array(512 * 12), count: 0}, cuts: false, cutTo: null,
   tail: {data: new Float32Array(256 * 11), count: 0},
+  // What the tiles yield, over the units: there are none of these until asked for.
+  yields: {data: new Float32Array(0), count: 0},
   // Where the page's own canvas has a city's name or plate on this frame, four
   // numbers each. That canvas lies over this one, so what is to stand on one of
   // them has to be painted there too.
@@ -2405,7 +2407,8 @@ function planetGpuOverlayGrow(batch, stride, extra = 1) {
 // what is queued would show whatever took its place.
 function planetGpuOverlayHolds(sheet) {
   const s = planetGpuOverlayState;
-  return s.active && ((s.unitSheet === sheet && s.unit.count > 0) || (s.citySheet === sheet && s.city.count > 0));
+  return s.active && ((s.unitSheet === sheet && s.unit.count > 0) || (s.citySheet === sheet && s.city.count > 0) ||
+                      (s.yieldSheet === sheet && s.yields.count > 0));
 }
 function planetGpuOverlayBegin(gpu, spectator) {
   const s = planetGpuOverlayState;
@@ -2413,6 +2416,7 @@ function planetGpuOverlayBegin(gpu, spectator) {
   s.city.count = 0; s.unit.count = 0; s.tail.count = 0; s.cuts = false; s.cutTo = null;
   s.wonder.count = 0; s.wonderEdge.count = 0; s.wonderOnPage = false;
   s.citySheet = null; s.unitSheet = null; s.wonderSheet = null; s.rim = null;
+  s.yields.count = 0; s.yieldSheet = null;
   s.ink.length = 0;
   if (!unitFlagFineness() || !spectator || !gpu || gpu.lost || gpu.soft || !(gpu.width > 0 && gpu.height > 0)) return false;
   if (mapLens && (mapLens === "settler" || planetLensWrites(gpu.map))) return false;
@@ -2492,6 +2496,10 @@ function planetGpuOverlayQueueUnitFlag(sheet, picture, x, y, w, h) {
   planetGpuOverlayCutLast();
   PLANET_GPU_OVERLAY_STATS.units++;
   return true;
+}
+function planetGpuOverlayQueueYield(sheet, picture, x, y, w, h) {
+  planetGpuOverlayState.yieldSheet = sheet;
+  planetGpuOverlayQueueSprite(planetGpuOverlayState.yields, sheet, picture, x, y, w, h, 1);
 }
 function planetGpuOverlayQueueWonder(sheet, picture, x, y, w, h) {
   planetGpuOverlayState.wonderSheet = sheet;
@@ -2647,7 +2655,7 @@ function planetGpuOverlayFlush() {
   const gpu = s.gpu, ov = s.overlay, gl = gpu.gl;
   s.active = false; s.paused = false;
   if (!s.city.count && !s.tail.count && !s.unit.count && !s.rim &&
-      !s.wonder.count && !s.wonderEdge.count) return;
+      !s.wonder.count && !s.wonderEdge.count && !s.yields.count) return;
   gl.viewport(0, 0, gpu.width, gpu.height);
   gl.activeTexture(gl.TEXTURE0);
   gl.disable(gl.SCISSOR_TEST);
@@ -2663,6 +2671,8 @@ function planetGpuOverlayFlush() {
   // Bars alone, with every flag on the page's own canvas, need no sheet.
   if (s.unit.count && (!s.unitSheet || planetGpuOverlaySyncSheet(gl, ov, ov.unitTex, s.unitSheet)))
     planetGpuOverlayDrawQuads(gl, ov, gpu, s.unit, ov.unitTex.tex, s.cuts ? s.cut : null);
+  if (s.yields.count && planetGpuOverlaySyncSheet(gl, ov, ov.yieldTex, s.yieldSheet))
+    planetGpuOverlayDrawQuads(gl, ov, gpu, s.yields, ov.yieldTex.tex);
   if (s.rim) {
     const pad = s.rim.radius * 1.05 + 2;
     const x0 = Math.max(0, s.rim.centerX - pad), y0 = Math.max(0, s.rim.centerY - pad);
@@ -2688,6 +2698,7 @@ function planetGpuOverlayFlush() {
   PLANET_GPU_OVERLAY_STATS.wonders += s.wonder.count;
   PLANET_GPU_OVERLAY_STATS.badges += s.city.count;
   PLANET_GPU_OVERLAY_STATS.tails += s.tail.count;
+  PLANET_GPU_OVERLAY_STATS.yields += s.yields.count;
 }
 
 // ---- A page that cannot hold its frame rate sheds what the reader barely sees
@@ -3429,23 +3440,34 @@ function planetLensCellAt(cells, gpuMode) {
 // There are only so many different clusters of signs, whatever the map: a kind
 // and how many of it. Each is painted once at a size, by the page's own painter, on
 // a canvas the processor paints, and laid on one sheet, as a unit's flag is; so is
-// a ring of each size. A tile stamps its own. They are cut to the tile only where
-// they would not fit in it. A tile out of sight is drawn through: its pictures are
-// painted through, a shape at a time, as the painter does it.
+// a ring of each size. A tile stamps its own: in the overlay where there is one, but
+// for a tile under a city's name or plate, which the page's own canvas has over it.
+// They are cut to the tile only where one would leave it by more than a pixel: 900
+// clips were four fifths of a frame. A tile out of sight is drawn through: its
+// pictures are painted through, a shape at a time, as the painter does it.
 //
 // They are made as the time allows (`unitFlagTimeLeft`), all but the first of each,
 // which is made at the size of the nearest tile and stands in for the others.
 // `?fx=full` paints them all, to be compared with.
 const TILE_YIELD_UNIT = 4.4;      // a sign's radius in a tile's own measure, close in
 const TILE_YIELD_BOX = 256;       // a picture past this is painted: few tiles are in view then
-const tileYieldSheet = {canvas: null, context: null, side: 0, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
+const TILE_YIELD_SHEET_START = 1024;   // it grows once, where that is too small: zoomed in
+const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 {
   const paint = drawPlanetTileYieldOverlay, sheet = tileYieldSheet;
   const pieces = new Map(), plans = new Map(), found = [];
-  let planned = new WeakMap(), asked = "", frame = 0, wipedIn = -1, fine = 1, step = UNIT_FLAG_PICTURE_STEP, soft = false, nearest = 0;
+  // As fine as a flag's on an ordinary page, everywhere: they are small, and a lean page's icons need it most.
+  const fine = UNIT_FLAG_FULL_FINE, step = UNIT_FLAG_FULL_STEP, climb = Math.log(step);
+  let planned = new WeakMap(), asked = "", frame = 0, wipedIn = -1, lateIn = -1, soft = false, nearest = 0;
   const forget = () => {
-    pieces.clear(); plans.clear(); planned = new WeakMap();
+    pieces.clear(); plans.clear(); planned = new WeakMap(); sheet.full = false;
     if (sheet.canvas) wipeCityBadgeSheet(sheet);
+  };
+  // A full sheet begun again, larger while it can be.
+  const renew = () => {
+    sheet.full = false;
+    if (sheet.side < UNIT_FLAG_SHEET_SIDE) sheet.canvas.width = sheet.canvas.height = sheet.side = UNIT_FLAG_SHEET_SIDE;
+    wipeCityBadgeSheet(sheet);
   };
   const pieceOf = (key, half, blur, draw) => {
     let piece = pieces.get(key);
@@ -3466,7 +3488,8 @@ const tileYieldSheet = {canvas: null, context: null, side: 0, places: new Map(),
     const size = r / TILE_YIELD_UNIT, around = Math.round(Math.hypot(at.width, at.height) / 2 / size * 20) / 20;
     const ring = {x: 0, y: at.middle, size, piece: pieceOf("ring|" + around, around + 3, 0, () => drawWorkedYieldRing(0, 0, around * 2, 0, TILE_YIELD_UNIT))};
     const reach = Math.hypot(at.width / 2, Math.abs(at.middle) + at.height / 2);
-    return {signs, worked: [ring, ...signs], reach, ringReach: Math.max(reach, Math.abs(at.middle) + (around + 3) * size)};
+    // A ring is that far round, and 1.25 and half its line beyond (`drawWorkedYieldRing`).
+    return {signs, worked: [ring, ...signs], reach, ringReach: Math.max(reach, Math.abs(at.middle) + (around + 2.3) * size)};
   };
   const planOf = (tile, r) => {
     const own = tile.yields, last = own ? planned.get(tile) : null;
@@ -3482,13 +3505,17 @@ const tileYieldSheet = {canvas: null, context: null, side: 0, places: new Map(),
                                 science: own.science, culture: own.culture, faith: own.faith, plan: at});
     return at;
   };
-  const rung = px => Math.ceil(Math.log(Math.max(1, px)) / Math.log(step) - 1e-9);
-  // Half a picture's side, in its own pixels; a whole number of twos, so there are fewer shelves.
-  const halfOf = (piece, n) => Math.ceil((piece.half * step ** n / TILE_YIELD_UNIT * fine + piece.blur * fine * Math.sqrt(step) + 1) / 2) * 2;
+  const rung = px => Math.ceil(Math.log(Math.max(1, px)) / climb - 1e-9);
+  // Half a picture's side, in its own pixels. A shelf of the sheet is of one height, so there are few of them.
+  const halfOf = (piece, n) => {
+    const half = piece.half * step ** n / TILE_YIELD_UNIT * fine + piece.blur * fine * Math.sqrt(step) + 1;
+    const by = half <= 16 ? 2 : half <= 32 ? 4 : half <= 64 ? 8 : 16;
+    return Math.ceil(half / by) * by;
+  };
   const make = (piece, n, out) => {
     const half = halfOf(piece, n), side = half * 2, scale = step ** n / TILE_YIELD_UNIT * fine;
     if (!soft && !sheet.canvas) {
-      sheet.side = fine > 1 ? UNIT_FLAG_SHEET_SIDE : CITY_BADGE_SHEET_SIDE;
+      sheet.side = TILE_YIELD_SHEET_START;
       sheet.canvas = document.createElement("canvas");
       sheet.canvas.width = sheet.canvas.height = sheet.side;
       sheet.context = sheet.canvas.getContext("2d");
@@ -3497,9 +3524,10 @@ const tileYieldSheet = {canvas: null, context: null, side: 0, places: new Map(),
     const own = soft ? document.createElement("canvas") : null;
     if (own) own.width = own.height = side;
     let place = own ? {x: 0, y: 0} : cityBadgeSheetPlace(side, sheet);
-    if (!place && wipedIn !== frame) {
+    if (!place && pictureSheetHeld(sheet)) sheet.full = true;
+    else if (!place && wipedIn !== frame) {
       wipedIn = frame;
-      wipeCityBadgeSheet(sheet);
+      renew();
       place = cityBadgeSheetPlace(side, sheet);
     }
     if (!place) return null;
@@ -3510,17 +3538,23 @@ const tileYieldSheet = {canvas: null, context: null, side: 0, places: new Map(),
     if (out) g.globalAlpha = TILE_OUT_OF_SIGHT;
     cx = g;
     try { piece.draw(fine * Math.sqrt(step)); } finally { cx = page; g.restore(); }
-    if (!own) sheet.context.drawImage(unitFlagMaking.canvas, 0, 0, side, side, place.x, place.y, side, side);
+    if (!own) {
+      sheet.context.drawImage(unitFlagMaking.canvas, 0, 0, side, side, place.x, place.y, side, side);
+      sheet.serial++;
+      if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: side, h: side});
+    }
     return {x: place.x, y: place.y, side, half: half / scale, own};
   };
-  // The picture of `piece` for a sign `px` device pixels in radius: its own, or one that stands in. Null: paint it.
-  const pictureOf = (piece, px, out) => {
+  // The picture of `piece` on step `n` of the ladder of sizes: its own, or one that stands in. Null: paint it.
+  const pictureOf = (piece, n, out) => {
     if (piece.wiped !== sheet.wiped) { piece.wiped = sheet.wiped; piece.made = [[], []]; }
-    const n = rung(px), made = piece.made[out], held = made[n];
+    const made = piece.made[out], held = made[n];
     if (held) return held;
     if (halfOf(piece, n) * 2 > TILE_YIELD_BOX) return null;
-    const first = !made.length, started = performance.now();
-    if (first || soft || unitFlagTimeLeft(started)) {
+    const first = !made.length, started = first || soft || lateIn !== frame ? performance.now() : 0;
+    // Once this frame's time is spent, the clock is not asked for each of the rest.
+    if (!first && !soft && lateIn !== frame && !unitFlagTimeLeft(started)) lateIn = frame;
+    if (first || soft || lateIn !== frame) {
       const size = first && !soft && nearest > n && halfOf(piece, nearest) * 2 <= TILE_YIELD_BOX ? nearest : n;
       const picture = make(piece, size, out);
       unitFlagMaking.spent += performance.now() - started;
@@ -3529,7 +3563,9 @@ const tileYieldSheet = {canvas: null, context: null, side: 0, places: new Map(),
         return piece.made[out][size] = picture;
       }
     }
-    for (let d = 1; d < 64; d++) if (made[n + d] || made[n - d]) return made[n + d] || made[n - d];
+    // A larger one, or a smaller that is still as fine as the page (1.8 over 1.118 five times); failing those, any.
+    for (let d = 1; d < 64; d++) if (made[n + d] || (d < 6 && made[n - d])) return made[n + d] || made[n - d];
+    for (let d = 6; d <= n; d++) if (made[n - d]) return made[n - d];
     return null;
   };
   drawPlanetTileYieldOverlay = function (cells, visible, spectator) {
@@ -3540,12 +3576,13 @@ const tileYieldSheet = {canvas: null, context: null, side: 0, places: new Map(),
     }
     if (cam.scale < .5 || !cells.length) return;
     if (!unitFlagFineness()) return paint(cells, visible, spectator);
-    fine = unitFlagFineness(); step = fine > 1 ? UNIT_FLAG_FULL_STEP : UNIT_FLAG_PICTURE_STEP;
     soft = !!(typeof PLANET_GPU !== "undefined" && PLANET_GPU?.soft);
     // What a picture is made of: painted without its art, or for another screen, it is not kept.
-    const now = `${fine}|${DPR}|${CIV6_YIELD_ICON_ATLAS_READY}|${soft}`;
+    const now = `${leanEffects()}|${DPR}|${CIV6_YIELD_ICON_ATLAS_READY}|${soft}`;
     if (now !== asked) { asked = now; forget(); }
+    else if (sheet.full) renew();
     frame++;
+    const overlay = typeof planetGpuOverlayQueueYield === "function" && planetGpuOverlayActive() && !soft;
     const worked = planetWorkedTileSet(state.cities), r = Math.round(tileYieldRadius() * 20) / 20;
     nearest = rung(r * planetStrategicScale(cells[cells.length - 1]) * DPR);
     for (const entry of cells) {
@@ -3558,24 +3595,29 @@ const tileYieldSheet = {canvas: null, context: null, side: 0, places: new Map(),
       const at = planOf(tile, r);
       if (!at) continue;
       const scale = inradius / PLANET_STRATEGIC_INRADIUS, ringed = worked.has(pos), signs = ringed ? at.worked : at.signs;
-      const out = spectator || visible.has(pos) ? 0 : 1;
+      const out = spectator || visible.has(pos) ? 0 : 1, own = rung(TILE_YIELD_UNIT * scale * DPR);
       let before = -1, whole = true;
       // A picture made for this tile may have wiped the sheet of those found before it: then they are found again.
       for (let tries = 0; tries < 2 && before !== sheet.wiped; tries++) {
         before = sheet.wiped; whole = true;
-        for (let i = 0; i < signs.length; i++) whole = !!(found[i] = pictureOf(signs[i].piece, TILE_YIELD_UNIT * signs[i].size * scale * DPR, out)) && whole;
+        for (let i = 0; i < signs.length; i++) {
+          const {piece, size} = signs[i];
+          found[i] = pictureOf(piece, size === 1 ? own : rung(TILE_YIELD_UNIT * size * scale * DPR), out);
+          if (!found[i]) whole = false;
+        }
       }
       if (!whole || before !== sheet.wiped) {
         withPlanetStrategicCell(entry, visible, spectator, () => drawTileYields(tile, 0, 0, ringed));
         continue;
       }
-      // Two pixels for the shadow.
-      const cut = (ringed ? at.ringReach : at.reach) * scale + 2 > inradius;
+      const cut = (ringed ? at.ringReach : at.reach) * scale > inradius + 1;
+      const there = overlay && !cut && !planetGpuOverlayOnInk(entry.center.x, entry.center.y, inradius);
       if (cut) { cx.save(); planetPath(cx, entry.points); cx.clip(); }
       for (let i = 0; i < signs.length; i++) {
         const {x, y, size} = signs[i], picture = found[i], half = picture.half * size * scale;
-        cx.drawImage(picture.own || sheet.canvas, picture.x, picture.y, picture.side, picture.side,
-                     entry.center.x + x * scale - half, entry.center.y + y * scale - half, half * 2, half * 2);
+        const left = entry.center.x + x * scale - half, top = entry.center.y + y * scale - half;
+        if (there) planetGpuOverlayQueueYield(sheet, picture, left, top, half * 2, half * 2);
+        else cx.drawImage(picture.own || sheet.canvas, picture.x, picture.y, picture.side, picture.side, left, top, half * 2, half * 2);
       }
       if (cut) cx.restore();
     }
