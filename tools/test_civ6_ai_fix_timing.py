@@ -106,6 +106,24 @@ class Readback(unittest.TestCase):
         self.assertIsNone(data[STEAM]["completed"]["minimum"])
         self.assertEqual(data[STEAM]["reported_support"]["GUARD"], {"requests": 49, "missing": 49})
 
+    def test_trial_additions_are_counted_without_treating_a_screen_as_a_trial(self):
+        self.auto.update(ai_fix_trial=True, ai_fix_build=TRIAL)
+        self.log = [s.replace("CIVVIS_", "CIVTRY_") for s in self.log]
+        self.log.insert(2, "1, 1, CIVTRY_TRIAL_OPENING, Following")
+        self.log.insert(6, "20, 1, CIVTRY_TRIAL_OPENING, Stopped")
+        self.turns[2]["majors"][1]["fix_job"] = "STAGE/TRIAL_OPENING"
+        self.save()
+        row = self.inspect()[TRIAL]
+        self.assertEqual(row["new_trial_priorities"], ["TRIAL_OPENING"])
+        self.assertEqual(row["active_turns"]["TRIAL_OPENING"], 19)
+        self.assertEqual(row["active_turns"]["GUARD"], 28)
+        self.assertEqual(row["reported_support"]["TRIAL_OPENING"], {"requests": 1, "missing": 0})
+        for bad in ("LEVER_A", "stray!", ""):
+            self.log[2] = f"1, 1, CIVTRY_{bad}, Following"
+            self.save()
+            with self.assertRaisesRegex(ValueError, "unexpected strategy"):
+                self.inspect()
+
     def test_no_projection_after_the_last_evidence_or_elimination(self):
         self.log.pop()
         self.save()

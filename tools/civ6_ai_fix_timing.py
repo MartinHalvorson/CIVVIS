@@ -14,7 +14,8 @@ plan is the one each rival saved during T-1.
 Following and Stopped are changes, not a vote each turn. Count half-open
 intervals, including the start, excluding the stop. A priority still on at
 the end has no measured lifetime. The time until the same priority returns
-is a separate observation. Neither is a city order or a win-rate estimate.
+is a separate observation. A build can deliberately stack more than two
+priorities. Counts describe what was active, without estimating win rates.
 """
 
 from __future__ import annotations
@@ -117,6 +118,14 @@ def coverage(folder, turns):
     return end
 
 
+def priority_name(key, trial):
+    # A private trial can introduce priorities before this checkout knows
+    # them. Keep those visible. The separate lever screen is a different test.
+    if key in PRIORITIES:
+        return True
+    return trial and not key.startswith("LEVER_") and re.fullmatch("[A-Z][A-Z0-9_]*", key) is not None
+
+
 def changes(folder, players, end):
     by_seat = defaultdict(lambda: defaultdict(list))
     turn = 0
@@ -127,7 +136,8 @@ def changes(folder, players, end):
         seat = int(who)
         require(seat in players and name.startswith(players[seat][1]), "native strategy on wrong seat or build")
         key = name.removeprefix(players[seat][1])
-        require(1 <= turn <= end and key in PRIORITIES and status in ("Following", "Stopped"),
+        valid = priority_name(key, players[seat][1] == "CIVTRY_")
+        require(1 <= turn <= end and valid and status in ("Following", "Stopped"),
                 "unexpected strategy, status or turn")
         by_seat[seat][turn].append((key, status == "Following"))
     for seat in players:
@@ -137,7 +147,7 @@ def changes(folder, players, end):
     return by_seat, min(turn, end)
 
 
-def guard_request(row, field, turn):
+def guard_request(row, field, turn, trial):
     """The turn event is written before the opponents move. Read T's choice at T+1."""
     memory = (row.get(field) or "").split("|")
     require(len(memory) == 4 and all(x.isalpha() for x in memory[:2])
@@ -147,7 +157,8 @@ def guard_request(row, field, turn):
     job = row.get(field + "_job")
     if job is not None:
         name, support = job.split("/")
-        require(name in PRIORITIES and (support == "-" or support in PRIORITIES), "unknown requested priority")
+        require(priority_name(name, trial) and (support == "-" or priority_name(support, trial)),
+                "unknown requested priority")
         return support == "GUARD", support
     return 2 * (turn - 1) < int(memory[3]), None
 
@@ -169,14 +180,18 @@ class Timing:
     open_at_end: int = 0
     asked: Counter = field(default_factory=Counter)
     missing: Counter = field(default_factory=Counter)
+    active: Counter = field(default_factory=Counter)
+    unfamiliar: set = field(default_factory=set)
 
-    def measure(self, turns, seat, key, timeline, end):
+    def measure(self, turns, seat, key, timeline, end, trial):
         self.seats += 1
         starts, stops = {}, {}
         predicted, unlocked = False, 1
         for turn in range(1, end + 1):
             for strategy, on in timeline.get(turn, ()):
                 require(on != (strategy in starts), f"unpaired transition at turn {turn}, seat {seat}")
+                if strategy not in PRIORITIES:
+                    self.unfamiliar.add(strategy)
                 if on:
                     if strategy in stops:
                         self.gaps[turn - stops.pop(strategy)] += 1
@@ -188,7 +203,8 @@ class Timing:
             row = turns.get(turn + 1, {}).get(seat)
             if row is None:
                 continue
-            want, support = guard_request(row, key, turn)
+            self.active.update(starts.keys())
+            want, support = guard_request(row, key, turn, trial)
             if support is not None:
                 self.explicit += 1
                 if support != "-":
@@ -216,6 +232,7 @@ class Timing:
                 "reactivations": durations(self.gaps), "over_two": self.over_two,
                 "guard_and_expand": self.guard_expand, "guard_requested": self.requested,
                 "guard_missing": self.missed, "guard_outside_request": self.outside,
+                "active_turns": dict(sorted(self.active.items())), "new_trial_priorities": sorted(self.unfamiliar),
                 "model_hold_turns": HOLD, "guard_model_mismatches": self.disagreement,
                 "reported_support": {key: {"requests": n, "missing": self.missing[key]}
                                      for key, n in sorted(self.asked.items())}}
@@ -233,8 +250,8 @@ def report(folders, runs):
             timeline, end = changes(folder, players, end)
             for build in {item[2] for item in players.values()}:
                 totals[build].games += 1
-            for seat, (key, _, build) in players.items():
-                totals[build].measure(turns, seat, key, timeline[seat], end)
+            for seat, (key, prefix, build) in players.items():
+                totals[build].measure(turns, seat, key, timeline[seat], end, prefix == "CIVTRY_")
         except (OSError, csv.Error, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ValueError(f"{folder.name}: {exc}") from exc
     return {build: result.summary() for build, result in sorted(totals.items())}
@@ -263,6 +280,8 @@ def main(argv=None):
               f"active outside request {row['guard_outside_request']}, alongside EXPAND {row['guard_and_expand']}")
         print(f"  GUARD model mismatches {row['guard_model_mismatches']} at {HOLD} turns on and off, "
               f"{row['inferred_from_memory']} turns inferred from memory")
+        for name in row["new_trial_priorities"]:
+            print(f"  Trial addition {name} active for {row['active_turns'].get(name, 0)} paired turns")
         for key, counts in row["reported_support"].items():
             print(f"  {key} missing on {counts['missing']} of {counts['requests']} explicit requests")
 
