@@ -6664,6 +6664,8 @@ pub struct AdvancedAi {
     gold_buys_the_production_tile: bool,
     /// `production-first`. See `advanced/production_first.rs`. Off by default.
     production_first: bool,
+    /// The opening ended and its victory was named.
+    production_first_named: bool,
     /// `korea-mines-beside-the-seowon`: Korea's Builders price a Mine +1
     /// Science and a Farm +1 Food per adjacent own Seowon (Three Kingdoms).
     /// See `advanced/korea_mines_beside_the_seowon.rs`. Off by default.
@@ -23682,6 +23684,7 @@ impl AdvancedAi {
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);
+        self.production_first_names_its_victory(g, pid);
         // `hopeless-duel-plays-for-score`: a duel whose offensive has read
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.

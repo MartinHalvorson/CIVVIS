@@ -107,6 +107,7 @@ impl AdvancedAi {
         self.claim_deterrence_unit(g, pid, plan);
         // `production-first`: exact no-ops while the gene is off. See
         // `advanced/production_first.rs`.
+        self.production_first_buys(g, pid, plan);
         self.claim_production_first_builder(g, pid, plan);
         // `trader-fills-the-idle-route`: an empty trade route slot's
         // Trader, after the floor's Settler, the Granary and the deterrent

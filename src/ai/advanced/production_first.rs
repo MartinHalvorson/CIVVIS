@@ -28,6 +28,13 @@ pub(super) struct Knobs {
     pol: f64,
     /// Factor on what a wonder is worth. 0 leaves wonders alone.
     won: f64,
+    /// The victory taken when the opening ends: 0 the seat's own, 1 Science,
+    /// 2 Science unless Diplomacy is well on its way.
+    fin: f64,
+    /// Turns of Production a purchase may take to return its Gold. 0 is off.
+    gold: f64,
+    /// Points from which Diplomacy is well on its way.
+    dvp: f64,
 }
 
 fn knobs() -> &'static Knobs {
@@ -41,7 +48,14 @@ fn knobs() -> &'static Knobs {
             res: 0.0,
             piv: 0.48,
             late: 0.0,
-            sdu: 0.0, chop: 0.0, crad: 3.0, pol: 1.0, won: 0.0,
+            sdu: 0.0,
+            chop: 0.0,
+            crad: 3.0,
+            pol: 1.0,
+            won: 0.0,
+            gold: 0.0,
+            fin: 0.0,
+            dvp: 8.0,
         };
         for part in std::env::var("PF").unwrap_or_default().split(',') {
             let Some((name, value)) = part.split_once('=') else {
@@ -61,6 +75,9 @@ fn knobs() -> &'static Knobs {
                 "crad" => k.crad = value,
                 "pol" => k.pol = value,
                 "won" => k.won = value,
+                "gold" => k.gold = value,
+                "fin" => k.fin = value,
+                "dvp" => k.dvp = value,
                 other => panic!("PF knob {other}"),
             }
         }
@@ -111,6 +128,24 @@ impl AdvancedAi {
             } else {
                 *base
             };
+        }
+    }
+
+    /// The opening is over: name the victory the industry now serves.
+    pub(super) fn production_first_names_its_victory(&mut self, g: &Game, pid: usize) {
+        if knobs().fin <= 0.0
+            || !self.production_first
+            || self.production_first_named
+            || self.base.minor
+            || self.base.barb
+            || self.production_first_open(g)
+        {
+            return;
+        }
+        self.production_first_named = true;
+        let near = g.victory_conditions.diplomatic && g.players[pid].dvp as f64 >= knobs().dvp;
+        if g.victory_conditions.science && !(knobs().fin >= 2.0 && near) {
+            self.retarget(VictoryTarget::Science);
         }
     }
 
@@ -261,7 +296,8 @@ impl AdvancedAi {
                         continue;
                     }
                     let walk = 1.0 + (f64::from(far) * 0.75);
-                    let mut offer = self.production_first_clearing(g, pid, *pos, &plan.worked_tiles);
+                    let mut offer =
+                        self.production_first_clearing(g, pid, *pos, &plan.worked_tiles);
                     if plan.worked_tiles.contains(pos) {
                         let tile = &g.map.tiles[pos];
                         if tile.improvement.is_none() && tile.district.is_none() {
@@ -365,6 +401,101 @@ impl AdvancedAi {
         }
     }
 
+    /// Idle Gold buys the building or Builder that returns it soonest.
+    pub(super) fn production_first_buys(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if knobs().gold <= 0.0
+            || !self.production_first_open(g)
+            || plan.threatened_city.is_some()
+            || g.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && g.is_at_war(pid, other.id)
+            })
+        {
+            return;
+        }
+        let cities = g.player_city_ids(pid);
+        let purse = g.players[pid].gold - 30.0 - 5.0 * cities.len() as f64;
+        if purse <= 0.0 {
+            return;
+        }
+        let builder = Item::Unit {
+            unit: crate::name!("builder"),
+        };
+        let choice = {
+            let _memo = g.query_memo();
+            let works = self.production_first_works(g, pid);
+            let mut best: Option<(f64, u32, Item)> = None;
+            let mut offer = |back: f64, cid: u32, item: Item| {
+                if back <= knobs().gold && best.as_ref().is_none_or(|(old, ..)| back < *old - 1e-9)
+                {
+                    best = Some((back, cid, item));
+                }
+            };
+            for cid in &cities {
+                for (building, spec) in &g.rules.buildings {
+                    let item = Item::Building {
+                        building: *building,
+                    };
+                    if spec.wonder
+                        || g.cities[cid].queue.first() == Some(&item)
+                        || !g.can_produce(pid, *cid, &item)
+                        || g.purchase_is_blocked(*cid, &item)
+                    {
+                        continue;
+                    }
+                    let Some(price) = g.building_purchase_cost(pid, *cid, building, "gold") else {
+                        continue;
+                    };
+                    if price > purse {
+                        continue;
+                    }
+                    if let Some((gain, _)) =
+                        self.production_first_return(g, pid, *cid, &item, &works)
+                    {
+                        offer(0.25 * price / gain, *cid, item);
+                    }
+                }
+            }
+            let jobs = self.production_first_jobs(g, pid);
+            let cover = BasicAi::builder_charge_cover(g, pid).max(0) as usize;
+            let charges = g.builder_charges(pid).max(1) as usize;
+            let gain: f64 = jobs.iter().skip(cover).take(charges).sum();
+            if gain > 0.0 {
+                for cid in &cities {
+                    if g.can_produce(pid, *cid, &builder) && !g.purchase_is_blocked(*cid, &builder)
+                    {
+                        if let Some(price) = g.unit_purchase_cost(pid, *cid, "builder", "gold") {
+                            if price <= purse {
+                                offer(0.25 * price / gain, *cid, builder.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            best
+        };
+        let Some((_, city, item)) = choice else {
+            return;
+        };
+        let order = match item {
+            Item::Building { building } => Action::BuyBuilding {
+                city,
+                building,
+                currency: "gold".into(),
+            },
+            _ => Action::Buy {
+                formation: 0,
+                city,
+                unit: crate::name!("builder"),
+                currency: "gold".into(),
+            },
+        };
+        let _ = g.apply(pid, &order);
+    }
+
     /// A safe city whose queue is empty.
     fn production_first_city_free(
         &self,
@@ -390,7 +521,11 @@ impl AdvancedAi {
                 continue;
             };
             for building in &city.buildings {
-                match g.rules.buildings[building].replaces.unwrap_or(*building).as_str() {
+                match g.rules.buildings[building]
+                    .replaces
+                    .unwrap_or(*building)
+                    .as_str()
+                {
                     "factory" => works.factories.push((zone, g.city_is_powered(city))),
                     "coal_power_plant" if fuelled("coal") => works.plants.push(zone),
                     "oil_power_plant" if fuelled("oil") => works.plants.push(zone),
@@ -517,7 +652,10 @@ impl AdvancedAi {
                             })
                             .count() as f64
                             * 3.0;
-                        if spec.effects.contains_key("production_equal_industrial_adjacency") {
+                        if spec
+                            .effects
+                            .contains_key("production_equal_industrial_adjacency")
+                        {
                             let (name, pos) = city
                                 .districts
                                 .iter()
@@ -577,7 +715,9 @@ impl AdvancedAi {
         for cid in g.player_city_ids(pid) {
             if !self.production_first_city_free(g, pid, cid, plan)
                 || (knobs().sdu > 0.0
-                    && self.base.settler_due(g, pid, cid, n_cities, counts.settlers))
+                    && self
+                        .base
+                        .settler_due(g, pid, cid, n_cities, counts.settlers))
             {
                 continue;
             }
