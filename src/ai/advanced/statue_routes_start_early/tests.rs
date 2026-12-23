@@ -27,7 +27,7 @@ fn board() -> (Game, u32) {
         .districts
         .insert(harbor, pos);
     // All of the civic but one point is paid.
-    game.players[0].civic = Some(civic);
+    game.players[0].civic = Some(civic.as_str().to_string());
     game.players[0].civic_progress = game.civic_cost("civil_engineering") - 1.0;
     (game, cid)
 }
