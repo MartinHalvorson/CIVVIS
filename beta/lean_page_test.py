@@ -537,7 +537,7 @@ console.log(JSON.stringify({after1, after2, afterAtlasFlip}));
         # Atlas readiness flip still invalidates the key and repaints.
         self.assertEqual(said["afterAtlasFlip"], {"plateCalls": 121, "iconCalls": 121, "paintCalls": 121, "places": 121})
 
-    def test_city_nameplate_shell_is_rasterized_once_and_stamped_from_shared_lean_sheet(self):
+    def test_city_nameplate_shell_is_rasterized_once_on_a_small_canvas_of_its_own(self):
         setup_src = text(ASSETS / "app_setup.js")
         start = setup_src.index("const CITY_PLATE_SCALE_STEP = ")
         end = setup_src.index("// ── deferred cross-file init")
@@ -562,13 +562,18 @@ const document = { createElement: () => {
 """
         steps = """
 const ok1 = stampCityNameplateShell(mapCtx, 10, 20, 80, 21, 19, false, "#d44", "#fff", "#ff0", 5, "★ ROME", "800 12px Georgia, serif", {a: 1.2, b: 0, c: 0, d: 1.2});
-const after1 = {ok1, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size, size: [canvases[0].width, canvases[0].height]};
-// Same city on same 1.25x scale rung -> stamped from sheet with 0 extra sheet draws.
+const after1 = {ok1, sheetTextDraws, mapStamps, places: cityPlates.size, size: [canvases[0].width, canvases[0].height]};
+// Same city on same 1.25x scale rung -> stamped again with nothing painted.
 const ok2 = stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", 5, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
-const after2 = {ok2, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size};
-// Pop changes 5 -> 6 -> new slot painted on the same single sheet.
+const after2 = {ok2, sheetTextDraws, mapStamps, places: cityPlates.size};
+// Pop changes 5 -> 6 -> a new canvas: painting on one already stamped would make the next stamp wait.
 const ok3 = stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
-const after3 = {ok3, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size, canvases: canvases.length};
+const after3 = {ok3, sheetTextDraws, mapStamps, places: cityPlates.size, canvases: canvases.length};
+// A long game drops the oldest shells.
+for (let pop = 7; pop < 700; pop++) stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", pop, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
+const kept = cityPlates.size, painted = canvases.length;
+stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", 699, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
+const newestHeld = canvases.length === painted;
 // Rotated transform or non-lean or alpha < 1 cleanly returns false to fall back to live paint.
 const rotRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1, b: 0.2, c: -0.2, d: 1});
 mapCtx.globalAlpha = 0.5;
@@ -576,12 +581,13 @@ const alphaRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "
 mapCtx.globalAlpha = 1;
 window.CIVVIS_LEAN_FX = "full";
 const fullRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1, b: 0, c: 0, d: 1});
-console.log(JSON.stringify({after1, after2, after3, rotRejected, alphaRejected, fullRejected}));
+console.log(JSON.stringify({after1, after2, after3, kept, newestHeld, rotRejected, alphaRejected, fullRejected}));
 """
         said = node(stand_in + function("app.js", "leanEffects") + "\n" + plate_block + "\n" + steps)
-        self.assertEqual(said["after1"], {"ok1": True, "sheetTextDraws": 2, "mapStamps": 1, "places": 1, "size": [512, 512]})
+        self.assertEqual(said["after1"], {"ok1": True, "sheetTextDraws": 2, "mapStamps": 1, "places": 1, "size": [105, 32]})
         self.assertEqual(said["after2"], {"ok2": True, "sheetTextDraws": 2, "mapStamps": 2, "places": 1})
-        self.assertEqual(said["after3"], {"ok3": True, "sheetTextDraws": 4, "mapStamps": 3, "places": 2, "canvases": 1})
+        self.assertEqual(said["after3"], {"ok3": True, "sheetTextDraws": 4, "mapStamps": 3, "places": 2, "canvases": 2})
+        self.assertEqual((said["kept"], said["newestHeld"]), (256, True))
         self.assertEqual((said["rotRejected"], said["alphaRejected"], said["fullRejected"]), (False, False, False))
 
 

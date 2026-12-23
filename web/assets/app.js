@@ -4,15 +4,8 @@ const SIDEBAR_COLLAPSED_STATE_KEY = "civvis-sidebar-collapsed-v1";
 const SIDEBAR_WIDTH_STORAGE_KEY = "civvis-sidebar-width-v1";
 const ADVANCED_SETTINGS_STATE_KEY = "civvis-advanced-settings-v1";
 const GAME_MOD_STATE_KEY = "civvis-game-mods-v1";
-// The whole known globe's ground is drawn on the GPU (`drawPlanetGpuMap`)
-// wherever a real graphics processor answers. `?map=canvas` keeps the Canvas
-// painter, for a comparison or for a machine that draws the other one wrong.
-// Declared at the top for the same load-order reason as PLANET_GPU below.
-const PLANET_GPU_MAP = (() => {
-  try { return new URLSearchParams(location.search).get("map") !== "canvas"; }
-  catch (_) { return true; }
-})();
-// What that path did, for anyone measuring it: frames it presented (and how
+// What the whole globe's GPU path did (`PLANET_GPU_MAP`, app_palette.js), for
+// anyone measuring it: frames it presented (and how
 // many of them left the ink to the Canvas), whole and partial bakes, sprites
 // painted, and why it last stood down.
 const PLANET_GPU_MAP_STATS = {frames:0, nearFrames:0, fullBakes:0, faceBakes:0, markPaints:0,
@@ -4735,11 +4728,10 @@ function worldIsWalled() {
   return !!state && !planetMap() && !worldWrapsX();
 }
 function mapWrapsX() {
-  if (planetMap()) return worldWrapsX();
-  return !worldIsWalled() && FLAT_MAP_WRAP_X;
+  return worldWrapsX() && (FLAT_MAP_WRAP_X || planetMap());
 }
 function mapWrapsY() {
-  return !!state && !planetMap() && !worldIsWalled() && FLAT_MAP_WRAP_Y;
+  return FLAT_MAP_WRAP_Y && !!state && worldWrapsX() && !planetMap();
 }
 // Where the chart is unrolled about: the camera once the world is known to
 // come back on itself, and one fixed place until then.
@@ -4832,8 +4824,24 @@ function canonPos(p) {
   if (MOBIUS_H) return mobiusFold(p);
   return canonicalOffsetPos(p, mapWrapsX(), mapWrapsY());
 }
+// The tile over an edge. The flat map asks this some twenty thousand times a
+// turn, so it reads the known tiles by row and column, not by a key in words.
+let tileGrid = null;
 function nbrTile(pos, d) {
-  return TMAP.get(key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
+  if (tileGrid?.tiles !== indexedTiles || tileGrid?.map !== state?.map) tileGrid = tilesByCell();
+  const {width, height, cells} = tileGrid;
+  if (!cells) return TMAP.get(key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
+  let row = pos[1] + d[1], col = pos[0] + d[0] + Math.floor(row / 2);
+  if (row < 0 || row >= height) {
+    if (!mapWrapsY()) return undefined;
+    // A row over the edge keeps its column, as `canonicalOffsetPos` keeps it.
+    row = ((row % height) + height) % height;
+  }
+  if (col < 0 || col >= width) {
+    if (!mapWrapsX()) return undefined;
+    col = ((col % width) + width) % width;
+  }
+  return cells[row * width + col];
 }
 function whexDist(a, b) {
   if (MOBIUS_H) return mobiusDist(a, b);
@@ -15378,8 +15386,9 @@ function planetGpuSoftwareRenderer(gl) {
 function createPlanetGpu() {
   if (PLANET_GPU?.failed) return null;
   if (PLANET_GPU?.gl) return PLANET_GPU;
+  const antialias = !(typeof leanEffects === "function" && leanEffects());
   const surface = () => {
-    const made = document.createElement("canvas");
+    const made = planetGpuEarlyCanvas(antialias) || document.createElement("canvas");
     made.id = "planet-gpu-surface";
     made.setAttribute("aria-hidden", "true");
     made.style.cssText = [
@@ -15410,12 +15419,8 @@ function createPlanetGpu() {
       // slower than the Canvas painter it replaces, so the browser is asked to
       // refuse rather than emulate. It also presents in step with the 2D ink
       // above it, which a desynchronized surface does not promise.
-      const antialias = !(typeof leanEffects === "function" && leanEffects());
-      gl = canvas.getContext("webgl2", {
-        alpha: false, antialias, depth: true, stencil: false,
-        preserveDrawingBuffer: false, desynchronized: false,
-        powerPreference: "high-performance", failIfMajorPerformanceCaveat: true,
-      });
+      // The early surface has its context already, and answers with that.
+      gl = canvas.getContext("webgl2", planetGpuContextOptions(antialias));
     } catch (_) {}
     // Chrome can hand out a software rasterizer without flagging the caveat (a
     // SwiftShader forced on the command line does): name it and refuse it the
@@ -15466,6 +15471,7 @@ function createPlanetGpu() {
     canvas, gl, program:null, linking:program, buffer:gl.createBuffer(),
     meshState:null, vertices:0, width:0, height:0, maxWidth, maxHeight,
     needsFullClear:true, surfaceRect:null, lost:false,
+    overlay:PLANET_GPU_EARLY?.gl === gl ? PLANET_GPU_EARLY.overlay : null,
   };
   canvas.addEventListener("webglcontextlost", event => {
     event.preventDefault();
@@ -15720,9 +15726,9 @@ function drawPlanetGpuAnimationFrame() {
 //
 // The 2D canvas above keeps the sparse ink — natural wonders, cities, units,
 // labels, the sky and the rim — and projects only the cells that carry it.
-// Lenses, selection, search, yields, arena flags, unit intel and detonations
-// stand the path down for that frame, as do a chart and an unknown globe; the
-// Canvas painter then draws exactly as it does without the switch.
+// A chart, an unknown globe and the Empire lens stand the path down for that
+// frame; the Canvas painter then draws exactly as it does without the switch.
+// Any other lens is a tint each tile carries ("A lens on this globe" in app_setup.js).
 const PLANET_GPU_MAP_MARK_HALF = S;        // local units kept each side of a mark's centre
 const PLANET_GPU_MAP_FACE_MAX = 2048;
 const PLANET_GPU_MAP_FACE_QUALITY = 1.2;   // cube texels per device pixel at a face centre
@@ -15736,234 +15742,6 @@ const PLANET_GPU_MAP_SETTLE_MS = 600;
 const PLANET_GPU_MAP_MOVING_REBAKE_MS = 300;
 const PLANET_FLOODPLAIN_FEATURES = new Set(["floodplains", "grassland_floodplains",
                                             "plains_floodplains"]);
-
-const PLANET_GPU_MAP_GROUND_VS = `#version 300 es
-precision highp float;
-in vec2 aTemplate;
-in vec3 iCenter;
-in vec3 iC0;
-in vec3 iC1;
-in vec3 iC2;
-in vec3 iC3;
-in vec3 iC4;
-in vec3 iC5;
-in vec4 iGround;
-in vec4 iMark;
-uniform vec3 uOut;
-uniform vec3 uRight;
-uniform vec3 uUp;
-uniform vec2 uCenter;
-uniform vec2 uViewport;
-uniform float uRadius;
-uniform float uRadiusCss;
-uniform float uBleed;
-uniform float uMarksOn;
-uniform float uMarkTexels;
-uniform float uMarkSlot;
-uniform float uMarkInradius;
-out vec3 vPosition;
-flat out vec3 vGround;
-out vec2 vMarkUv;
-flat out vec3 vMarkSlot;
-// Canvas screen axes in sphere units: x right, y down.
-vec2 screenOf(vec3 p) { return vec2(dot(p, uRight), -dot(p, uUp)); }
-void main() {
-  vec3 corners[6] = vec3[6](iC0, iC1, iC2, iC3, iC4, iC5);
-  int side = int(aTemplate.x + .5);
-  int which = int(aTemplate.y + .5);
-  vec3 p = which == 0 ? iCenter : corners[which == 1 ? side : (side + 1) % 6];
-  vGround = vec3(0.);
-  vMarkUv = vec2(0.);
-  vMarkSlot = vec3(0.);
-  float facing = dot(iCenter, uOut);
-  // planetCells drops a cell whose centre has turned this far away.
-  if (iGround.a < -.5 || facing <= -.03) {
-    vPosition = p;
-    gl_Position = vec4(0., 0., 2., 1.);
-    return;
-  }
-  vec2 here = screenOf(p);
-  vec2 centre = screenOf(iCenter);
-  // A corner behind the horizon is pushed out to the limb, as
-  // planetCellGeometry pushes it, and sampled there.
-  if (which != 0 && dot(p, uOut) < 0.) {
-    here /= max(length(here), 1e-9);
-    p = uRight * here.x - uUp * here.y;
-  }
-  vec2 pixel = uCenter + vec2(here.x, -here.y) * uRadius;
-  // The Canvas fills each cell .8px proud of its outline, far cells first, so
-  // a nearer cell overlaps its neighbour: grow the corners the same way and
-  // let depth be the cell centre's, not the facet's. The projection is
-  // linear, so the sampled point grows about the centre by the same factor.
-  vec2 centrePixel = uCenter + vec2(centre.x, -centre.y) * uRadius;
-  if (which != 0) {
-    vec2 out2 = pixel - centrePixel;
-    float span = max(length(out2), 1e-6);
-    float grow = (span + uBleed) / span;
-    pixel = centrePixel + out2 * grow;
-    p = iCenter + (p - iCenter) * grow;
-  }
-  vPosition = p;
-  // This vertex's offset from the cell centre in Canvas pixels, y down.
-  vec2 offset = (pixel - centrePixel) * vec2(1., -1.) * (uRadiusCss / uRadius);
-  gl_Position = vec4(pixel / uViewport * 2. - 1., -facing * .999, 1.);
-  vGround = iGround.rgb * (iGround.a > .5 ? .70 + .34 * max(0., facing) : .30);
-  if (uMarksOn < .5 || iMark.x < 0.) return;
-  // planetCellInradius over the projected face, corners behind the horizon
-  // pushed out to the limb as planetCellGeometry pushes them.
-  vec2 ring[6];
-  for (int k = 0; k < 6; k++) {
-    vec2 q = screenOf(corners[k]);
-    if (dot(corners[k], uOut) < 0.) q /= max(length(q), 1e-9);
-    ring[k] = q;
-  }
-  float inradius = 1e9;
-  for (int k = 0; k < 6; k++) {
-    vec2 a = ring[k];
-    vec2 e = ring[(k + 1) % 6] - a;
-    float span = length(e);
-    if (span * uRadiusCss < 1e-6) continue;
-    inradius = min(inradius, abs((a.x - centre.x) * e.y - (a.y - centre.y) * e.x) / span);
-  }
-  inradius *= uRadiusCss;
-  if (inradius < 2. || inradius > 1e8) return;
-  float scale = inradius / uMarkInradius;
-  vMarkUv = iMark.xy + .5 * uMarkSlot + offset / scale * uMarkTexels;
-  // Out of sight a mark is as faint as planetStrategicAlpha makes one there.
-  vMarkSlot = vec3(iMark.xy, iGround.a > .5 ? 1. : .52);
-}`;
-
-// The squares of a zoomed-in ground: so many texels a side on their sheet, of
-// which so many round the edge repeat what lies past it, for the filter.
-const PLANET_GPU_CLOSE_SLOT = 512, PLANET_GPU_CLOSE_GUTTER = 4, PLANET_GPU_CLOSE_PITCH = PLANET_GPU_CLOSE_SLOT - 2 * PLANET_GPU_CLOSE_GUTTER;
-const PLANET_GPU_MAP_GROUND_FS = `#version 300 es
-precision highp float;
-const float CLOSE_SLOT = ${PLANET_GPU_CLOSE_SLOT}., CLOSE_GUTTER = ${PLANET_GPU_CLOSE_GUTTER}., CLOSE_PITCH = ${PLANET_GPU_CLOSE_PITCH}.;
-in vec3 vPosition;
-flat in vec3 vGround;
-in vec2 vMarkUv;
-flat in vec3 vMarkSlot;
-uniform vec3 uOut;
-uniform samplerCube uLines;
-uniform sampler2D uMarks;
-uniform float uMarkSlot;
-uniform float uMarkAtlas;
-uniform float uInk;
-uniform float uClose;
-uniform float uCloseSide;
-uniform vec2 uCloseSheet;
-uniform sampler2D uClosePlaces;
-uniform sampler2D uCloseInk;
-out vec4 fragColor;
-// The bake stores each face equi-angularly: its texel for a direction sits at
-// 4/pi * atan of that direction's ordinary cube-map coordinate.
-vec3 equiangular(vec3 d) {
-  vec3 a = abs(d);
-  const float k = 1.2732395447351628;
-  if (a.x >= a.y && a.x >= a.z)
-    return vec3(d.x, a.x * k * atan(d.y / a.x), a.x * k * atan(d.z / a.x));
-  if (a.y >= a.z)
-    return vec3(a.y * k * atan(d.x / a.y), d.y, a.y * k * atan(d.z / a.y));
-  return vec3(a.z * k * atan(d.x / a.z), a.z * k * atan(d.y / a.z), d.z);
-}
-// Zoomed in, only the squares on the stage are kept, on one sheet, and
-// uClosePlaces says where on it each is ("Zoomed in, only the squares on the
-// stage are kept", app_setup.js). The faces are planetGpuMapFaceCoords's.
-vec4 closeInk(vec3 n) {
-  vec3 a = abs(n), m;
-  float face;
-  if (a.x >= a.y && a.x >= a.z) { face = n.x > 0. ? 0. : 1.; m = n.x > 0. ? vec3(n.x, -n.z, -n.y) : vec3(-n.x, n.z, -n.y); }
-  else if (a.y >= a.z) { face = n.y > 0. ? 2. : 3.; m = n.y > 0. ? vec3(n.y, n.x, n.z) : vec3(-n.y, n.x, -n.z); }
-  else { face = n.z > 0. ? 4. : 5.; m = n.z > 0. ? vec3(n.z, n.x, -n.y) : vec3(-n.z, -n.x, -n.y); }
-  float texels = max(length(dFdx(n)), length(dFdy(n))) * uCloseSide * CLOSE_PITCH * .6366197723675814;
-  vec2 at = (atan(m.yz / m.x) * .6366197723675814 + .5) * uCloseSide;
-  vec2 square = clamp(floor(at), vec2(0.), vec2(uCloseSide - 1.));
-  vec4 place = texelFetch(uClosePlaces, ivec2(int(square.x + face * uCloseSide), int(square.y)), 0);
-  if (place.a < .5) return vec4(0.);
-  vec2 texel = floor(place.xy * 255. + .5) * CLOSE_SLOT + CLOSE_GUTTER + (at - square) * CLOSE_PITCH;
-  return textureLod(uCloseInk, texel / uCloseSheet, clamp(log2(max(texels, 1e-6)) - 1., 0., 2.));
-}
-void main() {
-  vec3 n = normalize(vPosition);
-  if (dot(n, uOut) < -.002) discard;
-  vec3 colour = vGround;
-  if (uInk > .5) {
-    vec4 ink = uClose > .5 ? closeInk(n) : texture(uLines, equiangular(n), -1.);
-    colour = colour * (1. - ink.a) + ink.rgb;
-  }
-  vec2 markUv = vMarkUv / uMarkAtlas;
-  vec2 markDx = dFdx(markUv) * .5, markDy = dFdy(markUv) * .5;
-  if (vMarkSlot.z > 0.) {
-    vec2 inside = vMarkUv - vMarkSlot.xy;
-    if (inside.x >= 1. && inside.y >= 1. && inside.x <= uMarkSlot - 1. && inside.y <= uMarkSlot - 1.) {
-      vec4 mark = textureGrad(uMarks, markUv, markDx, markDy) * vMarkSlot.z;
-      colour = colour * (1. - mark.a) + mark.rgb;
-    }
-  }
-  fragColor = vec4(colour, 1.);
-}`;
-
-const PLANET_GPU_MAP_OCEAN_VS = `#version 300 es
-precision highp float;
-in vec2 aCorner;
-uniform vec2 uCenter;
-uniform vec2 uViewport;
-uniform float uRadius;
-void main() {
-  vec2 pixel = uCenter + aCorner * (uRadius + 2.);
-  gl_Position = vec4(pixel / uViewport * 2. - 1., .999, 1.);
-}`;
-
-// The Canvas ocean is createRadialGradient(centre - (.32r, .36r), .05r,
-// centre, r): this is that two-circle gradient, solved per pixel.
-const PLANET_GPU_MAP_OCEAN_FS = `#version 300 es
-precision highp float;
-uniform vec2 uCenter;
-uniform float uRadius;
-uniform vec3 uStops[4];
-out vec4 fragColor;
-void main() {
-  vec2 v = vec2(gl_FragCoord.x - uCenter.x, uCenter.y - gl_FragCoord.y);
-  float r = uRadius;
-  // Not discarded outside the disc: there it is the black the canvas was
-  // cleared to, and its depth is the floor under the ground's bled edge too.
-  float coverage = clamp(r - length(v) + .5, 0., 1.);
-  vec2 c0 = vec2(-.32, -.36) * r;
-  float r0 = .05 * r;
-  vec2 d = -c0;
-  float dr = r - r0;
-  vec2 q = v - c0;
-  float a = dot(d, d) - dr * dr;
-  float b = dot(q, d) + r0 * dr;
-  float c = dot(q, q) - r0 * r0;
-  float t = clamp((b - sqrt(max(0., b * b - a * c))) / a, 0., 1.);
-  vec3 colour = t < .52 ? mix(uStops[0], uStops[1], t / .52)
-    : t < .88 ? mix(uStops[1], uStops[2], (t - .52) / .36)
-    : mix(uStops[2], uStops[3], (t - .88) / .12);
-  fragColor = vec4(colour * coverage, 1.);
-}`;
-
-function planetGpuMapCompile(gl, type, source) {
-  const shader = gl.createShader(type);
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  return shader;
-}
-
-// Both programs are compiled and linked before either is asked about: each
-// question waits for the graphics process (`planetGpuWhenDone`), and asked
-// after every shader the page waited six times in a row. A shader's own
-// status is asked only to say why a link failed.
-function planetGpuMapLink(gl, vertexSource, fragmentSource, attributes) {
-  const vertex = planetGpuMapCompile(gl, gl.VERTEX_SHADER, vertexSource);
-  const fragment = planetGpuMapCompile(gl, gl.FRAGMENT_SHADER, fragmentSource);
-  const program = gl.createProgram();
-  gl.attachShader(program, vertex);
-  gl.attachShader(program, fragment);
-  attributes.forEach((name, index) => gl.bindAttribLocation(program, index, name));
-  gl.linkProgram(program);
-  return {program, vertex, fragment};
-}
 
 function planetGpuMapProgram(gl, linked, uniforms) {
   const {program, vertex, fragment} = linked;
@@ -16001,8 +15779,6 @@ function planetGpuMapTexture(gl, target) {
   return texture;
 }
 
-const PLANET_GPU_MAP_GROUND_ATTRIBUTES = ["aTemplate", "iCenter", "iC0", "iC1", "iC2", "iC3",
-  "iC4", "iC5", "iGround", "iMark"]; // also linked early, "The globe's programs" in app_setup.js
 // Programs, buffers and textures, made once per context. `null` means this
 // browser cannot run the path, and it is not asked again.
 function planetGpuMapResources(gpu) {
@@ -16045,31 +15821,11 @@ function planetGpuMapResources(gpu) {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(template), gl.STATIC_DRAW);
   const staticBuffer = gl.createBuffer();
   const dynamicBuffer = gl.createBuffer();
-  const groundVao = gl.createVertexArray();
-  gl.bindVertexArray(groundVao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, templateBuffer);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
-  gl.bindBuffer(gl.ARRAY_BUFFER, staticBuffer);
-  for (let index = 0; index < 7; index++) {
-    gl.enableVertexAttribArray(1 + index);
-    gl.vertexAttribPointer(1 + index, 3, gl.FLOAT, false, 84, 12 * index);
-    gl.vertexAttribDivisor(1 + index, 1);
-  }
-  gl.bindBuffer(gl.ARRAY_BUFFER, dynamicBuffer);
-  for (let index = 0; index < 2; index++) {
-    gl.enableVertexAttribArray(8 + index);
-    gl.vertexAttribPointer(8 + index, 4, gl.FLOAT, false, 32, 16 * index);
-    gl.vertexAttribDivisor(8 + index, 1);
-  }
+  const groundVao = planetGpuMapGroundArray(gl, templateBuffer, staticBuffer, dynamicBuffer);
   const quadBuffer = gl.createBuffer();
-  const oceanVao = gl.createVertexArray();
-  gl.bindVertexArray(oceanVao);
   gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
-  gl.bindVertexArray(null);
+  const oceanVao = planetGpuMapOceanArray(gl, quadBuffer);
 
   const lines = planetGpuMapTexture(gl, gl.TEXTURE_CUBE_MAP);
   // A frame can come before any bake (a page opened zoomed in): six empty
@@ -16787,7 +16543,8 @@ const PLANET_GPU_RGB_HEX = new Map();
 function planetGpuMapInstances(gl, map, frame) {
   const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null, current = map.instances, serial = marks?.serial ?? 0;
   if (current && current.state === state && current.visible === frame.visible &&
-      current.spectator === frame.spectator && current.marks === marks && current.serial === serial) return;
+      current.spectator === frame.spectator && current.marks === marks && current.serial === serial &&
+      (current.lens || "") === (frame.lens || "")) return;
   const count = map.cells.length, reused = current?.data?.length === count * 8;
   const data = reused ? current.data : new Float32Array(count * 8);
   const prevTiles = reused && current.tiles?.length === count ? current.tiles : new Array(count);
@@ -16830,12 +16587,15 @@ function planetGpuMapInstances(gl, map, frame) {
   } else {
     for (let index = 0; index < count; index++) { const tk = map.cellKeys[index]; updateCell(index, tk, TMAP.get(tk)); }
   }
+  if (frame.lens || (reused && current.lens)) planetLensTints(map, data, prevTiles, frame.lens, index => {
+    if (index < dirtyMin) dirtyMin = index; if (index > dirtyMax) dirtyMax = index;
+  });
   if (dirtyMax >= dirtyMin) {
     gl.bindBuffer(gl.ARRAY_BUFFER, map.dynamicBuffer);
     if (reused && typeof gl.bufferSubData === "function") gl.bufferSubData(gl.ARRAY_BUFFER, dirtyMin * 32, data.subarray(dirtyMin * 8, (dirtyMax + 1) * 8));
     else gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
   }
-  map.instances = {state, visible:frame.visible, spectator:frame.spectator, marks, serial, data, tiles:prevTiles, sourceTiles};
+  map.instances = {state, visible:frame.visible, spectator:frame.spectator, marks, serial, lens:frame.lens, data, tiles:prevTiles, sourceTiles};
 }
 
 // Why the whole-globe path cannot draw this frame, or "" when it can.
@@ -16847,16 +16607,16 @@ function planetGpuMapDeclines(camera) {
   // A hundred-seat world has its own tuned path (the narrow surface and the
   // ink-only frame); this one has not been measured at that size.
   if (planetIsHuge()) return "huge world";
-  // A lens repaints the ground itself. Everything else a reader can switch on
-  // (a selection, a search, yields, tacks, flags, intel, a detonation) is ink
-  // over unchanged ground, and the Canvas above draws it there.
-  if (mapLens) return "lens";
+  // The Empire lens repaints the ground itself. Everything else a reader can switch
+  // on (another lens, a selection, a search, yields, tacks, flags, intel, a detonation)
+  // is a tint or ink over unchanged ground.
+  if (mapLens === "empire") return "lens";
   return "";
 }
 
 // Dense overlays that walk every visible cell; sparse overlays ride planetGpuMapOverlayCells.
 function planetGpuMapOverlayWalksCells() {
-  return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length);
+  return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
 }
 
 const PLANET_GPU_OCEAN_STOPS = {spectator: null, parch: null};
@@ -16879,13 +16639,14 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   if (!map) return false;
   const {gl} = gpu;
   const basis = planetViewBasis(camera);
-  const frame = {scale, radius, visible, spectator, centerX, centerY, basis};
+  const frame = {scale, radius, visible, spectator, centerX, centerY, basis, lens:""};
   planetGpuMapGeometry(gl, map);
   // Zoomed past what a bake can hold, the cells are few and large: the GPU
   // still lays the ground under them, and the Canvas inks the ones on the
   // stage with its own painters at full sharpness.
   const unbaked = planetGpuMapBakeLines(gl, map, frame); frame.close = map.closeOn;
   const near = unbaked || planetGpuMapMarks(gl, map, frame);
+  if (!near) frame.lens = planetLensTinted();
   planetGpuMapInstances(gl, map, frame);
   // A browser can accept a context and still refuse a large texture, and a
   // driver can accept every call and still draw nothing: either way the
@@ -23737,13 +23498,10 @@ function drawLoyaltyLensCity(x, y, city, directionFor, scale = 1) {
   cx.fillStyle = "#8e3f3d"; cx.fillRect(x - width / 2, barY, width, height);
   cx.fillStyle = status.fill;
   cx.fillRect(x - width / 2, barY, width * status.loyalty / 100, height);
-  cx.globalAlpha = 1; cx.textAlign = "center"; cx.textBaseline = "top";
-  cx.font = `850 ${8.2 * scale}px Inter,sans-serif`;
-  cx.lineWidth = 2.6 * scale; cx.strokeStyle = "#07100e"; cx.fillStyle = "#fff5d9";
+  cx.globalAlpha = 1;
   const rate = Math.round(status.rate);
-  const label = `${Math.round(status.loyalty)} ${rate >= 0 ? "+" : ""}${rate}`;
-  cx.strokeText(label, x, barY + height + 2.1 * scale);
-  cx.fillText(label, x, barY + height + 2.1 * scale);
+  drawLensCityText(`${Math.round(status.loyalty)} ${rate >= 0 ? "+" : ""}${rate}`,
+    x, barY + height + 2.1 * scale, scale);
   cx.restore();
 }
 function drawPowerLensCity(x, y, city, scale = 1) {
@@ -23757,12 +23515,8 @@ function drawPowerLensCity(x, y, city, scale = 1) {
   cx.beginPath(); cx.arc(x, y, radius, 0, Math.PI * 2); cx.stroke();
   cx.strokeStyle = status.fill; cx.lineWidth = 1.65 * scale;
   cx.beginPath(); cx.arc(x, y, radius, 0, Math.PI * 2); cx.stroke(); cx.setLineDash([]);
-  cx.textAlign = "center"; cx.textBaseline = "top";
-  cx.font = `850 ${8.2 * scale}px Inter,sans-serif`;
-  cx.lineWidth = 2.6 * scale; cx.strokeStyle = "#07100e"; cx.fillStyle = "#fff5d9";
-  const label = `${lensPowerAmount(status.supply)}/${lensPowerAmount(status.demand)} ⚡`;
-  cx.strokeText(label, x, y + radius + 4 * scale);
-  cx.fillText(label, x, y + radius + 4 * scale);
+  drawLensCityText(`${lensPowerAmount(status.supply)}/${lensPowerAmount(status.demand)} ⚡`,
+    x, y + radius + 4 * scale, scale);
   cx.restore();
 }
 function drawLoyaltyLensFlat(tiles) {
@@ -23789,22 +23543,20 @@ function drawPowerLensFlat(tiles) {
 function planetLensScale(cell) {
   return Math.max(.52, Math.min(1.12, planetCellInradius(cell) / 13));
 }
-function drawLoyaltyLensPlanet(cells) {
-  const cellsByPosition = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
+function drawLoyaltyLensPlanet(cellAt) {
   for (const city of state.cities) {
-    const cell = cellsByPosition.get(key(city.pos));
+    const cell = cellAt(city.pos);
     if (!cell || cell.center.z <= .04) continue;
     drawLoyaltyLensCity(cell.center.x, cell.center.y, city, source => {
-      const sourceCell = cellsByPosition.get(key(source.pos));
+      const sourceCell = cellAt(source.pos);
       return sourceCell && sourceCell.center.z > .04
         ? [sourceCell.center.x - cell.center.x, sourceCell.center.y - cell.center.y] : null;
     }, planetLensScale(cell));
   }
 }
-function drawPowerLensPlanet(cells) {
-  const cellsByPosition = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
+function drawPowerLensPlanet(cellAt) {
   for (const city of state.cities) {
-    const cell = cellsByPosition.get(key(city.pos));
+    const cell = cellAt(city.pos);
     if (cell && cell.center.z > .04)
       drawPowerLensCity(cell.center.x, cell.center.y, city, planetLensScale(cell));
   }
@@ -23862,14 +23614,14 @@ function drawThematicLensFlat(tiles) {
   cx.restore();
 }
 
-function drawPlanetLensGroupLabels(cells) {
+function drawPlanetLensGroupLabels(centers) {
   if (mapLens !== "continent") return;
   const groups = new Map();
-  for (const cell of cells) {
-    const continent = cell.tile.continent;
-    if (!Number.isInteger(continent) || isWater(cell.tile) || cell.center.z < .12) continue;
+  for (const {tile, center} of centers) {
+    const continent = tile.continent;
+    if (!Number.isInteger(continent) || isWater(tile) || center.z < .12) continue;
     const group = groups.get(continent) || {x:0, y:0, n:0};
-    group.x += cell.center.x; group.y += cell.center.y; group.n++;
+    group.x += center.x; group.y += center.y; group.n++;
     groups.set(continent, group);
   }
   cx.save(); cx.textAlign = "center"; cx.textBaseline = "middle";
@@ -24110,31 +23862,27 @@ function paintPlanetEmpireLabelLayer(camera, radius, centerX, centerY) {
                          tileSight().turnVisible, !Number.isInteger(state.view_player));
   canvas.style.display = "block";
 }
-function drawThematicLensPlanet(cells) {
-  const context = mapLensContext(cells.map(cell => cell.tile));
+function drawThematicLensPlanet(cells, gpuMode = false) {
+  const context = planetLensContext(), tinted = gpuMode === "baked", values = planetLensHasValues();
   for (const cell of cells) {
+    // The globe's own ground carries the tint, but not over a wonder, whose picture is on this canvas.
+    if (tinted && !isNaturalWonder(cell.tile.feature)) continue;
     const style = lensTileStyle(cell.tile, context);
     if (!style) continue;
     planetPaintPath(cx, cell, .35); cx.fillStyle = style.fill; cx.globalAlpha = style.alpha; cx.fill();
-    const value = lensTileValue(cell.tile);
-    if (value && planetCellInradius(cell) > 6.5) {
-      cx.globalAlpha = 1; cx.textAlign = "center"; cx.textBaseline = "middle";
-      cx.font = "900 8px Inter,sans-serif"; cx.lineWidth = 2.6;
-      cx.strokeStyle = "#101514"; cx.fillStyle = "#fff7de";
-      cx.strokeText(value, cell.center.x, cell.center.y);
-      cx.fillText(value, cell.center.x, cell.center.y);
-    }
+    if (values && !tinted) drawPlanetLensValue(cell.tile, cell.center, planetCellInradius(cell));
   }
   cx.globalAlpha = 1;
-  drawPlanetLensGroupLabels(cells);
+  if (values && tinted) drawPlanetLensValues();
+  drawPlanetLensGroupLabels(gpuMode && mapLens === "continent" ? planetLensCenters() : cells);
+  const cellAt = planetLensCellAt(cells, gpuMode);
   if (mapLens === "religion") {
-    const cellsByPosition = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
     for (const city of state.cities) {
-      const cell = cellsByPosition.get(key(city.pos));
+      const cell = cellAt(city.pos);
       if (cell && cell.center.z > .04) drawReligiousPressureRing(cell.center.x, cell.center.y, city);
     }
-  } else if (mapLens === "loyalty") drawLoyaltyLensPlanet(cells);
-  else if (mapLens === "power") drawPowerLensPlanet(cells);
+  } else if (mapLens === "loyalty") drawLoyaltyLensPlanet(cellAt);
+  else if (mapLens === "power") drawPowerLensPlanet(cellAt);
 }
 
 function districtAdjacencyLabel(tile) {
@@ -25435,7 +25183,7 @@ function drawPlanetMap() {
 
   if (mapLens === "settler") drawPlanetSettlerLens(cells);
   else if (mapLens === "empire") drawEmpireDetailsPlanet(cells);
-  else if (mapLens) drawThematicLensPlanet(cells);
+  else if (mapLens) drawThematicLensPlanet(cells, gpuMode);
   if (radius >= SKY_MARKERS) drawPlanetNaturalWonderPerimeters(cells);
   drawPlanetMapSearchHighlights(cells);
   if (!spectator && radius >= SKY_MARKERS)
@@ -25769,17 +25517,19 @@ function drawScene() {
   if (drawPlanetMap()) return;
   if (mobiusDrawMain()) return;
   const now0 = performance.now();
+  drawFlatOverGround(flatGroundFor(now0), now0);
+}
+// The ground of a flat map, and every mark that stands still on it. While
+// units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
+function drawFlatGround(now0) {
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.fillStyle = "#0a0e14";
-  cx.fillRect(0, 0, cv.width, cv.height);
-  const SC = DPR * cam.scale;
-  const OX = DPR * MAPW / 2;
-  const OY = DPR * MAPH / 2;
+  cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
   // The strategic renderer already supplies its dimetric geometry. Pitch is a
   // second, camera-owned transform around the ground plane, so every painted
   // landmark and command token recedes with its tile instead of remaining a
   // face-on billboard above it.
-  cx.setTransform(SC, 0, 0, SC * cameraTiltProjection(), OX, OY);
+  flatWorldTransform();
   // Everything the eye can actually reach, projected once. The renderer used to
   // walk all three and a half thousand tiles of a full-size map through a dozen
   // layers whatever the camera was pointed at; a survey screenful is nearer
@@ -25818,13 +25568,6 @@ function drawScene() {
   // hold one before it can seat their hills low.
   const cityTiles = new Set(state.cities.map(c => key(c.pos)));
   const districtBuildings = districtBuildingsByTile();
-  const hl = {};
-  if (sel) {
-    for (const p of (sel.reachable || [])) hl[key(p)] = 1;
-    for (const a of state.legal_actions)
-      if (a.unit === sel.id && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack"))
-        hl[key(a.target)] = 2;
-  }
   // --- strategic terrain, painted back-to-front
   if (typeof drawFlatTerrainBatch === "function") drawFlatTerrainBatch(onscreen);
   else for (const [y0, x, t] of onscreen) {
@@ -26047,7 +25790,6 @@ function drawScene() {
   strokeRivers("#429bca", 4.6, 0.98);
   strokeRivers("#c3eff8", 1.15, 0.58);
   cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
-  const drawnUnits = mapLens === "empire" ? [] : state.units;
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
   for (const [yy, x, t] of onscreen) {
@@ -26106,6 +25848,20 @@ function drawScene() {
   } else if (mapLens === "settler") drawSettlerLensFlat(tiles);
   else if (mapLens) drawThematicLensFlat(tiles);
   drawNaturalWonderPerimeters(tiles);
+  return {hiddenMap, onscreen, tiles, visible, visSet, workedSet};
+}
+// Everything over that ground which moves, or answers to a selection.
+function drawFlatOverGround(ground, now0) {
+  const {tiles, visible, visSet, workedSet} = ground;
+  const drawnUnits = mapLens === "empire" ? [] : state.units;
+  cx.textAlign = "center"; cx.textBaseline = "middle";
+  const hl = {};
+  if (sel) {
+    for (const p of (sel.reachable || [])) hl[key(p)] = 1;
+    for (const a of state.legal_actions)
+      if (a.unit === sel.id && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack"))
+        hl[key(a.target)] = 2;
+  }
   // --- raids in the making. A barbarian camp that finds a city goes on alert
   // and starts throwing raiders at it, and the wire has said so all along —
   // which camp, which city, and for how long — while the map drew a tent
@@ -26178,54 +25934,8 @@ function drawScene() {
       cx.strokeStyle = REACH_TILE_EDGE; cx.lineWidth = 1.2; cx.stroke(); }
     else { cx.strokeStyle = "#ff5050c4"; cx.lineWidth = 3; cx.stroke(); }
   }
-  // --- fog: parchment wash over explored tiles not seen this player turn
-  if (typeof drawFlatFogBatch === "function") drawFlatFogBatch(onscreen, visSet);
-  else if (visSet !== TMAP) for (const [yy, x, t] of onscreen) {
-    if (visSet.has(key(t.pos))) continue;
-    const y = yy - elev(t);
-    let edge = false;
-    for (let i = 0; i < 6 && !edge; i++) {
-      const n = nbrTile(t.pos, DIRS[i]);
-      if (n && visSet.has(key(n.pos))) edge = true;
-    }
-    hexPath(x, y, S + 0.6);
-    cx.fillStyle = edge ? "rgba(6,9,15,0.26)" : "rgba(6,9,15,0.45)";
-    cx.fill();
-  }
-  // --- edge of the known world. The frontier is the longest continuous line on
-  // the map and it was the one that did not flow: surveyed land simply stopped
-  // against blank vellum on a hard hex sawtooth. Each unexplored cell that
-  // touches a known tile now washes parchment a little way past its own border,
-  // and the overlapping halos dissolve the boundary the way an antique map
-  // fades from surveyed coast into empty paper. Feathering outward from the
-  // unknown side, rather than inward per edge, is what keeps it a soft front
-  // instead of a row of chevrons.
-  if (hiddenMap.cells.length) {
-    const haloed = new Set();
-    for (const t of tiles) {
-      for (let i = 0; i < 6; i++) {
-        const nq = t.pos[0] + DIRS[i][0], nr = t.pos[1] + DIRS[i][1];
-        if (!hiddenMapCellAt(nq, nr, hiddenMap.open)) continue;
-        const hk = nq + "," + nr;
-        if (haloed.has(hk)) continue;
-        haloed.add(hk);
-        const [px, py] = hexXY(nq, nr);
-        // reach varies per cell, so the front is an irregular fade rather than
-        // a regular scallop — the give-away that it is still a hex grid
-        const rr2 = S * (1.12 + 0.34 * hash2(nq * 13 + 5, nr * 7 + 2));
-        const g = cx.createRadialGradient(px, py, S * 0.5, px, py, rr2);
-        g.addColorStop(0, "rgba(199,181,138,.95)");
-        g.addColorStop(0.55, "rgba(199,181,138,.5)");
-        g.addColorStop(1, "rgba(199,181,138,0)");
-        cx.fillStyle = g;
-        cx.beginPath(); cx.arc(px, py, rr2, 0, 7); cx.fill();
-      }
-    }
-    // A fine engraved survey line sits over the soft paper fade. It gives the
-    // frontier a deliberate hand-drawn edge without outlining every hidden
-    // hex, and disappears one segment at a time as that ground is explored.
-    drawHiddenMapFrontier(tiles);
-  }
+  // --- fog, and the paper's edge where the known world stops
+  showFlatVeil(ground);
   drawFlatMapSearchHighlights(tiles);
   if (Number.isInteger(state.view_player))
     drawFlatVisibilityPerimeter(tiles, visible);
@@ -35673,8 +35383,7 @@ function settleValue(pos) {
 function validSettle(t) {
   if (isWater(t) || t.terrain === "mountain" || tileImpassable(t)) return false;
   if (t.owner !== null && t.owner !== undefined && t.owner !== state.player) return false;
-  for (const c of state.cities) if (whexDist(t.pos, c.pos) < 4) return false;
-  return true;
+  return !settleTooNearCity(t.pos);
 }
 let settleLensCache = {
   state:null, rules:null, sites:new Map(), recommended:new Set(), low:0, high:1,
@@ -38307,9 +38016,9 @@ function closestActionUnit(candidates, origin) {
       first.id - second.id;
   })[0];
 }
-function advanceToNextActionUnit(force = false) {
+function advanceToNextActionUnit(force = false, painted = false) {
   const waiting = debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();
-  if (!waiting.length) { sel = null; draw(); drawSide(); drawUbar(); drawTurnLoop(); return; }
+  if (!waiting.length) { sel = null; if (!painted) draw(); drawSide(); drawUbar(); drawTurnLoop(); return; }
   if (!force && sel && unitNeedsOrders(sel)) { drawTurnLoop(); return; }
   resetNextActionVisitsForCurrentTurn();
   const origin = sel;
@@ -38902,7 +38611,7 @@ function openTurnIfNew() {
   if (first) restoreCityQueues();
   resumeAllTravel();
   resumeCityQueues();
-  if (!sel && !selCity) advanceToNextActionUnit(true);
+  if (!sel && !selCity) advanceToNextActionUnit(true, true); // `render` has just painted the map
   // After this tick: a turn opens inside the End Turn request, and `send`
   // refuses anything else until that request has finished.
   setTimeout(followStudyPlan);
@@ -39927,7 +39636,7 @@ function animTick(now) {
   }
   if (dragOwesPaint) {
     dragOwesPaint = gpuNeedsSettledPaint = false; lastIdleDraw = now;
-    draw(); paintMiniWithCamera(now, true);
+    drawAnimationFrame(true); paintMiniWithCamera(now, true);
     return;
   }
   const spinning = spinRunning();
@@ -39972,7 +39681,7 @@ function animTick(now) {
     // Before the paint, which may find it needs another one.
     gpuNeedsSettledPaint = false;
     const t0 = performance.now();
-    draw();
+    drawAnimationFrame(cameraMoving);
     drawCost = drawCost * 0.85 + (performance.now() - t0) * 0.15;
     // A detonation animates on the minimap too, and unlike a camera move it can
     // happen while the camera sits perfectly still — so it has to ask for the

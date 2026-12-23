@@ -196,6 +196,21 @@ class TheChartsOfAnHour(unittest.TestCase):
         self.assertEqual(got["endings"], {"culture": {"180": 1}, "science": {"201": 1}})
         self.assertEqual(sum(n for n, _ in got["city3"].values()), 12)
 
+    def test_the_endings_are_told_apart_by_the_victories_the_games_allowed(self):
+        """Added together, a victory that is off in two games of three reads
+        as a third of what it wins where it is allowed."""
+        start = self_play_hour.mark(self.state, now=1000.0)
+        religious = [["diplomatic", "religious"]] * 6
+        for seed, turn, victory, off in ((1, 180, "diplomatic", [None] * 6), (2, 180, "diplomatic", [None] * 6), (3, 201, "science", [["diplomatic"]] * 6),
+                                         (4, 99, "science", religious), (5, 201, "science", religious)):
+            self.tournament.finish(BATCH, self.game(seed, turn, victory, 0, victories_off=off))
+        got = self_play_hour.charts(self.state, start, self_play_hour.mark(self.state, now=4600.0))
+        self.assertEqual(got["endings"], {"diplomatic": {"180": 2}, "science": {"99": 1, "201": 2}})
+        self.assertEqual(got["endings_allowed"], {"none": {"diplomatic": {"180": 2}}, "diplomatic": {"science": {"201": 1}},
+                                                  "diplomatic+religious": {"science": {"99": 1, "201": 1}}})
+        # In turn order, as a reader of the ledger expects them.
+        self.assertEqual(list(got["endings"]["science"]), ["99", "201"])
+
     def test_a_batch_of_another_table_and_rows_without_a_win_are_left_out(self):
         self.tournament.play(NEXT)
         self.tournament.rows(NEXT).write_text(json.dumps({"kind": "header", **self_play_hour.SETUP, "turns": 150}) + "\n", encoding="utf-8")

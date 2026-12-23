@@ -1519,10 +1519,11 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["routeCalls"], 3)
 
     def test_draw_scene_draw_mini_and_mobius_fast_paths(self):
-        scene = function("app.js", "drawScene")
+        scene = function("app.js", "drawFlatGround")
         self.assertIn("const {visible, turnVisible: visSet} = tileSight();", scene)
         self.assertIn("strokeFlatHexBatch(onscreen, \"#00000038\")", scene)
         self.assertIn("drawFlatTerritoryWashes(onscreen);", scene)
+        scene = function("app.js", "drawFlatOverGround")
         self.assertIn("Math.hypot(stack.x, stack.y) + rr + tokenOutline / 2 > flatInradius;", scene)
         self.assertIn("if (!drawPlanetMiniCityStamp(cx, x, y + cityIconRadius * .16, cityIconRadius,", scene)
         mini = function("app.js", "drawMini")
@@ -1846,7 +1847,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
 
     def test_wave11_webgl_shader_gating_aniso_cap_and_instance_subdata(self):
         app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
-        fs = app_src[app_src.index("const PLANET_GPU_MAP_GROUND_FS ="):app_src.index("const PLANET_GPU_MAP_OCEAN_VS =")]
+        shaders = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        fs = shaders[shaders.index("const PLANET_GPU_MAP_GROUND_FS ="):shaders.index("const PLANET_GPU_MAP_OCEAN_VS =")]
         self.assertIn("if (uInk > .5)", fs)
         self.assertIn("dFdx(markUv)", fs)
         self.assertIn("if (vMarkSlot.z > 0.)", fs)
@@ -2260,7 +2262,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cacheSame = ledgerRouteBetween._c.get(trails).size === 2;\n"
             # 2. Sparse GPU overlays
             "const key = p => p[0] + ',' + p[1];\n"
-            "let SHOW_YIELDS = false, cityY = false, intel = [];\n"
+            "let SHOW_YIELDS = false, cityY = false, intel = [], mapLens = null;\n"
             "const cityYieldsShowing = () => cityY, unitIntelLayers = () => intel;\n"
             "const sel = { id: 9, pos: [0,0], reachable: [[1,0]] };\n"
             "const anim = { blasts: [{pos: [4,0], from: [5,0]}] };\n"
@@ -2277,6 +2279,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             + function("app.js", "planetGpuMapOverlayCells") + "\n}\n"
             "const walksSparse = planetGpuMapOverlayWalksCells();\n"
             "SHOW_YIELDS = true; const walksYields = planetGpuMapOverlayWalksCells(); SHOW_YIELDS = false;\n"
+            "mapLens = 'political'; const walksTint = planetGpuMapOverlayWalksCells();\n"
+            "mapLens = 'settler'; const walksSettler = planetGpuMapOverlayWalksCells(); mapLens = null;\n"
             "const overlayEntries = planetGpuMapOverlayCells({}, 1, 0, 0, 100, new Set(), true);\n"
             "const baseUnmutated = baseSet.size === 1;\n"
             # 3. Neighbor-walk globe pointer picking (chain of 20 cells along x->z arc)
@@ -2319,7 +2323,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cellByKey = { centerOf: c => c.center };\n"
             "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
             "lean = false; drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
-            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields,\n"
+            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksTint, walksSettler,\n"
             "  projectedCount: projected.length, baseUnmutated, hit1, hit2, dots1, dots2, fullScans, leanStrokes, fullStrokes}));\n"
         )
         self.assertEqual(out["r1"], [[1, 0], [3, 0]])
@@ -2328,6 +2332,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertTrue(out["cacheSame"])
         self.assertFalse(out["walksSparse"])
         self.assertTrue(out["walksYields"])
+        self.assertEqual([out["walksTint"], out["walksSettler"]], [False, True])
         self.assertEqual(out["projectedCount"], 7)  # 1 base + 6 sparse overlay keys, NOT whole hemisphere
         self.assertTrue(out["baseUnmutated"])
         self.assertEqual(out["hit1"], [10, 0])
@@ -2952,10 +2957,111 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["partialFogColors"], ["rgba(6,9,15,0.26)", "rgba(6,9,15,0.45)"])
         self.assertLessEqual(out["partialFogFills"], 4)
         self.assertTrue(out["fullSkipOk"])
-        scene = function("app.js", "drawScene")
-        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY,", scene)
-        self.assertIn("drawFlatTerrainBatch(onscreen)", scene)
-        self.assertIn("drawFlatFogBatch(onscreen, visSet)", scene)
+        ground = function("app.js", "drawFlatGround")
+        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY,", ground)
+        self.assertIn("drawFlatTerrainBatch(onscreen)", ground)
+        self.assertIn("drawFlatFogBatch(onscreen, visSet)", function("app_setup.js", "drawFlatVeil"))
+
+    def test_the_flat_ground_is_one_sheet_while_units_walk_and_the_camera_glides(self):
+        """Ten frames of a walk, or of a drag, paint the chart once; anything
+        else that asks for a paint gets a whole one."""
+        out = node("""
+let clock = 1000, paintCost = 20, fallout = 0, made = 0, wraps = false, circumference = 9000;
+const performance = {now: () => clock};
+const paints = {ground: 0, veil: 0, over: 0}, shown = [], painted = [];
+const sheet = name => {
+  const canvas = {name, width: 0, height: 0};
+  const ink = {canvas, setTransform(k, b, c, d, x, y) { this.at = [k, x, y]; }, clearRect() {},
+               drawImage(from) { shown.push([canvas.name, from.name, ...this.at.map(v => +v.toFixed(3))]); }};
+  canvas.getContext = () => ink; return canvas;
+};
+const document = {createElement: () => sheet("sheet" + ++made)};
+const cv = sheet("page"); cv.width = 900; cv.height = 400; let cx = cv.getContext("2d");
+let MAPW = 900, MAPH = 400, mapLens = "", drawCost = 80, gpuNeedsSettledPaint = false, globe = false;
+let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}};
+const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, COSR = 1, SINR = 0;
+const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
+const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;
+const anim = {moves: new Map(), slotMoves: new Map()}, cameraTiltProjection = () => 1, hash2 = () => 0;
+const falloutStrength = (tile, turn) => { if (turn !== undefined) throw Error("a turn nobody meant"); return fallout; };
+const drawFlatFogBatch = () => { paints.veil++; painted.push(["veil", cx.canvas.name, MAPW, MAPH]); };
+const drawFlatGround = () => {
+  paints.ground++; clock += paintCost; painted.push(["ground", cx.canvas.name, MAPW, MAPH]);
+  return {hiddenMap: {cells: []}, onscreen: [], tiles: [], visSet: null};
+};
+const drawFlatOverGround = ground => { paints.over++; showFlatVeil(ground); };
+const draw = () => { if (!globe) drawFlatOverGround(flatGroundFor(0)); };
+""" + cut("app_setup.js", "function drawFlatVeil(", "function strokeFlatHexBatch(") + """
+const out = {};
+const count = (name, go) => { const was = {...paints}; shown.length = painted.length = 0; go(); out[name] = [paints.ground - was.ground, paints.over - was.over]; };
+const frames = (n, step) => { for (let i = 0; i < n; i++) { clock += 16; if (step) step(); drawAnimationFrame(!!step); } };
+// A page with nothing walking makes no sheet.
+count("still", draw); out.sheetsWhenStill = made;
+// Turns that come too fast for a walk to be seen make no sheet either.
+anim.moves.set(1, {}); count("fast", () => { draw(); draw(); }); out.sheetsWhenFast = made;
+count("firstWalk", () => frames(10));
+// Once a walk has been seen the turn's own paint is kept, and its walk paints no ground at all.
+count("turn", draw); out.painted = painted.slice();
+count("walk", () => frames(10)); out.order = shown.slice(0, 2); out.settles = gpuNeedsSettledPaint; out.cost = drawCost;
+out.restored = [cx === cv.getContext("2d"), MAPW, MAPH];
+// What a caller asks for is painted from the state, and the walk goes on from it.
+count("asked", draw); count("afterAsked", () => frames(3));
+// The sheet goes where the camera does, and the page is painted sharp afterwards.
+count("drag", () => frames(4, () => { cam.x += 10; })); out.dragged = shown.at(-2); out.owesSharp = gpuNeedsSettledPaint;
+count("resting", () => frames(3));
+count("glide", () => frames(3, () => { cam.scale *= 1.02; })); out.glided = shown.at(-2)[2];
+count("pastTheSheet", () => frames(2, () => { cam.x += 45; }));
+count("flung", () => frames(3, () => { cam.x += 300; }));
+// The seam of a world that comes round stays out of the view.
+frames(1); wraps = true; count("round", () => frames(3, () => { cam.x += 1; }));
+circumference = 950; count("seam", () => frames(3, () => { cam.x += 1; })); out.seamOn = painted.map(p => p[1]).slice(0, 2); wraps = false;
+frames(1); state = {...state, turn: 2}; count("newState", () => frames(3));
+mapLens = "settler"; count("lens", () => frames(3));
+fallout = 1; state = {...state}; count("fallout", () => frames(3)); fallout = 0;
+// A computer that paints the ground in time has no use for a softer picture.
+paintCost = 2; state = {...state}; draw(); draw(); count("quick", () => frames(3)); paintCost = 20;
+draw(); draw(); out.held = !!flatGround.picture; globe = true; frames(1); out.heldByAGlobe = !!flatGround.picture;
+console.log(JSON.stringify(out));
+""")
+        self.assertEqual((out["still"], out["sheetsWhenStill"]), ([1, 1], 0))
+        self.assertEqual((out["fast"], out["sheetsWhenFast"]), ([2, 2], 0))
+        self.assertEqual(out["firstWalk"], [1, 10])
+        self.assertEqual(out["turn"], [1, 1])
+        # Both sheets are wider than the view on every side.
+        self.assertEqual(out["painted"], [["ground", "sheet1", 1028, 528], ["veil", "sheet2", 1028, 528]])
+        self.assertEqual(out["restored"], [True, 900, 400])
+        self.assertEqual(out["walk"], [0, 10])
+        self.assertFalse(out["settles"])
+        self.assertLess(out["cost"], 20)
+        # The ground first, then the fog over whatever stands on it.
+        self.assertEqual(out["order"], [["page", "sheet1", 1, -64, -64], ["page", "sheet2", 1, -64, -64]])
+        self.assertEqual((out["asked"], out["afterAsked"]), ([1, 1], [0, 3]))
+        self.assertEqual(out["drag"], [0, 4])
+        self.assertEqual(out["dragged"], ["page", "sheet1", 1, -104, -64])
+        self.assertTrue(out["owesSharp"])
+        self.assertEqual(out["resting"], [1, 3])
+        self.assertEqual(out["glide"], [0, 3])
+        self.assertAlmostEqual(out["glided"], 1.061, places=3)
+        self.assertGreaterEqual(out["pastTheSheet"][0], 1)
+        # A camera too quick for a sheet, or a seam in view, is painted whole.
+        self.assertEqual(out["flung"], [3, 3])
+        self.assertEqual(out["round"], [0, 3])
+        self.assertEqual((out["seam"], out["seamOn"]), ([3, 3], ["page", "page"]))
+        for change in ("newState", "lens"):
+            self.assertEqual(out[change], [1, 3], change)
+        self.assertEqual(out["fallout"], [3, 3])
+        self.assertEqual(out["quick"], [3, 3])
+        self.assertTrue(out["held"])
+        self.assertFalse(out["heldByAGlobe"])
+        # The animation loop is the only caller that may be shown an old sheet.
+        tick = function("app.js", "animTick")
+        self.assertIn("drawAnimationFrame(cameraMoving);", tick)
+        self.assertIn("drawAnimationFrame(true); paintMiniWithCamera(now, true);", tick)
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(app.count("drawAnimationFrame("), 2)
+        # A turn that opens with nobody to order does not paint the map again.
+        self.assertIn("advanceToNextActionUnit(true, true);", function("app.js", "openTurnIfNew"))
+        self.assertIn("sel = null; if (!painted) draw();", function("app.js", "advanceToNextActionUnit"))
 
     def test_wave23_globe_inradius_labels_yields_and_orbits(self):
         palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
@@ -3140,6 +3246,60 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             self.assertNotIn(".clip(\"evenodd\")", sky)
 
 
+class TheTileOverAnEdge(unittest.TestCase):
+    def test_the_grid_finds_the_tile_the_key_finds_in_every_kind_of_world(self):
+        said = node("""
+let MOBIUS_H = 0, MOBIUS_W = 0, state = null, TMAP = new Map(), indexedTiles = null, planet = false;
+let FLAT_MAP_WRAP_X = true, FLAT_MAP_WRAP_Y = false;
+const planetMap = () => planet, key = p => p[0] + "," + p[1];
+const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+""" + "\n}\n".join([function("app.js", name) for name in (
+            "worldWrapsX", "mapWrapsX", "mapWrapsY", "offsetColumn", "canonicalOffsetPos", "canonPos")])
+            + "\n}\nlet tileGrid = null;\n" + function("app.js", "nbrTile") + "\n}\n"
+            + function("app_palette.js", "tilesByCell") + """
+}
+const world = (width, height, wrap_x, known) => {
+  const tiles = [];
+  for (let row = 0; row < height; row++) for (let col = 0; col < width; col++)
+    if (known(col, row)) tiles.push({pos: [col - Math.floor(row / 2), row]});
+  state = {map: {width, height, wrap_x, tiles}};
+  indexedTiles = tiles; TMAP = new Map(tiles.map(tile => [key(tile.pos), tile]));
+};
+let asked = 0, wrong = 0, found = 0;
+const compare = () => {
+  for (let row = -2; row < state.map.height + 2; row++) for (let q = -9; q < state.map.width + 3; q++)
+    for (const d of [...DIRS, [2, -1], [-3, 2]]) {
+      const old = TMAP.get(key(canonPos([q + d[0], row + d[1]]))), now = nbrTile([q, row], d);
+      asked++; if (old) found++; if (old !== now) wrong++;
+    }
+};
+for (const wraps of [true, false]) for (const across of [true, false]) for (const down of [true, false])
+  for (const known of [() => true, (col, row) => (col * 7 + row * 5) % 3 > 0]) for (const round of [true, false]) {
+    FLAT_MAP_WRAP_X = across; FLAT_MAP_WRAP_Y = down; planet = round;
+    world(11, 8, wraps, known); compare();
+  }
+const everyWorld = {asked, wrong, found: found > 1000};
+// A turn gives a changed tile a new object, in the same index: the grid has to follow.
+planet = false; FLAT_MAP_WRAP_X = true; FLAT_MAP_WRAP_Y = false; world(11, 8, true, () => true); compare();
+const next = [...indexedTiles], at = next[20].pos;
+next[20] = {pos: at, road: 1}; TMAP.set(key(at), next[20]);
+indexedTiles = next; state = {map: {...state.map, tiles: next}};
+const followed = nbrTile([at[0] - 1, at[1]], DIRS[0]) === next[20];
+// A switch in the display settings counts from the next question.
+const over = nbrTile([10, 0], DIRS[0]); FLAT_MAP_WRAP_X = false; const wall = nbrTile([10, 0], DIRS[0]) === undefined;
+// A tile off the sheet has no cell, so that world is asked by key.
+indexedTiles = [...next, {pos: [40, 2]}]; TMAP.set("40,2", indexedTiles.at(-1)); state = {map: {...state.map, tiles: indexedTiles}};
+const strayed = nbrTile([39, 2], DIRS[0]) === indexedTiles.at(-1) && tileGrid.cells === null;
+console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, strayed}));
+""")
+        self.assertGreater(said["everyWorld"]["asked"], 20000)
+        self.assertTrue(said["everyWorld"]["found"])
+        self.assertEqual((said["everyWorld"]["wrong"], said["wrong"]), (0, 0))
+        self.assertTrue(said["followed"])
+        self.assertEqual((said["over"], said["wall"]), ([0, 0], True))
+        self.assertTrue(said["strayed"])
+
+
 class HandOnTheCamera(unittest.TestCase):
     """While a hand moves the globe its pictures come before the next turn.
 
@@ -3203,7 +3363,7 @@ const advanceCameraFollow = () => false, spinRunning = () => false, planetGpuCan
 const planetEmpireLabelsSettling = () => false, planetSkyAnimating = () => false, flatSkyAnimating = () => false;
 const animationRefreshInterval = () => 1000 / 60, drawMini = () => minis++, paintMiniWithCamera = () => minis++;
 const anim = {moves: new Map(), slotMoves: new Map(), floats: [], sparks: [], deaths: [], blasts: []};
-const draw = () => { draws++; };
+const drawAnimationFrame = () => { draws++; };
 """ + function("app.js", "animTick") + "\n}\n" + """
 for (let refresh = 0; refresh < 10; refresh++) {
   for (let move = 0; move < 3; move++) dragOwesPaint = true;

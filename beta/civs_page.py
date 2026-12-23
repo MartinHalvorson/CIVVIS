@@ -74,7 +74,7 @@ From the top:
   most"; "also, add a ranking of the techs in the tree most accelerate
   too. which were more consistently before the others in the tree. which
   were really gotten first?"): the same games, counted here rather than on
-  the page, a table for each level, Diplomatic victory switch and window
+  the page, a table for each level, set of victories allowed and window
   of days the filters offer (`policy_tech`): the techs in the order they
   were really ours (`tech_table`) and the policy cards' win rates span by
   span of ten turns against every game still being played then
@@ -1020,6 +1020,11 @@ POLICY_TECH_READ_AT_PUBLISH = 40
 #: The windows of days the page offers, the newest game's day counting as the
 #: first: `None` is every day.
 WINDOWS = {"7": 7, "30": 30, "all": None}
+#: The sets of victories allowed the page offers, named as `rate_table` names
+#: them: every game, every victory, the Diplomatic off, and the Religious off
+#: as well. Never the last two as one: of the Deity games to 2026-12-22 the
+#: first of them won 36 of 318 and the second 5 of 308.
+SWITCHES = ("any", "on", "off", "religion_off")
 #: Where each tech stands in the tree: `data/techs.json`, by cost.
 TECHS_DATA = pathlib.Path("data/techs.json")
 
@@ -1062,19 +1067,8 @@ def _num(x: float) -> float | int:
     return int(x) if float(x).is_integer() else x
 
 
-def cohort(table: str | None, day: str) -> tuple[str | None, str]:
-    """The games one is fairly read against: those with the same victories on
-    (`research_page.rate_table`), begun the same week, by its Monday.
-
-    ⭐ WHY (2026-12-22). CIVVIS won 1 of the 322 Deity games it began in the
-    week of 9 November and 60 of 422 a fortnight later, and with the
-    Religious victory off it wins one in sixty. Against every game together,
-    a card it slotted only in the early weeks read as a card that loses:
-    Gunboat Diplomacy stood at -5.3 points, outside its margin, and is at
-    -0.1 against its own weeks' games. So read, 20 of Deity's 88 cards and
-    15 of its 77 techs moved into their margin or out of it."""
-    began = datetime.date.fromisoformat(day)
-    return table, (began - datetime.timedelta(days=began.weekday())).isoformat()
+#: The games one is fairly read against.
+cohort = research_page.cohort
 
 
 def _par(tally: list[int]) -> float:
@@ -1200,8 +1194,8 @@ def tech_table(games: list[dict], techs: list[str]) -> dict:
 
 
 def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -> dict | None:
-    """The charts of cards and techs, for each level, Diplomatic victory
-    switch (`any`, `on`, `off`) and window of days the page offers, under
+    """The charts of cards and techs, for each level, set of victories
+    allowed (`SWITCHES`) and window of days the page offers, under
     `<level>/<switch>/<days>`; a key whose games are a key's before it reads
     that key (`"same": key`). `None` when no game has a reading.
     `held` is the snapshot, the summaries answering for the games it does
@@ -1239,7 +1233,7 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
             continue
         on = next((switched[tag] for tag in tags if tag in switched), None)
         table = next((meta[tag][2] for tag in tags if tag in meta and meta[tag][2]), None)
-        by_level.setdefault(level, []).append({"won": won, "day": day, "diplo": on, "cohort": cohort(table, day), **found})
+        by_level.setdefault(level, []).append({"won": won, "day": day, "rules": "religion_off" if table == "religion_off" else {True: "on", False: "off"}.get(on), "cohort": cohort(table, day), **found})
     if not by_level:
         return None
     techs = sorted({tech for level in by_level.values() for game in level for tech in game["techs"]}, key=lambda t: (tree.get(t, 999), t))
@@ -1248,11 +1242,11 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
     seen: dict[tuple, str] = {}
     for level, kept in sorted(by_level.items()):
         newest = max(datetime.date.fromisoformat(game["day"]) for game in kept)
-        for switch in ("any", "on", "off"):
+        for switch in SWITCHES:
             for window, length in WINDOWS.items():
                 picked = [
                     game for game in kept
-                    if (switch == "any" or game["diplo"] is (switch == "on"))
+                    if switch in ("any", game["rules"])
                     and (length is None or (newest - datetime.date.fromisoformat(game["day"])).days < length)
                 ]
                 key = f"{level}/{switch}/{window}"
@@ -1290,14 +1284,18 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
     }
 
 
-def level_pars(settled: dict[tuple[int, int], list[int]]) -> dict[int, dict]:
+def turn_pars(settled: dict[tuple[int, object], list[int]]) -> dict[int, dict]:
     """The capital's founding turns, 1 through 5, each with its `games` and
     `wins` over every level and its `par`: the win rate those games would have
-    had if each had won as often as all the counted games at its own level.
-    The levels are not dealt evenly to the turns, and a Prince game is won
+    had if each had won as often as all the counted games it is fairly read
+    against, those at its own level of its own `cohort`. `settled` is games
+    and wins per turn and per such group. The levels, the weeks and the
+    victories on are not dealt evenly to the turns, and a Prince game is won
     several times as often as a Deity one, so a turn's rate alone says as much
-    of which levels it was played at as of the turn. `None` with no game."""
-    levels: dict[int, list[int]] = {}
+    of which games it was played in as of the turn. `None` with no game.
+    `odds` is how often luck alone would put it so far from par
+    (`research_page.dealt_odds`)."""
+    levels: dict[object, list[int]] = {}
     for (_, level), (games, wins) in settled.items():
         tally = levels.setdefault(level, [0, 0])
         tally[0] += games
@@ -1305,9 +1303,11 @@ def level_pars(settled: dict[tuple[int, int], list[int]]) -> dict[int, dict]:
     out = {}
     for turn in CAPITAL_TURNS:
         held = {level: tally for (at, level), tally in settled.items() if at == turn}
+        odds = research_page.dealt_odds(held, levels) if held else None
         games = sum(tally[0] for tally in held.values())
         expected = sum(tally[0] * levels[level][1] / levels[level][0] for level, tally in held.items())
-        out[turn] = {"games": games, "wins": sum(tally[1] for tally in held.values()), "par": round(expected / games, 4) if games else None}
+        out[turn] = {"games": games, "wins": sum(tally[1] for tally in held.values()), "par": round(expected / games, 4) if games else None,
+                     "odds": odds if odds is None else float(f"{odds:.2g}")}
     return out
 
 
@@ -1317,6 +1317,10 @@ def game_rows(
     """The games the charts of cities and faith count, a row each (`FIELDS`),
     or `None` when none has a reading. `diplo` is 1 for a game played with
     the Diplomatic victory on, 0 off, and 2 when its summary does not say;
+    `victories_on` is the table its victories put it in (`rate_table`), a
+    place in `research_page.RATE_TABLES` counted from 1 and 0 for none:
+    CIVVIS won one Deity game in sixty with the Religious victory off as
+    well, and one in eight of those `diplo` calls 0 beside them;
     `day` is days after `first`; a city never founded is 0, and so is a
     pantheon or belief the game never had, the others being places in
     `names` counted from 1. `invaded` is the turn another civ first invaded
@@ -1333,7 +1337,7 @@ def game_rows(
     recorded capital foundings on turns 1 through 5 across these levels,
     with one observation per finished game whose opening run records
     Online speed, and beside each turn's games and wins its `par`
-    (`level_pars`)."""
+    (`turn_pars`)."""
     games = finished_games(rows)
     if not games:
         return None
@@ -1350,7 +1354,10 @@ def game_rows(
     marks = progress(source, games)
     opened = _held_openings(source)
     ended = endings(rows)
-    switched = research_page.switches(source, sorted({tag for game in games for tag in game[1]}))
+    every_tag = sorted({tag for game in games for tag in game[1]})
+    switched = research_page.switches(source, every_tag)
+    tables = research_page.summaries(source, every_tag, research_page.rate_table)
+    listed = [name for name, _ in research_page.RATE_TABLES]
     names: list[str] = []
     screens: list[str] = []
 
@@ -1371,7 +1378,7 @@ def game_rows(
 
     counted = []
     finished: dict[str, int] = {}
-    settled: dict[tuple[int, int], list[int]] = {}
+    settled: dict[tuple[int, tuple], list[int]] = {}
     for key, tags, won, day, level in games:
         reached = marks.get(key) or {}
         # ⭐ Only games against Firaxis' own AI (2026-12-08). T12 plays our
@@ -1390,6 +1397,7 @@ def game_rows(
         if not found or not day:
             continue
         cities = found.get("cities") or []
+        table = next((tables[tag] for tag in tags if tables.get(tag)), None)
         turn = capital_turns.get(key)
         opening_speed, opening_max_turns = opening_speeds.get(tags[0], (None, None)) if tags else (None, None)
         if (
@@ -1404,7 +1412,7 @@ def game_rows(
                 )
             )
         ):
-            tally = settled.setdefault((turn, level), [0, 0])
+            tally = settled.setdefault((turn, (level, *cohort(table, day))), [0, 0])
             tally[0] += 1
             tally[1] += int(won)
         religion = found.get("religion") or {}
@@ -1424,6 +1432,7 @@ def game_rows(
             ended.get(key, 0),
             *(screened(reached.get(field)) if field == "screen" else reached.get(field, unread)
               for field, unread in PROGRESS),
+            listed.index(table) + 1 if table in listed else 0,
         ]))
     if not counted:
         return None
@@ -1444,7 +1453,7 @@ def game_rows(
         "blocks": dealt(source, played, out[-1][3] - DEALT_DAYS, [row[3] for row in out]),
         "rows": out,
         "finished": finished,
-        "capital_settlement": level_pars(settled),
+        "capital_settlement": turn_pars(settled),
         "level": OPENING_LEVEL,
         "targets": TARGET_NAMES,
     }
@@ -1615,7 +1624,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("met50", -1), ("seen100", -1), ("public100", -1),
             ("raid_wars", -1), ("raid_pillages", -1), ("edge_turns", -1), ("soft_seen", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
-          *(field for field, _ in PROGRESS)]
+          *(field for field, _ in PROGRESS), "victories_on"]
 
 
 # --- The self-play seats ------------------------------------------------------
@@ -2040,7 +2049,8 @@ def main(argv: list[str]) -> int:
         if data.get("build_orders"):
             said.append(f"{data['build_orders'].get('games')} build orders")
         if data.get("games"):
-            said.append(f"{len(data['games']['rows'])} games' cities and faith")
+            rows = data["games"]["rows"]  # packed, a game to each ";"
+            said.append(f"{rows.count(';') + 1 if isinstance(rows, str) else len(rows)} games' cities and faith")
         if data.get("policy_tech"):
             said.append(f"{sum(data['policy_tech']['finished'].values())} games' policy cards and techs")
         if data.get("self_play"):

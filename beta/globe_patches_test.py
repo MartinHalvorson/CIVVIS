@@ -741,9 +741,9 @@ assert.deepEqual([...live], [map.lines]);
 """)
 
     def test_zoomed_in_only_the_squares_on_the_stage_are_kept_and_the_shader_finds_them(self):
-        look = between(APP, "vec4 closeInk(vec3 n) {", "float texels = ")
+        look = between(PALETTE, "vec4 closeInk(vec3 n) {", "float texels = ")
         faces = re.sub(r"vec3\(([^()]*)\)", r"[\1]", look[look.index("  if (a.x"):])
-        self.check_js(between(APP, "const PLANET_GPU_CLOSE_SLOT =", "const PLANET_GPU_MAP_GROUND_FS") + """
+        self.check_js(between(PALETTE, "const PLANET_GPU_CLOSE_SLOT =", "const PLANET_GPU_MAP_GROUND_FS") + """
 let clock = 0, asked = null, gpuNeedsSettledPaint = false, cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {}, lean = false;
 const performance = {now: () => clock}, setTimeout = (later, ms) => { asked = {later, ms}; return 1; }, clearTimeout = () => { asked = null; };
 let MAPW = 1500, MAPH = 800, DPR = 1.25; const PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10, PLANET_GPU_MAP_SETTLE_MS = 600, PLANET_GPU_MAP_REBAKE_DRIFT = .02,
@@ -857,7 +857,7 @@ state = {...state, seed: 8}; clock += 1000; map.bake = null; map.maxClose = 256;
     def test_both_stages_of_every_program_give_a_shared_uniform_one_precision(self):
         # The rule of the language that kept the lean globe's overlay from ever
         # linking: the stand-in for WebGL below links whatever it is given.
-        source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_setup.js"))
+        source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app_palette.js", "app.js", "app_setup.js"))
         shaders = dict(re.findall(r"const (\w+_[VF]S) = `(.*?)`", source, re.S))
         kind = lambda type_: "int" if re.match(r"u?int|[iu]vec", type_) else "float"
 
@@ -880,19 +880,23 @@ state = {...state, seed: 8}; clock += 1000; map.bake = null; map.maxClose = 256;
     def test_webgl_globe_overlay_batching_and_incremental_sheet_sync(self):
         setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
         overlay_src = between(
+            (ASSETS / "app_palette.js").read_text(encoding="utf-8"),
+            "// The overlay's three programs:",
+            "// The early surface: null where",
+        ) + between(
             setup,
             "// ---- WebGL 2 batched globe overlays on lean pages",
             "// ---- A page that cannot hold its frame rate",
         )
         self.check_js(overlay_src + """
-let lean = true, sel = null, mapSearchQuery = "", mapSearchCivId = null, sitePick = null;
-const leanEffects = () => lean;
+let lean = true, sel = null, mapSearchQuery = "", mapSearchCivId = null, sitePick = null, mapLens = null, lensWrites = false;
+const leanEffects = () => lean, planetLensWrites = () => lensWrites;
 const unitIntelLayers = () => [];
 const routePreviewNow = () => null;
 const anim = { blasts: [] };
 state = { arena_flags: [] };
 const MAPW = 1000, MAPH = 700, DPR = 1.25;
-let khrDone = false, linkChecks = 0, depthMaskCalls = 0;
+let khrDone = false, linkChecks = 0, depthMaskCalls = 0, caughtUp = false, fences = 0;
 const draws = [], uploads = [], pixelStores = [], sent = [];
 const scratchCanvases = [];
 const document = {
@@ -936,6 +940,9 @@ const gl = {
   texSubImage2D(t, l, x, y, fmt, type, src) { uploads.push(["sub", x, y, src.width, src.height]); },
   drawArraysInstanced(mode, first, count, instances) { draws.push(["inst", count, instances]); },
   drawArrays(mode, first, count) { draws.push(["arr", count]); },
+  SYNC_STATUS: 31, SIGNALED: 32, SYNC_GPU_COMMANDS_COMPLETE: 33, flush() {},
+  fenceSync() { return { fence: ++fences }; }, deleteSync() { fences--; },
+  getSyncParameter(fence, pname) { assert.equal(pname, 31); return caughtUp ? 32 : 0; },
 };
 const gpu = { gl, lost: false, width: 1250, height: 875 };
 
@@ -945,10 +952,20 @@ assert.equal(linkChecks, 0);
 assert.equal(planetGpuOverlayBegin(gpu, true), false);
 assert.equal(linkChecks, 0);
 
-// 2. Frame 3: programs ready, 1x1 seed textures created, batch all 5 overlay layers into 4 draw calls.
+// 2. Programs linked: 1x1 seed textures created, batch all 5 overlay layers into 4 draw calls.
 khrDone = true;
+// Under a lens that writes on the page's canvas, the units have to be on it too.
+mapLens = "loyalty"; lensWrites = true; assert.equal(planetGpuOverlayBegin(gpu, true), false);
+mapLens = null; lensWrites = false;
+// Each program draws once first, one a frame at most and none before the graphics process is done with the last.
+for (let i = 0; i < 4; i++) assert.equal(planetGpuOverlayBegin(gpu, true), false);
+assert.deepEqual(draws, [["inst", 4, 1]]);
+caughtUp = true;
+assert.equal(planetGpuOverlayBegin(gpu, true), false); assert.deepEqual(draws, [["inst", 4, 1], ["inst", 4, 1]]);
+assert.equal(planetGpuOverlayBegin(gpu, true), false); assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 1], ["arr", 4]]);
+mapLens = "political"; assert.equal(planetGpuOverlayBegin(gpu, true), true); mapLens = null;
 assert.equal(planetGpuOverlayBegin(gpu, true), true);
-assert.equal(linkChecks, 3);
+assert.equal(linkChecks, 3); assert.equal(fences, 0); assert.deepEqual(draws, []);
 assert.deepEqual(uploads.splice(0), [["seed", 1, 1], ["seed", 1, 1], ["seed", 1, 1]]);
 
 const citySheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 48, h: 48 }] };
@@ -1203,7 +1220,7 @@ lean=false; assert.equal(planetMarkStamper(cells, VISIBLE, true), null);
         sheet = between(setup, "const CITY_BADGE_SHEET_SIDE", "function cityBadgeStamp(")
         pictures = between(setup, "const WONDER_PICTURE_STEP", "// ---- Active movement tails resolve their planet cells once per turn")
         self.check_js("""
-const S = 36, DPR = 1.25; let LITF = 1, active = true;
+const S = 36, DPR = 1.25; let LITF = 1, active = true, mapLens = null;
 const NATURAL_WONDER_ART = {peak: {}, reef: {}};
 const page = {name: "page"}; let cx = page;
 const context = () => new Proxy({}, {get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => (t[k] = v, true)});
@@ -1240,6 +1257,10 @@ active = false; queued.length = 0; drawPlanetNaturalWonders(world(.3)); active =
 assert.deepEqual([onPage.splice(0), queued.length, planetGpuOverlayState.wonderOnPage], [[2], 0, false]);
 drawPlanetNaturalWonders([...world(.3), {feature: "unknown", entries: [at(5, 5, .3)]}]);
 assert.deepEqual([onPage.splice(0), queued.length, planetGpuOverlayState.wonderOnPage], [[3], 0, true]);
+planetGpuOverlayState.wonderOnPage = false;
+// A lens lays its colour over a wonder, on the page: so the wonder is painted there, under it.
+mapLens = "political"; drawPlanetNaturalWonders(world(.3)); mapLens = null;
+assert.deepEqual([onPage.splice(0), queued.length, planetGpuOverlayState.wonderOnPage], [[2], 0, true]);
 planetGpuOverlayState.wonderOnPage = false;
 drawPlanetNaturalWonders(world(40));
 assert.deepEqual([onPage.splice(0), queued.length, planetGpuOverlayState.wonderOnPage], [[2], 0, true]);
@@ -1285,6 +1306,82 @@ console.log(JSON.stringify({seen, past}));
         found = json.loads(out)
         self.assertGreaterEqual(found["seen"], 30 * 14)
         self.assertEqual(found["past"], [])
+
+    def test_a_lens_tints_the_ground_the_globe_already_has(self):
+        lens = between(SETUP, "// ---- A lens on this globe", "// ---- Zoomed in, a lean page stamps")
+        whole = lambda name: between(APP, f"function {name}(", "\n}\n") + "\n}\n"
+        rgb = "const rgbOf = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));\n"
+        self.check_js(rgb + "".join(map(whole, (
+            "planetGpuMapDeclines", "planetGpuMapInstances", "mapLensContext", "drawThematicLensPlanet"))) + lens + """
+const PLANET_STRATEGIC_DETAIL_SCALE = .3, PLANET_GPU_RGB_HEX = new Map(), MAPW = 800, MAPH = 600, MOBIUS_H = 0;
+const PLANET_GPU_MAP = true, planetReady = () => true, knowsGlobe = () => true, planetIsHuge = () => false;
+const mapWrapsX = () => false, mapWrapsY = () => false; let measured = 0;
+const whexDist = (a, b) => { measured++; return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]); };
+const tileGroundColor = () => "#336633", planetCamera = () => ({radius: 100}), cam = {scale: 1};
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const planetViewBasis = () => ({right: [1, 0, 0], up: [0, 1, 0], out: [0, 0, 1]});
+const districtLensDistrict = () => null, planetCellInradiusFromCache = () => 9, planetCellInradius = () => 9;
+const drawPlanetLensGroupLabels = () => {}, drawLoyaltyLensPlanet = () => {}, drawPowerLensPlanet = () => {};
+const drawReligiousPressureRing = (x, y, city) => rings.push(city.id);
+const planetCellEntry = tile => ({tile, center: {x: 1, y: 1, z: .9}});
+const planetPaintPath = (c, cell) => { cx.at = key(cell.tile.pos); };
+const fills = [], said = [], rings = [], cx = {globalAlpha: 1, fill() { fills.push([this.at, this.fillStyle]); }};
+const drawCityStrokedText = (c, text) => said.push(text);
+// The lens: a city's faith on its tiles, a number on a tile of land, and nothing at all on the sea.
+let mapLens = null;
+const lensTileStyle = (tile, context) => mapLens === "religion"
+  ? (context.cities.get(tile.owner_city) ? {fill: context.cities.get(tile.owner_city).religion, alpha: .68} : null)
+  : tile.terrain === "coast" ? null : {fill: "#8040ff", alpha: .72};
+const lensTileValue = tile => mapLens === "appeal" ? String(tile.appeal) : "";
+const tiles = [{pos: [0, 0], terrain: "grass", owner_city: 7, appeal: 3}, {pos: [1, 0], terrain: "coast", appeal: 5},
+               {pos: [2, 0], terrain: "grass", feature: "peak", owner_city: 7, appeal: 1}];
+const NATURAL_WONDER_ART = {peak: {}}, isNaturalWonder = feature => feature === "peak";
+TMAP = new Map(tiles.map(tile => [key(tile.pos), tile]));
+const cells = tiles.map((tile, i) => ({center: [i / 10, 0, 1]}));
+const map = {cells, cellKeys: tiles.map(tile => key(tile.pos)), dynamicBuffer: {}, marks_: null, instances: null, inradiusMax: .1};
+const PLANET_GPU = {map, canvas: {}}, PLANET = {};
+let PLANET_HIT_FRAME = {camera: planetCamera(), scale: 1, centerX: 400, centerY: 300}, sent = [];
+const gl = {bindBuffer() {}, bufferData(target, data) { sent.push(["all"]); }, bufferSubData(target, at, data) { sent.push([at / 32, data.length / 8]); }};
+const world = religion => ({turn: 1, seed: 1, map: {tiles, width: 9, height: 9}, cities: [{id: 7, pos: [0, 0], religion}]});
+const frame = lens => ({scale: 1, visible: null, spectator: true, lens});
+const tint = i => [...map.instances.data.slice(i * 8 + 6, i * 8 + 8)];
+const near = (got, colour, alpha) => { assert.equal(got[0], colour); assert.ok(Math.abs(got[1] - alpha) < 1e-6); };
+state = world("#102030"); RULES = {};
+// Only the Empire lens, which repaints the ground, still turns the globe away.
+for (mapLens of [null, "political", "settler", "appeal"]) assert.equal(planetGpuMapDeclines({}), "");
+mapLens = "empire"; assert.equal(planetGpuMapDeclines({}), "lens"); assert.equal(planetLensTinted(), "");
+mapLens = "settler"; assert.equal(planetLensTinted(), "");
+mapLens = null; planetGpuMapInstances(gl, map, frame(planetLensTinted()));
+assert.deepEqual([sent.splice(0), tint(0)], [[["all"]], [0, 0]]);
+// Switched on over the same turn: the tinted tile is sent, not the sea, nor the wonder the page tints.
+mapLens = "religion"; planetGpuMapInstances(gl, map, frame(planetLensTinted()));
+near(tint(0), 0x102030, .68); assert.deepEqual([sent.splice(0), tint(1), tint(2)], [[[0, 1]], [0, 0], [0, 0]]);
+planetGpuMapInstances(gl, map, frame(planetLensTinted())); assert.deepEqual(sent, []);
+// The city turns to another faith and not one of its tiles is a new object.
+state = world("#ffeedd"); planetGpuMapInstances(gl, map, frame(planetLensTinted()));
+near(tint(0), 0xffeedd, .68); assert.deepEqual(sent.splice(0), [[0, 1]]);
+// The page: only the wonder is filled over the globe's tint, and the ring finds its city off the frame.
+drawThematicLensPlanet([{tile: tiles[2], center: {x: 0, y: 0, z: 1}}], "baked");
+assert.deepEqual([fills.splice(0), rings.splice(0)], [[["2,0", "#ffeedd"]], [7]]);
+// Zoomed in, or with no such globe, every tile is.
+for (const mode of ["near", false]) {
+  drawThematicLensPlanet(tiles.map(tile => ({tile, center: {x: 0, y: 0, z: 1}})), mode);
+  assert.deepEqual([fills.splice(0).length, rings.splice(0)], [2, [7]]);
+}
+// The sea has an appeal of its own and is not coloured by it: it says no number, on either path.
+mapLens = "appeal"; drawThematicLensPlanet([], "baked"); assert.deepEqual(said.splice(0), ["3", "1"]);
+drawThematicLensPlanet(tiles.map(tile => ({tile, center: {x: 0, y: 0, z: 1}})), false); assert.deepEqual(said.splice(0), ["3", "1"]);
+// Units go back to the page's canvas only for a lens that writes on it.
+assert.ok(planetLensWrites(map)); cam.scale = .5; assert.ok(!planetLensWrites(map));
+mapLens = "loyalty"; assert.ok(planetLensWrites(map)); mapLens = "political"; assert.ok(!planetLensWrites(map));
+mapLens = null; assert.ok(!planetLensWrites(map)); planetGpuMapInstances(gl, map, frame(planetLensTinted()));
+assert.deepEqual([sent.splice(0), tint(0)], [[[0, 1]], [0, 0]]);
+// How near a city is, is asked once for as long as the cities stand where they do.
+assert.deepEqual([[3, 0], [4, 0]].map(settleTooNearCity), [true, false]); const asked = measured;
+state = world("#000000"); assert.deepEqual([[3, 0], [4, 0]].map(settleTooNearCity), [true, false]); assert.equal(measured, asked);
+state = {...world("#000000"), cities: [{id: 7, pos: [0, 0]}, {id: 8, pos: [6, 0]}]};
+assert.deepEqual([[3, 0], [4, 0]].map(settleTooNearCity), [true, true]);
+""")
 
 
 if __name__ == "__main__":

@@ -13,6 +13,8 @@
 use super::*;
 
 #[cfg(test)]
+mod competition_win_tests;
+#[cfg(test)]
 mod join_the_cast_tests;
 mod online;
 
@@ -626,16 +628,19 @@ impl Game {
                 }
             }
         }
-        let contenders: Vec<(usize, i64)> = self
+        self.award_diplomatic_victory();
+    }
+
+    /// End the game for a seat that holds the points a Diplomatic victory
+    /// takes.
+    fn award_diplomatic_victory(&mut self) {
+        let winner = self
             .players
             .iter()
-            .map(|player| (player.id, player.dvp))
-            .collect();
-        if let Some(winner) = contenders
-            .into_iter()
-            .find(|(id, dvp)| self.victory_eligible(*id) && *dvp >= DIPLOMATIC_VICTORY_POINTS)
-            .map(|(id, _)| id)
-        {
+            .filter(|player| player.dvp >= DIPLOMATIC_VICTORY_POINTS)
+            .map(|player| player.id)
+            .find(|id| self.victory_eligible(*id));
+        if let Some(winner) = winner {
             self.set_winner(winner, "diplomatic");
         }
     }
@@ -925,6 +930,13 @@ impl Game {
             return;
         }
         self.close_native_competition();
+        // A competition's points count at once, as a wonder's do. They used to
+        // wait for the next Congress, up to a whole interval later, and a
+        // rival could win in between.
+        self.award_diplomatic_victory();
+        if self.is_finished() {
+            return;
+        }
         if self.online_congress() {
             self.initialize_online_congress();
         }

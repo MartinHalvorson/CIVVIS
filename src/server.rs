@@ -627,12 +627,14 @@ pub struct Params {
 /// and every frame `tools/follow.py` publishes through `/load`). Nothing here
 /// plays it: the host's one human slot is our live decider, a separate
 /// process, and every other major is Civilization VI's own AI.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MirrorTable {
     /// The seat our decider plays, by player index.
     pub seat: usize,
     /// The lane it is playing, once the follower has said which.
     pub lane: Option<crate::strategies::LiveLane>,
+    /// The AI mod the other majors play with, by the label the page prints.
+    pub rivals_mod: Option<String>,
 }
 
 /// The world a server opens on.
@@ -2866,11 +2868,14 @@ impl Session {
             // decider is playing at ours, Civilization VI's own AI at its
             // level everywhere else. No name is generated for either, since
             // nothing in this process is playing them.
-            if let Some(table) = self.mirror {
+            if let Some(table) = &self.mirror {
                 let seat = if id == table.seat {
                     crate::strategies::live_seat_json(table.lane)
                 } else {
-                    crate::strategies::civ6_ai_seat_json(&self.game.difficulty)
+                    crate::strategies::civ6_ai_seat_json(
+                        &self.game.difficulty,
+                        table.rivals_mod.as_deref(),
+                    )
                 };
                 if let (Some(player), Value::Object(seat)) = (player.as_object_mut(), seat) {
                     player.extend(seat);

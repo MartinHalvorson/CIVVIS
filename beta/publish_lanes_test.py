@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -681,6 +682,28 @@ class Lanes(unittest.TestCase):
                 self.assertEqual(len(made), 1, made)
                 self.assertTrue(made[0].startswith("-q 11 --lgwin=24 "), made[0])
 
+    def test_every_page_has_its_copy_and_the_lane_says_so(self):
+        # `_worker.js` sends a page's copy only from a lane that says it has
+        # them, so a lane built without brotli says that it does not.
+        lane, done, calls = self.with_brotli("lane-page-copies")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        build = json.loads(self.read(lane, "build.json"))
+        self.assertIs(build["page_copies"], True)
+        self.assertTrue(build["pages"])
+        for page in ["", *(f"{page}/" for page in build["pages"])]:
+            with self.subTest(page=page):
+                # As the page went out: minified, versioned and filled.
+                self.assertEqual((lane / f"{page}index.html.br").read_bytes(), (lane / f"{page}index.html").read_bytes())
+                self.assertEqual(len([call for call in calls if call.endswith(f"/lane-page-copies/{page}index.html")]), 1)
+        listed = json.loads(self.read(lane, "versions.json"))
+        self.assertFalse([name for name in listed if name.endswith(".br")])
+
+    def test_a_lane_built_without_brotli_says_it_has_no_page_copies(self):
+        if shutil.which("brotli", path=self.env["PATH"]):
+            self.skipTest("this machine has a brotli")
+        self.assertIs(json.loads(self.read(self.test, "build.json"))["page_copies"], False)
+        self.assertFalse(list(self.test.rglob("index.html.br")))
+
     def test_an_engine_that_cannot_be_compressed_stops_the_publish(self):
         # `_worker.js` answers every request for the engine from its copies,
         # and the engine itself is left out of the upload.
@@ -688,6 +711,75 @@ class Lanes(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("no room left", done.stderr)
         self.assertIn("the engine's brotli copy could not be written", done.stderr)
+
+    # --------------------------------------------- the engine beside the pages
+
+    def with_cargo(self, name, build, *, revision=None):
+        """A lane built with a cargo that runs `build` in place of compiling,
+        given the lane's folder as `$lane` and the module's as `$module`."""
+        tools = self.scratch / f"{name}-home" / ".cargo" / "bin"
+        shutil.copytree(self.scratch / "home" / ".cargo" / "bin", tools)
+        out = self.scratch / name
+        (tools / "cargo").write_text(textwrap.dedent(f"""\
+            #!/bin/bash
+            lane="{out}"
+            module="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/civvis.wasm"
+            """) + textwrap.dedent(build), encoding="utf-8")
+        done = subprocess.run(
+            ["bash", str(self.repo / "beta" / "publish.sh"), "--commit", revision or self.main, "--out", str(out)],
+            cwd=self.repo, env={**self.env, "HOME": str(tools.parent.parent), "CARGO_TARGET_DIR": str(self.scratch / f"{name}-target")},
+            capture_output=True, text=True, timeout=120)
+        return out, done
+
+    def test_the_pages_are_filled_while_the_engine_is_made(self):
+        # The compiler takes minutes of one core, and nothing a page is filled
+        # with is in what it makes. This one makes nothing until the last page
+        # is there, so a publish that fills them after it never ends.
+        lane, done = self.with_cargo("lane-beside", """\
+            for _ in $(seq 600); do [ -f "$lane/download/index.html" ] && break; sleep 0.1; done
+            [ -f "$lane/download/index.html" ] || { echo "no page came" >&2; exit 9; }
+            mkdir -p "$(dirname "$module")" && printf '\\000asm\\001\\000\\000\\000' > "$module"
+            """)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        # And the lane is the one a quick compiler leaves, but for its hour.
+        self.assertEqual({path.relative_to(lane) for path in lane.rglob("*")}, {path.relative_to(self.test) for path in self.test.rglob("*")})
+        for path in lane.rglob("*"):
+            if path.is_file() and path.name != "build.json":
+                self.assertEqual(path.read_bytes(), (self.test / path.relative_to(lane)).read_bytes(), path)
+
+    def test_an_engine_that_cannot_be_made_stops_the_publish(self):
+        lane, done = self.with_cargo("lane-no-engine", 'echo "error: could not compile" >&2; exit 101\n')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("error: could not compile", done.stderr)
+        self.assertIn("the engine could not be made", done.stderr)
+        self.assertFalse((lane / "build.json").exists())
+
+    def test_a_publish_that_stops_stops_its_compiler(self):
+        # Of main's own, a page's script that fails stops the publish while
+        # the engine is being compiled, which goes on for minutes by itself.
+        mark = self.scratch / "compiler"
+        self.addCleanup(self.git, "reset", "--quiet", "--hard", self.main, cwd=self.repo)
+        (self.repo / "beta" / "research_page.py").write_text(textwrap.dedent(f"""\
+            import pathlib, time
+            while not pathlib.Path({str(mark)!r}).exists():
+                time.sleep(0.05)
+            raise SystemExit("no figures")
+            """), encoding="utf-8")
+        broken = self.commit("a script that fails")
+        _, done = self.with_cargo("lane-stopped", f"""\
+            sleep 60 &
+            echo "$$ $!" > "{mark}.part" && mv "{mark}.part" "{mark}"
+            wait
+            """, revision=broken)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("no figures", done.stderr)
+        for pid in mark.read_text(encoding="utf-8").split():
+            for _ in range(50):
+                if subprocess.run(["ps", "-p", pid, "-o", "stat="], capture_output=True, text=True).stdout.strip() in ("", "Z"):
+                    break
+                time.sleep(0.1)
+            else:
+                self.fail(f"process {pid} of the compiler is still running")
 
     # ------------------------------------------------- what is asked for early
 
@@ -735,7 +827,8 @@ class Script(unittest.TestCase):
         publish = (BETA / "publish.sh").read_text(encoding="utf-8")
         started = publish.index('brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm"')
         self.assertLess(publish.rindex('-o "$out/civvis.wasm"'), started, "the engine is written after its copy is begun")
-        for later in ('echo "==> assembling the pages"', 'echo "==> baking the opening worlds"',
+        self.assertLess(publish.index('wait "$engine_pid" || '), started, "the copy is begun before the engine is whole")
+        for later in ('python3 - "$source_tree/web/index.html" "$out/index.html"', 'echo "==> baking the opening worlds"',
                       'wait "$engine_br_pid"', 'mv "$scratch/civvis.wasm.br" "$out/civvis.wasm.br"'):
             with self.subTest(later=later):
                 self.assertLess(started, publish.index(later))

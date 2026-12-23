@@ -250,7 +250,7 @@ class TheLeadAtFifty(unittest.TestCase):
 
     def test_it_counts_games_holding_both_readings_under_the_picks(self):
         script = PAGE[PAGE.index("const gap = () =>"):PAGE.index("// ---- The Statue of Liberty, week by week")]
-        self.assertIn("r[LEVEL] === lv && (pick.diplo === \"any\" || r[DIPLO] === (pick.diplo === \"on\" ? 1 : 0))", script)
+        self.assertIn("r[LEVEL] === lv && allowed(r)", script)
         self.assertIn("r[CITIES] >= 0 && r[RIVAL] >= 0", script)
         self.assertIn("r[CITIES] - r[RIVAL] >= lo && r[CITIES] - r[RIVAL] < hi", script)
         self.assertIn('bars("Won, by our cities against the biggest rival’s at turn 50"', script)
@@ -307,7 +307,7 @@ class TheReligiousRace(unittest.TestCase):
     def test_it_counts_only_religious_games_and_is_drawn_with_the_statue(self):
         script = PAGE[PAGE.index("const faith = () =>"):PAGE.index("const BOXES = [")]
         self.assertIn("r[VICTORY] === RELIGIOUS", script)
-        self.assertIn('pick.diplo !== "any"', script)
+        self.assertIn("rows = rows.filter(allowed);", script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("faith();", render)
         self.assertIn('id="civ-faith-figures"', group("civs"))
@@ -357,7 +357,7 @@ class TheSpaceRace(unittest.TestCase):
     def test_it_counts_only_science_games_and_is_drawn_with_the_others(self):
         script = PAGE[PAGE.index("const space = () =>"):PAGE.index("// ---- Live screens, gene by gene")]
         self.assertIn("r[VICTORY] === SPACE_LANE", script)
-        self.assertIn('pick.diplo !== "any"', script)
+        self.assertIn("rows = rows.filter(allowed);", script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("space();", render)
         self.assertIn('id="civ-space-figures"', group("civs"))
@@ -526,8 +526,8 @@ class TheRaids(unittest.TestCase):
         self.assertEqual(names, ["met50", "seen100", "public100", "raid_wars", "raid_pillages", "edge_turns", "soft_seen"])
         for field in names + ["won", "level", "diplo", "day"]:
             self.assertIn(field, civs_page.FIELDS)
-        # They trail the row, so a row written before them reads no game.
-        self.assertEqual(civs_page.FIELDS[-7:], names)
+        # In the order the rows carry them.
+        self.assertEqual([field for field in civs_page.FIELDS if field in names], names)
 
     def test_cities_seen_is_a_share_of_what_the_met_rivals_hold(self):
         script = self.SCRIPT[self.SCRIPT.index("const citiesSeen = (rs) =>"):self.SCRIPT.index("const raids = () =>")]
@@ -673,8 +673,8 @@ class TheLiveScreens(unittest.TestCase):
         # Science at turn 100 is our own a turn, and the differences are taken
         # lane by lane, the victory each game aimed for.
         self.assertIn("r[OURS]", script)
-        # A lane is a victory aimed for under one Diplomatic setting.
-        self.assertIn("const lane = r[VICTORY] * 3 + r[DIPLO];", script)
+        # A lane is a victory aimed for under one set of victories on.
+        self.assertIn('const lane = r[VICTORY] + "/" + r[DIPLO] + "/" + r[RULES];', script)
         self.assertIn("lanes.get(lane)[r[ARM]]", script)
         # A share's spread never collapses to nothing on a lane nobody won.
         self.assertIn("laned(set, (r) => 100 * r[WON], true)", script)
@@ -694,7 +694,7 @@ class TheLiveScreens(unittest.TestCase):
         # Which seats a screen's games aimed for, the most first.
         self.assertIn("aims.set(r[VICTORY], (aims.get(r[VICTORY]) || 0) + 1)", script)
         self.assertIn(".sort((a, b) => b[1] - a[1])", script)
-        self.assertIn('pick.diplo !== "any"', script)
+        self.assertIn("rows = rows.filter(allowed);", script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("screens();", render)
         self.assertIn('id="civ-screens-figures"', group("civs"))
@@ -876,7 +876,7 @@ class LikeWithLike(InChrome):
         # Together they read "1% \u2192 40%", over weeks that ran from every game
         # with it on to most with it off.
         lines = self.read()["lines"]
-        self.assertEqual(lines["CIVVIS won"], ["Diplomatic on: 0% \u2192 35%", "Diplomatic off: 10% \u2192 60%"])
+        self.assertEqual(lines["CIVVIS won"], ["Every victory: 0% \u2192 35%", "Diplomatic off: 10% \u2192 60%"])
         # One setting picked is one line.
         lines = self.read(diplo="on")["lines"]
         self.assertEqual(lines["CIVVIS won"], ["Share of the games: 0% \u2192 35%"])
@@ -906,6 +906,66 @@ class LikeWithLike(InChrome):
             f"By us: 0% \u2192 {share(week, lambda row: row[2] and row[9] == 1)}%",
             f"By a rival: {share(first, lambda row: row[7] > 0)}% \u2192 {share(week, lambda row: row[7] > 0)}%"])
         self.assertEqual(self.dev.console, [])
+
+
+class TheVictoriesOn(LikeWithLike):
+    """Games with the Religious victory off as well as the Diplomatic, which
+    `diplo` calls 0 like those with the Diplomatic alone off."""
+
+    #: (week, `victories_on`, victory aimed for, games, won, our cities at
+    #: turn 50, the best rival's). In each week the Diplomatic victory was off:
+    #: with the Religious on, half were won, ahead in cities and aiming at a
+    #: Religious victory; with it off too none was, behind and aiming at Culture.
+    PLAYED = [(0, 2, 4, 20, 10, 6, 4), (0, 3, 2, 20, 0, 3, 6), (1, 2, 4, 20, 10, 6, 4), (1, 3, 2, 20, 0, 3, 6), (1, 1, 0, 5, 3, 4, 4)]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = [[8, int(rules == 1), int(i < won), 7 * week + i % 7, aim, ours, theirs, rules]
+                for week, rules, aim, games, won, ours, theirs in cls.PLAYED for i in range(games)]
+        return {"games": {"fields": ["level", "diplo", "won", "day", "victory", "cities50", "rival_cities50", "victories_on"],
+                          "first": "2026-11-02", "names": [], "screens": [], "rows": rows, "finished": {"8": len(rows)},
+                          "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]},
+                "self_play": None}
+
+    def test_a_victory_s_win_rate_stands_beside_its_own_weeks_par(self):
+        # Together each par would be 25%: Religious above, Culture below.
+        seen = self.read()
+        self.assertEqual([row[:2] for row in seen["rows"]], [["Religious", "50%(40)par 50%"], ["Culture", "0%(40)par 0%"]])
+        self.assertEqual(seen["says"], "No victory is above or below par beyond luck. Culture cannot be judged: almost nothing was won in its weeks.")
+        self.assertEqual(self.dev.console, [])
+
+    def test_wins_are_drawn_apart_for_each_diplomatic_setting(self):
+        # Five games with every victory on are too few for a line.
+        self.assertEqual(self.read()["lines"]["CIVVIS won"], ["Diplomatic off: 50% \u2192 50%", "Religious off too: 0% \u2192 0%"])
+
+    def test_the_diplomatic_victory_off_is_not_picked_with_the_religious_off_too(self):
+        # "Off" was both to 2026-12-22: the forty games won 25%, a rate no
+        # game here was played at.
+        for diplo, won, aimed in (("off", "50%", "Religious"), ("religion_off", "0%", "Culture")):
+            seen = self.read(diplo=diplo)
+            self.assertEqual(seen["lines"]["CIVVIS won"], [f"Share of the games: {won} \u2192 {won}"], diplo)
+            self.assertEqual([row[0] for row in seen["rows"]], [aimed], diplo)
+            self.assertIn("40 games against Lv 8 Deity AI", self.dev.evaluate("document.getElementById('rnd-civ-counted').textContent"), diplo)
+
+    def test_the_space_race_is_our_science_victories_against_a_rivals(self):
+        self.skipTest("these games hold no space race")
+
+    def test_a_bar_of_wins_has_its_par_across_it(self):
+        self.read()
+        drawn = json.loads(self.dev.evaluate("""(() => { const panel = [...document.querySelectorAll("#civ-gap-grid .civ-gap-panel")].find((p) => p.querySelector(".bar"));
+          const at = (node) => node.getBoundingClientRect(), zero = at(panel.querySelectorAll(".grid")[0]).top;
+          return JSON.stringify({ key: panel.querySelector(".civ-gap-key").textContent,
+            bars: [...panel.querySelectorAll(".bar")].map((b) => Math.round(zero - at(b).top)), pars: [...panel.querySelectorAll(".bar-par")].map((b) => Math.round(zero - at(b).top)),
+            tips: [...panel.querySelectorAll(".hit")].map((h) => h.dataset.tipValue + " " + h.dataset.tipText.slice(h.dataset.tipText.indexOf("over "))) }); })()"""))
+        self.assertTrue(drawn["key"].endswith("Par"), drawn["key"])
+        # Behind won 0% beside 0%, ahead 50% beside 50%, and neither is the
+        # 25% of both; the five games level have a tip and no line.
+        self.assertEqual(len(drawn["tips"]), 3)
+        self.assertEqual(len(drawn["pars"]), 2)
+        self.assertAlmostEqual(drawn["pars"][0], 0, delta=1)
+        self.assertAlmostEqual(drawn["pars"][1], max(drawn["bars"][0], drawn["bars"][-1]), delta=1)
+        self.assertIn("Par 50%, what the same weeks\u2019 games with the same victories on won.", drawn["tips"][-1])
+        self.assertIn("over 5 games", drawn["tips"][1])
 
 
 class Drawn(InChrome):

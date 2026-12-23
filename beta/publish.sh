@@ -67,15 +67,24 @@ rustup target list --installed | grep -qx wasm32-unknown-unknown \
   || rustup target add wasm32-unknown-unknown
 
 source_tree="$repo_root"
-scratch=""
+scratch="$(mktemp -d)"
+engine_pid=""
+clean_up() {
+  # The engine's process group (below), when the script stops before it: a
+  # compiler left behind runs on for minutes.
+  if [ -n "$engine_pid" ]; then
+    kill -- "-$engine_pid" 2>/dev/null || true
+    wait "$engine_pid" 2>/dev/null || true
+  fi
+  [ ! -e "$scratch/src" ] || git -C "$repo_root" worktree remove --force "$scratch/src" >/dev/null 2>&1 || true
+  rm -rf "$scratch"
+}
+trap clean_up EXIT
 if [ -n "$commit_ref" ]; then
   # A published build names one revision and is built from exactly it, not
   # from whatever happened to be in the tree at the time.
-  scratch="$(mktemp -d)"
-  trap 'rm -rf "$scratch"' EXIT
   git -C "$repo_root" worktree add --detach "$scratch/src" "$commit_ref" >/dev/null
   source_tree="$scratch/src"
-  trap 'git -C "$repo_root" worktree remove --force "$scratch/src" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
 fi
 
 commit="$(git -C "$source_tree" rev-parse HEAD)"
@@ -102,10 +111,6 @@ engine_tree="$source_tree"
 if [ "${CIVVIS_PRUNE_GENES:-1}" != 0 ] && ! command -v rsync >/dev/null; then
   echo "   rsync is not installed; building the engine with every gene"
 elif [ "${CIVVIS_PRUNE_GENES:-1}" != 0 ]; then
-  if [ -z "$scratch" ]; then
-    scratch="$(mktemp -d)"
-    trap 'rm -rf "$scratch"' EXIT
-  fi
   if [ "$source_tree" = "$repo_root" ]; then
     # A pinned revision is already a throwaway worktree; the working tree is
     # copied, uncommitted edits included, with the build cache kept shared.
@@ -157,6 +162,18 @@ if [ "$inline_scale" != 1 ]; then
   done
 fi
 
+rm -rf "$out"
+mkdir -p "$out"
+
+# The engine is made beside the pages. Compiling it is one core's work for
+# minutes and shrinking it half a minute more, and no page reads it, so until
+# 2026-12-23 filling the pages was half a minute added to each lane with the
+# machine idle before it. Everything from here to the `&` runs apart, its lines
+# mixed with the pages' in the log, and what comes after the pages waits for
+# it ("the engine is made" below). `set -m` gives it a process group of its
+# own, so that a publish that stops can stop the compiler too.
+set -m
+{
 echo "==> building the engine for wasm32 from $short (inline cost scale $inline_scale)"
 engine_build=(cargo rustc --lib
   --target wasm32-unknown-unknown --release --crate-type cdylib
@@ -181,9 +198,6 @@ else
   )
 fi
 [ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }
-
-rm -rf "$out"
-mkdir -p "$out"
 
 if command -v wasm-opt >/dev/null; then
   echo "==> shrinking the module"
@@ -239,22 +253,9 @@ if [ -f "$size_tool" ]; then
   fi
 fi
 
-# The engine's brotli copy, started now and taken up with the others below.
-# Nothing after this line changes the engine, and at the slowest setting it is
-# one core's work for 47 s of the publish (2026-12-22), where every other file
-# of the viewer together is a second or two. Started last, as it was until
-# then, that was a wait at the end of each lane with the other cores idle.
-# Now the pages are filled and the openings baked beside it. Written outside
-# the lane until it is whole.
-engine_br_pid=""
-if command -v brotli >/dev/null; then
-  if [ -z "$scratch" ]; then
-    scratch="$(mktemp -d)"
-    trap 'rm -rf "$scratch"' EXIT
-  fi
-  brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm" > "$scratch/engine-br.log" 2>&1 &
-  engine_br_pid=$!
-fi
+} &
+engine_pid=$!
+set +m
 
 echo "==> assembling the pages"
 # The viewer's two scripts of its own are the lane's like the rest of it: the
@@ -372,11 +373,6 @@ if [ "$commit" != "$(git -C "$repo_root" rev-parse HEAD)" ]; then pinned_elsewhe
 # after it: a failure there costs its page the figures (the slot stays
 # `null`, which every page reads as "no record"), never the deployment,
 # which would hold /test back too.
-fill_cache=""
-if [ -z "$scratch" ]; then
-  scratch="$(mktemp -d)"
-  trap 'rm -rf "$scratch"' EXIT
-fi
 fill_cache="$scratch/fill-cache"
 mkdir -p "$fill_cache"
 
@@ -630,6 +626,24 @@ fi
 if [ "${#without[@]}" -gt 0 ]; then
   echo "   $short does not have every page, and its lane is published without: ${without[*]}"
 fi
+# The pages are filled: the engine is made, or this waits until it is. What
+# comes after reads it.
+wait "$engine_pid" || { engine_pid=""; echo "the engine could not be made" >&2; exit 1; }
+engine_pid=""
+
+# The engine's brotli copy, started now and taken up with the others below.
+# Nothing after this line changes the engine, and at the slowest setting it is
+# one core's work for 47 s of the publish (2026-12-22), where every other file
+# of the viewer together is a second or two. Started last, as it was until
+# then, that was a wait at the end of each lane with the other cores idle.
+# Now the viewer is assembled and the openings baked beside it. Written
+# outside the lane until it is whole.
+engine_br_pid=""
+if command -v brotli >/dev/null; then
+  brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm" > "$scratch/engine-br.log" 2>&1 &
+  engine_br_pid=$!
+fi
+
 # The gate travels *inside* the deployed directory. See beta/_worker.js for
 # why this is not a `functions/` directory. These two are the serving shell
 # and the one part of a deployment that is not a lane's: a deployment has a
@@ -1139,17 +1153,18 @@ if [ "${CIVVIS_MINIFY:-1}" != "0" ]; then
   python3 "$repo_root/beta/minify_html.py" "$out"
 fi
 
-# Every compressible file of the game page but the page itself, at brotli's
-# slowest setting. `_worker.js` serves the `.br` beside a file when the
+# Every compressible file of the game page, and every page of the lane, at
+# brotli's slowest setting. `_worker.js` serves the `.br` beside a file when the
 # browser accepts it; Cloudflare's own on-the-fly compression favours speed
 # and comes out about 30% larger on the engine. They are alternate encodings
 # of files already counted, so the on-disk budget below does not count them.
 #
-# HTML is the exception: Cloudflare re-encodes every text/html response at
-# its edge, whatever the Worker sends. Measured on /test (2026-11-18): an
-# `index.html.br` of 85,864 bytes was served as 109,582 bytes of brotli, the
-# page byte-identical, and brotli quality 4 of that page is 109,317. So no
-# copy is written for it, and the count below prices it at quality 4.
+# The pages were left out until 2026-12-23, because Cloudflare packed each
+# again at its edge at quality 4, a quarter larger, whatever the Worker sent.
+# The Worker now sends a page's copy with `no-transform`, which stops that
+# (the note at `PAGE_COPY` in _worker.js), and only from a lane whose
+# build.json says it has them: `page_copies`, set here. All eleven take two
+# seconds of one core.
 #
 # The baked openings are a bank a visit takes one file of, so they are left
 # out here and the largest is added to the count below; bake_openings.mjs
@@ -1160,27 +1175,32 @@ viewer_files() {
       \( -path "$out/assets/openings" -o -path "$out/assets/engine-deltas" \) -prune \
       -o -type f ! -name '*.br' -print 2>/dev/null || true; } | sort
 }
+page_files() {
+  local page
+  printf '%s\n' "$out/index.html"
+  for page in ${pages[@]+"${pages[@]}"}; do
+    [ ! -f "$out/$page/index.html" ] || printf '%s\n' "$out/$page/index.html"
+  done
+}
+page_copies=false
 if command -v brotli >/dev/null; then
   jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
   [ "$jobs" -gt 8 ] && jobs=8
   br_pids=()
   while IFS= read -r file; do
     [ "$file" != "$out/civvis.wasm" ] || continue
-    case "$file" in *.wasm|*.js|*.json|*.css) ;; *) continue ;; esac
-    (
-      case "$file" in
-        *.wasm|*.js|*.json|*.css) brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" ;;
-      esac
-    ) &
+    case "$file" in *.wasm|*.js|*.json|*.css|*.html) ;; *) continue ;; esac
+    brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &
     br_pids+=($!)
     if [ "${#br_pids[@]}" -ge "$jobs" ]; then
       for pid in "${br_pids[@]}"; do wait "$pid"; done
       br_pids=()
     fi
-  done < <(viewer_files)
+  done < <({ viewer_files; page_files; } | sort -u)
   # The list is empty when the last batch was a full one, and the bash a Mac
   # comes with (3.2) then stopped the script here, with 0 for its status.
   for pid in ${br_pids[@]+"${br_pids[@]}"}; do wait "$pid"; done
+  page_copies=true
   wait "$engine_br_pid" || { cat "$scratch/engine-br.log" >&2; echo "the engine's brotli copy could not be written" >&2; exit 1; }
   mv "$scratch/civvis.wasm.br" "$out/civvis.wasm.br"
 fi
@@ -1224,16 +1244,13 @@ python3 "$repo_root/beta/held_versions.py" "$out" || {
 }
 
 # The Build size civvis.ai shows: what a browser downloads for the game page —
-# each file's brotli copy where there is one, the page at the quality the edge
-# re-encodes it with, the file itself otherwise (the images are already
-# compressed). It counts the whole viewer, the map art a played game fetches
+# each file's brotli copy where there is one, the file itself otherwise (the
+# images are already compressed). It counts the whole viewer, the map art a played game fetches
 # later included, and nothing the landing or download pages carry.
 download_bytes=0
 while read -r file; do
   if [ -f "$file.br" ]; then
     bytes=$(wc -c < "$file.br")
-  elif [[ "$file" == *.html ]] && command -v brotli >/dev/null; then
-    bytes=$(brotli -q 4 -c "$file" | wc -c)
   else
     bytes=$(wc -c < "$file")
   fi
@@ -1329,6 +1346,7 @@ cat > "$out/build.json" <<JSON
   "built_at": "$built_at",
 ${ledger_json}
   "pages": [$pages_json],
+  "page_copies": $page_copies,
 ${simulator_json}
   "wasm_bytes": $wasm_bytes,
   "download_bytes": $download_bytes,

@@ -180,6 +180,7 @@ import sys
 
 import home_rankings as ranks
 import self_play_hours
+import self_play_page
 
 SLOT = re.compile(r'(<script type="application/json" id="research-data">)(.*?)(</script>)', re.S)
 
@@ -805,6 +806,45 @@ def level_groups(rows: list[dict], limit=lambda tags: {}) -> dict[int, list[dict
     return {level: sorted(days.values(), key=lambda g: g["day"]) for level, days in sorted(levels.items())}
 
 
+#: The table every continuous batch plays, as its report's profile says it.
+BATCH_TABLE = {"players": 6, "map": "continents", "turns": 250, "speed": "online", "rivals": "", "difficulty": "prince"}
+#: The days of batches the page draws, back from the newest.
+RULE_DAYS = 30
+
+
+def self_play_rules(found: list[tuple[str, dict]]) -> list | None:
+    """How self-play's games ended, a day of batches at a time, apart for the
+    victories they allowed: `[the victories off, or "none", [[day, games by
+    each of `VICTORIES`], ...]]`, every victory on first.
+
+    A batch has dealt its games three sets in turn since 2026-12-12, and two
+    of the three have the Diplomatic victory off. Counted together it won 30%
+    of the games in the week to 2026-12-22; it won nine in ten of those that
+    allowed it, up from three in ten at the start of the month."""
+    sets: dict[str, dict[str, list[int]]] = {}
+    for name, report in found:
+        profile, endings = report["profile"], report.get("endings") or {}
+        began = self_play_page.began(name, report)
+        if not began or any(profile.get(key) != value for key, value in BATCH_TABLE.items()):
+            continue
+        if profile.get("victory_mask") == "":
+            ends = {"none": {v: (row or {}).get("games", 0) for v, row in (endings.get("by_kind") or {}).items()}}
+        else:
+            ends = {}
+            for off, kinds in (endings.get("by_mask_target") or {}).items():
+                ends[off] = {v: sum((row.get("won_by") or {}).get(v, 0) for row in kinds.values()) for v in VICTORIES}
+        for off, won in ends.items():
+            day = sets.setdefault(off, {}).setdefault(began[:10], [0] * len(VICTORIES))
+            for place, victory in enumerate(VICTORIES):
+                day[place] += won.get(victory, 0)
+    if not sets:
+        return None
+    newest = datetime.date.fromisoformat(max(day for days in sets.values() for day in days))
+    since = (newest - datetime.timedelta(days=RULE_DAYS - 1)).isoformat()
+    kept = [[off, [[day, *won] for day, won in sorted(days.items()) if day >= since and sum(won)]] for off, days in sets.items()]
+    return sorted(([off, days] for off, days in kept if days), key=lambda held: (held[0] != "none", len(held[0]))) or None
+
+
 def self_play_groups(snapshot: dict) -> list[dict]:
     """The self-play batches of the snapshot, a group per batch, dated by the
     day its last game finished."""
@@ -1094,43 +1134,124 @@ def held_openings(snapshot: dict) -> dict[str, list[str]]:
     return {str(key): [items[at] for at in builds] for key, builds in snapshot.get("games") or []}
 
 
+def cohort(table: str | None, day: str) -> tuple[str | None, str]:
+    """The games one is fairly read against: those with the same victories on
+    (`rate_table`), begun the same week, by its Monday.
+
+    ⭐ WHY (2026-12-22). CIVVIS won 1 of the 322 Deity games it began in the
+    week of 9 November and 60 of 422 a fortnight later, and with the
+    Religious victory off it wins one in sixty. Against every game together,
+    a card it slotted only in the early weeks read as a card that loses:
+    Gunboat Diplomacy stood at -5.3 points, outside its margin, and is at
+    -0.1 against its own weeks' games. So read, 20 of Deity's 88 cards and
+    15 of its 77 techs moved into their margin or out of it."""
+    began = datetime.date.fromisoformat(day)
+    return table, (began - datetime.timedelta(days=began.weekday())).isoformat()
+
+
+def dealt_odds(own: dict, held: dict) -> float:
+    """How often luck alone puts a choice's games so far from par, or
+    further, on the side they lie: were the wins of each cohort dealt to its
+    own games at random, twice the odds that the choice's would hold as many
+    as they did, or as few. Exact. `own` is the choice's games and wins in
+    each cohort, and `held` every game's."""
+    # How many ways of dealing give the choice 0, 1, 2… wins: the cohorts',
+    # each on its own, one after another.
+    ways, deals, won = [1], 1, sum(wins for _, wins in own.values())
+    for key, (n, _) in own.items():
+        games, wins = held[key]
+        one = [math.comb(n, k) * math.comb(games - n, wins - k) for k in range(min(n, wins) + 1)]
+        deals *= math.comb(games, wins)
+        both = [0] * (len(ways) + len(one) - 1)
+        for i, a in enumerate(ways):
+            for j, b in enumerate(one):
+                both[i + j] += a * b
+        ways = both
+    return min(1.0, 2 * min(sum(ways[won:]), sum(ways[:won + 1])) / deals)
+
+
+def spread(owns: dict[str, dict], held: dict, least: int = BUILD_STANDS) -> dict:
+    """Whether the choices of `owns`, each its games and wins in every
+    cohort, won unlike one another: `tested`, how many had `least` games;
+    `odds`, how often luck alone would put their rates, all together, so far
+    from their pars; and `clear`, those past what luck gives any of so many
+    (`dealt_odds`, a 5% chance shared over them), the unlikeliest first.
+
+    The first question has an answer sooner than the second: on 2026-12-23
+    the 17 civs with 30 Deity games spread wider than luck does but once in
+    150, and none of the 17 was past the bar on its own. `odds` is a
+    chi-square's: each choice's wins less those at par, squared, over what
+    dealing its cohorts' wins at random gives that (hypergeometric), which
+    comes to 1 a choice. Shuffling the wins 3,000 times read 0.007 where
+    this read 0.0065."""
+    tested = {name: own for name, own in owns.items() if sum(n for n, _ in own.values()) >= least}
+    total = counted = 0.0
+    for own in tested.values():
+        gap = luck = 0.0
+        for key, (n, wins) in own.items():
+            games, won = held[key]
+            gap += wins - n * won / games
+            luck += n * (won / games) * (1 - won / games) * (games - n) / max(1, games - 1)
+        if luck > 0:
+            total += gap * gap / luck
+            counted += 1
+    odds = None
+    if counted > 1:
+        # Wilson and Hilferty's: the cube root of a chi-square over its
+        # degrees of freedom is close to normal.
+        small = 2 / (9 * counted)
+        odds = float(f"{math.erfc(((total / counted) ** (1 / 3) - 1 + small) / math.sqrt(2 * small)) / 2:.2g}")
+    found = sorted((dealt_odds(own, held), name) for name, own in tested.items())
+    return {"least": least, "tested": len(tested), "odds": odds, "clear": [name for chance, name in found if chance * len(found) < 0.05]}
+
+
 def standing(root: dict, least: int = BUILD_STANDS) -> dict:
     """Which openings win more or less often than luck gives: `tested`, how
-    many openings with `least` games or more (and as many without) were set
-    against every other game, and `clear`, those that differ, the unlikeliest
-    first, each `[[items], games, wins]`. The odds are exact: were the wins
-    dealt to the games at random, how often an opening's games would hold as
-    many, or as few. With so many compared, some are far apart by luck, so
-    the bar for one is a 5% chance shared over them all (Bonferroni). On
-    2026-12-22 the furthest of 39 won 17% of 58 games against 8% of the rest:
-    luck alone had one as far in 41 of 100 deals."""
-    games, wins, found = root["games"], root["wins"], []
-    deals = math.comb(games, wins)
+    many openings with `least` games or more (and as many without) were
+    compared; `apart`, how many of them luck alone would put so far from par
+    less than one time in twenty; and `clear`, those further than luck would
+    put any of so many, the unlikeliest first, each `[[items], games, wins,
+    par]`. The odds are `dealt_odds`', within each cohort (`cohort`: a week
+    and the victories on). With so many compared, some are far apart by luck,
+    so the bar for `clear` is a 5% chance shared over them all (Bonferroni).
 
-    def odds(n: int, w: int) -> float:
-        hold = lambda k: math.comb(n, k) * math.comb(games - n, wins - k)
-        more = sum(hold(k) for k in range(w, min(n, wins) + 1))
-        return 2 * min(more, deals - more + hold(w)) / deals
+    ⭐ WHY (2026-12-23). The wins were dealt over every week at once, and
+    CIVVIS won 1 game in 322 one week and 34 in 98 a fortnight later. An
+    opening was set against weeks it was not played in: Scout, Settler,
+    Settler won 11% beside an average of 8.5%, one chance in four, where its
+    own weeks won 6.6%, one in fifty. None is past the bar for all 39."""
+    found = []
 
     def walk(node: dict, path: list[str]) -> None:
         for item, child in node["next"].items():
-            if least <= child["games"] <= games - least:
-                found.append((odds(child["games"], child["wins"]), [*path, item], child["games"], child["wins"]))
+            if least <= child["games"] <= root["games"] - least:
+                found.append((dealt_odds(child["held"], root["held"]), [*path, item], child["games"], child["wins"], node_par(root, child)))
             walk(child, [*path, item])
 
     walk(root, [])
     clear = sorted((row for row in found if row[0] * len(found) < 0.05), key=lambda row: row[0])
-    return {"least": least, "tested": len(found), "clear": [[path, n, w] for _, path, n, w in clear]}
+    return {"least": least, "tested": len(found), "apart": sum(row[0] < 0.05 for row in found),
+            "clear": [[path, n, w, par] for _, path, n, w, par in clear]}
+
+
+def node_par(root: dict, node: dict) -> int:
+    """The win rate an opening's games would have at par, in thousandths:
+    each game's is its cohort's, over every opening."""
+    held = root["held"]
+    return round(1000 * sum(n * held[key][1] / held[key][0] for key, (n, _) in node["held"].items()) / node["games"])
 
 
 def build_orders(
-    games: list[tuple], known: dict[str, list[str]], depth: int = BUILD_DEPTH, branch: int = BUILD_BRANCH
+    games: list[tuple], known: dict[str, list[str]], depth: int = BUILD_DEPTH, branch: int = BUILD_BRANCH,
+    tables: dict[str, str | None] | None = None,
 ) -> dict | None:
     """The tree of build orders over `games` (`build_games`), `known` being
-    each opening on record under its run's tag or its game's key.
+    each opening on record under its run's tag or its game's key, and
+    `tables` each run's victories (`rate_table`) under its tag.
 
-    A node is `[item, games, wins]`, and `[item, games, wins, [nodes]]` where
-    the builds after it are listed: `item` is its place in `items`, the
+    A node is `[item, games, wins, par]`, `par` the win rate in thousandths of
+    the games its own were played among (`cohort`), and `[item, games, wins,
+    par, [nodes]]` where the builds after it are listed: `item` is its place in `items`, the
     builds' names, and `games` the games whose capital built exactly the
     builds down to this one, in this order. The nodes of one list stand best
     win rate first (operator: "we should sort the tree by win rates
@@ -1144,7 +1265,17 @@ def build_orders(
     the trie for Capital Build ORder"). `stands` is which of them differ by
     more than luck (`standing`), its items places in `items` as well. `None`
     when no game's opening is on record."""
-    root: dict = {"games": 0, "wins": 0, "next": {}}
+    fresh = lambda: {"games": 0, "wins": 0, "held": {}, "next": {}}
+    tables = tables or {}
+
+    def count(node: dict, won: bool, among: tuple) -> None:
+        node["games"] += 1
+        node["wins"] += won
+        tally = node["held"].setdefault(among, [0, 0])
+        tally[0] += 1
+        tally[1] += won
+
+    root = fresh()
     days = []
     for key, tags, won, day in games:
         builds = next((known[tag] for tag in tags if known.get(tag)), None)
@@ -1152,13 +1283,12 @@ def build_orders(
         if not builds:
             continue
         days.append(day)
+        among = cohort(next((tables[tag] for tag in tags if tables.get(tag)), None), day)
         node = root
-        node["games"] += 1
-        node["wins"] += won
+        count(node, won, among)
         for item in builds[:depth]:
-            node = node["next"].setdefault(item, {"games": 0, "wins": 0, "next": {}})
-            node["games"] += 1
-            node["wins"] += won
+            node = node["next"].setdefault(item, fresh())
+            count(node, won, among)
     if not root["games"]:
         return None
     seen: list[str] = []
@@ -1175,12 +1305,12 @@ def build_orders(
             if item not in seen:
                 seen.append(item)
             below = listed(child)
-            out.append([seen.index(item), child["games"], child["wins"], *([below] if below else [])])
+            out.append([seen.index(item), child["games"], child["wins"], node_par(root, child), *([below] if below else [])])
         return out
 
     tree = listed(root)
     stands = standing(root)
-    stands["clear"] = [[[seen.index(item) for item in path], n, w] for path, n, w in stands["clear"]]
+    stands["clear"] = [[[seen.index(item) for item in path], *rest] for path, *rest in stands["clear"]]
     return {
         "level": BUILD_LEVEL,
         "games": root["games"],
@@ -1316,6 +1446,13 @@ def research(source: pathlib.Path) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no self-play figures ({error})", file=sys.stderr)
         out["self_play"] = None
+    # The same games by the victories they allowed, which the hours do not
+    # say and the batches' published reports do.
+    try:
+        out["self_play_rules"] = self_play_rules(self_play_page.reports(source))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"research_page: no endings by the victories allowed ({error})", file=sys.stderr)
+        out["self_play_rules"] = None
     # The games against the AI, a kind per level under the level's number;
     # the page opens on `level`, or on the highest level played when nobody
     # has played that one.
@@ -1364,7 +1501,7 @@ def research(source: pathlib.Path) -> dict | None:
                     file=sys.stderr,
                 )
             known.update(read_openings(source, unread[:BUILD_READ_AT_PUBLISH]))
-            out["build_orders"] = build_orders(games, known)
+            out["build_orders"] = build_orders(games, known, tables=summaries(source, all_tags, rate_table))
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
     if not out["self_play"] and not out["levels"] and not out["tournament_rates"] and not out["build_orders"]:
@@ -1709,8 +1846,10 @@ def for_page(page: str, data: dict | None) -> dict | None:
             drop.add("build_orders")
         if 'id="res-side-tourney"' not in page:
             drop.add("tournament_rates")
+        if 'id="res-rules"' not in page:
+            drop.add("self_play_rules")
         return data if not drop else {key: value for key, value in data.items() if key not in drop}
-    out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders")}
+    out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders", "self_play_rules")}
     deity = data.get("levels", {}).get(str(ranks.CIV6_RUNGS.index("deity") + 1))
     out["deity"] = {**deity, "name": "CIVVIS vs Deity AI"} if deity else None
     return out

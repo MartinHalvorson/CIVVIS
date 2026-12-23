@@ -19,6 +19,7 @@ from unittest import mock
 import civs_page
 import home_rankings
 import research_page
+from pages_draw_test import browser, opened
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -732,15 +733,18 @@ class BuildOrders(unittest.TestCase):
         self.assertEqual(named(first), [("Settler", 1, 1), ("Slinger", 1, 1), ("Scout", 5, 1)])
         # One game opened with a Settler and one with a Slinger: a line of
         # one game is not opened further.
-        self.assertEqual([len(node) for node in first], [3, 3, 4])
+        self.assertEqual([len(node) for node in first], [4, 4, 5])
+        # Every game here was begun in one week with the same victories on:
+        # its par is what they all won, 3 of 7, in thousandths.
+        self.assertEqual([node[3] for node in first], [429] * 3)
         # Scout first: then the Settler (1 of 2) over the Slinger (0 of 3).
-        second = first[2][3]
+        second = first[2][4]
         self.assertEqual(named(second), [("Settler", 2, 1), ("Slinger", 3, 0)])
         # Scout, Settler: the two third builds, the one that won first.
-        self.assertEqual(named(second[0][3]), [("Slinger", 1, 1), ("Builder", 1, 0)])
+        self.assertEqual(named(second[0][4]), [("Slinger", 1, 1), ("Builder", 1, 0)])
         # Scout, Slinger: one game built nothing more, so the builds under
         # it hold two of its three games.
-        self.assertEqual(named(second[1][3]), [("Settler", 2, 0)])
+        self.assertEqual(named(second[1][4]), [("Settler", 2, 0)])
         self.assertEqual(tree["items"], ["Settler", "Slinger", "Scout", "Builder"])
 
     def test_a_build_the_capital_dropped_is_not_in_the_tree(self):
@@ -751,7 +755,7 @@ class BuildOrders(unittest.TestCase):
                   ("c", True, [dropped])]
         games = [(key, [key], won, "2026-11-20") for key, won, _ in played]
         tree = research_page.build_orders(games, {key: builds for key, _, builds in played})
-        self.assertEqual(tree["tree"], [[0, 2, 1, [[1, 2, 1]]]])
+        self.assertEqual(tree["tree"], [[0, 2, 1, 500, [[1, 2, 1, 500]]]])
         self.assertEqual(tree["items"], ["Settler", "Slinger"])
         # A game that dropped all it began has no opening to count.
         self.assertEqual((tree["games"], tree["finished"]), (2, 3))
@@ -775,7 +779,7 @@ class BuildOrders(unittest.TestCase):
             tree = research_page.build_orders(games, known)
             found = tree["stands"]
             self.assertEqual(found["least"], research_page.BUILD_STANDS)
-            return found["tested"], [([tree["items"][at] for at in path], n, w) for path, n, w in found["clear"]]
+            return found["tested"], [([tree["items"][at] for at in path], n, w) for path, n, w, _ in found["clear"]]
         scout, slinger, settler = [self.SCOUT], [self.SLINGER], [self.SETTLER]
         # 2026-12-22, near enough: the thin Settler leads the list and is not
         # compared, and Scout and Slinger are one rate.
@@ -792,13 +796,65 @@ class BuildOrders(unittest.TestCase):
         # Every game opening alike leaves nothing to set it against.
         self.assertEqual(stands((scout, 200, 20)), (0, []))
 
+    def test_an_opening_is_read_against_the_games_it_was_played_among(self):
+        def tree(*groups):
+            games, known, tables = [], {}, {}
+            for at, (day, table, builds, played, won) in enumerate(groups):
+                for n in range(played):
+                    key = f"{at}-{n}"
+                    games.append((key, [key], n < won, day))
+                    known[key], tables[key] = builds, table
+            found = research_page.build_orders(games, known, tables=tables)
+            return ({found["items"][node[0]]: tuple(node[1:4]) for node in found["tree"]},
+                    {key: found["stands"][key] for key in ("tested", "apart")}, found["stands"]["clear"])
+        scout, slinger = [self.SCOUT], [self.SLINGER]
+        # A bad week and a good one, begun a Sunday and the Monday after it.
+        # Most Scouts are the good week's and most Slingers the bad one's, and
+        # in each the two won alike: over both weeks the Scout won 41% and the
+        # Slinger 9%, which is 1 in 10^17, and neither is apart from its par.
+        weeks = lambda table, other: [(table[0], table[1], scout, 40, 2), (table[0], table[1], slinger, 400, 20),
+                                      (other[0], other[1], scout, 400, 180), (other[0], other[1], slinger, 40, 18)]
+        first, stands, clear = tree(*weeks(("2026-11-15", "on"), ("2026-11-16", "on")))
+        self.assertEqual(first, {"Scout": (440, 182, 414), "Slinger": (440, 38, 86)})
+        self.assertEqual((stands, clear), ({"tested": 2, "apart": 0}, []))
+        # So with two sets of victories in one week: with the Religious
+        # victory off as well, games are won one time in sixty.
+        self.assertEqual(tree(*weeks(("2026-11-16", "religion_off"), ("2026-11-16", "off"))), (first, stands, clear))
+        # Better than its own weeks' games in both, and it is named, with par.
+        first, stands, clear = tree(("2026-11-15", "on", scout, 200, 40), ("2026-11-15", "on", slinger, 200, 4),
+                                    ("2026-11-16", "on", scout, 100, 60), ("2026-11-16", "on", slinger, 100, 30))
+        self.assertEqual((stands, clear[0]), ({"tested": 2, "apart": 2}, [[0], 300, 100, 223]))
+        self.assertEqual(first["Scout"][2], 223)
+
+    def test_choices_may_differ_with_no_one_of_them_clearly_ahead(self):
+        # Two weeks, one won 5% and one 40%.
+        def spread(*wins):
+            owns = {f"civ {at}": {"bad": [40, bad], "good": [40, good]} for at, (bad, good) in enumerate(wins)}
+            held = {week: [40 * len(wins), sum(own[week][1] for own in owns.values())] for week in ("bad", "good")}
+            return research_page.spread(owns, held)
+        # Ten civs that won alike, week for week.
+        alike = spread(*[(2, 16)] * 10)
+        self.assertEqual((alike["tested"], alike["clear"]), (10, []))
+        self.assertGreater(alike["odds"], 0.95)
+        # Half of them won a little more in both weeks and half a little less:
+        # together that is past luck, and no one of them is.
+        half = spread(*[(4, 20)] * 5, *[(1, 11)] * 5)
+        self.assertLess(half["odds"], 0.05)
+        self.assertEqual(half["clear"], [])
+        # One far ahead is named.
+        self.assertEqual(spread((12, 34), *[(1, 14)] * 9)["clear"], ["civ 0"])
+        # A civ with too few games is not compared, and one alone is no spread.
+        few = research_page.spread({"a": {"w": [29, 29]}, "b": {"w": [40, 1]}}, {"w": [69, 30]})
+        self.assertEqual((few["tested"], few["odds"]), (1, None))
+        self.assertEqual(research_page.spread({}, {}), {"least": research_page.BUILD_STANDS, "tested": 0, "odds": None, "clear": []})
+
     def test_the_tree_is_no_deeper_than_its_depth_and_a_game_without_an_opening_is_left_out(self):
         games = [("a", ["a", "a-cont1"], True, "2026-11-20"), ("b", ["b"], False, "2026-11-21"), ("c", ["c"], False, "2026-11-22")]
         # A game's opening is asked of its first run, then of the rest.
         known = {"a-cont1": [self.SCOUT, self.SLINGER, self.SETTLER], "b": [self.SCOUT, self.SLINGER, self.BUILDER]}
         tree = research_page.build_orders(games, known, depth=2)
         self.assertEqual((tree["games"], tree["wins"], tree["finished"], tree["from"], tree["to"]), (2, 1, 3, "2026-11-20", "2026-11-21"))
-        self.assertEqual(tree["tree"], [[0, 2, 1, [[1, 2, 1]]]])
+        self.assertEqual(tree["tree"], [[0, 2, 1, 500, [[1, 2, 1, 500]]]])
         self.assertEqual(tree["items"], ["Scout", "Slinger"])
         self.assertIsNone(research_page.build_orders(games, {}))
         self.assertIsNone(research_page.build_orders([], known))
@@ -864,7 +920,7 @@ class BuildOrders(unittest.TestCase):
             # opened differently, so neither is opened further.
             bare = research_page.research(source)["build_orders"]
             self.assertEqual((bare["games"], bare["finished"], bare["items"]), (2, 4, ["Builder", "Scout"]))
-            self.assertEqual(bare["tree"], [[0, 1, 1], [1, 1, 0]])
+            self.assertEqual(bare["tree"], [[0, 1, 1, 500], [1, 1, 0, 500]])
             (source / research_page.BUILD_ORDERS).parent.mkdir(parents=True)
             (source / research_page.BUILD_ORDERS).write_text(json.dumps(snapshot), encoding="utf-8")
             record = research_page.research(source)["build_orders"]
@@ -883,7 +939,7 @@ class BuildOrders(unittest.TestCase):
         # Two of the four games have an opening: one win of two, Scout then
         # Settler, then the Slinger of the game won over the Builder.
         self.assertEqual((record["games"], record["wins"], record["finished"]), (2, 1, 4))
-        self.assertEqual(record["tree"], [[0, 2, 1, [[1, 2, 1, [[2, 1, 1], [3, 1, 0]]]]]])
+        self.assertEqual(record["tree"], [[0, 2, 1, 500, [[1, 2, 1, 500, [[2, 1, 1, 500], [3, 1, 0, 500]]]]]])
         self.assertEqual(record["items"], ["Scout", "Settler", "Slinger", "Builder"])
         self.assertEqual(written["build_orders"], record)
         self.assertIn("civs_page: wrote 2 build orders", said.getvalue())
@@ -1030,6 +1086,65 @@ class SelfPlayHours(unittest.TestCase):
         # Without hours the page reads the snapshot exactly as before.
         self.assertEqual((before["self_play"]["windows"]["all"]["games"], before["self_play_taken"]), (3, "2026-11-24"))
         self.assertNotIn("1", before["self_play"]["windows"])
+
+
+class SelfPlayRules(unittest.TestCase):
+    """How self-play's games end, apart for the victories they allowed."""
+
+    @staticmethod
+    def report(day: str, mask: str = "cycle:none,diplomatic", kinds: dict | None = None, dealt: dict | None = None, **profile) -> tuple[str, dict]:
+        endings = {"by_kind": {v: {"games": n} for v, n in (kinds or {}).items()}}
+        if dealt:
+            # Two kinds of seat, whose wins between them are the set's games.
+            endings["by_mask_target"] = {off: {"science": {"won_by": won}, "score": {"won_by": {"score": 1}}} for off, won in dealt.items()}
+        return (f"{day}-standard-continuous-60-total-seats-{day.replace('-', '')}T010000Z-abcd.json",
+                {"profile": {**research_page.BATCH_TABLE, "victory_mask": mask, **profile}, "endings": endings})
+
+    def test_a_day_s_batches_are_added_up_within_each_set_of_victories(self):
+        found = [
+            self.report("2026-12-01", mask="", kinds={"science": 6, "diplomatic": 4}),
+            self.report("2026-12-20", dealt={"none": {"diplomatic": 9}, "diplomatic": {"science": 7, "culture": 2}}),
+            self.report("2026-12-20", dealt={"none": {"diplomatic": 8, "science": 1}, "diplomatic": {"science": 9}}),
+            # Another table, a report that does not say, and a day too long ago.
+            self.report("2026-12-21", dealt={"none": {"culture": 50}}, players=4),
+            self.report("2026-12-21", mask=None, kinds={"culture": 50}),
+            self.report("2026-11-01", mask="", kinds={"culture": 50}),
+        ]
+        self.assertEqual(research_page.VICTORIES, ["science", "culture", "diplomatic", "religious", "domination", "score"])
+        self.assertEqual(research_page.self_play_rules(found), [
+            ["none", [["2026-12-01", 6, 0, 4, 0, 0, 0], ["2026-12-20", 1, 0, 17, 0, 0, 2]]],
+            ["diplomatic", [["2026-12-20", 16, 2, 0, 0, 0, 2]]],
+        ])
+        self.assertIsNone(research_page.self_play_rules(found[3:5]))
+
+    def test_the_page_draws_a_chart_a_set_and_says_how_most_end(self):
+        rules = [["none", [["2026-12-01", 60, 0, 40, 0, 0, 0], ["2026-12-20", 5, 5, 90, 0, 0, 0]]], ["diplomatic", [["2026-12-20", 80, 20, 0, 0, 0, 0]]]]
+        turns = [0] * 199 + [100]
+        games = {"name": "CIVVIS self-play", "windows": {"7": {"games": 100, "from": "2026-12-20", "to": "2026-12-20", "victories": {
+            v: {"games": 100 if v == "science" else 0, "won": 0, "turns": turns if v == "science" else []} for v in research_page.VICTORIES}}}}
+        record = {"turns": 250, "victories": research_page.VICTORIES, "self_play": games, "levels": {}, "self_play_rules": rules}
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(research_page.fill(PAGE, record), encoding="utf-8")
+            read = """JSON.stringify([document.getElementById("res-say-rules").textContent, document.getElementById("res-rules-count").textContent,
+                [...document.querySelectorAll("#res-rules > div")].map((box) => [box.querySelector("h4").textContent,
+                    [...box.querySelectorAll("g > rect[style]")].map((bar) => Math.round(bar.getAttribute("height") / 1.4))])])"""
+            for width in (1280, 390):
+                opened(dev, f"{page.as_uri()}?{width}", width)
+                said, counted, charts = json.loads(dev.evaluate(read))
+                self.assertEqual(said, "With every victory allowed, 90% now end in a Diplomatic victory; on Dec 1 it was 40%. With Diplomatic off, 80% end in Science.")
+                self.assertEqual(counted, "300 games · Dec 1–20 · a column is a day")
+                # A bar is as tall as its victory's share of the day's games.
+                self.assertEqual(charts, [["Every victory", [60, 40, 5, 5, 90]], ["Diplomatic off", [80, 20]]])
+            # One victory picked in the key above is the one drawn here too.
+            dev.evaluate("""document.querySelector('#res-legend [data-victory="diplomatic"]').click()""")
+            self.assertEqual(json.loads(dev.evaluate(read))[2], [["Every victory", [40, 90]], ["Diplomatic off", []]])
+
+    def test_a_page_with_no_place_for_it_is_not_sent_it(self):
+        record = {"levels": {}, "self_play_rules": [["none", []]]}
+        self.assertIn("self_play_rules", research_page.for_page(PAGE, record))
+        self.assertNotIn("self_play_rules", research_page.for_page((BETA / "random.html").read_text(encoding="utf-8"), record))
 
 
 class Windows(unittest.TestCase):
@@ -1547,7 +1662,7 @@ class Page(unittest.TestCase):
                 ("ai", "Turn Length and Victory Type Histogram of All Games"),
                 ("ai-rival", "{rung} AI wins"),
                 ("ai-civvis", "CIVVIS wins against {rung} AI"),
-                ("self_play", "Every victory"),
+                ("self_play", "When they end"),
             ],
         )
         self.assertIn('box.querySelector("[data-title]").textContent = worded(chart.head);', PAGE)

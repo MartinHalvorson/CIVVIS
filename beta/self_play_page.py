@@ -45,8 +45,12 @@ What a tournament carries, all of it off its own report:
 - **level**: the rung its seats play at. A report that records none played
   the simulator's own default, Prince (`docs/GENE_SCREEN.md`, "every source
   in `docs/gene_ledger.json` records `prince` or nothing").
-- **endings**: the share of its games each victory ended.
-- **lanes**: each dealt lane's seats and win share (`endings.by_target`),
+- **endings**: the share of its games each victory ended, of the games that
+  allowed every victory. That is all of them until 2026-12-12 and a third of
+  a batch since, which deals its games three sets of victories in turn: over
+  all three, Diplomatic won 30% of a batch it won 89% of where it was allowed.
+- **lanes**: each dealt lane's seats, win share and the victories its wins
+  came by (`endings.by_target`),
   `civvis` being the unassigned seat that picks its own; and `lane_masks`,
   the same within each victory mask (`endings.by_mask_target`). A report
   from before 2026-12-11 carries neither. The record's `lanes` is the newest
@@ -131,51 +135,60 @@ BATCH_RULE = "2026-08-25"
 HYSTERESIS = "2026-09-09"
 
 
-#: Giant per-gene tables in `docs/gene_screens/*.json` (~98% of the 940 MB
-#: on disk) that neither `self_play_page.py` nor `general_page.py` reads.
-_SKIP_REPORT_TOKENS = (
-    (b'\n  "genes": [', b"\n  ]"),
-    (b'\n  "genes_by_mask": {', b"\n  }"),
-    (b'\n  "families": [', b"\n  ]"),
-)
+#: The per-gene tables of a report, nearly all of its 3.6 MB, which no page
+#: that reads `reports` uses, each with what it opens and ends with in the two
+#: layouts the reports have had: indented, and since 2026-12-17 a line for
+#: each member of the report and for each row of `genes` and of `families`.
+#: The last byte of an end is the table's closing bracket.
+_TABLES = ("genes", "genes_by_mask", "families")
+_SKIP_INDENTED = ((b'\n  "genes": [', b"\n  ]"), (b'\n  "genes_by_mask": {', b"\n  }"), (b'\n  "families": [', b"\n  ]"))
+_SKIP_COMPACT = ((b'\n"genes":[', b"\n]"), (b'\n"genes_by_mask":{', None), (b'\n"families":[', b"\n]"))
 
 
 def _read_report_metadata(path: pathlib.Path) -> dict:
-    """Parse one gene-screen report JSON while skipping giant per-gene arrays
-    (`genes`, `genes_by_mask`, `families`, ~98% of file bytes) via C-speed
-    `bytes.find` on 2-space pretty-printed reports. Falls back to full
-    `json.loads` on small or non-standard layouts."""
+    """One gene-screen report without its per-gene tables, which are left
+    empty. They are cut out of the text before it is parsed, 2 ms a report and
+    not 25. A report laid out in another way is parsed whole and loses them
+    after: 72 that kept them made the publish's cache 307 MB, read again by
+    every page (2026-12-23)."""
     raw = path.read_bytes()
-    if len(raw) < 65_536 or not raw.startswith(b"{\n  "):
-        return json.loads(raw)
-    spans: list[tuple[int, int]] = []
-    for start_tok, end_tok in _SKIP_REPORT_TOKENS:
-        pos = raw.find(start_tok)
-        if pos < 0:
-            continue
-        after = pos + len(start_tok)
-        if after < len(raw) and raw[after : after + 1] == end_tok[-1:]:
-            continue
-        end = raw.find(end_tok, after)
-        if end < 0:
-            return json.loads(raw)
-        spans.append((after, end + len(end_tok)))
-    if not spans:
-        return json.loads(raw)
-    spans.sort()
-    parts: list[bytes] = []
-    cur = 0
-    for s, e in spans:
-        if s < cur:
-            return json.loads(raw)
-        parts.append(raw[cur:s])
-        parts.append(raw[e - 1 : e])
-        cur = e
-    parts.append(raw[cur:])
     try:
-        return json.loads(b"".join(parts))
+        report = json.loads(_without_tables(raw))
     except ValueError:
-        return json.loads(raw)
+        report = json.loads(raw)
+    if isinstance(report, dict):
+        for table in _TABLES:
+            if report.get(table):
+                report[table] = type(report[table])()
+    return report
+
+
+def _without_tables(raw: bytes) -> bytes:
+    """A report's text with `_TABLES` emptied where they are found."""
+    tokens = _SKIP_INDENTED if raw.startswith(b"{\n  ") else _SKIP_COMPACT
+    spans: list[tuple[int, int]] = []
+    for opens, ends in tokens:
+        at = raw.find(opens)
+        if at < 0:
+            continue
+        inside = at + len(opens)
+        if raw[inside:inside + 1] in (b"]", b"}"):
+            continue  # Empty: the next end is another table's.
+        if ends is None:
+            # All on one line, with a comma after it unless it is the last.
+            end = raw.find(b"\n", inside)
+            end -= raw[end - 1:end] == b","
+        else:
+            end = raw.find(ends, inside)
+            end = end + len(ends) if end >= 0 else -1
+        if end <= inside:
+            continue
+        spans.append((inside, end - 1))
+    parts, done = [], 0
+    for start, stop in sorted(spans):
+        parts.append(raw[done:start])
+        done = stop
+    return b"".join([*parts, raw[done:]])
 
 
 def _reports_cache_path(source: pathlib.Path, paths: list[pathlib.Path]) -> pathlib.Path | None:
@@ -291,21 +304,37 @@ def changes(before: set[str], after: set[str]) -> dict:
 
 
 def endings(report: dict) -> list[list]:
-    """The share of a tournament's games each victory ended, in the order
-    of `VICTORIES`, or `[]` for a report that does not count them."""
-    kinds = (report.get("endings") or {}).get("by_kind") if isinstance(report.get("endings"), dict) else None
-    if not isinstance(kinds, dict):
+    """The share of a tournament's games each victory ended, in the order of
+    `VICTORIES`, of the games that allowed every victory, or `[]` for a report
+    that does not count them. Batches dealt different sets of victories can
+    be read down the list only on the set they all have."""
+    census = report.get("endings") if isinstance(report.get("endings"), dict) else {}
+    kinds, sets = census.get("by_kind"), census.get("by_mask_target")
+    if isinstance(sets, dict) and sets:
+        games = {kind: 0 for kind in VICTORIES}
+        for row in (sets.get("none") or {}).values():
+            for kind, count in won_by(row):
+                games[kind] += count
+    elif isinstance(kinds, dict):
+        games = {kind: row.get("games") for kind, row in kinds.items() if isinstance(row, dict)}
+    else:
         return []
-    games = {kind: row.get("games") for kind, row in kinds.items() if isinstance(row, dict)}
     total = sum(count for count in games.values() if isinstance(count, int))
     if not total:
         return []
     return [[kind, round(games[kind] / total, 4)] for kind in VICTORIES if isinstance(games.get(kind), int) and games[kind]]
 
 
+def won_by(row: dict) -> list[list]:
+    """The victories a lane's wins came by, `[victory, wins]` in the order of
+    `VICTORIES`, one that won nothing left out."""
+    found = row.get("won_by") if isinstance(row.get("won_by"), dict) else {}
+    return [[kind, found[kind]] for kind in VICTORIES if isinstance(found.get(kind), int) and found[kind]]
+
+
 def lanes(by_target) -> list[list]:
-    """Each dealt lane's `[lane, seats, win share]` in the order of `LANES`,
-    or `[]` for a census that does not record them."""
+    """Each dealt lane's `[lane, seats, win share, won_by]` in the order of
+    `LANES`, or `[]` for a census that does not record them."""
     if not isinstance(by_target, dict):
         return []
     out = []
@@ -315,7 +344,7 @@ def lanes(by_target) -> list[list]:
             continue
         seats, wins = row.get("seats"), row.get("wins")
         if isinstance(seats, int) and seats > 0 and isinstance(wins, int):
-            out.append([lane, seats, round(wins / seats, 4)])
+            out.append([lane, seats, round(wins / seats, 4), won_by(row)])
     return out
 
 
