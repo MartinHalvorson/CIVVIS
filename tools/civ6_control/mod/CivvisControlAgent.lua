@@ -37516,6 +37516,8 @@ function CivvisSelfPlay.measure(row, player)
 		-- of the research orders of lever m.
 		row.path = try(function() return player:GetProperty("CivvisTrialPath"); end, nil);
 		row.orders = try(function() return player:GetProperty("CivvisTrialOrders"); end, nil);
+		-- Lever n records its civic choices separately from technology orders.
+		row.civic_orders = try(function() return player:GetProperty("CivvisTrialCivicOrders"); end, nil);
 	end
 	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
 	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);

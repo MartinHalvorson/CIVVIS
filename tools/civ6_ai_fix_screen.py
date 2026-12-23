@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 import subprocess
 import sys
@@ -182,6 +183,51 @@ def wins(games: list[dict], letter: str) -> dict:
             "z": (won - sum(share)) / spread if spread else None}
 
 
+def last_civic_orders(game: dict, seat: int) -> tuple[int, int, int] | None:
+    """Keep the final counters. An earlier error or reset makes the total unreliable."""
+    last = None
+    for turn in sorted(game["turns"]):
+        raw = game["turns"][turn].get(seat, {}).get("civic_orders")
+        if raw is None:
+            continue
+        match = re.fullmatch(r"set ([0-9]+) kept ([0-9]+) lost ([0-9]+)", raw) if isinstance(raw, str) else None
+        if not match:
+            raise ValueError("invalid civic counters")
+        issued, kept, lost = map(int, match.groups())
+        if last and (issued < last[0] or kept < last[1] or lost < last[2]):
+            raise ValueError("civic counters went backwards")
+        last = issued, kept, lost
+    return last
+
+
+def civic_orders(games: list[dict]) -> dict[str, int]:
+    """Read lever n's cumulative counters once per seat, including eliminated seats.
+
+    Each order can be checked on several turns. A check counts as kept when
+    the civic is still in progress or has been completed. Missing readings,
+    errors and counter resets are diagnostics only, never a filter on wins.
+    """
+    totals = dict(seats=0, recorded=0, changed=0, missing=0, invalid=0, set=0, kept=0, lost=0)
+    for game in games:
+        for seat, letters in game["held"].items():
+            if "n" not in letters:
+                continue
+            totals["seats"] += 1
+            try:
+                last = last_civic_orders(game, seat)
+            except ValueError:
+                totals["invalid"] += 1
+                continue
+            if last is None:
+                totals["missing"] += 1
+                continue
+            totals["recorded"] += 1
+            totals["changed"] += int(last[0] > 0)
+            for key, value in zip(("set", "kept", "lost"), last):
+                totals[key] += value
+    return totals
+
+
 def report(games: list[dict], build: str | None = None) -> dict:
     """Every lever of one build. Other builds had other doses: they are named, not pooled."""
     idle = {} if build else levers.EARLIER
@@ -195,7 +241,7 @@ def report(games: list[dict], build: str | None = None) -> dict:
             samples = [(g["held"], value) for g in good if (value := readings(g, turn, metric)) is not None]
             if (read := fit(samples)) is not None:
                 marks[f"{metric} t{turn}"] = {"games": len(samples), "levers": read}
-    return {"build": build, "counted": len(good),
+    return {"build": build, "counted": len(good), "civic_orders": civic_orders(good),
             "left_out": {g["tag"]: g["problem"] or f"another build, {g['build']}" for g in games if g not in good},
             "wins": {letter: wins(good, letter) for letter in levers.LETTERS}, "marks": marks}
 
@@ -207,6 +253,12 @@ def show(result: dict) -> str:
         won = result["wins"][letter]
         lines.append(f"\n{letter}  {name}: holders won {won['won']} of {won['games']}, "
                      f"even odds {won['expected']:.1f}" + ("" if won["z"] is None else f" (z {won['z']:+.1f})"))
+        if letter == "n" and (orders := result.get("civic_orders")) and orders["seats"]:
+            lines.append(f"    Civic orders recorded for {orders['recorded']} of {orders['seats']} seats "
+                         f"({orders['missing']} missing, {orders['invalid']} invalid)")
+            if orders["recorded"]:
+                lines.append(f"    {orders['set']} orders issued by {orders['changed']} seats. "
+                             f"Later checks found {orders['kept']} kept or completed and {orders['lost']} lost.")
         for mark, block in result["marks"].items():
             read = block["levers"].get(letter)
             if read is None:
