@@ -35,6 +35,16 @@ against 16%. Those seats won 9.8% of their games, against 16.8%.
 `DistrictSpec::is_land_specialty` now holds the rule for the site list, the
 production menu and the Settler's scan.
 
+## An unmet empire's land introduces it
+
+CIVVIS met an empire only when a unit or a City Center of its came into sight.
+In 222 live games to turn 60, our own move brought an unmet empire's land into
+sight 96 times with none of its units there. We had met 73 of the owners in that
+same frame and the other 23 by the next frame in the log. A border that grows
+into ground already in sight is the exception: 7 of 8 waited, for up to five
+turns. Since 2026-12-23 `Game::record_contacts_in_sight_bounded` counts any
+owned tile in sight, and does not model that exception.
+
 ## Online Congress calendar
 
 Gathering Storm sets the first World Congress in the Medieval era. Its

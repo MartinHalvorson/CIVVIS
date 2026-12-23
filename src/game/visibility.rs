@@ -637,21 +637,22 @@ fn format_continent_key(buf: &mut [u8; 48], continent: usize) -> &str {
     std::str::from_utf8(&buf[..PREFIX.len() + dlen]).expect("ascii key")
 }
 
-/// Every meetable city and unit tile index, grouped by owning seat id.
+/// The index of every tile a meetable seat owns, and of every tile a unit of
+/// its stands on, grouped by owning seat id.
 struct ContactRoster {
-    city_tiles: Vec<u32>,
-    city_ranges: Vec<(u32, u32)>,
+    land_tiles: Vec<u32>,
+    land_ranges: Vec<(u32, u32)>,
     unit_tiles: Vec<u32>,
     unit_ranges: Vec<(u32, u32)>,
 }
 
 impl ContactRoster {
     #[inline]
-    fn cities_of(&self, owner: usize) -> &[u32] {
-        let Some(&(start, end)) = self.city_ranges.get(owner) else {
+    fn land_of(&self, owner: usize) -> &[u32] {
+        let Some(&(start, end)) = self.land_ranges.get(owner) else {
             return &[];
         };
-        &self.city_tiles[start as usize..end as usize]
+        &self.land_tiles[start as usize..end as usize]
     }
 
     #[inline]
@@ -4666,9 +4667,12 @@ impl Game {
 
     /// Meet everyone standing in `pid`'s sight.
     ///
-    /// A city or a unit is what makes an empire meetable; territory alone is
-    /// not, which is why a border can be drawn on the map before its owner is
-    /// anybody you have heard of. The unmet list is built first and the whole
+    /// A unit, a city or a tile of its land makes an empire meetable. In 222
+    /// live games to turn 60 our own move brought an unmet empire's land into
+    /// sight 96 times with no unit of theirs in sight, and every one of them
+    /// was met by the next frame the log holds. (Land that grows into sight
+    /// already held waits for the next look there: 7 of 8. Here it counts at
+    /// once.) The unmet list is built first and the whole
     /// pass is skipped once it is empty, so a table that has already been
     /// introduced pays one loop over the seats and nothing else — the common
     /// case, since this runs behind every action a player takes.
@@ -4731,10 +4735,19 @@ impl Game {
                             ^ self.units.owner_sight_epoch(other);
                     }
                 }
-                // Unmet-city contact checks read only city ownership and
-                // position, so key off `location_stamp` rather than
-                // `generation` to survive routine city ticks.
-                let city_gen = self.cities.location_stamp();
+                // Land contact checks read only which tiles each unmet seat's
+                // cities own, so key off that rather than `generation` to
+                // survive routine city ticks.
+                let land_gen = self.cities.with_vision_stamps(|stamps| {
+                    let mut key = 0xcbf2_9ce4_8422_2325u64;
+                    let mut rem = initial_unmet;
+                    while rem != 0 {
+                        let other = rem.trailing_zeros() as usize;
+                        rem &= rem - 1;
+                        key = key.wrapping_mul(0x1000_0000_01b3) ^ stamps.owned(other);
+                    }
+                    key
+                });
                 let map_len = tiles.len();
                 let slot_ptr = Arc::as_ptr(tiles.slot_arc()) as usize;
                 let memo_valid = {
@@ -4742,7 +4755,7 @@ impl Game {
                     if let Some(Some(memo)) = contacts.get(pid) {
                         if memo.unmet_mask == initial_unmet
                             && memo.unmet_units_epoch == unmet_units_epoch
-                            && memo.city_gen == city_gen
+                            && memo.land_gen == land_gen
                             && memo.map_len == map_len
                             && memo.slot_ptr == slot_ptr
                         {
@@ -4775,7 +4788,7 @@ impl Game {
                     seats,
                     initial_unmet,
                     unmet_units_epoch,
-                    city_gen,
+                    land_gen,
                     map_len,
                     slot_ptr,
                     visible,
@@ -4854,7 +4867,7 @@ impl Game {
                 return false;
             }
             delta_len = n;
-            for &(owner, tile_idx) in &memo.unmet_cities {
+            for &(owner, tile_idx) in &memo.unmet_land {
                 let bit = 1u64 << owner;
                 if (unmet_mask & bit) != 0 && visible.contains(tile_idx as usize) {
                     found_mask |= bit;
@@ -4918,7 +4931,7 @@ impl Game {
         seats: usize,
         initial_unmet: u64,
         unmet_units_epoch: u64,
-        city_gen: u64,
+        land_gen: u64,
         map_len: usize,
         slot_ptr: usize,
         visible: &TileBits,
@@ -4950,7 +4963,7 @@ impl Game {
                 while rem != 0 {
                     let other = rem.trailing_zeros() as usize;
                     rem &= rem - 1;
-                    if roster.cities_of(other).iter().copied().any(tile_visible)
+                    if roster.land_of(other).iter().copied().any(tile_visible)
                         || roster.units_of(other).iter().copied().any(tile_visible)
                     {
                         found_mask |= 1u64 << other;
@@ -4968,7 +4981,7 @@ impl Game {
                     let memo = contacts[pid].get_or_insert_with(ContactsMemo::default);
                     let same_world = memo.unmet_mask == initial_unmet
                         && memo.unmet_units_epoch == unmet_units_epoch
-                        && memo.city_gen == city_gen
+                        && memo.land_gen == land_gen
                         && memo.map_len == map_len
                         && memo.slot_ptr == slot_ptr;
                     if same_world {
@@ -4979,18 +4992,18 @@ impl Game {
                     } else {
                         memo.unmet_mask = initial_unmet;
                         memo.unmet_units_epoch = unmet_units_epoch;
-                        memo.city_gen = city_gen;
+                        memo.land_gen = land_gen;
                         memo.map_len = map_len;
                         memo.slot_ptr = slot_ptr;
                         memo.full_frame_stamp = frame_stamp;
                         memo.checked_sight.clone_from(visible);
-                        memo.unmet_cities.clear();
-                        let mut rem_cities = initial_unmet;
-                        while rem_cities != 0 {
-                            let other = rem_cities.trailing_zeros() as usize;
-                            rem_cities &= rem_cities - 1;
-                            for &tile in roster.cities_of(other) {
-                                memo.unmet_cities.push((other as u8, tile));
+                        memo.unmet_land.clear();
+                        let mut rem_land = initial_unmet;
+                        while rem_land != 0 {
+                            let other = rem_land.trailing_zeros() as usize;
+                            rem_land &= rem_land - 1;
+                            for &tile in roster.land_of(other) {
+                                memo.unmet_land.push((other as u8, tile));
                             }
                         }
                     }
@@ -5018,6 +5031,7 @@ impl Game {
                         && (0..width).contains(&(center.0 + (center.1 >> 1)))
                         && slots.len() == (width * height) as usize;
                     if dense_disk {
+                        let tile_slice = tiles.values().as_slice();
                         let owners_mask = self.cities.owners_mask();
                         let unmet_has_cities =
                             (owners_mask & (1u64 << 63)) != 0 || (unmet_mask & owners_mask) != 0;
@@ -5041,7 +5055,7 @@ impl Game {
                                     continue;
                                 }
                                 if unmet_has_cities {
-                                    if let Some(cid) = self.city_by_pos.get_index(idx) {
+                                    if let Some(cid) = tile_slice[idx].owner_city {
                                         if let Some(city) = self.cities.get(&cid) {
                                             let owner = city.owner;
                                             if owner < seats {
@@ -5137,10 +5151,13 @@ impl Game {
                     while remaining != 0 {
                         let other = remaining.trailing_zeros() as usize;
                         remaining &= remaining - 1;
-                        let seen_city = self.cities.with_ids_for_owner(other, |cids| {
-                            cids.iter().any(|cid| pos_visible(self.cities[cid].pos))
+                        let seen_land = self.cities.with_ids_for_owner(other, |cids| {
+                            cids.iter().any(|cid| {
+                                let land = &self.cities[cid].owned_tiles;
+                                land.iter().any(|pos| pos_visible(*pos))
+                            })
                         });
-                        if seen_city {
+                        if seen_land {
                             let bit = 1u64 << other;
                             found_mask |= bit;
                             unmet_mask &= !bit;
@@ -5175,7 +5192,7 @@ impl Game {
                         let memo = contacts[pid].get_or_insert_with(ContactsMemo::default);
                         let same_world = memo.unmet_mask == initial_unmet
                             && memo.unmet_units_epoch == unmet_units_epoch
-                            && memo.city_gen == city_gen
+                            && memo.land_gen == land_gen
                             && memo.map_len == map_len
                             && memo.slot_ptr == slot_ptr;
                         if same_world {
@@ -5186,20 +5203,21 @@ impl Game {
                         } else {
                             memo.unmet_mask = initial_unmet;
                             memo.unmet_units_epoch = unmet_units_epoch;
-                            memo.city_gen = city_gen;
+                            memo.land_gen = land_gen;
                             memo.map_len = map_len;
                             memo.slot_ptr = slot_ptr;
                             memo.full_frame_stamp = frame_stamp;
                             memo.checked_sight.clone_from(visible);
-                            memo.unmet_cities.clear();
-                            let mut rem_cities = unmet_city_owners;
-                            while rem_cities != 0 {
-                                let other = rem_cities.trailing_zeros() as usize;
-                                rem_cities &= rem_cities - 1;
+                            memo.unmet_land.clear();
+                            let mut rem_land = unmet_city_owners;
+                            while rem_land != 0 {
+                                let other = rem_land.trailing_zeros() as usize;
+                                rem_land &= rem_land - 1;
                                 self.cities.with_ids_for_owner(other, |cids| {
-                                    for cid in cids {
-                                        if let Some(idx) = pos_index(self.cities[cid].pos) {
-                                            memo.unmet_cities.push((other as u8, idx as u32));
+                                    for pos in cids.iter().flat_map(|c| &self.cities[c].owned_tiles)
+                                    {
+                                        if let Some(idx) = pos_index(*pos) {
+                                            memo.unmet_land.push((other as u8, idx as u32));
                                         }
                                     }
                                 });
@@ -5269,7 +5287,7 @@ impl Game {
                     if !is_unmet {
                         continue;
                     }
-                    if roster.cities_of(owner).iter().copied().any(tile_visible)
+                    if roster.land_of(owner).iter().copied().any(tile_visible)
                         || roster.units_of(owner).iter().copied().any(tile_visible)
                     {
                         found[owner] = true;
@@ -5285,9 +5303,11 @@ impl Game {
                     let owner = city.owner;
                     if unmet.get(owner).copied().unwrap_or(false)
                         && !found[owner]
-                        && tiles
-                            .index_of(city.pos)
-                            .is_some_and(|tile| visible.contains(tile))
+                        && city.owned_tiles.iter().any(|pos| {
+                            tiles
+                                .index_of(*pos)
+                                .is_some_and(|tile| visible.contains(tile))
+                        })
                     {
                         found[owner] = true;
                         found_count += 1;
@@ -5359,7 +5379,7 @@ impl Game {
         }
     }
 
-    /// Where every unmet meetable city and unit stands, grouped by owner so
+    /// Where every unmet meetable unit stands and land lies, grouped by owner so
     /// each seat checks only the owners it has not met yet.
     fn contact_roster(&self, targets_mask: Option<u64>) -> ContactRoster {
         let tiles = &self.map.tiles;
@@ -5395,21 +5415,21 @@ impl Game {
                 .unwrap_or(0)
                 .max(seats)
         };
-        let mut city_tiles = Vec::new();
+        let mut land_tiles = Vec::new();
         let mut unit_tiles = Vec::new();
-        let mut city_ranges = vec![(0u32, 0u32); range_len];
+        let mut land_ranges = vec![(0u32, 0u32); range_len];
         let mut unit_ranges = vec![(0u32, 0u32); range_len];
         let mut populate_owner = |owner: usize| {
             if has_high_city_owner || (owner < 63 && (owners_mask & (1u64 << owner)) != 0) {
-                let c0 = city_tiles.len() as u32;
+                let c0 = land_tiles.len() as u32;
                 self.cities.with_ids_for_owner(owner, |cids| {
-                    for cid in cids {
-                        if let Some(tile) = index_fast(self.cities[cid].pos) {
-                            city_tiles.push(tile as u32);
+                    for pos in cids.iter().flat_map(|cid| &self.cities[cid].owned_tiles) {
+                        if let Some(tile) = index_fast(*pos) {
+                            land_tiles.push(tile as u32);
                         }
                     }
                 });
-                city_ranges[owner] = (c0, city_tiles.len() as u32);
+                land_ranges[owner] = (c0, land_tiles.len() as u32);
             }
             let u0 = unit_tiles.len() as u32;
             self.units.with_owner_ids(owner, |uids| {
@@ -5437,8 +5457,8 @@ impl Game {
             }
         }
         ContactRoster {
-            city_tiles,
-            city_ranges,
+            land_tiles,
+            land_ranges,
             unit_tiles,
             unit_ranges,
         }

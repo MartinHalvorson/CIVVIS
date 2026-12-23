@@ -1769,7 +1769,7 @@ struct VisionFrameCache {
     /// key of what that reads (`Game::standing_sight`).
     standing: std::cell::RefCell<Vec<Option<StandingSight>>>,
     /// Per seat: branch-local memo of tiles already checked for unmet contacts
-    /// while no foreign unit or city moved (`Game::record_contacts_in_sight_bounded`).
+    /// while no foreign unit or border moved (`Game::record_contacts_in_sight_bounded`).
     contacts: std::cell::RefCell<Vec<Option<ContactsMemo>>>,
     /// Memoized content hash of the diplomatic/suzerainty/alliance fields
     /// visibility actually reads, keyed on `(players.epoch_beyond_sight, turn,
@@ -1778,17 +1778,17 @@ struct VisionFrameCache {
     diplomacy_content: std::cell::RefCell<Option<(u64, u32, u64, u64)>>,
 }
 
-/// One seat's contact-scan coverage while all unmet units and cities stay put.
+/// One seat's contact-scan coverage while all unmet units and borders stay put.
 #[derive(Default)]
 struct ContactsMemo {
     unmet_mask: u64,
     unmet_units_epoch: u64,
-    city_gen: u64,
+    land_gen: u64,
     map_len: usize,
     slot_ptr: usize,
     full_frame_stamp: Option<u64>,
     checked_sight: TileBits,
-    unmet_cities: Vec<(u8, u32)>,
+    unmet_land: Vec<(u8, u32)>,
 }
 
 /// One seat's kept standing sight: the key it was drawn under, and the bits.
