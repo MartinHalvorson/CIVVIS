@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -104,22 +105,22 @@ class TheReading(unittest.TestCase):
         self.assertLess(outside / total, 0.12)
         self.assertGreater(outside, 0)
 
-    def test_a_lever_added_later_reads_only_its_own_games(self) -> None:
-        # `m` did nothing in an earlier build; its games still tell about the rest.
+    def test_a_lever_that_is_gone_leaves_its_games_to_the_others(self) -> None:
+        # Earlier builds had `m` and not yet `n` or `o`; their games still tell about the rest.
         def old(index):
-            return game(index, {"c": 1.5}, build=next(iter(levers.EARLIER)))
+            held = {seat: "".join(sorted(set(letters) - set("no") | set("m" * (seat % 2))))
+                    for seat, letters in screen.deal(index).items()}
+            with mock.patch.object(screen, "deal", lambda _: held):
+                return game(index, {"c": 1.5}, build="2fe4f2f5b4c5")
 
         early = [old(i) for i in range(8)]
-        alone = screen.report(early)["marks"]["science t100"]["levers"]
-        self.assertNotIn("m", alone)
-        self.assertAlmostEqual(screen.bench.percent(alone["c"]["mean"]), 0.5, places=6)
-        both = screen.report(early + [game(i, {"c": 1.5, "m": 1.2}) for i in range(8, 12)])
+        self.assertEqual([g["problem"] for g in early], [None] * 8)
+        both = screen.report(early + [game(i, {"c": 1.5}) for i in range(8, 12)])
         read = both["marks"]["science t100"]["levers"]
         self.assertEqual(both["counted"], 12)
-        self.assertAlmostEqual(screen.bench.percent(read["m"]["mean"]), 0.2, places=6)
+        self.assertNotIn("m", read)
         self.assertAlmostEqual(screen.bench.percent(read["c"]["mean"]), 0.5, places=6)
-        self.assertEqual((both["wins"]["m"]["games"], both["wins"]["c"]["games"]), (4, 12))
-        self.assertIn("research science buildings first", screen.show(screen.report(early)))
+        self.assertEqual((sorted(both["wins"]), both["wins"]["c"]["games"]), (sorted(levers.LETTERS), 12))
 
     def test_too_few_games_say_so(self) -> None:
         result = screen.report([game(0), game(1)])
@@ -186,16 +187,9 @@ class TheMod(unittest.TestCase):
 
     def test_the_research_orders_are_the_shipped_ones(self) -> None:
         shipped = rivals.files()
-        launch, schools = levers.orders().split("schools = directResearch")[0].split("launch, marsPath = directResearch")
         rule = (Path(rivals.__file__).parent / "Research.lua").read_text(encoding="utf-8")
         self.assertIn(rule, shipped["CivvisRivals.lua"])
-        self.assertIn(rule.replace("CivvisRivalsBeyond", "CivvisTrialBeyond"), launch)
-        # Lever m changes two lines of it and nothing else.
-        apart = [(a, b) for a, b in zip(rule.replace("CivvisRivalsBeyond", "CivvisTrialBeyond").splitlines(),
-                                        schools.split("do\n", 1)[1].splitlines()) if a != b]
-        self.assertEqual(len(apart), 2, apart)
-        self.assertIn('"TECH_EDUCATION", "TECH_CHEMISTRY", "TECH_ROCKETRY"', apart[0][1])
-        self.assertIn("expensiveTech = 120", apart[1][1])
+        self.assertIn(rule.replace("CivvisRivalsBeyond", "CivvisTrialBeyond"), levers.orders())
         # What the tree shows a seat is the shipped answer too.
         beyond = levers.orders().split("local Game = ", 1)[1].split("local function beyond", 1)[1].split("\nend\n")[0]
         self.assertIn("local function beyond" + beyond, shipped["CivvisReport.lua"])
