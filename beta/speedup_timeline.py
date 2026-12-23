@@ -1698,7 +1698,9 @@ def pace(points: list[dict]) -> dict:
     1 when it has slowed), `over` the span in words, and from a week's span
     up `halves`, the days in which a game's time halves at that pace
     (`doubles` when it has slowed). A pace within two parts in a hundred is
-    `steady`, and one that has slowed has `slower`, how many times slower."""
+    `steady`, and one that has slowed has `slower`, how many times slower.
+    A line whose time has stood still for weeks has `still` too, the day since
+    when it has got no faster (`control_times.still`): its halving is over."""
     shown: dict = {"readings": len(points)}
     if len(points) < 2:
         return shown
@@ -1741,6 +1743,9 @@ def weekly(points: list[dict]) -> dict:
 
     kept = pace([middle(first, first[-1]["taken"]), middle(last, last[-1]["taken"])])
     kept["readings"] = len(points)
+    still = control_times.still([(point["taken"][:10], point["seconds"]) for point in points])
+    if still:
+        kept["still"] = still["since"]
     return kept
 
 
@@ -1846,6 +1851,9 @@ def history(source: pathlib.Path) -> dict | None:
                 first, week = record["first"], record["week"]
                 kept = pace([{"taken": first["to"], "seconds": first["p"][1]}, {"taken": week["to"], "seconds": week["p"][1]}])
                 kept["readings"] = len(points)
+                still = (record.get("still") or {}).get("game")
+                if still:
+                    kept["still"] = still["since"]
                 lines = [{"kind": "days", "points": points, "pace": kept}]
             if stop.get("tournament"):
                 try:

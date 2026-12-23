@@ -1403,6 +1403,50 @@ of 2026-12-23, Russia under Peter:
 
 Not modelled: the Blizzard rows of Gathering Storm.
 
+## Fallout on the live board (2026-12-23)
+
+The ground a nuclear strike hits stays contaminated for 10 turns, or 20 after a
+thermonuclear device (`WMDs.FalloutDuration`), and a unit that ends its turn
+there loses 50 (`PLOT_CONTAMINATION_DAMAGE_BASE`). The simulator and the
+planner's movement risk have both, but the live board never heard of any: the
+control mod exported nothing about it, and the import cleared the field.
+
+In the 17 logged games with strikes on our cities, 97 units of ours lost 50 in
+the zone and were gone the turn after: 39 Builders, 20 Traders, 38 others. In 51
+of them the last three readings are 100, 100, 50.
+
+The mod now sends `fo`, the turn a plot's fallout is gone, read from
+`GetFalloutTurnsRemaining` as `PlotToolTip.lua` does. That turn does not move
+from one export to the next, so a plot crosses once when it is hit and once when
+it is clean. It is read in sight only; fog keeps the last reading until its time
+is up. The board writes it to `Tile::fallout_until`.
+
+Knowing is not enough. The passes that price a route avoid contaminated ground,
+but a unit with no route to walk stayed on it: a Builder holding its decision
+because a raider might reach the next tile, a garrison at its post. The last
+step of the unit pass now walks whoever is left standing there to clean ground
+(`advanced/leave_the_fallout.rs`).
+
+The host applies no Production to anything on contaminated ground, so a ruined
+City Center cannot be repaired until its fallout is gone: in 80 logged strikes
+the repair was first on offer after nine turns, or 19 for the larger device, and
+32 cities fell before that. A Builder or Military Engineer cleans the tile it
+stands on for one build charge (`UNITOPERATION_CLEAR_CONTAMINATION`). The engine
+has the action, the mod sends it, and the nearest one goes to each contaminated
+City Center of ours (`advanced/clean_the_city_center.rs`). One that is trapped
+and would not survive the turn cleans the ground under it.
+
+Replayed on 47 logged turns with the fallout put on the board, units that end
+the turn in it with 50 health or less drop from 46 to 18, and Builders among them
+from 12 to none.
+
+Not covered: the battle plan fortifies soldiers to hold a city without asking
+whether they survive the turn, which is most of those 18. The host walks Traders
+along their routes by itself. Contaminated
+districts and worked tiles are not cleaned, only City Centers. The Civilopedia
+also says units that can clean take less damage; how much is unknown, and the
+Builders in the logs lost the full 50.
+
 ## The "only in Civ VI" column, and what is actually left in it
 
 The audit's divergence count answers "is every number CIVVIS carries right?".
@@ -2008,6 +2052,27 @@ from a unit ten or more points stronger and lost 0.08 units a blow; it now
 takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
 seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
 live seat loses 6.7.
+
+## Tourism of a civilization's own (2026-12-23)
+
+Three civilizations' Tourism rules were in the shipped database and not in the
+engine. `src/game/tourism/leaders.rs` has them.
+
+| Trait | Rule | What the logged games showed |
+| --- | --- | --- |
+| France, `TRAIT_WONDER_DOUBLETOURISM` | a Wonder of any era pays double | the Great Library, four eras old when it was finished, added 12: twice 2 + 4 |
+| Tokugawa, `TOKUGAWA_TOURISM_DISTRICTS` | with Flight, 1 from every district within 6 tiles of the Capital | the shortfall was exactly the number of such districts on 54 of 63 turns between Flight and Computers; the other nine were off by 1 to 8 |
+| Tokugawa, `TOKUGAWA_NEGATIVE_INTERNATIONAL_TOURISM` | 25 less over a Trade Route, which cancels the ordinary 25 | from the database; no logged game separates it |
+| Canada, `TRAIT_TOURISM_INTO_FAVOR` | 1 Diplomatic Favor a turn for each whole 100 Tourism | the game lists it by name: exact on 51 of 51 turns with 100 Tourism or more, up to 7 for 727 |
+
+Tokugawa's districts are every one the host lists: City Centers, Wonders and
+pillaged districts pay like the rest. The host lists the site of a Wonder that
+was started and never finished as well, and the board does not keep those, so
+his Tourism still reads a few points low where he has some.
+
+Not modelled yet: Ludwig II's 2 Culture for each Wonder beside a district, with
+the same again as Tourism from Castles on (seen in a logged game, from the turn
+the Wonder is placed), and Kristina's automatic themes.
 
 ## Measured: England, Workshop of the World (2026-12-23)
 

@@ -3003,6 +3003,39 @@ in the first frame.
 `beta/lean_page_test.py` holds that no picture is painted on the sheet, that each
 is laid in its own place, how many are made in a frame, and what stands in.
 
+### A picture's art is in memory too (2026-12-23)
+
+As the globe turns its flags change size, and the bench below makes about one new
+picture a frame. The canvas a picture is painted on is in memory.
+The unit's icon and the plate, each tinted to its owner on a canvas of its own,
+were not: the graphics processor had them, and the browser fetched them back for
+every picture. Reading one whole flag took 4.8 to 7.4 ms, and painting it 0.2 to
+1.7. A plain fill, or the atlas itself (an image, so in memory), took 0.1.
+
+- The tinted icon and the plate are asked for with `willReadFrequently` as well
+  (`civ6UnitIconSprite`, `civ6UnitFlagPlate`). The same reading is then 0.2 to
+  0.3 ms. Drawn straight on the page, as a flag seen close is, they cost what they
+  did: 120 icons are +4.0 and +3.1 ms before, +3.7 and +2.9 after.
+- A new picture's pixels go to the overlay's texture as they are
+  (`pictureSheetLaid`). They were copied off the sheet, on the graphics
+  processor, and all of the sheet was copied again when the next was laid on it.
+  Up to 32 go one by one. The sheet still goes whole for more, or for more than
+  eight that have to be copied off it (cities and wonders, few and seldom new).
+
+200 units and 55 cities on a turning globe, 1280 by 720 at 1.25, graphics ms a frame
+over an empty page, each reading the mean of two turns in a run:
+
+| | before | after |
+|---|---|---|
+| flags and bars | +5.7, +6.2 | +2.3 |
+| the same with the names of cities | +8.3, +6.5 | +3.6, +3.5, +4.5 |
+| the same on a small computer | +7.5 | +3.5 |
+
+Standing still the first is +1.4 and the second +2.4 to +4.3. Sending the pixels alone,
+with the art left where it was, were worse than before: +9.5 for +6.2. Every arm
+ran at 57 frames a second or more, before and after, so this is room for the rest of
+the frame, not a rate that changed here.
+
 ## Tile yields are stamped (2026-12-23)
 
 With tile yields shown (Y, or the lens menu), every tile in view had its signs
