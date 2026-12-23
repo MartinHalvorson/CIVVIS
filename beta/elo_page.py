@@ -974,9 +974,47 @@ def table_of(game: dict) -> tuple[list[tuple[tuple, int]], tuple]:
     return [(us, 1), (them, int(game.get("rivals") or RIVALS))], us if game["won"] else them
 
 
+#: What the leaderboard's fit takes for granted of two players before it reads
+#: a game, as standard deviations in Elo (`kin`). `side` and `step` are left
+#: wide, so the games alone say how far our strategies stand from the AIs and
+#: how much a level is worth. The other four say how alike near relations are,
+#: and were set on the games of 2026-12-23: the likeliest values, each then
+#: widened until the games liked it 2 log-likelihood less, so that the
+#: margins err to the wide side (docs/ELO.md, "Levels climb in steps").
+KIN = {
+    "side": 1000.0,   # the AIs all together, and our strategies all together
+    "step": 500.0,    # one level of the AI's bonuses, the same for every level
+    "walk": 200.0,    # how far a single step may differ from the common one
+    "mod": 500.0,     # a mod from Civilization VI's own AI at the same levels
+    "own": 100.0,     # a mod at one level, from the steps of the ladder
+    "agent": 130.0,   # one strategy from the others
+}
+
+
+def kin(p_: tuple, q_: tuple) -> float:
+    """How much two players' ratings go together before any game is read: the
+    covariance of a ladder. An AI at a level (`level`, or a `mod` there) is
+    Prince and a step for each level over it, the steps alike and not the
+    same; a mod is that ladder moved by one amount of its own, and a little
+    more at each level; a strategy is one of a group, and with AI bonuses
+    (`cheat`) climbs the same steps."""
+    steps = lambda player: player[2] if player[0] == "agent" else player[-1] - BASELINE_LEVEL  # noqa: E731
+    a, b = steps(p_), steps(q_)
+    ours, theirs = p_[0] == "agent", q_[0] == "agent"
+    shared = KIN["step"] ** 2 * a * b + KIN["walk"] ** 2 * min(a, b)
+    if ours == theirs:
+        shared += KIN["side"] ** 2
+    if p_[:2] == q_[:2] and p_[0] != "level":
+        shared += KIN["agent" if ours else "mod"] ** 2
+    if p_ == q_ and p_[0] == "mod":
+        shared += KIN["own"] ** 2
+    return shared
+
+
 def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tuple,
                held: dict[tuple, float] | None = None,
-               apart: dict[tuple, float] | None = None) -> tuple[dict, list] | None:
+               apart: dict[tuple, float] | None = None,
+               alike=None) -> tuple[dict, list] | None:
     """Every player whose tables lead to `anchor`'s, rated together with
     `anchor` placed at `BASELINE`: each player's `(elo, 95% margin)`, and the
     tables the fit read. `None` when no table seats `anchor`. A table is its
@@ -998,6 +1036,12 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
     alone, taking held figures as exact). Whatever a table carries after its
     winner (`fit_verified`'s mark of a standing's later choices) is kept on
     the tables it returns.
+
+    `alike`, when given and nobody is held, takes the place of the imaginary
+    pair: `alike(p, q)` is how much two players' ratings go together before a
+    game is read (`kin`), so that what the games say of one says something of
+    its near relations. The pair knows none: it draws every player, Deity as
+    well as Prince, toward 1000, and leaves each to its own games.
 
     `apart`, when given and nobody is held, is filled with the standard error
     of the gap between each two players, `(p, q)`. It is not to be had from
@@ -1035,6 +1079,7 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
     if not symmetric:
         elo[anchor] = BASELINE
     curve: list[list[float]] = []
+    prior = [[float(alike(p, q)) for q in free] for p in free] if symmetric and alike else None
     for _ in range(100):
         slope = [0.0] * len(free)
         curve = [[0.0] * len(free) for _ in free]
@@ -1049,33 +1094,39 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
                 for j, (q_, _) in enumerate(groups):
                     if q_ in at:
                         curve[at[p_]][at[q_]] += ((share[i] if i == j else 0.0) - share[i] * share[j]) * LN * LN
-        for p_ in free:
-            q = 1 / (1 + strength(BASELINE - elo[p_]))
-            slope[at[p_]] += (1 - 2 * q) * LN
-            curve[at[p_]][at[p_]] += 2 * q * (1 - q) * LN * LN
-        step = solved(curve, slope)
+        if prior:
+            # Newton on the games and the prior together, in the form that
+            # never inverts the prior: (1 + KH) x = K(Hx + g).
+            now = [elo[p_] - BASELINE for p_ in free]
+            pull = [slope[i] + sum(h * x for h, x in zip(row, now)) for i, row in enumerate(curve)]
+            curve = [[(1.0 if i == j else 0.0) + sum(k * h[j] for k, h in zip(row, curve)) for j in range(len(free))]
+                     for i, row in enumerate(prior)]
+            step = [x - y for x, y in zip(solved(curve, [sum(k * g for k, g in zip(row, pull)) for row in prior]), now)]
+            largest = max((abs(s) for s in step), default=0)
+            step = [s * min(1.0, 400.0 / largest) if largest else s for s in step]
+        else:
+            for p_ in free:
+                q = 1 / (1 + strength(BASELINE - elo[p_]))
+                slope[at[p_]] += (1 - 2 * q) * LN
+                curve[at[p_]][at[p_]] += 2 * q * (1 - q) * LN * LN
+            step = solved(curve, slope)
         for p_ in free:
             elo[p_] += max(-400.0, min(400.0, step[at[p_]]))
         if max((abs(s) for s in step), default=0) < 1e-6:
             break
     if symmetric:
-        a_idx = at[anchor]
+        # How the ratings' errors go together: the inverse of the curvature,
+        # which with a prior is (1 + KH)^-1 K. A margin is of the distance to
+        # `anchor`, whose own error is in it.
+        spread = [solved(curve, [row[j] for row in prior] if prior else [1.0 if i == j else 0.0 for i in range(len(free))])
+                  for j in range(len(free))]
+        gap = lambda p_, q_: math.sqrt(max(  # noqa: E731
+            spread[at[p_]][at[p_]] + spread[at[q_]][at[q_]] - 2.0 * spread[at[p_]][at[q_]], 0.0))
         shift = BASELINE - elo[anchor]
-        inv_anchor = solved(curve, [1.0 if i == a_idx else 0.0 for i in range(len(free))])
-        ratings = {}
-        for p_ in free:
-            if p_ == anchor:
-                ratings[anchor] = (BASELINE, 0.0)
-                continue
-            p_idx = at[p_]
-            inv_p = solved(curve, [1.0 if i == p_idx else 0.0 for i in range(len(free))])
-            var_diff = inv_p[p_idx] + inv_anchor[a_idx] - 2.0 * inv_p[a_idx]
-            ratings[p_] = (elo[p_] + shift, MARGIN_Z * math.sqrt(max(var_diff, 0.0)))
+        ratings = {p_: (elo[p_] + shift, MARGIN_Z * gap(p_, anchor)) for p_ in free}
+        ratings[anchor] = (BASELINE, 0.0)
         if apart is not None:
-            spread = [solved(curve, [1.0 if i == j else 0.0 for i in range(len(free))]) for j in range(len(free))]
-            for p_, i in at.items():
-                for q_, j in at.items():
-                    apart[p_, q_] = math.sqrt(max(spread[i][i] + spread[j][j] - 2.0 * spread[i][j], 0.0))
+            apart.update({(p_, q_): gap(p_, q_) for p_ in free for q_ in free})
     else:
         spread = [solved(curve, [1.0 if i == j else 0.0 for i in range(len(free))])[j] for j in range(len(free))]
         ratings = {p_: (elo[p_], MARGIN_Z * math.sqrt(max(spread[at[p_]], 0.0))) for p_ in free}
@@ -1129,7 +1180,7 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
     marked = [(*table_of(g), bool(g.get("stage"))) for g in games]
     people = lambda groups: any(p_[0] in PEOPLE for p_, _ in groups)  # noqa: E731
     apart: dict[tuple, float] = {}
-    fitted = fit_tables([table for table in marked if not people(table[0])], anchor, apart=apart)
+    fitted = fit_tables([table for table in marked if not people(table[0])], anchor, apart=apart, alike=kin)
     ratings, read = fitted if fitted is not None else ({anchor: (BASELINE, 0.0)}, [])
     # A standing's later choices (`official_games`) are in the fit and in
     # nobody's games or wins: its first table is the game.
