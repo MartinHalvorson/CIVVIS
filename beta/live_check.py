@@ -48,6 +48,13 @@ there for a year. The Worker's tests hold the Worker to that
 (`beta/worker_test.py`); this holds the site to it, with Cloudflare in
 front.
 
+Then for every page of a lane that says its pages are packed ahead
+(`page_copies` in build.json), reading brotli. Each has to be the lane's own
+page once decoded, and no longer than the copy that was uploaded: Cloudflare
+packs a page again as it passes, a quarter larger, unless the answer says
+`no-transform` (the note at `PAGE_COPY` in `beta/_worker.js`), and nothing
+but the length of what arrives shows which it did. Either is a warning.
+
 It waits first for the site to show the builds this run made
 (`build.json`, each lane's): a deployment takes a few seconds to be the one
 that answers.
@@ -155,6 +162,8 @@ NOT_THE_ENGINE = "The live site does not serve the engine that was built"
 NOT_THE_FILE = "The live site does not serve a file that was built"
 KEPT_WRONGLY = "The live site tells a browser to keep a file that is not the one asked for"
 NOT_KEPT = "A file the live site serves is not kept as it should be"
+NOT_THE_PAGE = "The live site does not serve a page as it was built"
+PACKED_AGAIN = "A page of the live site arrives larger than the copy it was sent from"
 
 
 class Unlearned(Exception):
@@ -445,6 +454,35 @@ def judged_other(what: str, answer: Tuple[int, dict, bytes]) -> Tuple[str, str]:
     return "right", f"{what}: a version this lane does not hold, sent for no cache"
 
 
+def pages_of(site: Path, where: str) -> List[Tuple[str, bytes, int]]:
+    """The pages of a lane that are packed ahead: each one's address in the
+    site, its bytes, and how many its copy is. None of a lane that does not
+    say it has the copies."""
+    lane = site / where if where else site
+    stamp = json.loads((lane / "build.json").read_text(encoding="utf-8"))
+    if stamp.get("page_copies") is not True:
+        return []
+    at = f"/{where}/" if where else "/"
+    names = ["", *(f"{page}/" for page in stamp.get("pages") or [])]
+    return [(at + name, (lane / name / "index.html").read_bytes(), (lane / name / "index.html.br").stat().st_size)
+            for name in names if (lane / name / "index.html.br").is_file()]
+
+
+def judged_page(what: str, answer: Tuple[int, dict, bytes], page: bytes, packed: int,
+                decode_brotli: Callable[[bytes], Optional[bytes]]) -> Tuple[str, str]:
+    """What an answer at a page's address came to: "right", "unlearned",
+    "other" for a page that is not the lane's, or "again" for one packed
+    again on its way here."""
+    bytes_of, bad, unknown = sent(what, answer, decode_brotli, "the page")
+    if unknown:
+        return "unlearned", unknown
+    if bad or bytes_of != page:
+        return "other", bad or f"{what}: not the page that was uploaded ({len(bytes_of or b''):,} bytes where it is {len(page):,})"
+    if len(answer[2]) > packed:
+        return "again", f"{what}: {len(answer[2]):,} bytes sent, where the copy uploaded is {packed:,}"
+    return "right", f"{what}: the page, as it was packed ({len(answer[2]):,} bytes sent)"
+
+
 def not_held(lane: dict, holds: dict) -> Optional[Tuple[str, str]]:
     """An address of the lane and a version of it the lane does not hold, to
     ask what an answer that is not the version asked for is told. The
@@ -607,6 +645,37 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                                   f"that was not ({line[len(what) + 2:]})")
                     line_again = f"{what}: {line_again}"
                 put(again, line_again, version)
+        # The pages that are packed ahead. One that is not the lane's is asked
+        # for again after a pause, as the files are.
+        asks: List[Tuple[str, bytes, int]] = []
+        for lane in lanes:
+            try:
+                asks += pages_of(site, lane["at"].lstrip("/"))
+            except Exception as fault:
+                unlearned.append(f"{lane['at'] or '/'}: the tree's copies of its pages could not be read ({said(fault)})")
+        for last in (False, True):
+            others = []
+            for address, page, packed in asks:
+                what = f"{address} asked for br"
+                if clock() >= until:
+                    unlearned.append(f"{what}: not asked: the check had used its {budget:.0f} s")
+                    continue
+                try:
+                    kind, line = judged_page(what, asked(fetcher, base + address, "br", pause=pause, sleep=sleep), page, packed,
+                                             decode_brotli)
+                except Exception as fault:
+                    kind, line = "unlearned", str(fault) if isinstance(fault, Unlearned) else f"{what}: could not be judged ({said(fault)})"
+                if kind == "right":
+                    right.append(line)
+                elif kind == "other" and not last:
+                    others.append((address, page, packed))
+                else:
+                    under = {"other": NOT_THE_PAGE, "again": PACKED_AGAIN}.get(kind)
+                    unlearned.append(Said(line, under) if under else line)
+            asks = others
+            if not asks:
+                break
+            sleep(confirm)
     if wrong:
         # A deployment that came after this run's, while it was being asked,
         # is not this run's fault.

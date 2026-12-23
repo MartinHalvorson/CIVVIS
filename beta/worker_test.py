@@ -252,6 +252,29 @@ const listingEnv = (listed, simulator = {}) => ({
   },
 });
 
+// A deployment whose lanes have their pages packed ahead, where `packed`
+// says so of the lane ("" and "/test"), as `page_copies` in its build.json
+// does. Every address is answered, an `index.html.br` too: a lane that does
+// not say it has copies is answered with an earlier deployment's.
+const packedEnv = (packed) => ({
+  ASSETS: {
+    fetch: (request) => {
+      const path = new URL(request.url).pathname;
+      if (path in laneBuilds) {
+        const lane = path.slice(0, -"/build.json".length);
+        return new Response(JSON.stringify({
+          short: laneBuilds[path], built_at: laneBuilt[path], pages: ["home", "charts/general"], page_copies: packed[lane],
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      const copy = path.endsWith(".br");
+      return new Response("asset:" + path, {
+        status: 200,
+        headers: copy ? { "Content-Type": "application/octet-stream", ETag: '"the copy"' } : { "Content-Type": "text/html" },
+      });
+    },
+  },
+});
+
 // What a deployment says it holds, by version: each lane's `versions.json`
 // (beta/held_versions.py). Every stand-in above holds these files, each at
 // `__HELD__`, unless a check says what its lanes hold: `held` is the list
@@ -290,7 +313,7 @@ const sayingWhatItHolds = (chosen, held, count) => {
 // list of addresses, asked in turn):
 // what comes back is the last answer, with `lists`, how many times the
 // deployment was asked for a list of what it holds.
-window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, listed, simulator, ask, linked, deployed, bare, retained, held, again = 0, then }) => {
+window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, packed, listed, simulator, ask, linked, deployed, bare, retained, held, again = 0, then }) => {
   const init = { method, redirect: "manual" };
   if (body) init.body = new URLSearchParams(body);
   if (json !== undefined) init.body = JSON.stringify(json);
@@ -302,7 +325,7 @@ window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, 
   };
   const count = { lists: 0 };
   const deployment = sayingWhatItHolds(
-    { ...env, ...(compressed ? compressedEnv : {}), ...(listed ? listingEnv(listed, simulator) : {}),
+    { ...env, ...(compressed ? compressedEnv : {}), ...(packed ? packedEnv(packed) : {}), ...(listed ? listingEnv(listed, simulator) : {}),
       ...(linked ? linkedEnv : {}), ...(deployed ? deployedEnv(deployed, bare, retained || []) : {}), ...(overrides || {}) },
     held, count,
   );
@@ -651,20 +674,58 @@ def main(argv: list[str] | None = None) -> int:
             check(problems, f"{other} is no file of the bank and looks for no copy",
                   unbanked["body"] == "asset:" + other and unbanked["contentEncoding"] is None,
                   f"got {unbanked['body']!r} {unbanked['contentEncoding']!r}")
-        # The edge re-encodes every HTML response whatever the Worker sends,
-        # so the page is left to it (publish.sh prices it at brotli 4).
+        # A page is sent packed ahead only from a lane that says it has the
+        # copies. This deployment says nothing and would answer for one.
         for door in ("/", "/test/", "/test/index.html"):
             page = hit(path=door + "?mode=play", accepts="br", compressed=True)
-            check(problems, f"{door} looks for no copy",
+            check(problems, f"{door} looks for no copy in a lane that does not say it has them",
                   page["body"] == "asset:" + door and page["contentEncoding"] is None,
                   f"got {page['body']!r} {page['contentEncoding']!r}")
             check(problems, f"{door} is still revalidated on every visit",
                   "must-revalidate" in (page["cacheControl"] or ""), f"got {page['cacheControl']!r}")
+        both = {"": True, "/test": True}
+        for door in ("/", "/test/", "/home/", "/test/home/", "/charts/general/", "/test/charts/general/"):
+            plain = hit(path=door, packed=both)
+            page = hit(path=door, accepts="gzip, br", packed=both)
+            check(problems, f"{door} is sent from its copy, which nothing on the way may pack again",
+                  page["status"] == 200 and page["body"] == f"asset:{door}index.html.br"
+                  and page["contentEncoding"] == "br" and page["vary"] == "Accept-Encoding"
+                  and page["contentType"] == "text/html; charset=utf-8"
+                  and page["cacheControl"] == "public, max-age=0, must-revalidate, no-transform",
+                  f"got {page['status']} {page['body']!r} {page['contentEncoding']!r} {page['vary']!r} "
+                  f"{page['contentType']!r} {page['cacheControl']!r}")
+            check(problems, f"{door} says of itself what the page does: its build, its link and its lane",
+                  bool(page["etag"]) and page["link"] == "</>; rel=preconnect"
+                  and all(page[said] == plain[said] for said in ("etag", "lastModified", "robots")),
+                  f"got {page['etag']!r} {page['lastModified']!r} {page['link']!r} {page['robots']!r}")
+            again = hit(path=door, accepts="gzip, br", packed=both, ask={"If-None-Match": page["etag"]})
+            check(problems, f"{door} asked for again is a 304 and no download",
+                  again["status"] == 304 and again["body"] == "" and again["contentEncoding"] is None,
+                  f"got {again['status']} {again['body']!r} {again['contentEncoding']!r}")
+            for reads in ("gzip", None):
+                other = hit(path=door, accepts=reads, packed=both)
+                check(problems, f"{door} is the page itself to what reads {reads or 'no encoding'}",
+                      other["body"] == "asset:" + door and other["contentEncoding"] is None
+                      and "no-transform" not in other["cacheControl"],
+                      f"got {other['body']!r} {other['contentEncoding']!r} {other['cacheControl']!r}")
+            asked_about = hit(path=door, method="HEAD", accepts="br", packed=both)
+            check(problems, f"{door} asked about and not for (HEAD) is not sent the copy",
+                  asked_about["contentEncoding"] is None, f"got {asked_about['contentEncoding']!r}")
+        none = hit(path="/test/charts/nope/", accepts="br", packed=both)
+        check(problems, "an address the lane has no page at is the 404 page, and no copy of one",
+              none["status"] == 404 and none["contentEncoding"] is None, f"got {none['status']} {none['body']!r}")
+        # Pages goes on answering for a file a deployment has dropped, so a
+        # lane built with no brotli would be sent an earlier build's page.
+        for lane, other in (("", "/test"), ("/test", "")):
+            page = hit(path=f"{lane}/home/", accepts="br", packed={lane: False, other: True})
+            check(problems, f"{lane}/home/ is the page itself from a build with no copies, whatever the other lane has",
+                  page["body"] == f"asset:{lane}/home/" and page["contentEncoding"] is None,
+                  f"got {page['body']!r} {page['contentEncoding']!r}")
         art = hit(path="/test/assets/civ6-unit-flags.webp" + V, accepts="br", compressed=True)
         check(problems, "images, already compressed, look for no copy",
               art["body"] == "asset:/test/assets/civ6-unit-flags.webp", f"got {art['body']!r}")
         landing = hit(path="/home/", accepts="br", compressed=True)
-        check(problems, "nor does a page outside the game",
+        check(problems, "nor does a page outside the game, in a lane that does not say",
               landing["body"] == "asset:/home/", f"got {landing['body']!r}")
         root = hit(path="/civvis.wasm" + V, accepts="br", compressed=True)
         check(problems, "the front page serves its own copy",

@@ -681,6 +681,28 @@ class Lanes(unittest.TestCase):
                 self.assertEqual(len(made), 1, made)
                 self.assertTrue(made[0].startswith("-q 11 --lgwin=24 "), made[0])
 
+    def test_every_page_has_its_copy_and_the_lane_says_so(self):
+        # `_worker.js` sends a page's copy only from a lane that says it has
+        # them, so a lane built without brotli says that it does not.
+        lane, done, calls = self.with_brotli("lane-page-copies")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        build = json.loads(self.read(lane, "build.json"))
+        self.assertIs(build["page_copies"], True)
+        self.assertTrue(build["pages"])
+        for page in ["", *(f"{page}/" for page in build["pages"])]:
+            with self.subTest(page=page):
+                # As the page went out: minified, versioned and filled.
+                self.assertEqual((lane / f"{page}index.html.br").read_bytes(), (lane / f"{page}index.html").read_bytes())
+                self.assertEqual(len([call for call in calls if call.endswith(f"/lane-page-copies/{page}index.html")]), 1)
+        listed = json.loads(self.read(lane, "versions.json"))
+        self.assertFalse([name for name in listed if name.endswith(".br")])
+
+    def test_a_lane_built_without_brotli_says_it_has_no_page_copies(self):
+        if shutil.which("brotli", path=self.env["PATH"]):
+            self.skipTest("this machine has a brotli")
+        self.assertIs(json.loads(self.read(self.test, "build.json"))["page_copies"], False)
+        self.assertFalse(list(self.test.rglob("index.html.br")))
+
     def test_an_engine_that_cannot_be_compressed_stops_the_publish(self):
         # `_worker.js` answers every request for the engine from its copies,
         # and the engine itself is left out of the upload.
