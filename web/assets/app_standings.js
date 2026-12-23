@@ -482,12 +482,10 @@ function setTextIfChanged(el, text, title) {
 // Text node's last fitted value in a WeakMap (seeded by `patchHudChildren`
 // before its first write) so the observer needs no `characterDataOldValue`.
 const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .victory-entry, [data-live-time], .diplomacy-rank, .diplomacy-elo-value, .diplomacy-elo-delta-value, .diplomacy-expected span";
-const TABULAR_HUD_NUMBER = /^[\s+\-\u2212]?\d[\d.,:/% ]*$/;
 const tabularHudLastValue = new WeakMap();
 function hudTextSameTabularShape(prev, next) {
   if (typeof prev !== "string" || typeof next !== "string") return false;
   if (next === prev) return true;
-  if (!TABULAR_HUD_NUMBER.test(prev) || !TABULAR_HUD_NUMBER.test(next)) return false;
   return prev.replace(/\d/g, "0") === next.replace(/\d/g, "0");
 }
 function noteHudTextBeforeWrite(node) {
@@ -511,6 +509,63 @@ function hudNumericTickKeepsShape(record) {
 function hudOutsideTheFitter(record) {
   const target = record.target;
   return Boolean((target?.closest ? target : target?.parentElement)?.closest?.(".victory-ribbon, .reason-list, .event-list"));
+}
+
+// ★★★ A SIZE THE STANDINGS HAVE HELD IS NOT MEASURED AGAIN. A cell's room is its
+// column's, so a figure that gains a digit, or two rows that change places, ask
+// for a size some cell of that column has had: 84 of 100 fits over a game
+// (2026-12-23), each of three layouts of the page. Kept for as long as the
+// panel's own size and tracks are (`responsiveTypeRootEpoch`); a page that comes
+// to rest is still fitted from nothing (`settleResponsiveType`).
+const hudFitsKnown = new WeakMap();
+function hudFitsOf(root) {
+  const epoch = responsiveTypeRootEpoch.get(root) || 0;
+  let known = hudFitsKnown.get(root);
+  if (known?.epoch !== epoch) hudFitsKnown.set(root, known = {epoch, fits:new Map(), columns:new Map()});
+  return known;
+}
+function hudFitPlace(element, root) {
+  // All the cell says, for the marks beside a name take their room from it.
+  const cell = root?.id === "playerhud" ? element.closest("[data-hud-col]") : null;
+  if (!cell) return null;
+  let place = `${element.textContent}|${cell.textContent}|${element.className}`.replace(/\d/g, "0");
+  for (let up = element.parentElement; up && up !== root; up = up.parentElement)
+    place += `|${up.className}|${up.dataset.hudCol || ""}`;
+  return place;
+}
+// A column fitted `together` has the size of its tightest cell: that size holds
+// for as long as the column holds the same cells, in whichever rows. Listed
+// once a pass (`fitResponsiveType` clears it): no cell's words change within one.
+const hudColumnsThisPass = new Map();
+function hudColumnCells(rule, root, targets) {
+  let cells = hudColumnsThisPass.get(rule);
+  if (cells === undefined) {
+    const places = [];
+    for (const [element, its] of targets) if (its === rule) places.push(hudFitPlace(element, root));
+    hudColumnsThisPass.set(rule, cells = places.sort().join("\n"));
+  }
+  return cells;
+}
+function rememberHudFit(element, fit, root, targets) {
+  const place = hudFitPlace(element, root);
+  if (place === null) return;
+  const known = hudFitsOf(root);
+  let fits = known.fits.get(fit.rule);
+  if (!fits) known.fits.set(fit.rule, fits = new Map());
+  fits.set(place, {css:fit.css, clipped:fit.clipped, box:fit.box});
+  if (fit.rule.together) known.columns.set(fit.rule, hudColumnCells(fit.rule, root, targets));
+}
+function recallHudFit(element, rule, root, targets) {
+  const place = hudFitPlace(element, root);
+  if (place === null) return false;
+  const known = hudFitsOf(root), fit = known.fits.get(rule)?.get(place);
+  if (!fit || (rule.together && known.columns.get(rule) !== hudColumnCells(rule, root, targets))) return false;
+  if (element.style.fontSize !== fit.css) element.style.fontSize = fit.css;
+  if (fit.clipped) element.dataset.fitClipped = "true";
+  else if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
+  responsiveTypeFits.set(element, {rule, text:element.textContent, look:element.className,
+                                   css:element.style.fontSize, clipped:fit.clipped, box:fit.box, epoch:known.epoch});
+  return true;
 }
 
 // A paused poll that returns the exact same unchanged world snapshot owes no

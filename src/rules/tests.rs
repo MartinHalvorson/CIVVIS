@@ -421,10 +421,39 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // in place of an invented +1 a city.
     // 2026-12-23: ten Scientists take the named technologies and era windows of
     // their shipped actions, and Omar Khayyam gives up Hypatia's Library.
+    // The Spy has no PrereqCivic in Units.xml. Diplomatic Service
+    // and the Intelligence Agency can each provide a slot.
+    // 2026-12-23: 31 Great People join the roster, and eleven Merchants,
+    // Generals, Admirals and Scientists give what they ship instead of a
+    // substitute.
+    // 2026-12-23: the thirty Civilization VI civilizations that carried an
+    // invented flat yield in every city no longer do.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:6d362132e1f4136e"
+        "fnv1a64:8b3b6c8b50b2ad65"
     );
+}
+
+/// No Civilization VI civilization or leader pays a flat yield in every city.
+///
+/// The shipped `TraitModifiers` rows have no `MODIFIER_PLAYER_CITIES_*` effect
+/// that adds a fixed yield to each city, and the live host paid none in the
+/// second cities of 22 affected civilizations (346 six-player games since
+/// 2026-12-11). Thirty of the fifty carried one here, so a simulated Poland or
+/// Inca made one more Production a city than the real one.
+#[test]
+fn no_civ6_civilization_pays_a_flat_yield_in_every_city() {
+    let rules = Rules::shipped();
+    for civ in crate::game::CIV6_LEADER_POOL {
+        for yields in ["food", "production", "gold", "science", "culture", "faith"] {
+            assert!(
+                !rules.civs[civ]
+                    .effects
+                    .contains_key(format!("city_{yields}").as_str()),
+                "{civ} pays a flat city_{yields}"
+            );
+        }
+    }
 }
 
 #[test]

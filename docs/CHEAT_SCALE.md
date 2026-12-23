@@ -223,7 +223,7 @@ also join each other's wars):
 | Part | Set from |
 | --- | --- |
 | Army: a chair short of the live army upgrades, buys and trains soldiers (`rival_army`) | the live rivals' mean army by turn, 33 games |
-| Assaults on our cities (`RHAI_RATES`) | 35 live games; odds x2.5, so that as many strikes land as live |
+| Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×2.5 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
 | Joint wars: 35% to join a war just opened on us (`JOINS`) | 1.48 rivals at war with us on a live war turn, 1.15 before |
 | +3 Combat Strength | RHAI's extra level of Diplomatic Visibility |
@@ -249,9 +249,33 @@ of 12-20..22 against RHAI v5.222:
 Seeds 905531000+ (tuned) and 905541000+ (fresh). The live sample is small: its
 64% is good to about 8 points either way.
 
-Still off: the chairs hold about half as many cities as live rivals from turn 50
-and make over half again as much Science, sail no ships at our cities (22% of
-the live strikes on them), and win too late.
+The chairs hold about half as many cities as live rivals from turn 50,
+make over half again as much Science and win too late. **Ships account for
+too few of their attacks on cities.** Use this field with care
+when judging coastal settlements, fleets or garrisons.
+
+Count each attack by another major on one of our city centers, including
+repeat shots. Through turn 100 the 35 live games had 12.9 attacks per game
+by land and air combined. The two simulator samples had 25.9 and 31.8. All three
+samples used six players, Small Continents and Online speed at Deity.
+
+| Sample | Naval attacks / all attacks through turn 100 | Games with one by turn 100 | Naval attacks / all attacks over the game |
+| --- | ---: | ---: | ---: |
+| Live RHAI v5, Dec 20–22 | 122 / 574 | 17 / 35 | 434 / 1,226 |
+| Religion, Diplomacy off, seeds 87427000–29 | 19 / 796 | 2 / 30 | 19 / 1,187 |
+| Science, Diplomacy and Religion off, seeds 87362000–29 | 23 / 978 | 5 / 30 | 44 / 1,665 |
+
+The two simulator samples use different maps and victory settings. Their
+counts describe the field and do not estimate the effect of a target.
+The full-game totals also depend on when a game ends.
+
+In the measured seat's `chair_tactics`, sum both elements of each
+`naval share of city strikes` pair across games before dividing. The first
+counts attacks by sea units and the second counts attacks with a known
+domain. The keys ending in `through turn 60` and `through turn 100` include
+the named turn. Check `city strikes with known domain` for coverage. A unit
+created and lost within one turn can leave only its ID in the log. The
+older land-unit measures still use their own visibility and war filters.
 
 ### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
 

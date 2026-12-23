@@ -288,6 +288,25 @@ It makes a field that was already too easy with the Diplomatic victory open a
 little easier. Read a gene there by the turn we win, not by wins: in the live
 games a rival had won 15% of the time by t153, 45% by t177 and 87% by t193.
 
+**The chairs ask for Religious Settlements first since 2026-12-23**
+(`AdvancedAi::oldguard_rival_chair`), as RHAI does. That pantheon gives a free
+Settler. Our seat asks for it first everywhere, and the old chairs asked for
+Divine Spark, so it was ours for nothing:
+
+| Religious Settlements | Our seat | A rival, median turn |
+|---|---|---|
+| Live Deity, 2026-12-11..22 | 6 of 103 | t9 |
+| `oldguard`, before | 56 of 60 | |
+| `oldguard`, after | 4 of 60 | t9 |
+| `rhai-5` and `rhai-5-live`, unchanged | 3 of 60 each | t8 |
+
+On 120 fresh paired Deity maps a lane, our seat now holds 0.40 (Religion) and
+0.58 (Science) fewer cities at t40, and makes 2.3 and 3.9 less Production. Its
+wins do not move clearly (38 to 44, z 1.1, and 108 to 103, z -1.2). Rows from
+before and after are not comparable. In every simulated field the chairs also
+take Fertility Rites early, and our seat is left with God of the Sea; live, it
+gets Fertility Rites and its free Builder in 76 of 103 games.
+
 **War is what costs the seat its games here.** On Science seats with Diplomatic
 closed it wins 26% with no war pace (77 of 300), 14% at pace 100 (28 of 200), 11% at 200,
 6% at 500. A gene that only pays in peace reads well on the standard screen and
