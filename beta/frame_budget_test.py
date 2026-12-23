@@ -3246,6 +3246,60 @@ console.log(JSON.stringify(out));
             self.assertNotIn(".clip(\"evenodd\")", sky)
 
 
+class TheTileOverAnEdge(unittest.TestCase):
+    def test_the_grid_finds_the_tile_the_key_finds_in_every_kind_of_world(self):
+        said = node("""
+let MOBIUS_H = 0, MOBIUS_W = 0, state = null, TMAP = new Map(), indexedTiles = null, planet = false;
+let FLAT_MAP_WRAP_X = true, FLAT_MAP_WRAP_Y = false;
+const planetMap = () => planet, key = p => p[0] + "," + p[1];
+const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+""" + "\n}\n".join([function("app.js", name) for name in (
+            "worldWrapsX", "mapWrapsX", "mapWrapsY", "offsetColumn", "canonicalOffsetPos", "canonPos")])
+            + "\n}\nlet tileGrid = null;\n" + function("app.js", "nbrTile") + "\n}\n"
+            + function("app_palette.js", "tilesByCell") + """
+}
+const world = (width, height, wrap_x, known) => {
+  const tiles = [];
+  for (let row = 0; row < height; row++) for (let col = 0; col < width; col++)
+    if (known(col, row)) tiles.push({pos: [col - Math.floor(row / 2), row]});
+  state = {map: {width, height, wrap_x, tiles}};
+  indexedTiles = tiles; TMAP = new Map(tiles.map(tile => [key(tile.pos), tile]));
+};
+let asked = 0, wrong = 0, found = 0;
+const compare = () => {
+  for (let row = -2; row < state.map.height + 2; row++) for (let q = -9; q < state.map.width + 3; q++)
+    for (const d of [...DIRS, [2, -1], [-3, 2]]) {
+      const old = TMAP.get(key(canonPos([q + d[0], row + d[1]]))), now = nbrTile([q, row], d);
+      asked++; if (old) found++; if (old !== now) wrong++;
+    }
+};
+for (const wraps of [true, false]) for (const across of [true, false]) for (const down of [true, false])
+  for (const known of [() => true, (col, row) => (col * 7 + row * 5) % 3 > 0]) for (const round of [true, false]) {
+    FLAT_MAP_WRAP_X = across; FLAT_MAP_WRAP_Y = down; planet = round;
+    world(11, 8, wraps, known); compare();
+  }
+const everyWorld = {asked, wrong, found: found > 1000};
+// A turn gives a changed tile a new object, in the same index: the grid has to follow.
+planet = false; FLAT_MAP_WRAP_X = true; FLAT_MAP_WRAP_Y = false; world(11, 8, true, () => true); compare();
+const next = [...indexedTiles], at = next[20].pos;
+next[20] = {pos: at, road: 1}; TMAP.set(key(at), next[20]);
+indexedTiles = next; state = {map: {...state.map, tiles: next}};
+const followed = nbrTile([at[0] - 1, at[1]], DIRS[0]) === next[20];
+// A switch in the display settings counts from the next question.
+const over = nbrTile([10, 0], DIRS[0]); FLAT_MAP_WRAP_X = false; const wall = nbrTile([10, 0], DIRS[0]) === undefined;
+// A tile off the sheet has no cell, so that world is asked by key.
+indexedTiles = [...next, {pos: [40, 2]}]; TMAP.set("40,2", indexedTiles.at(-1)); state = {map: {...state.map, tiles: indexedTiles}};
+const strayed = nbrTile([39, 2], DIRS[0]) === indexedTiles.at(-1) && tileGrid.cells === null;
+console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, strayed}));
+""")
+        self.assertGreater(said["everyWorld"]["asked"], 20000)
+        self.assertTrue(said["everyWorld"]["found"])
+        self.assertEqual((said["everyWorld"]["wrong"], said["wrong"]), (0, 0))
+        self.assertTrue(said["followed"])
+        self.assertEqual((said["over"], said["wall"]), ([0, 0], True))
+        self.assertTrue(said["strayed"])
+
+
 class HandOnTheCamera(unittest.TestCase):
     """While a hand moves the globe its pictures come before the next turn.
 

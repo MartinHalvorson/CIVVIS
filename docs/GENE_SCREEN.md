@@ -3151,7 +3151,8 @@ lane's seats, wins, win share and the victories those wins came by
 `civvis` is the unassigned seat that picks its own. Once a victory mask
 closed a lane in some game, the report also records the same figures within
 each mask (`by_mask_target`). The Tournaments page shows the newest report's
-table ("Who wins, by the lane a seat was dealt", `beta/self_play_page.py`).
+table ("Who wins, by the victory a seat aims for", `beta/self_play_page.py`),
+a column for each mask.
 
 Over the 125,000 seats of the 12-08 to 12-11 batches, against 16.7% by
 symmetry, the lanes won:
