@@ -2004,7 +2004,7 @@ impl Game {
         let mut film_studio_bonus = 0.0;
         let housed_works = self.housed_great_works(pid);
         let player = &self.players[pid];
-        let housed_pieces = if player.great_work_pieces.len() >= 3 {
+        let housed_pieces = if !player.great_work_pieces.is_empty() {
             Some(self.housed_great_work_pieces(pid))
         } else {
             None
@@ -2106,16 +2106,13 @@ impl Game {
                     }
                     if let Some(housed_pieces) = housed_pieces.as_ref() {
                         if let Some(pieces) = housed_pieces.get(&city.id) {
-                            if pieces.len() >= 3 {
-                                let (_, _, theming_tourism) =
-                                    self.city_theming(pid, city.id, pieces.as_slice());
-                                Self::add_tourism_source(
-                                    &mut tourism,
-                                    &mut by_tile,
-                                    city.pos,
-                                    theming_tourism,
-                                );
-                            }
+                            Self::add_tourism_source(
+                                &mut tourism,
+                                &mut by_tile,
+                                city.pos,
+                                self.great_work_extras(pid, city.id, pieces.as_slice())
+                                    .tourism,
+                            );
                         }
                     }
                     if !housed_works.is_empty() {
@@ -2574,11 +2571,12 @@ impl Game {
             .counters
             .entry(format!("great_work:{kind}"))
             .or_insert(0) += 1;
-        self.players[pid].great_work_pieces.push(GreatWorkPiece {
-            kind: kind.to_string(),
-            era,
-            creator: creator.to_string(),
-        });
+        let pieces = &mut self.players[pid].great_work_pieces;
+        let earlier = pieces
+            .iter()
+            .filter(|piece| piece.kind == kind && piece.creator == creator)
+            .count();
+        pieces.push(GreatWorkPiece::new(kind, era, creator, earlier));
     }
 
     /// The pieces each city houses: the counted distribution decides how
@@ -2678,71 +2676,6 @@ impl Game {
             }
         }
         out
-    }
-
-    /// Themed buildings in one city under the shipped predicates - an Art
-    /// Museum wants three works of art from the same era by three different
-    /// artists, an Archaeological Museum three artifacts from one era - and
-    /// the bonus Culture and Tourism the themed trio earns (+100%).
-    pub(super) fn city_theming(
-        &self,
-        pid: usize,
-        cid: u32,
-        pieces: &[GreatWorkPiece],
-    ) -> (usize, f64, f64) {
-        if pieces.len() < 3 {
-            return (0, 0.0, 0.0);
-        }
-        let names = TourismNames::get();
-        let city = &self.cities[&cid];
-        let mut themed = 0;
-        let mut culture = 0.0;
-        let mut tourism = 0.0;
-        let has_themed_trio = |match_art: bool| -> bool {
-            for (i, first) in pieces.iter().enumerate() {
-                let ok_first = if match_art {
-                    matches!(first.kind.as_str(), "art" | "religious_art")
-                } else {
-                    first.kind == "artifact"
-                };
-                if !ok_first {
-                    continue;
-                }
-                let era = first.era;
-                let mut distinct = [first.creator.as_str(), "", ""];
-                let mut distinct_len = 1usize;
-                for other in &pieces[i + 1..] {
-                    let ok_other = if match_art {
-                        matches!(other.kind.as_str(), "art" | "religious_art")
-                    } else {
-                        other.kind == "artifact"
-                    };
-                    if !ok_other || other.era != era {
-                        continue;
-                    }
-                    let creator = other.creator.as_str();
-                    if !distinct[..distinct_len].contains(&creator) {
-                        distinct[distinct_len] = creator;
-                        distinct_len += 1;
-                        if distinct_len == 3 {
-                            return true;
-                        }
-                    }
-                }
-            }
-            false
-        };
-        if city.buildings.contains(&names.art_museum) && has_themed_trio(true) {
-            themed += 1;
-            culture += 9.0; // three works of art at 3 Culture each
-            tourism += 3.0 * self.great_work_tourism(pid, "art");
-        }
-        if city.buildings.contains(&names.archaeological_museum) && has_themed_trio(false) {
-            themed += 1;
-            culture += 9.0;
-            tourism += 3.0 * self.great_work_tourism(pid, "artifact");
-        }
-        (themed, culture, tourism)
     }
 }
 
