@@ -5909,7 +5909,7 @@ impl Game {
                 Action::Pillage { unit } => {
                     if let Some(u) = self.units.get(unit) {
                         let pillage_cost =
-                            if self.promotion_effect(u, crate::name!("pillage_cost_1")) > 0.0 {
+                            if self.promotion_effect(u, crate::name!("pillage_cost")) > 0.0 {
                                 1.0
                             } else {
                                 3.0
