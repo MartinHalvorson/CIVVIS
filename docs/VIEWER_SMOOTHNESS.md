@@ -2378,6 +2378,46 @@ these were tried or worked out, and left out:
 `beta/globe_patches_test.py` turns a globe of 900 tiles through 400 random turns
 and flicks, and asks each time that every tile on this side is as it is now.
 
+## "Watch as" waited for ground nobody had seen yet (2026-12-23)
+
+Of all the controls on the page, each clicked once at quarter speed, "Watch as"
+took longest to answer: up to half a second. The click painted everything the
+other view would need before it showed anything: the lines on all the ground on
+the stage (60 to 190 ms), the pictures of the terrain's marks (70 to 100), and,
+zoomed in, every city's name at a new size (160).
+
+- The ground there is now stands in while the other view's is painted beside
+  it, as it does in a zoom (`standsIn`, `planetGpuMapBakeLines`). Terrain, sight,
+  units, names of empires and the standings are the new view's in the first
+  picture; some border lines follow in the next few. Zoomed in, the faces stand
+  in for the squares.
+- The sheet of marks is no longer thrown away. What a mark is painted from does
+  not name the viewer, and 160 of a seat's 180 pictures were there already.
+- City names get the allowance they have in a zoom: a few in the first picture,
+  twice as many in each one after.
+- A turn that comes meanwhile has all of it finished for its own frame. And only
+  "Watch as" does this: two people who take turns at one screen are never shown
+  each other's lines.
+
+Matched pairs on pages served from disk, `fx=lean`, quarter speed, the game
+paused, seven clicks a visit; the longest task after a click:
+
+| | before | after | shorter in |
+|---|---|---|---|
+| 1366x768, world 8, middle of all | 265 ms | 182 ms | 33 of 35 |
+| 1920x1080, world 5150, middle of all | 315 ms | 155 ms | 35 of 35 |
+| 1920x1080, the slowest seat | 471 ms | 225 ms | 5 of 5 |
+
+The last line is there 0.2 to 0.7 s after the click, where all of it took 0.1 to
+0.5 s before. On a fast computer it is all in the first picture still. The
+finished stage was compared with one painted from nothing in 21 views: at most 54
+pixels of 1.2 million differ by more than 24 levels, where a border's path is
+smoothed as a whole or in parts.
+
+Painting only the quarters of a face that show, to do less of it, was tried
+first and was no faster: what a face costs goes by its tiles. A border's cost is
+its three strokes; round ends and joins are a tenth of it.
+
 ## The swapped chart is drawn by the graphics processor (2026-12-23)
 
 "Swap maps" lays the world out as a sheet and puts the globe in the corner. The

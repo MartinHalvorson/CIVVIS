@@ -1198,16 +1198,6 @@
    "cost_per_point": null
   },
   {
-   "tag": "science-heads-keep-their-queue",
-   "compute_cost_pct": 0.137,
-   "compute_cost_se_pct": 0.172,
-   "win_diff_pp": -0.357245,
-   "resolved": false,
-   "cost_clock": "cpu",
-   "source": "2026-12-23-standard-continuous-60000-total-seats-20261222T210237Z-a342.json",
-   "cost_per_point": null
-  },
-  {
    "tag": "racer-seat-claims-the-competition",
    "compute_cost_pct": 0.134,
    "compute_cost_se_pct": 0.167,
@@ -2772,6 +2762,16 @@
    "compute_cost_pct": -0.025,
    "compute_cost_se_pct": 0.169,
    "win_diff_pp": -0.341058,
+   "resolved": false,
+   "cost_clock": "cpu",
+   "source": "2026-12-23-standard-continuous-60000-total-seats-20261222T210237Z-a342.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "raze-a-doomed-capture",
+   "compute_cost_pct": -0.026,
+   "compute_cost_se_pct": 0.168,
+   "win_diff_pp": -0.418057,
    "resolved": false,
    "cost_clock": "cpu",
    "source": "2026-12-23-standard-continuous-60000-total-seats-20261222T210237Z-a342.json",

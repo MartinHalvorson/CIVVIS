@@ -713,6 +713,7 @@
       "racer-keeps-the-spies",
       "raiders-holding-a-settler-are-hunted",
       "raids-cut-tourism",
+      "raze-a-doomed-capture",
       "recovery-reads-the-war",
       "religion-finishes-majorities",
       "religion-lane-spreads-from-founding",
@@ -743,7 +744,6 @@
       "science-denounce-waits-for-the-race",
       "science-drive-answers-from-the-pad-2",
       "science-expansion-phase",
-      "science-heads-keep-their-queue",
       "science-lane-outlasts-the-futile-counter",
       "science-seat-allies",
       "science-seat-builds-the-statue",
@@ -825,7 +825,7 @@
       "world-religion-condemns-the-faith-2",
       "wounded-walks-home-to-heal"
     ],
-    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +51/-66; over the newest 20 reports (200,000 games) this publication turns on only flips with window win z >= 2 (3 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (4 off). On: policy-deck-hysteresis (z +2.03), racer-spies-search-for-the-pad (z +2.21), war-reinforcement (z +2.25). Off: bands-wait-at-the-door (z -2.83), colonization-earns-its-slot (z +0.01), policy-deck-hysteresis-2 (z +0.36), raze-a-doomed-capture (z -2.26). Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (89 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 0 incumbent kept for reading helpful there (z >= 2), 1 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on.",
+    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +51/-66; over the newest 20 reports (200,000 games) this publication turns on only flips with window win z >= 2 (3 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (4 off). On: policy-deck-hysteresis (z +2.24), racer-spies-search-for-the-pad (z +2.37), war-reinforcement (z +2.43). Off: bands-wait-at-the-door (z -2.75), colonization-earns-its-slot (z -0.28), policy-deck-hysteresis-2 (z +0.10), science-heads-keep-their-queue (z -2.15). Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (91 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 0 incumbent kept for reading helpful there (z >= 2), 1 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on.",
     "batch_columns": {
       "acropolis-before-the-deterrent": [
         -1,
@@ -6152,6 +6152,7 @@
       "raids-cut-tourism",
       "ranged-before-melee",
       "rapid-city-expansion-2",
+      "raze-a-doomed-capture",
       "recovery-peace-waits",
       "recovery-reads-the-war",
       "relief-column-marches",
@@ -6196,7 +6197,6 @@
       "science-drive-leads-beside-the-lane",
       "science-expansion-phase",
       "science-gold-buys-the-library",
-      "science-heads-keep-their-queue",
       "science-lane-outlasts-the-futile-counter",
       "science-seat-allies",
       "science-seat-builds-the-statue",
