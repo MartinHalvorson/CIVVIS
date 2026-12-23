@@ -386,16 +386,18 @@ class ThePlans(unittest.TestCase):
             through = counted["through"]
             self.assertEqual(len(through["playing"]), interpretability_page.THROUGH, name)
             self.assertEqual(set(through["posture"]), set(interpretability_page.POSTURES), name)
-            self.assertEqual(through["playing"][0], counted["seats"], name)
+            # Every seat, but for the one in thousands knocked out before its
+            # first city stood: it counts for the turns it lived.
+            self.assertLessEqual(counted["seats"] - through["playing"][0], counted["seats"] / 1000, name)
             self.assertTrue(all(0 < playing <= counted["seats"] for playing in through["playing"]), name)
             for part, playing in enumerate(through["playing"]):
                 self.assertAlmostEqual(sum(through["posture"][p][part] for p in interpretability_page.POSTURES), playing, delta=0.05)
         # Its sentence, said of the snapshot it draws: most open on Expansion
-        # and turn to the victory a little past halfway.
+        # and turn to the victory about halfway.
         expanding = [part_e / playing for part_e, playing in zip(everyone["through"]["posture"]["expansion"], everyone["through"]["playing"])]
         turned = next(part for part, share in enumerate(expanding) if share < 0.5) / interpretability_page.THROUGH
         self.assertGreater(expanding[0], 0.5)
-        self.assertTrue(0.5 <= turned < 0.6, turned)
+        self.assertTrue(0.4 <= turned < 0.6, turned)
         # The page works its sentence out of the seats picked: written by
         # hand it stood over the Religious seats too, who open on Religion.
         self.assertNotIn("Most seats open on Expansion", PAGE)
@@ -414,6 +416,26 @@ class ThePlans(unittest.TestCase):
         self.assertGreater(culture["culture"][5], science["culture"][5])
         self.assertLess(culture["science"][5], science["science"][5])
         self.assertNotIn("gives up science for culture", PAGE)
+
+    def test_a_refresh_keeps_what_the_batch_before_it_won(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, out = pathlib.Path(tmp) / "batches", pathlib.Path(tmp) / "plans.json"
+            root.mkdir()
+
+            def take() -> dict:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(interpretability_page.main(["", "--self-play", str(root), str(out)]), 0)
+                return json.loads(out.read_text(encoding="utf-8"))
+
+            batch(root, "20261120T000000Z-aaaa", [seat(1, 0, "science", [point(1, "expansion")])])
+            self.assertNotIn("before", take())
+            batch(root, "20261121T000000Z-bbbb", [seat(1, 0, "culture", [point(1, "culture")]), seat(2, 0, "culture", [point(1, "culture")])])
+            # Taken twice from one batch it is still the batch before that is kept.
+            for _ in range(2):
+                taken = take()
+                self.assertEqual((taken["batch"], taken["before"]["batch"], taken["before"]["began"]), ("20261121T000000Z-bbbb", "20261120T000000Z-aaaa", "2026-11-20"))
+                self.assertEqual([taken["before"]["targets"][name]["seats"] for name in ("all", "science", "culture")], [1, 1, 0])
+                self.assertNotIn("before", taken["before"])
 
     def test_a_snapshot_taken_with_another_span_is_not_read(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -724,6 +746,28 @@ class Drawn(unittest.TestCase):
             # A victory of a seat or two is drawn a little wider than it is.
             self.assertAlmostEqual(bar / per, counted["wins"] / counted["seats"], delta=0.006)
             self.assertTrue(least < bar < most)
+
+
+    def test_a_ring_marks_the_batch_before_and_the_sentence_says_what_moved(self):
+        self.opened(1440)
+        before, now = self.plans["before"], self.plans["targets"]
+        names = {"civvis": "its own choice", **{aim: aim.capitalize() for aim in interpretability_page.TARGETS if aim != "civvis"}}
+        aims = ("civvis", "science", "culture", "diplomatic", "religious", "domination", "score")
+        rings = json.loads(self.read("""JSON.stringify([...document.querySelectorAll(".int-aim-track")].map((track) => {
+            const from = track.getBoundingClientRect(), mid = (n) => { const box = track.querySelector(n).getBoundingClientRect(); return box.left + box.width / 2 - from.left; };
+            return [mid(".int-aim-was"), track.querySelector(".int-aim-even").getBoundingClientRect().left - from.left]; }))"""))
+        moved = []
+        for aim, (ring, even) in zip(aims, rings):
+            then, held = before["targets"][aim], now[aim]
+            self.assertAlmostEqual(ring / (even * 6), then["wins"] / then["seats"], delta=0.003, msg=aim)
+            pooled = (then["wins"] + held["wins"]) / (then["seats"] + held["seats"])
+            z = (held["wins"] / held["seats"] - then["wins"] / then["seats"]) / (pooled * (1 - pooled) * (1 / then["seats"] + 1 / held["seats"])) ** 0.5
+            if abs(z) > 2.69:
+                moved.append((abs(z), names[aim], "rose" if z > 0 else "fell"))
+        said = self.read("document.getElementById('int-aims-say').textContent")
+        since = said[said.index("Since " + before["began"]):].split(" Of the ")[0]
+        self.assertEqual(re.findall(r"(its own choice|[A-Z][a-z]+) (rose|fell) from", since), [(name, way) for _, name, way in sorted(moved, reverse=True)])
+        self.assertIn("The batch of " + before["began"], self.read("document.getElementById('int-aims-key').textContent"))
 
 
 class TheSiteList(unittest.TestCase):

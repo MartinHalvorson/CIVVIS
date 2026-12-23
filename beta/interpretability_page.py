@@ -36,7 +36,8 @@ the plans come from a snapshot, `data/interpretability/self_play_plans.json`,
 which `--self-play` rebuilds from the batch directories (the same directory
 the Performance and Win Analytics snapshots are rebuilt from). It reads the
 newest finished batch alone: the plan is a fact about one build of the AI,
-and a batch is one build.
+and a batch is one build. What each kind of seat won in the batch the file
+held until then is kept under `before`, so the page can say what changed.
 
 How a seat's trace becomes turns: a trace holds a point whenever the plan
 changes and at least every 17 turns, so a seat is in a point's posture from
@@ -431,6 +432,16 @@ def snapshot(batches: pathlib.Path) -> dict:
     raise SystemExit(f"interpretability_page: no finished batch of the standard table under {batches}")
 
 
+def earlier(held: dict | None, batch: str) -> dict | None:
+    """What a refresh keeps of the snapshot it replaces: which batch it was,
+    and what each kind of seat won in it. Taken again from the same batch,
+    the snapshot keeps the one it had."""
+    if not held or held.get("batch") == batch:
+        return (held or {}).get("before")
+    return {**{key: held[key] for key in ("batch", "began", "commit", "games")},
+            "targets": {name: {key: counted[key] for key in ("seats", "wins")} for name, counted in held["targets"].items()}}
+
+
 def written(data: dict) -> str:
     """The snapshot as its file holds it: a line per target, so a refresh's
     diff is the targets."""
@@ -474,6 +485,9 @@ def main(argv: list[str]) -> int:
         data = snapshot(pathlib.Path(argv[2]))
         out = pathlib.Path(argv[3])
         out.parent.mkdir(parents=True, exist_ok=True)
+        before = earlier(json.loads(out.read_text(encoding="utf-8")) if out.is_file() else None, data["batch"])
+        if before:
+            data = {**data, "before": before, "targets": data["targets"]}
         out.write_text(written(data), encoding="utf-8")
         print(f"interpretability_page: the plans of {data['seats']} seats in {data['games']} games of batch {data['batch']} into {out}", file=sys.stderr)
         return 0
