@@ -458,8 +458,10 @@ to 2s before the sim starts"):
   next build's whole: 3.3 MB for a file that is the one it holds with a few
   functions changed and the numbers of the rest moved along.
   `engine_delta.mjs` writes, at publish, what turns each engine the site has
-  lately served into the lane's own (`assets/engine-deltas/`, 205 to 290 KB
-  gzipped between engines of the site hours apart, measured 2026-12-05), and
+  lately served into the lane's own (`assets/engine-deltas/`; in brotli on
+  2026-12-23, 0.38 MB from one build to the next and 1.6 to 1.7 MB across a
+  change to nearly every function, where the engine is 4.0 MB; one over half
+  of the engine is left out), and
   the table of them into `shim.js` (`ENGINE_DELTAS`). The shim knows which
   engine the browser holds (`civvis-engine-seen`, the address noted when one
   last arrived whole) and tells the engine's thread before its first
@@ -474,10 +476,12 @@ to 2s before the sim starts"):
   is fetched once the page is idle, at the browser's lowest priority, so the
   visit after finds it in the cache with its compiled code; until it has,
   a visit patches again from files it already has. The publisher learns the
-  older engines from the site alone: a difference carries the bytes of the
-  old engine it does not use, so the live engine and a difference give the
-  old engine back, and each build takes its differences from the last eight
-  engines of each lane, within 4 MB. `engine_delta_test.py` holds the format
+  older engines from the site alone: beside each difference lie the bytes of
+  the old engine it does not use (`<engine>.gaps.gz`, which no browser asks
+  for), so the live engine and the two give the old engine back, and each
+  build takes its differences from the last eight engines of each lane,
+  within 8 MB. An engine that cannot be read back is out of that past for
+  good, so it is a warning on the run. `engine_delta_test.py` holds the format
   and the carrying from build to build; `engine_download_test.py` the
   browser's half; `verify.py` that the table, the files and the index agree.
 - **A download that had to be retried is kept.** A second try for the engine
@@ -597,11 +601,11 @@ after. On a fast line the first visit's live time read 1.85 s at the first
 move before and 0.25 s after.
 
 What is left on a slow line is the engine's own size, for a browser that
-holds no engine of the site at all: 3.3 MB of brotli is about 9 s at
+holds no engine of the site at all: 4.0 MB of brotli is about 11 s at
 3 Mbit/s, during which that first visit's world stands still under the
 note of how much of the engine has arrived: nothing plays a world but its
 engine. A browser that holds one of the last builds' engines takes
-a difference in its place, about 0.7 s of the same line. The simulator's
+a difference in its place, 1 to 5 s of the same line. The simulator's
 other pages draw their world and wait for the engine the same way; a
 played page waits for it before it takes a move (below).
 Time a start through `beta/slow_line.py`, a rate-limited
