@@ -199,7 +199,7 @@ local activeLane, activeFounding
 
 local function nextGoal(id, techs)
     local lane = activeLane or "moonshot"
-    if lane == "holy" and activeFounding then
+    if activeFounding then
         local astrology = GameInfo.Technologies.TECH_ASTROLOGY
         if astrology and not techs:HasTech(astrology.Index) then
             return {[astrology.Index] = astrology}, 0
@@ -228,21 +228,31 @@ local function researchOrder(id, techs)
     return best and (current or best.Cost >= floor) and best.Index or nil
 end
 
-local function techLane(choice, enabled)
+-- The way to the first launch is everyone's, for the Research Lab lies on it and
+-- pays for the rest: with goals of their own from the start, the religious,
+-- cultural and diplomatic rivals of our Deity tests had neither a Research Lab nor
+-- Rocketry by turn 110. Past Rocketry the lane decides. A rival that lives by war
+-- keeps its own choice, which brings it Universities thirty turns before the war
+-- list does. Rivals that a player picked for one kind of victory follow its list.
+local function techLane(choice, enabled, mode, techs)
     local lane = choice and choice.lane
+    local rocketry = GameInfo.Technologies.TECH_ROCKETRY
+    if lane and enabled and enabled.moonshot and not techGoals[mode]
+        and rocketry and not techs:HasTech(rocketry.Index) then return "moonshot" end
     if not lane then return enabled and enabled.moonshot and "moonshot" or "score" end
     if lane ~= "score" and enabled and not enabled[lane] then return "score" end
     return techGoals[lane] and lane or "score"
 end
 
-local function directResearch(player, choice, enabled)
+local function directResearch(player, choice, enabled, mode)
     -- The Tech and Civic Shuffle mode draws a tree of its own, partly hidden.
     local shuffled = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER")
     if shuffled and tonumber(shuffled) ~= 0 then return end
     local techs = player and player.GetTechs and player:GetTechs()
     if not (techs and techs.HasTech and techs.CanResearch and techs.GetResearchingTech
         and techs.SetResearchingTech and GameInfo.Technologies and GameInfo.TechnologyPrereqs) then return end
-    activeLane, activeFounding = techLane(choice, enabled), choice and choice.job == "FOUND"
+    if choice and choice.lane == "siege" and enabled and enabled.moonshot and not techGoals[mode] then return end
+    activeLane, activeFounding = techLane(choice, enabled, mode, techs), choice and choice.job == "FOUND"
     local order = researchOrder(player:GetID(), techs)
     if order then techs:SetResearchingTech(order) end
 end

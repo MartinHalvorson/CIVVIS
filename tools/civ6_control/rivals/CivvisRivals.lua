@@ -196,7 +196,7 @@ if civvisGame then
         if not choice then return end
         remember(Players[id], Game.GetCurrentGameTurn(), choice)
         local player, enabled, turn = Players[id], getSettings().enabled, Game.GetCurrentGameTurn()
-        order(player, turn, "direct research", directResearch, player, choice, enabled)
+        order(player, turn, "direct research", directResearch, player, choice, enabled, getSettings().mode)
         order(player, turn, "direct civics", directCivics, player, choice, enabled)
         order(player, turn, "fear a winner", fear, player, choice, turn)
         order(player, turn, "go to war", joinWar, player, choice)
