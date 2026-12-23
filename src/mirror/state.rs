@@ -1792,6 +1792,13 @@ pub struct StateMinor {
     /// inference from war status. None is an older or unreadable export.
     #[serde(default)]
     pub can_send_envoy: Option<bool>,
+    /// The host's `CanLevyMilitary`: false while an earlier levy of this army
+    /// still runs. None is an older or unreadable export.
+    #[serde(default)]
+    pub can_levy: Option<bool>,
+    /// The host's `GetLevyMilitaryCost`, for the whole army, unseen units too.
+    #[serde(default)]
+    pub levy_cost: Option<f64>,
     #[serde(default = "minus_one")]
     pub suzerain: i32,
     /// Whether this city-state holds Early Empire and so enforces its border
@@ -2499,6 +2506,10 @@ pub struct StateSnapshot {
     /// events. Merged in by [`state_from_events`] for the same reason as `seat`.
     #[serde(default)]
     pub refused_sites: std::collections::BTreeSet<crate::Pos>,
+    /// The Great People this seat has activated, by CIVVIS's name for each, from
+    /// the run's `gp` events. Merged in by [`state_from_events`].
+    #[serde(default)]
+    pub great_people_used: std::collections::BTreeSet<String>,
     /// Tiles Civilization VI refused to improve, AXIAL, from `improve_refused`
     /// events that do not name the improvement.
     #[serde(default)]

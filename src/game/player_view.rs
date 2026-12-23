@@ -2052,6 +2052,7 @@ impl Game {
                                 p.government.clone_from(&source.government);
                             }
                             p.borders_enforced = Some(self.enforces_borders(other));
+                            p.levy_contract = source.levy_contract;
                             p.gold = source.gold;
                             p.gold_per_turn = source.gold_per_turn;
                             if p.age != source.age {
@@ -2762,6 +2763,8 @@ impl Game {
             player.team = source.team;
             player.government = source.government.clone();
             player.borders_enforced = Some(self.enforces_borders(other));
+            // The city-state panel shows an active levy (`HasLevyActive`).
+            player.levy_contract = source.levy_contract;
             player.gold = source.gold;
             player.gold_per_turn = source.gold_per_turn;
             player.age = source.age.clone();
@@ -3415,6 +3418,9 @@ impl Game {
             h.bytes(piece.kind.as_bytes());
             h.usize(piece.era);
             h.bytes(piece.creator.as_bytes());
+            h.usize(piece.object.map_or(0, |object| object.id() as usize + 1));
+            h.usize(piece.in_art_museum.map_or(0, |held| 1 + usize::from(held)));
+            h.bool(piece.doubles_tourism);
         }
         if player.counters.has_yield_rules() {
             if let Some(&until) = player.counters.get("warlords_throne_until") {

@@ -38,7 +38,11 @@ chart tracks that count.
 `tools/path_steps.py` plays whole games with `civvis core-probe record`: six
 players on Continents at Online speed, 250 turns at most, the stock agent on
 every seat. The seeds are fixed (the games-per-minute benchmark's), so two
-builds are counted on the same worlds. A reading is the mean over its games.
+builds are counted on the same worlds. A reading is the mean over its 24
+games, with that mean's standard error (`steps_error`,
+`instructions_error`): one game of the build of 2026-12-23 took 32,583 steps
+and another 72,933. It stands on the day its build was committed (`built`),
+so a past build can be counted at any time.
 
 | Figure | What it is |
 | --- | --- |
@@ -62,45 +66,60 @@ nothing differs but the agents' own notes among the players' counters
 action. Which keys are notes is the engine's own list, `is_agent_note` in
 `src/game.rs`, and the tool reads it from the source.
 
-## The first reading
+The replay updates what each seat sees once a turn, at its end, because that
+is how an agent plays it (`with_deferred_visibility`). Until 2026-12-23 it
+did so after every action. That made the path look dearer than it is (4.3
+billion instructions against 3.6, on the same 24 games of one build), and in
+two of those games a seat met a rival or saw a tile in passing that it had
+not in the game.
 
-Taken 2026-11-24 on build `f55bc35436`, the mean of three games.
+## The readings
 
-| Figure | Reading |
-| --- | ---: |
-| Steps in one game | 75,273 |
-| Turns | 249 |
-| Steps a turn | 302 |
-| Written down | 2.98 MB, 40 bytes a step |
-| One-hex moves | 56,442, in 31,478 walks |
-| A walk as one step | 50,309 steps, 33% fewer |
-| Instructions to play | 196 billion |
-| Instructions for the path alone | 37.5 billion, 19% of playing it |
+Five builds, counted on 2026-12-23 on the same 24 worlds. "±" is two standard
+errors.
 
-Three quarters of the path is units walking one hex at a time:
+| Built | Build | Steps in one game | A walk as one step | Instructions to play | The path alone |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2026-11-24 | `f55bc35436` | 70,569 ±5,196 | 48,508 | 170.0 billion ±15.2 | 21.3 billion |
+| 2026-12-01 | `7fe2927824` | 69,855 ±5,466 | 47,820 | 160.2 billion ±14.3 | 19.5 billion |
+| 2026-12-08 | `f2c66b94cf` | 68,213 ±4,542 | 47,357 | 139.0 billion ±10.6 | 15.2 billion |
+| 2026-12-15 | `3e0b7f03c9` | 67,317 ±2,416 | 47,462 | 43.0 billion ±2.2 | 5.6 billion |
+| 2026-12-23 | `17239ef221` | 60,274 ±4,278 | 42,814 | 25.2 billion ±2.1 | 3.6 billion |
+
+Between the first and the last a game takes 15% fewer steps and 85% fewer
+instructions. The steps came down on their own: nothing was removed from the
+path on purpose, and the agents play a different game than they did. From one
+week to the next the change in steps is inside the margin. The instructions
+fell for the agents' deciding and for the rules alike, most of it between
+2026-12-08 and 2026-12-15.
+
+The first reading, on 2026-11-24, was three games: 80,347, 66,935 and 78,536
+steps, a mean of 75,273. The same build played the same three games again on
+2026-12-23, step for step. Its 24 games replace them, because three left the
+mean 7% too high.
+
+Nearly three quarters of the path is units walking one hex at a time (the
+build of 2026-12-23, over 238 turns, 253 steps a turn, 2.37 MB written down):
 
 | Kind of step | Steps | Share |
 | --- | ---: | ---: |
-| One-hex moves | 56,442 | 75% |
-| End of turn | 3,747 | 5.0% |
-| Fortify | 3,437 | 4.6% |
-| Choose what a city builds | 1,802 | 2.4% |
-| Slot a policy | 1,271 | 1.7% |
-| Take a policy out | 1,187 | 1.6% |
-| Ranged attacks | 871 | 1.2% |
-| The other 54 kinds | 6,518 | 8.7% |
-
-The three games ran 80,347, 66,935 and 78,536 steps, so one game is not a
-reading. Two of the three ran to the turn limit.
+| One-hex moves, in 25,987 walks | 43,447 | 72% |
+| End of turn | 3,687 | 6.1% |
+| Fortify | 2,944 | 4.9% |
+| Choose what a city builds | 1,441 | 2.4% |
+| Slot a policy | 1,197 | 2.0% |
+| Take a policy out | 1,109 | 1.8% |
+| Ranged attacks | 778 | 1.3% |
+| The other 54 kinds | 5,671 | 9.4% |
 
 ## What can go, in the order the reading shows it
 
-Nothing has been removed yet. This is the plan the first reading supports.
+Nothing has been removed on purpose yet. This is the plan the readings support.
 
-1. **A walk as one step.** A third of all steps are the second and later
+1. **A walk as one step.** 29% of all steps are the second and later
    hexes of a walk already begun. The engine already has a go-to action
    (`move_to`), and the agents use it for under one step in a hundred. Worth
-   at most 24,964 steps a game. It is an upper bound, and it cannot be had by
+   at most 17,460 steps a game. It is an upper bound, and it cannot be had by
    rewriting a finished path. Tried on one recorded game on 2026-11-24:
    every walk replaced by one go-to to its last hex (80,347 steps down to
    53,308), then replayed. The replay left the game at its 274th step, on
@@ -115,15 +134,15 @@ Nothing has been removed yet. This is the plan the first reading supports.
    show these: it needs the engine to compare the world before and after a
    step. That is the next thing to add to the probe, and it gives the first
    real count of steps that can simply be dropped.
-3. **Policy cards.** Slotting and taking out are 2,458 steps a game, about
+3. **Policy cards.** Slotting and taking out are 2,306 steps a game, about
    ten a turn. Some of that is a seat rebuilding its whole government to
    change one card.
 4. **End of turn.** One per living seat per turn, majors and city-states
    alike. This is the skeleton of the game and it stays.
 
-The instructions tell the other half. Four fifths of the work of a game is
-the agents deciding what to do, and one fifth is the rules doing it. So the
-path itself costs about 37.5 billion instructions, and fewer steps and cheaper
+The instructions tell the other half. Six sevenths of the work of a game is
+the agents deciding what to do, and one seventh is the rules doing it. So the
+path itself costs about 3.6 billion instructions, and fewer steps and cheaper
 rules lower that. The deciding is a separate lever: it is what the speed work
 in [`docs/SIMULATOR_PERFORMANCE.md`](SIMULATOR_PERFORMANCE.md) pushes on.
 
@@ -135,14 +154,16 @@ tools/path_steps.py --binary target/release/civvis            # measure and prin
 tools/path_steps.py --binary target/release/civvis --record   # and add the reading
 ```
 
-Three games take about a minute and a half on one core. `--games N` plays
-more. `--summarise DIR ...` counts games already recorded with
+The 24 games take about a minute on one core. `--games N` plays more or
+fewer. `--summarise DIR ...` counts games already recorded with
 `civvis core-probe record`.
 
 A recorded reading needs the build's commit (the binary's source tree, or
 `--commit`), the standard seeds, and replays that come out the same. Take one
 after any change meant to shorten the path, and whenever the agents change
-how they move.
+how they move. Give a past build its own `--commit`, and take the reading with
+that build's own source tree beside it: the list of agents' notes is read from
+there.
 
 On macOS the instructions come from `/usr/bin/time -l`. Elsewhere a reading
 has the steps and the bytes and leaves the instructions out.

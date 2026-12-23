@@ -124,6 +124,13 @@
 //! Read it back per game from the run summary's
 //! `diplo_wonder_marks.mahabodhi_temple` (`offered`, `started`, `built`).
 //!
+//! **The Mahabodhi Temple needs a religion** (2026-12-23). Only a founder may
+//! build it, so in a lobby of four or more majors with Diplomatic Victory open
+//! a Diplomatic seat under this gene also enters the Prophet race
+//! ([`AdvancedAi::prophet_race_enabled_for`]). Until then it did so only under
+//! `enter-the-prophet-race-2`, which is off by default because it earns nothing
+//! in the other lobbies.
+//!
 //! Off, or for a seat not assigned Diplomacy, nothing changes.
 
 use super::*;

@@ -216,9 +216,11 @@ resolve_forced_arm() {
     done
   fi
 }
-# `CIVVIS_SCREEN_GENE` / `~/.civvis-live-screen-gene`: one gene tag whose
-# on/off arm every game of the batch is DEALT from its own run tag
-# (`civ6_civvis_climb.py --screen-gene`, docs/LIVE_SCREEN.md).  Unlike the
+# `CIVVIS_SCREEN_GENE` / `~/.civvis-live-screen-gene`: the gene tags, commas
+# between them, whose on/off arms every game of the batch is DEALT from its own
+# run tag (`civ6_civvis_climb.py --screen-gene`, docs/LIVE_SCREEN.md).  The
+# climb decides which of them one game can carry (`live_screen.deal`); this
+# only reads the line and shouts about a slot that compares nothing.  Unlike the
 # force-on file, a bad screen loses the SCREEN and the batch plays unarmed:
 # the force file refuses a batch because a mislabelled arm would be filed as
 # deployment, whereas an undealt screen is exactly deployment, and a typo in
@@ -239,19 +241,19 @@ resolve_screen_gene() {
 
   if [[ -e "$SCREEN_FILE" ]]; then
     if [[ ! -r "$SCREEN_FILE" ]]; then
-      say "screen-gene file exists but is unreadable ($SCREEN_FILE); no screen this batch"
+      say "⛔ LIVE SCREEN SLOT IDLE: screen-gene file exists but is unreadable ($SCREEN_FILE); no screen this batch"
       SCREEN_GENE=""; SCREEN_SOURCE="none"
       return 0
     fi
     from_file=$(<"$SCREEN_FILE")
     if [[ "$from_file" == *[[:space:]]* ]]; then
-      say "screen-gene file contains whitespace ($SCREEN_FILE); no screen this batch"
+      say "⛔ LIVE SCREEN SLOT IDLE: screen-gene file contains whitespace ($SCREEN_FILE); no screen this batch"
       SCREEN_GENE=""; SCREEN_SOURCE="none"
       return 0
     fi
     if [[ -n "$from_file" ]]; then
       if [[ -n "$SCREEN_GENE" && "$SCREEN_GENE" != "$from_file" ]]; then
-        say "screen-gene file conflicts with CIVVIS_SCREEN_GENE; no screen this batch"
+        say "⛔ LIVE SCREEN SLOT IDLE: screen-gene file conflicts with CIVVIS_SCREEN_GENE; no screen this batch"
         SCREEN_GENE=""; SCREEN_SOURCE="none"
         return 0
       fi
@@ -259,25 +261,23 @@ resolve_screen_gene() {
       SCREEN_SOURCE="file:$SCREEN_FILE"
     fi
   fi
-  # One gene, one arm per game. A comma would name a bundle, which is a
-  # force-on, not a screen.
-  if [[ "$SCREEN_GENE" == *,* ]]; then
-    say "screen-gene names several tags ($SCREEN_GENE); a screen deals ONE gene; no screen this batch"
-    SCREEN_GENE=""; SCREEN_SOURCE="none"
-    return 0
-  fi
   # The batch's own arm wins: a gene both forced (or withheld) and screened
-  # would have its coin overruled on every game.
+  # would have its coin overruled on every game.  Such a gene is still handed
+  # to the climb, which deals the others and writes the reason into the game's
+  # summary, so the ledger shows it too.  On 2026-12-22 a one-gene slot was
+  # idle all day behind a single quiet line here.
   if [[ -n "$SCREEN_GENE" ]]; then
-    local named
-    for named in ${(s:,:)FORCED} ${(s:,:)WITHHELD}; do
-      if [[ "$named" == "$SCREEN_GENE" ]]; then
-        say "screen-gene $SCREEN_GENE is also this batch's forced/withheld arm; no screen this batch"
-        SCREEN_GENE=""; SCREEN_SOURCE="none"
-        return 0
+    local gene
+    local -a batch_arms
+    batch_arms=(${(s:,:)FORCED} ${(s:,:)WITHHELD})
+    for gene in ${(s:,:)SCREEN_GENE}; do
+      if (( ${batch_arms[(Ie)$gene]} )); then
+        say "⛔ LIVE SCREEN SLOT IDLE: $gene is also this batch's forced/withheld arm, so every game plays it one way; take it off that list or out of $SCREEN_SOURCE"
       fi
     done
     SCREEN_ARGS=(--screen-gene "$SCREEN_GENE")
+  else
+    say "⛔ LIVE SCREEN SLOT IDLE: no gene is named, so this batch compares nothing"
   fi
   return 0
 }

@@ -911,20 +911,13 @@ impl Game {
                         self.city_district_family_position(city, family)
                     };
                     if let Some(position) = pos_opt {
-                        let amount = if self.world_era >= 4 {
-                            3.0
-                        } else if self.world_era >= 2 {
-                            2.0
-                        } else {
-                            1.0
-                        };
                         if let Some(feat) = self.map.tiles[&position].feature {
                             if feat == names.forest {
-                                yields.culture += amount;
+                                yields.culture += 1.0;
                             } else if feat == names.jungle {
-                                yields.science += amount;
+                                yields.science += 1.0;
                             } else if feat == names.marsh {
-                                yields.production += amount;
+                                yields.production += 1.0;
                             }
                         }
                     }
@@ -1160,20 +1153,13 @@ impl Game {
                         .is_some_and(|district| district.specialty)
                     {
                         if let Some(position) = self.city_district_family_position(city, family) {
-                            let amount = if self.world_era >= 4 {
-                                3.0
-                            } else if self.world_era >= 2 {
-                                2.0
-                            } else {
-                                1.0
-                            };
                             if let Some(feat) = self.map.tiles[&position].feature {
                                 if feat == names.forest {
-                                    yields.culture += amount;
+                                    yields.culture += 1.0;
                                 } else if feat == names.jungle {
-                                    yields.science += amount;
+                                    yields.science += 1.0;
                                 } else if feat == names.marsh {
-                                    yields.production += amount;
+                                    yields.production += 1.0;
                                 }
                             }
                         }
@@ -1345,7 +1331,7 @@ impl Game {
         let has_hunza = (cs_mask & CS_BONUS_HUNZA) != 0;
         let mut kumasi_specialty: Option<f64> = (cs_mask & CS_BONUS_KUMASI == 0).then_some(0.0);
         let has_venice = (cs_mask & CS_BONUS_VENICE) != 0;
-        let mut trading_dome_gold: Option<f64> = None;
+        let mut origin_land_gold: Option<f64> = None;
         let mut religious_community_gold: Option<f64> = None;
         let mut has_reform_coinage: Option<bool> = None;
         let mut domestic_building_gold: Option<f64> = None;
@@ -1510,8 +1496,10 @@ impl Game {
                             })
                             .count() as f64;
                     }
-                    rys.gold += *trading_dome_gold
-                        .get_or_insert_with(|| self.trading_dome_origin_route_gold_for_city(city));
+                    rys.gold += *origin_land_gold.get_or_insert_with(|| {
+                        self.trading_dome_origin_route_gold_for_city(city)
+                            + self.desert_origin_route_gold(city)
+                    });
                     // E-Commerce pays only on international routes.
                     let [ig, ip, ic, is, luxury, strategic] = *intl_pol.get_or_insert_with(|| {
                         if skip_policies {

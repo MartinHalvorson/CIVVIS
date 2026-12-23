@@ -1540,7 +1540,7 @@ impl AdvancedAi {
             let Some(city) = g.cities.get(&cid) else {
                 continue;
             };
-            let state = if self.siege_train {
+            let state = if self.siege_train_on() {
                 match self.sieges.get(&cid).map(|siege| siege.stage) {
                     Some(SiegeStage::Stage) => RowState::Staging,
                     Some(SiegeStage::Invest) => RowState::Investing,
@@ -3223,7 +3223,7 @@ impl AdvancedAi {
                     }
                     Some(ObjectiveKind::Siege) => {
                         let stage = match force.objective_key {
-                            ObjectiveKey::Siege(cid) if self.siege_train => {
+                            ObjectiveKey::Siege(cid) if self.siege_train_on() => {
                                 self.sieges.get(&cid).map(|siege| siege.stage)
                             }
                             _ => None,
