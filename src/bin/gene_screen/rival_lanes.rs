@@ -9,9 +9,11 @@
 //!
 //! **What it does.** Each chair's lane is drawn from the stated weights,
 //! hashed from the seed and the chair as the ordinary draw is, so chairs and
-//! neighbouring seeds stay independent. Nothing else about a chair changes,
-//! and without the flag every field plays as it did.
-use civvis::ai::VictoryTarget;
+//! neighbouring seeds stay independent. An explicit Culture rival skips the
+//! automatic Deity handover to Science. Other decisions, including whether
+//! to change course later, still belong to the usual controller. Without the
+//! flag every field plays as it did.
+use civvis::ai::{AdvancedAi, VictoryTarget};
 use civvis::rng::Rng;
 
 /// Salt for [`RivalLanes::draw`]'s hash: a stream of its own, so stating the
@@ -76,7 +78,22 @@ impl RivalLanes {
         self.0[0].0
     }
 
-    /// What the chair's row says it pursued.
+    /// Apply the requested draw to this rival alone.
+    pub(super) fn assign(&self, ai: &mut AdvancedAi, seed: u64, offset: usize) {
+        match self.draw(seed, offset) {
+            Some(target) => {
+                // The live seat abandons Culture immediately on Deity. That
+                // would erase this explicit rival draw before its first plan.
+                if target == VictoryTarget::Culture {
+                    ai.disable_deity_culture_lane_takes_science();
+                }
+                ai.retarget(target);
+            }
+            None => ai.adapt(),
+        }
+    }
+
+    /// The draw in the row. Its portfolio records what it pursued during play.
     pub fn name(&self, seed: u64, offset: usize) -> &'static str {
         self.draw(seed, offset)
             .map_or(OWN_CHOICE, VictoryTarget::as_str)
@@ -98,6 +115,42 @@ impl RivalLanes {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn an_explicit_culture_chair_opens_on_culture_at_deity() {
+        use civvis::ai::Ai;
+        use civvis::game::Game;
+
+        // On 88441000 the row said Culture but the first turn's plan said
+        // Science. Check the decision, not just the draw before play starts.
+        let seed = 88_441_000;
+        let lanes = RivalLanes::parse("culture:1").unwrap();
+        let mut world = Game::new_full(2, 24, 16, seed, 250, 0, false);
+        world.difficulty = "deity".into();
+        let mut ordinary = AdvancedAi::targeting(VictoryTarget::Culture);
+        ordinary.enable_deity_culture_lane_takes_science();
+        let mut rival = ordinary.clone();
+        lanes.assign(&mut rival, seed, 0);
+        ordinary.take_turn(&mut world.clone(), 0);
+        rival.take_turn(&mut world, 0);
+        assert_eq!(ordinary.victory_target(), Some(VictoryTarget::Science));
+        assert_eq!(rival.victory_target(), Some(VictoryTarget::Culture));
+        assert_eq!(
+            rival.victory_portfolio_report().primary,
+            Some(VictoryTarget::Culture)
+        );
+    }
+
+    #[test]
+    fn a_draw_replaces_the_chairs_seeded_lane_even_for_own_choice() {
+        let mut rival = AdvancedAi::targeting(VictoryTarget::Culture);
+        let lanes = RivalLanes::parse("science:1,own-choice:1").unwrap();
+        for seed in 0..32 {
+            rival.retarget(VictoryTarget::Culture);
+            lanes.assign(&mut rival, seed, 1);
+            assert_eq!(rival.victory_target(), lanes.draw(seed, 1));
+        }
+    }
 
     #[test]
     fn the_chairs_lanes_keep_the_stated_shares() {

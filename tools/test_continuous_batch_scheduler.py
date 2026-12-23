@@ -4242,10 +4242,18 @@ class SerialPublicationTestThreads(unittest.TestCase):
             return rust.call_args.kwargs["env"]
 
     def test_the_rust_tests_use_every_core_only_when_the_games_are_stopped(self):
-        self.assertEqual(self.validate(), {"RUST_TEST_THREADS": "1"})
-        self.assertEqual(self.validate(games_stopped=False), {"RUST_TEST_THREADS": "1"})
+        shared = {"RUST_TEST_THREADS": "1", "CARGO_BUILD_JOBS": "3",
+                  "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_CI_LTO": "off"}
+        self.assertEqual(self.validate(), shared)
+        self.assertEqual(self.validate(games_stopped=False), shared)
         self.assertEqual(self.validate(games_stopped=True), {})
-        self.assertEqual(scheduler.SHARED_HOST_RUST_TEST_ENV, {"RUST_TEST_THREADS": "1"})
+        self.assertEqual(scheduler.SHARED_HOST_RUST_TEST_ENV, shared)
+
+    def test_the_compile_beside_games_uses_the_setting_ci_builds_with(self):
+        workflow = (Path(scheduler.__file__).resolve().parents[1]
+                    / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        lto = scheduler.SHARED_HOST_RUST_TEST_ENV["CARGO_PROFILE_CI_LTO"]
+        self.assertIn(f'CARGO_PROFILE_CI_LTO: "{lto}"', workflow)
 
     def test_a_publication_passes_on_whether_its_games_are_stopped(self):
         for kwargs, expected in (({}, False), ({"games_stopped": False}, False),

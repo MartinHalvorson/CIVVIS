@@ -230,6 +230,28 @@ git -C $REPO for-each-ref --format='%(refname:short)' refs/heads \
       [[ $n != 0 ]] && print -r -- "NOREMOTE $n $b"
     fi
   done > /tmp/civvis-sync-branches.$$
+
+# The pull refs, which the default refspec does not bring down, and then one
+# question for every branch: which of these tips can no GitHub ref reach?
+#
+# ⚠ BOTH USED TO RUN ONCE PER BRANCH, inside the loop below. With 192 branches
+# and 8,798 pull refs that was 192 fetches: 16 to 40 minutes of every sweep on
+# 2026-12-22, and 5 h 38 min of the one that began 2026-12-23T06:27Z. launchd
+# starts no second sweep beside a running one, so both checkouts above sat still
+# for it: 120 commits behind.
+lost=/tmp/civvis-sync-lost.$$
+: > $lost
+reach_known=1
+if grep -q '^NOREMOTE ' /tmp/civvis-sync-branches.$$; then
+  git -C $REPO -c gc.auto=0 fetch -q origin '+refs/pull/*/head:refs/remotes/pr/*' 2>>$LOG
+  if ! { awk '$1 == "NOREMOTE" { print "refs/heads/" $3 }' /tmp/civvis-sync-branches.$$
+         print -r -- "--not"; print -r -- "--remotes" } \
+       | git -C $REPO rev-list --stdin > $lost 2>>$LOG; then
+    say "could not ask which branches are on GitHub -- skipping that check rather than guessing"
+    problems=$((problems+1))
+    reach_known=0
+  fi
+fi
 while read -r kind n b; do
   if [[ $kind == UNPUSHED ]]; then
     say "UNPUSHED: $b has $n commit(s) not on GitHub"
@@ -244,11 +266,9 @@ while read -r kind n b; do
     # as "never opened as a PR"), and a PR head branch that GitHub deleted after
     # merge keeps its content at refs/pull/N/head forever. What decides whether
     # anything is at risk is whether the COMMIT is on GitHub, not what it is
-    # called. The pull refs are fetched here because the default refspec does
-    # not bring them down.
-    git -C $REPO -c gc.auto=0 fetch -q origin '+refs/pull/*/head:refs/remotes/pr/*' 2>>$LOG
-    if [[ -n $(git -C $REPO for-each-ref --contains "$b" --count=1 \
-                 --format='%(refname)' refs/remotes 2>/dev/null) ]]; then
+    # called.
+    [[ $reach_known == 1 ]] || continue
+    if ! grep -qxF "$(git -C $REPO rev-parse "refs/heads/$b" 2>/dev/null)" $lost; then
       continue          # the commits are on GitHub under some ref; nothing at risk
     fi
     [[ $prs_known == 1 ]] || continue
@@ -258,7 +278,7 @@ while read -r kind n b; do
     fi
   fi
 done < /tmp/civvis-sync-branches.$$
-rm -f /tmp/civvis-sync-branches.$$ /tmp/civvis-sync-prs.$$
+rm -f /tmp/civvis-sync-branches.$$ /tmp/civvis-sync-prs.$$ $lost
 
 # --- 3b. the operational scripts that drive the fleet ------------------------
 # ⚠⚠ ELEVEN OF THESE EXISTED ON EXACTLY ONE DISK — 1,794 lines including
