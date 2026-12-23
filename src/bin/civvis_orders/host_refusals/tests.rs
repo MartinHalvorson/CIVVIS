@@ -42,6 +42,62 @@ fn cooldown() -> HostOrderRefusals {
 }
 
 #[test]
+fn a_live_frame_chooses_a_second_target_before_the_order_filter_runs() {
+    let (snapshot, _) = crate::tests::local_barbarian_defense_board();
+    let (_, mut state) = siege();
+    state.cities.truncate(1);
+    state.units.clear();
+    let fire = |records: &mut HostOrderRefusals| {
+        let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+        let mut ai = victory_lane("domination").unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&decide(
+            &mut mirror,
+            &mut ai,
+            &snapshot,
+            &state,
+            DecisionArm {
+                war_from_plan: false,
+                forced_on: &[],
+                withheld: &[],
+            },
+            DecisionMemory {
+                ours: &mut std::collections::BTreeMap::new(),
+                host_peace_retries: &mut HostPeaceRetries::default(),
+                host_move_refusals: &mut HostMoveRefusals::default(),
+                host_order_refusals: records,
+                air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
+                governor_exchange: &mut governor_exchange::Continuation::default(),
+            },
+        ))
+        .unwrap();
+        let shots: Vec<_> = reply["orders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["kind"] == "city_strike")
+            .map(|o| {
+                (
+                    o["x"].as_i64().unwrap() as i32,
+                    o["y"].as_i64().unwrap() as i32,
+                )
+            })
+            .collect();
+        assert_eq!(shots.len(), 1, "the battery has two targets and one shot");
+        shots[0]
+    };
+    let mut records = HostOrderRefusals::default();
+    let first = fire(&mut records);
+    let mut failed = refused();
+    failed.order.pos = Some(first);
+    for turn in state.turn - ORDER_REFUSAL_STRIKES..state.turn {
+        records.observe(std::slice::from_ref(&failed), turn);
+    }
+    let next = fire(&mut records);
+    assert_ne!(first, next);
+    assert!([first, next].contains(&(4, 3)) && [first, next].contains(&(5, 4)));
+}
+
+#[test]
 fn only_the_refused_city_and_plot_drop_out_of_the_plan() {
     let (board, state) = siege();
     let mut records = cooldown();

@@ -5613,11 +5613,6 @@ fn decide(
     // The planner must not count placements the outbound cap will discard.
     // Reapplied for every disposable decision board.
     ai.set_envoy_order_budget(Some(ENVOY_ORDERS_PER_TURN));
-    let (war_finishers, ai_actions_begin, air_assault_resumed) =
-        air_assault_continuation.plan_frame(ai, &mut planned_game, state, &mirror_state.civ6_of);
-    // Finishing attacks are translated explicitly below, including the reserve
-    // order that was intentionally not applied to the planning board. Ordinary
-    // AI actions start after the attacks that were applied there.
     // ⚠ MEASURE LEGALITY BEFORE THE TURN IS TAKEN. Asking afterwards reported
     // `all_legal = 0` — the enumeration short-circuits once the seat has acted — which
     // would have been read as "CIVVIS cannot declare war" when it only meant "I asked
@@ -5677,6 +5672,11 @@ fn decide(
         .values()
         .filter(|u| u.owner == 0 && u.moves_left > 0.0)
         .count();
+    let (war_finishers, ai_actions_begin, air_assault_resumed) =
+        air_assault_continuation.plan_frame(ai, &mut planned_game, state, &mirror_state.civ6_of);
+    // Finishing attacks are translated explicitly below, including the reserve
+    // order that was intentionally not applied to the planning board. Ordinary
+    // AI actions start after the attacks that were applied there.
     let mut orders: Vec<Order> = war_finishers
         .actions
         .iter()
