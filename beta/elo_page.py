@@ -1716,6 +1716,16 @@ def simulator(points: list[dict]) -> list[dict]:
     return out
 
 
+def afresh(points: list[dict]) -> list[list]:
+    """The fits from new games alone: when each was published and how many
+    runs the fit before it pooled, none of them in it. A rating's step there
+    is every change to the agent since those runs, and a new draw of games.
+    On 2026-12-23 every fit was one: a run of one build, after nine days with
+    none, for up to ten runs before it."""
+    return [[now["at"], len(before["runs"])] for before, now in zip(points, points[1:])
+            if before.get("runs") and now.get("runs") and not set(before["runs"]) & set(now["runs"])]
+
+
 def reading(source: pathlib.Path, points: list[dict], published: pathlib.Path, games: list[dict] | None,
             played: list[dict] | None = None) -> dict:
     """One reading of every figure: the agents of one fit's history, its
@@ -1729,6 +1739,7 @@ def reading(source: pathlib.Path, points: list[dict], published: pathlib.Path, g
         "agents": agents(source, points),
         "simulator": simulator(points),
         "fits": len(points),
+        "afresh": afresh(points),
         "firaxis": firaxis(games, points, ranks.roster(source)) if games is not None else None,
     }
 
@@ -1828,7 +1839,7 @@ def _slim_levels_view(view: dict | None) -> dict | None:
 def _slim_elo_view(view: dict | None, *, keep_series: bool) -> dict | None:
     if not isinstance(view, dict):
         return view
-    out = {k: v for k, v in view.items() if keep_series or k != "agents"}
+    out = {k: v for k, v in view.items() if keep_series or k not in ("agents", "afresh")}
     fx = out.get("firaxis")
     if isinstance(fx, dict):
         slim_fx = {k: v for k, v in fx.items() if k != "twins"}
