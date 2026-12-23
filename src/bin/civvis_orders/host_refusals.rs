@@ -853,6 +853,65 @@ impl HostOrderRefusals {
         }
     }
 
+    /// Recover a city shot that the final refusal filter would discard.
+    /// Use the observed board and leave the rest of the volley intact.
+    /// Replanning the volley displaced a recorded Archer kill on turn 63
+    /// of civvis-t12-20261222T105623Z. Never claim a target another
+    /// order is using, or choose between competing targets here.
+    pub(super) fn retarget_city_strikes(
+        &self,
+        board: &mirror::LiveMirror,
+        state: &mirror::StateSnapshot,
+        orders: &mut [Order],
+    ) -> usize {
+        let held = |order: &Order| {
+            order.kind == "city_strike"
+                && order.verb.is_none()
+                && order.pos.is_some()
+                && self.withheld(order, state.turn).is_some()
+        };
+        if !orders.iter().any(held) {
+            return 0;
+        }
+        let legal = board
+            .game
+            .legal_actions_within(0, civvis::game::ActionFamilies::CORE);
+        let mut count = 0;
+        for i in 0..orders.len() {
+            let order = &orders[i];
+            if !held(order) {
+                continue;
+            }
+            let Some(&city) = order.subject.and_then(|id| board.cid_of.get(&id)) else {
+                continue;
+            };
+            let mut unclaimed = legal
+                .iter()
+                .filter(
+                    |action| matches!(action, Action::CityStrike { city: id, .. } if *id == city),
+                )
+                .filter_map(|action| translate(action, board, state))
+                .filter(|shot| {
+                    !held(shot)
+                        && !orders.iter().any(|other| {
+                            matches!(
+                                other.kind,
+                                "unit"
+                                    | "city_strike"
+                                    | "district_strike"
+                                    | "encampment_strike"
+                                    | "wmd_strike"
+                            ) && other.pos == shot.pos
+                        })
+                });
+            if let (Some(shot), None) = (unclaimed.next(), unclaimed.next()) {
+                orders[i] = shot;
+                count += 1;
+            }
+        }
+        count
+    }
+
     /// Why this order is withheld, if it is.
     pub(super) fn withheld(&self, order: &Order, turn: u32) -> Option<&str> {
         let identity = (
@@ -964,6 +1023,10 @@ pub(super) fn defer_host_peace_retries(
     }
     (allowed, deferred)
 }
+
+#[cfg(test)]
+#[path = "host_refusals/tests.rs"]
+mod city_strike_tests;
 
 #[cfg(test)]
 #[path = "host_refusals/prophet_tests.rs"]

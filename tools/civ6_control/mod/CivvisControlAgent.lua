@@ -2395,7 +2395,9 @@ CivvisRivalAi = function(turn)
 		for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
 			local history = try(function() return Players[id]:GetProperty(own .. "History1"); end, nil);
 			local stage = type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
-			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered }; end
+			-- The last order of the mod's that failed ("74: could not go to war: ...").
+			local fault = try(function() return Players[id]:GetProperty(own .. "Fault1"); end, nil);
+			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered, Fault = fault }; end
 		end
 	end
 	if type(data) ~= "table" then return nil; end
@@ -2407,6 +2409,7 @@ CivvisRivalAi = function(turn)
 			out[tostring(id)] = {
 				strategy = type(strategy) == "string" and strategy or nil,
 				refreshed = type(refreshed) == "number" and refreshed or nil,
+				fault = type(row.Fault) == "string" and row.Fault or nil,
 			};
 			any = true;
 		end
@@ -37533,16 +37536,29 @@ function CivvisSelfPlay.majors()
 end
 -- What a strength test compares, and whether the seat really played with the
 -- mod: `fix` is the plan the mod saved for it, absent for a stock seat, and
--- `fix_rest` the published copy's plan in a game that tests a trial build. The
--- readings are the World Rankings' and the diplomacy ribbon's own
--- (WorldRankings.lua, DiplomacyRibbon.lua:159). A reading the host refuses is
--- left out, never written as a zero.
+-- `fix_rest` the published copy's plan in a game that tests a trial build.
+-- `fix_job` is what the seat is doing for the plan in `fix`. The readings are
+-- the World Rankings' and the diplomacy ribbon's own (WorldRankings.lua,
+-- DiplomacyRibbon.lua:159). A reading the host refuses is left out, never
+-- written as a zero.
 function CivvisSelfPlay.measure(row, player)
 	row.fix = try(function() return player:GetProperty("CivvisRivalsMemory1"); end, nil);
 	if cfg.AiFixTrial then
 		row.fix_rest = row.fix;
 		row.fix = try(function() return player:GetProperty("CivvisTrialRivalsMemory1"); end, nil);
 	end
+	-- What it is working on for that plan, and what it put first ("CAMPUS/EXPAND",
+	-- "-" for nothing): the newest entry of the mod's saved history.
+	-- `fix_rest_job` is the published copy's, beside `fix_rest`.
+	local function job(key)
+		local history = try(function() return player:GetProperty(key); end, nil);
+		return type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
+	end
+	row.fix_job = job(cfg.AiFixTrial and "CivvisTrialRivalsHistory1" or "CivvisRivalsHistory1");
+	row.fix_rest_job = cfg.AiFixRest and job("CivvisRivalsHistory1") or nil;
+	-- The last order of the mod's that failed, and why ("74: could not go to war: ...").
+	row.fix_fault = try(function()
+		return player:GetProperty(cfg.AiFixTrial and "CivvisTrialRivalsFault1" or "CivvisRivalsFault1"); end, nil);
 	if cfg.AiFixLevers then
 		row.levers = try(function() return player:GetProperty("CivvisTrialLevers"); end, nil);
 		-- How many of the technologies on the way to Mars it has, and what became
