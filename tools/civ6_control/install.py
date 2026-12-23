@@ -32,6 +32,7 @@ Where the mod goes is established by measurement, and there are two places:
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -101,26 +102,24 @@ def lua_value(value) -> str:
 # bytes (G85) loaded; 1,049,809 was never played. The ceiling therefore lies
 # in (1,046,538, 1,049,809] and is presumably 1 MiB. The installer refuses
 # anything above the largest size known to load, and the installed copy
-# drops blank and comment-only lines: about half the agent is commentary the
-# game never reads.
+# drops blank lines, comment-only lines and indentation. In December the
+# agent had only 390 bytes left before the test limit. Indentation alone
+# took up about 70 KiB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
 
 
 def installed_lua(source: str) -> str:
-    """The script as installed: blank and comment-only lines dropped.
+    """Omit blank lines, full-line comments and indentation from the installed copy.
 
-    A file with any Lua long bracket (`[[`, `[=[`) is left whole, because a
-    line inside a long string or long comment is not what it looks like. So
-    is a file with any line ending in a backslash: a quoted string continued
-    onto a line that starts with `--` would lose that line.
-    Every other line is kept byte-for-byte, so the code is unchanged; only
-    line numbers move, and nothing in the mod reads its own line numbers.
+    A long bracket, an escaped newline or a whitespace escape can put the
+    start of a line inside a string. Leave such files whole. Read CR and LF
+    as written, since splitlines() also splits at characters that can be
+    ordinary text inside Lua strings. Keep all bytes after the indentation.
     """
-    if _LONG_BRACKET.search(source) or any(
-            line.rstrip("\r\n").endswith("\\") for line in source.splitlines()):
+    if _LONG_BRACKET.search(source) or "\\z" in source or "\\\n" in source or "\\\r" in source:
         return source
-    return "".join(line for line in source.splitlines(keepends=True)
+    return "".join(line.lstrip(" \t") for line in io.StringIO(source, newline="")
                    if line.strip() and not line.lstrip().startswith("--"))
 
 
@@ -1294,7 +1293,7 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     if rivals and person_facing(config):
         raise SystemExit("RivalMods is for an unattended run's install, not a game a person plays")
     # Our own mod is built or subscribed, not fetched: `own` below installs it.
-    rivals = [name for name in rivals if name != rival_mods.OWN_NAME]
+    rivals = [name for name in rivals if name not in (rival_mods.OWN_NAME, rival_mods.TRIAL_NAME)]
     trial = "levers" if config.get("AiFixLevers") else bool(config.get("AiFixTrial"))
     own = bool(config.get("AiFixSeats")) and not trial
     if (own or trial) and person_facing(config):

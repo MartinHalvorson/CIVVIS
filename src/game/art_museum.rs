@@ -1,0 +1,242 @@
+//! What a Great Work pays beyond the flat rate of its kind.
+//!
+//! An Art Museum pays by artist. The first work by each artist pays in full;
+//! every further work by the same artist pays 1 Culture and 1 Tourism
+//! (`Building_GreatWorks`: `NonUniquePersonYield` and `NonUniquePersonTourism`
+//! 1). Three works of one type by three artists are themed and pay double
+//! (`ThemingUniquePerson`, `ThemingSameObjectType`, `ThemingYieldMultiplier`
+//! 100). Their era does not matter. Over 1,087 readings of a museum with two
+//! or three works in 60 real games the host paid exactly this each time: three
+//! works by one artist 5 Culture, by two 7, by three 9, and themed 18.
+//!
+//! An Archaeological Museum never pays less for a shared origin: 223 readings
+//! of three unthemed artifacts all paid 9.
+//!
+//! Seven people's works are worth more than their kind. Their Tourism is 4
+//! where the kind has 2, and the four writers' works pay 4 Culture as well.
+
+use super::*;
+
+/// The types of an artist's three works, from `GreatWorks`.
+fn art_types(artist: &str) -> Option<[&'static str; 3]> {
+    Some(match artist {
+        "donatello" | "boris_orlovsky" | "marie_anne_collot" | "edmonia_lewis" => ["sculpture"; 3],
+        "amrita_sher_gil" | "angelica_kauffman" | "mary_cassatt" | "sofonisba_anguissola" => {
+            ["portrait"; 3]
+        }
+        "claude_monet" | "hasegawa_tohaku" | "jang_seung_eop" | "katsushika_hokusai"
+        | "qiu_ying" | "vincent_van_gogh" => ["landscape"; 3],
+        "andrei_rublev" | "hieronymus_bosch" => ["religious"; 3],
+        "el_greco" => ["religious", "religious", "landscape"],
+        "gustav_klimt" => ["portrait", "landscape", "landscape"],
+        "kamal_ud_din_behzad" => ["landscape", "landscape", "portrait"],
+        "michelangelo" => ["religious", "sculpture", "sculpture"],
+        "rembrandt_van_rijn" => ["portrait", "portrait", "religious"],
+        "titian" => ["religious", "religious", "portrait"],
+        "wassily_kandinsky" => ["landscape", "portrait", "landscape"],
+        _ => return None,
+    })
+}
+
+/// Whether this person's works carry twice the Tourism of their kind.
+fn doubles_tourism(person: &str) -> bool {
+    matches!(
+        person,
+        "beatrix_potter"
+            | "gabriela_mistral"
+            | "hasegawa_tohaku"
+            | "kamal_ud_din_behzad"
+            | "rumi"
+            | "valmiki"
+            | "wassily_kandinsky"
+    )
+}
+
+/// One spelling for "Kamal ud-Din Behzad" and the host's
+/// `LOC_GREAT_PERSON_INDIVIDUAL_KAMAL_UD_DIN_BEHZAD_NAME`.
+fn person_key(creator: &str) -> String {
+    let name = creator
+        .strip_prefix("LOC_GREAT_PERSON_INDIVIDUAL_")
+        .and_then(|rest| rest.strip_suffix("_NAME"))
+        .unwrap_or(creator);
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn is_art(piece: &GreatWorkPiece) -> bool {
+    matches!(piece.kind.as_str(), "art" | "religious_art")
+}
+
+/// Three pieces `same` groups together, by three different creators.
+fn trio<'a>(
+    pieces: &[&'a GreatWorkPiece],
+    same: impl Fn(&GreatWorkPiece, &GreatWorkPiece) -> bool,
+) -> Option<[&'a GreatWorkPiece; 3]> {
+    for (i, &first) in pieces.iter().enumerate() {
+        let mut second: Option<&GreatWorkPiece> = None;
+        for &other in &pieces[i + 1..] {
+            if !same(first, other) || other.creator == first.creator {
+                continue;
+            }
+            match second {
+                None => second = Some(other),
+                Some(second) if second.creator != other.creator => {
+                    return Some([first, second, other]);
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    None
+}
+
+fn themed_art<'a>(pieces: &[&'a GreatWorkPiece]) -> Option<[&'a GreatWorkPiece; 3]> {
+    trio(pieces, |a, b| a.object.is_some() && a.object == b.object)
+}
+
+/// What a city's works pay beyond the flat rate of each one's kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct GreatWorkExtras {
+    pub themed: usize,
+    pub culture: f64,
+    pub tourism: f64,
+}
+
+impl GreatWorkPiece {
+    /// A work by `creator`, who has made `earlier` others of its kind.
+    pub(crate) fn new(kind: &str, era: usize, creator: &str, earlier: usize) -> Self {
+        let person = person_key(creator);
+        GreatWorkPiece {
+            kind: kind.to_string(),
+            era,
+            creator: creator.to_string(),
+            object: (kind == "art")
+                .then(|| art_types(&person))
+                .flatten()
+                .map(|types| crate::name::Name::new(types[earlier % 3])),
+            in_art_museum: None,
+            doubles_tourism: matches!(kind, "art" | "writing") && doubles_tourism(&person),
+        }
+    }
+}
+
+impl Game {
+    /// The works of art a city's Art Museum holds.
+    ///
+    /// The host says where it keeps ours. Elsewhere works move freely inside a
+    /// city, so the museum gets the best three: a themed trio, else one work by
+    /// each artist, with repeats left to the city's other slots while they last.
+    fn art_museum_works<'a>(
+        &self,
+        city: &City,
+        pieces: &'a [GreatWorkPiece],
+    ) -> Vec<&'a GreatWorkPiece> {
+        let art: Vec<&GreatWorkPiece> = pieces.iter().filter(|piece| is_art(piece)).collect();
+        if art.iter().any(|piece| piece.in_art_museum.is_some()) {
+            return art
+                .into_iter()
+                .filter(|piece| piece.in_art_museum == Some(true))
+                .collect();
+        }
+        if let Some(trio) = themed_art(&art) {
+            return trio.to_vec();
+        }
+        let museum = crate::name!("art_museum");
+        let art_slots = |slots: &BTreeMap<String, i32>| -> usize {
+            ["art", "religious_art"]
+                .iter()
+                .filter_map(|kind| slots.get(*kind))
+                .map(|count| (*count).max(0) as usize)
+                .sum()
+        };
+        let elsewhere: usize = city
+            .buildings
+            .iter()
+            .filter(|building| **building != museum)
+            .map(|building| art_slots(&self.rules.buildings[*building].great_work_slots))
+            .chain(
+                city.wonders
+                    .keys()
+                    .map(|wonder| art_slots(&self.rules.wonders[*wonder].great_work_slots)),
+            )
+            .sum();
+        let (mut held, repeats): (Vec<_>, Vec<_>) = art
+            .iter()
+            .enumerate()
+            .partition(|(i, piece)| art[..*i].iter().all(|other| other.creator != piece.creator));
+        held.truncate(3);
+        let forced = art.len().saturating_sub(elsewhere).min(3);
+        let room = forced.saturating_sub(held.len());
+        held.extend(repeats.into_iter().take(room));
+        held.into_iter().map(|(_, piece)| *piece).collect()
+    }
+
+    /// Themed museums, repeated artists and the works worth more than their
+    /// kind, as a correction to the flat rates the caller already paid.
+    pub(super) fn great_work_extras(
+        &self,
+        pid: usize,
+        cid: u32,
+        pieces: &[GreatWorkPiece],
+    ) -> GreatWorkExtras {
+        let mut extras = GreatWorkExtras::default();
+        let city = &self.cities[&cid];
+        for piece in pieces.iter().filter(|piece| piece.doubles_tourism) {
+            extras.tourism += self.great_work_tourism(pid, &piece.kind);
+            if piece.kind == "writing" {
+                extras.culture += 2.0;
+            }
+        }
+        if city.buildings.contains(&crate::name!("art_museum")) {
+            let works = self.art_museum_works(city, pieces);
+            if !works.is_empty() {
+                // One point of a work of art's printed 2 Tourism, after the
+                // policies and resolutions that scale it.
+                let point = self.great_work_tourism(pid, "art") / 2.0;
+                let (mut culture, mut tourism) = (0.0, 0.0);
+                for (i, work) in works.iter().enumerate() {
+                    let printed = if work.doubles_tourism { 4.0 } else { 2.0 };
+                    if works[..i].iter().all(|other| other.creator != work.creator) {
+                        culture += 3.0;
+                        tourism += printed;
+                    } else {
+                        culture += 1.0;
+                        tourism += 1.0;
+                        extras.culture -= 2.0;
+                        extras.tourism -= (printed - 1.0) * point;
+                    }
+                }
+                if works.len() == 3 && themed_art(&works).is_some() {
+                    extras.themed += 1;
+                    extras.culture += culture;
+                    extras.tourism += tourism * point;
+                }
+            }
+        }
+        if city
+            .buildings
+            .contains(&crate::name!("archaeological_museum"))
+        {
+            let artifacts: Vec<&GreatWorkPiece> = pieces
+                .iter()
+                .filter(|piece| piece.kind == "artifact")
+                .collect();
+            if trio(&artifacts, |a, b| a.era == b.era).is_some() {
+                extras.themed += 1;
+                extras.culture += 9.0;
+                extras.tourism += 3.0 * self.great_work_tourism(pid, "artifact");
+            }
+        }
+        extras
+    }
+}
+
+#[cfg(test)]
+mod tests;

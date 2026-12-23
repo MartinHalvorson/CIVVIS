@@ -36,12 +36,15 @@ and counts the path each one took:
   step, which is the first reduction the log itself shows.
 
 A reading is the mean over the games played, on fixed seeds, so two builds
-are compared on the same worlds. The path is deterministic: the same build
-and seed give the same log on any machine, so only the instructions and the
-seconds belong to the host.
+are compared on the same worlds, with the standard error of that mean: one
+game runs from 35,000 steps to 80,000, so a difference inside the error of
+the two readings is luck. It says the day its build was committed (`built`),
+which is where it stands in time: a past build can be counted any day. The
+path is deterministic: the same build and seed give the same log on any
+machine, so only the instructions and the seconds belong to the host.
 
-The readings are `data/performance/path_steps.json`, newest last, drawn on
-the CIVVIS Performance page. `docs/PATH_STEPS.md` is the write-up.
+The readings are `data/performance/path_steps.json`, newest build last, drawn
+on the CIVVIS Performance page. `docs/PATH_STEPS.md` is the write-up.
 """
 
 from __future__ import annotations
@@ -51,6 +54,7 @@ import json
 import os
 import platform
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -71,6 +75,10 @@ SETUP = "6 players, Continents, Online speed, 250 turns at most, the stock agent
 #: 100000 * i (`tools/games_per_minute.py`).
 SEED_BASE = 20261122000000
 SEED_STEP = 100000
+
+#: The games of a reading. Three, until 2026-12-23, left the mean of the
+#: steps 6% either way; a game then played in under two seconds.
+GAMES = 24
 
 RETIRED = re.compile(r"^\s*(\d+)\s+instructions retired\s*$", re.M)
 
@@ -219,6 +227,11 @@ def summarise(games: list[dict[str, Any]]) -> dict[str, Any]:
         value = mean(key)
         if value is not None:
             reading[key] = round(value)
+    # How far the mean of these games may be from the mean of all of them.
+    for key in ("steps", "instructions"):
+        values = [game[key] for game in games if game.get(key) is not None]
+        if len(values) == n > 1:
+            reading[f"{key}_error"] = round(statistics.stdev(values) / n ** 0.5)
     seconds = mean("seconds")
     if seconds is not None:
         reading["seconds"] = round(seconds, 1)
@@ -243,22 +256,31 @@ def commit_of(binary: Path) -> str | None:
     return done.stdout.strip() or None if done.returncode == 0 else None
 
 
+def built_on(commit: str, root: Path = ROOT) -> str | None:
+    """The day a commit was made, UTC; `None` where this clone lacks it."""
+    done = subprocess.run(["git", "-C", str(root), "show", "-s", "--format=%ct", f"{commit}^{{commit}}"], capture_output=True, text=True)
+    if done.returncode != 0 or not done.stdout.strip().isdigit():
+        return None
+    return datetime.fromtimestamp(int(done.stdout), timezone.utc).strftime("%Y-%m-%d")
+
+
 def record(reading: dict[str, Any], ledger: Path = LEDGER) -> None:
     book = json.loads(ledger.read_text(encoding="utf-8")) if ledger.exists() else {
         "about": (
             "The path through one game: the actions of one standard self-play game from its first turn to its end, "
-            "counted by `tools/path_steps.py --record`. The write-up is `docs/PATH_STEPS.md`. Newest reading last."
+            "counted by `tools/path_steps.py --record`. The write-up is `docs/PATH_STEPS.md`. Newest build last."
         ),
         "readings": [],
     }
     book["readings"].append(reading)
+    book["readings"].sort(key=lambda held: held.get("built") or held["taken"])
     ledger.write_text(json.dumps(book, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def report(reading: dict[str, Any]) -> str:
     lines = [
         f"the path through one game: {reading['steps']:,} steps over {reading['turns']:g} turns"
-        f"  (mean of {reading['games']} games)",
+        f"  (mean of {reading['games']} games" + (f", give or take {2 * reading['steps_error']:,}" if reading.get("steps_error") else "") + ")",
         f"  written down: {reading['bytes']:,} bytes",
         f"  walks: {reading['hops']:,} one-hex moves in {reading['walks']:,} walks;"
         f" with a walk as one step the path is {reading['merged']:,} steps",
@@ -278,7 +300,7 @@ def report(reading: dict[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="The path through one game: its steps and its size.")
     parser.add_argument("--binary", help="a release `civvis`")
-    parser.add_argument("--games", type=int, default=3, help="games to play (default 3)")
+    parser.add_argument("--games", type=int, default=GAMES, help=f"games to play (default {GAMES})")
     parser.add_argument("--seed-base", type=int, default=SEED_BASE)
     parser.add_argument("--commit", help="the commit the binary was built from (default: its source tree's HEAD)")
     parser.add_argument("--out", help="where the games are kept (default: a temporary folder)")
@@ -305,7 +327,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("a reading on other seeds cannot be recorded")
         out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="path-steps-"))
         games = [play(binary, seed, out / str(seed), log) for seed in seeds(args.games, args.seed_base)]
-        reading = {"taken": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "build": commit, "setup": SETUP, **summarise(games)}
+        reading = {"taken": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "build": commit, "built": built_on(commit) if commit else None,
+                   "setup": SETUP, **summarise(games)}
         if args.record:
             if reading.get("replay_identical") is False:
                 log("not recorded: a replay of the path did not come out as the game did")

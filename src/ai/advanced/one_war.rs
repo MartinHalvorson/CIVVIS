@@ -383,7 +383,7 @@ impl AdvancedAi {
     /// of those days were surprise wars, 36 of them neither urgent nor a
     /// culture embargo.
     pub(crate) fn favor_spares_surprise(&self, g: &Game, pid: usize, target: usize) -> bool {
-        if !self.favor_spares_the_surprise_war {
+        if !self.favor_spares_the_surprise_war || !g.victory_conditions.diplomatic {
             return false;
         }
         let contender = g.players.iter().any(|p| {
@@ -1134,6 +1134,7 @@ impl AdvancedAi {
     /// `diplomatic_contender_to_eliminate` before it yields to a launch.
     pub(crate) fn diplomatic_contender_base(&self, g: &Game, pid: usize) -> Option<usize> {
         if !self.diplomatic_contender_eliminated
+            || !g.victory_conditions.diplomatic
             || self.forced_target_player.is_some()
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
         {
@@ -1165,6 +1166,7 @@ impl AdvancedAi {
     /// at 235.
     pub(crate) fn diplomatic_contender_at_peace(&self, g: &Game, pid: usize) -> Option<usize> {
         if !self.contender_at_peace_is_the_target
+            || !g.victory_conditions.diplomatic
             || self.forced_target_player.is_some()
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || !self.one_war_enemies(g, pid).is_empty()
@@ -1341,6 +1343,7 @@ impl AdvancedAi {
     /// won on Diplomacy at 240 against our empty bank.
     pub(crate) fn liberation_funds_the_congress(&self, g: &Game, pid: usize, city: u32) -> bool {
         self.liberation_funds_the_congress
+            && g.victory_conditions.diplomatic
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && g.cities.get(&city).is_some_and(|city| {
                 city.original_owner != pid

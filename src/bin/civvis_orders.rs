@@ -5877,6 +5877,7 @@ fn decide(
                     Action::KeepCity { .. }
                     | Action::RazeCity { .. }
                     | Action::LiberateCity { .. } => "city_not_mapped",
+                    Action::FoundReligion { .. } => "prophet_not_on_founding_site",
                     _ => "",
                 };
                 // ★★★★ NAME THE ANONYMOUS COUNT. `self_tile_move` is the largest
@@ -6776,6 +6777,10 @@ fn decide(
     }
     if rear_trade_route::apply(ai, mirror_state, &mut orders, ours) {
         note_bits.push("rear_second_trade_slot=1".to_owned());
+    }
+    let held = spy_travel_posts::hold_spent_departures(&mut orders, state);
+    if held > 0 {
+        note_bits.push(format!("spy_travel_waits_for_movement={held}"));
     }
 
     // Keep the first speculative local step before a whole walk is compressed
@@ -7999,6 +8004,14 @@ fn translate(
                 )),
             })
         }),
+        Action::TransferTrader { unit, city } => civ6_of.get(unit).and_then(|civ6| {
+            mirror_state.game.cities.get(city).map(|origin| Order {
+                kind: "unit",
+                subject: Some(*civ6),
+                verb: Some("TELEPORT_TO_CITY".to_string()),
+                pos: Some(civvis::hex::axial_to_offset(origin.pos.0, origin.pos.1)),
+            })
+        }),
         // A builder improving the tile it stands on. Dropping this is what kept the
         // mirror looking undeveloped and made CIVVIS order builder after builder.
         // Preserve the currency and formation CIVVIS chose. The old bridge accepted
@@ -8514,16 +8527,18 @@ fn translate(
             )),
             pos: None,
         }),
-        Action::FoundReligion { follower, founder } => Some(Order {
-            kind: "religion",
-            subject: None,
-            verb: Some(format!(
-                "{},{}",
-                civ6_belief_type(follower),
-                civ6_belief_type(founder)
-            )),
-            pos: None,
-        }),
+        Action::FoundReligion { follower, founder } => {
+            host_prophet_ready_to_found(state).then(|| Order {
+                kind: "religion",
+                subject: None,
+                verb: Some(format!(
+                    "{},{}",
+                    civ6_belief_type(follower),
+                    civ6_belief_type(founder)
+                )),
+                pos: None,
+            })
+        }
         Action::Produce { city, item } => mirror_state
             .cid_of
             .iter()
@@ -9884,17 +9899,94 @@ fn building_repair_status_unknown(
             .is_some_and(|items| items.iter().any(|b| b == item))
 }
 
-/// A unit of `kind` within one tile of the city that was not there before.
+/// Whether the live host can accept a `religion` order on this frame.
+///
+/// Firaxis's `UNITOPERATION_FOUND_RELIGION` (`UnitOperations.xml:81`) requires
+/// the Great Prophet to stand on an activation plot (a completed Holy Site or
+/// Stonehenge) with movement left and a Pantheon chosen, and consumes the
+/// Prophet before the earned-belief confirmation window opens
+/// (`CivvisReligionFounding.ready`). While the Prophet is still marching to
+/// the site, `state.prophet_pending` is already true, so sending `religion`
+/// every frame returns `cannot_found_religion_here` and logs `not_founded`
+/// (8 of 12 `religion` failures across 40 Deity games). Once the Prophet is
+/// consumed (absent from `state.units` while `state.prophet_pending` stays
+/// true), the host is in the confirmation phase and ready to accept beliefs.
+fn host_prophet_ready_to_found(state: &civvis::mirror::StateSnapshot) -> bool {
+    let mut saw_prophet = false;
+    let mut ready_prophet = false;
+    for unit in &state.units {
+        if !unit.kind.eq_ignore_ascii_case("UNIT_GREAT_PROPHET") {
+            continue;
+        }
+        saw_prophet = true;
+        let on_activation_plot = unit.great_person.as_ref().is_none_or(|gp| {
+            gp.activation_plots
+                .iter()
+                .any(|p| p.distance == 0 || (p.x, p.y) == (unit.x, unit.y))
+        });
+        if unit.moves > 0.0 && on_activation_plot {
+            ready_prophet = true;
+            break;
+        }
+    }
+    if !saw_prophet {
+        return true;
+    }
+    state.pantheon.is_some() && ready_prophet
+}
+
+/// Districts with a non-empty `MilitaryDomain` in Firaxis's `Districts.xml`
+/// and expansion district tables, where newly trained units spawn instead of
+/// the City Center (`DOMAIN_AIR`, `DOMAIN_LAND`, `DOMAIN_SEA`).
+fn is_military_spawn_district(kind: &str) -> bool {
+    matches!(
+        kind,
+        "DISTRICT_AERODROME"
+            | "DISTRICT_ENCAMPMENT"
+            | "DISTRICT_IKANDA"
+            | "DISTRICT_THANH"
+            | "DISTRICT_HARBOR"
+            | "DISTRICT_ROYAL_NAVY_DOCKYARD"
+            | "DISTRICT_COTHON"
+    )
+}
+
+/// A unit of `kind` spawned for `city` that was not there before.
+///
+/// Civilization VI spawns trained units at the City Center, at the city's
+/// completed military district (`DISTRICT_AERODROME`, `DISTRICT_ENCAMPMENT`,
+/// `DISTRICT_HARBOR`, and their unique replacements), or — for `UNIT_SPY`
+/// (`Units.xml:769`, `Spy="true"`) — in the player's capital regardless of
+/// which city trained it. Checking only distance <= 1 from the city center
+/// missed 7 of 9 `UNIT_BOMBER` builds (all spawned on the city's Aerodrome at
+/// distance 2–3), 4 Encampment/Thanh builds, and 4 of 5 `UNIT_SPY` builds
+/// across 40 live Deity games.
 fn unit_appeared_at_city(
     before: &civvis::mirror::StateSnapshot,
     after: &civvis::mirror::StateSnapshot,
     city: &civvis::mirror::StateCity,
     kind: &str,
 ) -> bool {
+    let is_spy = kind.eq_ignore_ascii_case("UNIT_SPY");
     after.units.iter().any(|u| {
-        u.kind == kind
-            && offset_distance((u.x, u.y), (city.x, city.y)) <= 1
-            && own_unit(before, u.id).is_none()
+        if u.kind != kind || own_unit(before, u.id).is_some() {
+            return false;
+        }
+        if offset_distance((u.x, u.y), (city.x, city.y)) <= 1 {
+            return true;
+        }
+        if city.districts.iter().any(|d| {
+            d.complete
+                && is_military_spawn_district(&d.kind)
+                && offset_distance((u.x, u.y), (d.x, d.y)) <= 1
+        }) {
+            return true;
+        }
+        is_spy
+            && after
+                .cities
+                .iter()
+                .any(|c| c.capital && offset_distance((u.x, u.y), (c.x, c.y)) <= 1)
     })
 }
 

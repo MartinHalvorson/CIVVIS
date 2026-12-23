@@ -149,13 +149,14 @@
   "England": {
     "leader": "Victoria",
     "ability": "workshop_of_the_world",
-    "note": "Workshop of the World: +20% production toward buildings",
+    "note": "Workshop of the World: +20% production toward Industrial Zone buildings, powered buildings pay 4 more of each yield Power adds, +2 Iron and Coal a source, and Military Engineers twice as fast and with 2 more charges",
     "agenda": "sun_never_sets",
     "traits": [
       "expansionist"
     ],
     "effects": {
-      "building_production_pct": 20
+      "industrial_zone_building_production_pct": 20,
+      "military_engineer_production_pct": 100
     }
   },
   "Germany": {
@@ -1360,7 +1361,10 @@
     "leader": "Hammurabi",
     "ability": "enuma_anu_enlil",
     "agenda": "cradle_of_civilization",
-    "note": "Enuma Anu Enlil: its full Eurekas and halved Science are not modelled yet",
+    "effects": {
+      "science_pct": -50
+    },
+    "note": "Enuma Anu Enlil: a Eureka is the whole technology, and cities make 50% less Science. Ninu Ilu Sirum: the first district of each specialty brings its cheapest building, the first of any other kind an Envoy",
     "traits": [
       "science_major_civ"
     ],

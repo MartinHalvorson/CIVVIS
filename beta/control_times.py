@@ -35,6 +35,10 @@ quitting, and writing the result.
 were eliminated from, one the harness conceded early and one somebody stopped
 all end sooner than a game does, and would read as speed.
 
+**A busy computer.** A game that shared its computer with too much other work
+(`BUSY`) times that work and not CIVVIS. It is on the chart, apart (`busy`),
+and in none of the figures.
+
 **The figures.** A day is the UTC day a game ended on. A day with at least
 `MIN_GAMES` games is a point of the chart: the middle game's time and the
 time one game in ten beats and one in ten runs past (`PERCENTILES`, nearest
@@ -70,6 +74,17 @@ RESULTS_REF = "refs/remotes/origin/ledger:results.jsonl"
 #: The readings the speed timeline keeps, for the seconds of a game played by
 #: hand: its first stop is the one every other is measured against.
 LEDGER = pathlib.Path("data/performance/speedup_timeline.json")
+
+#: The work a computer had for each of its processors, at the median of a run
+#: (`civ6_play.run_load`), from which it was too busy for the run to be a
+#: reading of CIVVIS's speed. Of 282 recordings read on 2026-12-23, the 14
+#: games at 2.0 to 2.5 ran at 5.0 s a turn, near the usual 4.2, and 12 of the 13
+#: from 2.5 at 10.6 to 20.5.
+BUSY = 2.5
+
+#: The games that were, among those played before the harness noted the load on
+#: the result line: read off the load rows in their recordings.
+BUSY_GAMES = pathlib.Path("data/performance/busy_games.json")
 
 #: The percentiles of a day: the time one game in ten beats, the middle game,
 #: and the time one game in ten runs past.
@@ -155,15 +170,24 @@ def level(difficulty: object) -> int | None:
     return CIV6_RUNGS.index(rung) + 1 if rung in CIV6_RUNGS else None
 
 
+def busy_games(source: pathlib.Path) -> frozenset[str]:
+    """The games of `BUSY_GAMES`: none in a revision without the file."""
+    try:
+        return frozenset(json.loads((source / BUSY_GAMES).read_text(encoding="utf-8"))["games"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return frozenset()
+
+
 def game_times(
-    rows: list[dict], *, modded_tags: frozenset[str] = frozenset()
+    rows: list[dict], *, modded_tags: frozenset[str] = frozenset(), busy: frozenset[str] = frozenset()
 ) -> tuple[list[dict], int]:
     """Every game played to a victory with a time, oldest first, and how many
     such games have none (reloaded games from before the clock).
 
     A game is `day` (the UTC day it ended), `seconds` end to end, `turns` (the
     turn it ended on, or `None`), `level`, `players`, `clocked` (timed by the
-    harness's own clock and not read off two stamps) and, for a clocked game
+    harness's own clock and not read off two stamps), `busy` (a run of it had a
+    computer at `BUSY`, or it is one of the games of `busy`) and, for a clocked game
     whose every run says its parts, `split`: the seconds of setup, of play
     and of the ending.
     """
@@ -225,6 +249,7 @@ def game_times(
                 "level": level(last.get("difficulty")),
                 "players": players if isinstance(players, int) and not isinstance(players, bool) else None,
                 "clocked": clocked,
+                "busy": key in busy or any((number(row.get("load")) or 0) >= BUSY for row in runs),
                 "split": split,
             }
         )
@@ -291,6 +316,7 @@ def record(
     hand: float | None = None,
     *,
     modded_tags: frozenset[str] = frozenset(),
+    busy: frozenset[str] = frozenset(),
 ) -> dict | None:
     """The record the page draws, from the result lines: `None` when no game
     played to a victory has a time.
@@ -302,14 +328,21 @@ def record(
     is that reading now, and `first` the summary of the first `WINDOW_DAYS`
     days of the record, each with the days it spans (`from`, `to`). `all` counts every game, and the games left
     out for having no time (`untimed`). `by_hand` is the seconds of a game
-    played by hand, for the multiplier.
+    played by hand, for the multiplier. The games on a busy computer are in
+    none of these: `busy` is the days that had any, each a `summary` of them.
     """
-    games, untimed = game_times(rows, modded_tags=modded_tags)
+    timed, untimed = game_times(rows, modded_tags=modded_tags, busy=busy)
+    games = [game for game in timed if not game["busy"]]
     if not games:
         return None
-    by_day: dict[str, list[dict]] = collections.defaultdict(list)
-    for game in games:
-        by_day[game["day"]].append(game)
+
+    def daily(played: list[dict]) -> dict[str, list[dict]]:
+        held: dict[str, list[dict]] = collections.defaultdict(list)
+        for game in played:
+            held[game["day"]].append(game)
+        return held
+
+    by_day = daily(games)
     oldest, newest = games[0]["day"], games[-1]["day"]
     span = datetime.timedelta(days=WINDOW_DAYS - 1)
 
@@ -336,6 +369,7 @@ def record(
         "window_games": WINDOW_GAMES,
         "by_hand": hand,
         "days": days,
+        "busy": [{"day": day, **summary(played)} for day, played in sorted(daily([game for game in timed if game["busy"]]).items())],
         "week": window(reading(games, newest)),
         "first": window([game for game in games if game["day"] <= until]),
         "all": {"games": len(games), "from": oldest, "to": newest, "untimed": untimed, "clocked": sum(1 for game in games if game["clocked"])},
@@ -352,7 +386,7 @@ def control(source: pathlib.Path) -> dict | None:
 
     tags = sorted({str(row["tag"]) for row in rows if isinstance(row.get("tag"), str)})
     modded_tags = home_rankings._modded_run_tags(source, tags)
-    return record(rows, by_hand(source), modded_tags=modded_tags)
+    return record(rows, by_hand(source), modded_tags=modded_tags, busy=busy_games(source))
 
 
 def main(argv: list[str]) -> int:

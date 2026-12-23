@@ -829,7 +829,7 @@ class Drawn(unittest.TestCase):
     def moved(self, part: dict) -> str:
         diff = part["week"] - part["prior"]
         if not diff:
-            return "the same as the 7 days before" if part["week"] else "none in the 7 days before either"
+            return "the same as the 7 days before" if part["week"] else ""
         return ("▲" if diff > 0 else "▼") + f"{abs(diff):,} {'more' if diff > 0 else 'fewer'} than the 7 days before"
 
     def peak_day(self, part: dict) -> tuple[int, str]:
@@ -1107,6 +1107,32 @@ class Drawn(unittest.TestCase):
         self.assertTrue(self_play_ticks[1].endswith("K"), self_play_ticks)
         self.assertEqual(seen["page"][0], seen["page"][1])
         self.assertEqual(self.dev.console, [])
+
+    def test_a_kind_with_no_game_lately_says_when_its_last_one_was(self):
+        """A second 0 beside the first told a reader nothing; and a fall is
+        written with a minus sign, not a hyphen."""
+        def after(week: int, prior: int, games: list[int]) -> list:
+            part = {"week": week, "prior": prior, "total": sum(games), "undated": 0, "from": "2026-11-20", "daily": games}
+            page = (BETA / "general.html").read_text(encoding="utf-8")
+            page = general_page.fill(page, {**self.record, "centaur_games": part})
+            # A name of its own each time: the browser keeps a page it has read.
+            name = f"general-{week}-{prior}"
+            (self.stage / f"{name}.html").write_text(page, encoding="utf-8")
+            self.pages[name] = self.pages["general"].replace("general.html", f"{name}.html")
+            return self.opened(name, 390, PAGE_READ)["cards"][5]["tiles"][:3]
+
+        self.assertEqual(after(0, 0, [1, 0, 1] + [0] * 20), [["Last 7 days", "0", ""], ["Last game", "Nov 22", "20 days ago"], ["All time", "2", "since Nov 20, 2026"]])
+        fell = after(1, 8, [8] + [0] * 8 + [1])
+        self.assertEqual(fell[:2], [["Last 7 days", "1", "▼7 fewer than the 7 days before"], ["The 7 days before", "8", ""]])
+        self.assertEqual(self.dev.evaluate("""document.querySelectorAll(".gen-card")[5].querySelector(".gen-tile-more").dataset.pct"""), "(−88%)")
+
+    def test_a_note_is_short_and_names_no_file(self):
+        page = (BETA / "general.html").read_text(encoding="utf-8")
+        notes = [" ".join(re.sub(r"<[^>]+>", "", note).split()) for note in re.findall(r'<p class="gen-note">(.*?)</p>', page, re.S)]
+        self.assertEqual(len(notes), 6)
+        for note in notes:
+            self.assertLessEqual(len(note.split()), 22, note)
+            self.assertNotIn(".jsonl", note)
 
     def test_the_switches_scope_all_charts_and_a_table_opens(self):
         self.opened("general", 1280, PAGE_READ)

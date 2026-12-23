@@ -240,6 +240,35 @@ fn unknown_rival_research_and_treasury_are_not_exposed() {
 }
 
 #[test]
+fn a_met_leaders_attitude_to_the_viewer_is_shown_and_no_other() {
+    let mut game = Game::new_full(3, 40, 30, 91_706, 120, 0, false);
+    for seat in [0, 2] {
+        game.players[1]
+            .observed_diplomatic_state
+            .insert(seat, "NEUTRAL".into());
+    }
+    let shown = |game: &Game| {
+        game.player_decision_view(0).players[1]
+            .observed_diplomatic_state
+            .clone()
+    };
+    assert!(shown(&game).is_empty(), "nobody has met");
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
+    assert_eq!(shown(&game), BTreeMap::from([(0, "NEUTRAL".to_string())]));
+    // The kept copy of a rival follows a change, and a state taken away.
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    assert_eq!(
+        shown(&game),
+        BTreeMap::from([(0, "UNFRIENDLY".to_string())])
+    );
+    game.players[1].observed_diplomatic_state.remove(&0);
+    assert!(shown(&game).is_empty());
+}
+
+#[test]
 fn global_religion_choices_survive_anonymous_rival_redaction() {
     let mut game = Game::new_full(2, 30, 20, 812, 40, 0, false);
     game.players[0].met.clear();
