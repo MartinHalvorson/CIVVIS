@@ -695,7 +695,6 @@
       "outclassed-siege-stands-down",
       "overdue-settler-founds-what-it-reaches",
       "overwhelming-power-declares",
-      "own-price-answers-the-deal",
       "own-price-proposes-the-deal",
       "palace-makes-room-for-the-music",
       "pantheon-board",
@@ -832,7 +831,7 @@
       "wounded-taker-finishes-the-breach",
       "wounded-walks-home-to-heal"
     ],
-    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +61/-89; over the newest 22 reports (205,199 games) this publication turns on only flips with window win z >= 2 (0 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (0 off). On: none. Off: none. Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (97 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 0 incumbent kept for reading helpful there (z >= 2), 0 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on.",
+    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +61/-89; over the newest 22 reports (205,199 games) this publication turns on only flips with window win z >= 2 (1 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (1 off). On: plaza-waits-for-the-backlog-builder (z +2.00). Off: own-price-answers-the-deal (z -1.73). Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (93 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 0 incumbent kept for reading helpful there (z >= 2), 1 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on.",
     "batch_columns": {
       "acropolis-before-the-deterrent": [
         -11,
@@ -6141,7 +6140,6 @@
       "overdue-clock-counts-the-held-turns",
       "overdue-settler-founds-what-it-reaches",
       "overwhelming-power-declares",
-      "own-price-answers-the-deal",
       "own-price-proposes-the-deal",
       "palace-makes-room-for-the-music",
       "pantheon-board",
@@ -6156,6 +6154,7 @@
       "pingala-earns-the-launch",
       "pingala-follows-research",
       "pingala-runway-reads-the-rate",
+      "plaza-waits-for-the-backlog-builder",
       "policy-deck-hysteresis-2",
       "policy-swap-keeps-the-army-paid",
       "praetorium-holds-until-loyal",

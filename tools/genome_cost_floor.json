@@ -3,9 +3,9 @@
  "not_a_total": "summed_cost_pct adds marginal costs each measured with the rest of the genome enabled. They do not compose \u2014 two genes that walk the same list cost less together than apart \u2014 so this is an indicator that TRACKS the bill, not the bill. Compare it with itself over time; never quote it as what the genome costs.",
  "deployed_genes": 482,
  "priced": 482,
- "resolved_beyond_one_se": 174,
- "summed_cost_pct": 1.253,
- "summed_positive_cost_pct": 19.169,
+ "resolved_beyond_one_se": 173,
+ "summed_cost_pct": 1.116,
+ "summed_positive_cost_pct": 19.032,
  "genes": [
   {
    "tag": "naval-recon",
@@ -752,16 +752,6 @@
    "compute_cost_pct": 0.138,
    "compute_cost_se_pct": 0.123,
    "win_diff_pp": -0.045908,
-   "resolved": true,
-   "cost_clock": "cpu",
-   "source": "2026-12-23-standard-continuous-60000-total-seats-20261222T095707Z-5236.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "own-price-answers-the-deal",
-   "compute_cost_pct": 0.137,
-   "compute_cost_se_pct": 0.123,
-   "win_diff_pp": -0.022506,
    "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-23-standard-continuous-60000-total-seats-20261222T095707Z-5236.json",
@@ -2642,6 +2632,16 @@
    "compute_cost_pct": -0.003,
    "compute_cost_se_pct": 0.123,
    "win_diff_pp": 0.619645,
+   "resolved": false,
+   "cost_clock": "cpu",
+   "source": "2026-12-23-standard-continuous-60000-total-seats-20261222T095707Z-5236.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "plaza-waits-for-the-backlog-builder",
+   "compute_cost_pct": -0.004,
+   "compute_cost_se_pct": 0.122,
+   "win_diff_pp": 0.507883,
    "resolved": false,
    "cost_clock": "cpu",
    "source": "2026-12-23-standard-continuous-60000-total-seats-20261222T095707Z-5236.json",
