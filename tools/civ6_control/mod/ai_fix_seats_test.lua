@@ -70,8 +70,13 @@ assert(active("1,3", "abc", true, "2,4,5") == OWN .. ",other", "and is reported 
 local reading = assert(agent:match("(function CivvisSelfPlay%.measure%(row, player%).-\nend\n)"))
 local function row(trial, saved, rest)
 	local env = setmetatable({
-		-- `try` writes every error to the game's log, so a seat with nothing saved must not raise one.
-		try = function(fn) local ok, v = pcall(fn); assert(ok, v); return v end,
+		-- `try` writes every error to the game's log, so a value that was never saved
+		-- must not raise one. (This player has no cities: those readings may.)
+		try = function(fn, fallback)
+			local ok, v = pcall(fn); if ok then return v end
+			assert(not tostring(v):find("attempt to index", 1, true), v)
+			return fallback
+		end,
 		cfg = { AiFixTrial = trial, AiFixRest = rest }, CivvisSelfPlay = {},
 	}, { __index = _G })
 	local set = assert(loadstring(reading)); setfenv(set, env); set()
