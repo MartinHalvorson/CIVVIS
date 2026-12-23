@@ -9939,6 +9939,10 @@ pub enum Action {
     RepairImprovement {
         unit: u32,
     },
+    /// Spend one build charge to end the fallout on the unit's own tile.
+    ClearContamination {
+        unit: u32,
+    },
     CoastalRaid {
         unit: u32,
         target: Pos,

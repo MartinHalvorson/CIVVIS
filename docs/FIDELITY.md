@@ -1084,6 +1084,50 @@ after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
 
+## Fallout on the live board (2026-12-23)
+
+The ground a nuclear strike hits stays contaminated for 10 turns, or 20 after a
+thermonuclear device (`WMDs.FalloutDuration`), and a unit that ends its turn
+there loses 50 (`PLOT_CONTAMINATION_DAMAGE_BASE`). The simulator and the
+planner's movement risk have both, but the live board never heard of any: the
+control mod exported nothing about it, and the import cleared the field.
+
+In the 17 logged games with strikes on our cities, 97 units of ours lost 50 in
+the zone and were gone the turn after: 39 Builders, 20 Traders, 38 others. In 51
+of them the last three readings are 100, 100, 50.
+
+The mod now sends `fo`, the turn a plot's fallout is gone, read from
+`GetFalloutTurnsRemaining` as `PlotToolTip.lua` does. That turn does not move
+from one export to the next, so a plot crosses once when it is hit and once when
+it is clean. It is read in sight only; fog keeps the last reading until its time
+is up. The board writes it to `Tile::fallout_until`.
+
+Knowing is not enough. The passes that price a route avoid contaminated ground,
+but a unit with no route to walk stayed on it: a Builder holding its decision
+because a raider might reach the next tile, a garrison at its post. The last
+step of the unit pass now walks whoever is left standing there to clean ground
+(`advanced/leave_the_fallout.rs`).
+
+The host applies no Production to anything on contaminated ground, so a ruined
+City Center cannot be repaired until its fallout is gone: in 80 logged strikes
+the repair was first on offer after nine turns, or 19 for the larger device, and
+32 cities fell before that. A Builder or Military Engineer cleans the tile it
+stands on for one build charge (`UNITOPERATION_CLEAR_CONTAMINATION`). The engine
+has the action, the mod sends it, and the nearest one goes to each contaminated
+City Center of ours (`advanced/clean_the_city_center.rs`). One that is trapped
+and would not survive the turn cleans the ground under it.
+
+Replayed on 47 logged turns with the fallout put on the board, units that end
+the turn in it with 50 health or less drop from 46 to 18, and Builders among them
+from 12 to none.
+
+Not covered: the battle plan fortifies soldiers to hold a city without asking
+whether they survive the turn, which is most of those 18. The host walks Traders
+along their routes by itself. Contaminated
+districts and worked tiles are not cleaned, only City Centers. The Civilopedia
+also says units that can clean take less damage; how much is unknown, and the
+Builders in the logs lost the full 50.
+
 ## Flanking and Support (2026-12-23)
 
 Both are +2 for each fighter beside the target, with Military Tradition. In the

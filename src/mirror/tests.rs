@@ -85,6 +85,7 @@ fn plot(x: i32, y: i32, t: &str) -> Plot {
         vis: false,
         flooded: None,
         submerged: None,
+        fo: None,
     }
 }
 
@@ -1921,6 +1922,7 @@ fn a_revealed_land_plot_becomes_land_and_can_hold_a_city() {
             vis: false,
             flooded: None,
             submerged: None,
+            fo: None,
         }],
     }];
     let snapshot = Snapshot::from_chunks(&chunks);
@@ -5672,6 +5674,7 @@ fn corrections_are_measured_after_population_and_dedications_are_on_the_board() 
                 vis: false,
                 flooded: None,
                 submerged: None,
+                fo: None,
             })
         })
         .collect();
@@ -5815,6 +5818,7 @@ fn a_rivals_route_into_our_city_is_seated_and_the_hosts_trade_policy_pays_it_bef
                 vis: false,
                 flooded: None,
                 submerged: None,
+                fo: None,
             })
         })
         .collect();
@@ -12870,6 +12874,7 @@ fn a_hostile_lands_on_the_barbarian_seat_and_not_on_dormant_free_cities() {
                     vis: false,
                     flooded: None,
                     submerged: None,
+                    fo: None,
                 })
             })
             .collect(),
@@ -13420,6 +13425,7 @@ fn open_grass_board(side: i32) -> Snapshot {
                     vis: false,
                     flooded: None,
                     submerged: None,
+                    fo: None,
                 })
             })
             .collect(),
@@ -13629,6 +13635,7 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
                 vis: false,
                 flooded: None,
                 submerged: None,
+                fo: None,
             })
         })
         .collect();
@@ -14184,6 +14191,7 @@ fn a_seated_but_cityless_minors_ground_is_still_blocked() {
                     vis: false,
                     flooded: None,
                     submerged: None,
+                    fo: None,
                 })
             })
             .collect(),

@@ -276,6 +276,10 @@ pub struct Plot {
     pub flooded: Option<bool>,
     #[serde(default)]
     pub submerged: Option<bool>,
+    /// The turn this plot's fallout is gone (`GetFalloutTurnsRemaining` plus the
+    /// turn it was read). Absent on clean ground and on older exports.
+    #[serde(default)]
+    pub fo: Option<u32>,
     /// Appeal as the host counts it (`Plot:GetAppeal`, the shipped
     /// PlotToolTip's read). The board derives appeal from its own six
     /// neighbours and cannot see a wonder's +2 in fog, a Governor's promotion
@@ -8044,6 +8048,7 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
             if let Some(submerged) = plot.submerged {
                 tile.submerged = submerged;
             }
+            tile.fallout_until = plot.fo.unwrap_or(0);
         }
     }
 }
@@ -10648,6 +10653,9 @@ mod native_levy_tests;
 
 #[cfg(test)]
 mod flood_state_tests;
+
+#[cfg(test)]
+mod fallout_tests;
 
 #[cfg(test)]
 mod war_type_permission_tests;

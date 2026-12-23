@@ -1338,6 +1338,7 @@ impl Game {
             | Action::PerformConcert { unit }
             | Action::Pillage { unit }
             | Action::RepairImprovement { unit }
+            | Action::ClearContamination { unit }
             | Action::CoastalRaid { unit, .. }
             | Action::AirRebase { unit, .. }
             | Action::AirStrike { unit, .. }
@@ -1446,6 +1447,7 @@ impl Game {
             Action::PerformConcert { unit } => self.do_perform_concert(pid, *unit),
             Action::Pillage { unit } => self.do_pillage(pid, *unit),
             Action::RepairImprovement { unit } => self.do_repair_improvement(pid, *unit),
+            Action::ClearContamination { unit } => self.do_clear_contamination(pid, *unit),
             Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
             Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
             Action::AirStrike { unit, target } => self
@@ -4172,6 +4174,35 @@ impl Game {
         let builder = self.units.get_mut(&uid).unwrap();
         builder.moves_left = 0.0;
         builder.acted = true;
+        Ok(())
+    }
+
+    /// `UNITOPERATION_CLEAR_CONTAMINATION`: "Nuclear contamination can be
+    /// cleaned from affected tiles by Builder and Military Engineer units.
+    /// Cleaning a contaminated tile takes 1 build charge."
+    pub(crate) fn can_clear_contamination(&self, pid: usize, uid: u32) -> bool {
+        self.units.get(&uid).is_some_and(|unit| {
+            unit.owner == pid
+                && matches!(unit.kind.as_str(), "builder" | "military_engineer")
+                && unit.charges > 0
+                && unit.moves_left > 0.0
+                && self.fallout_at(unit.pos)
+        })
+    }
+
+    pub(super) fn do_clear_contamination(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        if !self.can_clear_contamination(pid, uid) {
+            return Err("unit cannot clear contamination here".into());
+        }
+        let position = self.units[&uid].pos;
+        self.map.tiles.get_mut(&position).unwrap().fallout_until = 0;
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.charges -= 1;
+        unit.moves_left = 0.0;
+        unit.acted = true;
+        if unit.charges <= 0 {
+            self.remove_unit(uid);
+        }
         Ok(())
     }
 
