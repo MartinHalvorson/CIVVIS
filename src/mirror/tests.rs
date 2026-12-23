@@ -7368,6 +7368,88 @@ fn a_wonder_under_construction_keeps_the_city_queue_busy() {
     );
 }
 
+/// The wonder a city is producing stands on the plot the tiles export names, on
+/// the first reconstruction and on a later sync, so the board can still finish it:
+/// live `civvis-t12-20261220T164154Z` held a Statue of Liberty at the city centre,
+/// where `can_produce` refuses every wonder, and lost it at 545 of 620.
+#[test]
+fn a_wonder_in_production_stands_on_its_own_foundation() {
+    let snapshot = |ours: i32, parent: i64, wonder: &str| {
+        let mut plots: Vec<Plot> = (0..20)
+            .flat_map(|x| (0..20).map(move |y| plot(x, y, "TERRAIN_DESERT")))
+            .collect();
+        for tile in &mut plots {
+            match (tile.x, tile.y) {
+                (5, 5) => {
+                    tile.o = 0;
+                    tile.oc = Some(1);
+                    tile.d = Some("DISTRICT_CITY_CENTER".to_string());
+                }
+                (6, 5) | (4, 5) => {
+                    tile.o = 0;
+                    tile.oc = Some(1);
+                }
+                (5, 6) => {
+                    tile.o = ours;
+                    tile.oc = Some(parent);
+                    tile.d = Some("DISTRICT_WONDER".to_string());
+                    tile.dc = Some(true);
+                    tile.wo = Some(wonder.to_string());
+                }
+                _ => {}
+            }
+        }
+        Snapshot::from_chunks(&[TilesChunk {
+            turn: 40,
+            width: 20,
+            height: 20,
+            chunk: 1,
+            plots,
+        }])
+    };
+    let mut state = StateSnapshot {
+        turn: 40,
+        techs: vec!["TECH_MASONRY".to_string()],
+        cities: vec![StateCity {
+            id: 1,
+            name: "Rome".to_string(),
+            x: 5,
+            y: 5,
+            pop: 6,
+            loyalty: 100.0,
+            producing: Some("BUILDING_PYRAMIDS".to_string()),
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let head = |mirror: &LiveMirror| {
+        let city = mirror.cid_of[&1];
+        let item = mirror.game.cities[&city].queue[0].clone();
+        let crate::game::Item::Wonder { pos, .. } = &item else {
+            panic!("not a wonder: {item:?}");
+        };
+        (*pos, mirror.game.can_produce(0, city, &item))
+    };
+    let foundation = crate::hex::offset_to_axial(5, 6);
+    let centre = crate::hex::offset_to_axial(5, 5);
+    let placed = snapshot(0, 1, "BUILDING_PYRAMIDS");
+    let mut mirror = LiveMirror::new(&placed, &state, 4, 1, 250, 0);
+    assert_eq!(head(&mirror), (foundation, true), "fresh reconstruction");
+    state.turn = 41;
+    mirror.sync(&placed, &state, 0);
+    assert_eq!(head(&mirror), (foundation, true), "later sync");
+    // Another player's city may carry the same id, and another wonder or another
+    // city of ours may stand beside us: none of those plots is this wonder's.
+    for other in [
+        snapshot(3, 1, "BUILDING_PYRAMIDS"),
+        snapshot(0, 2, "BUILDING_PYRAMIDS"),
+        snapshot(0, 1, "BUILDING_PETRA"),
+    ] {
+        let mirror = LiveMirror::new(&other, &state, 4, 1, 250, 0);
+        assert_eq!(head(&mirror), (centre, false));
+    }
+}
+
 #[test]
 fn live_mirror_permanently_blocks_host_granted_spy_production() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {

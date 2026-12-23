@@ -6422,6 +6422,41 @@ fn blocked_pantheons_from(
         .collect()
 }
 
+/// The plot of the wonder `city` is producing: the ground of its own the tiles
+/// export names that wonder on, from the turn its foundation is placed. The city
+/// centre, a marker of busyness only, while no plot names it yet or for any other
+/// item.
+///
+/// The centre was the answer on every turn until 2026-12-23. `Game::can_produce`
+/// refuses a wonder there, so a rule that keeps a claimed wonder at the head while it
+/// is still legal (`AdvancedAi::diplo_wonder_holds`) let go of every live one, and
+/// only the governor's own price for it kept the city at work. In
+/// `civvis-t12-20261220T164154Z` that price went to its veto at t169 and a Send Aid
+/// project took the queue from a Statue of Liberty at 545 of 620, three turns from
+/// done. A rival finished it at t184.
+fn wonder_in_production_plot(snapshot: &Snapshot, city: &StateCity) -> crate::Pos {
+    let centre = crate::hex::offset_to_axial(city.x, city.y);
+    let Some(making) = city
+        .producing
+        .as_deref()
+        .map(str::trim)
+        .filter(|kind| kind.starts_with("BUILDING_"))
+    else {
+        return centre;
+    };
+    // City ids repeat from one player to the next, so the ground must be ours too.
+    let Some(ours) = snapshot.plot((city.x, city.y)).map(|plot| plot.o) else {
+        return centre;
+    };
+    snapshot
+        .revealed
+        .values()
+        .find(|plot| {
+            plot.o == ours && plot.oc == Some(city.id) && plot.wo.as_deref() == Some(making)
+        })
+        .map_or(centre, |plot| crate::hex::offset_to_axial(plot.x, plot.y))
+}
+
 /// A Civilization VI production type name as a CIVVIS queue [`Item`].
 ///
 /// ⚠ Returns None rather than guessing. A wrong item would tell CIVVIS a city is
@@ -6438,12 +6473,9 @@ fn blocked_pantheons_from(
 /// live wonder the seat ever started (Hagia Sophia, Rome, run
 /// civvis-20260815T202611Z t124, 14 turns) was replaced by a University the very
 /// next turn, `0 already banked` both times. `release_foreign_production` could
-/// not help: the host WAS building what we asked for. The export carries the plots
-/// of COMPLETED wonders only, so the queue item takes the city centre as its
-/// placeholder plot when `centre` is given — a committed queue is skipped by the
-/// planner and never re-emitted as an order, so the plot is a marker of busyness
-/// and nothing reads it as ground. Callers translating a bare name for a block key
-/// pass `None` and get the same wonder item keyed by name.
+/// not help: the host WAS building what we asked for. `centre` is the wonder's plot,
+/// [`wonder_in_production_plot`] for the item at the head. Callers translating a bare
+/// name for a block key pass `None` and get the same wonder item keyed by name.
 fn civvis_production_item(
     rules: &crate::rules::Rules,
     civ6: Option<&str>,
@@ -8404,7 +8436,7 @@ pub fn rebuild_from_state(
                     &game_rules,
                     city.producing.as_deref(),
                     &city.districts,
-                    Some(crate::hex::offset_to_axial(city.x, city.y)),
+                    Some(wonder_in_production_plot(snapshot, city)),
                 ) {
                     if built.queue.is_empty() {
                         built.queue.push(item);
@@ -10122,7 +10154,7 @@ impl LiveMirror {
                     &self.game.rules,
                     city.producing.as_deref(),
                     &city.districts,
-                    Some(crate::hex::offset_to_axial(city.x, city.y)),
+                    Some(wonder_in_production_plot(snapshot, city)),
                 );
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.
