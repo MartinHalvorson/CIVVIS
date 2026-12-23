@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """Print the checked-in fit's record as the tables a write-up cites.
 
-    python3 tools/victory_clock_fit/report.py [--fields]
+    python3 tools/victory_clock_fit/report.py
 
-Reads `clock_model.json` and nothing else, so it needs no numpy and no games. `--fields` adds
-every field's own three tables.
+Reads `clock_model.json` and nothing else, so it needs no numpy and no games.
 """
 import json
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROADS = ["science", "culture", "religious", "diplomatic"]
+ROADS = ["science", "culture", "religious", "diplomatic", "domination", "score"]
 PHASES = ["t0-50", "t50-100", "t100-150", "t150-200", "t200-end", "all"]
-LOSERS = ["science", "culture", "religious", "diplomatic"]
+LOSERS = ["science", "culture", "religious", "diplomatic", "domination"]
+AXES = [("seats", "Majors"), ("speed", "Speed"), ("difficulty", "Difficulty"), ("map", "Map"),
+        ("victories_off", "Victories switched off")]
+SPEEDS = ["online", "quick", "standard", "epic", "marathon"]
 
 
 def tables(before, after):
@@ -48,48 +50,230 @@ def tables(before, after):
     return "\n".join(lines)
 
 
-def fields(record):
-    """One line a field: the two headline means, and which way the table's soonest clock leans."""
-    lines = ["| Field | Games | Fitted on | Winner's clock, before | after | Soonest clock, before | after | Median clock minus real, before | after | Winner and road named, before | after |",
-             "|---|---|---|---|---|---|---|---|---|---|---|"]
-    for field, scores in sorted(record["held_out"]["by_field"].items()):
+def axis(part, levels, key, name):
+    """One line for each value along an axis of one fit: its games, each scored by clocks
+    fitted without it, and whether the fit is carried there."""
+    record = part
+    order = {"seats": int, "speed": SPEEDS.index, "difficulty": levels.index}.get(key, str)
+    rule = record["tables"]
+    carried = {"seats": [str(v) for v in rule["seats"]], "speed": rule["speeds"],
+               "difficulty": rule["difficulties"]}.get(key)
+    head = f"| {name} | Games | Winner's clock, before | after | Soonest clock, before | after | Median clock minus real, before | after | Winner and road named, before | after |"
+    lines = [head + (" Carried |" if carried is not None else ""),
+             "|---" * (11 if carried is not None else 10) + "|"]
+    for value in sorted(record["held_out"]["by_axis"][key], key=order):
+        scores = record["held_out"]["by_axis"][key][value]
         b, a = scores["before"], scores["after"]
-        tb, ta = b["phases"]["all"], a["phases"]["all"]
-        fitted = "yes, 3 in 10 held out" if field in record["fitted_on"] else "no"
-        lines.append(f"| `{field}` | {record['corpus'][field]['games']} | {fitted} | "
-                     f"{b['winner_mean']:.1f} | {a['winner_mean']:.1f} | {tb['mean']:.1f} | {ta['mean']:.1f} | "
-                     f"{tb['bias']:+.1f} | {ta['bias']:+.1f} | {tb['right']:.0%} | {ta['right']:.0%} |")
+        line = (f"| {value} | {scores['games']} | {b['winner']:.1f} | {a['winner']:.1f} | "
+                f"{b['soonest']:.1f} | {a['soonest']:.1f} | {b['bias']:+.1f} | {a['bias']:+.1f} | "
+                f"{b['right']:.0%} | {a['right']:.0%} |")
+        if carried is not None:
+            line += (" yes |" if value in carried else " no |")
+        lines.append(line)
     return "\n".join(lines)
+
+
+def headline(scores, name):
+    print(f"### {name}: {scores['games']} games, each scored by clocks fitted without it\n")
+    print(tables(scores["before"], scores["after"]))
+    for key, label in (("winner_mean", "winner's own clock"), ("soonest_mean", "soonest clock")):
+        if "interval" not in scores:
+            break
+        b, a, g = (scores["interval"][key][arm] for arm in ("before", "after", "gain"))
+        print(f"\nMean miss of the {label}, 95% over games: {b[0]:.1f} to {b[1]:.1f} before, "
+              f"{a[0]:.1f} to {a[1]:.1f} after, {g[0]:.1f} to {g[1]:.1f} taken off.")
+    print()
+
+
+def models(part):
+    print("| Regime | Rows | Winners' rows | Censored weight | Readings | Hidden units | Start kept | Sigma |")
+    print("|---|---|---|---|---|---|---|---|")
+    for regime, model in part["models"].items():
+        print(f"| `{regime}` | {model['rows']} | {model['winners']} | {model['censored_weight']} | "
+              f"{len(model['index'])} | {len(model['hidden'])} | "
+              f"{model['seed'] if model['hidden'] else '-'} | {model['sigma']:.3f} |")
+
+
+def gathered(scores):
+    """One group's headline figures on one line of a table."""
+    b, a, gain = scores["before"], scores["after"], scores["interval"]
+    return (f"{scores['games']} | {b['winner_mean']:.1f} | {a['winner_mean']:.1f} | "
+            f"{gain['winner_mean']['gain'][0]:.1f} to {gain['winner_mean']['gain'][1]:.1f} | "
+            f"{b['phases']['all']['mean']:.1f} | {a['phases']['all']['mean']:.1f} | "
+            f"{gain['soonest_mean']['gain'][0]:.1f} to {gain['soonest_mean']['gain'][1]:.1f} | "
+            f"{b['phases']['all']['right']:.0%} | {a['phases']['all']['right']:.0%}")
+
+
+GATHERED = ("Games | Winner's clock, before | after | 95% taken off | Soonest clock, before | after | "
+            "95% taken off | Winner and road named, before | after")
+
+
+def pairs_apart(part):
+    """The study the rule reads: pairs of values scored by clocks that never saw them together."""
+    apart = part["held_out"].get("pairs_apart")
+    if not apart:
+        return
+    print("### Values never fitted on together\n")
+    print(f"| Pair | Pairs | {GATHERED} |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    for kind, scores in apart.items():
+        named = kind.replace("seats", "size").replace(" with ", " with a ")
+        print(f"| A {named} | {scores['pairs']} | {gathered(scores)} |")
+    print()
+
+
+def fresh():
+    """`fresh.json`: games played after the fit by the build that carries its table."""
+    path = os.path.join(HERE, "fresh.json")
+    if not os.path.exists(path):
+        return
+    with open(path) as handle:
+        played = json.load(handle)
+    print("\n## Games played after the fit\n")
+    print(f"| Played after the fit | {GATHERED} | Median clock minus real, before | after |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    order = (["site", "other_tables"] + [f"other_tables_{speed}" for speed in SPEEDS]
+             + ["other_tables_already", "tables_added"])
+    for name in order + sorted(set(played) - set(order)):
+        if name not in played:
+            continue
+        scores = played[name]
+        label = {"site": "The stock table", "other_tables": "Every other table",
+                 "other_tables_already": "Other tables the table before was published at too",
+                 "tables_added": "Tables this one adds"}.get(
+            name, name.replace("other_tables_", "Other tables, ").replace("site-", "At ")
+            .replace("difficulty_", "Every table at "))
+        print(f"| {label} | {gathered(scores)} | {scores['before']['phases']['all']['bias']:+.1f} | "
+              f"{scores['after']['phases']['all']['bias']:+.1f} |")
+    if not any("replaced" in scores for scores in played.values()):
+        return
+    print("\n### The same games by the table this one replaced\n")
+    print("| Played after the fit | Games | Winner's clock, table before | this table | 95% taken off | "
+          "Soonest clock, table before | this table | 95% taken off | Winner and road named, table before | this table |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for name in ("site", "other_tables_already", "tables_added"):
+        scores = played.get(name)
+        if scores is None or "replaced" not in scores:
+            continue
+        label = {"site": "The stock table", "other_tables_already": "Other tables both were published at",
+                 "tables_added": "Tables this one adds (the forecaster before)"}[name]
+        was, now, gain = scores["replaced"]["scores"], scores["after"], scores["replaced"]["interval"]
+        print(f"| {label} | {scores['games']} | {was['winner_mean']:.2f} | {now['winner_mean']:.2f} | "
+              f"{gain['winner_mean']['gain'][0]:+.2f} to {gain['winner_mean']['gain'][1]:+.2f} | "
+              f"{was['phases']['all']['mean']:.2f} | {now['phases']['all']['mean']:.2f} | "
+              f"{gain['soonest_mean']['gain'][0]:+.2f} to {gain['soonest_mean']['gain'][1]:+.2f} | "
+              f"{was['phases']['all']['right']:.0%} | {now['phases']['all']['right']:.0%} |")
+
+
+def same(scores):
+    """The winner's own clock where the forecaster and the fit both have one."""
+    both = scores.get("same_readings", {}).get("all")
+    return f"{both['both']} | {both['before']:.1f} | {both['after']:.1f}" if both else "- | - | -"
+
+
+def setups(record):
+    """Games of setups of the player's own, by the shipped clocks, and how far each is carried."""
+    own = record.get("setups")
+    if not own or not own["held_out"]:
+        return
+    print("\n### Setups of the player's own, never fitted on\n")
+    print(f"| Setup | Tables | {GATHERED} | Readings both speak on | before | after | Closer |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for name, scores in own["held_out"].items():
+        print(f"| {name.replace('_', ' ')} | {'; '.join(scores['tables'])} | {gathered(scores)} | "
+              f"{same(scores)} | {'yes' if scores['closer'] else 'no'} |")
+    print(f"\nCarried: {json.dumps(own['carried'], sort_keys=True)}; a value is closer on "
+          f"{own['fewest_games']} games or more that read closer on both measures.")
+    several = own.get("together")
+    if not several or not several["held_out"]:
+        return
+    print("\n### Several of them in one game, each carried alone\n")
+    print(f"| Together | Values played | {GATHERED} | Readings both speak on | before | after | Closer |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for name, scores in several["held_out"].items():
+        print(f"| {name.replace('_', ' ')} | {'; '.join(scores['values']).replace('_', ' ')} | "
+              f"{gathered(scores)} | {same(scores)} | {'yes' if scores['closer'] else 'no'} |")
+    print(f"\nCarried: {several['carried']} at once. Two when every pair of carried kinds one game "
+          f"can have read closer ({len(several['asked']['2'])} pairs), three when every three did "
+          f"too ({len(several['asked']['3'])}).")
+
+
+def borrowed(mirror, levels):
+    """The mirrored tables asked whether the fit of the engine's own games reads them closer."""
+    lent = mirror.get("borrowed")
+    if not lent or not lent["held_out"]:
+        return
+    print("\n### Mirrored tables by the fit of the engine's own games\n")
+    print(f"| Table | {GATHERED} | Readings both speak on | before | after | Borrowed |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for key, scores in lent["held_out"].items():
+        seats, limit, level = (int(part) for part in key.split(","))
+        print(f"| {seats} majors, {limit} turns, {levels[level]} | {gathered(scores)} | {same(scores)} | "
+              f"{'yes' if [seats, limit, level] in lent['tables'] else 'no'} |")
+    print(f"\nBorrowed where at least {lent['fewest_games']} mirrored games were recorded and the "
+          f"whole 95% interval taken off both clocks is above zero: {lent['tables']}.")
+
+
+def rule(part):
+    made = part["tables"]
+    needed = made["together_needed"]
+    print(f"Majors {made['seats']}; speeds {made['speeds']}; difficulties {made['difficulties']}; "
+          f"a value is carried on {made['fewest_games']} games or more. "
+          + (f"Played together in {made['fewest_together']} games or more: {', '.join(needed)}. "
+             if needed else "No two values have to have been played together. ")
+          + f"Shapes: {made['published']}.")
+    print(f"Games won by each regime's road at a size carried to: "
+          f"{json.dumps(part['won_at_size'], sort_keys=True)}; "
+          f"{part['fewest_winning_games']} or more keep the fitted clock.")
 
 
 def main():
     with open(os.path.join(HERE, "clock_model.json")) as handle:
         record = json.load(handle)
-    held = record["held_out"]
+    held, levels = record["held_out"], record["levels"]
     print(f"Corpus: {json.dumps(record['corpus'], sort_keys=True)}")
-    print(f"Table: {json.dumps(record['table'], sort_keys=True)}")
-    print(f"Censored weight {record['censored_weight']}; {held['games']} games held out.\n")
-    print("### The held-out games of the fields fitted on\n")
-    print(tables(held["before"], held["after"]))
-    for key, name in (("winner_mean", "winner's own clock"), ("soonest_mean", "soonest clock")):
-        b, a, g = (held["interval"][key][arm] for arm in ("before", "after", "gain"))
-        print(f"\nMean miss of the {name}, 95% over games: {b[0]:.1f} to {b[1]:.1f} before, "
-              f"{a[0]:.1f} to {a[1]:.1f} after, {g[0]:.1f} to {g[1]:.1f} taken off.")
-    print("\n### Every field\n")
-    print(fields(record))
-    if "--fields" in sys.argv:
-        for field, scores in sorted(held["by_field"].items()):
-            print(f"\n### `{field}` games\n")
-            print(tables(scores["before"], scores["after"]))
+    print(f"Censored weight {record['censored_weight']}; {record['folds']} parts.\n")
+    headline(held["stock"], "The stock table")
+    headline(held["other_tables"], "Every other table")
+    headline(held["published"], "Every table published to")
+    if "unpublished" in held:
+        headline(held["unpublished"], "The tables not published to")
+    for key, name in AXES:
+        print(f"### By {name.lower()}\n")
+        print(axis(record, levels, key, name))
+        print()
+    pairs_apart(record)
+    for pool, scores in sorted(held["pools"].items()):
+        headline(scores, f"The {pool} pool, never fitted on")
+    print(f"### Published to {len(record['tables']['published'])} shapes\n")
+    rule(record)
     print("\n### The shipped models\n")
-    print("| Regime | Rows | Winners' rows | Censored weight | Readings | Hidden units | Start kept | Sigma |")
-    print("|---|---|---|---|---|---|---|---|")
-    for regime in record["regimes"]:
-        model = record["models"].get(regime)
-        if model:
-            print(f"| `{regime}` | {model['rows']} | {model['winners']} | {model['censored_weight']} | "
-                  f"{len(model['index'])} | {len(model['hidden'])} | "
-                  f"{model['seed'] if model['hidden'] else '-'} | {model['sigma']:.3f} |")
+    models(record)
+    setups(record)
+    mirror = record["mirror"]
+    if not mirror["models"]:
+        fresh()
+        return
+    print("\n## Mirrored games of Civilization VI\n")
+    print(f"Corpus: {json.dumps(mirror['corpus'], sort_keys=True)}\n")
+    headline(mirror["held_out"]["published"], "The tables published to")
+    if "unpublished" in mirror["held_out"]:
+        headline(mirror["held_out"]["unpublished"], "The tables not published to")
+    for key, name in AXES:
+        if len(mirror["held_out"]["by_axis"][key]) > 1:
+            print(f"### By {name.lower()}\n")
+            print(axis(mirror, levels, key, name))
+            print()
+    print("### The same boards by the fit of the engine's own games\n")
+    print(f"| {GATHERED} |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    print(f"| {gathered(mirror['held_out']['played_fit'])} |\n")
+    print(f"### Published to {len(mirror['tables']['published'])} shapes\n")
+    rule(mirror)
+    print("\n### The shipped models\n")
+    models(mirror)
+    borrowed(mirror, levels)
+    fresh()
 
 
 if __name__ == "__main__":

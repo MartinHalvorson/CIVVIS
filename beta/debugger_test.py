@@ -41,7 +41,26 @@ import threading
 import time
 import urllib.request
 
+from changed_paths import untouched
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+#: Everything this runs on: the page it opens is written below. Two minutes of
+#: a hosted runner, the longest of the page tests by three times, and 6 of the
+#: 600 pull requests merged before 2026-12-23 changed any of it. A pull
+#: request that changes none stands it down (`changed_paths.py`); a push to
+#: `main` always runs it, and so does a developer's machine.
+#: `debugger_inputs_test.py` holds the list to what is read.
+INPUTS = ("web/assets/app_debugger.js", "docs/SIM_DEBUGGER.md",
+          "beta/debugger_test.py", "beta/verify.py", "beta/changed_paths.py")
+
+
+def shipped(name: str) -> pathlib.Path:
+    """A file of the repository this test reads, which has to be listed."""
+    assert name in INPUTS, f"{name} is read here: list it in INPUTS"
+    return ROOT / name
+
 
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>bar</title>
 <style>
@@ -5927,6 +5946,28 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     assert narrow["track"] > narrow["name"] and narrow["track"] > narrow["acts"], narrow
     assert narrow["fits"] is True and narrow["jump"] <= narrow["right"] == narrow["wide"], narrow
     assert narrow["area"] == narrow["top"] and narrow["bottom"] == narrow["tall"], narrow
+    # On a phone they stand one under the other. Until 2026-12-23 the buttons
+    # took more than the window: the name lay over Jump back, and the CIVVIS
+    # AI picker, Checkpoint here and the sentence ran off the edge. (The left
+    # panel floats over a phone's map; this stand-in's stands beside it.)
+    bar.ev("document.getElementById('side').style.display = 'none', true")
+    for width in (390, 320):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === {width}", "the window is a phone's")
+        bar.ev("""document.getElementById('autoplaybtn').textContent = '▶▶ Auto-play 250 turns',
+          tomorrowSay('Jump back returns the world to turn 1, as it stood. What you saw of it stays with you.'), window.dispatchEvent(new Event('resize')), true""")
+        phone = bar.ev("""(() => {
+          const box = pick => { const r = document.querySelector(pick).getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; };
+          const cut = pick => { const one = document.querySelector(pick); return Math.max(one.scrollWidth - one.clientWidth, one.scrollHeight - one.clientHeight - 2); };
+          const rows = ['#tomorrowbar .tmr-name', '#tomorrowbar .tmr-rail', '#tomorrowbar .tmr-said', '#tomorrowbar .tmr-acts'].map(box);
+          const parts = ['#autoplayturns', '#autoplaystrategy', '#tmr-jump', '#autoplaybtn', '#tmr-wake', '#tmr-said'];
+          return {apart: rows.every((row, i) => !i || row.top >= rows[i - 1].bottom), inside: parts.map(box).every(r => r.left >= 0 && r.right <= innerWidth),
+            cut: parts.map(pick => [pick, cut(pick)]).filter(([, over]) => over > 1), foot: Math.round(box('#tomorrowbar').bottom), tall: innerHeight,
+            map: Math.round(box('#maparea').bottom - box('#tomorrowbar').top), height: box('#tomorrowbar').bottom - box('#tomorrowbar').top};
+        })()""")
+        assert phone["apart"] and phone["inside"] and phone["cut"] == [], (width, phone)
+        assert phone["foot"] == phone["tall"] and phone["map"] == 0 and phone["height"] < 220, (width, phone)
+    bar.ev("document.getElementById('side').style.display = '', tomorrowSay(''), tomorrowDraw(false), true")
     bar.dev.call("Emulation.clearDeviceMetricsOverride")
     bar.until("innerWidth > 760", "the window is wide again")
     bar.ev("window.dispatchEvent(new Event('resize')), true")
@@ -6138,6 +6179,26 @@ def check_at_worlds_end(bar: Bar, address: str) -> None:
       panel.querySelector('.we-fold').click(); const folded = panel.classList.contains('is-folded'); panel.querySelector('.we-fold').click();
       return [centred, before, swapped, folded, panel.classList.contains('is-folded')]; })()""") == [
           [[-15, 31]], "3D strip", [True, "Flat map"], True, False]
+    # It stands under the standings and the Victory Tracker under them, not on
+    # them; a tracker dragged down the map is not in its way, and on a short
+    # window its head stays in view. It ends above a minimap in its column.
+    stands = bar.ev("""(() => { const panel = document.getElementById('worldsend'), area = document.getElementById('maparea').getBoundingClientRect();
+      // The stand-in page has not both cards: one it lacks is put up for this.
+      const lent = [], cards = ['playerhud', 'victoryhud'].map(id => document.getElementById(id) || (() => {
+        const card = document.createElement('div'); card.id = id; document.body.appendChild(card); lent.push(card); return card; })());
+      const were = cards.map(card => card.style.cssText);
+      const stand = (card, top, height) => { card.style.cssText = `display: block !important; position: fixed !important; box-sizing: border-box; margin: 0; ` +
+        `left: ${area.left}px !important; top: ${top}px !important; width: 400px !important; height: ${height}px !important; min-height: 0; max-height: none; transform: none;`; };
+      const place = (tracker, tall = 60) => { stand(cards[0], area.top, tall); stand(cards[1], tracker, 60); worldsendDraw();
+        return Math.round(panel.getBoundingClientRect().top - area.top); };
+      const room = top => { const chart = document.createElement('div'); chart.className = 'minimap-frame';
+        document.querySelectorAll('.minimap-frame').forEach(old => { old.style.display = 'none'; });
+        chart.style.cssText = `display: block !important; position: fixed !important; left: ${area.left}px !important; top: ${top}px !important; bottom: auto; width: 150px; height: 60px; margin: 0;`;
+        document.getElementById('maparea').prepend(chart); worldsendDraw(); const got = panel.style.getPropertyValue('--we-room');
+        chart.remove(); document.querySelectorAll('.minimap-frame').forEach(old => { old.style.display = ''; }); return got; };
+      const out = [place(area.top + 66), room(area.top + 300), room(area.top + 150), place(area.top + 300), innerHeight - area.top - place(innerHeight - 20, innerHeight - area.top - 20)];
+      cards.forEach((card, i) => { card.style.cssText = were[i]; }); lent.forEach(card => card.remove()); worldsendDraw(); return out; })()""")
+    assert stands == [136, "154px", "90px", 70, 80], stands
     # A new world starts the log again.
     assert bar.ev(f"{read}({{...window.__worldsendFrames[0], seed: 'another', turn: 1}})")["none"] is True
     bar.ev("delete window.__worldsendFrames, MOBIUS_H = 0, MOBIUS_W = 0, true")
@@ -6380,10 +6441,13 @@ def check_thought_exercises_tracking(bar: Bar, address: str) -> None:
 
 
 def main() -> int:
-    here = pathlib.Path(__file__).resolve().parent
+    if untouched(*INPUTS):
+        print("not run: this pull request changes nothing the debugger test runs on "
+              f"({', '.join(INPUTS)}). A push to main runs it.")
+        return 0
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-debugger-"))
     profile = fresh_profile("civvis-debugger-profile-")
-    shutil.copy(here.parent / "web" / "assets" / "app_debugger.js", stage / "app_debugger.js")
+    shutil.copy(shipped("web/assets/app_debugger.js"), stage / "app_debugger.js")
     (stage / "index.html").write_text(PAGE, encoding="utf-8")
     port = free_port()
     server = socketserver.TCPServer(("127.0.0.1", port), functools.partial(Quiet, directory=str(stage)))
@@ -6485,7 +6549,7 @@ def main() -> int:
               "ranking's best first, found by a word and shown on or off; one picked makes the branch with that "
               "gene switched, both halves played on from the turn, and head to head says the turn it first "
               "changed a move and puts both halves there.")
-        doc = " ".join((here.parent / "docs" / "SIM_DEBUGGER.md").read_text(encoding="utf-8").split())
+        doc = " ".join(shipped("docs/SIM_DEBUGGER.md").read_text(encoding="utf-8").split())
         check_one_screen_and_two_change_places_in_one_move(bar, doc)
         print("Branch holds the window as it stands while the halves load unseen and shows the two screens once, "
               "with everything they are drawn from there and each looking where the one screen looked; closing a "

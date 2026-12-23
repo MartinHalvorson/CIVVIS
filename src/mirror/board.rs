@@ -954,7 +954,8 @@ pub(super) fn apply_territory(
             }
         }
     }
-    apply_foreign_infrastructure(game, snapshot);
+    let ours_in_progress = wonders_we_are_building(&state.cities, &game.rules);
+    apply_foreign_infrastructure(game, snapshot, &ours_in_progress);
 }
 
 pub(crate) fn apply_explored(game: &mut crate::game::Game, snapshot: &Snapshot) {

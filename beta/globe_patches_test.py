@@ -665,8 +665,8 @@ for (const radius of [200, 500, 900, 3000]) for (const out of [[1, 0, 0], unit([
 }
 """)
 
-    def test_a_zoom_paints_a_sharper_ground_a_few_squares_at_a_time_and_then_swaps_it_in(self):
-        self.check_js("""
+    # The six faces on a stage of 1000 by 700, each square `cost` ms to paint.
+    FACES = """
 let clock = 0;
 const performance = {now: () => clock};
 const setTimeout = (later, ms) => { asked = {later, ms}; return 1; }, clearTimeout = () => { asked = null; };
@@ -693,7 +693,10 @@ const frameAt = radius => ({radius, scale: radius / 500, spectator: true, center
 const draw = radius => { gpuNeedsSettledPaint = false; const answer = planetGpuMapBakeLines(gl, map, frameAt(radius)); assert.equal(cx, main); return answer; };
 state = {seed: 7, turn: 1, map: {tiles: [{pos: [0, 0]}]}};
 TMAP = new Map();
+"""
 
+    def test_a_zoom_paints_a_sharper_ground_a_few_squares_at_a_time_and_then_swaps_it_in(self):
+        self.check_js(self.FACES + """
 // The first ground is painted whole.
 assert.equal(draw(400), ""); assert.equal(map.bake.faceSize, 512); assert.equal(PLANET_GPU_MAP_STATS.fullBakes, 1);
 const first = map.bake;
@@ -739,6 +742,53 @@ cameraZoom = null; clock += 1000; state = {...state, seed: 8};
 assert.equal(draw(800), ""); assert.equal(map.ahead, null); assert.equal(map.bake.pending.size, 0);
 assert.deepEqual([...live], [map.lines]);
 """)
+
+    def test_watch_as_is_shown_on_the_ground_there_is_until_its_own_is_painted(self):
+        self.check_js(self.FACES + """
+let viewChanging = false;
+const wholes = () => PLANET_GPU_MAP_STATS.fullBakes;
+// `spectatePlayer`: the view changes and is drawn, and frames follow.
+const watch = (player, radius = 400) => { viewChanging = true; state = {...state, view_player: player, map: {tiles: [{pos: [0, 0], owner: player}]}};
+  uploads.length = 0; assert.equal(draw(radius), ""); viewChanging = false; };
+draw(400); const spectators = map.bake; cost = 15; clock = 1000;
+
+// The click is answered with two squares painted, not all that show, and none on the ground on show.
+watch(2); assert.equal(map.bake, spectators); assert.equal(uploads.length, 2);
+assert.ok(uploads.every(([texture]) => texture === map.ahead.texture)); assert.ok(gpuNeedsSettledPaint, "another frame is asked for");
+assert.equal(map.ahead.ground, "7|1|true|2");
+let frames = 1; for (; map.ahead; frames++) assert.equal(draw(400), "");
+assert.equal(map.bake.ground, "7|1|true|2"); assert.equal(map.bake.tiles, state.map.tiles); assert.equal(map.bake.faceSize, 512);
+assert.ok(frames > 1 && frames < 5, frames); assert.deepEqual([...live], [map.lines]);
+uploads.length = 0; draw(400); assert.deepEqual(uploads, []); assert.equal(gpuNeedsSettledPaint, false);
+
+// On a fast computer it is all there in the first frame.
+cost = 1; watch(3); assert.equal(map.ahead, null); assert.equal(map.bake.ground, "7|1|true|3"); cost = 15;
+
+// A turn that comes meanwhile is shown whole: its frame paints all that is left.
+watch(null); assert.ok(map.ahead); state = {...state, turn: state.turn + 1};
+assert.equal(draw(400), ""); assert.equal(map.ahead, null); assert.equal(map.bake.ground, "7|1|true|"); assert.equal(map.bake.turn, state.turn);
+
+// Changed one's mind: the view gone back to has had its ground all along.
+const mine = map.bake; watch(4); assert.ok(map.ahead); watch(null); assert.equal(map.ahead, null); assert.equal(map.bake, mine);
+assert.deepEqual([...live], [map.lines]);
+
+// Two people at one screen: the next is never shown the last one's lines.
+const before = wholes(); state = {...state, view_player: 5}; uploads.length = 0;
+assert.equal(draw(400), ""); assert.equal(map.ahead, null); assert.equal(map.bake.ground, "7|1|true|5"); assert.equal(wholes(), before + 1); assert.deepEqual(uploads, []);
+// Nor is a smear, or the ground of another world.
+watch(6, 1700 / 4 - 1); for (let i = 0; i < 9 && map.ahead; i++) draw(424);
+state = {...state, seed: 9}; watch(1); assert.equal(map.ahead, null); assert.equal(map.bake.world, "9|1");
+""")
+
+    def test_another_view_keeps_the_pictures_of_the_marks(self):
+        marks = between(APP, "function planetGpuMapMarks(gl, map, frame)", "\n}\n")
+        about = marks[marks.index("const about ="):marks.index("let signature =")]
+        # What the sheet is made for does not name the viewer; the list of the marks does.
+        self.assertIn('shouldDrawResourceBadges()].join("|"), seenBy = `${about}|${frame.spectator}|${state.view_player ?? ""}`;', about)
+        self.assertEqual(marks.count("keys.about !== seenBy"), 1)
+        self.assertIn("about:seenBy,", marks)
+        # The first marks of a view whose ground is on its way come with it.
+        self.assertIn(": map.ahead || planetGpuMapSettling(map)) {", marks)
 
     # A globe of 900 tiles, and a painter that keeps what each was last painted from.
     WAITING = """
@@ -936,6 +986,19 @@ lean = true; for (let i = 0; i < 40 && map.close?.radius !== 600; i++) { clock +
 lean = false; [MAPW, MAPH, DPR] = [1500, 800, 1.25];
 // Another world is not shown on this one's ground, and a sheet the browser cannot give leaves the tiles to the canvas.
 state = {...state, seed: 8}; clock += 1000; map.bake = null; map.maxClose = 256; assert.equal(draw(frameAt(CLOSE)), "zoomed past the bake"); assert.equal(map.closeOn, false); assert.equal(map.close, null);
+
+// "Watch as", zoomed in: the other view's faces stand in, stretched, while its squares are painted a few a frame,
+// though the camera is still gliding; they are all there for the next turn's frame.
+let viewChanging = false; cameraZoom = null; clock += 9000; cost = 0; map.maxClose = 8192; map.close = map.closeAhead = null; map.bake = null; map.lines = texture(); state = {...state, seed: 12, view_player: null};
+const watch = (player, frame) => { viewChanging = true; state = {...state, view_player: player, map: {tiles: [{pos: [0, 0], owner: player}]}}; const answer = draw(frame); viewChanging = false; return answer; };
+draw(frameAt(600)); assert.equal(map.closeOn, false); cost = 10;
+assert.equal(watch(1, frameAt(CLOSE)), ""); assert.equal(map.closeOn, false); assert.ok(uploads.length === 3 && uploads.every(one => one.texture === map.closeAhead.ink)); assert.ok(gpuNeedsSettledPaint);
+cameraFlight = {}; let pictures = 1; for (; map.closeAhead && pictures < 40; pictures++) assert.equal(draw(frameAt(CLOSE)), "");
+assert.ok(pictures > 2 && pictures < 12, pictures); assert.equal(map.closeOn, true); assert.equal(map.close.ground, "12|1.25|true|1"); whole(frameAt(CLOSE)); cameraFlight = null; clock += 1000;
+draw(frameAt(600)); assert.equal(map.bake.ground, "12|1.25|true|1");
+assert.equal(watch(2, frameAt(CLOSE)), ""); assert.ok(map.closeAhead); state = {...state, turn: state.turn + 1}; assert.equal(draw(frameAt(CLOSE)), ""); assert.equal(map.closeOn, true); assert.equal(map.closeAhead, null); whole(frameAt(CLOSE));
+// Between two people at one screen every square is painted at once.
+clock += 9000; draw(frameAt(600)); state = {...state, view_player: 3}; assert.equal(draw(frameAt(CLOSE)), ""); assert.equal(map.closeOn, true); assert.equal(map.close.ground, "12|1.25|true|3"); whole(frameAt(CLOSE));
 """)
 
     def test_both_stages_of_every_program_give_a_shared_uniform_one_precision(self):
@@ -974,6 +1037,7 @@ state = {...state, seed: 8}; clock += 1000; map.bake = null; map.maxClose = 256;
         )
         self.check_js(overlay_src + """
 let lean = true, sel = null, mapSearchQuery = "", mapSearchCivId = null, sitePick = null, mapLens = null, lensWrites = false;
+const HEALTH_FIGURE_MIN_DEVICE_PX = 6;
 const leanEffects = () => lean, planetLensWrites = () => lensWrites;
 const unitIntelLayers = () => [];
 const routePreviewNow = () => null;
@@ -1059,7 +1123,7 @@ assert.equal(planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 },
 planetGpuOverlayQueueTail([10, 20, 30, 40, 30, 40, 50, 60], "#ffffff", "#ff0000", 0.5, [false, true], [0, .5, .5, 1]);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20), true);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 180, 150, 20, 20), true);
-// Pause for a clipped/natural-wonder unit: must decline while paused, resume after.
+// Pause for a unit on a natural wonder, or cut by the canvas: must decline while paused, resume after.
 planetGpuOverlayPause(true);
 assert.equal(planetGpuOverlayActive(), false);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 190, 150, 20, 20), false);
@@ -1125,6 +1189,48 @@ assert.equal(planetGpuOverlayBegin(gpu, true), true);
 planetGpuOverlayQueueHealth(150, 160, 16, 3, 1, 0.65, "#4fd45c", 0);
 planetGpuOverlayFlush();
 assert.deepEqual(draws.splice(0), [["inst", 4, 2]]);
+
+// A flag wider than its tile is cut to it, with its bar, in its place among the others. The corners
+// go beside the flags', clockwise on the page however the tile lists them; the uncut have none.
+const tile = (n, turn) => Array.from({length: n}, (_, i) => ({x: 300 + 9 * Math.cos(turn * i * 2 * Math.PI / n), y: 200 + 14 * Math.sin(turn * i * 2 * Math.PI / n)}));
+for (const [corners, turn] of [[6, 1], [6, -1], [5, 1], [5, -1], [4, -1]]) {
+  // What the last frame left must not cut this one's.
+  planetGpuOverlayState.cut.data.fill(7);
+  sent.length = 0; draws.length = 0;
+  assert.equal(planetGpuOverlayBegin(gpu, true), true);
+  planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
+  assert.equal(planetGpuOverlayCutTo(tile(corners, turn), 8), true);
+  planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 290, 190, 20, 20);
+  planetGpuOverlayQueueHealth(300, 200, 16, 3, 1, 0.65, "#4fd45c", 0);
+  assert.equal(planetGpuOverlayCutTo(null), false);
+  planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 158, 150, 20, 20);
+  planetGpuOverlayFlush();
+  assert.deepEqual(draws.splice(0), [["inst", 4, 5]]);
+  const [cuts, flags] = sent, cutOf = i => cuts.slice(i * 12, i * 12 + 12);
+  assert.equal(cuts.length, 60); assert.equal(flags.length, 60);
+  for (const i of [0, 4]) assert.ok(cutOf(i).every(v => v === 0), `${i} is not cut`);
+  for (const i of [1, 2, 3]) {
+    const c = cutOf(i), points = Array.from({length: 6}, (_, k) => [c[k * 2], c[k * 2 + 1]]);
+    assert.equal(new Set(points.map(String)).size, corners);
+    let sides = 0;
+    points.forEach(([ax, ay], k) => {
+      const [bx, by] = points[(k + 1) % 6], along = Math.hypot(bx - ax, by - ay);
+      if (along < .001) return;
+      sides++; assert.ok(((bx - ax) * (200 - ay) - (by - ay) * (300 - ax)) / along > 6, "the middle is inside every side");
+    });
+    assert.equal(sides, corners);
+  }
+}
+// None is cut: nothing is said about it. What cannot be cut here is left to the page's canvas.
+sent.length = 0;
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayCutTo(tile(7, 1), 8), false);
+assert.equal(planetGpuOverlayCutTo(tile(6, 1), 10.5), false);
+planetGpuOverlayPause(true); assert.equal(planetGpuOverlayCutTo(tile(6, 1), 8), false); planetGpuOverlayPause(false);
+planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
+planetGpuOverlayFlush();
+assert.deepEqual(sent.map(a => a.length), [12]);
+draws.length = 0;
 
 // The natural wonders lie under everything else, each lane of their outlines over the last.
 const wonderSheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [] };

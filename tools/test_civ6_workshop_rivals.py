@@ -62,16 +62,37 @@ class RivalsBuild(unittest.TestCase):
                 ET.parse(path)
         gameplay = (self.content / "CivvisRivals.lua").read_text(encoding="utf-8")
         changes = re.findall(r"[:.]((?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*)\(", gameplay)
-        # Choosing what to research is a move every player has. It is the one
-        # order the script gives, in one place, and only for a technology the
-        # game says this rival can research now. Everything else that changes a
-        # game (yields, units, technologies, boosts) stays out.
-        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech"})
+        # Choosing what to research or progress is a move every player has.
+        # Those are the only gameplay orders the script gives, each in one
+        # place, and only for a technology or civic the game says this rival
+        # can take now. Everything else that changes a game (yields, units,
+        # technologies, civics, boosts) stays out.
+        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID"})
         self.assertEqual(changes.count("SetResearchingTech"), 1)
+        self.assertEqual(changes.count("SetProgressingCivic"), 1)
+        # Its own opinion of a leader about to win, and no other modifier: the
+        # rows it names (test_ruleset_filter...) change nothing but that opinion.
+        self.assertEqual(changes.count("AttachModifierByID"), 1)
+        self.assertIn('local opinion = "CIVVIS_FEARS_" ..', gameplay)
+        self.assertIn("player:AttachModifierByID(opinion)", gameplay)
+        # And a war, of a kind the diplomacy screen's own check allows this rival.
+        self.assertEqual(gameplay.count("DeclareWarOn("), 1)
+        self.assertRegex(gameplay, r"local war = warOrder\(player:GetID\(\), target\)\n"
+                                   r"    if war then diplo:DeclareWarOn\(target, war, true\) end")
+        self.assertIn("diplo.IsDiplomaticActionValid", (self.content / "CivvisReport.lua").read_text(encoding="utf-8"))
         self.assertRegex(gameplay, r"local order = researchOrder\(player:GetID\(\), techs\)\n"
                                    r"    if order then techs:SetResearchingTech\(order\) end")
         chosen = re.search(r"local function researchOrder\(.*?\nend\n", gameplay, re.S).group()
         self.assertIn("and techs:CanResearch(index) and", chosen)
+        self.assertRegex(gameplay, r"local order = civicOrder\(player:GetID\(\), lane, culture\)\n"
+                                   r"    if order then culture:SetProgressingCivic\(order\) end")
+        chosen_civic = re.search(r"local function civicOrder\(.*?\nend\n", gameplay, re.S).group()
+        self.assertIn("and culture:CanProgress(index) and", chosen_civic)
+        civics_data = json.loads((rivals.DATA / "civics.json").read_text(encoding="utf-8"))
+        known_civics = {"CIVIC_" + key.upper() for key in civics_data}
+        referenced = set(re.findall(r'"(CIVIC_[A-Z0-9_]+)"', (rivals.SOURCE / "Civics.lua").read_text(encoding="utf-8")))
+        self.assertTrue(referenced, "expected civic goals in Civics.lua")
+        self.assertEqual(referenced - known_civics, set(), "unknown civic name in Civics.lua")
 
     def test_players_see_one_name_everywhere(self):
         # Operator 2026-12-22: "lets call the mod "CIVVIS AI fix"". Only the
@@ -450,6 +471,46 @@ class RivalsBuild(unittest.TestCase):
 
 
 class NativeLists(unittest.TestCase):
+    TABLES = """
+        CREATE TABLE Types(Type PRIMARY KEY, Kind);
+        CREATE TABLE Strategies(StrategyType PRIMARY KEY, NumConditionsNeeded);
+        CREATE TABLE StrategyConditions(StrategyType PRIMARY KEY, ConditionFunction, StringValue, ThresholdValue);
+        CREATE TABLE AiListTypes(ListType PRIMARY KEY);
+        CREATE TABLE AiLists(ListType PRIMARY KEY, System);
+        CREATE TABLE Strategy_Priorities(StrategyType, ListType PRIMARY KEY);
+        CREATE TABLE AiFavoredItems(ListType, Item, Value, Favored DEFAULT 1, PRIMARY KEY(ListType, Item));
+        CREATE TABLE DistrictReplaces(CivUniqueDistrictType, ReplacesDistrictType);
+        CREATE TABLE BuildingReplaces(CivUniqueBuildingType, ReplacesBuildingType);
+        CREATE TABLE UnitReplaces(CivUniqueUnitType, ReplacesUnitType);
+        CREATE TABLE TriggeredBehaviorTrees(TriggerType PRIMARY KEY);
+        CREATE TABLE Leaders(LeaderType PRIMARY KEY, Name, InheritFrom);
+        CREATE TABLE Requirements(RequirementId PRIMARY KEY, RequirementType);
+        CREATE TABLE RequirementArguments(RequirementId, Name, Value, PRIMARY KEY(RequirementId, Name));
+        CREATE TABLE RequirementSets(RequirementSetId PRIMARY KEY, RequirementSetType);
+        CREATE TABLE RequirementSetRequirements(RequirementSetId, RequirementId, PRIMARY KEY(RequirementSetId, RequirementId));
+        CREATE TABLE Modifiers(ModifierId PRIMARY KEY, ModifierType, SubjectRequirementSetId);
+        CREATE TABLE ModifierArguments(ModifierId, Name, Value, PRIMARY KEY(ModifierId, Name));
+        INSERT INTO Leaders VALUES ('LEADER_DEFAULT',NULL,NULL), ('LEADER_GANDHI',NULL,'LEADER_DEFAULT'),
+            ('LEADER_PETER_GREAT',NULL,'LEADER_DEFAULT'), ('LEADER_MINOR_CIV_KABUL',NULL,'LEADER_MINOR_CIV_MILITARISTIC');
+        INSERT INTO TriggeredBehaviorTrees VALUES ('TRIGGER_RELIGION_FOUNDED');
+        INSERT INTO DistrictReplaces VALUES ('DISTRICT_LAVRA','DISTRICT_HOLY_SITE');
+        INSERT INTO BuildingReplaces VALUES ('BUILDING_PRASAT','BUILDING_TEMPLE');
+        INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('BaseOperationsLimits','CITY_ASSAULT',1);
+        INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('BaseOperationsLimits','OP_SETTLE',1);
+        INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('DefaultCitySettlement','SETTLEMENT_MIN_VALUE_NEEDED',30);
+    """
+
+    def test_a_ruleset_gets_no_list_without_an_item(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            db.execute("INSERT INTO Types(Type) VALUES ('YIELD_PRODUCTION')")
+            db.executescript(priorities.sql())
+            lists = {system for system, in db.execute("SELECT System FROM AiLists")}
+            self.assertIn("Yields", lists)
+            self.assertNotIn("PseudoYields", lists)
+            for table in ("Strategy_Priorities", "AiListTypes"):
+                self.assertEqual(db.execute(f"SELECT ListType FROM {table} EXCEPT SELECT ListType FROM AiLists").fetchall(), [], table)
+
     def test_ruleset_filter_and_special_replacements(self):
         shipped = set(json.loads((rivals.DATA / "civ6_type_names.json").read_text(encoding="utf-8")))
         available = set()
@@ -459,26 +520,12 @@ class NativeLists(unittest.TestCase):
                     key = priorities.PREFIXES[system] + item
                     if system in ("Districts", "Buildings", "Units", "Projects"):
                         self.assertIn(key, shipped)
-                    if system != "AiOperationTypes":
+                    if system not in ("AiOperationTypes", "SettlementPreferences", "TriggeredTrees"):
                         available.add(key)
         # A ruleset without Gathering Storm should not get unsupported projects.
         available.remove("PROJECT_LAUNCH_EXOPLANET_EXPEDITION")
         with closing(sqlite3.connect(":memory:")) as db:
-            db.executescript("""
-                CREATE TABLE Types(Type PRIMARY KEY, Kind);
-                CREATE TABLE Strategies(StrategyType PRIMARY KEY, NumConditionsNeeded);
-                CREATE TABLE StrategyConditions(StrategyType PRIMARY KEY, ConditionFunction, StringValue, ThresholdValue);
-                CREATE TABLE AiListTypes(ListType PRIMARY KEY);
-                CREATE TABLE AiLists(ListType PRIMARY KEY, System);
-                CREATE TABLE Strategy_Priorities(StrategyType, ListType PRIMARY KEY);
-                CREATE TABLE AiFavoredItems(ListType, Item, Value, PRIMARY KEY(ListType, Item));
-                CREATE TABLE DistrictReplaces(CivUniqueDistrictType, ReplacesDistrictType);
-                CREATE TABLE BuildingReplaces(CivUniqueBuildingType, ReplacesBuildingType);
-                CREATE TABLE UnitReplaces(CivUniqueUnitType, ReplacesUnitType);
-                INSERT INTO DistrictReplaces VALUES ('DISTRICT_LAVRA','DISTRICT_HOLY_SITE');
-                INSERT INTO BuildingReplaces VALUES ('BUILDING_PRASAT','BUILDING_TEMPLE');
-                INSERT INTO AiFavoredItems VALUES ('BaseOperationsLimits','CITY_ASSAULT',1);
-            """)
+            db.executescript(self.TABLES)
             db.executemany("INSERT INTO Types(Type) VALUES (?)", [(key,) for key in available])
             db.executescript(priorities.sql())
             # A trial build's rows go in beside the published ones.
@@ -489,6 +536,13 @@ class NativeLists(unittest.TestCase):
             self.assertIn("DISTRICT_LAVRA", items)
             self.assertIn("BUILDING_PRASAT", items)
             self.assertIn("CITY_ASSAULT", items)
+            self.assertEqual((items["OP_SETTLE"], items["SETTLEMENT_MIN_VALUE_NEEDED"]), (1, -20))
+            self.assertNotIn("SETTLEMENT_DECAY_TURNS", items, "a ruleset without the native default")
+            against = db.execute("SELECT Item, Value FROM AiFavoredItems WHERE Favored = 0 AND ListType GLOB 'CIVVIS_*'").fetchall()
+            self.assertEqual(len(against), 8, "what a rival does not offer a leader about to win")
+            self.assertTrue(all(re.search("FRIENDSHIP|ALLIANCE", item) for item, _ in against), against)
+            self.assertIn("TRIGGER_RELIGION_FOUNDED", items, "a founder launches an Inquisition")
+            self.assertNotIn("TRIGGER_RELIGIOUS_CITY_CONVERTED", items, "a trigger this ruleset does not have")
             self.assertNotIn("PROJECT_LAUNCH_EXOPLANET_EXPEDITION", items)
             self.assertEqual(db.execute("SELECT Value FROM AiFavoredItems WHERE ListType='BaseOperationsLimits'").fetchone(), (1,))
             plans = dict(db.execute("""
@@ -499,6 +553,22 @@ class NativeLists(unittest.TestCase):
                 WHERE StringValue='CivvisRivalsActive' AND ConditionFunction='Call Lua Function'
             """))
             self.assertEqual(plans, {i: "CIVVIS_" + key for i, key in enumerate(priorities.PRIORITIES, 1)})
+            # One opinion for each leader, its own and no city-state's, in both builds.
+            for name in ("CIVVIS", "CIVTRY"):
+                fears = {}
+                for modifier, leader, key, value in db.execute("""
+                    SELECT ModifierId, l.Value, a.Name, a.Value FROM Modifiers JOIN ModifierArguments a USING(ModifierId)
+                    JOIN RequirementSets ON SubjectRequirementSetId = RequirementSetId
+                    JOIN RequirementSetRequirements USING(RequirementSetId)
+                    JOIN Requirements USING(RequirementId) JOIN RequirementArguments l USING(RequirementId)
+                    WHERE ModifierId GLOB ?||'_FEARS_*' AND l.Name = 'LeaderType'
+                        AND RequirementType = 'REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES'""", (name,)):
+                    self.assertEqual(modifier, f"{name}_FEARS_{leader}")
+                    fears.setdefault(leader, {})[key] = value
+                self.assertEqual(fears.keys(), {"LEADER_GANDHI", "LEADER_PETER_GREAT"})
+                for arguments in fears.values():
+                    self.assertEqual(arguments, {"InitialValue": "-30", "ReductionValue": "-1", "ReductionTurns": "1",
+                                                 "SimpleModifierDescription": "LOC_DIPLO_MODIFIER_CLOSE_TO_VICTORY"})
             # Mathematics and Diplomatic Service can arrive after ENVOYS
             # gives way to CONGRESS. Keep the Quarter and both buildings.
             for stage in ("ENVOYS", "CONGRESS"):

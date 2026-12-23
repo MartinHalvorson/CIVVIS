@@ -98,6 +98,19 @@ def rated(elo: float, margin: float, games: int, wins: int, **more) -> dict:
     return {"elo": elo, "margin": margin, "games": games, "wins": wins, "bound": "", **more}
 
 
+def floors() -> dict:
+    """The record after 2026-12-23's fits: Prince won no table with the
+    Diplomatic victory off, so every agent's rating there is "at least"."""
+    record = elo_record()
+    for row in record["setups"]["continents6_no_diplo"]["strategies"]["rows"]:
+        row["bound"] = "lower"
+    for row in record["scoreboard"]["rows"]:
+        for figure in [row["self"][key] for key in ("continents6_no_diplo", "continents6_no_diplo_religion") if (row.get("self") or {}).get(key)]:
+            if row["kind"] == "agent":
+                figure["bound"] = "lower"
+    return record
+
+
 def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = False) -> dict:
     """ELO Rankings' record (`beta/elo_page.py`) as the table reads it.
 
@@ -166,6 +179,9 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
     prince = {"level": 4, "name": "Prince", **rated(1000.0, 0, 10, 10), "baseline": True}
     record["verified"] = {
         "continents6_no_diplo": {"days": 30, "games": 120, "rated": 120, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
+            # HolyRoller leads by 170, and 150 would do; with the Diplomatic
+            # victory on MoonshotMaven leads by 20, of the 180 it takes.
+            "lead": {"id": "holy", "gaps": {"moonshot": 150}},
             "levels": [{"level": 8, "name": "Deity", **rated(1720, 170, 90, 12)}, {"level": 5, "name": "King", **rated(1150, 190, 20, 14)}, prince],
             "agents": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1710, 175, 70, 20), "levels": [[8, 50, 8], [5, 10, 7], [4, 10, 10]]},
                        {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(1540, 150, 50, 11), "levels": [[8, 40, 4], [5, 10, 7]]}],
@@ -181,6 +197,7 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
             "centaurs": [{"person": "dev", "turn": 54, "id": "holy", "name": "HolyRoller", "tilt": "Religion",
                           **rated(1750 if dev_first else 1650, 290, 3, 2, bound="lower"), "levels": [[8, 3, 2]]}]},
         "continents6": {"days": 30, "games": 100, "rated": 100, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
+            "lead": {"id": "moonshot", "gaps": {"holy": 180}},
             "levels": [{"level": 8, "name": "Deity", **rated(1470, 165, 90, 25)}, prince],
             "agents": [{"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(1590, 160, 260, 20), "levels": [[8, 250, 15], [4, 10, 5]]},
                        {"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1570, 170, 40, 15), "levels": [[8, 40, 10]]}],
@@ -203,6 +220,22 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
     # written before they were named.
     if ledger:
         record["unlisted"] = ["ForwardSettle", "ByTheBook", "OldGuard", "TrainingWheels"]
+    return record
+
+
+def four_strategies() -> dict:
+    """`elo_record`, with all four strategies rated in three columns: one
+    clearly behind the leader, all three, and none."""
+    record = elo_record()
+    board = record["scoreboard"]
+    figures = {"continents6": [1600, 1590, 1580, 1570], "continents6_no_diplo": [1700, 1690, 1680, 1400], "pangaea2_domination": [1900, 1500, 1490, 1480]}
+    for column in board["columns"]:
+        if column["key"] in figures:
+            column["lead"] = {"id": "jack", "gaps": dict.fromkeys(("siege", "holy", "moonshot"), 200)}
+    for row in board["rows"]:
+        if row["kind"] == "agent" and not row["cheat"]:
+            for key, elos in figures.items():
+                row["elo"][key] = rated(elos[("jack", "siege", "holy", "moonshot").index(row["id"])], 300, 20, 8)
     return record
 
 
@@ -542,7 +575,8 @@ class Drawn(unittest.TestCase):
         cls.pages = {}
         for name, page in PAGES.items():
             for kind, record in (("full", elo_record()), ("bare", elo_record(ledger=False)),
-                                 ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True))):
+                                 ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True)),
+                                 ("floors", floors())):
                 path = cls.stage / f"{name}-{kind}.html"
                 path.write_text(elo_page.fill(page, record), encoding="utf-8")
                 cls.pages[name, kind] = path.as_uri()
@@ -875,6 +909,19 @@ class Drawn(unittest.TestCase):
             print(f"attempt {attempt}: {page} had not drawn its scoreboard after 15s; opening it again.")
         self.fail(f"{page} never drew its scoreboard ({self.dev.console[-5:]})")
 
+    def test_the_scoreboard_says_which_strategies_are_too_close_to_call(self):
+        for page in BOARDS:
+            path = self.stage / f"{page}-four.html"
+            path.write_text(elo_page.fill(PAGES[page], four_strategies()), encoding="utf-8")
+            self.pages[page, "four"] = path.as_uri()
+            self.scored("four", 1280, page)
+            for column, says in (
+                    ("continents6_no_diplo", "With Diplomatic off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller are too close to call."),
+                    ("continents6", "With every victory on, JackOfAllTrades leads the CIVVIS strategies, but all three others are too close to call."),
+                    ("pangaea2_domination", "In the 2P duel, JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
+                self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
+                self.assertEqual(self.dev.evaluate("document.querySelector('[data-fair-sub] b').textContent"), says, page)
+
     def test_home_s_scoreboard_is_its_one_table_non_cheating_until_cheating_is_checked(self):
         # Operator 2026-12-08: "we should have a noncheating elo section on
         # home as teh default and user can check cheating to include the
@@ -983,8 +1030,26 @@ class Drawn(unittest.TestCase):
         self.assertIn("no official game leads to Lv 4 Prince yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         # The mods' games are among them, and it says so.
-        self.assertEqual(read["sub"], "Lv 4 Prince is 1000 in every column. Rated from 270 games in Civilization VI over the last 30 days, "
+        self.assertEqual(read["sub"], "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven. "
+                                      "Lv 4 Prince is 1000 in every column. Rated from 270 games in Civilization VI over the last 30 days, "
                                       "against the Firaxis AI and AI mods.")
+        # Before it, which strategy leads the column it is ranked by, and
+        # whether the games can tell: the medals cannot say, nor can the ±,
+        # which is measured from Prince.
+        lead = "(() => { const b = document.querySelector('[data-fair-sub] b'); return b && b.textContent; })()"
+        self.assertEqual(self.dev.evaluate(lead), "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven.")
+        self.assertTrue(read["titles"][1][4].endswith("\n170 behind HolyRoller: over the 150 that luck could make"), read["titles"][1][4])
+        self.assertNotIn("behind", read["titles"][0][4])
+        for column, says in (("continents6", "With every victory on, MoonshotMaven leads the CIVVIS strategies, but HolyRoller is too close to call."),
+                             ("pangaea2_domination", None), ("continents6_no_diplo", "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven.")):
+            self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
+            self.assertEqual(self.dev.evaluate(lead), says, column)
+        # Not of self-play, whose error is its own, nor with no strategy listed.
+        for off, on in (("[data-fair-play=self]", "[data-fair-play=firaxis]"), ("[data-fair-check=fair]", "[data-fair-check=fair]")):
+            self.dev.evaluate("document.querySelector('%s').click()" % off)
+            self.assertIsNone(self.dev.evaluate(lead), off)
+            self.dev.evaluate("document.querySelector('%s').click()" % on)
+        self.assertEqual(self.dev.evaluate(self.FAIR_READ), read)
         # Under the table, the marks that are on it and no other: no figure
         # is a bound yet, and no player listed has a star.
         margin, unrated = "± 95% margin of error, white over 200", "– not rated there"
@@ -1087,6 +1152,30 @@ class Drawn(unittest.TestCase):
         self.assertEqual((none["rows"], none["empty"], none["title"]), ([], True, "ELO Leaderboard: Civ 6 no-cheat AI"))
         self.assertNotIn("self-play figure", json.dumps(read, ensure_ascii=False))
         self.assertEqual(self.dev.console, [])
+
+    def test_a_self_play_floor_is_not_said_to_be_unbeaten(self):
+        # Until 2026-12-23 Home said of HolyRoller "won 200 of 386 self-play
+        # tables; never beaten there, so at least this": it was a floor
+        # because Lv 4 Prince had won no table, not for losing none.
+        for page in ("home", "tournaments"):
+            firaxis = self.scored("floors", page=page)
+            self.assertFalse([mark for mark in firaxis["key"] if "Prince won no table" in mark], page)
+            self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
+            read = self.dev.evaluate(self.FAIR_READ)
+            self.assertEqual(read["rows"][0], ["is-agent", "1", "HolyRoller Religion", self.NONE, "1920 ±30", "≥1837 ±30", "≥1837 ±30", self.DASH])
+            self.assertEqual(read["titles"][0][4], "HolyRoller · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥1837; won 250 of 400 "
+                                                   "self-play tables; Lv 4 Prince won none there, so at least this")
+            self.assertEqual(read["key"], ["± 95% margin of error, white over 200", "≥ Lv 4 Prince won no table there, so at least this",
+                                           "– not rated there"])
+            self.assertNotIn("beaten there", json.dumps(read["titles"], ensure_ascii=False))
+        # ELO Rankings' table said the same figure had a 95% interval, and
+        # nowhere what its mark was.
+        table = self.drawn("elo", "floors")
+        cells = [title for row in table["cells"] for title in row if title.startswith("CIVVIS self-play, 6P Continents Online, Diplo off: won")]
+        self.assertEqual(cells[0], "CIVVIS self-play, 6P Continents Online, Diplo off: won 250 of 400 rated tables; Lv 4 Prince won none, so at least this")
+        self.assertFalse([title for title in cells if "interval" in title])
+        self.assertEqual(table["terms"][-1], "≥ in self-play")
+        self.assertNotIn("≥ in self-play", self.drawn("elo")["terms"])
 
     def test_home_s_switch_swaps_the_same_table_to_civvis_self_play(self):
         # Operator 2026-12-10: "we should expand the first table with an

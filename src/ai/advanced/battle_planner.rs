@@ -336,7 +336,7 @@ fn death_value(cost: f64) -> f64 {
 /// same base can be re-read at a planned hit-point total through
 /// `effective_strength` itself.
 pub(super) fn wounded_penalty(hp: i32) -> f64 {
-    (10.0 - hp.clamp(0, 100) as f64 / 10.0).round()
+    crate::game::wounded_penalty(hp)
 }
 
 /// Whether `pid` is the live seat on a mirrored board: the one place the host
@@ -2799,6 +2799,7 @@ impl AdvancedAi {
                 .get(uid)
                 .is_some_and(|unit| unit.owner == pid && unit.hp < RETURN_HP)
         });
+        self.prune_stale_siege_reservations(g, pid);
         let mut field = self.danger_field(g, pid, self.strike_reach);
         if self.shared_danger {
             field.share(g);
@@ -3134,8 +3135,10 @@ impl AdvancedAi {
                     // `every-shooter-at-the-walls`: an escort may shoot a
                     // wall threat from where it stands.
                     && !(self.every_shooter_at_the_walls && spec.has_ranged_attack()))
-                // `battle-planner-3`: the siege's taker is not the plan's.
-                || (self.battle_planner_3 && self.unit_is_reserved(uid))
+                // `battle-planner-3`: the siege's taker is held back once the
+                // target city can actually be captured (walls breached, siege
+                // tower bypass, `Take`, or an explicit reservation).
+                || (self.battle_planner_3 && self.taker_held_for_capture(g, pid, uid))
             {
                 continue;
             }
@@ -3770,7 +3773,7 @@ impl AdvancedAi {
         uid: u32,
         field: &mut DangerField,
     ) -> bool {
-        if !self.siege_train {
+        if !self.siege_train_on() {
             return false;
         }
         let unit = &g.units[&uid];
@@ -3885,8 +3888,9 @@ impl AdvancedAi {
                 || unit.moves_left <= 0.0
                 || !(spec.is_melee_capable() || spec.has_ranged_attack())
                 || self.guard_is_reserved_for_civilian(uid)
-                // `battle-planner-3`: the siege's taker holds its post.
-                || (self.battle_planner_3 && self.unit_is_reserved(uid))
+                // `battle-planner-3`: a taker ready to capture now (or manually
+                // reserved) holds its post unconditionally.
+                || (self.battle_planner_3 && self.taker_ready_to_capture(g, pid, uid))
             {
                 continue;
             }
@@ -3908,18 +3912,32 @@ impl AdvancedAi {
                 && (unit.hp < ROTATE_HP
                     || (self.battle_planner_recovering.contains(&uid)
                         && !self.falling_city_calls(g, pid, uid)));
+            // `battle-planner-3`: a breached-city taker not yet able to take
+            // this turn holds its post while healthy and out of lethal fire,
+            // but rotates out rather than dying on its ring tile.
+            if self.battle_planner_3
+                && self.taker_held_for_capture(g, pid, uid)
+                && !wounded
+                && here < f64::from(unit.hp)
+            {
+                continue;
+            }
             // A healthy member of an active Domination siege stays on its
             // post: the field charges every enemy blow to every unit at once,
             // and on King `civvis-20260930T221624Z` it rotated 89-hp archers
             // off an unwalled Stockholm for 27 turns while the train read
-            // "damage ready". Only the wounded come out.
+            // "damage ready". Only the wounded come out — or, under
+            // `shared-danger`, a member whose upper-roll shared reply would
+            // remove it next turn.
             // A healthy member of a siege still in Stage is the train's to
             // move as well: its Stage step holds a gun back on the gun's own
-            // risk limit. Live King civvis-20261004T033533Z (game 46) rotated
-            // four 100-hp catapults out at Babylon every turn from 135 to 153.
-            if !wounded
-                && (self.active_siege_member(g, pid, uid) || self.staging_siege_member(g, pid, uid))
-            {
+            // risk limit (so under `shared-danger`, only guns bypass rotation
+            // in Stage, keeping melee and shooters protected from barbarians
+            // and sallies before Invest).
+            let siege_holds = self.active_siege_member(g, pid, uid)
+                || (self.staging_siege_member(g, pid, uid) && (!self.shared_danger || spec.siege));
+            let lethal_shared = self.shared_danger && upper_roll_damage(here) >= f64::from(unit.hp);
+            if !wounded && !lethal_shared && siege_holds {
                 continue;
             }
             // `defenders-hold-the-walls`: so does a threatened city's healthy
@@ -4434,8 +4452,8 @@ impl AdvancedAi {
                         ForceRole::Recon | ForceRole::AirStrike
                     )
                     && !city_in_reach(*uid)
-                    // `battle-planner-3`: the siege's taker is not placed.
-                    && !(self.battle_planner_3 && self.unit_is_reserved(*uid))
+                    // `battle-planner-3`: a taker held for capture is not placed.
+                    && !(self.battle_planner_3 && self.taker_held_for_capture(g, pid, *uid))
             })
             .collect();
         members.sort_by_key_shared(|uid| (g.wdist(g.units[uid].pos, target), *uid));
@@ -4932,23 +4950,25 @@ impl AdvancedAi {
             .filter(|tile| *tile == slot || !reserved.contains(tile))
             .collect();
         let roll = self.slots_survive_the_roll;
-        let mut keyed: Vec<(bool, i32, bool, Pos)> = free
+        let mut keyed: Vec<(bool, bool, i32, Pos)> = free
             .iter()
             .map(|tile| {
                 let removed = roll && field.upper_danger(*tile, uid) >= hp;
-                (
-                    removed,
-                    g.wdist(*tile, slot),
-                    field.danger(*tile, uid) >= hp,
-                    *tile,
-                )
+                let lethal = field.danger(*tile, uid) >= hp;
+                (removed, lethal, g.wdist(*tile, slot), *tile)
             })
             .collect();
         keyed.sort_unstable();
+        let here_removed = roll && field.upper_danger(unit.pos, uid) >= hp;
+        let here_lethal = field.danger(unit.pos, uid) >= hp;
         let unbounded = keyed.first().map(|(_, _, _, tile)| *tile);
         let bounded = keyed
             .iter()
-            .find(|(_, _, _, tile)| pace_floor.is_none_or(|floor| g.wdist(*tile, target) >= floor))
+            .find(|(removed, lethal, _, tile)| {
+                pace_floor.is_none_or(|floor| g.wdist(*tile, target) >= floor)
+                    && (!*removed || here_removed)
+                    && (!*lethal || here_lethal)
+            })
             .map(|(_, _, _, tile)| *tile);
         match bounded {
             Some(tile) => (tile, unbounded != Some(tile)),
@@ -4975,9 +4995,18 @@ impl AdvancedAi {
             // posts. A generic slot can hold a gun outside range and claim
             // its turn before the siege ladder gets to move it. Kill shots
             // and wounded-unit rotations have already run above.
-            if self.siege_train
+            // Under `siege-positive-damage-budget` (without `siege-train`),
+            // keep battle-planner formation marching for distant columns still
+            // far from the target, and yield once the train is near the city
+            // or actively investing/reducing/taking (never while in `Hold`).
+            if self.siege_train_on()
                 && group.domain == super::ForceDomain::Land
-                && self.siege_city_of(g, pid, strategy, group).is_some()
+                && self
+                    .siege_city_of(g, pid, strategy, group)
+                    .is_some_and(|cid| {
+                        !self.city_contested_by_relief(g, pid, cid)
+                            && (self.siege_train || self.siege_train_owns_positions(g, cid, group))
+                    })
             {
                 continue;
             }
@@ -5078,6 +5107,35 @@ impl AdvancedAi {
                 }
             }
             if end == unit.pos {
+                // If an obstacle blocks straight-line hex progress toward the
+                // slot (not held by the approach pace floor), follow the
+                // engine's safe route around it rather than freezing in place.
+                if !held && unit.pos != placement.tile {
+                    if let Some(step) = g.route_step(uid, placement.tile, 0) {
+                        let dry_ok = g.is_embarked(&unit)
+                            || g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+                            || g.map.get(step).is_some_and(|tile| !g.rules.is_water(tile));
+                        let hp = f64::from(unit.hp);
+                        let safe = field.danger(step, uid) < hp
+                            && (!self.slots_survive_the_roll || field.upper_danger(step, uid) < hp);
+                        let paced_ok = floor.is_none_or(|f| g.wdist(step, plan.target) >= f);
+                        if dry_ok
+                            && safe
+                            && paced_ok
+                            && (step == placement.tile || !reserved.contains(&step))
+                            && g.can_move(uid, step)
+                            && self.base.tactical_apply_move(g, pid, uid, step)
+                        {
+                            reserved.insert(step);
+                            self.battle_planner_ordered.insert(uid);
+                            if heal && heals {
+                                self.battle_planner_recovering.insert(uid);
+                            }
+                            placed += 1;
+                            continue;
+                        }
+                    }
+                }
                 // Nothing nearer the slot is open this turn: hold here.
                 self.base.fortify_or_stop(g, pid, uid);
                 self.battle_planner_ordered.insert(uid);

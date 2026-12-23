@@ -468,7 +468,7 @@ struct PurchasePrefilter<'a> {
     plot_r12_cost: f64,
     plot_r3_cost: f64,
     has_lahore: bool,
-    has_valletta: bool,
+    faith_buys_beyond_belief: bool,
     has_warrior_monks: bool,
     has_monumentality: bool,
     has_faith_land_combat: bool,
@@ -1058,7 +1058,9 @@ impl Game {
         };
         let can_cs = self.player_can_have_cs_bonus(pid);
         let has_lahore = can_cs && self.grants_city_state_unique_bonus(pid, "Lahore");
-        let has_valletta = can_cs && self.grants_city_state_unique_bonus(pid, "Valletta");
+        let faith_buys_beyond_belief = (can_cs
+            && self.grants_city_state_unique_bonus(pid, "Valletta"))
+            || self.buys_commercial_buildings_with_faith(pid);
         let has_warrior_monks = self.player_has_warrior_monks_belief(pid);
         let has_monumentality =
             !p.dedications.is_empty() && self.dedication_active(pid, "monumentality");
@@ -1157,7 +1159,7 @@ impl Game {
         let mut gold_buildings = Vec::with_capacity(24);
         let faith_buildings: &[FaithBuildingCandidate] = if p.is_minor {
             &[]
-        } else if has_valletta {
+        } else if faith_buys_beyond_belief {
             &rt.valletta_faith_buildings
         } else {
             &rt.faith_buildings
@@ -1422,7 +1424,7 @@ impl Game {
             plot_r12_cost,
             plot_r3_cost,
             has_lahore,
-            has_valletta,
+            faith_buys_beyond_belief,
             has_warrior_monks,
             has_monumentality,
             has_faith_land_combat,
@@ -2223,7 +2225,7 @@ impl Game {
                     pid,
                     cid,
                     host_menu,
-                    prefilter.has_valletta,
+                    prefilter.faith_buys_beyond_belief,
                     Some(prefilter.faith_buildings),
                     city_district_families,
                     &mut empire,
@@ -2242,7 +2244,8 @@ impl Game {
     fn push_faith_building_purchases(&self, pid: usize, cid: u32, acts: &mut Vec<Action>) {
         let host_menu =
             !self.host_purchasable.is_empty() && self.host_purchasable.contains_key(&cid);
-        let has_valletta = self.grants_city_state_unique_bonus(pid, "Valletta");
+        let faith_buys_beyond_belief = self.grants_city_state_unique_bonus(pid, "Valletta")
+            || self.buys_commercial_buildings_with_faith(pid);
         let city_district_families: Vec<Name> = self
             .cities
             .get(&cid)
@@ -2257,7 +2260,7 @@ impl Game {
             pid,
             cid,
             host_menu,
-            has_valletta,
+            faith_buys_beyond_belief,
             None,
             &city_district_families,
             acts,
@@ -2270,7 +2273,7 @@ impl Game {
         pid: usize,
         cid: u32,
         host_menu: bool,
-        has_valletta: bool,
+        faith_buys_beyond_belief: bool,
         prefiltered: Option<&[FaithBuildingCandidate]>,
         city_district_families: &[Name],
         acts: &mut Vec<Action>,
@@ -2279,10 +2282,10 @@ impl Game {
         let Some(city) = self.cities.get(&cid) else {
             return;
         };
-        // The host and Valletta can offer buildings without a majority
+        // The host, Valletta and Mali can offer buildings without a majority
         // religion. Otherwise only Jesuit Education and Worship can pay.
         let mut founder_beliefs: Option<&[Name]> = None;
-        let worship_only = if host_menu || has_valletta {
+        let worship_only = if host_menu || faith_buys_beyond_belief {
             false
         } else {
             let Some(religion) = self.city_religion(city) else {
@@ -2317,7 +2320,7 @@ impl Game {
                         if founder_beliefs.is_some_and(|beliefs| !beliefs.contains(&wb)) {
                             continue;
                         }
-                    } else if !has_valletta {
+                    } else if !faith_buys_beyond_belief {
                         if let Some(wb) = worship_belief {
                             if founder_beliefs.is_some_and(|beliefs| !beliefs.contains(&wb)) {
                                 continue;
@@ -2359,14 +2362,14 @@ impl Game {
                     if family != names.city_center && !city_district_families.contains(&family) {
                         continue;
                     }
-                    if !has_valletta
+                    if !faith_buys_beyond_belief
                         && spec.worship_belief.is_none()
                         && family != names.campus
                         && family != names.theater_square
                     {
                         continue;
                     }
-                } else if !has_valletta && spec.worship_belief.is_none() {
+                } else if !faith_buys_beyond_belief && spec.worship_belief.is_none() {
                     continue;
                 }
             }
@@ -2958,7 +2961,7 @@ impl Game {
                     acts.push(Action::Spread { unit: uid });
                 }
             }
-            if spec.class == "military" && u.moves_left > 0.0 {
+            if spec.class == "military" && !embarked && u.moves_left > 0.0 {
                 for target_unit in self.unit_ids_at(u.pos) {
                     let target = &self.units[target_unit];
                     if target.owner != pid
@@ -3250,6 +3253,17 @@ impl Game {
                 acts.push(Action::UnslotPolicy {
                     policy: Name::new(card),
                 });
+            }
+        }
+        // An idle Trader may change its origin city with no route slot free.
+        for uid in self.player_unit_ids(pid) {
+            if self.units[&uid].kind != "trader" {
+                continue;
+            }
+            for city in self.player_city_ids(pid) {
+                if self.can_transfer_trader(pid, uid, city) {
+                    acts.push(Action::TransferTrader { unit: uid, city });
+                }
             }
         }
         if self.active_routes(pid) < self.trade_capacity(pid) {

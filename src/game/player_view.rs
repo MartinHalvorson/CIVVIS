@@ -2052,6 +2052,7 @@ impl Game {
                                 p.government.clone_from(&source.government);
                             }
                             p.borders_enforced = Some(self.enforces_borders(other));
+                            p.levy_contract = source.levy_contract;
                             p.gold = source.gold;
                             p.gold_per_turn = source.gold_per_turn;
                             if p.age != source.age {
@@ -2102,6 +2103,13 @@ impl Game {
                                 }
                             } else if !p.alliances.is_empty() {
                                 p.alliances.clear();
+                            }
+                            let state = source.observed_diplomatic_state.get(&pid);
+                            if p.observed_diplomatic_state.get(&pid) != state {
+                                p.observed_diplomatic_state.clear();
+                                if let Some(state) = state {
+                                    p.observed_diplomatic_state.insert(pid, state.clone());
+                                }
                             }
                         }
                         entry.rules_ptr = rules_ptr;
@@ -2762,6 +2770,8 @@ impl Game {
             player.team = source.team;
             player.government = source.government.clone();
             player.borders_enforced = Some(self.enforces_borders(other));
+            // The city-state panel shows an active levy (`HasLevyActive`).
+            player.levy_contract = source.levy_contract;
             player.gold = source.gold;
             player.gold_per_turn = source.gold_per_turn;
             player.age = source.age.clone();
@@ -2798,6 +2808,11 @@ impl Game {
             }
             if let Some(alliance) = source.alliances.get(&pid) {
                 player.alliances.insert(pid, alliance.clone());
+            }
+            // The diplomacy screen shows what a met leader thinks of us. Set by
+            // the live mirror and by a screen's rivals; no other board has it.
+            if let Some(state) = source.observed_diplomatic_state.get(&pid) {
+                player.observed_diplomatic_state.insert(pid, state.clone());
             }
         }
         player
@@ -3415,6 +3430,9 @@ impl Game {
             h.bytes(piece.kind.as_bytes());
             h.usize(piece.era);
             h.bytes(piece.creator.as_bytes());
+            h.usize(piece.object.map_or(0, |object| object.id() as usize + 1));
+            h.usize(piece.in_art_museum.map_or(0, |held| 1 + usize::from(held)));
+            h.bool(piece.doubles_tourism);
         }
         if player.counters.has_yield_rules() {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
@@ -3428,6 +3446,7 @@ impl Game {
                 (0x1005, "great_person:workshop_culture"),
                 (0x1006, "great_person:strategic_destination_trade_gold"),
                 (0x1007, "emergency_city_state_route_gold"),
+                (0x1008, "great_person:factory_production"),
             ] {
                 if let Some(&v) = player.counters.get(key) {
                     h.u64(tag);
@@ -3547,6 +3566,9 @@ impl Game {
                     shared_h.bool(self.city_is_powered(c));
                 }
                 if any_reg {
+                    shared_h.u64(c.keepsakes.stamp());
+                }
+                if any_reg {
                     shared_h.usize(c.districts.len());
                     for &(d, ref positions) in &c.districts.0 {
                         for &dpos in positions {
@@ -3622,6 +3644,7 @@ impl Game {
                 ch.bool(c.loyalty >= 100.0 - f64::EPSILON);
                 ch.u64(u64::from(c.reactor_age));
                 ch.u64(c.great_person_foreign_route_gold.to_bits());
+                ch.u64(c.keepsakes.stamp());
                 ch.usize(c.building_eras.len());
                 for (&b, &era) in &c.building_eras {
                     ch.u64(u64::from(b.id()));
@@ -4706,6 +4729,7 @@ impl Game {
             let mut ch = StampMix::new(0x6c6f_6361_6c31);
             ch.u64(u64::from(cid));
             ch.u64(city.occupied_from.map_or(u64::MAX, |o| o as u64));
+            ch.u64(city.keepsakes.stamp());
             if has_any_wonder {
                 ch.u64(city.loyalty.to_bits());
             }
@@ -8071,6 +8095,7 @@ fn public_city(c: &RememberedCity) -> City {
         occupation_grievance: None,
         reactor_age: 0,
         great_person_foreign_route_gold: 0.0,
+        keepsakes: Default::default(),
     }
 }
 

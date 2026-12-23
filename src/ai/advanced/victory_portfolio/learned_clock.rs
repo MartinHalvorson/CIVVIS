@@ -1,4 +1,4 @@
-//! The published victory clocks, fitted to how self-play games really ended.
+//! The published victory clocks, fitted to how recorded games really ended.
 //!
 //! A clock built from parts alone (research still to pay for, visitors still
 //! to draw, cities still to convert) holds today's pace and misses what the
@@ -8,15 +8,22 @@
 //! to win by that road really took from a board like this one.
 //!
 //! The readings are taken here, by this code, both when a game is exported
-//! for fitting (`clock_export`) and when a clock is published, so a fit never
+//! for fitting (`clock_export`, and `odds_export --replay` for a recorded
+//! game of Civilization VI) and when a clock is published, so a fit never
 //! sees a number the live clock would compute differently.
 //!
-//! Display only: the planner keeps `AdvancedAi::victory_forecasts`. And only
-//! for games like the recorded ones, which the engine plays itself with six
-//! majors at Online speed and Prince: any other game keeps the forecaster's
-//! own clocks (`fitted_for`).
+//! There are two fits ([`Fit`]): one of the games the engine plays itself,
+//! one of games of Civilization VI seen through the mirror. Display only: the
+//! planner keeps `AdvancedAi::victory_forecasts`. And only for games like the
+//! recorded ones, at a table whose size, speed and difficulty the game's own
+//! fit was shown to carry to: any other game keeps the forecaster's own
+//! clocks (`fitted_for`).
 
-use super::clock_model::MODELS;
+use super::clock_model::{
+    LATEST_START_ERA, LONGER_TURN_LIMIT, MAP_SIZES_LARGER, MAP_SIZES_SMALLER,
+    MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES, MODELS, OWN_SETTINGS_TOGETHER,
+    SHORTER_TURN_LIMIT, TABLES,
+};
 use super::{
     empire_yields, grown_turns, growth_origin, VictoryEstimate, VictoryTarget, MAX_CLOCK_TURNS,
 };
@@ -29,15 +36,15 @@ use crate::rules::Yields;
 /// done and one three turns from done are not a world apart.
 pub(super) const LOG_OFFSET: f64 = 3.0;
 
-/// The speed every recorded game was played at: clocks are fitted in its
-/// turns, and a game of another speed is read in them (`stretch`).
+/// The speed the clocks are fitted in the turns of: a game of another speed
+/// is read in them (`stretch`), and told apart by its pace (`Seat::read`).
 const FITTED_TURN_LIMIT: f64 = 250.0;
 
-/// The majors every recorded game seated.
-pub(super) const FITTED_SEATS: usize = 6;
-
-/// The difficulty every recorded game was played at.
-const FITTED_DIFFICULTY: &str = "prince";
+/// The readings every regime ends with: the shape of the table the game is
+/// played at. The majors dealt, the logarithm of the game's turn limit
+/// against the fitted speed's, and the difficulty's rung from Settler.
+#[cfg(test)]
+pub(super) const TABLE_READINGS: [&str; 3] = ["seats", "pace", "level"];
 
 /// The four launches of the Science victory, in the order they are built.
 pub(super) const LAUNCHES: [&str; 4] = [
@@ -65,10 +72,12 @@ pub(super) enum Regime {
     Diplomacy,
     /// No Diplomatic Victory Points yet.
     DiplomacyOpen,
+    /// Capitals still to take.
+    Domination,
 }
 
 impl Regime {
-    pub(super) const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 8] = [
         Self::ScienceFlight,
         Self::ScienceBuild,
         Self::Culture,
@@ -76,6 +85,7 @@ impl Regime {
         Self::ReligionOpen,
         Self::Diplomacy,
         Self::DiplomacyOpen,
+        Self::Domination,
     ];
 
     pub(super) const fn name(self) -> &'static str {
@@ -87,6 +97,7 @@ impl Regime {
             Self::ReligionOpen => "religion_open",
             Self::Diplomacy => "diplomacy",
             Self::DiplomacyOpen => "diplomacy_open",
+            Self::Domination => "domination",
         }
     }
 
@@ -97,6 +108,7 @@ impl Regime {
             Self::Culture => VictoryTarget::Culture,
             Self::Religion | Self::ReligionOpen => VictoryTarget::Religion,
             Self::Diplomacy | Self::DiplomacyOpen => VictoryTarget::Diplomacy,
+            Self::Domination => VictoryTarget::Domination,
         }
     }
 
@@ -104,7 +116,7 @@ impl Regime {
     /// them.
     pub(super) const fn readings(self) -> &'static [&'static str] {
         match self {
-            Self::ScienceFlight => &["frac", "left", "flight"],
+            Self::ScienceFlight => &["frac", "left", "flight", "seats", "pace", "level"],
             Self::ScienceBuild => &[
                 "frac",
                 "left",
@@ -121,6 +133,9 @@ impl Regime {
                 "stages",
                 "pad",
                 "citizens",
+                "seats",
+                "pace",
+                "level",
             ],
             Self::Culture => &[
                 "frac",
@@ -140,6 +155,9 @@ impl Regime {
                 "culture",
                 "domestic",
                 "unmet",
+                "seats",
+                "pace",
+                "level",
             ],
             Self::Religion => &[
                 "frac",
@@ -166,6 +184,9 @@ impl Regime {
                 "religions",
                 "clock_flat",
                 "unmet",
+                "seats",
+                "pace",
+                "level",
             ],
             Self::ReligionOpen => &[
                 "frac",
@@ -176,6 +197,9 @@ impl Regime {
                 "bank",
                 "holy_sites",
                 "slots",
+                "seats",
+                "pace",
+                "level",
             ],
             Self::Diplomacy => &[
                 "frac",
@@ -190,6 +214,9 @@ impl Regime {
                 "clock_fast",
                 "congress",
                 "rival_points",
+                "seats",
+                "pace",
+                "level",
             ],
             Self::DiplomacyOpen => &[
                 "frac",
@@ -199,14 +226,94 @@ impl Regime {
                 "favor",
                 "congress",
                 "rival_points",
+                "seats",
+                "pace",
+                "level",
+            ],
+            Self::Domination => &[
+                "frac",
+                "left",
+                "cities",
+                "score_share",
+                "held",
+                "remaining",
+                "travel",
+                "power",
+                "edge",
+                "power_share",
+                "capture",
+                "breach",
+                "walls",
+                "wars",
+                "taken",
+                "clock_flat",
+                "alive",
+                "seats",
+                "pace",
+                "level",
             ],
         }
     }
 
-    /// The table holds one model for each regime, in the order of `ALL`.
-    fn model(self) -> &'static Model {
+    /// A fit's table holds one model for each regime, in the order of `ALL`.
+    fn model(self, fit: Fit) -> &'static Model {
         debug_assert_eq!(Self::ALL[self as usize], self);
-        &MODELS[self as usize]
+        &fit.models()[self as usize]
+    }
+}
+
+/// Whose games a fit was made on. A seat is read the same way in both, and
+/// the same readings finish differently: Firaxis's rivals do not play as the
+/// engine's own agents do, and a mirror sees them only through the figures
+/// the game publishes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Fit {
+    /// Games the engine played itself, every seat one of its own agents.
+    Played,
+    /// Games of Civilization VI mirrored turn by turn.
+    Mirrored,
+}
+
+impl Fit {
+    #[cfg(test)]
+    pub(super) const ALL: [Self; 2] = [Self::Played, Self::Mirrored];
+
+    /// The fit a game is read by. A board carrying anything a host showed
+    /// its seat is a mirror, and a mirror is read by the fit of mirrored
+    /// games, but for the tables that fit has too few games of and the fit
+    /// of the engine's own games was shown the closer at
+    /// ([`MIRROR_BORROWED_TABLES`]): rivals with no bonus of the difficulty
+    /// finish as the engine's own agents do.
+    pub(super) fn of(g: &Game) -> Self {
+        if is_mirror(g) && !borrowed(g) {
+            Self::Mirrored
+        } else {
+            Self::Played
+        }
+    }
+
+    /// The key the record files this fit under.
+    #[cfg(test)]
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::Played => "played",
+            Self::Mirrored => "mirrored",
+        }
+    }
+
+    fn models(self) -> &'static [Model; 8] {
+        match self {
+            Self::Played => &MODELS,
+            Self::Mirrored => &MIRROR_MODELS,
+        }
+    }
+
+    /// The shapes of table this fit is published at, sorted.
+    fn tables(self) -> &'static [(usize, u32, usize)] {
+        match self {
+            Self::Played => &TABLES,
+            Self::Mirrored => &MIRROR_TABLES,
+        }
     }
 }
 
@@ -350,18 +457,68 @@ fn shared(g: &Game, pid: usize, rivals: &[usize]) -> [f64; 4] {
     ]
 }
 
+/// Whether a board is a mirror: one carrying anything a host showed its seat.
+fn is_mirror(g: &Game) -> bool {
+    !g.observed_public_empire_stats.is_empty()
+        || !g.observed_score.is_empty()
+        || !g.host_observed.is_empty()
+}
+
+/// Whether a table is one a mirrored game is read at by the fit of the
+/// engine's own games.
+fn borrowed(g: &Game) -> bool {
+    level(g).is_some_and(|level| {
+        MIRROR_BORROWED_TABLES
+            .binary_search(&(seats(g), g.game_speed.turn_limit(), level))
+            .is_ok()
+    })
+}
+
+/// The majors a game dealt in, alive or not.
+fn seats(g: &Game) -> usize {
+    g.players
+        .iter()
+        .filter(|p| !p.is_minor && !p.is_barbarian)
+        .count()
+}
+
+/// The difficulty's rung, Settler the lowest; `None` for one the game does
+/// not name.
+fn level(g: &Game) -> Option<usize> {
+    crate::civ6::DIFFICULTIES
+        .iter()
+        .position(|rung| rung.civvis == g.difficulty)
+}
+
+/// The table's shape as every regime reads it ([`TABLE_READINGS`]). A
+/// difficulty the game does not name reads as Prince; no fit is published
+/// there (`fitted_for`).
+fn table(g: &Game) -> [f64; 3] {
+    [
+        seats(g) as f64,
+        libm::log(stretch(g)),
+        level(g).unwrap_or(3) as f64,
+    ]
+}
+
 /// What every road's readings start from for one seat, read once: the
-/// rivals it has to beat and the readings all its roads share.
+/// rivals it has to beat, the readings all its roads share and the table's
+/// shape.
 pub(super) struct Seat {
     rivals: Vec<usize>,
     shared: [f64; 4],
+    table: [f64; 3],
 }
 
 impl Seat {
     pub(super) fn read(g: &Game, pid: usize) -> Self {
         let rivals = rivals(g, pid);
         let shared = shared(g, pid, &rivals);
-        Self { rivals, shared }
+        Self {
+            rivals,
+            shared,
+            table: table(g),
+        }
     }
 }
 
@@ -663,6 +820,141 @@ pub(super) fn bar_rise(g: &Game, rivals: &[usize]) -> f64 {
         .fold(0.0, f64::max)
 }
 
+/// The Domination road's parts: the capitals still standing against a seat,
+/// how far off they are, and its army against theirs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct DominationParts {
+    /// The majors' original capitals on the map, and those the seat's side
+    /// holds.
+    pub capitals: usize,
+    pub held: usize,
+    /// Majors dealt in, and majors still alive.
+    pub majors: usize,
+    pub alive: usize,
+    /// Capitals still to take.
+    pub remaining: usize,
+    /// Half the hexes from the seat's nearest city to each of them, summed.
+    pub travel: f64,
+    pub power: f64,
+    /// The strongest holder of a capital still to take, and every living
+    /// rival's army together.
+    pub strongest: f64,
+    pub rival_power: f64,
+    /// A unit that can take a city, one that breaches walls, and whether
+    /// any capital still to take can strike back.
+    pub capture: bool,
+    pub breach: bool,
+    pub walls: bool,
+    /// Living majors the seat is at war with.
+    pub wars: usize,
+    /// Cities the seat has captured so far.
+    pub taken: i64,
+}
+
+impl DominationParts {
+    /// `None` for a seat with no city to march from.
+    pub(super) fn read(g: &Game, pid: usize) -> Option<Self> {
+        let own = g.player_city_ids(pid);
+        if own.is_empty() {
+            return None;
+        }
+        let capitals: Vec<_> = g
+            .cities
+            .values()
+            .filter(|city| {
+                city.is_capital
+                    && !g.players[city.original_owner].is_minor
+                    && !g.players[city.original_owner].is_barbarian
+            })
+            .collect();
+        let major = |p: &&crate::game::Player| !p.is_minor && !p.is_barbarian;
+        let mut parts = Self {
+            capitals: capitals.len(),
+            held: capitals
+                .iter()
+                .filter(|city| city.owner == pid || g.same_team(pid, city.owner))
+                .count(),
+            majors: g.players.iter().filter(major).count(),
+            alive: g.players.iter().filter(major).filter(|p| p.alive).count(),
+            power: g.military_power(pid),
+            taken: g.players[pid]
+                .counters
+                .get("captures")
+                .copied()
+                .unwrap_or(0),
+            ..Self::default()
+        };
+        for city in capitals
+            .iter()
+            .filter(|city| city.owner != pid && !g.same_team(pid, city.owner))
+        {
+            let Some(distance) = own
+                .iter()
+                .map(|home| g.wdist(g.cities[home].pos, city.pos))
+                .min()
+            else {
+                continue;
+            };
+            parts.travel += f64::from(distance) / 2.0;
+            parts.strongest = parts.strongest.max(g.military_power(city.owner));
+            parts.remaining += 1;
+        }
+        for other in g
+            .players
+            .iter()
+            .filter(major)
+            .filter(|p| p.id != pid && p.alive)
+        {
+            parts.rival_power += g.military_power(other.id);
+            parts.wars += usize::from(g.is_at_war(pid, other.id));
+        }
+        let units = g.player_unit_ids(pid);
+        parts.capture = units
+            .iter()
+            .any(|uid| g.rules.units[&g.units[uid].kind].is_melee_capable());
+        parts.breach = units
+            .iter()
+            .any(|uid| g.rules.units[&g.units[uid].kind].siege);
+        parts.walls = capitals
+            .iter()
+            .any(|city| city.owner != pid && g.city_can_strike(city));
+        Some(parts)
+    }
+}
+
+fn domination_readings(g: &Game, pid: usize, seat: &Seat) -> Option<Readings> {
+    let shared = seat.shared;
+    let parts = DominationParts::read(g, pid)?;
+    if parts.remaining == 0 {
+        return None;
+    }
+    let flag = |held: bool| f64::from(u8::from(held));
+    // The planner's own count: the march, and twenty turns a capital.
+    let flat = parts.travel + parts.remaining as f64 * f64::from(g.standard_duration(20).max(5));
+    Some(Readings {
+        regime: Regime::Domination,
+        values: vec![
+            shared[0],
+            shared[1],
+            shared[2],
+            shared[3],
+            parts.held as f64 / parts.capitals.max(1) as f64,
+            parts.remaining as f64,
+            size(parts.travel),
+            size(parts.power),
+            libm::log((parts.power.max(0.0) + 1.0) / (parts.strongest.max(0.0) + 1.0)),
+            parts.power.max(0.0) / (parts.power.max(0.0) + parts.rival_power.max(0.0)).max(1.0),
+            flag(parts.capture),
+            flag(parts.breach),
+            flag(parts.walls),
+            parts.wars as f64,
+            size(parts.taken as f64),
+            turns_reading(g, flat),
+            parts.alive as f64 / parts.majors.max(1) as f64,
+        ],
+    })
+}
+
 fn science_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option<Readings> {
     let shared = seat.shared;
     let parts = ScienceParts::read(g, pid, yields.science);
@@ -875,8 +1167,9 @@ fn diplomacy_readings(g: &Game, pid: usize, seat: &Seat) -> Option<Readings> {
 }
 
 /// The readings of one road for one seat; `None` when the road has no clock
-/// from here (no launch site, every religion founded by somebody else) or
-/// is not one a model is fitted for.
+/// from here (no launch site, every religion founded by somebody else, no
+/// capital left to take) or is the Score road, which ends on the turn limit
+/// and needs no fit.
 pub(super) fn readings(
     g: &Game,
     pid: usize,
@@ -884,14 +1177,16 @@ pub(super) fn readings(
     yields: Yields,
     seat: &Seat,
 ) -> Option<Readings> {
-    let read = match target {
+    let mut read = match target {
         VictoryTarget::Science => science_readings(g, pid, yields, seat),
         VictoryTarget::Culture => culture_readings(g, pid, yields, seat),
         VictoryTarget::Religion => religion_readings(g, pid, yields, seat),
         VictoryTarget::Diplomacy => diplomacy_readings(g, pid, seat),
-        VictoryTarget::Domination | VictoryTarget::Score => None,
+        VictoryTarget::Domination => domination_readings(g, pid, seat),
+        VictoryTarget::Score => None,
     };
-    if let Some(read) = &read {
+    if let Some(read) = &mut read {
+        read.values.extend(seat.table);
         debug_assert_eq!(
             read.values.len(),
             read.regime.readings().len(),
@@ -902,12 +1197,12 @@ pub(super) fn readings(
     read
 }
 
-/// Whether any regime of this road has a fit checked in.
+/// Whether any regime of this road has a clock in a fit's table.
 #[cfg(test)]
-pub(super) fn fitted(target: VictoryTarget) -> bool {
+pub(super) fn fitted(fit: Fit, target: VictoryTarget) -> bool {
     Regime::ALL
         .iter()
-        .any(|regime| regime.target() == target && regime.model().fitted())
+        .any(|regime| regime.target() == target && regime.model(fit).fitted())
 }
 
 /// Turns left on one road by its fitted clock, in this game's own turns;
@@ -920,35 +1215,93 @@ pub(super) fn turns_left(
     seat: &Seat,
 ) -> Option<f64> {
     let readings = readings(g, pid, target, yields, seat)?;
-    let model = readings.regime.model();
+    let model = readings.regime.model(Fit::of(g));
     model
         .fitted()
         .then(|| model.turns(&readings.values) * stretch(g))
 }
 
-/// Whether the fitted clocks speak for this game: one the engine is playing
-/// itself, at the table the recorded games were played at.
+/// Whether a game was set up as the recorded games were, the table's size,
+/// speed and difficulty apart: one victory enough to win, no Mercy Rule, no
+/// teams, no seat dealt a difficulty of its own, and from the Ancient Era, to
+/// its speed's own turn limit (the readings count on that clock) and on the
+/// map size its number of majors is dealt by default.
 ///
-/// A board mirrored from a game of Civilization VI carries the host's own
-/// public figures, and keeps the forecaster's clocks, which were fitted to
-/// host games (`docs/eval/2026-12-06-victory-clock-fit.md`); no self-play
-/// game has Firaxis's rivals in it. And a fit made at one table does not
-/// carry to every other: on four seats, on eight, at Standard speed and at
-/// Deity the fitted clocks were no closer to the real ending than the
-/// forecaster's (`docs/eval/2026-12-22-victory-clock-self-play-fit.md`), so
-/// a game of another size, speed or difficulty keeps the forecaster's too.
-/// Another map or fewer victories switched on is still the recorded table:
-/// there the fit held.
-fn fitted_for(g: &Game) -> bool {
-    let seats = g
-        .players
-        .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
-        .count();
-    g.observed_public_empire_stats.is_empty()
-        && seats == FITTED_SEATS
-        && g.game_speed.turn_limit() == FITTED_TURN_LIMIT as u32
-        && g.difficulty == FITTED_DIFFICULTY
+/// The last three are a player's own to set, and each is waived as far as
+/// games the engine played with it set otherwise, which the fit never saw,
+/// read closer by the fitted clocks than by the forecaster's: an era up to
+/// [`LATEST_START_ERA`], a turn limit past the speed's own
+/// ([`LONGER_TURN_LIMIT`]) or short of it ([`SHORTER_TURN_LIMIT`]), a map
+/// [`MAP_SIZES_SMALLER`] sizes smaller or [`MAP_SIZES_LARGER`] larger
+/// (`docs/eval/2026-12-23-victory-clock-live-games.md`). As many of the
+/// three at once as games played with them together read closer
+/// ([`OWN_SETTINGS_TOGETHER`]), and in the engine's own games only: no
+/// mirrored game was recorded with any of them.
+fn stock_setup(g: &Game) -> bool {
+    let limit = g.game_speed.turn_limit();
+    let sizes = &crate::setup::CIV6_MAP_SIZES;
+    let place = |size: &crate::setup::MapSize| sizes.iter().position(|other| other.id == size.id);
+    let due = place(crate::setup::MapSize::for_players(seats(g)));
+    let dealt = crate::setup::MapSize::from_dimensions(g.map.width, g.map.height).and_then(place);
+    let (Some(dealt), Some(due)) = (dealt, due) else {
+        return false;
+    };
+    // Each thing of the player's own: whether it is set, and whether the
+    // fit is carried as far as it is set.
+    let own = [
+        (g.start_era != 0, g.start_era <= LATEST_START_ERA),
+        (
+            g.max_turns != limit,
+            if g.max_turns > limit {
+                LONGER_TURN_LIMIT
+            } else {
+                SHORTER_TURN_LIMIT
+            },
+        ),
+        (
+            dealt != due,
+            if dealt < due {
+                due - dealt <= MAP_SIZES_SMALLER
+            } else {
+                dealt - due <= MAP_SIZES_LARGER
+            },
+        ),
+    ];
+    let set = own.iter().filter(|(set, _)| *set).count();
+    let carried = own.iter().all(|(set, carried)| !set || *carried);
+    (set == 0 || (set <= OWN_SETTINGS_TOGETHER && carried && !is_mirror(g)))
+        && g.required_victory_types <= 1
+        && g.mercy_rule.is_none()
+        && g.seat_cheat_levels.is_empty()
+        && g.players.iter().all(|p| p.team.is_none())
+}
+
+/// Whether the fitted clocks speak for this game: one set up as the recorded
+/// games were, at a table its fit carried to.
+///
+/// A fit made at one table does not carry to another by itself
+/// (`docs/eval/2026-12-22-victory-clock-self-play-fit.md`), so the table's
+/// shape is one of the readings, games were recorded at every size, speed
+/// and difficulty, and [`TABLES`] lists the shapes at which the fitted
+/// clocks were then the closer on games held out of the fit. Another map,
+/// or fewer victories switched on, is the same table: there the fit held.
+///
+/// A board mirrored from a game of Civilization VI is read by a fit of its
+/// own ([`Fit::Mirrored`]), made on recorded games of Civilization VI and
+/// published at the shapes of [`MIRROR_TABLES`] by the same rule
+/// (`docs/eval/2026-12-23-victory-clock-every-table.md`), and at the shapes
+/// of [`MIRROR_BORROWED_TABLES`] by the fit of the engine's own games, which
+/// was the closer on the mirrored games recorded there
+/// (`docs/eval/2026-12-23-victory-clock-live-games.md`).
+pub(super) fn fitted_for(g: &Game) -> bool {
+    let Some(level) = level(g) else {
+        return false;
+    };
+    stock_setup(g)
+        && Fit::of(g)
+            .tables()
+            .binary_search(&(seats(g), g.game_speed.turn_limit(), level))
+            .is_ok()
 }
 
 /// Replace the forecaster's clock with the fitted one wherever a road has

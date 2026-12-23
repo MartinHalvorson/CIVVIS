@@ -13,7 +13,7 @@ engine's address on the site is made of its bytes.
 
 This runs the build when it has to and keeps what it made:
 
-    engine_cache.py --tree <dir> --commit <sha> --cache <dir> --built <file> -- <build command...>
+    engine_cache.py --tree <dir> --commit <sha> --cache <dir> --built <file> [--advice=<word> ...] -- <build command...>
 
 It prints the engine to use, on a line of its own on standard output: the
 kept one when this build was made before, and otherwise `--built`, after
@@ -34,6 +34,13 @@ the key is everything the compiler is given:
 
 Where the build's output is put is not part of it: the three runs above
 compiled in three different temporary directories.
+
+And `--advice` is not: words added to the end of the command when it is run.
+They are how the publish hands over a record of which code a game runs
+(`tools/engine_profile.py`), which lays the same program out better and
+changes nothing it does. A new record is made every day. Were it part of the
+key, an engine that was tested on /test would be built again, into other
+bytes, by the promotion that puts it on the front page.
 
 It never guesses. With no way to read any one of those (no git, no rustc, a
 tree that is not at the revision named) there is no key, the command runs,
@@ -161,7 +168,8 @@ def note(text: str) -> None:
     print(text, file=sys.stderr, flush=True)
 
 
-def engine(tree: Path, commit: str, cache: Path, built: Path, command: list[str], env: dict) -> tuple[int, Path | None]:
+def engine(tree: Path, commit: str, cache: Path, built: Path, command: list[str], env: dict,
+           advice: list[str] | None = None) -> tuple[int, Path | None]:
     """Take the kept engine of this build, or run the command and keep what
     it made. `(exit status, the engine to use)`."""
     key = build_key(tree, commit, command, env)
@@ -172,7 +180,7 @@ def engine(tree: Path, commit: str, cache: Path, built: Path, command: list[str]
     if key is None:
         note("   what the compiler is given could not all be read: building, and keeping nothing")
     try:
-        ran = subprocess.run(command, cwd=tree, env=env, stdout=sys.stderr, check=False)
+        ran = subprocess.run([*command, *(advice or [])], cwd=tree, env=env, stdout=sys.stderr, check=False)
     except OSError as error:
         note(f"the build could not be run: {error}")
         return 127, None
@@ -200,12 +208,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--commit", required=True, help="the revision the tree is at, in full")
     parser.add_argument("--cache", type=Path, required=True, help="where engines are kept")
     parser.add_argument("--built", type=Path, required=True, help="the file the command writes the engine to")
+    parser.add_argument("--advice", action="append", default=[],
+                        help="a word added to the command when it runs, and no part of what the engine is kept under")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- and the build command")
     args = parser.parse_args(argv)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("no build command after --")
-    status, found = engine(args.tree, args.commit, args.cache, args.built, command, dict(os.environ))
+    status, found = engine(args.tree, args.commit, args.cache, args.built, command, dict(os.environ), args.advice)
     if found is not None:
         print(found)
     return status

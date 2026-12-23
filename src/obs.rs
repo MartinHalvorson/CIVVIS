@@ -2683,19 +2683,19 @@ impl WholeMapText {
             write_special: &mut dyn FnMut(&mut Vec<u8>, &Value) -> serde_json::Result<()>,
         ) -> serde_json::Result<()> {
             let Value::Object(map) = value else {
-                return serde_json::to_writer(out, value);
+                return frame_text::write(out, value);
             };
             out.push(b'{');
             for (at, (key, value)) in map.iter().enumerate() {
                 if at > 0 {
                     out.push(b',');
                 }
-                serde_json::to_writer(&mut *out, key)?;
+                frame_text::write_string(out, key)?;
                 out.push(b':');
                 if key == special {
                     write_special(out, value)?;
                 } else {
-                    serde_json::to_writer(&mut *out, value)?;
+                    frame_text::write(out, value)?;
                 }
             }
             out.push(b'}');
@@ -2807,6 +2807,8 @@ fn tile_marks_asked() -> Option<TileRequest> {
     })
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) mod frame_text;
 mod tile_mark;
 
 struct PublicCity<'a> {
@@ -2894,7 +2896,8 @@ fn viewer_governor_json(g: &Game, pid: usize, city: u32, omniscient: bool) -> Va
     let Some(spec) = g.rules.governors.get(id) else {
         return Value::Null;
     };
-    let establishes_turn = state.assigned_turn + g.standard_duration(spec.establish_turns);
+    let establishes_turn =
+        state.assigned_turn + g.governor_establishment_turns(spec.establish_turns);
     let active_turn = establishes_turn.max(state.disabled_until);
     let status = if state.disabled_until > g.turn {
         "disabled"

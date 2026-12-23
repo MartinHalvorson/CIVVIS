@@ -36,7 +36,7 @@ The question that actually matters is *is this content on GitHub*, and the check
 that answers it is reachability from a remote ref — including `refs/pull/N/head`,
 which persists forever even for a closed PR:
 
-    git for-each-ref --contains <sha> --count=1 refs/remotes
+    git rev-list <sha> --not --remotes      # nothing printed: it is
 
 `--rescue` closes the third hole by making detection almost beside the point: it
 pushes a snapshot commit of every dirty worktree to `refs/civvis/wip/<branch>`
@@ -69,6 +69,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Iterable
 
 # Directories whose contents are build output or git internals. Walking a target/
 # tree costs more than the whole rest of the audit and can never hold source.
@@ -226,6 +227,31 @@ def newest_edit(path: str) -> float:
     return newest
 
 
+def missing_from_github(repo: str, shas: Iterable[str]) -> set[str]:
+    """Which of these commits can no ref that GitHub holds reach?
+
+    One question for all of them. Asked one at a time over 13,059 refs, 246
+    commits took 218 seconds; asked together they take 0.75, with the same
+    answer.
+
+    ⚠ `--reap` deletes a worktree whose commit is on GitHub, so a git that
+    fails must never read as "all there". One bad commit fails the whole
+    question: each is then asked alone, and one that still fails is missing.
+    """
+    wanted = {sha for sha in shas if sha}
+    if not wanted:
+        return set()
+    asked = subprocess.run(
+        ["git", "-C", repo, "-c", "gc.auto=0", "rev-list", "--stdin"],
+        input="\n".join([*sorted(wanted), "--not", "--remotes", "--glob=refs/civvis"]) + "\n",
+        capture_output=True, text=True)
+    if asked.returncode == 0:
+        return wanted & set(asked.stdout.split())
+    if len(wanted) == 1:
+        return wanted
+    return {sha for sha in wanted if missing_from_github(repo, [sha])}
+
+
 def on_github(repo: str, sha: str) -> bool:
     """Is this commit reachable from any ref GitHub holds?
 
@@ -240,9 +266,7 @@ def on_github(repo: str, sha: str) -> bool:
     `push_wip` writes after a successful push is the only local evidence the
     remote has it, and searching `refs/remotes` alone misses it.
     """
-    return bool(git("for-each-ref", "--contains", sha, "--count=1",
-                    "--format=%(refname)", "refs/remotes", "refs/civvis",
-                    repo=repo))
+    return bool(sha) and not missing_from_github(repo, [sha])
 
 
 def branch_pr_is_merged(branch: str) -> bool:
@@ -416,8 +440,80 @@ def public_blob(repo: str, blob: str, path: str) -> str:
     return written.stdout.decode("ascii", "replace").strip() or blob
 
 
+# A file GitHub will not take fails the whole push, and the work beside it with
+# it: the limit is 100 MiB a file, and it warns from 50.
+SNAPSHOT_MAX_BYTES = 50 * 1024 * 1024
+
+# What Cargo, and most build tools, put at the top of a directory of theirs.
+BUILD_TAG = "CACHEDIR.TAG"
+
+
+def untracked_work(tree_path: str, env: dict) -> tuple[list[str], list[str]] | None:
+    """The untracked files a snapshot takes, and what it leaves out. None when
+    git cannot list them: a snapshot without them must not read as a rescue.
+
+    ⚠ `.gitignore` names `target/`, not a build an agent sent somewhere else.
+    On 2026-12-23 a worktree with a `target-dbg/` was 1.23 GiB to push, two of
+    its files over GitHub's limit. The push could only fail, so the 18 source
+    files beside it were not saved, and each sweep tried again for over ten
+    minutes with every later step waiting behind it.
+    """
+    listed = subprocess.run(
+        ["git", "-C", tree_path, "ls-files", "-z", "--others", "--exclude-standard"],
+        capture_output=True, env={**os.environ, **env})
+    if listed.returncode != 0:
+        return None
+    taken, left, built = [], [], {}
+
+    def build_directory(relative: str) -> str:
+        """The outermost tagged directory above `relative`, or ''."""
+        parent = os.path.dirname(relative)
+        if not parent:
+            return ""
+        if parent not in built:
+            tagged = os.path.isfile(os.path.join(tree_path, parent, BUILD_TAG))
+            built[parent] = build_directory(parent) or (parent if tagged else "")
+        return built[parent]
+
+    for raw in listed.stdout.split(b"\0"):
+        name = os.fsdecode(raw)
+        if not name:
+            continue
+        if name.endswith("/"):  # a repository of its own: a snapshot holds no bytes of it
+            left.append(name)
+            continue
+        build = build_directory(name)
+        if build:
+            if f"{build}/" not in left:
+                left.append(f"{build}/")
+            continue
+        try:
+            size = os.lstat(os.path.join(tree_path, name)).st_size
+        except OSError:  # gone since the listing
+            continue
+        (left if size > SNAPSHOT_MAX_BYTES else taken).append(name)
+    return taken, left
+
+
+def snapshot_name(repo: str, tree_path: str, branch: str) -> str:
+    """The name under `refs/civvis/wip/` that a worktree's snapshot has.
+
+    Its branch, or for a detached worktree a name of its own. They were all
+    "HEAD" until 2026-12-23, and the push is forced: with two dirty ones, each
+    sweep saved the first and then replaced it with the second.
+    """
+    if branch and branch not in ("HEAD", "(detached)"):
+        return branch
+    real = os.path.realpath(tree_path)
+    shown = re.sub(r"\.{2,}|[^A-Za-z0-9._-]+", "-", os.path.basename(real)).strip(".-") or "tree"
+    digest = hashlib.sha256(os.fsencode(real)).hexdigest()[:8]
+    return f"detached/{machine_label(repo)}/{shown}-{digest}"
+
+
 def snapshot(repo: str, tree_path: str, branch: str) -> str | None:
     """Push the worktree's contents to `refs/civvis/wip/<branch>`, return the sha.
+
+    All but what `untracked_work` leaves out, which the commit message lists.
 
     ⚠⚠ THIS MUST NOT DISTURB A LIVE AGENT, so it never runs `git add`, never
     writes the worktree's index and never moves its HEAD. It stages into a
@@ -448,7 +544,19 @@ def snapshot(repo: str, tree_path: str, branch: str) -> str | None:
         # then add everything the tree currently holds.
         if not git("read-tree", head, repo=tree_path, env=env):
             pass  # read-tree is silent on success; failure shows up in write-tree
-        git("add", "-A", repo=tree_path, env=env)
+        git("add", "-u", repo=tree_path, env=env)
+        untracked = untracked_work(tree_path, env)
+        if untracked is None:
+            return None
+        taken, left = untracked
+        # `--remove` so that a file an agent deletes meanwhile is no error.
+        added = subprocess.run(
+            ["git", "-C", tree_path, "-c", "gc.auto=0", "update-index",
+             "--add", "--remove", "-z", "--stdin"],
+            input=b"".join(os.fsencode(name) + b"\0" for name in taken),
+            capture_output=True, env={**os.environ, **env})
+        if added.returncode != 0:
+            return None
         tree = git("write-tree", repo=tree_path, env=env)
         if not tree:
             return None
@@ -457,6 +565,11 @@ def snapshot(repo: str, tree_path: str, branch: str) -> str | None:
                "Written by tools/civvis_worktree_audit.py --rescue so that work in\n"
                "progress cannot exist only on one disk. NOT for review or merge:\n"
                "the owning agent's HEAD, index and files were not touched.\n")
+        if left:
+            msg += ("\nLeft out (build output, files over "
+                    f"{SNAPSHOT_MAX_BYTES // 1024 ** 2} MiB, nested repositories):\n"
+                    + "".join(f"  {name}\n" for name in left[:20])
+                    + (f"  and {len(left) - 20} more\n" if len(left) > 20 else ""))
         commit = git("commit-tree", tree, "-p", head, "-m", msg,
                      repo=tree_path, env=env)
         if not commit:
@@ -467,7 +580,7 @@ def snapshot(repo: str, tree_path: str, branch: str) -> str | None:
     # the default refspec — so the FIRST rescue succeeds and every later one is
     # rejected for a lease it cannot know. This ref is a rolling snapshot this
     # tool alone writes; overwriting our own previous snapshot is the point.
-    return commit if push_wip(tree_path, commit, branch) else None
+    return commit if push_wip(tree_path, commit, snapshot_name(repo, tree_path, branch)) else None
 
 
 def push_wip(tree_path: str, sha: str, branch: str) -> bool:
@@ -516,6 +629,17 @@ def fetch_wip(repo: str, branch: str) -> bool:
         capture_output=True, text=True).returncode == 0
 
 
+def preserved_name(head: str, branch: str) -> str:
+    """The name under `refs/civvis/wip/` that a clean worktree's HEAD has.
+
+    A detached one has no branch to file it under. Its sha is at least stable
+    and greppable.
+    """
+    if branch in ("HEAD", "(detached)") or not branch:
+        return f"detached/{head[:12]}"
+    return branch
+
+
 def preserve_head(tree_path: str, head: str, branch: str) -> str | None:
     """Put a clean worktree's local-only HEAD on the remote, as-is.
 
@@ -526,11 +650,7 @@ def preserve_head(tree_path: str, head: str, branch: str) -> str | None:
     pushes the commit itself rather than a snapshot of it, so the history is
     preserved verbatim rather than as one squashed tree.
     """
-    if branch in ("HEAD", "(detached)") or not branch:
-        # A detached HEAD has no name to file the ref under. Use the sha, which
-        # is at least stable and greppable.
-        branch = f"detached/{head[:12]}"
-    return head if push_wip(tree_path, head, branch) else None
+    return head if push_wip(tree_path, head, preserved_name(head, branch)) else None
 
 
 def scan_candidates(scan_root: str, patterns: list[str], known: set[str],
@@ -745,6 +865,11 @@ def audit(repo: str, idle_minutes: int, rescue: bool, scan_root: str | None = No
     findings = []
     now = time.time()
     trees = worktrees(repo)
+    # Asked once for every tree. A commit that is not in here is asked about
+    # again at its turn: saving a dirty tree puts its HEAD on GitHub too, and an
+    # agent may have committed since.
+    heads = {git("rev-parse", "HEAD", repo=path) for path in trees if os.path.isdir(path)}
+    published = heads - missing_from_github(repo, heads)
     for path in trees:
         if not os.path.isdir(path):
             findings.append({"path": path, "kind": "MISSING",
@@ -764,12 +889,13 @@ def audit(repo: str, idle_minutes: int, rescue: bool, scan_root: str | None = No
                 "kind": "DIRTY-ACTIVE" if active else "DIRTY-ABANDONED",
                 "detail": f"{len(dirty)} uncommitted file(s), "
                           f"last edited {idle_for:.0f} min ago"
-                          + (f"; snapshot {saved[:8]} -> refs/civvis/wip/{public_branch(branch)}" if saved
+                          + (f"; snapshot {saved[:8]} -> refs/civvis/wip/"
+                             f"{public_branch(snapshot_name(repo, path, branch))}" if saved
                              else "; NOT SNAPSHOTTED" if rescue else ""),
                 "active": active, "saved": saved,
             })
 
-        if head and not on_github(repo, head):
+        if head and head not in published and not on_github(repo, head):
             # A clean worktree is rescued too. `snapshot` above only fires for a
             # dirty one, and for years that left the worse case unhandled: a
             # clean worktree carrying commits that exist on no remote at all.
@@ -780,7 +906,8 @@ def audit(repo: str, idle_minutes: int, rescue: bool, scan_root: str | None = No
             findings.append({
                 "path": path, "branch": branch, "kind": "COMMIT-NOT-ON-GITHUB",
                 "detail": f"HEAD {head[:8]} is reachable from no remote ref"
-                          + (f"; preserved -> refs/civvis/wip/{public_branch(branch)}" if saved
+                          + (f"; preserved -> refs/civvis/wip/"
+                             f"{public_branch(preserved_name(head, branch))}" if saved
                              else "; NOT PRESERVED" if rescue else ""),
                 "saved": saved,
             })

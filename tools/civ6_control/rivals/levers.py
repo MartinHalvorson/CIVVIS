@@ -7,14 +7,11 @@ two are never installed together) and is never uploaded. What proves itself
 here goes into `priorities.py`.
 
 Every computer seat follows the mod's own research orders (`Research.lua`), so
-the levers are read in the kind of game the mod makes. Lever `m` is not a list
-but a longer form of those orders. In 110 recorded seats Education came on turn
-61, with 71% of the science until then spent on technologies it does not need,
-and Chemistry on turn 120, with 55%. Straight there with the science they had,
-those are turns 43 and 87, and Nanotechnology comes 12 turns earlier. So a seat
-that holds `m` goes for the University, then the Research Lab, before the
-launches, and starts as soon as a technology costs 120. The first, cheapest
-technologies stay the AI's own choice.
+the levers are read in the kind of game the mod makes. Lever `m` was the
+University and the Research Lab before the launches. The mod's orders do that
+now, after Shipbuilding: seats that held `m` had the technologies 18 and 22
+turns sooner and a quarter fewer cities at turn 75, for Settlers cannot cross
+water without it.
 
 A lever is on for a seat from its first turn to its last. Values use the units
 of each native system, as in `priorities.py`: a per cent change of what the AI
@@ -54,13 +51,17 @@ LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
                          "PSEUDOYIELD_STANDING_ARMY_VALUE": -50}}),
     "l": ("no race for a religion", {
         "Yields": {"YIELD_FAITH": -50}, "PseudoYields": {"PSEUDOYIELD_GPP_PROPHET": -100}}),
-    "m": ("research science buildings first", {}),
+    "n": ("direct civic progression", {}),
+    # The city focus a player sets with the yield buttons. The game's own AI is
+    # never seen to set one, and its seats make half our production per citizen
+    # by turn 125 with as much food.
+    "o": ("cities favour production", {}),
 }
-#: Earlier builds with the same doses, and the levers that were not this one in
-#: them: their games are read with this build's, as if nobody had held those.
-#: Until 299b43b993d2 `m` was the orders from Rocketry on, which nobody can have
-#: felt before a technology cost 1000 (about turn 90).
-EARLIER = {"58d739aacacb": "m", "c38204766ee5": "m", "299b43b993d2": "m"}
+#: Earlier builds with the same doses, and the levers of theirs that are gone or
+#: that they did not have: their games are read with this build's, as if nobody
+#: had held those. `m` was schools first, which the mod's own orders do now.
+#: `n`, the civic orders, came after 842f708a4dea, and `o` after that.
+EARLIER = dict.fromkeys(("58d739aacacb", "c38204766ee5", "299b43b993d2", "2fe4f2f5b4c5", "842f708a4dea"), "mno")
 LETTERS = "".join(LEVERS)
 
 
@@ -86,28 +87,32 @@ def sql() -> str:
 
 def stamp() -> str:
     """Twelve hex digits over the levers' rows and script: another dose is another screen."""
-    return hashlib.sha256((sql() + SCRIPT + orders()).encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256((sql() + SCRIPT + orders() + civic_orders()).encode("utf-8")).hexdigest()[:12]
 
 
 def orders() -> str:
-    """The mod's research orders as `launch` and, with the schools first, as `schools`.
+    """The shipped `Research.lua`, as `launch`.
 
-    Both are the shipped `Research.lua`. A gameplay script cannot ask what the
-    tree shows a seat, so `CivvisReport.lua`'s answer to that runs here on the
-    plain values the control mod hands over (`CivvisTech`, `CivvisTechNeeds`).
+    A gameplay script cannot ask what the tree shows a seat, so
+    `CivvisReport.lua`'s answer to that runs here on the plain values the control
+    mod hands over (`CivvisTech`, `CivvisTechNeeds`).
     """
     here = Path(__file__).resolve().parent
     rule = (here / "Research.lua").read_text(encoding="utf-8").replace("CivvisRivalsBeyond", "CivvisTrialBeyond")
     beyond = re.search(r"^local function beyond\(id\)\n.*?^end\n",
                        (here / "CivvisReport.lua").read_text(encoding="utf-8"), re.M | re.S)
-    first, floor = 'ipairs({"TECH_ROCKETRY",', "local expensiveTech = 1000\n"
-    if beyond is None or rule.count(first) != 1 or rule.count(floor) != 1:
-        raise ValueError("the mod's research orders no longer have the form lever m extends")
-    longer = rule.replace(first, 'ipairs({"TECH_EDUCATION", "TECH_CHEMISTRY", "TECH_ROCKETRY",').replace(
-        floor, "local expensiveTech = 120\n")
+    if beyond is None:
+        raise ValueError("CivvisReport.lua no longer says what the tree shows a rival")
     return (SHOWN.replace("--beyond--", beyond.group())
-            + f"local launch, schools, marsPath\ndo\n{rule}launch, marsPath = directResearch, toMars\nend\n"
-            + f"do\n{longer}schools = directResearch\nend\n")
+            + f"local launch, marsPath\ndo\n{rule}launch, marsPath = directResearch, toMars\nend\n")
+
+
+def civic_orders() -> str:
+    """The shipped `Civics.lua` as `steerCivics`, for lever `n`."""
+    here = Path(__file__).resolve().parent
+    rule = (here / "Civics.lua").read_text(encoding="utf-8").replace(
+        "CivvisRivalsBeyondCivics", "CivvisTrialBeyondCivics")
+    return f"local steerCivics\ndo\n{rule}steerCivics = directCivics\nend\n"
 
 
 SHOWN = """do
@@ -145,8 +150,8 @@ GameEvents.CivvisTrialLever.Add(function(id, number)
     asked[id][letter] = true
     return true
 end)
--- Every seat dealt a hand follows the mod's research orders; lever m, the longer
--- form. What became of the orders is written down for the report to check.
+-- Every seat dealt a hand follows the mod's research orders. What became of them
+-- is written down for the report to check.
 {orders}
 local last, count = {{}}, {{}}
 local function research(id, player)
@@ -164,11 +169,44 @@ local function research(id, player)
         seen[mark] = seen[mark] + 1
         if now ~= last[id] then last[id] = nil end
     end
-    local order = held(id):find("m", 1, true) and schools or launch
-    order(player, {{}}, {{moonshot = true}})
+    launch(player, {{}}, {{moonshot = true}})
     local after = techs:GetResearchingTech()
     if after ~= now then last[id], seen.set = after, seen.set + 1 end
     player:SetProperty("CivvisTrialOrders", ("set %d kept %d lost %d"):format(seen.set, seen.kept, seen.lost))
+end
+-- Lever n: steer civic progression along the mod's science/core path (`Civics.lua`).
+{civic_orders}
+local civicLast, civicCount = {{}}, {{}}
+local function civics(id, player)
+    if not held(id):find("n", 1, true) then return end
+    local culture = player.GetCulture and player:GetCulture()
+    if not (culture and culture.GetProgressingCivic) then return end
+    local now, seen = culture:GetProgressingCivic(), civicCount[id] or {{set = 0, kept = 0, lost = 0}}
+    civicCount[id] = seen
+    if civicLast[id] then
+        local mark = (now == civicLast[id] or culture:HasCivic(civicLast[id])) and "kept" or "lost"
+        seen[mark] = seen[mark] + 1
+        if now ~= civicLast[id] then civicLast[id] = nil end
+    end
+    steerCivics(player, {{lane = "moonshot"}}, {{moonshot = true}})
+    local after = culture:GetProgressingCivic()
+    if after ~= now then civicLast[id], seen.set = after, seen.set + 1 end
+    player:SetProperty("CivvisTrialCivicOrders", ("set %d kept %d lost %d"):format(seen.set, seen.kept, seen.lost))
+end
+-- Lever o: a city of four citizens, when its second district opens, favours production.
+-- Said behind the research orders, which are written anew each turn and reach the log.
+local function focus(id, player)
+    if not held(id):find("o", 1, true) then return end
+    local cities, set, kept = 0, 0, 0
+    for _, city in player:GetCities():Members() do
+        if city:GetPopulation() >= 4 then
+            local citizens = city:GetCitizens()
+            cities = cities + 1
+            if citizens:IsYieldFavored(YieldTypes.PRODUCTION) then kept = kept + 1
+            else citizens:SetFavoredYield(YieldTypes.PRODUCTION, true); set = set + 1 end
+        end
+    end
+    return ("cities %d set %d kept %d"):format(cities, set, kept)
 end
 -- What the game really asked for and was given, for the report to check. A
 -- condition may not write, so it is written as the seat's turn starts.
@@ -176,6 +214,13 @@ GameEvents.PlayerTurnStartComplete.Add(function(id)
     if Players[id] and Players[id]:IsMajor() then
         local ok, why = pcall(research, id, Players[id])
         if not ok then Players[id]:SetProperty("CivvisTrialOrders", "error: " .. tostring(why)) end
+        local okC, whyC = pcall(civics, id, Players[id])
+        if not okC then Players[id]:SetProperty("CivvisTrialCivicOrders", "error: " .. tostring(whyC)) end
+        local okF, said = pcall(focus, id, Players[id])
+        if said then
+            Players[id]:SetProperty("CivvisTrialOrders", tostring(Players[id]:GetProperty("CivvisTrialOrders"))
+                .. "; focus " .. (okF and "" or "error: ") .. said)
+        end
     end
     if not asked[id] then return end
     local given = letters:gsub("%a", function(letter) return asked[id][letter] and letter or "" end)
@@ -218,18 +263,19 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 def files(mod_id: str) -> dict[str, str]:
     return {"CivvisTrialLevers.modinfo": MANIFEST.format(mod_id=mod_id),
             "CivvisTrialLevers.sql": sql(),
-            "CivvisTrialLevers.lua": SCRIPT.format(letters=LETTERS, stamp=stamp(), orders=orders())}
+            "CivvisTrialLevers.lua": SCRIPT.format(
+                letters=LETTERS, stamp=stamp(), orders=orders(), civic_orders=civic_orders())}
 
 
-def parse(spec: str) -> dict[int, str]:
+def parse(spec: str, known: str = LETTERS) -> dict[int, str]:
     """`1=ac,2=,3=b` as {1: "ac", 2: "", 3: "b"}. Raises ValueError on anything else."""
     held: dict[int, str] = {}
     for part in spec.split(","):
         seat, sep, letters = part.strip().partition("=")
         if not sep or not seat.isdigit() or int(seat) < 1 or int(seat) in held:
             raise ValueError(f"{part.strip()!r} is not a computer seat from 1 up and its levers, such as 1=ac")
-        if set(letters) - set(LETTERS) or len(set(letters)) != len(letters):
-            raise ValueError(f"seat {seat}: levers are letters of {LETTERS!r}, each once (got {letters!r})")
+        if set(letters) - set(known) or len(set(letters)) != len(letters):
+            raise ValueError(f"seat {seat}: levers are letters of {known!r}, each once (got {letters!r})")
         held[int(seat)] = "".join(sorted(letters))
     return held
 

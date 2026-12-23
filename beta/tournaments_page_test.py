@@ -363,6 +363,30 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(tournaments_page.rule({}), "every victory")
         self.assertEqual(tournaments_page.rule({"diplomatic": False, "religious": False}), "Diplomatic and Religious off")
 
+    def test_a_game_of_no_tournament_opens_no_finished_one(self):
+        """A single seat's games are tagged by the moment they were launched,
+        so a definition of them that ends at a prefix ends never. Tournament
+        5's ended at `civvis-t`: on 2026-12-23 a game against the CIVVIS AI
+        Fix mod became its fiftieth, a month after its last, and the next one
+        a "Tournament 9" under the name of the tournament still waiting."""
+        specs = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))["tournaments"]
+        moment = re.compile(r"civvis-\d{8}T\d{6}Z")
+        untagged = [spec for spec in specs if moment.fullmatch(spec["start"])]
+        self.assertGreaterEqual(len(untagged), 4)
+        for spec in untagged:
+            self.assertRegex(spec.get("end") or "", moment, spec["name"])
+        seat = {"difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua"}
+        rows = [
+            run("civvis-20261121T125957Z", "rival_victory", "CIVILIZATION_ROME", 0, utc="2026-11-21T13:11:00Z", **seat),
+            run("civvis-t6-20261121T211000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-11-21T21:30:00Z", **seat),
+            run("civvis-20261223T052403Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-23T05:40:42Z", **seat),
+        ]
+        record = tournaments_page.record(rows, specs, [])
+        self.assertEqual([(view["name"], view["games"], view["wins"], view["end"]) for view in record["finished"]],
+                         [("Lv 8 Deity 50-game series, best strategy per civ", 1, 0, "2026-11-21 13:11")])
+        self.assertEqual([view["name"] for view in record["running"]], ["Level ladder Lv 4-8, 1 CIVVIS agent + 5 AI"])
+        self.assertEqual(record["elsewhere"], {"games": 1, "through": "2026-12-23 05:40"})
+
     def test_the_benchmark_is_not_an_experiment(self):
         # Operator 2026-11-25: "tourney 7 is benchmark. please remove from
         # experiments and make the official benchmark for now." The
@@ -1491,10 +1515,16 @@ class Drawn(unittest.TestCase):
         return self.dev.evaluate(REEL)
 
     def on(self, place: str) -> dict:
-        """The row, once it says it is on `place` ("6 of 7") and has come to rest."""
+        """The row, once it says it is on `place` ("6 of 7") and has come to rest.
+
+        Each reading waits for the browser to draw. An overloaded computer
+        leaves half a second and more between two frames, and a glide stands
+        still there: read by the clock alone it was taken for at rest 25 px
+        short (2026-12-23, about 1 step in 80), and the next frame ended it."""
+        drawn = "(async () => { for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done)); return %s; })()" % REEL.strip().rstrip(";")
         deadline, seen, last = time.time() + 8, None, None
         while time.time() < deadline:
-            seen = self.dev.evaluate(REEL)
+            seen = self.dev.evaluate(drawn)
             if seen["at"] == place and last is not None and seen["left"] == last:
                 return seen
             last = seen["left"]
@@ -1778,9 +1808,18 @@ class Drawn(unittest.TestCase):
         self.assertFalse(tournaments_page.resting("2026-12-16T12:33", "2026-12-17T12:32:59Z"))
         self.assertTrue(tournaments_page.resting("2026-12-16T12:33", "2026-12-17T12:33:00Z"))
         self.assertFalse(tournaments_page.resting("", "2026-12-17T12:33:00Z"))   # never a guess from a line with no time
+        self.assertTrue(tournaments_page.resting("2026-12-16T12:33", "2026-12-16T14:00:00Z", tournaments_page.RESTING_GAMES))
         spec = {"name": "Open", "conditions": "c", "start": "civvis-t11-", "end": "civvis-t12-", "indefinite": True, "match": MATCH}
         rows = [run("civvis-t11-20261216T100000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-16T12:33:00Z")]
         read = lambda more: tournaments_page.record(rows + more, [spec], ["Rome"])
+        # Within the day it is the games in between that say so (2026-12-23:
+        # "being played now", 22 games and 12 hours after its last). Dealt in
+        # turn with others, a series has fewer between two of its own.
+        between = [run(f"civvis-t12-20261216T1{hour}0000Z", "win", "CIVILIZATION_ROME", 0, utc=f"2026-12-16T1{hour}:50:00Z") for hour in range(3, 8)]
+        self.assertFalse(read(between[:4])["running"][0]["resting"])
+        self.assertTrue(read(between)["running"][0]["resting"])
+        again = run("civvis-t11-20261216T180000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-16T18:40:00Z")
+        self.assertFalse(read(between + [again])["running"][0]["resting"])
         alone = read([])
         self.assertEqual((alone["running"][0]["resting"], alone["elsewhere"]), (False, None))
         # Another series' game, a launch that never reached a board (no

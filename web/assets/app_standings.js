@@ -326,7 +326,9 @@ function finalStandingsMarkup(st, winnerIds) {
     return `<tr class="${won ? "final-winner" : ""}${player.alive === false ? " final-dead" : ""}"` +
       `${won ? ` aria-label="${escapeAttr(player.civ)}, the winner"` : ``}>` +
       `<th scope="row" class="final-civ"><span class="final-jersey" style="background:${pcol(player.id)};color:${hudJerseyInk(player.id)}" ` +
-      `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span></th>` +
+      `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
+      // Under its civilization on a phone, where the Player column is not shown.
+      `<span class="final-name">${escapeAttr(name)}</span></th>` +
       `<td class="final-player">${escapeAttr(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
@@ -372,6 +374,95 @@ function showLiveStandings() {
   reframeCurrentMapFocus(priorFocus);
 }
 
+// ------------------------------------------------ a phone opens on the map
+//
+// The simulator's page on a phone (`html.phone-stage`; index.html's head says
+// which, and its styles say why) is the world and two bars. The strip over it
+// says the turn and who leads, and pauses; the bar under it opens the deck or
+// one of three panels: the standings, the victory tracker, the minimap. They
+// are the panels every page has, shown and hidden by the same flags, one at a
+// time because each takes the same ground. What a phone last had open is not
+// kept: it opens on the map.
+//
+// A panel put away is not drawn (`drawPlayerHud`, `drawMini`), which is the
+// other half of the reason. At 390 by 844 with the panels hidden and the
+// standings still being built, the page's own thread had 39% less to do.
+const PHONE_PANELS = ["players", "victory", "minimap"];
+// They are up only while they are read, and take what they need of the map.
+const PHONE_STANDINGS_SHARE = .66;
+// Whether this page is arranged so now. A game begun on it is played in Civ
+// VI's frame or in the debugger's, and each of those arranges itself.
+function phoneStage() {
+  return window.CIVVIS_PHONE_STAGE === true && !document.body.classList.contains("playing-solo");
+}
+function phonePanelsAway() {
+  return phoneStage() && !OVERLAY_VISIBILITY.players && !OVERLAY_VISIBILITY.victory &&
+    !hudOpenDossiers.length;
+}
+// `name`'s panel up and the others away, or all of them away.
+function showPhonePanel(name) {
+  const shown = PHONE_PANELS.find(panel => OVERLAY_VISIBILITY[panel]) || null;
+  if (shown && shown !== name) setOverlayVisibility(shown, false);
+  if (!name || shown === name) return;
+  if (!document.body.classList.contains("sidebar-hidden")) togglePanel(true, false);
+  setOverlayVisibility(name, true);
+  // It was not drawn while it was away.
+  if (name !== "minimap" && state) drawPlayerHud();
+}
+function syncPhoneButtons() {
+  for (const button of document.querySelectorAll("[data-phone-sheet]"))
+    button.setAttribute("aria-expanded", String(OVERLAY_VISIBILITY[button.dataset.phoneSheet] === true));
+}
+// The page went from a watched world to a played one, or back. A played one
+// reads these flags for its own panels, whose places are not a phone's.
+function settlePhoneStage() {
+  const watching = phoneStage();
+  for (const name of PHONE_PANELS) OVERLAY_VISIBILITY[name] = !watching;
+  playerHudMapShare = watching ? PHONE_STANDINGS_SHARE : PLAYER_HUD_DEFAULT_MAP_SHARE;
+  applyOverlayVisibility();
+}
+// Who the strip says is ahead: by win odds, as the standings' own column has
+// them, and by score in a world that gives no odds.
+function phoneLeader() {
+  const majors = state.players.filter(p =>
+    !p.is_minor && !p.is_barbarian && p.alive && metPlayer(p));
+  const rated = majors.filter(p => oddsValue(p.odds_now) !== null);
+  if (rated.length) return rated.reduce((best, p) => +p.odds_now > +best.odds_now ? p : best);
+  return majors.length ? majors.reduce((best, p) => p.score > best.score ? p : best) : null;
+}
+function drawPhoneBar() {
+  if (!state || !phoneStage()) return;
+  setTextIfChanged(document.getElementById("phone-turn"), `Turn ${reportedTurn()} / ${turnCapLabel()}`);
+  const leader = phoneLeader(), odds = leader ? oddsPct(leader.odds_now) : null;
+  setTextIfChanged(document.getElementById("phone-leader"),
+    !leader ? "" : odds === null ? `${leader.civ} leads` : leader.civ);
+  setTextIfChanged(document.getElementById("phone-odds"), odds === null ? "" : `${odds}%`);
+  const mark = document.getElementById("phone-leader-mark"), colour = leader ? pcol(leader.id) : "transparent";
+  if (mark.dataset.colour !== colour) { mark.dataset.colour = colour; mark.style.background = colour; }
+  const pause = document.getElementById("phone-pause"), says = specPaused ? "Resume simulation" : "Pause simulation";
+  setTextIfChanged(pause, specPaused ? "▶" : "⏸");
+  if (pause.getAttribute("aria-label") !== says) pause.setAttribute("aria-label", says);
+  if (pause.hidden === SPEC) pause.hidden = !SPEC;
+}
+if (window.CIVVIS_PHONE_STAGE) {
+  liveStandingsShown = true; // a live game opens none of them on a phone either
+  for (const button of document.querySelectorAll("[data-phone-sheet]"))
+    button.addEventListener("click", () => {
+      const name = button.dataset.phoneSheet;
+      showPhonePanel(OVERLAY_VISIBILITY[name] ? null : name);
+    });
+  document.getElementById("phone-pause").addEventListener("click", () => {
+    toggleSpecPause();
+    drawPhoneBar();
+  });
+  // The rows are shorter on a phone's side, and their height is kept by what
+  // the table is, which a turn of the phone does not change.
+  matchMedia("(orientation: landscape)").addEventListener("change", () => {
+    playerHudPitchKey = playerHudMetricsKey = null;
+    if (state) drawPlayerHud();
+  });
+}
+
 // ── The masthead's height, in whole rows ─────────────────────────────────
 // (carved out of app.js with the four-row default, operator 2026-12-06; six
 // rows since 2026-12-13).
@@ -393,12 +484,10 @@ function setTextIfChanged(el, text, title) {
 // Text node's last fitted value in a WeakMap (seeded by `patchHudChildren`
 // before its first write) so the observer needs no `characterDataOldValue`.
 const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .victory-entry, [data-live-time], .diplomacy-rank, .diplomacy-elo-value, .diplomacy-elo-delta-value, .diplomacy-expected span";
-const TABULAR_HUD_NUMBER = /^[\s+\-\u2212]?\d[\d.,:/% ]*$/;
 const tabularHudLastValue = new WeakMap();
 function hudTextSameTabularShape(prev, next) {
   if (typeof prev !== "string" || typeof next !== "string") return false;
   if (next === prev) return true;
-  if (!TABULAR_HUD_NUMBER.test(prev) || !TABULAR_HUD_NUMBER.test(next)) return false;
   return prev.replace(/\d/g, "0") === next.replace(/\d/g, "0");
 }
 function noteHudTextBeforeWrite(node) {
@@ -422,6 +511,63 @@ function hudNumericTickKeepsShape(record) {
 function hudOutsideTheFitter(record) {
   const target = record.target;
   return Boolean((target?.closest ? target : target?.parentElement)?.closest?.(".victory-ribbon, .reason-list, .event-list"));
+}
+
+// ★★★ A SIZE THE STANDINGS HAVE HELD IS NOT MEASURED AGAIN. A cell's room is its
+// column's, so a figure that gains a digit, or two rows that change places, ask
+// for a size some cell of that column has had: 84 of 100 fits over a game
+// (2026-12-23), each of three layouts of the page. Kept for as long as the
+// panel's own size and tracks are (`responsiveTypeRootEpoch`); a page that comes
+// to rest is still fitted from nothing (`settleResponsiveType`).
+const hudFitsKnown = new WeakMap();
+function hudFitsOf(root) {
+  const epoch = responsiveTypeRootEpoch.get(root) || 0;
+  let known = hudFitsKnown.get(root);
+  if (known?.epoch !== epoch) hudFitsKnown.set(root, known = {epoch, fits:new Map(), columns:new Map()});
+  return known;
+}
+function hudFitPlace(element, root) {
+  // All the cell says, for the marks beside a name take their room from it.
+  const cell = root?.id === "playerhud" ? element.closest("[data-hud-col]") : null;
+  if (!cell) return null;
+  let place = `${element.textContent}|${cell.textContent}|${element.className}`.replace(/\d/g, "0");
+  for (let up = element.parentElement; up && up !== root; up = up.parentElement)
+    place += `|${up.className}|${up.dataset.hudCol || ""}`;
+  return place;
+}
+// A column fitted `together` has the size of its tightest cell: that size holds
+// for as long as the column holds the same cells, in whichever rows. Listed
+// once a pass (`fitResponsiveType` clears it): no cell's words change within one.
+const hudColumnsThisPass = new Map();
+function hudColumnCells(rule, root, targets) {
+  let cells = hudColumnsThisPass.get(rule);
+  if (cells === undefined) {
+    const places = [];
+    for (const [element, its] of targets) if (its === rule) places.push(hudFitPlace(element, root));
+    hudColumnsThisPass.set(rule, cells = places.sort().join("\n"));
+  }
+  return cells;
+}
+function rememberHudFit(element, fit, root, targets) {
+  const place = hudFitPlace(element, root);
+  if (place === null) return;
+  const known = hudFitsOf(root);
+  let fits = known.fits.get(fit.rule);
+  if (!fits) known.fits.set(fit.rule, fits = new Map());
+  fits.set(place, {css:fit.css, clipped:fit.clipped, box:fit.box});
+  if (fit.rule.together) known.columns.set(fit.rule, hudColumnCells(fit.rule, root, targets));
+}
+function recallHudFit(element, rule, root, targets) {
+  const place = hudFitPlace(element, root);
+  if (place === null) return false;
+  const known = hudFitsOf(root), fit = known.fits.get(rule)?.get(place);
+  if (!fit || (rule.together && known.columns.get(rule) !== hudColumnCells(rule, root, targets))) return false;
+  if (element.style.fontSize !== fit.css) element.style.fontSize = fit.css;
+  if (fit.clipped) element.dataset.fitClipped = "true";
+  else if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
+  responsiveTypeFits.set(element, {rule, text:element.textContent, look:element.className,
+                                   css:element.style.fontSize, clipped:fit.clipped, box:fit.box, epoch:known.epoch});
+  return true;
 }
 
 // A paused poll that returns the exact same unchanged world snapshot owes no
@@ -527,7 +673,7 @@ function playerHudRowPitch() {
 // The height the seats take by default: a row each up to six, in whole rows
 // no taller than the map's share.
 function playerHudSeatHeight(seats, mapHeight) {
-  const room = Math.floor((mapHeight * PLAYER_HUD_DEFAULT_MAP_SHARE - playerHudChrome) /
+  const room = Math.floor((mapHeight * playerHudMapShare - playerHudChrome) /
     playerHudRowPitch());
   return playerHudContentHeight(Math.min(seats, PLAYER_HUD_DEFAULT_ROWS, Math.max(0, room)));
 }

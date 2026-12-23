@@ -1,0 +1,248 @@
+//! `production-first`: the opening of the CivMaxxer agent. Grow Production
+//! through the early and middle game, then turn it on a victory.
+//!
+//! Operator, 2026-12-22: *"add and develop a new civvis ai strategy to our mix
+//! for maximizing early and middle game production. we should try to grow
+//! production over the medium to long term as high as possible and really try
+//! to produce everything fairly efficiently. towards the end of the game we
+//! will want to focus on specific victory conditions certainly, but prod
+//! maxxing earlier on."*
+//!
+//! Production is the yield that buys the others, so the opening treats a build
+//! as an investment and asks one question of it: how many turns until it has
+//! paid for itself? It runs to turn 120 of an Online game and does four
+//! things the shared controller does not:
+//!
+//! - **Queues by payback** ([`AdvancedAi::claim_production_first_queues`]). A
+//!   safe city with an empty queue builds whatever returns its cost soonest,
+//!   every yield read in Production ([`returns`]), when that is within
+//!   [`QUEUE_PAYBACK`]. A Factory is credited with every city it would newly
+//!   supply. Settlers are asked for first, by the claims that already do, and
+//!   a city with nothing worth the wait falls to the ordinary governor.
+//!   Science and Culture count for half as much through turn 50, when a
+//!   Campus stands where a Settler or a Workshop could
+//!   ([`AdvancedAi::production_first_learning`]).
+//! - **Builders by payback** ([`AdvancedAi::claim_production_first_builder`]).
+//!   One is trained when the tiles citizens already work bare would return it
+//!   within [`BUILDER_PAYBACK`].
+//! - **Research follows the workshops** ([`RESEARCH`],
+//!   [`AdvancedAi::production_first_tech_goal`]). Once Construction is in:
+//!   Apprenticeship, Education, Industrialization. Leaving Construction's
+//!   Lumber Mills until after Apprenticeship measured worse.
+//! - **Citizens lean on Production** ([`AdvancedAi::production_first_citizens`]),
+//!   mildly: twice the lean gained nothing.
+//!
+//! When the opening closes the seat turns to Science
+//! ([`AdvancedAi::production_first_names_its_victory`]), the victory that
+//! Production buys most directly, unless a lane was assigned to it. Its queues
+//! still go by payback, with Science and Culture counted double; Builders,
+//! citizens and research go back to the shared controller.
+//!
+//! What it measured, and what was tried and dropped, is in
+//! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
+
+use super::*;
+use returns::Works;
+
+mod returns;
+#[cfg(test)]
+mod tests;
+
+/// The share of a game's clock the opening lasts: turn 120 of an Online game.
+const OPENING_SHARE: f64 = 0.48;
+/// The share of the clock, turn 50 of an Online game, during which Science and
+/// Culture count at [`EARLY_LEARNING`] rather than [`returns::LEARNING`].
+const EARLY_SHARE: f64 = 0.2;
+/// A point of Science or Culture in Production while the cities are few: a
+/// Campus ahead of them costs a Settler.
+const EARLY_LEARNING: f64 = 0.3;
+/// The same once the seat has turned to Science, which wins on both.
+const LATE_LEARNING: f64 = 1.2;
+/// Extra appetite for Production in every city's citizen governor.
+const CITIZENS_LEAN: f64 = 0.4;
+/// The longest payback a queue takes, in turns at Standard costs.
+const QUEUE_PAYBACK: f64 = 80.0;
+/// The longest payback a Builder takes, in turns at Standard costs.
+const BUILDER_PAYBACK: f64 = 24.0;
+/// What the opening studies, in order, once Construction is in.
+const RESEARCH: [&str; 3] = ["apprenticeship", "education", "industrialization"];
+/// Turns after a hit on a city during which its queue is its defenders'.
+const ATTACK_MEMORY: u32 = 4;
+
+impl AdvancedAi {
+    /// The share of the clock behind a seat that plays this gene, or `None`
+    /// for one that does not.
+    fn production_first_elapsed(&self, g: &Game) -> Option<f64> {
+        let clock = g.max_turns.min(g.game_speed.turn_limit());
+        (self.production_first && !g.is_arena() && !self.base.minor && !self.base.barb)
+            .then(|| f64::from(g.turn) / f64::from(clock.max(1)))
+    }
+
+    /// Whether the opening is still being played.
+    pub(super) fn production_first_open(&self, g: &Game) -> bool {
+        self.production_first_elapsed(g)
+            .is_some_and(|gone| gone < OPENING_SHARE)
+    }
+
+    /// What the queue claim counts a point of Science or Culture at, or `None`
+    /// when queues are the ordinary governor's. The claim outlives the opening
+    /// in a seat that has turned to Science.
+    fn production_first_learning(&self, g: &Game) -> Option<f64> {
+        match self.production_first_elapsed(g)? {
+            gone if gone < EARLY_SHARE => Some(EARLY_LEARNING),
+            gone if gone < OPENING_SHARE => Some(returns::LEARNING),
+            _ => (self.victory_target == Some(VictoryTarget::Science)).then_some(LATE_LEARNING),
+        }
+    }
+
+    /// Lean every city's citizens on Production while the opening lasts, and
+    /// give them back to the ordinary governor when it closes.
+    pub(super) fn production_first_citizens(&self, g: &mut Game, pid: usize) {
+        if !self.production_first {
+            return;
+        }
+        let mut lean = crate::game::CityDirective::default();
+        lean.emphasis.production = CITIZENS_LEAN;
+        let want: std::collections::BTreeMap<_, _> = if self.production_first_open(g) {
+            g.player_city_ids(pid)
+                .into_iter()
+                .map(|cid| (cid, lean))
+                .collect()
+        } else {
+            Default::default()
+        };
+        if g.players[pid].city_directives != want {
+            g.players[pid].city_directives = want;
+            g.board_written();
+        }
+    }
+
+    /// The technology the opening studies toward, or `None` where the
+    /// ordinary order stands.
+    pub(super) fn production_first_tech_goal(&self, g: &Game, pid: usize) -> Option<Name> {
+        let techs = &g.players[pid].techs;
+        if !self.production_first_open(g) || !techs.contains(&crate::name!("construction")) {
+            return None;
+        }
+        RESEARCH
+            .into_iter()
+            .map(Name::new)
+            .find(|tech| !techs.contains(tech))
+    }
+
+    /// The opening is over: a seat that chose its own lane turns to Science.
+    /// An assigned lane and a counter-campaign are left alone.
+    pub(super) fn production_first_names_its_victory(&mut self, g: &Game) {
+        if !self.production_first
+            || self.production_first_open(g)
+            || self.base.minor
+            || self.base.barb
+            || (self.victory_target.is_some() && !self.chose_its_lane)
+            || self.forced_target_player.is_some()
+            || !g.victory_conditions.science
+            || g.is_arena()
+        {
+            return;
+        }
+        self.chose_its_lane = false;
+        if self.victory_target != Some(VictoryTarget::Science) {
+            think!(self.journal(), Strategy, Strategy, "Turning the industry on Science";
+                   "production-first: the opening closed on turn {}", g.turn);
+            self.retarget(VictoryTarget::Science);
+        }
+    }
+
+    /// Train a Builder when the bare tiles citizens already work would pay it
+    /// back in time: one a turn, in the city that trains it soonest.
+    pub(super) fn claim_production_first_builder(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) {
+        if !self.production_first_open(g) {
+            return;
+        }
+        let builder = Item::Unit {
+            unit: crate::name!("builder"),
+        };
+        let choice = {
+            let _memo = g.query_memo();
+            // The charges in hand and in training take the best tiles.
+            let covered = BasicAi::builder_charge_cover(g, pid).max(0) as usize;
+            let charges = g.builder_charges(pid).max(1) as usize;
+            let gain: f64 = returns::builder_jobs(g, pid)
+                .into_iter()
+                .skip(covered)
+                .take(charges)
+                .sum();
+            let limit = g.game_speed.scale(BUILDER_PAYBACK);
+            g.player_city_ids(pid)
+                .into_iter()
+                .filter(|cid| gain > 0.0 && Self::production_first_city_free(g, *cid, plan))
+                .filter(|cid| g.can_produce(pid, *cid, &builder))
+                .filter_map(|cid| {
+                    let cost = g.item_remaining_cost_for_city(pid, cid, &builder);
+                    let turns = self.production_build_turns(g, pid, cid, &builder);
+                    (cost / gain + turns <= limit).then_some((turns, cid))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        };
+        if let Some((_, city)) = choice {
+            let _ = g.apply(
+                pid,
+                &Action::Produce {
+                    city,
+                    item: builder,
+                },
+            );
+        }
+    }
+
+    /// Every safe city with an empty queue builds what pays for itself
+    /// soonest.
+    pub(super) fn claim_production_first_queues(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) {
+        let Some(learning) = self.production_first_learning(g) else {
+            return;
+        };
+        for city in g.player_city_ids(pid) {
+            if !Self::production_first_city_free(g, city, plan) {
+                continue;
+            }
+            if let Some(item) = Self::production_first_choice(g, pid, city, learning) {
+                let _ = g.apply(pid, &Action::Produce { city, item });
+            }
+        }
+    }
+
+    /// The build in `cid` with the shortest payback inside [`QUEUE_PAYBACK`].
+    fn production_first_choice(g: &Game, pid: usize, cid: u32, learning: f64) -> Option<Item> {
+        let _memo = g.query_memo();
+        let works = Works::read(g, pid, learning);
+        let made = g.city_yields(cid).production;
+        let limit = g.game_speed.scale(QUEUE_PAYBACK);
+        g.producible_items(pid, cid)
+            .into_iter()
+            .filter_map(|item| {
+                let payback = returns::item_return(g, pid, cid, &item, &works)?.payback(made);
+                (payback <= limit).then_some((payback, item))
+            })
+            // The list's own order breaks a tie.
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, item)| item)
+    }
+
+    /// A city with an empty queue and no fight on its hands.
+    fn production_first_city_free(g: &Game, cid: u32, plan: &StrategicPlan) -> bool {
+        let city = &g.cities[&cid];
+        city.queue.is_empty()
+            && plan.threatened_city != Some(cid)
+            && !(city.last_attacked > 0
+                && g.turn.saturating_sub(city.last_attacked) <= ATTACK_MEMORY)
+    }
+}

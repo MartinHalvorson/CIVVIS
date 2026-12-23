@@ -310,6 +310,22 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual({row["name"]: (row["wins"], row["losses"], row["par"]) for row in ranking["rows"]},
                          {"Greece": (8, 12, round((4 * 0.05 + 16 * 0.5) / 20, 4)), "Rome": (3, 17, round((16 * 0.05 + 4 * 0.5) / 20, 4))})
         self.assertEqual((ranking["spread"]["tested"], ranking["spread"]["clear"]), (0, []))
+        # Every civ's games by cohort, for a reader who asks: Mali, which won
+        # none and is in no row of the table, is among them.
+        played(17, "off", "MALI", 0, 3)
+        by_cohort: dict = {}
+        ranking = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables, by_cohort=by_cohort)
+        self.assertNotIn("Mali", [row["name"] for row in ranking["rows"]])
+        week = "2026-11-16"
+        self.assertEqual(by_cohort, {"Rome": {("religion_off", week, None): [16, 1], ("off", week, None): [4, 2]},
+                                     "Greece": {("religion_off", week, None): [4, 0], ("off", week, None): [16, 8]}, "Mali": {("off", week, None): [3, 0]}})
+        # So with the victory each was told to aim for, the switches alike.
+        aims = {tag: {"religion_off": "science", "off": "religious"}[table] for tag, table in tables.items()}
+        rows, tables = rows[:-3], dict.fromkeys(tables, "off")
+        by_aim = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables, aims=aims)
+        self.assertEqual({row["name"]: row["par"] for row in by_aim["rows"]}, {"Greece": 0.41, "Rome": 0.14})
+        together = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables)
+        self.assertEqual({row["name"]: row["par"] for row in together["rows"]}, {"Greece": 0.275, "Rome": 0.275})
         # Without the runs' victories there is no par, and nothing says so.
         bare = home_rankings.civ_ranking(rows, ["Rome", "Greece"])
         self.assertNotIn("spread", bare)

@@ -798,13 +798,13 @@ class BuildOrders(unittest.TestCase):
 
     def test_an_opening_is_read_against_the_games_it_was_played_among(self):
         def tree(*groups):
-            games, known, tables = [], {}, {}
-            for at, (day, table, builds, played, won) in enumerate(groups):
+            games, known, tables, aims = [], {}, {}, {}
+            for at, (day, table, builds, played, won, *aim) in enumerate(groups):
                 for n in range(played):
                     key = f"{at}-{n}"
                     games.append((key, [key], n < won, day))
-                    known[key], tables[key] = builds, table
-            found = research_page.build_orders(games, known, tables=tables)
+                    known[key], tables[key], aims[key] = builds, table, aim[0] if aim else None
+            found = research_page.build_orders(games, known, tables=tables, aims=aims)
             return ({found["items"][node[0]]: tuple(node[1:4]) for node in found["tree"]},
                     {key: found["stands"][key] for key in ("tested", "apart")}, found["stands"]["clear"])
         scout, slinger = [self.SCOUT], [self.SLINGER]
@@ -820,6 +820,11 @@ class BuildOrders(unittest.TestCase):
         # So with two sets of victories in one week: with the Religious
         # victory off as well, games are won one time in sixty.
         self.assertEqual(tree(*weeks(("2026-11-16", "religion_off"), ("2026-11-16", "off"))), (first, stands, clear))
+        # And with the victory the games were told to aim for.
+        kinds = weeks(("2026-11-16", "off"), ("2026-11-16", "off"))
+        self.assertEqual(tree(*[(*group, aim) for group, aim in zip(kinds, ("science", "science", "religious", "religious"))]), (first, stands, clear))
+        self.assertNotEqual(tree(*kinds)[1], stands)
+        self.assertEqual([research_page.aimed({"victory_target": aim}) for aim in ("religious", "civvis", None)], ["religious", None, None])
         # Better than its own weeks' games in both, and it is named, with par.
         first, stands, clear = tree(("2026-11-15", "on", scout, 200, 40), ("2026-11-15", "on", slinger, 200, 4),
                                     ("2026-11-16", "on", scout, 100, 60), ("2026-11-16", "on", slinger, 100, 30))
@@ -1086,6 +1091,96 @@ class SelfPlayHours(unittest.TestCase):
         # Without hours the page reads the snapshot exactly as before.
         self.assertEqual((before["self_play"]["windows"]["all"]["games"], before["self_play_taken"]), (3, "2026-11-24"))
         self.assertNotIn("1", before["self_play"]["windows"])
+
+
+class SelfPlaySets(unittest.TestCase):
+    """When self-play's games end, apart for the victories they allowed: since
+    2026-12-12 they are dealt three sets in turn, and the hours say which was
+    which from 2026-12-23."""
+
+    @staticmethod
+    def hour(taken: str, **sets) -> dict:
+        """An hour whose games are `sets`' (`_` for `+`); what is no count, and
+        a set nobody deals (`moon`), is in no total."""
+        total: dict = {}
+        for endings in (held for off, held in sets.items() if off != "moon"):
+            for victory, turns in endings.items():
+                for turn, n in ((turn, n) for turn, n in turns.items() if turn.isdigit() and n is not True):
+                    held = total.setdefault(victory, {})
+                    held[turn] = held.get(turn, 0) + n
+        return {"taken": taken, "minutes": 60, "charts": {"endings": total, "endings_allowed": {off.replace("_", "+"): held for off, held in sets.items()}}}
+
+    def hours(self, games: int) -> list[dict]:
+        return [
+            {"taken": "2026-12-22T04:00:00Z", "minutes": 60, "charts": {"endings": {"science": {"230": 9000}}}},  # before the hours said
+            self.hour("2026-12-23T10:00:00Z", none={"diplomatic": {"182": games}}, diplomatic={"science": {"207": games}},
+                      diplomatic_religious={"culture": {"195": games}}, moon={"science": {"9": 5}}),
+            self.hour("2026-12-26T16:00:00Z", none={"diplomatic": {"162": 200, "oops": 7}}, diplomatic={"religious": {"190": 100}},
+                      diplomatic_religious={"science": {"210": 200, "211": True}}),
+        ]
+
+    def test_each_set_has_windows_of_its_own_games(self):
+        sets = research_page.allowed_windows(research_page.hour_groups(self.hours(400), after=None))
+        self.assertEqual(list(sets), ["none", "diplomatic", "diplomatic+religious"])
+        every = sets["none"]
+        self.assertEqual(list(every), ["1", "3", "7", "30", "all"])
+        self.assertEqual((every["1"]["games"], every["1"]["hours"], every["1"]["until"]), (200, 24, "2026-12-26T17:00:00Z"))
+        self.assertEqual((every["7"]["games"], every["7"]["from"], every["7"]["to"]), (600, "2026-12-23", "2026-12-26"))
+        # A set's own victories alone: the rest would be rows of zeros.
+        self.assertEqual(list(every["all"]["victories"]), ["diplomatic"])
+        self.assertEqual(every["all"]["victories"]["diplomatic"]["median"], 182)
+        self.assertEqual({v: held["games"] for v, held in sets["diplomatic"]["all"]["victories"].items()}, {"science": 400, "religious": 100})
+        self.assertEqual({v: held["games"] for v, held in sets["diplomatic+religious"]["all"]["victories"].items()}, {"science": 200, "culture": 400})
+
+    def test_a_set_too_small_to_draw_keeps_them_together(self):
+        groups = lambda games: research_page.hour_groups(self.hours(games), after=None)
+        self.assertIsNone(research_page.allowed_windows(groups(399)))  # Diplomatic off holds 499
+        self.assertIsNotNone(research_page.allowed_windows(groups(400)))
+        self.assertIsNone(research_page.allowed_windows([]))
+        self.assertIsNone(research_page.allowed_windows(research_page.hour_groups([self.hour("2026-12-23T10:00:00Z", none={"science": {"200": 5000}})], after=None)))
+
+    def test_only_the_page_that_offers_them_is_sent_them(self):
+        record = {"levels": {}, "self_play": {"windows": {}, "allowed": {"none": {}}}}
+        self.assertEqual(research_page.for_page(PAGE, record)["self_play"], record["self_play"])
+        self.assertEqual(research_page.for_page((BETA / "random.html").read_text(encoding="utf-8"), record)["self_play"], {"windows": {}})
+        self.assertIn("allowed", record["self_play"])
+
+    def test_the_page_draws_the_set_picked(self):
+        groups = research_page.hour_groups(self.hours(400), after=None)
+        games = research_page.kind("CIVVIS self-play", groups, research_page.hour_windows(groups))
+        record = {"turns": 250, "victories": research_page.VICTORIES, "self_play": {**games, "allowed": research_page.allowed_windows(groups)}, "levels": {}}
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(research_page.fill(PAGE, record), encoding="utf-8")
+            pick = """((name) => { const button = [...document.querySelectorAll("#res-allowed-self_play button")].find((b) => b.firstChild.textContent.trim() === name); button.click();
+              return [document.querySelector("#res-kind-self_play [data-count]").textContent, button.getAttribute("aria-pressed"),
+                [...document.querySelectorAll("#res-legend button")].map((b) => b.textContent.trim().replace(/\\s+/g, " ")).filter((s) => !/[a-z] ?0%%$/.test(s)).join(", ")]; })(%s)"""
+            for width in (1280, 390, 320):
+                opened(dev, f"{page.as_uri()}?{width}", width)
+                for name, count, key in (
+                    ("All games", "10,700 games sampled · Dec 22–26 · med t230", None),
+                    ("Every victory", "600 games sampled · Dec 23–26 · med t182", "Diplomatic100%"),
+                    ("Diplomatic off", "500 games sampled · Dec 23–26 · med t207", "Science80%, Religious20%"),
+                    ("Diplomatic and Religious off", "600 games sampled · Dec 23–26 · med t195", "Science33%, Culture67%"),
+                ):
+                    with self.subTest(width=width, set=name):
+                        told, pressed, legend = dev.evaluate(pick % json.dumps(name))
+                        self.assertEqual((told, pressed), (count, "true"))
+                        if key:
+                            self.assertEqual(legend.replace(" ", ""), key.replace(" ", ""))
+                self.assertEqual(dev.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+                # Each says its median beside its name, whichever is picked.
+                medians = """[...document.querySelectorAll("#res-allowed-self_play small")].map((b) => b.textContent)"""
+                self.assertEqual(dev.evaluate(medians), ["med t230", "med t182", "med t207", "med t195"])
+            # A shorter window counts the set picked in it.
+            dev.evaluate("""document.querySelector('#res-window-self_play [data-window="1"]').click()""")
+            self.assertTrue(dev.evaluate(pick % json.dumps("Every victory"))[0].startswith("200 games sampled · 24 hours to Dec 26, 17:00 UTC"))
+            self.assertEqual(dev.evaluate(medians)[1:], ["med t162", "med t190", "med t210"])
+            # With no hour that says, no choice is offered.
+            page.write_text(research_page.fill(PAGE, {**record, "self_play": games}), encoding="utf-8")
+            opened(dev, f"{page.as_uri()}?none", 1280)
+            self.assertEqual(dev.evaluate("document.getElementById('res-allowed-control').offsetHeight"), 0)
 
 
 class SelfPlayRules(unittest.TestCase):
@@ -1759,7 +1854,7 @@ class Page(unittest.TestCase):
             r'<button type="button" data-window="3" aria-pressed="false">(?:Last |<span class="res-wide">Last </span>)3 days</button>\s*)?'
             r'<button type="button" data-window="7" aria-pressed="(true|false)">(?:Last |<span class="res-wide">Last </span>)7 days</button>\s*'
             r'<button type="button" data-window="30" aria-pressed="(true|false)">(?:Last |<span class="res-wide">Last </span>)30 days</button>\s*'
-            r'<button type="button" data-window="all" aria-pressed="(true|false)">Every game</button>\s*</div>',
+            r'<button type="button" data-window="all" aria-pressed="(true|false)">(?:Every game|All)</button>\s*</div>',
             PAGE,
             re.S,
         )
@@ -1800,7 +1895,7 @@ class Page(unittest.TestCase):
 
         self.assertEqual(
             offered("self_play"),
-            [("1", "Last 1 day"), ("3", "Last 3 days"), ("7", "Last 7 days"), ("30", "Last 30 days"), ("all", "Every game")],
+            [("1", "Last 1 day"), ("3", "Last 3 days"), ("7", "Last 7 days"), ("30", "Last 30 days"), ("all", "All")],
         )
         self.assertEqual(offered("ai"), [("7", "Last 7 days"), ("30", "Last 30 days"), ("all", "Every game")])
         # The record holds what the control offers, under the same names.
@@ -1990,11 +2085,23 @@ class Page(unittest.TestCase):
         # the charts of the games against the AI keep the plain count.
         self.assertIn(
             'if (s && chart.kind === "self_play") {\n'
-            '        tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " · " + days(s.w));',
+            '        tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " sampled · " + days(s.w));',
             PAGE,
         )
         self.assertIn(".res-kind-title .res-big-count { display: inline-block;", PAGE)
         self.assertRegex(PAGE, r"\.res-kind-title \.res-big-count \{[^}]*color: #fff; font-size: 20px; font-weight: 800;")
+
+    def test_the_self_play_sample_is_not_called_every_game(self):
+        """Past the snapshot the chart holds the timed hours alone
+        (`hour_groups`), one in six, and the chart under it every batch:
+        121,387 games and 777,787 for one week. Until 2026-12-23 the page
+        said it counted every game."""
+        side = PAGE[PAGE.index('id="res-side-self_play"') : PAGE.index('id="res-side-ai"')]
+        self.assertNotIn("Every game", side)
+        note = " ".join(PAGE[PAGE.index("Games that ended in a victory, by the turn") :].split("</p>")[0].split())
+        self.assertIn("Self-play&#8217;s turns are a sample: one timed hour of games in about every six", note)
+        self.assertIn("count the batches in full", note)
+        self.assertNotIn("Every game that ended in a victory", PAGE)
 
     def test_the_benchmark_stands_over_the_graphs_as_three_tables(self):
         # Operator 2026-11-23: "at the top of win analytics, we should have a
@@ -2075,7 +2182,7 @@ class Page(unittest.TestCase):
             self.assertIn("<tbody></tbody>", table)
         # The windows stand side by side, so there is none to choose.
         self.assertNotIn("res-window-tourney", PAGE)
-        self.assertIn('const state = { windows: { self_play: "7", ai: "30" }, span: 5,', PAGE)
+        self.assertIn('const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", span: 5,', PAGE)
         # The script draws every table off the record's `tournament_rates`,
         # in the record's order of rows, Lv 8 Deity first: a cell is the wins
         # as a share of its games and then the games in brackets, "14% (181)".
@@ -2260,7 +2367,7 @@ class Page(unittest.TestCase):
         # AI are: the record holds a kind per level under `levels`.
         self.assertIn('const games = kind === "ai" ? LEVELS[state.level] : data[kind];', PAGE)
         self.assertIn(
-            'const state = { windows: { self_play: "7", ai: "30" }, span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };',
+            'const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };',
             PAGE,
         )
         self.assertIn('const RUNGS = Object.fromEntries(levelStops.map((stop) => [stop.dataset.level, stop.dataset.rung]));', PAGE)

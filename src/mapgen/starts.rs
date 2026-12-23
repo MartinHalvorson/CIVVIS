@@ -524,22 +524,6 @@ impl<'a> MapDistanceRow<'a> {
     }
 }
 
-fn map_distances_to(wm: &WorldMap, from: Pos, targets: &[Pos]) -> Vec<i32> {
-    if let Some(sphere) = wm.sphere() {
-        sphere.distances_to(from, targets)
-    } else if wm.turns_over() {
-        targets
-            .iter()
-            .map(|target| wm.distance(from, *target))
-            .collect()
-    } else {
-        targets
-            .iter()
-            .map(|target| hex::wdistance(from, *target, wm.width))
-            .collect()
-    }
-}
-
 /// The middle of a region: the tile whose fertility-weighted distance to the
 /// rest of the region is smallest. A hex globe has no arithmetic mean, so this
 /// is a medoid over an evenly-strided sample — a stride and not a draw, so it
@@ -549,13 +533,13 @@ fn region_center(wm: &WorldMap, region: &[Pos], fertility: &BTreeMap<Pos, i32>) 
         return None;
     }
     let stride = region.len().div_ceil(REGION_SAMPLE).max(1);
-    if wm.sphere().is_none() {
-        let sample: Vec<(Pos, i64)> = region
-            .iter()
-            .copied()
-            .step_by(stride)
-            .map(|p| (p, fertility.get(&p).copied().unwrap_or(1) as i64))
-            .collect();
+    let sample: Vec<(Pos, i64)> = region
+        .iter()
+        .copied()
+        .step_by(stride)
+        .map(|p| (p, fertility.get(&p).copied().unwrap_or(1) as i64))
+        .collect();
+    let Some(sphere) = wm.sphere() else {
         let turns_over = wm.turns_over();
         let width = wm.width;
         let mut best_pos = region[0];
@@ -577,21 +561,8 @@ fn region_center(wm: &WorldMap, region: &[Pos], fertility: &BTreeMap<Pos, i32>) 
             }
         }
         return Some(best_pos);
-    }
-    let sample: Vec<Pos> = region.iter().copied().step_by(stride).collect();
-    let mut costs = vec![0_i64; region.len()];
-    for other in sample {
-        let weight = fertility.get(&other).copied().unwrap_or(1) as i64;
-        for (cost, distance) in costs.iter_mut().zip(map_distances_to(wm, other, region)) {
-            *cost += distance as i64 * weight;
-        }
-    }
-    region
-        .iter()
-        .copied()
-        .zip(costs)
-        .min_by_key(|(position, cost)| (*cost, *position))
-        .map(|(position, _)| position)
+    };
+    sphere.nearest_to_all(&sample, region)
 }
 
 /// Divide the viable land into `count` regions of roughly equal fertility, one

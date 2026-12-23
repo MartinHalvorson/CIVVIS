@@ -260,3 +260,102 @@ fn an_era_transition_leaves_the_host_route_placeholder_alone() {
     g.extend_trade_routes_for_era(6);
     assert_eq!(g.routes[0].ends, ends);
 }
+
+fn transfers(game: &Game) -> Vec<(u32, u32)> {
+    game.legal_actions(0)
+        .into_iter()
+        .filter_map(|action| match action {
+            Action::TransferTrader { unit, city } => Some((unit, city)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_idle_trader_transfers_to_another_of_our_cities_for_the_rest_of_its_turn() {
+    let (mut game, origin, far) = distant_route();
+    game.cities.get_mut(&far).unwrap().owner = 0;
+    game.current = 0;
+    let home = game.cities[&origin].pos;
+    let trader = game.spawn_unit("trader", 0, home);
+    let order = Action::TransferTrader {
+        unit: trader,
+        city: far,
+    };
+    // No free route slot is needed, however far the other city is.
+    let ends = game.turn + 10;
+    game.routes.push(TradeRoute {
+        origin,
+        dest: far,
+        owner: 0,
+        ends,
+    });
+    assert_eq!(game.active_routes(0), game.trade_capacity(0));
+    assert_eq!(transfers(&game), vec![(trader, far)]);
+    game.apply(0, &order).unwrap();
+    assert_eq!(game.units[&trader].pos, game.cities[&far].pos);
+    assert_eq!(game.city_at(game.units[&trader].pos), Some(far));
+    assert_eq!(game.units[&trader].moves_left, 0.0);
+    assert!(!game.units_at(home).contains(&trader));
+    // It cannot go back the same turn.
+    assert_eq!(transfers(&game), Vec::new());
+    let back = Action::TransferTrader {
+        unit: trader,
+        city: origin,
+    };
+    assert!(game.apply(0, &back).is_err());
+}
+
+#[test]
+fn only_a_trader_in_our_city_transfers_and_only_to_our_city() {
+    let (mut game, origin, foreign) = distant_route();
+    game.current = 0;
+    let home = game.cities[&origin].pos;
+    let trader = game.spawn_unit("trader", 0, home);
+    let to = |unit, city| Action::TransferTrader { unit, city };
+    assert!(game.apply(0, &to(trader, foreign)).is_err(), "not ours");
+    assert!(game.apply(0, &to(trader, origin)).is_err(), "already there");
+    assert_eq!(transfers(&game), Vec::new());
+    game.cities.get_mut(&foreign).unwrap().owner = 0;
+    let builder = game.spawn_unit("builder", 0, home);
+    assert!(game.apply(0, &to(builder, foreign)).is_err(), "a Builder");
+    let field = game
+        .nbrs(home)
+        .into_iter()
+        .find(|pos| game.city_at(*pos).is_none())
+        .unwrap();
+    game.relocate(trader, field);
+    assert!(
+        game.apply(0, &to(trader, foreign)).is_err(),
+        "outside a city"
+    );
+    game.relocate(trader, home);
+    assert!(game.apply(0, &to(trader, foreign)).is_ok());
+}
+
+#[test]
+fn a_linked_trader_transfers_only_once_its_escort_lets_it_go() {
+    let (mut game, origin, far) = distant_route();
+    game.cities.get_mut(&far).unwrap().owner = 0;
+    game.current = 0;
+    let home = game.cities[&origin].pos;
+    let trader = game.spawn_unit("trader", 0, home);
+    let escort = game.spawn_unit("warrior", 0, home);
+    let order = Action::TransferTrader {
+        unit: trader,
+        city: far,
+    };
+    let link = Action::LinkUnits {
+        unit: escort,
+        with: trader,
+    };
+    game.apply(0, &link).unwrap();
+    assert!(game.apply(0, &order).is_err());
+    assert_eq!(transfers(&game), Vec::new());
+    assert_eq!(game.units[&trader].pos, home);
+    game.apply(0, &Action::UnlinkUnits { unit: escort })
+        .unwrap();
+    assert_eq!(transfers(&game), vec![(trader, far)]);
+    game.apply(0, &order).unwrap();
+    assert_eq!(game.units[&trader].pos, game.cities[&far].pos);
+}

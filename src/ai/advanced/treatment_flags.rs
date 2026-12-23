@@ -866,6 +866,10 @@ impl AdvancedAi {
         /// interception, universal source guard, and cross-lane counterweight
         /// defense; see `advanced/religious_veto_defence_2.rs`.
         religious_veto_defence_2 => enable_religious_veto_defence_2, disable_religious_veto_defence_2;
+        /// Until turn 120 of an Online game build whatever pays for itself
+        /// soonest, counted in Production, and research the workshops first;
+        /// then play for Science. See `advanced/production_first.rs`.
+        production_first => enable_production_first, disable_production_first;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1051,6 +1055,10 @@ impl AdvancedAi {
         /// Opt-in gene `statue-civic-before-the-match-point`; see
         /// `advanced/statue_civic_before_the_match_point.rs`.
         statue_civic_before_the_match_point => enable_statue_civic_before_the_match_point, disable_statue_civic_before_the_match_point;
+        /// Opt-in gene `statue-city-starts-the-routes`: idle Traders start their
+        /// routes from the city building the Statue of Liberty; see
+        /// `advanced/statue_city_starts_the_routes.rs`.
+        statue_city_starts_the_routes => enable_statue_city_starts_the_routes, disable_statue_city_starts_the_routes;
         /// Opt-in gene `statue-civic-skips-the-tier-two-wait`; see
         /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
         statue_civic_skips_the_tier_two_wait => enable_statue_civic_skips_the_tier_two_wait, disable_statue_civic_skips_the_tier_two_wait;
@@ -4384,17 +4392,6 @@ impl AdvancedAi {
     /// The twin of `enable_military_alliance_shield_2`.
     pub fn disable_military_alliance_shield_2(&mut self) {
         self.military_alliance_shield_2 = false;
-    }
-
-    /// Opt-in gene `nusantara-reads-the-coast`; see
-    /// [`Self::nusantara_reads_the_coast`].
-    pub fn enable_nusantara_reads_the_coast(&mut self) {
-        self.nusantara_reads_the_coast = true;
-    }
-
-    /// The twin of `enable_nusantara_reads_the_coast`.
-    pub fn disable_nusantara_reads_the_coast(&mut self) {
-        self.nusantara_reads_the_coast = false;
     }
 
     /// Opt-in committed launch relocation; see `governor_dividends/pingala_launch`.

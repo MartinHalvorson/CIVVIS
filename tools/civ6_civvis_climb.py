@@ -115,6 +115,7 @@ import civ6_settler_captures  # noqa: E402
 import civ6_native_log_snapshot  # noqa: E402
 import civ6_save_snapshot  # noqa: E402
 import genes  # noqa: E402
+import live_screen  # noqa: E402
 
 # Backoff between blocked starts. The first steps are short because the usual cause
 # is a Steam client that is coming back up on its own; the last is long because if
@@ -2291,37 +2292,34 @@ def screen_arm(tag: str, gene: str, difficulty: str, lane: str) -> str:
 
 
 def screen_words(args, tag: str) -> list[str]:
-    """The `civ6_play` words that realise this run's arm of `args.screen_gene`:
-    the gene's one flag when the arm differs from its live default (an arm
-    equal to the default is unarmed), plus the labels the summary records."""
-    gene = getattr(args, "screen_gene", None)
-    if not gene:
-        return []
-    arm = screen_arm(tag, gene, args.difficulty, args.victory)
-    return (genes.screen_arm_flag(gene, arm)
-            + ["--screen-gene", gene, "--screen-arm", arm])
+    """The `civ6_play` words that realise this run's arm of every rule in
+    `args.screen_gene` (tags with commas between them): each gene's one flag
+    when its arm differs from its live default (an arm equal to the default is
+    unarmed), plus the labels the summary records, and why any other rule in
+    the slot is idle. Each rule has its own coin, so the arms are independent."""
+    arms = {gene: screen_arm(tag, gene, args.difficulty, args.victory)
+            for gene in live_screen.split(getattr(args, "screen_gene", None))}
+    words = [word for gene, arm in arms.items() for word in genes.screen_arm_flag(gene, arm)]
+    if arms:
+        words += ["--screen-gene", ",".join(arms), "--screen-arm", ",".join(arms.values())]
+    return words + [word for gene, reason in (getattr(args, "screen_idle", None) or {}).items()
+                    for word in ("--screen-idle", f"{gene}={reason}")]
 
 
-def screen_refusal(args) -> str | None:
-    """Why this batch cannot screen `args.screen_gene`, or None.
+def screen_deal(args) -> tuple[list[str], dict[str, str]]:
+    """The rules of `args.screen_gene` this batch's games can carry, and why
+    each of the others is dealt to none (`live_screen.deal`).
 
-    ⚠ A refusal here loses the SCREEN, never the batch. `civvis_orders` exits 2
+    ⚠ A refusal here loses the RULE, never the batch. `civvis_orders` exits 2
     on a `--with`/`--without` it cannot seat, and by then the supervisor has
     fetched, built and launched — a bad tag in the screen file would stop the
     ladder exactly as a bad force-on tag does (`~/.civvis-live-force-on`
     refuses the whole batch on purpose; a screen must not). `genes.live_arm`
-    answers seatability from the registry and the ledger without a build.
+    answers seatability from the registry and the ledger without a build. But
+    a rule nobody deals must be loud: it cost all of 2026-12-22.
     """
-    gene = getattr(args, "screen_gene", None)
-    if not gene:
-        return None
-    info = genes.live_arm(gene)
-    if info["arm_flag"] is None:
-        return f"{gene!r} cannot be screened live: {info['reason']}"
-    if gene in getattr(args, "with_", []) or gene in getattr(args, "without", []):
-        return (f"{gene!r} is also named by this batch's --with/--without; "
-                f"the batch's own arm wins and no coin is dealt")
-    return None
+    return live_screen.deal(live_screen.split(getattr(args, "screen_gene", None)),
+                            getattr(args, "with_", []), getattr(args, "without", []))
 
 
 def write_diagnostic_marker(tag: str, diagnostic: dict) -> None:
@@ -3222,15 +3220,14 @@ def deal_counter_refuse_mode(requested: bool | None, environ=None,
 def luxury_quote_proposals_mode(requested: bool | None, environ=None,
                                 path: Path | None = None) -> bool:
     """Whether a luxury ask the rival refuses with its own price inside our
-    ceiling is proposed back once (`civ6_play.py --luxury-quote-proposals`,
-    `CivvisTrade.luxuryQuote`).
+    ceiling waits for the quote behind the refusal and takes it
+    (`civ6_play.py --luxury-quote-proposals`, `CivvisTrade.luxuryQuote`).
 
     `--luxury-quote-proposals` / `--no-luxury-quote-proposals`, else
     `CIVVIS_LUXURY_QUOTE_PROPOSALS` (see `policy_switch`). Opt-in: 58 Lv 8
-    games on 2026-11-19 walked away from 140 such answers; whether the
-    re-proposal closes them as it closes Great Work and Open Borders quotes
-    is what turning it on measures (ledger: `deal_reproposed` then
-    `deal_closed` with a `RESOURCES:` want; `loaded.luxury_quote_proposals`).
+    games on 2026-11-19 walked away from 140 such answers (ledger:
+    `deal_quote_wait` then `deal_closed` with a `RESOURCES:` want;
+    `loaded.luxury_quote_proposals`).
     """
     return policy_switch("CIVVIS_LUXURY_QUOTE_PROPOSALS", requested, environ, path)
 
@@ -3711,12 +3708,12 @@ def _main(resources: ExitStack) -> int:
                          "in this labeled verification arm; repeatable and validated "
                          "by civvis_orders")
     ap.add_argument("--screen-gene", default=None, metavar="TAG",
-                    help="deal every attempt of this batch an on/off arm of one "
-                         "gene from its run tag and record it in the summary; the "
-                         "arm that equals the gene's live default is unarmed, the "
-                         "other is its --civvis-with/--civvis-without; a tag with "
-                         "no live arm refuses the screen, not the batch "
-                         "(docs/LIVE_SCREEN.md)")
+                    help="deal every attempt of this batch an on/off arm of each "
+                         "of these genes (commas between them) from its run tag and "
+                         "record them in the summary; the arm that equals a gene's "
+                         "live default is unarmed, the other is its --civvis-with/"
+                         "--civvis-without; a tag that cannot be dealt loses its "
+                         "place in the screen, not the batch (docs/LIVE_SCREEN.md)")
     ap.add_argument("--capture-decider-inputs", action="store_true", default=False,
                     help="archive the native decider's exact input reads for replay")
     ap.add_argument("--refresh-seconds", type=float, default=None,
@@ -4176,11 +4173,10 @@ def _main(resources: ExitStack) -> int:
     # one, then the operator's per-batch cap over either. See TURN_CAP_FILE.
     args.max_turns = operator_turn_cap(
         game_turn_limit(args.max_turns, args.speed), speed=args.speed)
-    refusal = screen_refusal(args)
-    if refusal is not None:
-        print(f"⚠ live screen refused: {refusal}; this batch plays unarmed",
-              file=sys.stderr, flush=True)
-        args.screen_gene = None
+    dealt, args.screen_idle = screen_deal(args)
+    for gene, reason in args.screen_idle.items():
+        print(live_screen.idle_line(gene, reason), file=sys.stderr, flush=True)
+    args.screen_gene = ",".join(dealt) or None
 
     logs = Path(args.logs).expanduser() if args.logs else Path.cwd() / "civvis-climb-logs"
     logs.mkdir(parents=True, exist_ok=True)
@@ -4642,10 +4638,12 @@ def _main(resources: ExitStack) -> int:
         record["forced"] = sorted(args.with_)
         # The dealt arm, on the climb's own row as well as the summary, so a
         # screened game that never wrote a summary still counts as dealt.
-        record["screen_gene"] = args.screen_gene or None
-        record["screen_arm"] = (screen_arm(tag, args.screen_gene, args.difficulty,
-                                           args.victory)
-                                if args.screen_gene else None)
+        arms = {gene: screen_arm(tag, gene, args.difficulty, args.victory)
+                for gene in live_screen.split(args.screen_gene)}
+        record["screen_gene"] = next(iter(arms), None)
+        record["screen_arm"] = next(iter(arms.values()), None)
+        record["screen_arms"] = arms or None
+        record["screen_idle"] = args.screen_idle or None
         record["code_rev"] = code_rev
 
         # ★★★★★ A ROW THAT WAS DEALT SOMETHING ELSE MUST SAY SO, WIN OR NOT.

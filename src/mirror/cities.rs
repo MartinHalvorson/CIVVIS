@@ -11,6 +11,7 @@
 //! uses are `pub(super)`; the code is otherwise unchanged.
 
 use super::*;
+use crate::shared_sort::SharedSort;
 
 /// Read the ordinary Settler balance without mixing it with the city overflow.
 pub(super) fn apply_host_settler_progress(
@@ -711,8 +712,19 @@ pub(super) fn apply_observed_city_economy(
             u32,
             std::collections::BTreeMap<String, usize>,
         > = Default::default();
-        for city in &state.cities {
-            let cid = game.city_at(crate::hex::offset_to_axial(city.x, city.y));
+        // Pieces are handed to cities in city-id order, and the host does not
+        // always list them that way: it had another order on 891 of 7,636
+        // logged turns, 88 of them with works in two or more cities.
+        let mut by_id: Vec<_> = state
+            .cities
+            .iter()
+            .map(|city| {
+                let pos = crate::hex::offset_to_axial(city.x, city.y);
+                (game.city_at(pos), city)
+            })
+            .collect();
+        by_id.sort_by_key_shared(|(cid, _)| cid.unwrap_or(u32::MAX));
+        for (cid, city) in by_id {
             for work in city.great_works.as_deref().unwrap_or_default() {
                 if !seen.insert(work.kind.clone()) {
                     continue;
@@ -725,6 +737,11 @@ pub(super) fn apply_observed_city_economy(
                             great_work_era(work.era.as_deref()),
                             &work.creator,
                         );
+                        if let Some(piece) = game.players[0].great_work_pieces.last_mut() {
+                            piece.object = art_object(&work.object);
+                            piece.in_art_museum = matches!(kind, "art" | "religious_art")
+                                .then(|| work.building == "BUILDING_MUSEUM_ART");
+                        }
                         if let Some(cid) = cid {
                             *housing
                                 .entry(cid)

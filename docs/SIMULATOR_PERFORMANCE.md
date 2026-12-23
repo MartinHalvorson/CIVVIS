@@ -5449,6 +5449,46 @@ old flood took 32 ms natively and the new one 4 ms, with the same rings.
   against 0.64 ms for a 637-tile region): the sources are spread over the
   region, so nearly every tile is on some source's front at every step, and a
   region about 40 across takes as many steps as there are sources to share.
+  Answered another way on 2026-12-23, in the next section.
+
+## 2026-12-23 — a region's centre is read from bearings, and proved with one search
+
+The middle of a region is the tile with the least weighted distance to 48
+sample tiles. The six-seat Continents world the site opens on asks for one
+some eighty times, and each asked for 48 searches of a third of the globe:
+36 of the 110 ms a first world took to make in the browser build's profile.
+
+The globe already kept exact distances from its twelve pentagons, as the
+pathfinder's estimate: two tiles are at least as far apart as any of those
+distances differ, and on one face of the solid exactly as far as the largest
+difference. Over the 239 regions of three opening worlds that floor was the
+distance for 99.5% of the pairs. So every tile of a region gets the sum of its
+floors, the lowest is measured with one real search, and the next only while
+its floor is under the best sum found. That took 1.2 searches a region on
+average, 7 at most, and the answer is proved, not guessed. Opposite pentagons
+say the same thing twice (what is nearer one is farther from the other), so a
+tile keeps six distances, side by side, and the pathfinder's estimate reads
+those in place of twelve far-apart rows.
+
+Two smaller things in the same first world: laying the lattice down asked 27
+hash lookups for every point, though two rhombi can only meet on an edge; and
+each tile's ring of 127 was sorted, where a bitmap read off gives the order.
+
+### Evidence
+
+Browser modules built by `beta/publish.sh` with the site's compiler (no
+`wasm-opt`), before and after, each making the opening world as the first
+request of a fresh node process, alternating, six seeds:
+
+| | before | after | middle of the pairs |
+| --- | ---: | ---: | ---: |
+| the first `POST /new`, 30 pairs | 270 ms | 226 ms | **−18.1%** |
+| a later `POST /new` | 102 ms | 64 ms | **−41.0%** |
+| instructions retired, whole process | 9.0 G | 7.7 G | −13.0% |
+| the first `POST /new` on this host's slow cores, 18 pairs | 399 ms | 374 ms | **−15.5%** |
+
+Every world is the same, on the globe, the tetrahedron and the flat map, and
+so are three whole games to turn 165, which cost 0.6% fewer instructions.
 
 ## 2026-11-21 — the browser build makes the world it is asked for, once
 
@@ -5540,3 +5580,35 @@ The host was at load 22 to 28, so the times are ranges:
 "The same" is the whole answer, byte for byte, at all thirteen stops, and
 the games reached the same scores. Where the time did not move, every card
 was one the bare empire asks about.
+
+## 2026-12-23 — a turn's document is written by its own writer, and tiles are marked by what can differ
+
+In the browser every turn ends as a document of about 350 KB, and writing it
+was about 3% of the engine's time. `serde_json` looks each byte of each
+string up in a table of what needs escaping and works each float's shortest
+text out from its bits. Here nearly every string needs no escaping and nearly
+every float has one decimal or none.
+
+- `obs::frame_text` writes the same text. It asks whether a string is plain
+  eight bytes at a time, writes a float of one decimal from its digits, and
+  hands whatever is not so plain to `serde_json`. Its tests compare 400,000
+  numbers and every character that needs escaping, at each place of a word.
+- `obs::tile_mark` tells which tiles changed by a hash of each. It hashed the
+  names of the tile's fields too, 3,242 times a turn, though marks are only
+  compared between documents of one type. It now hashes the values, and that
+  a value is null or skipped.
+
+### Evidence
+
+Production modules from `wasm-qualify` for `f8915d9b73` (run 51350813901) and
+the change (`d34839b421`, run 51350807820), a game of 165 turns in node, both
+engines at once so that the machine's load falls on both. Seeds 5150, 8 and
+11, five games each:
+
+| | time | the last turns | cycles | instructions |
+| --- | ---: | ---: | ---: | ---: |
+| the change, 15 pairs | -1.2% to -2.0% | -0.4% to -2.5% | -0.4% to -1.5% | -0.2% to -0.4% |
+| the old engine against itself, 6 pairs | -0.1% to +0.3% | -0.1% to +0.5% | -0.2% to +0.5% | -0.1% to +0.1% |
+
+Faster in 15 pairs of 15, and every pair played the same game. A native build
+does not use the writer: only the browser writes this document every turn.

@@ -14,6 +14,15 @@
 <title>CIVVIS.ai</title>
 <meta name="description" content="An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free).">
 <link rel="canonical" href="https://civvis.ai/home/">
+<!-- What a shared link shows, and a search engine: neither runs a script. -->
+<meta property="og:site_name" content="CIVVIS.ai">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CIVVIS.ai">
+<meta property="og:description" content="An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free).">
+<meta property="og:image" content="https://civvis.ai/home/assets/civvis-sim.webp">
+<meta property="og:image:width" content="900">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
@@ -550,7 +559,9 @@
   .games-tile.is-sub .games-swatch { width: 7px; height: 7px; }
   .games-tile-desc { color: var(--muted); font-size: 13px; line-height: 1.45; }
   .games-tile.is-sub .games-tile-desc { font-size: 12px; }
-  .games-tile-stats { display: grid; justify-items: end; gap: 3px; min-width: 0; }
+  /* A seven-figure total is wider than its column: it runs over on the left,
+     into the gap, so every total ends on one line. */
+  .games-tile-stats { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 3px; min-width: 0; }
   .games-tile-value { color: #fff; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; text-align: right; white-space: nowrap; }
   .games-tile.is-sub .games-tile-value { font-size: 21px; }
   .games-tile-unit { color: var(--muted); font-size: 11.5px; font-weight: 500; }
@@ -747,6 +758,7 @@
   .fair-elo-checks label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
   .fair-elo-checks input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
   .fair-elo-sub { margin: 0 2px; color: var(--faint); font-size: 12px; line-height: 1.45; }
+  .fair-elo-sub b { display: block; color: var(--text); font-size: 13px; font-weight: 600; }
   /* The table's card. It is no wider than the block whatever the page
      gives it to stand in, so a table wider than it scrolls inside it. */
   .fair-elo-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px 8px 8px; }
@@ -1241,7 +1253,7 @@
       <a class="games-tile is-firaxis-self-play" id="games-firaxis-self-play" href="../charts/general/#firaxis-self-play" title="Total Firaxis self-play games: Civilization VI itself with Firaxis&#8217;s own AI in every seat and no CIVVIS agent in the game. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis self-play</span>
-          <span class="games-tile-desc">The baseline before CIVVIS: how fast and how well self-play could go inside Civilization VI itself, with Firaxis&#8217;s own AI in every seat, such as six at one table.</span>
+          <span class="games-tile-desc">The baseline before CIVVIS: Civilization VI itself, with Firaxis&#8217;s own AI in every seat.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
@@ -1259,7 +1271,7 @@
       <a class="games-tile is-self-play" id="games-self-play" href="../charts/general/#self-play" title="Total CIVVIS self-play games in the simulator. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS self-play games</span>
-          <span class="games-tile-desc">Our fastest, highest-throughput games, played entirely inside CIVVIS to quickly test CIVVIS AI strategies against one another and iterate fast.</span>
+          <span class="games-tile-desc">CIVVIS AI agents against one another in the simulator: our fastest way to test a strategy.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
@@ -1278,7 +1290,7 @@
       <a class="games-tile is-firaxis" id="games-firaxis" href="../charts/general/#firaxis" title="Total finished Firaxis Single Player Benchmarking games in Civilization VI. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Single Player Benchmarking</span>
-          <span class="games-tile-desc">Our source of truth in standard Civilization VI. We test CIVVIS AI against the original Firaxis AI and AI mods, and use Elo to quantify results across all games.</span>
+          <span class="games-tile-desc">Our source of truth: CIVVIS AI against the original Firaxis AI and AI mods in standard Civilization VI. ELO ratings come from these games.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
@@ -1297,7 +1309,7 @@
       <a class="games-tile is-hotseat-testing" id="games-hotseat-testing" href="../charts/general/#hotseat-testing" title="Total finished automated Hot Seat testing games in Civilization VI. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Hotseat Testing</span>
-          <span class="games-tile-desc">Fully automated Civilization VI Hot Seat games testing combinations of Firaxis AI, CIVVIS AI, and rival AI mods together at the same table.</span>
+          <span class="games-tile-desc">Unattended Civilization VI Hot Seat games: Firaxis AI, CIVVIS AI and AI mods at one table.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
@@ -1315,7 +1327,7 @@
       <a class="games-tile is-dev-playtesting" id="games-dev-playtesting" href="../charts/general/#dev-playtesting" title="Total Dev Playtesting games in Civilization VI (20+ turns played by dev, including centaur games). Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Dev Playtesting</span>
-          <span class="games-tile-desc">Human playtesting games played by dev in Civilization VI (20+ turns played), including centaur games handed off to CIVVIS AI to finish.</span>
+          <span class="games-tile-desc">Civilization VI games dev played for 20 turns or more, centaur games included.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
@@ -1333,7 +1345,7 @@
       <a class="games-tile is-centaur-games is-sub" id="games-centaur-games" href="../charts/general/#centaur-games" title="Total Centaur Games in Civilization VI (opened by dev for 20+ turns, finished by CIVVIS AI). Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Centaur Games</span>
-          <span class="games-tile-desc">Games opened by dev in Civilization VI (20+ turns) and handed off to CIVVIS AI to close out to victory or defeat.</span>
+          <span class="games-tile-desc">The Dev Playtesting games that dev opened and a CIVVIS AI agent finished.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
@@ -1351,7 +1363,7 @@
       <a class="games-tile is-thought-exercises" id="games-thought-exercises" href="../edge-of-tomorrow" title="Thought exercises and minigames you have played in this browser. Opens CIVVIS: Edge of Tomorrow." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Thought exercises / Minigames</span>
-          <span class="games-tile-desc">Interactive CIVVIS modes you have played in this browser &#8212; time loops, parallel timelines, and stats-only drafting.</span>
+          <span class="games-tile-desc">CIVVIS as a game to play: time loops, parallel timelines, and picking by the stats alone.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total>0</span>
@@ -1362,7 +1374,7 @@
       <a class="games-tile is-sub is-edge-of-tomorrow" id="games-edge-of-tomorrow" href="../edge-of-tomorrow" title="Play CIVVIS: Edge of Tomorrow &#8212; one civilization with time-loop checkpoints and jump backs." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS: Edge of Tomorrow</span>
-          <span class="games-tile-desc">Play one civilization with time-loop checkpoints and jump back whenever a timeline goes wrong.</span>
+          <span class="games-tile-desc">Play one civilization, and jump back to a checkpoint when a timeline goes wrong.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total>0</span>
@@ -1876,6 +1888,10 @@
       ? "\n" + (r.person || "") + " to turn " + (r.turn == null ? "?" : r.turn) + " (counted at Online speed), then " + (r.closer || "") : "";
     const interval = (x) => (x.margin ? " ±" + Math.round(x.margin) + " (95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) + ")" : "");
     const bounded = (x, never, none) => (x.bound === "lower" ? "; " + never + ", so at least this" : x.bound === "upper" ? "; " + none + ", so at most this" : "");
+    // In self-play every winner's figure is a floor in a fit where Prince,
+    // which sets the scale, won no table (docs/ELO.md, "Bounds"). Its margin
+    // is for setting it beside another such figure, so no interval is said.
+    const floored = (x) => state.play === "self" && x.bound === "lower" && x.wins < x.games;
     // In CIVVIS self-play: the column's fit, the nearest one where it has none of its own.
     const selfSaid = (r, key) => {
       const x = rated(r, key);
@@ -1885,8 +1901,8 @@
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
       if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
       if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at;
-      return who + ": " + figure(x) + interval(x) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
-        + bounded(x, "never beaten there", "no win there yet");
+      return who + ": " + figure(x) + (floored(x) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
+        + bounded(x, floored(x) ? "Lv 4 Prince won none there" : "never beaten there", "no win there yet");
     };
     const said = (r, key) => {
       if (state.play === "self") return selfSaid(r, key);
@@ -1931,12 +1947,40 @@
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
           .map((c) => " " + nameOf(c.key) + " is read from the nearest kind played: " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
       : "Rated from " + count(total) + " games in Civilization VI over the last " + days + " days, against the Firaxis AI" + (modded ? " and AI mods." : "."));
+    // Which strategy leads the column it is ranked by, and which others the
+    // games cannot tell from it. Every ± on the table is measured from
+    // Prince; how far two strategies stand apart is known better than that,
+    // or worse, and the medals say nothing of it.
+    const strategy = (id) => board.rows.find((r) => r.kind === "agent" && r.id === id && !r.cheat);
+    const behind = (r, key) => {
+      const lead = state.play === "self" ? null : columnOf(key).lead;
+      const first = lead && strategy(lead.id), x = r && rated(r, key);
+      if (!first || !x || r.kind !== "agent" || r.cheat || !(r.id in lead.gaps)) return null;
+      const by = rated(first, key).elo - x.elo;
+      return { first: first.name, name: r.name, by, needs: lead.gaps[r.id], clear: by > lead.gaps[r.id] };
+    };
+    // The order can turn round from column to column, so the line opens with
+    // the one it speaks of.
+    const WITHIN = { continents6: "With every victory on", continents6_no_diplo: "With Diplomatic off",
+      continents6_no_diplo_religion: "With Diplomatic and Religious off", pangaea2_domination: "In the 2P duel" };
+    const NUMBER = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+    const listOf = (names) => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+    const leads = () => {
+      const column = columnOf(state.sort), gaps = column.lead ? Object.keys(column.lead.gaps).map((id) => behind(strategy(id), state.sort)).filter(Boolean) : [];
+      if (!gaps.length || !state.fair) return "";
+      const clear = gaps.filter((g) => g.clear).map((g) => g.name), open = gaps.filter((g) => !g.clear).map((g) => g.name);
+      const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " leads the CIVVIS strategies, but ");
+      if (!open.length) return first + (clear.length > 2 ? "every other CIVVIS strategy" : listOf(clear)) + ".";
+      if (!clear.length) return first + (open.length > 2 ? "all " + (NUMBER[open.length] || open.length) + " others are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
+      return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " CIVVIS strategies are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
+    };
     // What each mark on the table says, and whether it is on it.
     const marks = (listed) => {
       const shown = listed.flatMap((r) => columns.map((key) => rated(r, key)));
       return [
         ["±", "95% margin of error, white over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
-        ["≥", "unbeaten there, so at least this", shown.some((x) => x && x.bound === "lower")],
+        ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 Prince won no table there" : "unbeaten there") + ", so at least this",
+          shown.some((x) => x && x.bound === "lower")],
         ["≤", "no win there yet, so at most this", shown.some((x) => x && x.bound === "upper")],
         ["↗", "placed from other kinds of game", state.play !== "self" && shown.some((x) => x && x.cross)],
         ["–", "not rated there", shown.some((x) => !x)],
@@ -2018,7 +2062,8 @@
           const x = rated(r, key);
           const cell = make("td", (x ? "is-value" : "is-none") + (x && x.cross && state.play !== "self" ? " is-cross" : "") + (key === state.sort ? " is-sorted" : ""), x ? figure(x) : "–");
           if (x) cell.append(make("small", !x.baseline && unsure(x) ? "is-unsure" : "", x.baseline ? "base" : x.margin ? "±" + Math.round(x.margin) : ""));
-          cell.title = said(r, key);
+          const gap = behind(r, key);
+          cell.title = said(r, key) + (gap ? "\n" + Math.round(gap.by) + " behind " + gap.first + ": " + (gap.clear ? "over" : "under") + " the " + gap.needs + " that luck could make" : "");
           row.append(cell);
         }
         body.append(row);
@@ -2036,7 +2081,8 @@
       section.querySelector("[data-fair-scale]").textContent = [state.play === "self" ? "CIVVIS self-play" : "Firaxis play",
         state.fair && !state.cheat ? "Scale of Cheating: no stars" : state.cheat && !state.fair ? "Scale of Cheating: " + stars(1) + " and up" : state.cheat ? "non-cheating and cheating" : "",
         state.centaur ? "centaur games included" : ""].filter(Boolean).join(" · ");
-      block.querySelector("[data-fair-sub]").textContent = sub();
+      const answer = leads();
+      block.querySelector("[data-fair-sub]").replaceChildren(...(answer ? [make("b", "", answer), " "] : []), sub());
       block.querySelector("[data-fair-key]").replaceChildren(...marks(listed).map(([mark, words]) => {
         const item = make("li", "");
         item.append(make("b", "", mark), " " + words);

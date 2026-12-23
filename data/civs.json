@@ -149,42 +149,37 @@
   "England": {
     "leader": "Victoria",
     "ability": "workshop_of_the_world",
-    "note": "Workshop of the World: +20% production toward buildings, and +1 gold in every city",
+    "note": "Workshop of the World: +20% production toward Industrial Zone buildings, powered buildings pay 4 more of each yield Power adds, +2 Iron and Coal a source, and Military Engineers twice as fast and with 2 more charges",
     "agenda": "sun_never_sets",
     "traits": [
       "expansionist"
     ],
     "effects": {
-      "building_production_pct": 20,
-      "city_gold": 1
+      "industrial_zone_building_production_pct": 20,
+      "military_engineer_production_pct": 100
     }
   },
   "Germany": {
     "leader": "Frederick Barbarossa",
     "ability": "free_imperial_cities",
-    "note": "Free Imperial Cities: +20% production toward districts, and +1 production in every city",
+    "note": "Free Imperial Cities: +20% production toward districts",
     "agenda": "iron_crown",
     "traits": [
       "expansionist",
       "low_religious_preference"
     ],
     "effects": {
-      "district_production_pct": 20,
-      "city_production": 1
+      "district_production_pct": 20
     }
   },
   "Russia": {
     "leader": "Peter",
     "ability": "mother_russia",
-    "note": "Mother Russia: +1 faith and +1 production in every city",
+    "note": "Mother Russia: its Tundra yields are not modelled yet; the Lavra is",
     "agenda": "westernizer",
     "traits": [
       "expansionist"
     ],
-    "effects": {
-      "city_faith": 1,
-      "city_production": 1
-    },
     "start_bias": {
       "terrain": [
         "tundra"
@@ -195,15 +190,11 @@
   "Korea": {
     "leader": "Seondeok",
     "ability": "three_kingdoms",
-    "note": "Three Kingdoms: +1 science and +1 food in every city",
+    "note": "Three Kingdoms: its yields beside a Seowon are not modelled yet; the Seowon is",
     "agenda": "cheomseongdae",
     "traits": [
       "science_major_civ"
     ],
-    "effects": {
-      "city_science": 1,
-      "city_food": 1
-    },
     "start_bias": {
       "terrain": [
         "desert",
@@ -218,15 +209,11 @@
   "Maya": {
     "leader": "Lady Six Sky",
     "ability": "mayab",
-    "note": "Mayab: +1 food and +1 science in every city",
+    "note": "Mayab: its Farm and Luxury bonuses are not modelled yet; the Observatory is",
     "agenda": "solitary_observer",
     "traits": [
       "science_major_civ"
     ],
-    "effects": {
-      "city_food": 1,
-      "city_science": 1
-    },
     "start_bias": {
       "terrain": [
         "grassland",
@@ -285,7 +272,7 @@
   "Phoenicia": {
     "leader": "Dido",
     "ability": "mediterranean_colonies",
-    "note": "Mediterranean Colonies: +50% production toward settlers, and +1 gold in every city",
+    "note": "Mediterranean Colonies: +50% production toward settlers",
     "agenda": "sea_lanes",
     "unique_unit": "bireme",
     "traits": [
@@ -293,8 +280,7 @@
       "mediterranean"
     ],
     "effects": {
-      "settler_production_pct": 50,
-      "city_gold": 1
+      "settler_production_pct": 50
     }
   },
   "Byzantium": {
@@ -355,16 +341,12 @@
   "Kongo": {
     "leader": "Mvemba a Nzinga",
     "ability": "nkisi",
-    "note": "Nkisi: +1 gold and +1 culture in every city",
+    "note": "Nkisi: its Great Work bonuses are not modelled yet; the Mbanza is",
     "agenda": "enthusiastic_disciple",
     "traits": [
       "cultural_major_civ",
       "low_religious_preference"
     ],
-    "effects": {
-      "city_gold": 1,
-      "city_culture": 1
-    },
     "start_bias": {
       "feature": [
         "forest",
@@ -376,16 +358,12 @@
   "Vietnam": {
     "leader": "Ba Trieu",
     "ability": "nine_dragon_river_delta",
-    "note": "Nine Dragon River Delta: +1 culture and +1 food in every city",
+    "note": "Nine Dragon River Delta: Specialty Districts keep the feature they stand on",
     "agenda": "garden_of_the_east",
     "traits": [
       "cultural_major_civ",
       "science_major_civ"
     ],
-    "effects": {
-      "city_culture": 1,
-      "city_food": 1
-    },
     "start_bias": {
       "feature": [
         "forest",
@@ -398,15 +376,11 @@
   "Brazil": {
     "leader": "Pedro II",
     "ability": "amazon",
-    "note": "Amazon: +1 culture and +1 gold in every city",
+    "note": "Amazon: its Rainforest adjacency is not modelled yet; the Street Carnival and Copacabana are",
     "agenda": "patron_of_the_arts",
     "traits": [
       "cultural_major_civ"
     ],
-    "effects": {
-      "city_culture": 1,
-      "city_gold": 1
-    },
     "start_bias": {
       "feature": [
         "jungle"
@@ -418,11 +392,7 @@
     "leader": "Catherine de Medici",
     "ability": "grand_tour",
     "agenda": "black_queen",
-    "effects": {
-      "city_culture": 1,
-      "city_gold": 1
-    },
-    "note": "Grand Tour: +1 culture and +1 gold in every city",
+    "note": "Grand Tour: its mid-game wonder bonus is not modelled yet; the Chateau is",
     "traits": [
       "cultural_major_civ"
     ]
@@ -432,8 +402,6 @@
     "ability": "treasure_fleet",
     "agenda": "counter_reformation",
     "effects": {
-      "city_gold": 1,
-      "city_faith": 1,
       "naval_formation_civic_mercantilism": 1
     },
     "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, plus current trade-economy bonuses",
@@ -446,11 +414,7 @@
     "ability": "casa_da_india",
     "unique_unit": "nau",
     "agenda": "navigators_school",
-    "effects": {
-      "city_gold": 1,
-      "city_science": 1
-    },
-    "note": "Casa da India: +1 gold and +1 science in every city",
+    "note": "Casa da India: open borders with every city-state",
     "traits": [
       "pursue_diplomatic_victory"
     ]
@@ -460,10 +424,9 @@
     "ability": "grootscheepsvaart",
     "agenda": "billboard",
     "effects": {
-      "city_gold": 1,
       "dam_district_production_pct": 50
     },
-    "note": "Grootscheepsvaart: +1 gold in every city and +50% production toward Dams",
+    "note": "Grootscheepsvaart: +50% production toward Dams",
     "traits": [
       "pursue_diplomatic_victory"
     ]
@@ -472,11 +435,7 @@
     "leader": "Kristina",
     "ability": "nobelinstitution",
     "agenda": "queens_bibliotheque",
-    "effects": {
-      "city_science": 1,
-      "city_culture": 1
-    },
-    "note": "Nobel Institution: +1 science and +1 culture in every city",
+    "note": "Nobel Institution: brings the Nobel Prize competitions into the game",
     "traits": [
       "science_major_civ"
     ]
@@ -485,11 +444,7 @@
     "leader": "Harald Hardrada",
     "ability": "knarr",
     "agenda": "last_viking_king",
-    "effects": {
-      "city_production": 1,
-      "combat_strength": 2
-    },
-    "note": "Knarr: +1 production and +2 combat strength",
+    "note": "Knarr: naval melee units can raid the coast",
     "traits": [
       "aggressive_military"
     ]
@@ -512,11 +467,7 @@
     "ability": "golden_liberty",
     "unique_unit": "winged_hussar",
     "agenda": "lithuanian_union",
-    "effects": {
-      "city_faith": 1,
-      "city_production": 1
-    },
-    "note": "Golden Liberty: +1 faith and +1 production in every city",
+    "note": "Golden Liberty: its Culture Bomb and policy slot are not modelled yet; the Sukiennice is",
     "traits": [
       "religious_major_civ"
     ]
@@ -762,11 +713,7 @@
     "leader": "Cyrus",
     "ability": "royal_road",
     "agenda": "king_of_kings",
-    "effects": {
-      "city_gold": 1,
-      "combat_strength": 2
-    },
-    "note": "Royal Road: +1 gold and +2 combat strength",
+    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture",
     "traits": [
       "expansionist"
     ]
@@ -838,10 +785,9 @@
     "ability": "great_bombard",
     "agenda": "lawgiver",
     "effects": {
-      "unit_production_pct": 15,
-      "combat_strength": 2
+      "unit_production_pct": 15
     },
-    "note": "Great Bombard: +15% production toward units and +2 combat strength",
+    "note": "Great Turkish Bombard: Siege units +5 combat strength against districts. Legacy unit production proxy: +15%",
     "traits": [
       "aggressive_military"
     ]
@@ -850,11 +796,7 @@
     "leader": "Saladin",
     "ability": "house_of_wisdom",
     "agenda": "ayyubid_dynasty",
-    "effects": {
-      "city_science": 1,
-      "city_faith": 1
-    },
-    "note": "House of Wisdom: +1 science and +1 faith in every city",
+    "note": "House of Wisdom: its bonuses for the last Great Prophet and for foreign cities of the faith are not modelled yet",
     "traits": [
       "religious_major_civ"
     ]
@@ -889,12 +831,10 @@
     "ability": "strength_is_in_unity",
     "agenda": "golden_age_georgia",
     "effects": {
-      "city_faith": 1,
-      "combat_strength": 2,
       "golden_dedication_era_score": 1,
       "same_religion_envoy_bonus": 1
     },
-    "note": "Strength is in Unity: +1 faith, +2 combat strength, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
+    "note": "Strength is in Unity: Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
     "traits": [
       "religious_major_civ"
     ]
@@ -941,11 +881,7 @@
     "leader": "Menelik II",
     "ability": "ark_of_the_covenant",
     "agenda": "lion_of_judah",
-    "effects": {
-      "city_faith": 1,
-      "combat_strength": 2
-    },
-    "note": "Ark of the Covenant: +1 faith and +2 combat strength",
+    "note": "Aksumite Legacy, and Council of Ministers: +4 combat strength on Hills",
     "traits": [
       "religious_major_civ"
     ]
@@ -1118,11 +1054,7 @@
     "leader": "Gandhi",
     "ability": "dharma",
     "agenda": "peacekeeper",
-    "effects": {
-      "city_faith": 1,
-      "city_food": 1
-    },
-    "note": "Dharma: +1 faith and +1 food in every city",
+    "note": "Dharma: its follower beliefs are not modelled yet; the Stepwell is",
     "traits": [
       "religious_major_civ"
     ]
@@ -1134,10 +1066,9 @@
     "effects": {
       "encampment_district_production_pct": 100,
       "holy_site_district_production_pct": 100,
-      "theater_square_district_production_pct": 100,
-      "combat_strength": 2
+      "theater_square_district_production_pct": 100
     },
-    "note": "Divine Wind: +100% production toward Encampment, Holy Site, and Theater Square districts; +2 combat strength",
+    "note": "Divine Wind: +100% production toward Encampment, Holy Site, and Theater Square districts; +5 combat strength on the coast and in shallow water",
     "traits": [
       "aggressive_military"
     ]
@@ -1235,11 +1166,7 @@
     "leader": "Jayavarman VII",
     "ability": "baray",
     "agenda": "temple_builder",
-    "effects": {
-      "city_food": 1,
-      "city_faith": 1
-    },
-    "note": "Baray: +1 food and +1 faith in every city",
+    "note": "Baray: its Aqueduct bonuses are not modelled yet; the Prasat is",
     "traits": [
       "religious_major_civ"
     ]
@@ -1308,11 +1235,7 @@
     "leader": "Wilfrid Laurier",
     "ability": "last_best_west",
     "agenda": "honest_broker",
-    "effects": {
-      "city_food": 1,
-      "city_gold": 1
-    },
-    "note": "Last Best West: +1 food and +1 gold in every city",
+    "note": "Last Best West: its Tundra bonuses are not modelled yet; the Ice Hockey Rink is",
     "traits": [
       "pursue_diplomatic_victory"
     ]
@@ -1360,11 +1283,7 @@
     "leader": "Pachacuti",
     "ability": "terrace_farms",
     "agenda": "qhapaq_nan",
-    "effects": {
-      "city_food": 1,
-      "city_production": 1
-    },
-    "note": "Terrace Farms: +1 food and +1 production in every city",
+    "note": "Terrace Farms: the Terrace Farm and the Qhapaq Nan are modelled; working Mountain tiles is not modelled yet",
     "traits": [
       "expansionist"
     ]
@@ -1386,11 +1305,7 @@
     "leader": "Lautaro",
     "ability": "malon",
     "agenda": "never_conquered",
-    "effects": {
-      "city_production": 1,
-      "combat_strength": 3
-    },
-    "note": "Malon: +1 production and +3 combat strength",
+    "note": "Swift Hawk: +10 combat strength against Free Cities and civilizations in a Golden Age",
     "traits": [
       "aggressive_military"
     ]
@@ -1412,11 +1327,7 @@
     "leader": "John Curtin",
     "ability": "outback_stations",
     "agenda": "citadel_of_civilisation",
-    "effects": {
-      "city_production": 1,
-      "city_food": 1
-    },
-    "note": "Outback Stations: +1 production and +1 food in every city",
+    "note": "Outback Stations: its appeal and war bonuses are not modelled yet; the Outback Station itself is",
     "traits": [
       "expansionist"
     ]
@@ -1426,11 +1337,7 @@
     "ability": "mana",
     "unique_unit": "toa",
     "agenda": "kaitiakitanga",
-    "effects": {
-      "city_culture": 1,
-      "city_food": 1
-    },
-    "note": "Mana: +1 culture and +1 food in every city",
+    "note": "Mana: units embark and cross Ocean from the first turn",
     "traits": [
       "cultural_major_civ"
     ]
@@ -1440,9 +1347,9 @@
     "ability": "enuma_anu_enlil",
     "agenda": "cradle_of_civilization",
     "effects": {
-      "city_science": 1
+      "science_pct": -50
     },
-    "note": "Enuma Anu Enlil: +1 science in every city",
+    "note": "Enuma Anu Enlil: a Eureka is the whole technology, and cities make 50% less Science. Ninu Ilu Sirum: the first district of each specialty brings its cheapest building, the first of any other kind an Envoy",
     "traits": [
       "science_major_civ"
     ],
@@ -1454,11 +1361,7 @@
     "leader": "Poundmaker",
     "ability": "nihithaw",
     "agenda": "iron_confederacy",
-    "effects": {
-      "city_food": 1,
-      "city_gold": 1
-    },
-    "note": "Nihithaw: +1 food and +1 gold in every city",
+    "note": "Nihithaw: its early Trade Route is not modelled yet; the Mekewap is",
     "traits": [
       "expansionist",
       "pursue_diplomatic_victory"
@@ -1482,11 +1385,7 @@
     "leader": "Gitarja",
     "ability": "great_nusantara",
     "agenda": "archipelagic_state",
-    "effects": {
-      "city_faith": 1,
-      "city_food": 1
-    },
-    "note": "Great Nusantara: +1 faith and +1 food in every city",
+    "note": "Great Nusantara: naval units can be bought with Faith; its Coast adjacency is not modelled yet",
     "traits": [
       "religious_major_civ"
     ]
