@@ -2121,8 +2121,14 @@ impl Game {
             || !self
                 .map
                 .get(pos)
-                .map(|tile| self.rules.is_water(tile))
+                .map(|tile| {
+                    self.rules.is_water(tile)
+                        && tile.wonder.as_deref() != Some("golden_gate_bridge")
+                })
                 .unwrap_or(false);
+        if !can_capture {
+            return;
+        }
         // Free Cities also carry `is_barbarian`; only the true barbarian
         // seat's takings belong on the raid ledger.
         let mover_is_barbarian =
@@ -3143,12 +3149,8 @@ impl Game {
         }
         let item = self.cities[&cid].queue[0].clone();
         let cost = self.item_cost_for_city(pid, cid, &item);
-        let percent =
-            if self.units[&uid].kind == "military_engineer" && self.players[pid].civ == "England" {
-                40.0
-            } else {
-                20.0
-            };
+        // District_BuildChargeProductions: 20 for every district and builder.
+        let percent = 20.0;
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
         {
             let engineer = self.units.get_mut(&uid).unwrap();
@@ -5403,9 +5405,9 @@ impl Game {
     }
 
     /// Faith price for a building unlocked by a Worship belief, Jesuit
-    /// Education, or Valletta. A host purchase menu takes precedence. On an
-    /// ordinary board, the latter two allow a different currency for a
-    /// building this city can produce. Worship has its own prerequisites.
+    /// Education, Valletta, or Mali. A host purchase menu takes precedence.
+    /// On an ordinary board, the latter three allow a different currency for
+    /// a building this city can produce. Worship has its own prerequisites.
     pub(crate) fn building_faith_purchase_cost(
         &self,
         pid: usize,
@@ -5423,6 +5425,9 @@ impl Game {
         };
         let valletta = self.grants_city_state_unique_bonus(pid, "Valletta")
             && matches!(district.as_str(), "city_center" | "encampment")
+            && self.can_produce(pid, cid, &item);
+        let mali = district == "commercial_hub"
+            && self.buys_commercial_buildings_with_faith(pid)
             && self.can_produce(pid, cid, &item);
         let religion = self.city_religion(city);
         let worship = religion.is_some_and(|religion| {
@@ -5454,7 +5459,7 @@ impl Game {
                 .requires
                 .iter()
                 .all(|required| self.city_has_building_family(city, *required));
-        if !valletta && !jesuit && !worship {
+        if !valletta && !mali && !jesuit && !worship {
             return None;
         }
         // The halved conversion existed only for the wall tiers above, which
@@ -5690,6 +5695,9 @@ impl Game {
         let u = self.own_unit_ref(pid, uid)?;
         if !self.unit_can_fortify(u) {
             return Err("only unembarked land military units can fortify".into());
+        }
+        if u.fortified {
+            return Err("unit is already fortified".into());
         }
         self.units.update_in_place(&uid, |mu| {
             mu.fortified = true;

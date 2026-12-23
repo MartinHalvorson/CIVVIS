@@ -38,14 +38,14 @@ def job(name, status="completed", conclusion="success"):
     return {"name": name, "status": status, "conclusion": conclusion}
 
 
-def workflow_jobs() -> dict:
-    """Each job of tests.yml and its text, comments stripped.
+def workflow_jobs(workflow: Path = WORKFLOW) -> dict:
+    """Each job of a workflow, tests.yml unless named, and its text, comments stripped.
 
     Read as text on purpose: a runner's Python has no YAML parser, and the
     stripping is what keeps a job named in a comment from counting.
     """
     lines = []
-    for line in WORKFLOW.read_text(encoding="utf-8").splitlines():
+    for line in workflow.read_text(encoding="utf-8").splitlines():
         head, _, _ = line.partition("#")
         if head.strip():
             lines.append(head.rstrip())
@@ -1075,16 +1075,11 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertTrue(lane and advisory)
         self.assertEqual(site, ["published-build"])
         self.assertEqual(advisory, ["control-mod"])
-        # The jobs started by `scope` are exactly the ones the verdict lets
-        # be skipped when the change needs no Rust.
-        started_by_scope = sorted(
-            name for name, body in jobs.items()
-            if re.search(r"(?m)^    needs: scope$", body))
-        self.assertEqual(started_by_scope, sorted(lane))
-        for name in lane:
-            with self.subTest(job=name):
-                self.assertIn(self.STARTED + "\n", jobs[name] + "\n")
-                self.assertEqual(len(re.findall(r"(?m)^    if:", jobs[name])), 1)
+        # The jobs that ask whether the change needs Rust are the compile
+        # jobs the verdict names, and `cargo-test`.
+        asking = sorted(name for name, body in jobs.items()
+                        if "uses: ./.github/actions/rust-gate-scope\n" in body)
+        self.assertEqual(asking, sorted([*lane, "cargo-test"]))
         # Whatever is left is discovered at run time and has to pass.
         self.assertEqual(
             sorted(set(jobs) - set(lane) - set(advisory) - set(site)),
@@ -1124,25 +1119,81 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
                       '          --event-base "$BASE_SHA" --event-head "$HEAD_SHA")"\n'
                       '        echo "merged_main=$base" >> "$GITHUB_OUTPUT"\n', action)
         # The site's job runs for every pull request the gate runs for, on
-        # its own: it waits on no job, so a slow `scope` never delays it.
+        # its own.
         site = workflow_jobs()["published-build"]
         self.assertNotRegex(site, r"(?m)^    needs:")
         self.assertIn("    if: github.event_name != 'pull_request' || "
                       "github.event.pull_request.changed_files > 0\n", site)
 
-    # What starts a Rust job: on a pull request `scope`'s answer, on a push
-    # nothing but the push. `!cancelled()` is there because a job whose
-    # needed job was skipped is skipped too unless its own condition calls a
-    # status function, and on a push `scope` is skipped.
-    STARTED = ("    if: ${{ !cancelled() && (github.event_name != 'pull_request' "
-               "|| needs.scope.outputs.rust_gate == 'true') }}")
+    def test_an_empty_claim_takes_no_runner(self):
+        """Every task opens a pull request with an empty commit. Of the 500
+        pull-request runs up to 2026-12-23T06:35Z, 163 were for one, and each
+        claim cost 7.8 runner-minutes checking `main` against itself (speed
+        4.0, collaboration-policy 2.6, rust-quality 0.7, overwrite-guard 0.6)
+        while finished work waited in the same queue.
 
-    def test_a_push_queues_the_rust_jobs_with_the_run(self):
-        """★ `scope` did nothing on a push and still waited for a runner,
-        with the three Rust jobs waiting behind it; `cargo-test` then
-        finished first and held its runner until they were done (5.7
-        runner-hours in five on 2026-12-13, tests.yml has the account). So a
-        push does not start it."""
+        Only `opened` is let off. `overwrite-guard` also starts on `edited`
+        and `ready_for_review`, whose payload can lag a push by seconds, and a
+        required check that was skipped counts as passed on `main`.
+        """
+        opened = "github.event.action != 'opened' || github.event.pull_request.changed_files > 0"
+        workflows = WORKFLOW.parent
+        for name, jobs in (("speed", ["paired-cost", "paired-cost-baseline"]),
+                           ("quality", ["rust-quality"]),
+                           ("overwrite-guard", ["overwrite-guard"])):
+            found = workflow_jobs(workflows / f"{name}.yml")
+            self.assertEqual(sorted(found), jobs)
+            for job_name in jobs:
+                with self.subTest(job=job_name):
+                    self.assertEqual(re.findall(r"(?m)^    if: (.*)$", found[job_name]), [opened])
+        # The ownership block is the whole point of a claim, so that is read.
+        policy = workflow_jobs(workflows / "collaboration-policy.yml")["collaboration-policy"]
+        self.assertNotRegex(policy, r"(?m)^    if:")
+        self.assertIn("      CLAIM_ONLY: ${{ github.event.action == 'opened' && "
+                      "github.event.pull_request.changed_files == 0 }}\n", policy)
+        steps = policy.split("      - ")[2:]
+        self.assertEqual(len(steps), 5)
+        for step in steps:
+            with self.subTest(step=step.splitlines()[0]):
+                self.assertEqual("env.CLAIM_ONLY != 'true'" in step, "check-pr" not in step)
+
+    def test_no_job_waits_for_another_to_join_the_queue(self):
+        """★ The three Rust jobs had `needs: scope`, so with runners short
+        they joined the queue one whole wait after `cargo-test`, which then
+        held a runner doing nothing until they were done: 26.1 runner-hours over
+        85 gates on 2026-12-23, and 17 gates out of time with their own tests
+        passed (tests.yml has the account)."""
+        for name, body in workflow_jobs().items():
+            with self.subTest(job=name):
+                self.assertNotRegex(body, r"(?m)^    needs:")
+                self.assertNotIn("needs.", re.sub(r"(?m)^\s*#.*$", "", body))
+
+    # Whether a step of a Rust job has anything to do.
+    NEEDS_RUST = "github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'"
+
+    def test_each_rust_job_asks_for_itself_and_every_later_step_heeds_it(self):
+        jobs = workflow_jobs()
+        gate = re.search(r"(?m)^    if: (.*)$", jobs["cargo-test"]).group(1)
+        asked = re.search(r"      - name: Decide whether .*?(?=^      (?:- |#))",
+                          jobs["cargo-test"], re.M | re.S).group(0)
+        for name in gate_arguments("--rust-lane"):
+            body = re.sub(r"(?m)^\s*#.*\n", "", jobs[name].rstrip() + "\n")
+            with self.subTest(job=name):
+                self.assertEqual(re.findall(r"(?m)^    if: (.*)$", body), [gate])
+                steps = re.split(r"(?m)^(?=      - )", body.split("    steps:\n", 1)[1])[1:]
+                self.assertEqual(steps[0], "      - uses: actions/checkout@v4\n")
+                # The question is put exactly as `cargo-test` puts it, and
+                # its failing is the job's.
+                self.assertEqual(steps[1], asked)
+                for step in steps[2:]:
+                    with self.subTest(step=step.splitlines()[0]):
+                        (condition,) = re.findall(r"(?m)^        if: (.*)$", step)
+                        if condition != "github.event_name != 'pull_request' && endsWith(github.sha, '0')":
+                            self.assertIn(self.NEEDS_RUST, condition)
+
+    def test_a_push_does_not_start_scope(self):
+        """Nothing reads its notice there, and a job with nothing to do
+        still waits for a runner."""
         jobs = workflow_jobs()
         self.assertIn("    if: github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0\n",
                       jobs["scope"])
@@ -1497,8 +1548,10 @@ class OneBuildForTheSmallerTests(unittest.TestCase):
         # They had a job of their own, which a failing integration test did
         # not stop. `!cancelled()` and not `always()`: a cancelled run stops.
         steps = self.steps()
-        self.assertEqual(steps[self.TOOLS][0], "${{ !cancelled() }}")
-        self.assertIsNone(steps[self.TESTS][0])
+        self.assertEqual(steps[self.TOOLS][0],
+                         "${{ !cancelled() && (github.event_name != 'pull_request' "
+                         "|| steps.scope.outputs.rust_gate == 'true') }}")
+        self.assertEqual(steps[self.TESTS][0], TheWorkflowKeepsTheBargain.NEEDS_RUST)
         order = list(steps)
         self.assertLess(order.index(self.TESTS), order.index(self.TOOLS))
 

@@ -1935,6 +1935,12 @@ played, and `docs/GENE_RANKING_EVIDENCE.md` lists it under *Removed from the
 code*. The same recipe retires the third-best version of a full family
 (*Versioning a gene*, step 6).
 
+**The big cut (2026-12-17).** Over that day and the next the pool went from
+1,258 genes to 828. 178 of the 194 in #8209 and the 93 in #8236 had gained no
+wins, pooled over the last 33 published 10,000-game batches, and no seat
+played the 115 in #8247; the other 28 went in smaller changes. Tournaments
+marks it on the chart of the default genome.
+
 ## A Δ of exactly zero is a gene that never fired, not a null
 
 A now-retired host-only gene (2026-08-20) first screened

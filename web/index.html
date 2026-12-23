@@ -73,6 +73,29 @@
       window.CIVVIS_LEAN_FX = why;
       if (why && why !== "full") document.documentElement.classList.add("lean-fx");
     }
+    // A phone (operator 2026-12-22: "sometimes civvis.ai runs on a phone ...
+    // with limited screen real estate, maybe we want to sometimes hide some
+    // menus?"): worked by a finger, on a screen whose short side is a phone's.
+    // The screen is asked and not the window, so a phone is one either way up
+    // and inside a split page's frames, and a small window on a desk is not.
+    // `html.phone` is that device: buttons a finger can hit, and the map drawn
+    // at two pixels to a point (`renderedDpr` in app.js). `html.phone-stage`
+    // is the simulator's own page on it, which opens on the map with its
+    // panels put away ("a phone opens on the map", app_standings.js): not a
+    // debugger's page, and not a frame of one, which arrange themselves.
+    {
+      let phone = false;
+      try {
+        phone = Math.min(screen.width, screen.height) <= 500 &&
+          matchMedia("(pointer: coarse)").matches;
+      } catch (_) {}
+      const mode = window.CIVVIS_PAGE_MODE;
+      window.CIVVIS_PHONE = phone;
+      window.CIVVIS_PHONE_STAGE = phone && window.parent === window &&
+        (!mode || mode === "watch") && query.get("display") !== "dedicated";
+      document.documentElement.classList.toggle("phone", phone);
+      document.documentElement.classList.toggle("phone-stage", window.CIVVIS_PHONE_STAGE);
+    }
     if (window.CIVVIS_PUBLISHED_SITE) {
       document.addEventListener("DOMContentLoaded", () => {
         const links = document.getElementById("headlinks");
@@ -6820,6 +6843,141 @@
     body.civ6-frame #lens-picker { bottom: 208px; width: min(270px, calc(100% - 24px)); }
     #combat-forecast { bottom: 166px; }
   }
+
+  /* ------------------------------------------------ a phone opens on the map
+     `html.phone` and `html.phone-stage` are set by the head script, which says
+     what each is. Measured 2026-12-22 on the page as it was, at 390 by 844: the
+     standings and the tracker covered the top 340px of 844, on its side the
+     deck and the panels left the map a third of the screen, and none of the
+     hundred controls in sight was 44px both ways, the least a finger hits
+     reliably. So the world has the whole screen. One strip over it says the
+     turn and who leads, and holds Pause; one bar under it opens the deck, or
+     one of the three panels, which rises over the map and does not resize it. */
+  #phonebar, .phone-button { display: none; }
+  /* A finger pinches to zoom, and the tag covered half of the bar. */
+  html.phone #zin, html.phone #zout, html.phone #buildmark { display: none; }
+  html.phone #zoomctl button, html.phone #skynav button { min-width: 44px; height: 44px; }
+  html.phone #zoomctl-main > button, html.phone #spin-wrap { flex: 0 0 44px; }
+  html.phone #spin-wrap { width: 44px; height: 44px; }
+
+  html.phone-stage body:not(.playing-solo) {
+    display: block;
+    --phone-top: max(6px, env(safe-area-inset-top)); --phone-bottom: max(6px, env(safe-area-inset-bottom));
+    --phone-left: max(6px, env(safe-area-inset-left)); --phone-right: max(6px, env(safe-area-inset-right));
+    --phone-strip: 46px; --phone-dock: 62px;
+  }
+  html.phone-stage body:not(.playing-solo) #maparea {
+    height: 100%; --phone-dock: max(62px, var(--panel-control-height, 62px));
+  }
+  html.phone-stage body:not(.playing-solo) #phonebar {
+    position: absolute; z-index: 14; top: var(--phone-top); left: var(--phone-left); right: var(--phone-right);
+    display: flex; height: var(--phone-strip); overflow: hidden;
+    border: 1px solid #41484c; border-radius: 13px; background: #090b0de8; box-shadow: 0 12px 26px #0006;
+  }
+  #phonebar button { height: 100%; margin: 0; border: 0; border-radius: 0; background: transparent; }
+  #phone-standing {
+    flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    color: var(--text); font: 700 var(--type-body)/1 var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  #phone-turn { flex: 0 0 auto; color: var(--gold-bright); }
+  #phone-leader-mark { flex: 0 0 11px; height: 11px; margin-left: 6px; border: 1px solid #ffffff80; border-radius: 50%; }
+  #phone-leader { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #phone-odds, #phone-odds-word { flex: 0 0 auto; margin-left: -3px; }
+  #phone-odds:empty, #phone-odds:empty + #phone-odds-word { display: none; }
+  @media (max-width: 359px) { #phone-odds-word { display: none; } }
+  #phone-pause { flex: 0 0 56px; padding: 0; border-left: 1px solid #ffffff14; font-size: 18px; }
+  #phone-pause[hidden] { display: none; }
+
+  html.phone-stage body:not(.playing-solo) #maparea #map-controls-dock {
+    left: var(--phone-left); right: var(--phone-right); bottom: var(--phone-bottom);
+  }
+  html.phone-stage body:not(.playing-solo) #zoomctl { width: 100%; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main { width: 100%; gap: 0; padding: 4px; }
+  html.phone-stage body:not(.playing-solo) #zoomctl :is(#mapareaset, #collapsepause, .overlay-close) { display: none; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main > button,
+  html.phone-stage body:not(.playing-solo) #spin-wrap { flex: 1 1 44px; min-width: 44px; width: auto; height: 52px; }
+  html.phone-stage body:not(.playing-solo) #spin { width: 100%; height: 100%; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main > .phone-button { display: block; }
+  /* Each button is its picture over its name. */
+  html.phone-stage body:not(.playing-solo) #zoomctl-main button { position: relative; padding-bottom: 15px; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main [data-phone-label]::after {
+    content: attr(data-phone-label); position: absolute; inset: auto 0 5px; width: auto; height: auto; margin: 0;
+    border-radius: 0; background: none; color: #b8c7c0;
+    font: 700 var(--type-label)/1 var(--font-ui); text-align: center; letter-spacing: 0;
+  }
+  .phone-button svg {
+    display: block; width: 21px; height: 21px; margin: 0 auto;
+    fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+  }
+  html.phone-stage body:not(.playing-solo) #compass::before { inset: 4px auto auto 50%; width: 27px; height: 27px; margin-left: -13.5px; }
+  html.phone-stage body:not(.playing-solo) #compass-needle,
+  html.phone-stage body:not(.playing-solo) #spin-globe { top: 18px; }
+  html.phone-stage body:not(.playing-solo) #paneltoggle { font-size: 0; }
+  html.phone-stage body:not(.playing-solo) #paneltoggle::before { content: "☰"; font-size: 20px; line-height: 1; }
+  html.phone-stage body:not(.playing-solo):not(.sidebar-hidden) #paneltoggle::before { content: "✕"; }
+  /* The button whose panel is up is the one that puts it away again. */
+  html.phone-stage #zoomctl .phone-button[aria-expanded="true"],
+  html.phone-stage body:not(.sidebar-hidden, .playing-solo) #zoomctl #paneltoggle { color: #fff6dc; background: #4b422699; border-radius: 9px; }
+
+  /* A panel, up. */
+  html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) {
+    z-index: 13; top: auto; left: var(--phone-left); right: var(--phone-right);
+    bottom: calc(var(--phone-bottom) + var(--phone-dock) + 6px);
+    max-height: calc(100% - var(--phone-top) - var(--phone-strip) - var(--phone-dock) - var(--phone-bottom) - 12px);
+    animation: phone-sheet .18s ease-out;
+  }
+  html.phone-stage body:not(.playing-solo) #maparea .minimap-frame { margin-inline: auto; }
+  html.phone-stage body:not(.playing-solo) #maparea .widget-drag-handle::before,
+  html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud) .hud-fold { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea .minimap-swap { min-height: 44px; padding: 0 12px; font-size: var(--type-small); }
+  /* The strip says the turn, and the deck holds the speed and the setup, so
+     the standings have the width the turn box takes elsewhere. Their rows are
+     a finger tall. */
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud {
+    grid-template-columns: minmax(0, 1fr); --hud-row-height: 44px; --hud-close-gutter: 4px;
+  }
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore) { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud > .player-standings { grid-column: 1; }
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud .watch-as-link { height: calc(var(--hud-row-height) - 6px); }
+  /* Every road at once, in as many columns as its own fitter picks. */
+  html.phone-stage body:not(.playing-solo) #maparea #victoryhud { height: 264px; }
+  html.phone-stage body:not(.playing-solo) #maparea #victoryhud .hud-rail { overflow: hidden auto; }
+  html.phone-stage body:not(.playing-solo) #maparea #victoryhud .victory-ribbon {
+    width: 100%; min-height: 100%; grid-template-columns: repeat(var(--vt-columns, 3), minmax(0, 1fr));
+    grid-template-rows: none; grid-auto-rows: minmax(0, 1fr);
+  }
+  html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) > :is(.overlay-close, .widget-resize-handle) { display: none; }
+  @keyframes phone-sheet { from { transform: translateY(24px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) { animation: none; }
+  }
+
+  /* The deck lies over the map between the strip and the bar, either way up. */
+  html.phone-stage body:not(.playing-solo) #side,
+  html.phone-stage body:not(.playing-solo) #side.sidebar-width-custom {
+    position: fixed; width: min(420px, calc(100% - var(--phone-left) - var(--phone-right))); min-width: 0; flex-basis: auto;
+    inset: calc(var(--phone-top) + var(--phone-strip) + 6px) auto calc(var(--phone-bottom) + var(--phone-dock) + 6px) var(--phone-left);
+    height: auto; max-height: none; border: 1px solid #40584f; border-radius: 16px;
+  }
+  html.phone-stage body.sidebar-hidden:not(.playing-solo) #side { transform: translateX(calc(-100% - 60px)); opacity: 0; visibility: hidden; }
+  html.phone-stage #side-resize-handle { display: none; }
+  html.phone-stage #side :is(button, summary, select, input:not([type="checkbox"], [type="radio"], [type="range"])) { min-height: 44px; }
+  html.phone #winner :is(button, select) { min-height: 44px; }
+  /* Safari zooms the page in on a field whose words are smaller than this. */
+  html.phone :is(#side, #winner) :is(select, input:not([type="checkbox"], [type="radio"], [type="range"])) { font-size: 16px; }
+  /* The bar under the map shows and hides these, one at a time. */
+  html.phone-stage .overlay-menu > summary > input:not([data-overlay="lenses"]) { display: none; }
+
+  /* On its side a phone is wide and short: neither bar needs all of it. */
+  @media (orientation: landscape) {
+    html.phone-stage body:not(.playing-solo) #phonebar { right: auto; width: min(380px, 52%); }
+    html.phone-stage body:not(.playing-solo) #maparea #map-controls-dock { right: auto; width: min(420px, 60%); }
+    /* The ground beside the bar is the chart's, and six rows fit above it. */
+    html.phone-stage body:not(.playing-solo) #maparea .minimap-frame { margin-right: 0; bottom: var(--phone-bottom); }
+    html.phone-stage body:not(.playing-solo) #maparea #playerhud { --hud-row-height: 34px; }
+    /* The result card is taller than the screen: it scrolls inside itself. */
+    html.phone-stage #winner:not(:has(.game-stats)) { top: 50%; max-height: calc(100% - 12px); padding-block: 8px; overflow-y: auto; }
+  }
 </style>
 <script>
   // Read this before the replacement document can paint. The old page writes
@@ -6955,6 +7113,12 @@
   <div id="site-pick" role="status" hidden><span id="site-pick-text"></span><button type="button" id="site-pick-cancel">Back to the city</button></div>
   <div id="map-hint" role="status" hidden></div>
   <div id="combat-forecast" aria-live="polite" hidden></div>
+  <div id="phonebar">
+    <button id="phone-standing" type="button" data-phone-sheet="players" aria-controls="playerhud" aria-expanded="false" title="Player standings">
+      <span id="phone-turn"></span><i id="phone-leader-mark" aria-hidden="true"></i><span id="phone-leader"></span><span id="phone-odds"></span><span id="phone-odds-word">to win</span>
+    </button>
+    <button id="phone-pause" type="button" aria-label="Pause simulation">⏸</button>
+  </div>
   <div id="map-controls-dock">
     <!-- Primary row: collapse the deck, set the map area, face north, zoom in,
          zoom out, let the world turn, and dismiss. The spin sits past the zoom
@@ -6965,16 +7129,19 @@
          to offer. -->
     <div id="zoomctl">
       <div id="zoomctl-main">
-        <button id="paneltoggle" class="icon" title="Hide command deck" aria-label="Hide command deck">&lt;</button>
+        <button id="paneltoggle" class="icon" data-phone-label="Menu" title="Hide command deck" aria-label="Hide command deck">&lt;</button>
         <button id="collapsepause" hidden title="Pause simulation" aria-label="Pause simulation">⏸</button>
+        <button class="phone-button" type="button" data-phone-sheet="players" data-phone-label="Standings" aria-controls="playerhud" aria-expanded="false" aria-label="Player standings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h10M3 15h6"/></svg></button>
+        <button class="phone-button" type="button" data-phone-sheet="victory" data-phone-label="Victory" aria-controls="victoryhud" aria-expanded="false" aria-label="Victory tracker"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3h8v5a4 4 0 0 1-8 0zM6 4H3v1a3 3 0 0 0 3 3M14 4h3v1a3 3 0 0 1-3 3M10 12v4M7 17h6"/></svg></button>
+        <button class="phone-button" type="button" data-phone-sheet="minimap" data-phone-label="Minimap" aria-expanded="false" aria-label="World minimap"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5l5-2 4 2 5-2v12l-5 2-4-2-5 2zM8 3v12M12 5v12"/></svg></button>
         <button id="mapareaset" type="button" aria-pressed="false" title="Set map area — drag the four edges" aria-label="Set map area">⛶</button>
-        <button id="compass" type="button" title="Face north" aria-label="Face north"><span id="compass-needle"></span></button>
+        <button id="compass" type="button" data-phone-label="North" title="Face north" aria-label="Face north"><span id="compass-needle"></span></button>
         <button id="lenspicker-toggle" type="button" aria-expanded="false" aria-controls="lens-picker"
           title="Map lenses" aria-label="Map lenses">◎</button>
         <button id="zin" title="Zoom in" aria-label="Zoom in">＋</button>
         <button id="zout" title="Zoom out" aria-label="Zoom out">−</button>
         <div id="spin-wrap">
-          <button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn"><span id="spin-globe"></span></button>
+          <button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn" data-phone-label="Spin"><span id="spin-globe"></span></button>
           <div id="spin-speed" role="group" aria-label="How fast the world turns">
             <input id="spin-speed-bar" type="range" min="0" max="20" step="1" value="0"
               aria-label="World turning speed">
@@ -8012,6 +8179,7 @@
               <select id="renderresolution" aria-label="Map render resolution"
                       title="Changes map and minimap sharpness; does not change simulation speed">
                 <option value="native" selected>Native · this display</option>
+                <option value="2x">2x · a phone's default</option>
                 <option value="4320">8K · 4320p</option>
                 <option value="2160">4K UHD · 2160p</option>
                 <option value="1440">QHD · 1440p</option>
@@ -8020,7 +8188,7 @@
                 <option value="480">SD · 480p</option>
               </select>
             </div>
-            <div class="small render-resolution-help">A resolution is the picture's height; its width follows the window's shape. Choices above this display's own pixels render at native.</div>
+            <div class="small render-resolution-help">A resolution is the picture's height; its width follows the window's shape. Choices above this display's own pixels render at native. 2x draws two pixels to a point, however tall the picture.</div>
             <div class="performance-stats" id="performance-stats" aria-label="Viewer performance statistics">
               <div class="performance-stat-row"><span class="performance-stat-name">Canvas</span><output class="performance-stat-value" id="performance-canvas-value">Sampling…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>

@@ -3,7 +3,7 @@
 use super::*;
 
 impl BasicAi {
-    fn exposed_to_eruption(g: &Game, pos: Pos) -> bool {
+    pub(super) fn exposed_to_eruption(g: &Game, pos: Pos) -> bool {
         g.nbrs(pos).into_iter().any(|p| {
             g.host_observed.contains(&p)
                 && g.map.get(p).is_some_and(|tile| g.rules.is_volcano(tile))

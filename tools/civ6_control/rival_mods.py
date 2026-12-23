@@ -239,7 +239,8 @@ def parse_names(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
 
 
 def parse_opponents(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
-    """`parse_names`, which also takes our own mod: `civvis-ai-fix`.
+    """`parse_names`, which also takes our own mod: `civvis-ai-fix`, or
+    `civvis-ai-fix-trial` for this checkout's build before it is published.
 
     Operator 2026-12-22, verbatim: "Let's run single player games using the new
     mod. As in - use our typical computer control process to play as the "Human"
@@ -251,12 +252,13 @@ def parse_opponents(raw: "str | list[str] | tuple[str, ...] | None") -> list[str
         return []
     parts = raw.split(",") if isinstance(raw, str) else list(raw)
     names = {str(part).strip() for part in parts if str(part).strip()}
-    if OWN_NAME not in names:
-        return parse_names(sorted(names))
-    others = parse_names(sorted(names - {OWN_NAME}))
-    if others:
-        raise ValueError(f"{OWN_NAME} plays alone, not beside {', '.join(others)}")
-    return [OWN_NAME]
+    ours = sorted(names & {OWN_NAME, TRIAL_NAME})
+    others = parse_names(sorted(names.difference(ours)))
+    if not ours:
+        return others
+    if len(ours) + len(others) > 1:
+        raise ValueError(f"{ours[0]} plays alone, not beside {', '.join(ours[1:] + others)}")
+    return ours
 
 
 def home() -> Path:
@@ -281,7 +283,7 @@ def content_digest(root: Path) -> str:
 
 def problem(name: str) -> str | None:
     """Why `name` cannot be installed from this host, or None when it can."""
-    if name == OWN_NAME:
+    if name in (OWN_NAME, TRIAL_NAME):
         return None  # Steam's copy, or this checkout's build (`sync`).
     mod = REGISTRY[name]
     root = source_dir(name)

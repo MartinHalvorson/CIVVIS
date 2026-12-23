@@ -149,13 +149,14 @@
   "England": {
     "leader": "Victoria",
     "ability": "workshop_of_the_world",
-    "note": "Workshop of the World: +20% production toward buildings, and +1 gold in every city",
+    "note": "Workshop of the World: +20% production toward Industrial Zone buildings, powered buildings pay 4 more of each yield Power adds, +2 Iron and Coal a source, Military Engineers twice as fast and with 2 more charges, and +1 gold in every city",
     "agenda": "sun_never_sets",
     "traits": [
       "expansionist"
     ],
     "effects": {
-      "building_production_pct": 20,
+      "industrial_zone_building_production_pct": 20,
+      "military_engineer_production_pct": 100,
       "city_gold": 1
     }
   },
@@ -1440,9 +1441,9 @@
     "ability": "enuma_anu_enlil",
     "agenda": "cradle_of_civilization",
     "effects": {
-      "city_science": 1
+      "science_pct": -50
     },
-    "note": "Enuma Anu Enlil: +1 science in every city",
+    "note": "Enuma Anu Enlil: a Eureka is the whole technology, and cities make 50% less Science. Ninu Ilu Sirum: the first district of each specialty brings its cheapest building, the first of any other kind an Envoy",
     "traits": [
       "science_major_civ"
     ],

@@ -1,0 +1,306 @@
+use super::*;
+
+/// A capital and, `apart` tiles east of it, a second city, all on dry grass
+/// of one continent, played by `civ`.
+fn two_cities(civ: &str, apart: i32) -> (Game, u32, u32) {
+    let mut g = Game::new_full(1, 40, 24, 86_941, 100, 0, false);
+    for unit in g.player_unit_ids(0) {
+        g.remove_unit(unit);
+    }
+    let grass: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in grass {
+        let mut tile = crate::world::Tile::new(pos);
+        tile.terrain = crate::name!("grassland");
+        tile.continent = Some(1);
+        *g.map.tiles.get_mut(&pos).unwrap() = tile;
+    }
+    let home = (8, 12);
+    let capital = g.found_city_for(0, home, None);
+    let away = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&pos| pos.1 == home.1 && pos.0 > home.0 && g.wdist(home, pos) == apart)
+        .unwrap();
+    let second = g.found_city_for(0, away, None);
+    g.players[0].civ = civ.to_string();
+    (g, capital, second)
+}
+
+fn led_by(g: &mut Game, leader: &str) {
+    Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_leader_types)
+        .insert(0, leader.to_string());
+}
+
+fn percent(g: &Game, row: LeaderYields, cid: u32) -> Yields {
+    let mut pct = Yields::default();
+    g.add_leader_yield_pct(row, &g.cities[&cid], &mut pct);
+    pct
+}
+
+fn flat(g: &Game, row: LeaderYields, cid: u32) -> Yields {
+    let mut ys = Yields::default();
+    g.add_leader_yields(row, &g.cities[&cid], &mut ys);
+    ys
+}
+
+fn all_six(amount: f64) -> Yields {
+    Yields {
+        food: amount,
+        production: amount,
+        gold: amount,
+        science: amount,
+        culture: amount,
+        faith: amount,
+    }
+}
+
+fn appoint(g: &mut Game, cid: u32, promotions: &[&str]) {
+    g.turn = 50;
+    g.players[0].governor_roster.insert(
+        "pingala".to_string(),
+        GovernorState {
+            city: Some(cid),
+            assigned_turn: 1,
+            disabled_until: 0,
+            promotions: promotions.iter().map(|name| name.to_string()).collect(),
+        },
+    );
+}
+
+/// `district` finished on the city's tile `slot` places round from the centre.
+fn build(g: &mut Game, cid: u32, district: &str, slot: usize) -> Pos {
+    let pos = g.nbrs(g.cities[&cid].pos)[slot];
+    let name = Name::new(district);
+    let tile = g.map.tiles.get_mut(&pos).unwrap();
+    tile.owner_city = Some(cid);
+    tile.district = Some(name);
+    let city = g.cities.get_mut(&cid).unwrap();
+    if !city.owned_tiles.contains(&pos) {
+        city.owned_tiles.push(pos);
+    }
+    city.districts.insert(name, pos);
+    pos
+}
+
+#[test]
+fn maya_cities_gain_within_six_tiles_of_the_capital_and_lose_beyond() {
+    let (g, capital, near) = two_cities("Maya", 6);
+    assert_eq!(percent(&g, LeaderYields::Maya, near), all_six(10.0));
+    assert_eq!(percent(&g, LeaderYields::Maya, capital), all_six(0.0));
+    let (g, _, far) = two_cities("Maya", 7);
+    assert_eq!(percent(&g, LeaderYields::Maya, far), all_six(-15.0));
+}
+
+#[test]
+fn nzinga_pays_the_capitals_continent_and_mvemba_pays_nothing() {
+    let (mut g, capital, second) = two_cities("Kongo", 6);
+    let mvemba = g.city_yields(capital);
+    led_by(&mut g, "LEADER_NZINGA_MBANDE");
+    assert_eq!(percent(&g, LeaderYields::Nzinga, second), all_six(10.0));
+    // Through the whole sum: a tenth of the city's base on every yield.
+    let nzinga = g.city_yields(capital);
+    assert!(mvemba.food > 0.0 && mvemba.production > 0.0);
+    assert!((nzinga.food - 1.1 * mvemba.food).abs() < 1e-9);
+    assert!(nzinga.production > mvemba.production && nzinga.science > mvemba.science);
+
+    let away = g.cities[&second].pos;
+    g.map.tiles.get_mut(&away).unwrap().continent = Some(2);
+    assert_eq!(percent(&g, LeaderYields::Nzinga, second), all_six(-15.0));
+    assert_eq!(percent(&g, LeaderYields::Nzinga, capital), all_six(10.0));
+}
+
+#[test]
+fn a_mapuche_governor_pays_more_in_a_city_another_player_founded() {
+    let (mut g, _, second) = two_cities("Mapuche", 6);
+    assert_eq!(percent(&g, LeaderYields::Mapuche, second), all_six(0.0));
+    appoint(&mut g, second, &[]);
+    let paid = percent(&g, LeaderYields::Mapuche, second);
+    assert_eq!(
+        (paid.production, paid.culture, paid.science),
+        (5.0, 5.0, 0.0)
+    );
+    g.cities.get_mut(&second).unwrap().original_owner = 7;
+    let paid = percent(&g, LeaderYields::Mapuche, second);
+    assert_eq!((paid.production, paid.culture), (15.0, 15.0));
+    // On the way, a Governor pays nothing yet.
+    g.players[0]
+        .governor_roster
+        .get_mut("pingala")
+        .unwrap()
+        .assigned_turn = g.turn;
+    assert_eq!(percent(&g, LeaderYields::Mapuche, second), all_six(0.0));
+}
+
+#[test]
+fn seondeok_pays_three_percent_a_title_and_sejong_does_not() {
+    let (mut g, _, second) = two_cities("Korea", 6);
+    appoint(&mut g, second, &["researcher", "connoisseur"]);
+    let paid = percent(&g, LeaderYields::Seondeok, second);
+    assert_eq!(
+        (paid.science, paid.culture, paid.production),
+        (9.0, 9.0, 0.0)
+    );
+    let row = LeaderYields::of_civ("Korea").unwrap();
+    assert_eq!(g.leader_yields(0, row), Some(LeaderYields::Seondeok));
+    led_by(&mut g, "LEADER_SEJONG");
+    assert_eq!(g.leader_yields(0, row), None);
+}
+
+#[test]
+fn only_the_magnificent_suleiman_is_paid_for_a_golden_age() {
+    let (mut g, capital, _) = two_cities("Ottomans", 6);
+    let row = LeaderYields::of_civ("Ottomans").unwrap();
+    assert_eq!(g.leader_yields(0, row), None);
+    led_by(&mut g, "LEADER_SULEIMAN_ALT");
+    assert_eq!(g.leader_yields(0, row), Some(LeaderYields::Suleiman));
+    assert_eq!(percent(&g, row, capital), all_six(0.0));
+    g.players[0].age = "golden".to_string();
+    let paid = percent(&g, row, capital);
+    assert_eq!(
+        (paid.science, paid.culture, paid.production),
+        (15.0, 15.0, 0.0)
+    );
+}
+
+#[test]
+fn khmer_citizens_pray_beside_an_aqueduct_and_eat_the_holy_sites_adjacency() {
+    let (mut g, capital, _) = two_cities("Khmer", 6);
+    g.cities.get_mut(&capital).unwrap().pop = 7;
+    assert_eq!(flat(&g, LeaderYields::Khmer, capital), all_six(0.0));
+    build(&mut g, capital, "aqueduct", 0);
+    assert_eq!(flat(&g, LeaderYields::Khmer, capital).faith, 7.0);
+    let site = build(&mut g, capital, "holy_site", 3);
+    for pos in g.nbrs(site) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        if tile.district.is_none() && pos != g.cities[&capital].pos {
+            tile.terrain = crate::name!("mountain");
+        }
+    }
+    let faith = g.district_yields(crate::name!("holy_site"), site).faith;
+    assert!(faith >= 3.0, "the fixture's mountains pay {faith}");
+    let paid = flat(&g, LeaderYields::Khmer, capital);
+    assert_eq!((paid.food, paid.faith, paid.culture), (faith, 7.0, 0.0));
+    // Theodora is paid the same adjacency as Culture.
+    let paid = flat(&g, LeaderYields::Theodora, capital);
+    assert_eq!((paid.culture, paid.food, paid.faith), (faith, 0.0, 0.0));
+}
+
+#[test]
+fn three_improved_stone_pay_ethiopia_nine_faith() {
+    let (mut g, capital, _) = two_cities("Ethiopia", 6);
+    let center = g.cities[&capital].pos;
+    let ring = g.nbrs(center);
+    let improve = |g: &mut Game, slot: usize, resource: &str, improvement: Option<&str>| {
+        let tile = g.map.tiles.get_mut(&ring[slot]).unwrap();
+        tile.owner_city = Some(capital);
+        tile.resource = Some(Name::new(resource));
+        tile.improvement = improvement.map(Name::new);
+        let owned = &mut g.cities.get_mut(&capital).unwrap().owned_tiles;
+        if !owned.contains(&ring[slot]) {
+            owned.push(ring[slot]);
+        }
+    };
+    for slot in 0..3 {
+        improve(&mut g, slot, "stone", Some("quarry"));
+    }
+    assert_eq!(flat(&g, LeaderYields::Ethiopia, capital).faith, 9.0);
+    improve(&mut g, 3, "wheat", Some("farm"));
+    improve(&mut g, 4, "wheat", None);
+    g.map.tiles.get_mut(&center).unwrap().resource = Some(crate::name!("iron"));
+    assert_eq!(flat(&g, LeaderYields::Ethiopia, capital).faith, 10.0);
+    g.map.tiles.get_mut(&ring[0]).unwrap().pillaged = true;
+    assert_eq!(flat(&g, LeaderYields::Ethiopia, capital).faith, 5.0);
+}
+
+#[test]
+fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
+    let (mut g, capital, _) = two_cities("Ethiopia", 6);
+    let center = g.cities[&capital].pos;
+    let flat_ground = g.city_yields(capital);
+    let row = LeaderYields::Ethiopia;
+    assert_eq!(
+        g.faith_to_science_and_culture(row, &g.cities[&capital], 20.0),
+        0.0
+    );
+    g.map.tiles.get_mut(&center).unwrap().hills = true;
+    assert_eq!(
+        g.faith_to_science_and_culture(row, &g.cities[&capital], 20.0),
+        3.0
+    );
+    let on_hills = g.city_yields(capital);
+    assert!(on_hills.faith > 0.0);
+    assert!(on_hills.science > flat_ground.science && on_hills.culture > flat_ground.culture);
+}
+
+#[test]
+fn yongle_pays_by_the_citizen_from_ten() {
+    let (mut g, capital, _) = two_cities("China", 6);
+    g.cities.get_mut(&capital).unwrap().pop = 9;
+    assert_eq!(flat(&g, LeaderYields::Yongle, capital), all_six(0.0));
+    g.cities.get_mut(&capital).unwrap().pop = 10;
+    let paid = flat(&g, LeaderYields::Yongle, capital);
+    assert_eq!((paid.science, paid.culture, paid.gold), (10.0, 10.0, 20.0));
+    let row = LeaderYields::of_civ("China").unwrap();
+    assert_eq!(g.leader_yields(0, row), None, "Qin is China's default");
+    led_by(&mut g, "LEADER_YONGLE");
+    assert_eq!(g.leader_yields(0, row), Some(LeaderYields::Yongle));
+}
+
+/// `VIETNAM_*_FOREST_CULTURE` and its siblings are all Amount 1; the host paid
+/// one a building on turn 203 too.
+#[test]
+fn a_vietnamese_building_in_the_woods_pays_one_culture_in_every_era() {
+    let (mut g, capital, _) = two_cities("Vietnam", 6);
+    let campus = build(&mut g, capital, "campus", 0);
+    let bare = {
+        let mut ys = Yields::default();
+        g.add_building_yields(&g.cities[&capital], &mut ys);
+        ys
+    };
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .push(crate::name!("library"));
+    let open = {
+        let mut ys = Yields::default();
+        g.add_building_yields(&g.cities[&capital], &mut ys);
+        ys
+    };
+    assert!(open.science > bare.science);
+    g.map.tiles.get_mut(&campus).unwrap().feature = Some(crate::name!("forest"));
+    for era in [0, 2, 4, 7] {
+        g.world_era = era;
+        let mut ys = Yields::default();
+        g.add_building_yields(&g.cities[&capital], &mut ys);
+        assert_eq!(ys.culture, open.culture + 1.0, "world era {era}");
+    }
+}
+
+#[test]
+fn the_age_of_steam_pays_a_tenth_for_each_step_of_industry() {
+    let (mut g, capital, _) = two_cities("England", 6);
+    let row = LeaderYields::AgeOfSteam;
+    assert!(
+        g.leader_yields(0, row).is_none(),
+        "a simulated England is led by the other Victoria"
+    );
+    led_by(&mut g, "LEADER_VICTORIA_ALT");
+    assert!(g.leader_yields(0, row).is_some());
+    build(&mut g, capital, "industrial_zone", 0);
+    for (building, expected) in [
+        ("workshop", 10.0),
+        ("factory", 20.0),
+        ("oil_power_plant", 30.0),
+    ] {
+        g.cities
+            .get_mut(&capital)
+            .unwrap()
+            .buildings
+            .push(Name::new(building));
+        let paid = percent(&g, row, capital);
+        assert_eq!((paid.production, paid.total()), (expected, expected));
+    }
+}

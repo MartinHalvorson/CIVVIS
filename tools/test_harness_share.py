@@ -1216,17 +1216,16 @@ class TheGate(unittest.TestCase):
                 continue
             self.assertIn(f"--rust-lane {name} ", gate)
             text = self.jobs[name]
-            self.assertIn("    needs: scope\n", text)
-            # When the job runs is what the other compile jobs say, to the
-            # letter, and when it runs its share is built: no step of it
-            # that the verdict rests on has a condition of its own.
-            self.assertIn(
-                "    if: ${{ !cancelled() && (github.event_name != 'pull_request' "
-                "|| needs.scope.outputs.rust_gate == 'true') }}\n", text)
-            self.assertEqual(text.count("    if: ${{"), 1)
-            (step,) = [step for step in text.split("\n      - ")
-                       if "python3 tools/harness_share.py " in step]
-            self.assertNotIn("if:", step)
+            # The share is built whenever the change needs Rust, on the
+            # condition `cargo-test` builds its own on and no other.
+            conditions = []
+            for body in (gate, text):
+                (step,) = [step for step in body.split("\n      - ")
+                           if "run: python3 tools/harness_share.py " in step]
+                conditions.append(re.findall(r"(?m)^        if: (.*)$", step))
+            self.assertEqual(conditions[1], [
+                "github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'"])
+            self.assertEqual(conditions[0], conditions[1])
             self.assertNotIn("continue-on-error", text)
             self.assertNotIn("|| true", text)
 
