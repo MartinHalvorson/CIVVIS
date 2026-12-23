@@ -739,6 +739,27 @@ Every other class keeps its opening pick: `bhasa` (writer), `confucius`
 the change — and there is no tie-break available that would preserve them
 without inventing a rule Firaxis does not ship.
 
+### What a used one leaves behind, on a live board (2026-12-22)
+
+The host's state export names the people on offer and the ones still on the
+map, so one who has been activated is in neither, and a rebuilt board had
+forgotten what they gave. Nubia used Einstein on turn 109 of
+`civvis-t11-20261222T205532Z`; on turn 177 the model was 4 Science short in
+each city with a Research Lab, before that city's percentages. Of the 65
+longest games to that day, 23 had used somebody with a lasting bonus: Hypatia
+and Omar Khayyam (Libraries), Newton and Darwin (Universities), Einstein,
+Schrodinger and Sagan (Research Labs), Leonardo (Workshops), Rockefeller (Oil
+and Trade Routes).
+
+The control mod writes a `gp` row for every activation, so
+`mirror::great_people_used` reads them from the run's log, up to the frame
+being rebuilt, and `Game::set_used_great_people` sets the same counters native
+recruitment adds to (`LASTING_EFFECTS`). One-time gifts (Eurekas, buildings,
+Gold, envoys) are not repeated: the host's own readings already hold them.
+
+Still missing: people not in `data/great_people.json`. James Watt (+2
+Production on every Factory) was used in 4 of those 65 games.
+
 ### ⚠ The recruitment choosers, and the belief-chooser shape
 
 The trap `beliefs.json` hit — an AI chooser that enumerated exactly what
