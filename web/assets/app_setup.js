@@ -1248,8 +1248,10 @@ function syncEarthShape() {
   const type = document.getElementById("maptype");
   const shape = document.getElementById("mapshape");
   if (!type || !shape) return;
-  shape.disabled = false;
-  shape.title = "";
+  const portals = type.value === "portals";
+  if (portals) shape.value = "flat";
+  shape.disabled = portals;
+  shape.title = portals ? "Each zone is a flat board linked to every other zone." : "";
 }
 
 // The saves this server is holding. A build without the save endpoints simply
@@ -4072,11 +4074,16 @@ function drawFlatMiniTiles(tiles, layout, visible) {
         if (!Array.isArray(path) || path.length < 2) continue;
         const alpha = 0.6 * (1 - age / UNIT_TAIL_TURNS);
         const color = pcol(trail.owner), trim = pcol2(trail.owner);
-        active.push({path, alpha, color, trim});
         const gk = `${trail.owner}|${age}`;
         let group = groupMap.get(gk);
         if (!group) { group = {color, trim, alpha, paths: []}; groupMap.set(gk, group); }
-        group.paths.push(path);
+        // The sheet ends at a portal. Keep the walk on each side, without
+        // drawing a line through the other boards in between.
+        const paths = state.map?.zones ? portalTrailSegments(path) : [path];
+        for (const segment of paths) {
+          active.push({path:segment, alpha, color, trim});
+          group.paths.push(segment);
+        }
       }
       keptFlat = {trails, turn: state.turn, span: UNIT_TAIL_TURNS, active, groups: [...groupMap.values()]};
     }
