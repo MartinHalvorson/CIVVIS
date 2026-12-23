@@ -6778,6 +6778,10 @@ fn decide(
     if rear_trade_route::apply(ai, mirror_state, &mut orders, ours) {
         note_bits.push("rear_second_trade_slot=1".to_owned());
     }
+    let held = spy_travel_posts::hold_spent_departures(&mut orders, state);
+    if held > 0 {
+        note_bits.push(format!("spy_travel_waits_for_movement={held}"));
+    }
 
     // Keep the first speculative local step before a whole walk is compressed
     // into one host operation. `HostMoveRefusals` uses it only if Firaxis then

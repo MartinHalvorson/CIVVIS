@@ -88,6 +88,7 @@ impl AdvancedAi {
             "Opening on {}", target.as_str();
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
+        self.chose_its_lane = true;
     }
 }
 

@@ -43,6 +43,22 @@ LEAGUE_DOC = (ROOT / "docs" / "closed" / "LEAGUE.md").read_text(encoding="utf-8"
 LEDGER = json.loads((ROOT / "docs" / "gene_ledger.json").read_text(encoding="utf-8"))
 
 
+#: The repository's reports are over a gigabyte of JSON and are asked for
+#: eight times here. The publish keeps what it read of them for its next page
+#: (`CIVVIS_FILL_CACHE`, by each file's size and time), and so does this:
+#: 5 s of processor in place of 13.
+KEPT = tempfile.TemporaryDirectory(prefix="civvis-self-play-reports-")
+
+
+def setUpModule() -> None:
+    os.environ["CIVVIS_FILL_CACHE"] = KEPT.name
+
+
+def tearDownModule() -> None:
+    os.environ.pop("CIVVIS_FILL_CACHE", None)
+    KEPT.cleanup()
+
+
 def screen(tags: list[str], prior: list[float], *, families=(), games=100, design="independent", **more) -> dict:
     """A report of the standard shape that drew `tags`, each at `prior`."""
     profile = {"players": 6, "map": "continents", "turns": 250, "design": design, "genes": tags, "screened": tags,
@@ -354,10 +370,10 @@ class Repository(unittest.TestCase):
         cls.rows = cls.record["tournaments"]
 
     def test_the_reports_are_found_not_listed(self):
-        analyses = 0
-        for path in (ROOT / "docs" / "gene_screens").glob("*.json"):
-            report = json.loads(path.read_text(encoding="utf-8"))
-            analyses += isinstance(report, dict) and report.get("kind") == "gene_screen_analysis"
+        # Counted off the text, a member of the report itself in either of
+        # the layouts they have had, and not by what the page reads them with.
+        kind = (b'\n  "kind": "gene_screen_analysis"', b'\n"kind":"gene_screen_analysis"')
+        analyses = sum(any(line in raw for line in kind) for raw in (path.read_bytes() for path in (ROOT / "docs" / "gene_screens").glob("*.json")))
         self.assertGreaterEqual(analyses, 109)   # the day this was written
         self.assertEqual(len(self.rows), analyses)
         self.assertEqual(self.record["totals"]["tournaments"], analyses)
@@ -588,7 +604,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(seen["first"][1], "The genome that ships now")
         self.assertEqual(seen["first"][4], f"{now['on']:,}")
         newest = [row for row in self.record["tournaments"] if row["date"] and row["scope"] == "screen"][-1]
-        self.assertEqual(seen["second"][:5], [newest["date"], newest["title"], f"{newest['games']:,}", f"{newest['genes']:,}", f"{newest['genome']['on']:,}"])
+        self.assertEqual(seen["second"][:5], [newest["started"], newest["title"], f"{newest['games']:,}", f"{newest['genes']:,}", f"{newest['genome']['on']:,}"])
         self.assertEqual((seen["open"], seen["tip"]), (0, None))
         self.assertEqual(seen["page"][0], seen["page"][1])
 
@@ -751,6 +767,18 @@ class Drawn(unittest.TestCase):
         self.assertIn(f"Games {chain[-1]['games']:,}", said["before"])
         self.assertTrue(said["first"].startswith(chain[0]["date"]), said["first"])
         self.assertTrue(said["gone"])
+
+    def test_the_list_says_when_a_tournament_began_newest_first(self):
+        """The rows stand in the order they began. Until 2026-12-23 each said
+        the day its report was published: 94 of 206 said another day than
+        they were played on, and the days ran back and forth down the list."""
+        self.section(1440)
+        said = self.dev.evaluate("[...document.querySelectorAll('#self-play [data-tournaments] .sp-day')].map((td) => td.textContent)")
+        self.assertGreater(len(said), 100)
+        self.assertEqual([len(day) for day in said if len(day) not in (10, 16)], [])
+        self.assertEqual(said, sorted(said, reverse=True))
+        began = self.record["lanes"]["started"]
+        self.assertTrue(self.dev.evaluate("document.querySelector('#self-play [data-lanes-sub]').textContent").startswith(f"Batch of {began}, "))
 
     def test_no_window_hides_a_figure_of_a_tournament(self):
         # Until 2026-12-22 a phone's table was scrolled sideways for who won

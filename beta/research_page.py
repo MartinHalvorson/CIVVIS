@@ -879,15 +879,7 @@ def hour_groups(hours: list[dict], after: str | None) -> list[dict]:
             continue
         if after and taken[:10] <= after:
             continue
-        endings = tallies.get("endings")
-        turns: dict[str, dict[int, int]] = {}
-        for victory in VICTORIES:
-            held = endings.get(victory) if isinstance(endings, dict) else None
-            for turn, count in (held.items() if isinstance(held, dict) else ()):
-                if not str(turn).isdigit() or isinstance(count, bool) or not isinstance(count, int) or count <= 0:
-                    continue
-                at = turns.setdefault(victory, {})
-                at[int(turn)] = at.get(int(turn), 0) + count
+        turns = ended_on(tallies.get("endings"))
         games = sum(sum(at.values()) for at in turns.values())
         if not games:
             continue
@@ -895,7 +887,60 @@ def hour_groups(hours: list[dict], after: str | None) -> list[dict]:
         minutes = hour.get("minutes")
         ended = began + datetime.timedelta(minutes=minutes if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and minutes > 0 else 60)
         groups.append({"day": taken[:10], "games": games, "turns": turns, "at": ended.strftime("%Y-%m-%dT%H:%M:%SZ")})
+        sets = tallies.get("endings_allowed")
+        if isinstance(sets, dict):
+            groups[-1]["allowed"] = {off: ended_on(held) for off, held in sets.items() if off in ALLOWED}
     return groups
+
+
+def ended_on(endings) -> dict[str, dict[int, int]]:
+    """An hour's endings as they are counted: per victory the games that
+    ended on each turn, whatever cannot be a count left out."""
+    turns: dict[str, dict[int, int]] = {}
+    for victory in VICTORIES:
+        held = endings.get(victory) if isinstance(endings, dict) else None
+        for turn, count in (held.items() if isinstance(held, dict) else ()):
+            if not str(turn).isdigit() or isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+                continue
+            at = turns.setdefault(victory, {})
+            at[int(turn)] = at.get(int(turn), 0) + count
+    return turns
+
+
+#: The sets of victories self-play deals its games in turn, each named by the
+#: victories that are off, in the order the page offers them.
+ALLOWED = ("none", "diplomatic", "diplomatic+religious")
+
+#: The fewest games of each set the page draws them apart from.
+ALLOWED_LEAST = 500
+
+
+def allowed_windows(groups: list[dict]) -> dict | None:
+    """Self-play's windows again for each set of victories its games allowed
+    (`ALLOWED`), off the hours that say so (`hour_groups`), or `None` until
+    every set dealt holds `ALLOWED_LEAST` games.
+
+    ⭐ WHY (2026-12-23). Since 2026-12-12 self-play deals its games three sets
+    of victories in turn, and an hour's endings came added together: a chart
+    of when they end was three charts on top of one another, its median (turn
+    200) a turn few of them end on. With every victory allowed 89% end in a
+    Diplomatic one, most by turn 182; with it off, 80% in Science, about turn
+    208. The hours say which games were which from 2026-12-23 10:00 UTC."""
+    out = {}
+    for off in ALLOWED:
+        own = []
+        for group in groups:
+            turns = (group.get("allowed") or {}).get(off)
+            games = sum(sum(at.values()) for at in (turns or {}).values())
+            if games:
+                own.append({"day": group["day"], "at": group["at"], "games": games, "turns": turns})
+        if own:
+            out[off] = kind(off, own, hour_windows(own))["windows"]
+            for held in out[off].values():  # a set's own victories: the rest are rows of zeros
+                held["victories"] = {victory: won for victory, won in held["victories"].items() if won["games"]}
+    if len(out) < 2 or min(windows["all"]["games"] for windows in out.values()) < ALLOWED_LEAST:
+        return None
+    return out
 
 
 def hour_windows(groups: list[dict]) -> dict:
@@ -1443,11 +1488,14 @@ def research(source: pathlib.Path) -> dict | None:
         hours = hour_groups(self_play_hours.lines(source) or [], max((g["day"] for g in groups), default=None))
         out["self_play"] = kind("CIVVIS self-play", groups + hours, hour_windows(hours) if hours else recent_windows(snapshot))
         out["self_play_taken"] = max(g["day"] for g in hours) if hours else str(snapshot.get("taken") or "")
+        allowed = allowed_windows(hours)
+        if out["self_play"] and allowed:
+            out["self_play"]["allowed"] = allowed
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no self-play figures ({error})", file=sys.stderr)
         out["self_play"] = None
-    # The same games by the victories they allowed, which the hours do not
-    # say and the batches' published reports do.
+    # Every game by the victories it allowed, off the batches' published
+    # reports: the hours are a sample, and say so from 2026-12-23 only.
     try:
         out["self_play_rules"] = self_play_rules(self_play_page.reports(source))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
@@ -1840,6 +1888,9 @@ def for_page(page: str, data: dict | None) -> dict | None:
     tree of build orders is not sent one."""
     if data is None:
         return data
+    # Self-play's sets apart go only to a page that offers them.
+    if "allowed" in (data.get("self_play") or {}) and 'id="res-allowed-self_play"' not in page:
+        data = {**data, "self_play": {key: value for key, value in data["self_play"].items() if key != "allowed"}}
     if LEVEL_PICKER in page:
         drop = set()
         if BUILD_TREE not in page:

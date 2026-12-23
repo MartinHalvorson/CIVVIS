@@ -902,6 +902,23 @@ pub struct GreatPersonSpec {
     pub charges: usize,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Restricts `tech_boosts` when the action names an era or technology.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boost_targets: Option<Box<GreatPersonBoostTargets>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct GreatPersonBoostTargets {
+    /// Named technologies each occupy one slot, even if already learned.
+    #[serde(default)]
+    pub technologies: Vec<Name>,
+    #[serde(default)]
+    pub grant_if_boosted: bool,
+    /// Inclusive window for the random Eurekas and Inspirations only.
+    #[serde(default)]
+    pub eras: Option<[usize; 2]>,
+    #[serde(default)]
+    pub inspirations: usize,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1229,6 +1246,7 @@ pub struct CivSpec {
     /// `encampment_district_production_pct`, `holy_site_district_production_pct`,
     /// `theater_square_district_production_pct`, `dam_district_production_pct`
     /// and `wonder_production_pct` speed what a city is building;
+    /// `science_pct` is a percentage of every city's Science (Babylon's -50);
     /// `happy_science_pct`, `happy_production_pct`,
     /// `happy_campus_scientist_gpp`, and `happy_industrial_engineer_gpp` are
     /// Scotland's Happy-city effects, which double in Ecstatic cities;

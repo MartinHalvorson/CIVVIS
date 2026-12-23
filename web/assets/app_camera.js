@@ -341,7 +341,12 @@ function planetWholeScale() {
 function keepWholePlanetInView() {
   if (planetWholeShot === null || !planetMap() || tetraNetIsOpen()) return;
   if (cam.scale !== planetWholeShot || cameraFlight || cameraZoom) return;
+  const before = cam.scale;
   cam.scale = planetWholeScale();
+  // The panels moved, not a hand. The painted ground serves until they are
+  // still, as it does through a zoom: a new one is not made inside a click.
+  if (cam.scale !== before && typeof PLANET_GPU !== "undefined" && PLANET_GPU?.map)
+    PLANET_GPU.map.cameraMovedAt = performance.now();
 }
 
 // Moving to a simpler display mode is also an explicit return to the atlas:

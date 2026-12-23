@@ -295,6 +295,12 @@ ADVISORY_CHECKS = {
         "self-test runs only when the comparator changes; record a passing "
         "full-game self-test before shipping those changes. A timing result "
         "alone never substitutes for source CI or exact-state parity.",
+    "engine-profile":
+        "Makes the record of a game the browser's engine is compiled from, "
+        "once a day, and on a PR only when what makes it changes. No engine "
+        "waits for one: when it fails, engines are built from the last "
+        "record, or without. A PR that changes it records its passing run "
+        "before shipping.",
 }
 # Terminal check conclusions that say nothing about the code. A run that was
 # superseded by its own concurrency group, killed by the runner clock, or
@@ -3165,6 +3171,21 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
     )
 
 
+def failed_on_older_main(repo: Path, pr: Dict[str, Any]) -> bool:
+    """Whether a required check failed on this head and `main` has moved since.
+
+    A ready pull request is resumed on the head it has, and a check that has
+    failed there stays failed: a re-run tests the merge commit it first tested.
+    So when the fault was `main`'s and `main` has mended it, shipping again only
+    read the old failure. Publication #8682 did that from 07:50Z to 10:49Z on
+    2026-12-23, over a test that #8773 had to fix, with two finished batches
+    waiting behind it. With nothing new on `main` the failure stands.
+    """
+    if ref_contains(repo, "origin/main"):
+        return False
+    return required_check_state(pr.get("statusCheckRollup") or [])[0] == "failed"
+
+
 def merge_current_main(repo: Path) -> bool:
     """Integrate a newly advanced main and type-check the merged result.
 
@@ -3680,7 +3701,12 @@ def ship_task(args: argparse.Namespace) -> int:
         local_head = git(root, "rev-parse", "HEAD")
         first_pass = resume_ready_head
         resume = (resume_ready_head and pr.get("isDraft") is False
-                  and str(pr.get("headRefOid") or "") == local_head)
+                  and str(pr.get("headRefOid") or "") == local_head
+                  and not getattr(args, "merge_main", False))
+        if resume and failed_on_older_main(root, pr):
+            resume = False
+            print(f"a required check failed on PR #{pr['number']}'s head and main has "
+                  "moved since: taking main in for a new run")
         # A fresh invocation after a network failure must rejoin the ready
         # head's gate, just as the inner loop does when main advances. Merging
         # here cancels that head's CI and starts its full gate again. Consume

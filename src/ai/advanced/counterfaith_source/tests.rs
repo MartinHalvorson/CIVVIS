@@ -343,6 +343,21 @@ fn a_spare_charge_crosses_to_the_second_working_shrine() {
 }
 
 #[test]
+fn a_wounded_rival_can_still_take_the_only_recruiting_city() {
+    let (mut g, _, home, _, _) = second_source_fixture();
+    let safe = |g: &Game| {
+        AdvancedAi::model_source_can_spare_its_guard(g, 0, &g.cities[&home], "Confucianism")
+    };
+    assert!(safe(&g));
+    let uid = g.spawn_unit("apostle", 1, (5, 4));
+    let apostle = g.units.get_mut(&uid).unwrap();
+    apostle.religion = Some("Buddhism".into());
+    apostle.hp = 9;
+    // The rival reaches 916 + 129 pressure against our remaining 1,007.
+    assert!(!safe(&g));
+}
+
+#[test]
 fn a_threatened_sole_source_or_unusable_shrine_keeps_the_guard() {
     let (mut g, ai, home, backup, uid) = second_source_fixture();
     let original = g.cities[&home].pressure["Confucianism"];

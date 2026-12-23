@@ -1,7 +1,7 @@
 //! Keep native Traders off occupied departures and prefer equally productive rear routes.
 
 use super::*;
-use crate::game::MIRRORED_SEAT;
+use crate::game::{Unit, MIRRORED_SEAT};
 use crate::setup::{GameSpeed, MapScript};
 
 const THREATENED_ENDPOINT: i32 = 3;
@@ -12,6 +12,24 @@ pub(super) enum TraderDeparture {
     To(u32),
     NoRoute,
     HoldInCity,
+}
+
+// Free Cities also carry the barbarian flag. Only the actual Barbarian
+// seat and hostile major armies can trigger these native route checks.
+fn visible_land_threat(g: &Game, pid: usize, enemy: &Unit) -> bool {
+    let player = &g.players[enemy.owner];
+    let kind = &g.rules.units[enemy.kind];
+    enemy.owner != pid
+        && player.alive
+        && !player.is_free_city
+        && (g.barb_pid == Some(enemy.owner) || (!player.is_minor && !player.is_barbarian))
+        && g.is_at_war(pid, enemy.owner)
+        && g.host_observed.contains(&enemy.pos)
+        && kind.class == "military"
+        && kind.promotion_class != "recon"
+        && kind.domain.as_deref().is_none_or(|domain| domain == "land")
+        && !g.is_embarked(enemy)
+        && g.unit_visible_to(enemy.id, pid)
 }
 
 impl AdvancedAi {
@@ -54,30 +72,28 @@ impl AdvancedAi {
         {
             return TraderDeparture::To(chosen);
         }
+        // Rome t21 (115254Z) had two direct exits. A barbarian Warrior
+        // stood on (53,29), and the Trader took the other exit (54,28).
+        // The Warrior stepped there and took it before our next turn.
+        // Check visible raiders' actual movement from this frame. A camp
+        // alone or a remembered enemy cannot close a departure.
         let mut army = Vec::new();
+        let mut raids = Vec::new();
         for tile in g.wdisk(from, 2) {
-            if !g.host_observed.contains(&tile) {
-                continue;
-            }
-            if g.unit_ids_at(tile).iter().any(|uid| {
-                let enemy = &g.units[uid];
-                let owner = &g.players[enemy.owner];
-                let kind = &g.rules.units[enemy.kind];
-                owner.id != pid
-                    && owner.alive
-                    && !owner.is_barbarian
-                    && !owner.is_minor
-                    && !owner.is_free_city
-                    && g.is_at_war(pid, owner.id)
-                    && kind.class == "military"
-                    && kind.promotion_class != "recon"
-                    && kind.domain.as_deref().is_none_or(|domain| domain == "land")
-                    && !g.is_embarked(enemy)
-                    && g.unit_visible_to(*uid, pid)
-            }) {
-                army.push(tile);
+            for &uid in g.unit_ids_at(tile) {
+                let enemy = &g.units[&uid];
+                if visible_land_threat(g, pid, enemy) {
+                    army.push(tile);
+                    if g.barb_pid == Some(enemy.owner) {
+                        raids.push(g.threat_reach_arc(uid));
+                    }
+                }
             }
         }
+        if army.is_empty() {
+            return TraderDeparture::To(chosen);
+        }
+        let covered = |step| raids.iter().any(|reach| reach.contains(&step));
         let adjacent = g.nbrs(from);
         let advancing = |goal: Pos, step: Pos| {
             g.wdist(step, goal) < g.wdist(from, goal)
@@ -86,16 +102,23 @@ impl AdvancedAi {
                     .is_some_and(|tile| g.rules.is_passable(tile))
         };
         let goal = g.cities[&chosen].pos;
-        let mut exits = adjacent
+        // The host chooses the actual path. Leave the original route
+        // alone if even one direct step is possible outside known danger.
+        let mut occupied = false;
+        let mut has_exit = false;
+        for step in adjacent
             .iter()
             .copied()
-            .filter(|&step| advancing(goal, step));
-        // Do not discard a route based on a guessed wandering enemy or on
-        // one blocked direction when another direct exit is open.
-        if army.is_empty()
-            || !exits.next().is_some_and(|step| army.contains(&step))
-            || !exits.all(|step| army.contains(&step))
+            .filter(|&step| advancing(goal, step))
         {
+            has_exit = true;
+            if army.contains(&step) {
+                occupied = true;
+            } else if !g.host_observed.contains(&step) || !covered(step) {
+                return TraderDeparture::To(chosen);
+            }
+        }
+        if !has_exit {
             return TraderDeparture::To(chosen);
         }
 
@@ -116,6 +139,7 @@ impl AdvancedAi {
                     .filter(|&step| advancing(g.cities[&cid].pos, step));
                 let open = |step| {
                     g.host_observed.contains(&step)
+                        && !covered(step)
                         && !army.iter().any(|&at| g.wdist(at, step) <= 1)
                 };
                 exits.next().is_some_and(open) && exits.all(open)
@@ -137,13 +161,17 @@ impl AdvancedAi {
         if let Some(cid) = rear {
             think!(self.journal(), Economy, Decision,
                 "Trader leaves for {} by the open side", g.cities[&cid].name;
-                "visible enemy troops occupy every direct exit toward {}; the host quotes a domestic alternative", g.cities[&chosen].name);
+                "visible enemy troops cover every direct exit toward {}; the host quotes a domestic alternative", g.cities[&chosen].name);
             TraderDeparture::To(cid)
-        } else {
+        } else if occupied {
             think!(self.journal(), Economy, Decision,
                 "Trader waits in {} for an open exit", g.cities[&origin].name;
-                "visible enemy troops occupy every direct exit toward {} and no quoted domestic route has a clear direction", g.cities[&chosen].name);
+                "visible enemy troops cover every direct exit toward {} and no quoted domestic route has a clear direction", g.cities[&chosen].name);
             TraderDeparture::HoldInCity
+        } else {
+            // Prefer a clear departure to a possible interception.
+            // Without an occupied exit, do not idle the only Trader.
+            TraderDeparture::To(chosen)
         }
     }
 
@@ -159,57 +187,54 @@ impl AdvancedAi {
         chosen: u32,
         strategy: GrandStrategy,
     ) -> Option<u32> {
-        let v = &g.victory_conditions;
-        if pid != MIRRORED_SEAT
-            || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != GameSpeed::Online
-            || g.map_script != MapScript::Pangaea
-            || crate::mirror::modeled_major_player_count(g) != 3
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.religious
-            || v.diplomatic
-        {
+        if pid != MIRRORED_SEAT || g.host_observed.is_empty() {
             return None;
         }
         let chosen_city = g.cities.get(&chosen).filter(|city| city.owner == pid)?;
         let quoted = g.observed_route_options.get(&(origin, chosen))?;
+        let from = g.cities.get(&origin)?.pos;
+        let v = &g.victory_conditions;
+        let check_majors = g.difficulty == "deity"
+            && g.game_speed == GameSpeed::Online
+            && g.map_script == MapScript::Pangaea
+            && v.domination
+            && v.score
+            && !v.science
+            && !v.culture
+            && !v.religious
+            && !v.diplomatic
+            && crate::mirror::modeled_major_player_count(g) == 3;
+        // Rome t77 (100353Z) chose (47,6) over three equal domestic
+        // quotes. A visible barbarian Musketman stood at (48,7). Three
+        // turns later the Trader reached that tile and was lost.
+        let check_raids = self.trader_fills_the_idle_route
+            && g.barb_pid.is_some()
+            && g.host_observed.contains(&from);
+        if !check_majors && !check_raids {
+            return None;
+        }
+        // Preserve the existing scope for major wars. When fleeing
+        // barbarians, still require the alternative to be clear of
+        // enemy armies as well.
         let war_contact: Vec<_> = g
             .units
             .values()
-            .filter(|u| {
-                let player = &g.players[u.owner];
-                let spec = &g.rules.units[u.kind];
-                u.owner != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && !player.is_free_city
-                    && g.is_at_war(pid, u.owner)
-                    && g.host_observed.contains(&u.pos)
-                    && g.unit_visible_to(u.id, pid)
-                    && !g.is_embarked(u)
-                    && spec.class == "military"
-                    && spec.promotion_class != "recon"
-                    && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            })
-            .map(|u| u.pos)
+            .filter(|u| check_raids || g.barb_pid != Some(u.owner))
+            .filter(|u| visible_land_threat(g, pid, u))
             .collect();
-        if !war_contact.iter().any(|&p| {
-            g.wdist_capped(p, chosen_city.pos, THREATENED_ENDPOINT) <= THREATENED_ENDPOINT
+        if !war_contact.iter().any(|u| {
+            (check_majors || g.barb_pid == Some(u.owner))
+                && g.wdist_capped(u.pos, chosen_city.pos, THREATENED_ENDPOINT)
+                    <= THREATENED_ENDPOINT
         }) {
             return None;
         }
 
-        let from = g.cities.get(&origin)?.pos;
         let reference_distance = g.wdist(from, chosen_city.pos);
         let nearest_war = |position| {
             war_contact
                 .iter()
-                .map(|&p| g.wdist(position, p))
+                .map(|u| g.wdist(position, u.pos))
                 .min()
                 .unwrap_or(i32::MAX)
         };
@@ -253,6 +278,9 @@ impl AdvancedAi {
         Some(rear)
     }
 }
+
+#[cfg(test)]
+mod barbarian_tests;
 
 #[cfg(test)]
 mod tests {
