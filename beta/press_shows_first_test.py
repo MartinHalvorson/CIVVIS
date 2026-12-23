@@ -81,7 +81,7 @@ const assert = require('node:assert/strict');
 let frame, state = {turn:0}, lastSpecFrameAt, specPending = null, specRestUntil = 0, turnGivesWayUntil = 0, lastSeed2 = 1, tileStore, sel, selCity, shown = [];
 const HAND_TURN_WAIT_MS = 400, HAND_TURN_WAIT = 2, on = {}, requestAnimationFrame = next => { frame = next; }, handOnCamera = () => false;
 const addEventListener = (kind, act, how) => { assert.equal(how.capture, true, 'a handler that stops the event may not hide it'); on[kind] = act; };
-const samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {}, render = turn => { state = turn; shown.push(turn.turn); };
+const HAND_ON_CAMERA_MS = 150, samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {}, render = turn => { state = turn; shown.push(turn.turn); };
 let turn = 0; const specFetch = () => { specPending = {turn:++turn, seed:1}; };
 """ + loop + r"""
 frame(); frame(); assert.deepEqual(shown, [1, 2], 'a turn a picture');
@@ -97,6 +97,13 @@ assert.deepEqual(shown, shown.map((_, index) => index + 1), 'no turn is passed o
 specPending = null; on.click(); frame(); const now = shown.length; frame(); assert.equal(shown.length, now + 1);
 """, text=True, capture_output=True)
         self.assertEqual(run.returncode, 0, run.stderr[-2500:])
+
+
+class AnEdgeThatIsDragged(unittest.TestCase):
+    def test_a_move_lays_the_page_out_and_paints_the_map_once(self):
+        moved = APP[APP.index("  const gesture = hudLayoutGesture;\n  if (!gesture || event.pointerId"):]
+        moved = moved[:moved.index("{passive:false}")]
+        self.assertIn("paintMapOnceAfter(() => applyHudWidgetMetrics(gesture.name, next));", moved)
 
 
 class OnlyWhatReadsItIsRestyled(unittest.TestCase):

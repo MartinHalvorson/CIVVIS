@@ -2524,6 +2524,12 @@ it, so the answer waited for a turn nobody had asked for. `specFrame` now leaves
 picture after a press, a click or a key to the answer, and the turn has the one after.
 Never two in a row, so a held key cannot keep the turns away.
 
+**A dragged edge waited for turns too.** A hand on the camera has had the thread
+since 2026-12-22, with turns taking a third of the time at most. A pressed pointer
+that moves anywhere on the page now has the same: a panel's edge, a column's divider,
+a slider. And a move of a panel's edge painted the map twice, once for its new box and
+once for its new middle; it is painted once.
+
 **One measurement restyled 700 elements.** The script writes where the map and the
 panels stand as custom properties on `#maparea`, which holds everything. Custom
 properties are inherited, so one write restyled every element in it, whether it read
@@ -2543,6 +2549,13 @@ to 30.
 | hide the victory tracker | 72 ms | 36 ms |
 | eight buttons, the mean | 127 ms | 79 ms |
 
+| pictures a second while dragging, 3 drags of 2 s each | before | after |
+|---|---|---|
+| the standings' bottom edge | 8.9 | 14.4 |
+| a divider between two columns | 30.7 | 46.4 |
+| the victory tracker's edge | 38.0 | 46.1 |
+| the command deck's edge | 6.9 | 8.2 |
+
 - In a trace a style pass forced by a measurement is counted inside "Layout", with
   the few boxes that moved beside it: "6 objects, 25 ms" was 700 elements restyled.
   Look at `UpdateLayoutTree`'s `elementCount`.
@@ -2552,7 +2565,7 @@ to 30.
   arrangements (six window sizes; panels hidden, folded and swapped; the map area
   editor; each full screen; a player's own frame): none differs.
 - What is left of hiding the deck is fitting its type to the new width, 40 ms, and
-  laying the standings out.
+  laying the standings out. A dragged deck does that for every picture.
 
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.

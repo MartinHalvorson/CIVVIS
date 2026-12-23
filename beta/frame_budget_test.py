@@ -3326,21 +3326,23 @@ const animationRefreshInterval = () => 1000 / 60, requestAnimationFrame = frame 
 const samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {};
 const specFetch = () => { specPending ||= {seed: 7}; };
 const render = () => { turns++; clock += 50; };
-const addEventListener = () => {};
+const heard = {}, addEventListener = (kind, act) => { heard[kind] = act; };
 """ + cut("app.js", "let answerOwed = false", "// Take over a replacement server process") + """
 // A second of refreshes with a turn always ready, each picture of the camera taking 10 ms.
-const second = hand => {
+const second = (hand, edge = null) => {
   const before = turns, end = clock + 1000; let camera = 0;
   while (clock < end) {
     if (hand) cameraHandAt = clock;
-    const had = turns; clock = (Math.floor(clock / 16.7) + 1) * 16.7; next();
+    if (edge) heard.pointermove(edge);
+    const had = turns; clock = (Math.floor(clock / 16.7 + 1e-6) + 1) * 16.7; next();
     if (turns === had && animationPaintInterval(clock, false) < 16) { camera++; clock += 10; }
   }
   return {turns: turns - before, camera};
 };
 specPending = {seed: 7};
 const still = second(false), held = second(true), after = second(false);
-console.log(JSON.stringify({still, held, after}));
+const edge = second(false, {buttons: 1}), passing = second(false, {buttons: 0});
+console.log(JSON.stringify({still, held, after, edge, passing}));
 """)
         # Fifty milliseconds a turn: as many as fit when nobody touches the globe, before and after.
         self.assertGreaterEqual(out["still"]["turns"], 14)
@@ -3349,6 +3351,10 @@ console.log(JSON.stringify({still, held, after}));
         # A third of the time at most under a hand, and the camera has every refresh in between.
         self.assertTrue(4 <= out["held"]["turns"] <= 7, out)
         self.assertGreaterEqual(out["held"]["camera"], 30)
+        # The same for a panel's edge or a slider dragged, and nothing for a pointer only passing by.
+        self.assertTrue(4 <= out["edge"]["turns"] <= 7, out)
+        self.assertEqual(out["edge"]["camera"], 0, "the camera's own rate is left alone")
+        self.assertGreaterEqual(out["passing"]["turns"], 14)
 
     def test_a_turn_never_waits_longer_than_the_cap(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")

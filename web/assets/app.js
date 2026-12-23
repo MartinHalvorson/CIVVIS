@@ -4468,7 +4468,7 @@ window.addEventListener("pointermove", event => {
     if (!config) return;
     Object.assign(next, resizeHudWidget(config, gesture.start, gesture.edge, dx, dy));
   }
-  applyHudWidgetMetrics(gesture.name, next);
+  paintMapOnceAfter(() => applyHudWidgetMetrics(gesture.name, next));
 }, {passive:false});
 window.addEventListener("pointerup", finishHudLayoutGesture);
 window.addEventListener("pointercancel", finishHudLayoutGesture);
@@ -8106,9 +8106,12 @@ function specFetch() {
 // after a press, a click or a key is its own, and a turn that is ready takes
 // the one after. Never two in a row, so a held or a hammered key cannot keep
 // the turns away.
-let answerOwed = false, turnStoodAside = false;
+let answerOwed = false, turnStoodAside = false, handDragAt = -Infinity;
 for (const kind of ["pointerdown", "click", "keydown", "change"])
   addEventListener(kind, () => { answerOwed = true; }, {capture:true, passive:true});
+// A panel's edge, a seam or a slider under a pressed pointer is a hand like the
+// camera's: turns take a third of the time at most until it rests.
+addEventListener("pointermove", event => { if (event.buttons) handDragAt = performance.now(); }, {capture:true, passive:true});
 (function specFrame() {
   requestAnimationFrame(specFrame);
   lastSpecFrameAt = Date.now();
@@ -8118,7 +8121,7 @@ for (const kind of ["pointerdown", "click", "keydown", "change"])
   turnStoodAside = false;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   const began = performance.now();
-  if (began < turnGivesWayUntil && handOnCamera(began)) return;   // this frame is the camera's
+  if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
   try {
     if (samePausedSnapshot(state, st)) { specFetch(); return; }
