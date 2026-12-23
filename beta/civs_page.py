@@ -1946,8 +1946,9 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     draws: Unreviewed Gen AI Charts is filled by this script too."""
     out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None}
     by_cohort: dict = {}
+    rows = ranks.results(source)
     try:
-        out["build_orders"] = (research_page.research(source) or {}).get("build_orders")
+        out["build_orders"] = research_page.build_orders_record(source, rows)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"civs_page: no tree of build orders ({error})", file=sys.stderr)
     invaded: dict[str, int] = {}
@@ -1956,7 +1957,6 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (OSError, ValueError, TypeError, AttributeError) as error:
         print(f"civs_page: no snapshot of first invasions ({error})", file=sys.stderr)
     try:
-        rows = ranks.results(source)
         if rows:
             try:
                 held = held_marks(json.loads((source / MARKS).read_text(encoding="utf-8")))
@@ -1967,8 +1967,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         print(f"civs_page: no games' cities and faith ({error})", file=sys.stderr)
     try:
-        rows = ranks.results(source) if cards_and_techs else None
-        if rows:
+        if cards_and_techs and rows:
             try:
                 held_cards = held_policy_tech(json.loads((source / POLICY_TECH).read_text(encoding="utf-8")))
             except OSError as error:

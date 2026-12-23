@@ -152,6 +152,17 @@ SCAN_DEPTH = 0
 SETTLED_PR_IDLE_MINUTES = int(os.environ.get("CIVVIS_SETTLED_PR_IDLE_MINUTES", 60))
 
 
+#: A git call this slow says so on stderr, which the sweep keeps in its log. One
+#: sweep of 2026-12-23 took an hour here, and nothing said which call it was.
+SLOW_GIT_SECONDS = 60
+
+
+def say_if_slow(cmd: list[str], began: float) -> None:
+    took = time.monotonic() - began
+    if took >= SLOW_GIT_SECONDS:
+        print(f"SLOW: {took:.0f} s in {' '.join(cmd)[:160]}", file=sys.stderr)
+
+
 def git(*args: str, repo: str | None = None, env: dict | None = None,
         check: bool = False) -> str:
     """Run git and return stdout stripped. Empty string on failure unless check."""
@@ -162,7 +173,9 @@ def git(*args: str, repo: str | None = None, env: dict | None = None,
     # maintenance process on this machine, and a fetch is exactly what triggers it.
     cmd += ["-c", "gc.auto=0", *args]
     full_env = {**os.environ, **(env or {})}
+    began = time.monotonic()
     proc = subprocess.run(cmd, capture_output=True, text=True, env=full_env)
+    say_if_slow(cmd, began)
     if check and proc.returncode != 0:
         raise RuntimeError(f"{' '.join(cmd)} failed: {proc.stderr.strip()}")
     return proc.stdout.strip() if proc.returncode == 0 else ""
@@ -653,10 +666,11 @@ def push_wip_all(repo: str, wanted: dict[str, str]) -> set[str]:
     """
     if not wanted:
         return set()
-    pushed = subprocess.run(
-        ["git", "-C", repo, "-c", "gc.auto=0", "push", "--force", "--porcelain",
-         "origin", *(f"{sha}:{ref}" for ref, sha in wanted.items())],
-        capture_output=True, text=True)
+    cmd = ["git", "-C", repo, "-c", "gc.auto=0", "push", "--force", "--porcelain",
+           "origin", *(f"{sha}:{ref}" for ref, sha in wanted.items())]
+    began = time.monotonic()
+    pushed = subprocess.run(cmd, capture_output=True, text=True)
+    say_if_slow(cmd, began)
     # A line a ref, once the remote has answered: "<flag>\t<from>:<to>\t<note>",
     # the flag "!" where it refused. ⚠ A push the hook stopped, or that got no
     # answer, prints none: nothing was taken.
@@ -812,6 +826,14 @@ def stranded_blobs(repo: str, paths: list[str], chunk: int = 400) -> list[str]:
     ⚠ `hash-object` WITHOUT `-w`. Detection must not write the very objects it
     is about to ask about — that would make the second run of a rescue whose
     push failed report the files as saved.
+
+    ⚠ THIS DISK ANSWERS, NOT GITHUB. In a partial clone, as the management
+    checkout is, git asks the remote for every object it does not have. A file
+    in no git object is exactly that, and one such question ran past 75 seconds
+    against 13,000 refs: 490 files took over twenty minutes on 2026-12-23, and
+    0.1 seconds without it. The price is that a file GitHub has and this clone
+    never fetched is saved once more. `rescue_loose` writes it here, so it is
+    not asked about again.
     """
     if not paths:
         return []
@@ -826,7 +848,8 @@ def stranded_blobs(repo: str, paths: list[str], chunk: int = 400) -> list[str]:
             f"hash-object returned {len(hashes)} hashes for {len(paths)} paths")
     proc = subprocess.run(
         ["git", "-C", repo, "-c", "gc.auto=0", "cat-file", "--batch-check"],
-        input="\n".join(hashes) + "\n", capture_output=True, text=True)
+        input="\n".join(hashes) + "\n", capture_output=True, text=True,
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
     lines = proc.stdout.splitlines()
     if len(lines) != len(paths):
         raise RuntimeError(

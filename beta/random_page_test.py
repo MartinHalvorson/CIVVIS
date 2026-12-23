@@ -1954,6 +1954,15 @@ class ScreensDrawn(InChrome):
         value, _, _ = self.won_gap("science-seat-only", (1,))
         self.assertEqual(seat["cells"][0]["value"], f"+{value:.1f}")
         self.assertIn("60 off, 60 on, Science seats only", seat["said"][1])
+        # The figures table below the chart also reports seat-scoped games and
+        # gap (60 / 60 Science seats), matching the chart and verdict.
+        table_row = self.dev.evaluate("""(() => {
+          const tr = [...document.querySelectorAll('#civ-screens-figures tbody tr')].find((r) => r.cells[0].firstChild.textContent === 'science-seat-only');
+          return tr ? [...tr.cells].slice(1, 5).map((td) => td.textContent) : null;
+        })()""")
+        self.assertEqual(table_row[1], "60 / 60")
+        self.assertTrue(table_row[3].startswith(f"+{value:.1f} "), table_row)
+        self.assertIn('["domination-seat-", "Domination"]', PAGE)
 
     def test_worse_is_said_where_a_rise_is_worse_and_luck_is_counted(self):
         seen = self.drawn(1440)

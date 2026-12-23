@@ -2578,6 +2578,41 @@ under a moving camera the ground differs from one painted from nothing in at mos
 
 `beta/globe_chart_test.py` holds each question to the canvas's own projection.
 
+## The chart pages wrote every number through a formatter (2026-12-23)
+
+A sweep of the site's other pages at quarter speed, each loaded in a fresh browser and
+then scrolled to its end and pressed all over. Nearly all of them showed themselves
+within 0.4 s and scrolled at 60 pictures a second. The slowest was Civ Analytics, and
+two thirds of its script was one line:
+
+```js
+const fmt = (n) => Number(n).toLocaleString("en-US");
+```
+
+In the browser that is about 0.05 ms a number at quarter speed, and the first one of a
+visit 20 to 35 ms while the language data loads. The page writes 4,384 numbers before it
+shows anything. A whole number's digits are grouped by a pattern now, which takes 1 to
+3 ms for all of them and writes the same text; anything else still goes to the browser.
+
+| quarter speed, medians of 5 loads | main content shown | longest freeze | numbers |
+|---|---|---|---|
+| Civ Analytics | 520 → 200 ms | 341 → 69 ms | 4,384 |
+| Tournaments | 604 → 280 ms | 168 → 87 ms | 1,747 |
+| General | 148 → 64 ms | 107 → under 50 ms | 1,330 |
+| Unreviewed charts | 248 → 228 ms | 142 → 117 ms | 1,907 |
+
+Of about 150 buttons, headings and folds pressed on five pages, five took over 50 ms to
+answer and one still does: a level on Unreviewed charts' Civs, 126 → 93 ms.
+
+- **Node does not show it.** There the same call takes 0.5 µs against 0.4 for a shared
+  `Intl.NumberFormat`. Measure in the browser.
+- **The simulator is clear of it.** Over 40 turns of a game nothing there called
+  `toLocaleString`.
+- Interpretability and Performance write 204 and 248 numbers, 8 to 14 ms, and are left
+  as they are.
+
+`beta/pages_draw_test.py` compares the text with the browser's own.
+
 ## Without a graphics processor (2026-12-23)
 
 A browser without graphics acceleration (a virtual machine, a remote desktop, a

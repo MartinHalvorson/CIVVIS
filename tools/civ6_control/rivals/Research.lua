@@ -115,10 +115,33 @@ end
 -- player uncovers them. Only the interface knows what this rival can see, so
 -- the report's context answers (ExposedMembers.CivvisRivalsBeyond), and without
 -- its answer nothing is ordered.
-local function pastMars(id)
+local function pastMars(id, techs)
     local found, shown = {}, ExposedMembers and ExposedMembers.CivvisRivalsBeyond
-    for _, index in ipairs(shown and shown(id) or {}) do found[index] = GameInfo.Technologies[index] end
-    return found
+    if not shown then return found end
+    local path, visible = shown(id)
+    for _, index in ipairs(path or {}) do found[index] = GameInfo.Technologies[index] end
+    if not techs or not visible then return found end
+
+    -- Only the space race uses this fallback. In recorded Gathering Storm
+    -- trees the paths into the Future Era began at Nanotechnology, Robotics
+    -- or Nuclear Fusion. Try their branches first while the target is hidden.
+    local preferred, ready = {}, false
+    for index, info in pairs(found) do
+        if info.EraType == "ERA_FUTURE" then return found end
+        local name = info.TechnologyType
+        if name ~= "TECH_STEALTH_TECHNOLOGY" and name ~= "TECH_TELECOMMUNICATIONS" then
+            preferred[index] = info
+            ready = ready or techs:CanResearch(index)
+        end
+    end
+    if ready then return preferred end
+
+    -- A visible Future Era technology can itself uncover the next step.
+    local open = {}
+    for _, index in ipairs(visible) do
+        if techs:CanResearch(index) then open[index] = GameInfo.Technologies[index] end
+    end
+    return next(open) and open or found
 end
 
 -- Gathering Storm's Seasteads grants +1 Diplomatic Victory Point
@@ -187,7 +210,7 @@ local function nextGoal(id, techs)
             if not techs:HasTech(index) then return stage, expensiveTech end
         end
     end
-    if lane == "moonshot" then return pastMars(id), expensiveTech end
+    if lane == "moonshot" then return pastMars(id, techs), expensiveTech end
     if lane == "swing" then return pastSeasteads(id, techs), expensiveTech end
     return {}, expensiveTech
 end
