@@ -2013,6 +2013,51 @@ commands with the same numbers.
 node against the per-corner projections on two planets. It fails if any
 coordinate differs, including by a change in the order of rounding.
 
+## The world's own turn was taken for a hand (2026-12-23)
+
+The minimap follows a turning world once a second on a lean page and ten times a
+second on any other, and a hand on the camera thirty times. The frame clock told the
+two apart by asking whether the camera had moved, and the world's own turn moves it.
+So the slower rates never held: a paused world's minimap was drawn 22 times a second,
+lean or not, and in 4 s of play it was drawn 99 times for 41 turns.
+
+**The change** (`web/assets/app.js`): `advanceUserCameraMotion` says when the world's
+turn was all that moved the camera (`worldTurnsAlone`), and the clock then keeps the
+slower rate. A throw, a flight, a zoom and a spring back are still followed at thirty.
+Every turn still gets its own minimap: 44 drawn in 4 s of play for 44 turns, and in 4 s
+of a paused world 4 on a lean page and 38 on the other.
+
+One held world, both rules by turns every 1.4 s in one page, 7 rounds, on a busy M5 Max:
+
+| paused, turning, a picture | before | after |
+|---|---|---|
+| lean, graphics process | 3.1 ms | 2.1 ms |
+| lean, page's thread at a quarter speed, graphics process | 2.3 ms | 2.1 ms |
+| full effects, graphics process | 5.1 ms | 4.7 ms |
+
+In play it depends on how long a turn takes, since a turn draws the minimap anyway.
+With the page alone held to a quarter there is no difference (17 turns a second). With
+the engine held to a quarter as well (6 to 9 turns a second, 5 pairs) the graphics
+process took 3.9 → 3.6 ms a picture on a lean page and 5.5 → 5.1 with full effects, and
+the page's thread 98 → 88 and 78 → 76 ms a turn.
+
+### A slower computer is slow at everything
+
+Chrome's own brake (`Emulation.setCPUThrottlingRate`) holds the page's thread and not
+the engine's worker, so every "quarter speed" in these notes has a full-speed engine
+beside it. To hold both, serve a copy whose worker waits three times as long as each
+request took. There the globe is drawn some 58 times a second and the engine sets the
+pace of the turns, as the 4 GB laptop showed ("The world turned slower on a slow computer"): the
+three pictures of a turn cost 2% of the turns there, not 11%.
+
+macOS's background mode (`taskpolicy -b`) is no such bench: a blank page gets 15
+pictures a second in it.
+
+Measured there and left, a first visit: the engine's copies of the rules and the gene
+program, which a page with a baked world does not read (25 ms of 2.3 s); the browser's
+number and collation tables (20 ms of script); the fonts of the first symbols on the
+page (66 ms, but only if not one symbol is left on it; naming the fonts saves 17).
+
 ## The turning world made garbage (2026-12-08)
 
 The globe sometimes stopped turning for a moment between turns (operator,
