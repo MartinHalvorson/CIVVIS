@@ -339,6 +339,13 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(len(ranking["rows"]), home_rankings.TOP_CIVS)
         self.assertEqual(ranking["winners"], home_rankings.TOP_CIVS + 3)
         self.assertEqual([row["name"] for row in ranking["rows"][:3]], ["Civ 00", "Civ 01", "Civ 02"])
+        # Civs with >= 10 games rank ahead of tiny 1-0 samples so tested civs
+        # are never bumped off the TOP_CIVS slice; limit=None keeps every winner.
+        tested = [run(f"t{i}", "win" if i < 2 else "defeat", "TESTED_CIV") for i in range(10)]
+        mixed = home_rankings.civ_ranking(rows + tested, [])
+        self.assertEqual(mixed["rows"][0]["name"], "Tested Civ")
+        unlimited = home_rankings.civ_ranking(rows + tested, [], limit=None)
+        self.assertEqual(len(unlimited["rows"]), home_rankings.TOP_CIVS + 4)
 
     def test_a_civ_reads_under_the_engines_own_name(self):
         names = list(json.loads((ROOT / "data" / "civs.json").read_text(encoding="utf-8")))

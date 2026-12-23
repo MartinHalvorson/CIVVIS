@@ -856,7 +856,7 @@
       for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
       return node;
     };
-    const fmt = n => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     const count = n => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
     // A UTC day, as milliseconds, in the words a tick and a tip use.
     const short = at => { const d = new Date(at); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`; };

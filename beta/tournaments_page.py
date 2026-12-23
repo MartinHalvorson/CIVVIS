@@ -253,16 +253,24 @@ def durations(played: list) -> tuple[str, str]:
     both a start and an end to measure.
 
     The wall time runs from the first game's start to the last game's end.
-    The run time adds up each game's own time, from its start to its
-    result. A game that was resumed (`-cont1`) is one game from the start
-    its tag names to the result that counted."""
-    spans = [(start, end) for start, end in ((began(key), ended(result)) for key, result in played)
-             if start and end and end >= start]
+    The run time adds up each game's clocked play seconds (`seconds`) where
+    recorded, falling back to start-to-end span for older rows without a clock."""
+    spans = []
+    run_seconds = 0.0
+    for key, result in played:
+        start, end = began(key), ended(result)
+        if not (start and end and end >= start):
+            continue
+        spans.append((start, end))
+        clocked = result.get("seconds")
+        if isinstance(clocked, (int, float)) and not isinstance(clocked, bool) and clocked > 0:
+            run_seconds += float(clocked)
+        else:
+            run_seconds += (end - start).total_seconds()
     if not spans:
         return "", ""
     wall = max(end for _, end in spans) - min(start for start, _ in spans)
-    run = sum(((end - start) for start, end in spans), datetime.timedelta())
-    return lasted(wall.total_seconds()), lasted(run.total_seconds())
+    return lasted(wall.total_seconds()), lasted(run_seconds)
 
 
 def ending(row: dict) -> tuple[bool, str]:
@@ -383,6 +391,11 @@ def series_view(row: dict, spec: dict, number: int | None, names: list[str], vid
     levels = sorted({g["level"] for g in games if g["level"]})
     wall, run = durations(row["played"])
     last = max((str(result.get("utc") or "") for _, result in row["played"]), default="")
+    results_offset = 0
+    kept_results = games
+    if row["size"] is None and len(games) > 100:
+        results_offset = len(games) - 100
+        kept_results = games[-100:]
     return {
         "id": number,
         "description": description(descriptions, number, spec),
@@ -412,7 +425,8 @@ def series_view(row: dict, spec: dict, number: int | None, names: list[str], vid
              sum(not g["won"] for g in games if g["level"] == lv)]
             for lv in levels
         ] if len(levels) > 1 else [],
-        "results": games,
+        "results": kept_results,
+        **({"results_offset": results_offset} if results_offset else {}),
         **({"benchmark": benchmark(row["played"], modded=modded)} if spec.get("indefinite") else {}),
         **({"players": by_player(row["played"], seated or {})} if spec.get("by_player") else {}),
     }
