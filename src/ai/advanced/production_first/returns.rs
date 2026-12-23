@@ -14,9 +14,9 @@ use crate::Pos;
 
 /// How far a Factory's Production and a plant's power carry.
 const REGION: i32 = 6;
-/// What a domestic trade route pays a turn: about two and a half Production
-/// and as much Food over the middle game.
-const ROUTE: f64 = 3.0;
+/// What a domestic trade route pays a turn: 2.7 Production and 2.7 Food each,
+/// measured at turn 100 of an Online game.
+const ROUTE: f64 = 4.0;
 /// What an Industrial Zone's Great Engineer points are counted at.
 const ENGINEER: f64 = 1.0;
 /// Housing short of which one more point still speeds growth.

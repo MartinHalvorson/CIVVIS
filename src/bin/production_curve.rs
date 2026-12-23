@@ -14,7 +14,8 @@
 //! `--read` compares share the map, the civilization and the start. `--games`
 //! counts games, not maps. `--until TURN` closes a table there, on the full
 //! game's clock, for a question that only the opening answers. `--victories`
-//! names the ways to win that stay open, every one by default.
+//! names the ways to win that stay open, every one by default. `--players 2`
+//! plays duels, on the rating's Pangaea.
 //!
 //! One JSON row per major seat. `marks` samples the seat at each
 //! [`MARKS`] turn: Production a turn and the total so far, what the worked
@@ -25,6 +26,7 @@
 //! ```text
 //! production_curve --agents jack,foundry --games 60 --jobs 6 --start-seed 1 --out rows.jsonl
 //!                  [--until 125] [--victories science,culture,domination,score]
+//!                  [--players 2]
 //! production_curve --read rows.jsonl [--against jack]
 //! ```
 //!
@@ -64,7 +66,6 @@ const STEPS: [&str; 16] = [
 /// The turns a seat is sampled on. Online speed: turn 50 is Civilization VI's
 /// Standard turn 100, and a peaceful win lands about turn 180.
 const MARKS: [u32; 10] = [20, 35, 50, 65, 80, 100, 120, 140, 160, 180];
-const PLAYERS: usize = 6;
 const TURNS: u32 = 250;
 
 fn text(args: &[String], key: &str) -> Option<String> {
@@ -244,16 +245,17 @@ impl Ai for Scripted {
 /// What every table of a run shares.
 struct Tables {
     agents: Vec<String>,
+    players: usize,
     turns: u32,
     until: u32,
     victories: VictoryConditions,
 }
 
 fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
-    let (agents, until) = (&tables.agents, tables.until);
-    let size = MapSize::for_players(PLAYERS);
+    let (agents, players, until) = (&tables.agents, tables.players, tables.until);
+    let size = MapSize::for_players(players);
     let mut setup = GameOptions::new(
-        PLAYERS,
+        players,
         size.width,
         size.height,
         seed,
@@ -263,10 +265,15 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
     setup.speed = "online".to_string();
     setup.difficulty = "prince".to_string();
     setup.barbarian_difficulty = "deity".to_string();
-    setup.map_script = MapScript::Continents;
+    // The rating's own maps: Pangaea for a duel, Continents for a full table.
+    setup.map_script = if players == 2 {
+        MapScript::Pangaea
+    } else {
+        MapScript::Continents
+    };
     setup.victory_conditions = tables.victories;
     let mut game = Game::new_with(setup);
-    let seats: Vec<&String> = (0..PLAYERS)
+    let seats: Vec<&String> = (0..players)
         .map(|seat| &agents[(seat + index) % agents.len()])
         .collect();
     let mut fleet: Vec<Box<dyn Ai + Send>> = game
@@ -285,11 +292,11 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
             }
         })
         .collect();
-    let mut ledgers: Vec<Ledger> = (0..PLAYERS).map(|_| Ledger::default()).collect();
-    let mut marks: Vec<Vec<Value>> = vec![Vec::new(); PLAYERS];
-    let mut learned: Vec<BTreeMap<&str, u32>> = vec![BTreeMap::new(); PLAYERS];
+    let mut ledgers: Vec<Ledger> = (0..players).map(|_| Ledger::default()).collect();
+    let mut marks: Vec<Vec<Value>> = vec![Vec::new(); players];
+    let mut learned: Vec<BTreeMap<&str, u32>> = vec![BTreeMap::new(); players];
     run_game_observed(&mut game, &mut fleet, |g| {
-        for pid in 0..PLAYERS {
+        for pid in 0..players {
             for cid in g.player_city_ids(pid) {
                 let made = g.city_yields(cid).production;
                 ledgers[pid].total += made;
@@ -312,8 +319,8 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
             }
         }
     });
-    let total: i64 = (0..PLAYERS).map(|pid| game.score(pid).max(0)).sum();
-    (0..PLAYERS)
+    let total: i64 = (0..players).map(|pid| game.score(pid).max(0)).sum();
+    (0..players)
         .map(|pid| {
             json!({
                 "seed": seed,
@@ -500,6 +507,7 @@ fn main() {
     });
     let tables = Tables {
         agents,
+        players: number(&args, "--players", 6) as usize,
         turns: number(&args, "--turns", u64::from(TURNS)) as u32,
         until: number(&args, "--until", u64::from(u32::MAX)) as u32,
         victories,
