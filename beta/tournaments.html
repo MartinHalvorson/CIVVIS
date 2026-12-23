@@ -616,11 +616,11 @@
   .sp-lanes h3 { margin: 0 0 4px; font-size: 13px; }
   .sp-lanes .sp-legend { margin-bottom: 6px; }
   .sp-scroll.is-short { max-height: none; }
-  /* Arrows, not colours: the bar under a rate has blue for Science and
+  /* Arrows, not colours: the bar beside a rate has blue for Science and
      orange for Culture. */
-  .sp-lane-table td.is-up, .sp-lane-table td.is-down { color: var(--text); font-weight: 600; }
-  .sp-lane-table td.is-up::before, .sp-lane-table td.is-down::before { content: "\25B2"; margin-right: 5px; color: var(--muted); font-size: 0.65em; vertical-align: 0.15em; }
-  .sp-lane-table td.is-down::before { content: "\25BC"; }
+  .sp-lane-table td.is-up b, .sp-lane-table td.is-down b { color: var(--text); font-weight: 600; }
+  .sp-lane-table td.is-up b::before, .sp-lane-table td.is-down b::before { content: "\25B2"; margin-right: 5px; color: var(--muted); font-size: 0.65em; vertical-align: 0.15em; }
+  .sp-lane-table td.is-down b::before { content: "\25BC"; }
   .sp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .sp-table th, .sp-table td { padding: 4px 10px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; vertical-align: middle; }
   .sp-table thead th { position: sticky; top: 0; z-index: 1; border-top: 0; background: var(--panel-raised); color: var(--faint); font-size: 11.5px; font-weight: 500; }
@@ -638,8 +638,20 @@
   .sp-won { display: flex; align-items: center; gap: 8px; }
   .sp-won small { color: var(--muted); font-size: 11.5px; }
   .sp-say { margin: 4px 0; color: var(--text); font-size: 13.5px; }
+  .sp-say a { color: var(--accent); }
   .sp-lane-table { table-layout: fixed; }
-  .sp-lane-table .sp-ends { width: 72px; height: 6px; margin: 4px 0 0 auto; }
+  /* A bar as long as the win rate, every column to one scale, and a line at
+     an even share. Until 2026-12-23 every bar was 72px, whatever was won. */
+  .sp-lane-table thead th:first-child { width: 132px; }
+  .sp-lane-table td, .sp-lane-table thead th + th { padding-left: 22px; }
+  .sp-lane { display: grid; grid-template-columns: 1fr 34px 58px; align-items: center; column-gap: 6px; }
+  .sp-lane b { grid-column: 3; font-weight: 400; text-align: right; }
+  .sp-lane small { grid-column: 2; color: var(--faint); font-size: 10.5px; }
+  .sp-lane-track { position: relative; }
+  .sp-lane-track::after { content: ""; position: absolute; top: -4px; bottom: -4px; left: var(--even); width: 2px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--panel); }
+  .sp-lane-table .sp-ends { gap: 1px; width: 100%; height: 12px; }
+  .sp-lane-table .sp-ends span { min-width: 1px; }
+  .sp-key.is-even { width: 2px; height: 12px; border-radius: 0; background: var(--text); vertical-align: -2px; }
   .sp-ends .is-science { background: var(--v-science); }
   .sp-ends .is-culture { background: var(--v-culture); }
   .sp-ends .is-diplomatic { background: var(--v-diplomatic); }
@@ -686,7 +698,12 @@
     .sp-lane-table th, .sp-lane-table td { padding: 5px 3px; white-space: normal; }
     .sp-lane-table thead th { font-size: 10px; line-height: 1.3; }
     .sp-lane-table tbody th { min-width: 0; }
-    .sp-lane-table .sp-ends { width: 100%; }
+    .sp-lane-table thead th:first-child { width: 74px; }
+    .sp-lane-table td, .sp-lane-table thead th + th { padding-left: 6px; }
+    .sp-lane { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 5px; }
+    .sp-lane b { order: 2; text-align: left; }
+    .sp-lane-track { order: 1; }
+    .sp-lane-table .sp-ends { height: 8px; }
   }
   .sp-genes dt { color: var(--faint); font-size: 11px; }
   .sp-genes dd { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0; }
@@ -1179,6 +1196,7 @@
         <h3>Who wins, by the victory a seat aims for</h3>
         <p class="sp-say" data-lanes-say hidden></p>
         <p class="sp-legend" data-lanes-sub></p>
+        <p class="sp-legend" data-lanes-key></p>
         <div class="sp-scroll is-short" tabindex="0" role="region" aria-label="Win rate by the victory a seat aims for">
           <table class="sp-table sp-lane-table"><thead><tr></tr></thead><tbody></tbody></table>
         </div>
@@ -2202,9 +2220,10 @@
     // Who wins, by the lane a seat was dealt: the newest report that records
     // it (`endings.by_target`), a column for each set of victories its games
     // allowed. Added together they are no kind of game, so there is a column
-    // of every game only when the batch had one set. The bar under a rate is
-    // how those wins came: a seat aiming for Science wins as often as most,
-    // and nine in ten of its wins are Diplomatic where that is allowed.
+    // of every game only when the batch had one set. A bar is as long as the
+    // win rate and is split by how those wins came: a seat aiming for Science
+    // wins as often as most, and nine in ten of its wins are Diplomatic where
+    // that is allowed.
     const dealt = data.lanes;
     const laneBox = box.querySelector("[data-lanes]");
     if (dealt && list(dealt.all).length && laneBox) {
@@ -2214,24 +2233,32 @@
       const maskName = (key) => MASK[key] || key.split("+").map(named).join(" and ") + " off";
       const masks = Object.keys(dealt.masks || {}).sort((a, b) => (b === "none") - (a === "none") || a.length - b.length);
       const even = 1 / 6;
+      // One scale for every bar: the next five points over the highest rate.
+      const full = Math.ceil(20 * Math.max(even, ...[dealt.all, ...Object.values(dealt.masks || {})].flatMap((rows) => list(rows).map((row) => row[2])))) / 20;
+      laneBox.style.setProperty("--even", (100 * even / full).toFixed(2) + "%");
+      const ways = new Set(), above = [], below = [];
       const columns = masks.length ? masks.map((key) => [maskName(key), dealt.masks[key], key.split("+")]) : [["All games", dealt.all, []]];
       const head = laneBox.querySelector("thead tr");
       head.append(el("th", "", "Aims for"));
-      for (const [label] of columns) { const th = el("th", "is-num", label); th.scope = "col"; head.append(th); }
+      for (const [label] of columns) { const th = el("th", "", label); th.scope = "col"; head.append(th); }
       const tbody = laneBox.querySelector("tbody");
       for (const [lane] of dealt.all) {
         const tr = el("tr");
         const th = el("th", "", LANE[lane] || named(lane));
         th.scope = "row";
         tr.append(th);
+        // How many columns the lane wins more than an even share in, and less.
+        let up = 0, down = 0;
         for (const [, rows, off] of columns) {
           const found = list(rows).find((row) => row[0] === lane);
-          const td = el("td", "is-num");
+          const td = el("td");
           if (found) {
             const [, seats, win, came] = found;
             const cameSum = list(came).reduce((sum, [, n]) => sum + n, 0);
             const wins = cameSum || Math.round(win * seats);
-            td.textContent = (100 * win).toFixed(1) + "%";
+            const cell = el("div", "sp-lane"), track = el("div", "sp-lane-track");
+            cell.append(track);
+            td.append(cell);
             let tipText = num(wins) + " wins in " + num(seats) + " seats";
             // Marked when an even share is outside the win rate's own 95%
             // interval. Until 2026-12-22 it was marked from 15% over even or
@@ -2241,45 +2268,75 @@
               const z = 1.96, z2 = z * z, p = wins / seats, d = 1 + z2 / seats;
               const c = (p + z2 / (2 * seats)) / d, r = (z * Math.sqrt((p * (1 - p) + z2 / (4 * seats)) / seats)) / d;
               const lo = (100 * Math.max(0, c - r)).toFixed(1), hi = (100 * Math.min(1, c + r)).toFixed(1);
-              if (c - r > even) td.classList.add("is-up");
-              else if (c + r < even) td.classList.add("is-down");
+              if (c - r > even) { td.classList.add("is-up"); up += 1; }
+              else if (c + r < even) { td.classList.add("is-down"); down += 1; }
               const delta = 100 * (win - even);
               tipText += " (" + (100 * win).toFixed(1) + "%, 95% CI " + lo + "%–" + hi + "% · "
                 + (delta >= 0 ? "+" : "") + delta.toFixed(1) + " pp vs 16.7% par)";
             }
-            if (off.includes(lane)) tipText += ". " + LANE[lane] + " is off in these games";
+            if (off.includes(lane)) {
+              tipText += ". " + LANE[lane] + " is off in these games";
+              cell.append(el("small", "", "aim off"));
+              up = down = NaN;
+            }
+            cell.append(el("b", "", (100 * win).toFixed(1) + "%"));
             const all = list(came).reduce((sum, [, n]) => sum + n, 0);
             if (all) {
               const bar = el("div", "sp-ends"), how = [];
+              bar.style.width = (100 * win / full).toFixed(2) + "%";
               for (const [kind, n] of came) {
+                how.push(named(kind) + " " + (n && n / all < 0.01 ? "<1" : Math.round(100 * n / all)) + "%");
+                // Under a hundredth of the wins is a sliver no eye can size.
+                if (n / all < 0.01) continue;
+                ways.add(kind);
                 const part = el("span", "is-" + kind);
                 part.style.flex = n + " 0 0";
                 bar.append(part);
-                how.push(named(kind) + " " + Math.round(100 * n / all) + "%");
               }
               bar.setAttribute("role", "img");
               bar.setAttribute("aria-label", "Won by " + how.join(", "));
               tipText += ". Won by " + how.join(", ");
-              td.append(bar);
+              track.append(bar);
             }
             td.title = tipText;
           }
           tr.append(td);
         }
         tbody.append(tr);
+        if (lane !== "civvis" && up === columns.length) above.push(LANE[lane] || named(lane));
+        if (lane !== "civvis" && down === columns.length) below.push(LANE[lane] || named(lane));
       }
       laneBox.querySelector("[data-lanes-sub]").textContent =
-        "Batch of " + (dealt.started || String(dealt.file).slice(0, 10)) + ", " + num(dealt.games) + " games. A bar is the victories those wins came by. An even share is 16.7%: \u25B2 is above it and \u25BC below, beyond a 95% margin; no mark could be luck.";
+        "Batch of " + (dealt.started || String(dealt.file).slice(0, 10)) + ", " + num(dealt.games) + " games. Bar: win rate, coloured by the victory won. \u25B2 \u25BC: above or below an even share beyond luck (95%).";
+      const laneKey = laneBox.querySelector("[data-lanes-key]");
+      for (const kind of VICTORIES) if (ways.has(kind)) { const item = el("span"); item.append(el("span", "sp-key is-" + kind), named(kind)); laneKey.append(item); }
+      const evenKey = el("span");
+      evenKey.append(el("span", "sp-key is-even"), "Even share, 16.7%");
+      laneKey.append(evenKey);
       // Whether a plan is what wins: of the wins of seats told to aim for
       // one victory, how many came by the one that ends most games.
-      const open = list((dealt.masks || {}).none), ways = {};
-      for (const [, , , came] of open) for (const [kind, n] of list(came)) ways[kind] = (ways[kind] || 0) + n;
-      const top = Object.keys(ways).sort((a, b) => ways[b] - ways[a])[0];
+      const open = list((dealt.masks || {}).none), counts = {};
+      for (const [, , , came] of open) for (const [kind, n] of list(came)) counts[kind] = (counts[kind] || 0) + n;
+      const top = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
       let elsewhere = 0, anyway = 0;
       for (const [lane, , , came] of open) if (lane !== top && lane !== "civvis") for (const [kind, n] of list(came)) { elsewhere += n; if (kind === top) anyway += n; }
+      // The title's own answer first: the aims above an even share in every
+      // column, and the ones below it, a cell whose aim is off never counted.
       const say = laneBox.querySelector("[data-lanes-say]");
-      say.hidden = !(elsewhere && anyway / elsewhere >= 0.5);
-      if (!say.hidden) say.textContent = "With every victory allowed, " + Math.round(100 * anyway / elsewhere) + "% of the wins by seats aiming for another victory are " + named(top) + ".";
+      const both = (names) => names.length < 3 ? names.join(" and ") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+      const always = columns.length > 1 ? " whichever victories are allowed" : "";
+      const best = el("b", "", above.length ? "Aiming for " + both(above) + " beats an even share" + always + (below.length ? "; " + both(below) + (below.length > 1 ? " fall" : " falls") + " short." : ".")
+        : below.length ? "Aiming for " + both(below) + " wins less than an even share" + always + "." : "");
+      if (best.textContent) say.append(best, " ");
+      if (elsewhere && anyway / elsewhere >= 0.5) {
+        say.append("With every victory allowed, " + Math.round(100 * anyway / elsewhere) + "% of the wins by seats aiming for another victory are " + named(top) + ".");
+        if (top === "diplomatic") {
+          const why = el("a", "", "Why?");
+          why.href = "../win-analytics/#res-rules-kind";
+          say.append(" ", why);
+        }
+      }
+      say.hidden = !say.textContent;
       laneBox.hidden = false;
     }
 
