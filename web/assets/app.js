@@ -5071,7 +5071,8 @@ function updateCompass() {
   // where having been round the world squares the chart to its axis.
   const unlocks = !found && !!state && !state.spectate;
   compassButton.disabled = !found && !around && !unlocks;
-  const title = found ? "Face north"
+  const title = mobiusMainIsStrip() ? "Fit the Möbius strip and face north"
+    : found ? "Face north"
     : unlocks ? `Face north · unlocks north-up for this game (${northTechLabel()} would find it)`
     : around ? `Square the chart to the world's axis · ${northTechLabel()} finds north`
     : `Bearing unknown · a way round the world squares the chart · ${northTechLabel()} finds north`;
@@ -5112,14 +5113,20 @@ function syncFoundNorth(st) {
     FOUND_NORTH = found;
     WENT_AROUND = around;
     const resting = found ? 0 : around ? axisRot() : HOME_ROT;
-    if (learned && Math.abs(cam.rot - resting) > .001) orbitCamera(resting - cam.rot);
+    if (learned && Math.abs(cam.rot - resting) > .001) {
+      if (mobiusMainIsStrip()) setRot(resting);
+      else orbitCamera(resting - cam.rot);
+    }
     if (learned) drawMini();
   }
   updateCompass();
 }
 if (compassButton) compassButton.onclick = () => {
   // Unlocking turns the map itself (syncFoundNorth settles it onto north).
-  if (!foundNorth() && state && !state.spectate) unlockNorth();
+  if (mobiusMainIsStrip()) {
+    if (!foundNorth()) unlockNorth();
+    mobiusResetView();
+  } else if (!foundNorth() && state && !state.spectate) unlockNorth();
   else resetMapFacing();
 };
 
@@ -5154,6 +5161,8 @@ function spinAvailable() {
   if (state && !SPEC) return false;
   if (REDUCED_MOTION_QUERY.matches) return false;
   if (Number.isInteger(state?.view_player)) return false;
+  // The sheet has no ordinary wrap. Only its 3D projection can turn.
+  if (state?.map?.shape === "mobius") return mobiusMainIsStrip();
   return !state || mapWrapsX();
 }
 // On civvis.ai a first visit's world is on screen before the engine that will
@@ -5189,6 +5198,9 @@ function updateSpinButton() {
     : tetraNetIsOpen() ? "Fold the map to turn the tetrahedron"
     : Number.isInteger(state?.view_player)
     ? "The world holds still while you watch one civilization"
+    : state?.map?.shape === "mobius"
+    ? !available ? "Swap to the 3D strip to spin the world"
+      : WORLD_SPIN ? "Pause the Möbius strip" : "Spin the Möbius strip · two laps return north to the top"
     : !available
     ? "This world does not come back on itself, so it has nothing to turn about"
     : WORLD_SPIN ? "Stop the world turning" : "Let the world turn";
@@ -5249,6 +5261,11 @@ function restoreWorldSpin() {
 // returning half a world away.
 function advanceWorldSpin(dt) {
   if (!spinRunning()) return false;
+  if (mobiusMainIsStrip()) {
+    cam.x -= mobiusPeriod() * dt / worldSpinPeriodMs;
+    mobiusSettleCamera();
+    return true;
+  }
   if (planetMap()) {
     const basis = planetBasisNow();
     if (!basis) return false;
@@ -5344,7 +5361,8 @@ function updateZoomOut() {
   if (!button) return;
   const unknownChart = planetMap() && !knowsGlobe();
   const swappedChart = mapProjectionsSwapped();
-  const title = tetraNetIsOpen() ? "Zoom out · fit all four faces" : unknownChart
+  const title = mobiusMainIsStrip() ? "Zoom out · fit the Möbius strip"
+    : tetraNetIsOpen() ? "Zoom out · fit all four faces" : unknownChart
     ? `Zoom out · held to what is charted, widening as you explore — ${globeDiscoveryLabel()} proves the world round`
     : swappedChart ? "Zoom out · at the azimuthal chart limit" : "Zoom out";
   if (button.title === title) return;
@@ -8976,6 +8994,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (newWorld) SKY_SETTLED_SITES.clear();
   // A hand that held the last world still does not hold this one.
   if (newWorld) restoreWorldSpin();
+  if (newWorld && mobiusMap(st) && localStorage.getItem(WORLD_SPIN_STORAGE_KEY) === null)
+    WORLD_SPIN = true;
   // Open on the continent and hold there by default. An explicit Spin still
   // works, and the preference is left intact for the next non-Pangaea world.
   if ((newWorld || viewChanged) && pangaeaOverviewAutoFrame) WORLD_SPIN = false;
@@ -11342,8 +11362,8 @@ function drawYieldPip(kind, x, y, r, portion, label = "") {
   cx.restore();
 }
 
-function drawTileYields(t, x, y, worked) {
-  if (cam.scale < .5) return;
+function drawTileYields(t, x, y, worked, scale = cam.scale) {
+  if (scale < .5) return;
   const full = tileYieldFull(t);
   // At the far edge of the useful strategic range the pips yield just enough
   // physical room to keep their silhouettes distinct rather than merging into
@@ -27517,7 +27537,8 @@ function drawMini() {
       mx2.translate(-miniWidth / 2, -miniHeight / 2);
     }
   }
-  drawFlatMiniViewportFootprint(layout);
+  if (mobiusMainIsStrip()) mobiusMiniMeridian(layout);
+  else drawFlatMiniViewportFootprint(layout);
   for (const c of state.cities) {
     const [x, y] = miniHexCenter(c.pos, layout);
     const cityState = ownerIsCityState(c.owner);
@@ -27590,6 +27611,12 @@ mini.addEventListener("click", ev => {
     const cos = Math.cos(chart), sin = Math.sin(chart);
     clickX = r.width / 2 + cos * dx + sin * dy;
     clickY = r.height / 2 - sin * dx + cos * dy;
+  }
+  if (mobiusMainIsStrip()) {
+    const pos = axialRound(S * (clickX - layout.originX) / layout.size,
+                           S * (clickY - layout.originY) / layout.size);
+    if (!mobiusOffSheet(pos) && TMAP.has(key(pos))) centerWorld(pos);
+    return;
   }
   let x = wrapX(S * (clickX - layout.originX) / layout.size);
   let y = wrapY(S * (clickY - layout.originY) / layout.size);
@@ -36562,6 +36589,7 @@ function cameraTargetFor(pos, scale = cam.scale) {
   // nearest the camera.
   const x = wrapX(S * SQ3 * (pos[0] + pos[1] / 2));
   const y = wrapY(S * 1.5 * pos[1]);
+  if (mobiusMainIsStrip()) return [x, y];
   return cameraCenterForWorld(x, y, scale);
 }
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
@@ -36576,6 +36604,7 @@ function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
 function flyCameraTo(pos, scale = cam.scale) {
   if (!Array.isArray(pos) || tetraNetCenterOn(pos)) return;
   if (planetMap()) scale = planetScaleClamp(scale);
+  if (mobiusMainIsStrip()) stopWorldSpin();
   mobiusCameraCut(pos);
   const [x, y] = cameraTargetFor(pos, scale);
   cameraZoom = null; clearCameraInertia();
@@ -36595,6 +36624,12 @@ function flyCameraTo(pos, scale = cam.scale) {
 function orbitCamera(deltaRot = 0, deltaTilt = 0) {
   if (tetraNetIsOpen()) return;
   takeCameraControl();
+  if (mobiusMainIsStrip()) {
+    stopWorldSpin();
+    cam.x += deltaRot * mobiusPeriod() / (2 * Math.PI);
+    mobiusTilt(mobiusStripPitch - deltaTilt);
+    draw(); drawMini(); return;
+  }
   const tilt = clampCameraTilt(cam.tilt + deltaTilt);
   if (REDUCED_MOTION_QUERY.matches) {
     setRot(cam.rot + deltaRot); setTilt(tilt);
@@ -36604,6 +36639,10 @@ function orbitCamera(deltaRot = 0, deltaTilt = 0) {
                   rot:cam.rot + deltaRot, tilt};
 }
 function zoomAt(f, sx, sy, skyAnchor = null) {
+  if (mobiusMainIsStrip()) {
+    mobiusZoomAt(f, sx, sy);
+    return;
+  }
   if (tetraNetIsOpen()) {
     tetraNetZoomTo(TETRA_NET.zoom * f, sx, sy);
     draw(); drawMini();
@@ -36687,7 +36726,10 @@ function advanceUserCameraMotion(now = performance.now()) {
   let active = false;
   if (cameraZoom) {
     const ease = 1 - Math.pow(.012, dt / 1000);
-    if (cameraZoom.kind === "planet" && cameraZoom.path) {
+    if (cameraZoom.kind === "mobius") {
+      mobiusZoomStep(ease);
+      active = true;
+    } else if (cameraZoom.kind === "planet" && cameraZoom.path) {
       // A jump from the sky's own control bar is not an ease toward a target,
       // it is a path with a shape — the pull-back, the crossing and the descent
       // of `skyTravelPath` — so it is walked by the clock rather than by a
@@ -37189,7 +37231,9 @@ function beginTouchTransform() {
   // means halfway through one pinch, and the scale would stop tracking the
   // fingers it is supposed to be following.
   const pace = skyAnchor ? Math.min(SKY_PINCH_PACE, skyZoomPace()) : 1;
+  mobiusStripDragEnd(touchGesture);
   touchGesture = {mode:"transform", mx, my, wx, wy, distance:Math.hypot(dx, dy),
+                  stripZoom:mobiusMainIsStrip() ? mobiusZoom : null,
                   netZoom:tetraNetIsOpen() ? TETRA_NET.zoom : null,
                   angle:Math.atan2(dy, dx), scale:cam.scale, rot:cam.rot,
                   basis:planetBasisNow(), skyAnchor, pace, controlled:false};
@@ -37228,7 +37272,10 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin();
       touchGesture.controlled = true; dragMoved = true;
     }
-    if (touchGesture.controlled && tetraNetIsOpen()) {
+    if (touchGesture.controlled && mobiusMainIsStrip()) {
+      mobiusZoom = mobiusClampZoom(touchGesture.stripZoom * distance / Math.max(12, touchGesture.distance));
+      draw(); drawMini();
+    } else if (touchGesture.controlled && tetraNetIsOpen()) {
       const spread = distance / Math.max(12, touchGesture.distance);
       tetraNetZoomTo((touchGesture.netZoom ?? TETRA_NET.zoom) * spread, mx, my,
                      touchGesture.lastMX ?? touchGesture.mx, touchGesture.lastMY ?? touchGesture.my);
@@ -37270,7 +37317,8 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin(); touchGesture.controlled = true;
       touchGesture.moved = true; dragMoved = true;
     }
-    if (touchGesture.controlled && (tetraNetDrag(touchGesture, dx, dy) || skyDragApply(touchGesture, dx, dy))) {
+    if (touchGesture.controlled && (tetraNetDrag(touchGesture, dx, dy) ||
+        mobiusStripDrag(touchGesture, dx, dy) || skyDragApply(touchGesture, dx, dy))) {
       draw(); drawMini();
     } else if (touchGesture.controlled && touchGesture.basis) {
       const [turnX, turnY] = planetGroundDrag(dx, dy);
@@ -37301,6 +37349,7 @@ cv.addEventListener("pointermove", ev => {
 function endMapTouch(ev) {
   if (ev.pointerType !== "touch" || !mapTouches.has(ev.pointerId)) return;
   const released = touchGesture;
+  mobiusStripDragEnd(released);
   mapTouches.delete(ev.pointerId);
   if (!mapTouches.size) {
     if (released?.mode === "pan" && released.controlled && !tetraNetIsOpen() && WORLD_PAN_INERTIA &&
@@ -39019,16 +39068,19 @@ function toggleFullscreenMap() {
     togglePanel(restore.hidden, false);
     takeCameraControl(true);
     cam.x = restore.x; cam.y = restore.y; cam.scale = restore.scale;
+    if (mobiusMainIsStrip() && restore.stripZoom) mobiusZoom = restore.stripZoom;
     draw(); drawMini();
     return;
   }
   fullscreenMapRestore = {
     hidden: document.body.classList.contains("sidebar-hidden"),
+    stripZoom:mobiusMainIsStrip() ? mobiusZoom : null,
     x: cam.x, y: cam.y, scale: cam.scale,
   };
   togglePanel(true, false);
   takeCameraControl(true);
   setFullWorldView();
+  if (mobiusMainIsStrip()) mobiusZoom = 1;
   draw(); drawMini();
 }
 
