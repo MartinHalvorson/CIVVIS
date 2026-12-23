@@ -1124,6 +1124,36 @@ class Drawn(InChrome):
                 self.assertIn("\u2013", [figure for *_, figure in newest])
         self.assertEqual(self.dev.console, [])
 
+    def test_a_table_in_a_closed_fold_is_measured_when_it_opens(self):
+        # Sixteen of the page's eighteen tables are in a closed "How it is
+        # counted". Each was measured at every change of level, and the page
+        # laid out again for each: 60% of the change, 100 ms on a slow phone.
+        self.panels(390)
+        read, stacked = self.dev.evaluate("""(async () => {
+            const settled = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));
+            const box = document.getElementById("civ-gap-figures"), fold = box.closest("details");
+            fold.open = false;
+            await settled();
+            const own = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth"), read = [];
+            Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get() {
+                if (this.classList.contains("rnd-fit") && this.closest("details:not([open])")) read.push(this.id);
+                return own.get.call(this);
+            } });
+            const table = box.querySelector("table").cloneNode(true);
+            table.querySelectorAll("[data-label]").forEach((cell) => delete cell.dataset.label);
+            box.classList.remove("is-stacked");
+            box.replaceChildren(table);
+            await settled();
+            const shut = box.classList.contains("is-stacked");
+            fold.open = true;
+            await settled();
+            Object.defineProperty(Element.prototype, "clientWidth", own);
+            return [read, [shut, box.classList.contains("is-stacked"), box.scrollWidth - box.clientWidth <= 1, !!table.querySelector("[data-label]")]];
+        })()""")
+        self.assertEqual(read, [])
+        self.assertEqual(stacked, [False, True, True, True])
+        self.assertEqual(self.dev.console, [])
+
     def test_a_table_s_grouped_columns_open_a_line_with_their_heading(self):
         # The figures' table has two heads, one over the other; a figure that
         # comes after the box was measured is measured again.
@@ -1236,6 +1266,7 @@ class Drawn(InChrome):
         said = self.dev.evaluate("(() => { const [LEVEL, DIPLO, WON, DAY, VICTORY, RULES] = [0, 1, 2, 3, 4, 5], isoDay = (iso) => Date.parse(iso) / 864e5;"
                                  " const add = (tally, key, won) => { const t = tally[key] || (tally[key] = [0, 0]); t[0] += 1; t[1] += won; };"
                                  " const GAMES = { first: '2026-12-07', rows: [4, 1].flatMap((aim) => Array.from({ length: 10 }, (_, i) => [8, 1, aim === 4 && i < 5 ? 1 : 0, 0, aim, 1])) };"
+                                 " const FIRST = isoDay(GAMES.first);"
                                  + source + " return [GAMES.rows.slice(0, 10), GAMES.rows.slice(10)].map((rs) => [wonShare(rs).par, parOfAnyAim(rs[0])]); })()")
         self.assertEqual(said, [[50, 0.25], [0, 0.25]])
         self.assertEqual(PAGE.count("parOfAnyAim(r)"), 1)
