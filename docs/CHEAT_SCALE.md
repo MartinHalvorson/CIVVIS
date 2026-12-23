@@ -253,6 +253,61 @@ Still off: the chairs hold about half as many cities as live rivals from turn 50
 and make over half again as much Science, sail no ships at our cities (22% of
 the live strikes on them), and win too late.
 
+### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
+
+**Use this field for a rule about friendship, delegations or deterrence**
+(2026-12-23). In the two fields above a denouncement moves a rival's war odds by
+x1.27, no rival ever denounces our seat, and friendships are dealt by turn
+whatever our seat does. `rhai-5-moods` is `rhai-5-live` with those three
+replaced. It takes the same flags, but `--rival-war-pace 100`: 100 is the live
+rate here.
+
+| Part | Set from (six-player RHAI v5 games of 2026-12-20..22) |
+| --- | --- |
+| Opinion: a drawn part, plus Delegation +3, Embassy +5, Open Borders +3, friendship +8 | the live opinion by turns since contact; its shape at contact from 227 contacts |
+| Contact: 31% to turn 30, then 69%, leave our seat time for a Delegation and an ask (`WINDOW`) | our Delegation stood within three turns of 17 of 54 contacts, then 119 of 173 |
+| States: Neutral, Friendly, Unfriendly, Denounced, friend (`next_mood`) | the live chance per turn of each change, by opinion |
+| Answer to our friendship ask, by state and turn (`accepts`) | 170 answers; no Neutral rival said yes before turn 46 (0 of 20) |
+| War odds: a denouncer x2.2 an Unfriendly rival, a friend none (`turn_chance`) | 116 first declarations in 10,214 rival-turns, Emperor to Deity |
+| Joint wars: Unfriendly 10.7%, Denounced 17%, a friend never (`joins`) | rivals that declared on the turn another did |
+
+Each rival writes its state where the live bridge does
+(`Player::observed_diplomatic_state`), and the seat's planning view carries it.
+The friendship, delegation, garrison and wall rules that wait for that reading
+run here; on every other simulated board they are idle.
+
+Deity, 6p Continents, the live seat's genome, 100 fresh maps (seeds 906200000+)
+an arm, against 34 live Deity games:
+
+| | Live | `rhai-5-live` | `rhai-5-moods` |
+| --- | ---: | ---: | ---: |
+| Wars per 100 rival-turns met and at peace, t1-30 / 31-60 / 61-100 | 2.0 / 2.2 / 1.4 | 14.5 / 3.6 / 2.3 | 1.9 / 1.9 / 1.2 |
+| Denounced over Unfriendly, to turn 100 (95% range) | 2.2 (1.3-3.8) | none denounce | 1.7 (1.2-2.5) |
+| Wars opened by a declared friend, to turn 100 | 0 of 233 | 0 | 2 of 3,534 |
+| Wars on our seat by turn 100 | 1.97 | 2.39 | 1.57 |
+| Median first war | t47 | t44 | t64 |
+| Cities lost by turn 100 | 1.85 | 1.53 | 1.54 |
+| Seat alive at turn 100 | 67% | 69% | 73% |
+| Eliminated in the end | 59% | 78% | 63% |
+
+`friendship-asks-the-neutral` on and off, the same 40 maps: friends within three
+turns of 37 of 151 contacts and 7 of 142 (25% and 5%). Live with it on: 14 of 72
+(19%); off: 4% in the games fitted, 11% in those held back.
+
+Still off:
+
+- The first war comes about 17 turns late, and there are fewer by turn 100. Our
+  seat meets fewer rivals early than it does live, and more of them befriend it.
+- Too many friends: 22% of rival-turns in t31-60 and 37% in t61-100. The live
+  games where our seat asks Neutral rivals had 4% and 20% (18 games).
+- The chairs stand closer when they declare: 5 or more fighters in sight of one
+  of our cities at 41% of starts, live 13%. RHAI's gathering for ten turns near
+  one city is not modelled; the soldiers a chair has near us stand for it.
+- No Gold gifts, first impressions by leader, agendas or grievances. A drawn
+  opinion stands for them, so conduct that angers RHAI does not anger a chair.
+- Whether RHAI itself would answer a new rule this way is not shown here. Only a
+  live game shows that.
+
 ### `--rival-lanes` and `--rival-no-era-boosts`: rivals that also win on Culture
 
 **Use this field for anything about when or how a rival wins** (2026-12-23):
