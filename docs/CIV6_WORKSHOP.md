@@ -18,11 +18,19 @@ LAN and Play by Cloud games are outside this beta.
 3. Leave **Choose AI** on **CIVVIS - Mixed AI Strategies**, choose your
    difficulty and start. Leave opponents set to **Computer**.
 
-No other setup is needed. If the picker is missing, check **Additional
+In Gathering Storm, look below **Game Modes** on the regular Create Game
+screen. If **Choose AI** is missing, check **Additional
 Content → Mods** and make sure CIVVIS AI fix is enabled. For all five
 specialties, try Gathering Storm with five computer opponents and all
 victories enabled. If a leader cannot recruit a Great Prophet, an eligible
 opponent can take the religion opening instead. Play Now also uses the default mix.
+
+Version 5 restores the religious opening in new Mixed games when a Great
+Prophet is available. Diplomatic rivals also keep the Diplomatic Quarter
+and both of its buildings in their plans after the opening, if available
+in the active ruleset. The opening rankings and victory pace chart use
+the latest tournament results at build time. Saved games keep the
+openings already assigned.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -244,6 +252,24 @@ science 105 (median turn 185), score 18, culture 17 (173), diplomacy 3, religion
 paths by CIVVIS strategies in the simulator. The record shows what an unsteered
 AI wins with, not that steering it helps, so Mixed stays the default until the
 strength test says otherwise.
+
+### Single Player checks for the current beta
+
+In 20 automated Deity games on Small Continents with Gathering Storm and
+Online speed, the subscribed version 4 and the original AI each won ten
+games. Each side had 50 computer slots across the series. The benchmark
+assigned those slots directly and put the human slot on autoplay. The
+Create Game screen showed **CIVVIS - Mixed AI Strategies** by default.
+The comparison measures computer opponents under those settings.
+It does not establish an advantage against human players.
+
+The games also exposed an opening bug. No CIVVIS opponent started on the
+religious path, even though the game offered a Great Prophet on turn one.
+In two private tests of the version 5 opening fix, Civ VI followed the
+founding priority for one eligible rival on each map. Those rivals founded
+religions on turns 18 and 34. The unchanged opponents won both games by
+science. This checked the starting strategies and left the question of
+playing strength open.
 
 ### In-game evidence for versions 2 and 3
 

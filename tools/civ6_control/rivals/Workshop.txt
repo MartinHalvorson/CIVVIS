@@ -18,17 +18,17 @@ For local multiplayer, choose Multiplayer → Hot Seat and leave at least one pl
 
 No extra app or configuration files. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
-[h2]What changed in version 4[/h2]
-If a leader cannot recruit a Great Prophet, an eligible opponent can take the religion opening instead.
+[h2]What changed in version 5[/h2]
+Mixed AI games can start with HolyRoller again. Rivals recognize an unclaimed Great Prophet even while the first Great People list is loading. If a leader cannot recruit one, an eligible rival can take the religious opening.
 
-Computer opponents react to visible ranged attackers near their cities. Once at peace, they can resume their main plan as soon as the threat clears. They count Traders and Spies in production, check for a Great Prophet and adjust space priorities as they unlock projects.
+Diplomatic rivals keep the Diplomatic Quarter, Consulate and Chancery in their plans after the opening, so they can build them when they unlock. This applies when those items are available in your game.
 
-When another civilization reaches the Moon, rivals check whether a city can train a Spy. If none can, they can respond to another threat and check again next turn.
+Fresh CIVVIS tournament results guide which strategies appear at smaller tables and update the victory pace chart in Reports.
 
-In team games, computer players recognize their teammates' contributions to a shared victory. In a culture race they watch which opponent is closest to the required number of tourists.
+Start a new game to see the updated mix. Existing saves keep their opening choices.
 
 [h2]Choose your opponents[/h2]
-Choose AI is on the regular Create Game screen. Play Now also uses the default mix.
+In Gathering Storm, look below Game Modes for Choose AI on the regular Create Game screen. Play Now also uses the default mix.
 [list]
 [*][b]CIVVIS - Mixed AI Strategies[/b] gives computer opponents different openings, starting with the top-rated strategies for the victories in play.
 [*][b]Firaxis (original AI)[/b] turns off CIVVIS strategies and the report for this game.
