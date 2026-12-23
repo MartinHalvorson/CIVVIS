@@ -62,8 +62,10 @@ COUNTING = ("-Cprofile-generate", "-Zno-profiler-runtime", "-Cllvm-args=-disable
 #: profile, LLVM weighs the time a hot call would save against its code,
 #: whatever the size, and counts the time eight times over: functions of 220
 #: to 300 KB, and 6 to 10% more work for the browser's own compiler. Counted
-#: once, the engine is faster and smaller.
-GUIDED = ("-Cllvm-args=-inline-savings-multiplier=1", "-Cllvm-args=-inline-savings-profitable-multiplier=1")
+#: once, the engine is faster and smaller. The last says that the sizes of
+#: copies were not recorded, or each of 1,400 functions is warned about.
+GUIDED = ("-Cllvm-args=-inline-savings-multiplier=1", "-Cllvm-args=-inline-savings-profitable-multiplier=1",
+          "-Cllvm-args=-disable-vp=true")
 
 #: Said by the engine that counts: where the counters, the functions they
 #: belong to and the names begin and end. Only ever added to a copy.
