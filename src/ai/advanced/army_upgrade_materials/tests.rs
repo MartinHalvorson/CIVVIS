@@ -83,6 +83,34 @@ fn disabled_other_victory_unfunded_wounded_and_existing_stock_do_not_buy() {
 }
 
 #[test]
+fn any_lane_at_war_with_a_major_buys_the_same_single_bill() {
+    let (mut g, domination, uid) = fixture();
+    for lane in [
+        VictoryTarget::Religion,
+        VictoryTarget::Science,
+        VictoryTarget::Diplomacy,
+    ] {
+        let mut ai = AdvancedAi::targeting(lane);
+        ai.enable_army_upgrade_materials();
+        g.at_war.clear();
+        assert!(ai.army_upgrade_material_wants(&g, 0).is_empty());
+        assert!(ai.army_upgrade_material_reserves(&g, 0).is_empty());
+        g.at_war.insert((0, 1));
+        assert_eq!(
+            ai.army_upgrade_material_wants(&g, 0),
+            domination.army_upgrade_material_wants(&g, 0)
+        );
+        assert_eq!(ai.army_upgrade_material_wants(&g, 0)[0].uid, uid);
+        assert_eq!(
+            ai.army_upgrade_material_reserves(&g, 0),
+            BTreeMap::from([(crate::name!("iron"), 10.0)])
+        );
+        ai.disable_army_upgrade_materials();
+        assert!(ai.army_upgrade_material_wants(&g, 0).is_empty());
+    }
+}
+
+#[test]
 fn a_settler_guard_keeps_its_reservation() {
     let (mut g, mut ai, uid) = fixture();
     let settler = g.spawn_test_unit("settler", 0, (4, 5));
