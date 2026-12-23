@@ -10142,15 +10142,13 @@ fn production_unit_appearance_conflicts_with_purchase(
 /// `verify_unit_order` stays inside clippy's argument limit.
 #[derive(Clone, Copy, Default)]
 struct LaterFrames<'a> {
-    /// The host can show a new route and lose it before the next turn.
-    states: &'a [civvis::mirror::StateSnapshot],
     /// The unit was fortified on a later frame, so a FORTIFY did land.
     fortified: bool,
     /// The decider moved it on a later frame, overriding its own FORTIFY.
     moved: bool,
     /// The actor actually occupied this MOVE_TO/CAPTURE endpoint on a later frame.
     move_reached: bool,
-    /// Later same-turn snapshots for retreat/displacement postconditions.
+    /// Later same-turn snapshots for retreat, displacement and trade routes.
     states: &'a [civvis::mirror::StateSnapshot],
     /// Older native receipts without an issuing frame need a unique destination.
     same_turn_orders: &'a [IssuedOrder],
