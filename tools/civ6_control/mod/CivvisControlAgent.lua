@@ -2377,7 +2377,8 @@ end;
 -- rival's strategy cannot leak into play.
 -- CIVVIS AI fix (`AiFixSeats`) keeps each seat's plan in a property of the
 -- player (`CivvisRivalsHistory1`, newest first, "61:MOON/-,1:OPEN/-",
--- rivals/CivvisRivals.lua) and says the last turn the game asked it for one.
+-- rivals/CivvisRivals.lua) and says the last turn the game asked it for one;
+-- a trial build (`AiFixTrial`) does the same under names of its own.
 -- A bare global: the main chunk is at its local ceiling.
 CivvisRivalAi = function(turn)
 	if type(turn) ~= "number" or turn % 5 ~= 0 then return nil; end
@@ -2385,13 +2386,14 @@ CivvisRivalAi = function(turn)
 		return ExposedMembers and ExposedMembers.RST and ExposedMembers.RST.Data or nil;
 	end, nil);
 	if type(data) ~= "table" and type(cfg.AiFixSeats) == "string" and cfg.AiFixSeats ~= "" then
+		local own = cfg.AiFixTrial and "CivvisTrialRivals" or "CivvisRivals";
 		local answered = try(function()
-			local _, turnAsked = ExposedMembers.CivvisRivalsStatus();
+			local _, turnAsked = ExposedMembers[own .. "Status"]();
 			return turnAsked;
 		end, nil);
 		data = {};
 		for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
-			local history = try(function() return Players[id]:GetProperty("CivvisRivalsHistory1"); end, nil);
+			local history = try(function() return Players[id]:GetProperty(own .. "History1"); end, nil);
 			local stage = type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
 			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered }; end
 		end
@@ -32532,6 +32534,28 @@ local function applyOrders(player, pid, turn, rows)
 						foundRetry[subject] = nil;
 					end
 				end
+			end
+		end
+	end
+	-- A trade can occupy the leader screen until our turn ends. In
+	-- civvis-t12-20261220T082237Z t111 the sale to 3 opened first and
+	-- the peace with 1 closed unasked. Give the first major peace the
+	-- first session, ahead of independent purchases and sales only.
+	-- Unit orders (including concerts) have already had their turn.
+	if cfg.CivvisDecides == true and cfg.Hotseat ~= true and cfg.DealSessions == true
+			and not CivvisTrade.disabled then
+		local trades;
+		for index, row in ipairs(rows) do
+			if not ordered[index] then
+				local other = tonumber(row.subject);
+				if other == nil then break; end
+				if row.kind == "peace" and trades and not trades[other]
+						and try(function() return Players[other]:IsMajor(); end, false) == true then
+					runOrder(index, row);
+				end
+				if row.kind ~= "buy" and row.kind ~= "sell" then break; end
+				trades = trades or {};
+				trades[other] = true;
 			end
 		end
 	end

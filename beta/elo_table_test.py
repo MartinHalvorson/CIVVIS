@@ -179,6 +179,9 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
     prince = {"level": 4, "name": "Prince", **rated(1000.0, 0, 10, 10), "baseline": True}
     record["verified"] = {
         "continents6_no_diplo": {"days": 30, "games": 120, "rated": 120, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
+            # HolyRoller leads by 170, and 150 would do; with the Diplomatic
+            # victory on MoonshotMaven leads by 20, of the 180 it takes.
+            "lead": {"id": "holy", "gaps": {"moonshot": 150}},
             "levels": [{"level": 8, "name": "Deity", **rated(1720, 170, 90, 12)}, {"level": 5, "name": "King", **rated(1150, 190, 20, 14)}, prince],
             "agents": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1710, 175, 70, 20), "levels": [[8, 50, 8], [5, 10, 7], [4, 10, 10]]},
                        {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(1540, 150, 50, 11), "levels": [[8, 40, 4], [5, 10, 7]]}],
@@ -194,6 +197,7 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
             "centaurs": [{"person": "dev", "turn": 54, "id": "holy", "name": "HolyRoller", "tilt": "Religion",
                           **rated(1750 if dev_first else 1650, 290, 3, 2, bound="lower"), "levels": [[8, 3, 2]]}]},
         "continents6": {"days": 30, "games": 100, "rated": 100, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
+            "lead": {"id": "moonshot", "gaps": {"holy": 180}},
             "levels": [{"level": 8, "name": "Deity", **rated(1470, 165, 90, 25)}, prince],
             "agents": [{"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(1590, 160, 260, 20), "levels": [[8, 250, 15], [4, 10, 5]]},
                        {"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1570, 170, 40, 15), "levels": [[8, 40, 10]]}],
@@ -216,6 +220,22 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
     # written before they were named.
     if ledger:
         record["unlisted"] = ["ForwardSettle", "ByTheBook", "OldGuard", "TrainingWheels"]
+    return record
+
+
+def four_strategies() -> dict:
+    """`elo_record`, with all four strategies rated in three columns: one
+    clearly behind the leader, all three, and none."""
+    record = elo_record()
+    board = record["scoreboard"]
+    figures = {"continents6": [1600, 1590, 1580, 1570], "continents6_no_diplo": [1700, 1690, 1680, 1400], "pangaea2_domination": [1900, 1500, 1490, 1480]}
+    for column in board["columns"]:
+        if column["key"] in figures:
+            column["lead"] = {"id": "jack", "gaps": dict.fromkeys(("siege", "holy", "moonshot"), 200)}
+    for row in board["rows"]:
+        if row["kind"] == "agent" and not row["cheat"]:
+            for key, elos in figures.items():
+                row["elo"][key] = rated(elos[("jack", "siege", "holy", "moonshot").index(row["id"])], 300, 20, 8)
     return record
 
 
@@ -889,6 +909,19 @@ class Drawn(unittest.TestCase):
             print(f"attempt {attempt}: {page} had not drawn its scoreboard after 15s; opening it again.")
         self.fail(f"{page} never drew its scoreboard ({self.dev.console[-5:]})")
 
+    def test_the_scoreboard_says_which_strategies_are_too_close_to_call(self):
+        for page in BOARDS:
+            path = self.stage / f"{page}-four.html"
+            path.write_text(elo_page.fill(PAGES[page], four_strategies()), encoding="utf-8")
+            self.pages[page, "four"] = path.as_uri()
+            self.scored("four", 1280, page)
+            for column, says in (
+                    ("continents6_no_diplo", "JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller are too close to call."),
+                    ("continents6", "JackOfAllTrades leads the CIVVIS strategies, but all three others are too close to call."),
+                    ("pangaea2_domination", "JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
+                self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
+                self.assertEqual(self.dev.evaluate("document.querySelector('[data-fair-sub] b').textContent"), says, page)
+
     def test_home_s_scoreboard_is_its_one_table_non_cheating_until_cheating_is_checked(self):
         # Operator 2026-12-08: "we should have a noncheating elo section on
         # home as teh default and user can check cheating to include the
@@ -997,8 +1030,26 @@ class Drawn(unittest.TestCase):
         self.assertIn("no official game leads to Lv 4 Prince yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         # The mods' games are among them, and it says so.
-        self.assertEqual(read["sub"], "Lv 4 Prince is 1000 in every column. Rated from 270 games in Civilization VI over the last 30 days, "
+        self.assertEqual(read["sub"], "HolyRoller is clearly ahead of MoonshotMaven. "
+                                      "Lv 4 Prince is 1000 in every column. Rated from 270 games in Civilization VI over the last 30 days, "
                                       "against the Firaxis AI and AI mods.")
+        # Before it, which strategy leads the column it is ranked by, and
+        # whether the games can tell: the medals cannot say, nor can the ±,
+        # which is measured from Prince.
+        lead = "(() => { const b = document.querySelector('[data-fair-sub] b'); return b && b.textContent; })()"
+        self.assertEqual(self.dev.evaluate(lead), "HolyRoller is clearly ahead of MoonshotMaven.")
+        self.assertTrue(read["titles"][1][4].endswith("\n170 behind HolyRoller: over the 150 that luck could make"), read["titles"][1][4])
+        self.assertNotIn("behind", read["titles"][0][4])
+        for column, says in (("continents6", "MoonshotMaven leads the CIVVIS strategies, but HolyRoller is too close to call."),
+                             ("pangaea2_domination", None), ("continents6_no_diplo", "HolyRoller is clearly ahead of MoonshotMaven.")):
+            self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
+            self.assertEqual(self.dev.evaluate(lead), says, column)
+        # Not of self-play, whose error is its own, nor with no strategy listed.
+        for off, on in (("[data-fair-play=self]", "[data-fair-play=firaxis]"), ("[data-fair-check=fair]", "[data-fair-check=fair]")):
+            self.dev.evaluate("document.querySelector('%s').click()" % off)
+            self.assertIsNone(self.dev.evaluate(lead), off)
+            self.dev.evaluate("document.querySelector('%s').click()" % on)
+        self.assertEqual(self.dev.evaluate(self.FAIR_READ), read)
         # Under the table, the marks that are on it and no other: no figure
         # is a bound yet, and no player listed has a star.
         margin, unrated = "± 95% margin of error, white over 200", "– not rated there"
