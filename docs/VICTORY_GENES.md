@@ -923,6 +923,43 @@ Its switch took the seat's side from `g.seed` inside the AI. The planning view
 carries a seed of its own that changes every turn, so no seat stayed on one side.
 A per-seat test has to draw its sides outside the planning view.
 
+### With every victory open, the wonders decide the session (2026-12-23)
+
+In the 10,000 games of batch `20261223T015415Z-c66c`, those with every victory
+open were won at turn 162, 182 or 202, when the Congress meets. A seat ends one
+with about 17 of the 20 points whatever it plays for, 15 to 16 of them from
+predicted votes. The points left come from wonders:
+
+| Diplomatic seats and seats with no assigned race | Seats | Win rate | Won by turn 165 |
+|---|---:|---:|---:|
+| All | 14,937 | 20.4% | 5.3% |
+| Statue of Liberty (4 points) alone | 1,672 | 54.1% | 9.9% |
+| Statue of Liberty and Mahabodhi Temple (4 + 2) | 787 | 86.0% | 48.0% |
+
+Seats that hold a wonder were often ahead already, so the table does not say
+what the wonder is worth. A played test does. Only a founder may build the
+Mahabodhi Temple, and it costs a third of the Statue. Over 1,800 games of the
+default genome with every victory open, a coin decided whether each seat raced
+for a Great Prophet (`enter-the-prophet-race-2`):
+
+| Seat | Win rate | Won by turn 165 | Cities lost per 100 seats | Score share |
+|---|---:|---:|---:|---:|
+| Both kinds | +3.1 (z +3.6) | +2.5 (z +4.0) | -1.0 (z -1.8) | -2.1% (z -3.4) |
+| No assigned race | +3.3 (z +2.9) | +2.7 (z +3.3) | +0.1 (z +0.1) | -1.5% |
+| Assigned Diplomacy | +2.9 (z +2.5) | +2.2 (z +2.7) | -2.2 (z -2.8) | -2.7% |
+
+A Diplomatic seat under `diplo-seat-wonder-claim` now races for a Prophet in
+such a lobby whether or not `enter-the-prophet-race-2` is on. At Deity
+`immortal-skips-the-prophet-race` still keeps it out: rivals there finish the
+Mahabodhi Temple around turn 65.
+
+The gain is against seats that do not race. With the rule in place, 286 of the
+same maps were replayed: both groups founded a religion in 66 to 67 of 100
+seats, four religions for six seats, and won alike (+0.9, standard error 2.2).
+
+The same games priced `campus-buildings-first`, which had lost 0.5 points in the
+open lobby over the older batches. It read +0.2 (z +0.2) and was left alone.
+
 Two wider questions came back empty, from 120,000 seats split into two halves.
 Gene pairs do not repeat from one half to the other: over 342,341 pairs the
 correlation is 0.001, and the few that do repeat all involve
@@ -930,3 +967,27 @@ correlation is 0.001, and the few that do repeat all involve
 target gains an unassigned seat +0.3 points (standard error 0.7). Choosing
 genes one at a time, for every target at once, loses nothing that can be
 measured.
+
+### The Statue's city is a weak one, and a trade route feeds it (2026-12-23)
+
+The Statue of Liberty needs a Harbor beside its coast tile, so the city that can
+build it is seldom a strong one. In 60 live Deity games (2026-12-04 to 12-23) it
+made a median 22 Production, fourth of nine cities, and spent 21 turns on the
+Statue. A route pays its Production to the city it starts from. The seat ran 5
+to 6 routes and none started there.
+
+`statue-city-starts-the-routes` starts them there while a wonder that pays
+Diplomatic points is being built. Paired maps at Deity, every victory open,
+against the field calibrated to stock Civilization VI
+(`docs/CHEAT_SCALE.md`):
+
+| 800 maps, seeds 905551000 to 905551799 | Without | With |
+|---|---:|---:|
+| Games won | 441 (55.1%) | 499 (62.4%), z +6.3 |
+| The city's Production on the Statue | 18.4 | 23.0 |
+| Turns spent on the Statue | 26.6 | 21.9 |
+| Lost to a rival's Science victory | 348 | 291 |
+
+An idle Trader elsewhere transfers to the city first and loses the rest of its
+turn: `TELEPORT_TO_CITY` in the live game, `Action::TransferTrader` in the
+engine.

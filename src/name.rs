@@ -39,6 +39,7 @@ use std::fmt;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::num::NonZeroU16;
 use std::ops::Deref;
+use std::sync::atomic::{AtomicU16, Ordering as Atomic};
 use std::sync::{OnceLock, RwLock};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -433,6 +434,41 @@ impl AsName for &&Name {
     }
 }
 
+/// The name of one string literal, kept at its call site: what [`name!`]
+/// declares. Zero until the literal is first interned, then the name.
+///
+/// ⭐ One type for every literal, and that is the point. Until 2026-12-23 each
+/// call site held a `OnceLock<Name>` and a closure to fill it, and a closure is
+/// a type of its own: the compiler built `OnceLock`'s and `Once`'s machinery
+/// again for each of the crate's two thousand literals outside its tests. It
+/// needs no `Once`: [`Name::new`] answers the same text with the same name on
+/// every thread, so two that race here store the same two bytes.
+pub struct Literal(AtomicU16);
+
+impl Literal {
+    #[allow(clippy::new_without_default)] // only `name!` makes one
+    pub const fn new() -> Literal {
+        Literal(AtomicU16::new(0))
+    }
+
+    /// The name of `text`, which must be the same literal at every call.
+    #[inline]
+    pub fn get(&self, text: &'static str) -> Name {
+        match NonZeroU16::new(self.0.load(Atomic::Acquire)) {
+            Some(stored) => Name(stored),
+            None => self.intern(text),
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn intern(&self, text: &'static str) -> Name {
+        let name = Name::new(text);
+        self.0.store(name.0.get(), Atomic::Release);
+        name
+    }
+}
+
 /// Intern a string literal once per call site.
 ///
 /// The first evaluation takes the registry lock; every later one is an atomic
@@ -440,8 +476,8 @@ impl AsName for &&Name {
 #[macro_export]
 macro_rules! name {
     ($text:literal) => {{
-        static ONCE: std::sync::OnceLock<$crate::name::Name> = std::sync::OnceLock::new();
-        *ONCE.get_or_init(|| $crate::name::Name::new($text))
+        static ONCE: $crate::name::Literal = $crate::name::Literal::new();
+        ONCE.get($text)
     }};
 }
 
@@ -469,6 +505,27 @@ mod tests {
             assert_eq!(hash(Some(name)), hash(Some(id)));
         }
         assert_eq!(hash(None::<Name>), hash(None::<u32>));
+    }
+
+    #[test]
+    fn a_literal_is_its_name_on_every_thread_and_every_visit() {
+        // Two bytes a call site: the text stays in the code that asks.
+        assert_eq!(std::mem::size_of::<Literal>(), 2);
+        fn site() -> Name {
+            name!("a_literal_only_this_test_asks_for")
+        }
+        let names: Vec<Name> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..8).map(|_| scope.spawn(site)).collect();
+            threads.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+        assert!(names
+            .iter()
+            .all(|&name| name == Name::new("a_literal_only_this_test_asks_for")));
+        assert_eq!(site(), names[0]);
+        assert_eq!(site().as_str(), "a_literal_only_this_test_asks_for");
+        // Two sites of one text are one name, and two texts are two.
+        assert_eq!(name!("forest"), name!("forest"));
+        assert_ne!(name!("forest"), name!("mine"));
     }
 
     #[test]

@@ -118,13 +118,14 @@ impl Game {
         } else {
             0
         };
+        let leader_routes = contacts + self.golden_age_trade_routes(pid);
         let tree_capacity = self.tree_effect(pid, "trade_route_capacity") as i64;
         if tree_capacity <= 0 {
-            return contacts;
+            return leader_routes;
         }
         let names = TradeRouteNames::get();
         let has_carthage = self.grants_city_state_unique_bonus(pid, "Carthage");
-        let mut cap = tree_capacity + contacts;
+        let mut cap = tree_capacity + leader_routes;
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
                 let city = &self.cities[&cid];
@@ -329,6 +330,18 @@ impl Game {
         self.trade_route_yields_for_city(owner, city, city.owner == owner)
     }
 
+    /// The same from a known origin, with what the origin's own land adds to
+    /// a route abroad.
+    pub(crate) fn trade_route_yields_from(&self, owner: usize, origin: u32, dest: u32) -> Yields {
+        let mut yields = self.trade_route_yields(owner, dest);
+        if self.cities[&dest].owner != owner {
+            if let Some(origin) = self.cities.get(&origin) {
+                yields.gold += self.desert_origin_route_gold(origin);
+            }
+        }
+        yields
+    }
+
     pub(super) fn trade_route_yields_for_city(
         &self,
         owner: usize,
@@ -513,6 +526,43 @@ impl Game {
     pub(crate) fn can_establish_trade_route(&self, pid: usize, origin: u32, dest: u32) -> bool {
         self.validate_trade_route_destination(pid, origin, dest)
             .is_ok()
+    }
+
+    /// Whether this idle Trader may transfer to `to`: it stands in one of our
+    /// cities with movement left, and `to` is another of them. A Trader linked
+    /// to an escort may not, as for an airlift: the escort's next step would
+    /// pull it back across the map. Civilians already in `to` do not refuse
+    /// it: recorded live games show Traders on one plot with Builders,
+    /// Settlers and other Traders.
+    pub(crate) fn can_transfer_trader(&self, pid: usize, uid: u32, to: u32) -> bool {
+        let Some(unit) = self
+            .units
+            .get(&uid)
+            .filter(|unit| unit.owner == pid && unit.kind == "trader" && unit.moves_left > 0.0)
+            .filter(|unit| unit.linked_to.is_none())
+        else {
+            return false;
+        };
+        let ours = |cid: &u32| self.cities.get(cid).is_some_and(|city| city.owner == pid);
+        self.city_at(unit.pos)
+            .is_some_and(|from| from != to && ours(&from))
+            && ours(&to)
+    }
+
+    pub(super) fn do_transfer_trader(
+        &mut self,
+        pid: usize,
+        uid: u32,
+        to: u32,
+    ) -> Result<(), String> {
+        self.own_unit(pid, uid)?;
+        if !self.can_transfer_trader(pid, uid, to) {
+            return Err("only an unlinked Trader with movement left, in one of your cities, can transfer to another of them".into());
+        }
+        let there = self.cities[&to].pos;
+        self.relocate(uid, there);
+        self.units.get_mut(&uid).unwrap().moves_left = 0.0;
+        Ok(())
     }
 
     pub(super) fn do_trade_route(&mut self, pid: usize, uid: u32, dest: u32) -> Result<(), String> {

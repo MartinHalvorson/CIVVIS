@@ -164,6 +164,53 @@ fn adjacency_sources_account_for_every_point_a_district_earns() {
 }
 
 #[test]
+fn online_victor_still_needs_three_turns_and_an_ordinary_governor_five() {
+    let mut game = Game::new_full(1, 24, 16, 91_957, 250, 0, false);
+    game.game_speed = GameSpeed::Online;
+    let city = found_capital(&mut game, 0);
+    game.turn = 117;
+    let before = game.city_strength(city);
+    game.players[0].civics.insert(crate::name!("early_empire"));
+    game.apply(
+        0,
+        &Action::AppointGovernor {
+            governor: crate::name!("victor"),
+            city,
+        },
+    )
+    .unwrap();
+    assert_eq!(game.standard_duration(3), 2);
+    assert_eq!(
+        game.governor_establishment_turns(game.rules.governors["pingala"].establish_turns),
+        5
+    );
+    for elapsed in 0..=3 {
+        game.turn = 117 + elapsed;
+        assert_eq!(game.governor_established(0, "victor"), elapsed == 3);
+        assert_eq!(
+            game.city_strength(city),
+            before + if elapsed == 3 { 5.0 } else { 0.0 }
+        );
+        let view = crate::obs::observation(&game, 0);
+        let status = &view["cities"][0]["governor_assignment"];
+        assert_eq!(status["turns_remaining"], 3 - elapsed);
+        assert_eq!(status["established"], elapsed == 3);
+    }
+    for speed in [
+        GameSpeed::Standard,
+        GameSpeed::Quick,
+        GameSpeed::Epic,
+        GameSpeed::Marathon,
+    ] {
+        game.game_speed = speed;
+        assert_eq!(
+            game.governor_establishment_turns(game.rules.governors["victor"].establish_turns),
+            game.standard_duration(3)
+        );
+    }
+}
+
+#[test]
 fn losing_a_governors_city_clears_live_and_legacy_assignments() {
     let mut game = Game::new_full(2, 28, 18, 91_779, 200, 0, false);
     let capital = found_capital(&mut game, 0);
@@ -2097,9 +2144,9 @@ fn lumber_mills_reach_rainforest_only_at_mercantilism() {
 }
 
 #[test]
-fn governor_promotions_speed_their_district_buildings() {
-    // Connoisseur, Divine Architect and Provision each pair a headline
-    // effect with a Production bonus for one district's buildings.
+fn the_three_governor_promotions_keep_their_listed_effects_only() {
+    // Gathering Storm GovernorPromotionModifiers has one attachment on
+    // each of these promotions. None accelerates district buildings.
     let mut game = Game::new_full(1, 24, 16, 91_951, 200, 0, false);
     let city = found_capital(&mut game, 0);
     let sites: Vec<Pos> = game.cities[&city]
@@ -2131,9 +2178,21 @@ fn governor_promotions_speed_their_district_buildings() {
     appoint_established(&mut game, 0, "pingala", city, &["connoisseur"]);
     appoint_established(&mut game, 0, "moksha", city, &["divine_architect"]);
     appoint_established(&mut game, 0, "magnus", city, &["provision"]);
-    assert_eq!(speed(&game, "amphitheater"), before[0] + 0.2);
-    assert_eq!(speed(&game, "shrine"), before[1] + 0.2);
-    assert_eq!(speed(&game, "workshop"), before[2] + 0.2);
+    for effect in [
+        "culture_per_pop",
+        "faith_purchase_districts",
+        "settler_no_population",
+    ] {
+        assert_eq!(game.governor_effect(0, city, effect), 1.0, "{effect}");
+    }
+    let prices = |g: &Game| {
+        [
+            speed(g, "amphitheater"),
+            speed(g, "shrine"),
+            speed(g, "workshop"),
+        ]
+    };
+    assert_eq!(prices(&game), before);
 }
 
 #[test]

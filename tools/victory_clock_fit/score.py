@@ -11,7 +11,16 @@ beside the forecaster's alone, which is how to tell that the checked-in table ha
     python3 tools/victory_clock_fit/score.py fresh.jsonl
 
 With `--write`, the scores are also kept in `fresh.json` beside the table, as the record of
-the last time the table was checked against games played after it was fitted.
+the last time the table was checked against games played after it was fitted. Games of several
+tables are scored a field at a time, and every table but the stock one together as
+`other_tables` and speed by speed as `other_tables_SPEED`; every game of one difficulty is
+scored together as `difficulty_LEVEL`. A field or a difficulty of fewer than twenty games is
+printed and not kept.
+
+With `--before RECORD.json` (the `clock_model.json` this build's table replaces), the same
+games are read by that table too (`by_record`), each group's entry has what it scored and
+what the build took off it as `replaced`, and two more groups are scored: `other_tables_already`,
+the other tables both were published at, and `tables_added`, the ones only this one is.
 """
 import json
 import os
@@ -23,6 +32,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from corpus import ROADS, ROAD  # noqa: E402
 
 PHASES = [(0, 50), (50, 100), (100, 150), (150, 200), (200, 10_000)]
+# The games a field needs for its own entry in `fresh.json`.
+FEWEST_KEPT = 20
 
 
 def measure(corpus, clocks, samples=None, detail=None):
@@ -36,9 +47,9 @@ def measure(corpus, clocks, samples=None, detail=None):
     left = (s["end"] - s["turn"]).astype(float)
     victory = corpus.victory[s["game"]]
     out = {"roads": {}, "phases": {}, "losers": {}}
-    # 1. the winner's own clock on the road it won by
+    # 1. the winner's own clock on the road it won by, whichever road that was
     all_miss, all_games = [], []
-    for road in ("science", "culture", "religious", "diplomatic"):
+    for road in ROADS:
         r = ROAD[road]
         rows = live & s["won"] & (victory == r)
         clock = clocks[rows, r]
@@ -127,6 +138,36 @@ def intervals(corpus, before, after, samples, draws=2000, seed=7):
     return out
 
 
+def same_readings(corpus, before, after, samples=None):
+    """The winner's own clock on the readings where both sets of clocks have one. `measure`
+    scores each on the readings it speaks on, and a set that speaks only late in a game is
+    flattered by that; this is the two on the same readings, road by road and together."""
+    s = corpus.sample
+    live = s["alive"] & (s["turn"] < s["end"]) & s["won"]
+    if samples is not None:
+        live = live & samples
+    left = (s["end"] - s["turn"]).astype(float)
+    victory = corpus.victory[s["game"]]
+    out, every = {}, live & False
+    for road in ROADS:
+        r = ROAD[road]
+        rows = live & (victory == r)
+        both = rows & np.isfinite(before[:, r]) & np.isfinite(after[:, r])
+        if not both.any():
+            continue
+        every = every | both
+        out[road] = {"n": int(rows.sum()), "both": int(both.sum()),
+                     "before": float(np.abs(before[both, r] - left[both]).mean()),
+                     "after": float(np.abs(after[both, r] - left[both]).mean())}
+    own = np.maximum(victory, 0)
+    index = np.arange(len(left))
+    if every.any():
+        out["all"] = {"n": int((live & (victory >= 0)).sum()), "both": int(every.sum()),
+                      "before": float(np.abs(before[index, own][every] - left[every]).mean()),
+                      "after": float(np.abs(after[index, own][every] - left[every]).mean())}
+    return out
+
+
 def show(label, m):
     print(f"== {label}")
     print(f"  winner's own clock: mean miss {m['winner_mean']:.1f}, median {m['winner_median']:.1f}, no clock {m['winner_unpriced']:.0%}")
@@ -141,9 +182,28 @@ def show(label, m):
 
 
 def engine(corpus):
-    """The clocks the exporting build published: its fitted clock wherever it had one, and
-    the forecaster's own on every other road."""
+    """The clocks the exporting build would show. A build from before it wrote them is read
+    as publishing its fitted clock wherever it had one, and the forecaster's own elsewhere."""
+    if corpus.shown is not None:
+        return corpus.shown
     return np.where(np.isfinite(corpus.fitted), corpus.fitted, corpus.published)
+
+
+def by_record(corpus, record):
+    """Every sample's clocks as a build that carried `record`'s table would have published
+    them, and the games at a shape that table was published to: its models' arithmetic on
+    the readings the games exported at those shapes, the forecaster's clocks at every other.
+    A table is compared with the one it replaces on the same boards this way."""
+    import corpus as C
+    import fit
+    levels = record["levels"]
+    published = {tuple(shape) for shape in record["tables"]["published"]}
+    at = np.array([(game["players"], C.SPEED_LIMITS[game["speed"]], levels.index(game["difficulty"]))
+                   in published for game in corpus.games]) & ~corpus.own_limit
+    clocks = fit.clocks(corpus, record["models"])
+    elsewhere = ~at[corpus.sample["game"]]
+    clocks[elsewhere] = corpus.published[elsewhere]
+    return clocks, at
 
 
 FRESH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fresh.json")
@@ -153,11 +213,37 @@ def main():
     import corpus as C
     import emit
     paths = [arg for arg in sys.argv[1:] if arg != "--write"]
+    replaced = None
+    if "--before" in paths:
+        with open(paths[paths.index("--before") + 1]) as handle:
+            replaced = json.load(handle)
+        del paths[paths.index("--before"):paths.index("--before") + 2]
     games = C.load(paths)
     fields = sorted(set(games.field))
     record = {}
-    for field in fields:
-        of_field = games.field == field
+    groups = [(field, games.field == field) for field in fields]
+    # Every table but the stock one together, when more than one was played: a field of a
+    # few games says little by itself.
+    if len(fields) > 1 and (~games.stock).any():
+        groups.append(("other_tables", ~games.stock))
+        # ... and speed by speed: a miss is in the game's own turns, six of Marathon's to one
+        # of Online's, so a mean over every speed is mostly the slow ones.
+        speeds = np.array([game["speed"] for game in games.games])
+        for speed in sorted(set(speeds[~games.stock]), key=lambda name: C.SPEED_LIMITS[name]):
+            groups.append((f"other_tables_{speed}", ~games.stock & (speeds == speed)))
+        # ... and a difficulty at a time, the stock table's games with their difficulty's.
+        levels = np.array([game["difficulty"] for game in games.games])
+        for level in sorted(set(levels)):
+            groups.append((f"difficulty_{level}", levels == level))
+    if replaced is not None:
+        # The other tables apart: the ones the table before was published at too, where the
+        # two tables are compared, and the ones this table adds, where the forecaster was.
+        was, at = by_record(games, replaced)
+        groups.append(("other_tables_already", ~games.stock & at))
+        groups.append(("tables_added", ~at))
+    for field, of_field in groups:
+        if not of_field.any():
+            continue
         rows = of_field[games.sample["game"]]
         before, after = measure(games, games.published, rows), measure(games, engine(games), rows)
         show(f"{field}: {int(of_field.sum())} games, the forecaster alone", before)
@@ -165,10 +251,25 @@ def main():
         seeds = [int(game["seed"]) for game, mine in zip(games.games, of_field) if mine]
         record[field] = {"games": int(of_field.sum()), "seeds": [min(seeds), max(seeds)],
                          "before": before, "after": after,
+                         "same_readings": same_readings(games, games.published, engine(games), rows),
                          "interval": intervals(games, games.published, engine(games), rows)}
+        both = record[field]["same_readings"].get("all")
+        if both:
+            print(f"  winner's own clock on the {both['both']} readings both have one for: "
+                  f"{both['before']:.1f} by the forecaster, {both['after']:.1f} by the build")
+        if replaced is not None:
+            record[field]["replaced"] = {"scores": measure(games, was, rows),
+                                         "interval": intervals(games, was, engine(games), rows)}
+            show(f"{field}: the table before", record[field]["replaced"]["scores"])
+            for key, label in (("winner_mean", "winner's own clock"), ("soonest_mean", "soonest clock")):
+                low, high = record[field]["replaced"]["interval"][key]["gain"]
+                print(f"  {label}: the build takes {low:+.2f} to {high:+.2f} off the table before")
     if "--write" in sys.argv[1:]:
+        # A field of a handful of games is printed above and kept only within its groups.
+        kept = {field: scores for field, scores in record.items()
+                if scores["games"] >= FEWEST_KEPT or field.startswith("other_tables")}
         with open(FRESH, "w") as handle:
-            json.dump(emit.plain(record), handle, indent=1, sort_keys=True, allow_nan=False)
+            json.dump(emit.plain(kept), handle, indent=1, sort_keys=True, allow_nan=False)
             handle.write("\n")
         print(f"wrote {FRESH}")
 
