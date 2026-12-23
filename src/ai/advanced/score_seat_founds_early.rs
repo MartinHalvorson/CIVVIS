@@ -214,9 +214,18 @@ impl AdvancedAi {
         // Standing still can be inside the projected reach too. Give
         // the ordinary escape a chance to step back before trying the
         // escort and forward detours.
-        if past_deadline && !self.civilian_safe_at(g, pid, uid, here, &reach) {
-            if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
+        if past_deadline {
+            if let Some(acted) = self.civilian_flee_from_reach(g, pid, uid, &reach, true) {
                 return Some(acted);
+            }
+            // The escape check itself can summon a guard. Do not
+            // spend it twice before the host confirms their meeting.
+            // Rome t54 (115254Z) capped the two walks on different tiles.
+            if self.summoned_guard_turn.get(&uid) == Some(&g.turn) {
+                think!(self.journal(), Expansion, Detail,
+                       "Settler waits with its newly called guard";
+                       "the host must confirm the guard reached {here:?} before the pair moves on"; here);
+                return Some(false);
             }
         }
         Some(self.settler_step_with_reach(g, pid, uid, site, reach))

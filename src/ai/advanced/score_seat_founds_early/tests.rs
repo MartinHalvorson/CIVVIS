@@ -387,3 +387,89 @@ fn a_better_site_still_wins_when_the_settler_can_found_this_turn() {
         }
     }
 }
+
+#[test]
+fn past_deadline_take_an_open_land_escape_before_embarking_into_a_host_hold() {
+    let here = (9, 8);
+    let coast = (10, 7);
+    let site = (11, 8);
+    let mut game = early_sites(&[site]);
+    let barbarian = game.barb_pid.unwrap();
+    game.players[0].techs.insert(crate::name!("shipbuilding"));
+    game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    game.host_observed = std::sync::Arc::new(game.map.tiles.keys().copied().collect());
+    let uid = game.spawn_test_unit("settler", 0, here);
+    let warrior = game.spawn_test_unit("warrior", barbarian, (10, 5));
+    assert_eq!(game.wdist(game.units[&warrior].pos, coast), 2);
+    assert!(game.can_move(uid, coast));
+    for urgent in [false, true] {
+        let mut g = game.clone();
+        let mut ai = seat(VictoryTarget::Science, true);
+        ai.enable_live_formationless_settler_shadow();
+        ai.enable_live_settler_capture_lessons();
+        ai.settler_targets.insert(uid, site);
+        ai.hostile_last_seen.insert(
+            91,
+            RememberedHostile {
+                pos: (12, 8),
+                when: g.turn - 1,
+                owner: barbarian,
+                kind: crate::name!("man_at_arms"),
+            },
+        );
+        let reach = ai.barbarian_reach(
+            &g,
+            0,
+            here,
+            super::super::civilian_safety::REACH_SCAN_RADIUS,
+        );
+        assert!(reach.covers_from_fog(&g, here));
+        let result = if urgent {
+            let deadline = AdvancedAi::settler_walk_deadline_turns(&g);
+            ai.score_walk_guarded_step(&mut g, 0, uid, site, deadline)
+        } else {
+            ai.civilian_flee_step(&mut g, 0, uid)
+        };
+        assert_eq!(result, Some(true));
+        let to = g.units[&uid].pos;
+        assert!(!reach.covers(&g, to));
+        assert_eq!(to == coast, !urgent, "urgent={urgent}, to={to:?}");
+        assert_eq!(ai.settler_targets.get(&uid), Some(&site));
+    }
+}
+
+#[test]
+fn the_post_deadline_escape_keeps_a_guard_it_just_summoned() {
+    let here = (9, 8);
+    let site = (11, 8);
+    let mut g = early_sites(&[site]);
+    for tile in g.map.tiles.values_mut() {
+        tile.river_edges = [false; 6];
+        tile.riverside = false;
+    }
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    let uid = g.spawn_test_unit("settler", 0, here);
+    let guard = g.spawn_test_unit("warrior", 0, (8, 8));
+    let mut ai = seat(VictoryTarget::Science, true);
+    ai.enable_live_formationless_settler_shadow();
+    ai.enable_live_settler_capture_lessons();
+    ai.settler_targets.insert(uid, site);
+    ai.hostile_last_seen.insert(
+        91,
+        RememberedHostile {
+            pos: (12, 8),
+            when: g.turn - 1,
+            owner: g.barb_pid.unwrap(),
+            kind: crate::name!("man_at_arms"),
+        },
+    );
+    let deadline = AdvancedAi::settler_walk_deadline_turns(&g);
+    assert_eq!(
+        ai.score_walk_guarded_step(&mut g, 0, uid, site, deadline),
+        Some(false)
+    );
+    assert_eq!(g.units[&uid].pos, here);
+    assert_eq!(g.units[&guard].pos, here);
+    assert_eq!(ai.summoned_guard_turn.get(&uid), Some(&g.turn));
+    assert_eq!(ai.settler_targets.get(&uid), Some(&site));
+}
