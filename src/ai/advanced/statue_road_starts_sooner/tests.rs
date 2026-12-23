@@ -101,7 +101,7 @@ fn the_statues_civic_goes_ahead_of_the_match_point() {
     game.players[0].dvp = 16;
     let ancestors: Vec<Name> = game.rules.civic_ancestors["civil_engineering"]
         .iter()
-        .copied()
+        .map(|civic| Name::new(civic))
         .collect();
     game.players[0].civics.extend(ancestors);
     game.players[0].civic = None;
