@@ -1,0 +1,362 @@
+//! The final war's nuclear program: which city runs the Manhattan Project,
+//! which builds the next device, what carries it, and which queues stop
+//! building for a peace that is not coming.
+
+use super::*;
+
+/// Devices a seat holds before its cities go back to soldiers. A device in
+/// stock charges 14 to 16 Gold a turn, more than any soldier, and a seat that
+/// goes broke disbands the launchers it needs to be rid of them: with the
+/// ones still being built left out of the count, three of six empires stood
+/// at 0 Gold with no army and up to 12 devices nobody could fire (seed 14,
+/// 100 turns in).
+const FINAL_WAR_STOCKPILE: i64 = 3;
+
+/// Launchers a seat wants once it can build a device.
+const FINAL_WAR_CARRIERS: usize = 3;
+
+/// Where a seat's nuclear program stands.
+pub(super) struct Arsenal {
+    manhattan: bool,
+    ivy: bool,
+    pub(super) devices: i64,
+    queued: Vec<Name>,
+    carriers: usize,
+    silos: usize,
+    engineers: usize,
+}
+
+fn off(tag: &str) -> bool {
+    std::env::var("FW_OFF").is_ok_and(|v| v.split(',').any(|t| t == tag))
+}
+
+impl AdvancedAi {
+    fn final_war_arsenal(g: &Game, pid: usize) -> Arsenal {
+        let player = &g.players[pid];
+        let count = |key: &str| player.counters.get(key).copied().unwrap_or(0).max(0);
+        let cities = g.player_city_ids(pid);
+        let mut queued = Vec::new();
+        for cid in &cities {
+            match g.cities[cid].queue.first() {
+                Some(Item::Project { project }) => queued.push(*project),
+                Some(Item::Unit { unit }) => queued.push(*unit),
+                _ => {}
+            }
+        }
+        let silos = cities
+            .iter()
+            .flat_map(|cid| g.cities[cid].owned_tiles.iter())
+            .filter(|pos| {
+                g.map.get(**pos).is_some_and(|tile| {
+                    tile.improvement.as_deref() == Some("missile_silo") && !tile.pillaged
+                })
+            })
+            .count();
+        let units = g.player_unit_ids(pid);
+        Arsenal {
+            manhattan: player.science_projects.contains("manhattan_project"),
+            ivy: player.science_projects.contains("operation_ivy"),
+            devices: count("project_effect:nuclear_devices")
+                + count("project_effect:thermonuclear_devices"),
+            carriers: units
+                .iter()
+                .filter(|uid| g.rules.units[g.units[uid].kind].wmd_capable)
+                .count()
+                + queued
+                    .iter()
+                    .filter(|name| g.rules.units.get_interned(**name).is_some_and(|u| u.wmd_capable))
+                    .count(),
+            engineers: units
+                .iter()
+                .filter(|uid| g.units[uid].kind == "military_engineer")
+                .count()
+                + queued
+                    .iter()
+                    .filter(|name| name.as_str() == "military_engineer")
+                    .count(),
+            silos,
+            queued,
+        }
+    }
+
+    /// What the nuclear program asks of this city next, if anything.
+    fn final_war_program_item(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        arsenal: &Arsenal,
+        offered: &[Item],
+    ) -> Option<Item> {
+        if off("nukes") {
+            return None;
+        }
+        let project = |name: &str| {
+            offered
+                .iter()
+                .find(|item| matches!(item, Item::Project { project } if project == name))
+                .cloned()
+        };
+        let unit = |name: &str| {
+            offered
+                .iter()
+                .find(|item| matches!(item, Item::Unit { unit } if unit == name))
+                .cloned()
+        };
+        let building = |name: &str| arsenal.queued.iter().any(|item| item.as_str() == name);
+        if !arsenal.manhattan {
+            return (!building("manhattan_project"))
+                .then(|| project("manhattan_project"))
+                .flatten();
+        }
+        if arsenal.carriers < FINAL_WAR_CARRIERS {
+            if let Some(boat) = unit("nuclear_submarine") {
+                return Some(boat);
+            }
+        }
+        if arsenal.engineers == 0 && !off("silos") && self.final_war_silo_site(g, pid, None).is_some() {
+            if let Some(engineer) = unit("military_engineer") {
+                return Some(engineer);
+            }
+        }
+        if arsenal.carriers + arsenal.silos == 0 {
+            return None;
+        }
+        if !arsenal.ivy && !building("operation_ivy") && arsenal.queued.iter().any(|q| q.as_str() == "build_nuclear_device") {
+            if let Some(ivy) = project("operation_ivy") {
+                return Some(ivy);
+            }
+        }
+        if !Self::final_war_builds_devices(g, pid, arsenal) {
+            return None;
+        }
+        let _ = cid;
+        let thermo = arsenal
+            .queued
+            .iter()
+            .filter(|q| q.as_str() == "build_thermonuclear_device")
+            .count();
+        let plain = arsenal
+            .queued
+            .iter()
+            .filter(|q| q.as_str() == "build_nuclear_device")
+            .count();
+        if thermo * 3 < plain {
+            if let Some(item) = project("build_thermonuclear_device") {
+                return Some(item);
+            }
+        }
+        project("build_nuclear_device")
+    }
+
+    /// Whether another device is worth starting: something can launch it, the
+    /// stock is short of [`FINAL_WAR_STOCKPILE`], and the treasury carries it.
+    fn final_war_builds_devices(g: &Game, pid: usize, arsenal: &Arsenal) -> bool {
+        arsenal.carriers + arsenal.silos > 0
+            && arsenal.devices < FINAL_WAR_STOCKPILE
+            && (arsenal.devices == 0
+                || Self::final_war_treasury_carries(
+                    g,
+                    pid,
+                    g.rules.wmds["thermonuclear_device"].maintenance,
+                ))
+    }
+
+    /// Whether a queue head is work for a peace that is not coming: projects
+    /// other than the nuclear program and repairs, and the civilians a total
+    /// war has no use for.
+    fn final_war_head_is_idle_work(g: &Game, pid: usize, arsenal: &Arsenal, head: &Item) -> bool {
+        match head {
+            Item::Project { project }
+                if matches!(
+                    project.as_str(),
+                    "build_nuclear_device" | "build_thermonuclear_device"
+                ) =>
+            {
+                !Self::final_war_builds_devices(g, pid, arsenal)
+            }
+            Item::Project { project } => !matches!(
+                project.as_str(),
+                "manhattan_project"
+                    | "operation_ivy"
+                    | "repair_outer_defenses"
+            ),
+            Item::Unit { unit } => {
+                let spec = &g.rules.units[*unit];
+                spec.class != "military" && spec.class != "support" && unit != "trader"
+            }
+            _ => false,
+        }
+    }
+
+    /// The final war's production: the nuclear program first, then the land
+    /// soldier the scorer rates best for as long as income carries one more.
+    /// `last_word` also takes the queues of cities busy with work a total war
+    /// has no use for, after every other writer of the turn.
+    pub(super) fn final_war_queues(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        last_word: bool,
+    ) {
+        if !fights_the_final_war(g, pid) || (last_word && off("evict")) {
+            return;
+        }
+        let mut cities = g.player_city_ids(pid);
+        cities.sort_by_cached_key(|cid| {
+            (std::cmp::Reverse(g.city_yields(*cid).production.round() as i64), *cid)
+        });
+        let mut pending: f64 = cities
+            .iter()
+            .filter_map(|cid| match g.cities[cid].queue.first() {
+                Some(Item::Unit { unit }) => Some(g.rules.units[unit].maintenance),
+                _ => None,
+            })
+            .sum();
+        for cid in cities {
+            let arsenal = Self::final_war_arsenal(g, pid);
+            match g.cities[&cid].queue.first() {
+                None => {}
+                Some(head)
+                    if last_word
+                        && Self::final_war_head_is_idle_work(g, pid, &arsenal, head) => {}
+                // The Manhattan Project does not wait for the best city to
+                // finish what it is doing.
+                Some(Item::Building { .. } | Item::Project { .. } | Item::Wonder { .. })
+                    if last_word && !arsenal.manhattan => {}
+                Some(_) => continue,
+            }
+            let busy = !g.cities[&cid].queue.is_empty();
+            let offered = g.producible_items(pid, cid);
+            let program = self.final_war_program_item(g, pid, cid, &arsenal, &offered);
+            if program.is_none()
+                && busy
+                && g.cities[&cid]
+                    .queue
+                    .first()
+                    .is_some_and(|head| {
+                        !Self::final_war_head_is_idle_work(g, pid, &arsenal, head)
+                    })
+            {
+                continue;
+            }
+            let item = program.or_else(|| {
+                let counts = self.counts(g, pid);
+                let mut best: Option<(f64, Item)> = None;
+                for item in offered {
+                    let Item::Unit { unit } = &item else { continue };
+                    let spec = &g.rules.units[unit];
+                    if spec.class != "military"
+                        || spec.domain.as_deref() == Some("sea")
+                        || spec.promotion_class == "recon"
+                        || !Self::final_war_treasury_carries(g, pid, pending + spec.maintenance)
+                    {
+                        continue;
+                    }
+                    let value = self.production_value(g, pid, cid, &item, plan, &counts);
+                    if value.is_finite()
+                        && value > -1_000.0
+                        && best.as_ref().is_none_or(|(old, _)| value > *old)
+                    {
+                        best = Some((value, item));
+                    }
+                }
+                best.map(|(_, item)| item)
+            });
+            let Some(item) = item else { continue };
+            let upkeep = match &item {
+                Item::Unit { unit } => g.rules.units[unit].maintenance,
+                _ => 0.0,
+            };
+            let name = g.cities[&cid].name.clone();
+            let what = Self::plain_item(&item);
+            if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+                pending += upkeep;
+                think!(self.journal(), Cities, Decision,
+                    "{name} turns to {what} for the final war";
+                    "only the last civilization standing wins; {} devices in stock, {} launchers and {} silos",
+                    arsenal.devices, arsenal.carriers, arsenal.silos);
+            }
+        }
+    }
+
+    /// The best tile for a Missile Silo: legal ground of ours nearest a rival
+    /// city, inside a device's range of it, out of every silo's reach today.
+    /// `from` ranks tiles an Engineer standing there reaches sooner first.
+    pub(super) fn final_war_silo_site(&self, g: &Game, pid: usize, from: Option<Pos>) -> Option<Pos> {
+        let range = g.rules.wmds["nuclear_device"].icbm_strike_range;
+        let targets: Vec<Pos> = g
+            .cities
+            .values()
+            .filter(|city| final_war_enemy(g, pid, city.owner))
+            .map(|city| city.pos)
+            .collect();
+        let silo = crate::name!("missile_silo");
+        let mut silos = Vec::new();
+        let mut open = Vec::new();
+        for cid in g.player_city_ids(pid) {
+            for pos in &g.cities[&cid].owned_tiles {
+                let Some(tile) = g.map.get(*pos) else { continue };
+                if tile.improvement == Some(silo) {
+                    silos.push(*pos);
+                } else if tile.improvement.is_none() && tile.district.is_none() {
+                    open.push(*pos);
+                }
+            }
+        }
+        let covered = |target: Pos| silos.iter().any(|pos| g.wdist(*pos, target) <= range);
+        let uncovered: Vec<Pos> = targets.into_iter().filter(|t| !covered(*t)).collect();
+        if uncovered.is_empty() {
+            return None;
+        }
+        open.into_iter()
+            .filter_map(|pos| {
+                let reached = uncovered
+                    .iter()
+                    .filter(|target| g.wdist(pos, **target) <= range)
+                    .count();
+                if reached == 0
+                    || g.fallout_at(pos)
+                    || !g
+                        .valid_improvements_among(pid, pos, Some(&[silo]))
+                        .contains(&silo)
+                {
+                    return None;
+                }
+                let walk = from.map_or(0, |from| g.wdist(from, pos));
+                Some((reached as i32 * 4 - walk, std::cmp::Reverse(pos), pos))
+            })
+            .max()
+            .map(|(_, _, pos)| pos)
+    }
+
+    /// A Military Engineer digs the next Missile Silo. `None` leaves it to
+    /// its ordinary work.
+    pub(in crate::ai::advanced) fn final_war_engineer_step(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<bool> {
+        if !fights_the_final_war(g, pid) || off("silos") {
+            return None;
+        }
+        let here = g.units[&uid].pos;
+        let site = self.final_war_silo_site(g, pid, Some(here))?;
+        if site == here {
+            return Some(
+                g.apply(
+                    pid,
+                    &Action::Improve {
+                        unit: uid,
+                        improvement: crate::name!("missile_silo"),
+                    },
+                )
+                .is_ok(),
+            );
+        }
+        g.route_step(uid, site, 0)?;
+        Some(self.base.step_toward(g, pid, uid, site))
+    }
+}

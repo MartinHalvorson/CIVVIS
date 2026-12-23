@@ -2296,7 +2296,8 @@ impl AdvancedAi {
                 }
                 "builder" => self.advanced_builder_step(g, pid, uid, plan.strategy),
                 "military_engineer" => self
-                    .forward_airfield_engineer_step(g, pid, uid, plan)
+                    .final_war_engineer_step(g, pid, uid)
+                    .or_else(|| self.forward_airfield_engineer_step(g, pid, uid, plan))
                     .unwrap_or_else(|| self.base.military_engineer_step(g, pid, uid)),
                 "naturalist" => self.base.naturalist_step(g, pid, uid),
                 // `culture-digs-every-site`: see `advanced/culture_digs_every_site.rs`.

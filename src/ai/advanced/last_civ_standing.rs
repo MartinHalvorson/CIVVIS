@@ -33,6 +33,16 @@ pub(super) fn fights_the_final_war(g: &Game, pid: usize) -> bool {
     g.plays_to_the_last_civ() && !g.players[pid].is_minor && !g.players[pid].is_barbarian
 }
 
+/// A rival civilization a final war has to finish.
+fn final_war_enemy(g: &Game, pid: usize, owner: usize) -> bool {
+    let player = &g.players[owner];
+    owner != pid
+        && player.alive
+        && !player.is_minor
+        && !player.is_barbarian
+        && !g.same_team(pid, owner)
+}
+
 impl AdvancedAi {
     /// Once "one more turn" has made the survivor the only possible result,
     /// science, culture, faith and votes can win nothing, so every civilization
@@ -67,69 +77,32 @@ impl AdvancedAi {
         shipped.max(FINAL_WAR_BODIES_PER_CITY * city_count)
     }
 
-    /// In a final war every idle queue trains the land soldier the scorer
-    /// rates best, ahead of the governors, for as long as income (less the
-    /// upkeep of the soldiers already at the head of a queue) carries one
-    /// more. A queue at work is left alone.
-    ///
-    /// The governors arm to about two soldiers a city and then build for a
-    /// future this world does not have. Measured on the stock site world
-    /// before this claim: 96 turns into extra time (seed 14) the strongest
-    /// empire banked 3,117 Gold at +1,260 a turn with 19 of its 27 queues
-    /// converting reactors, and 146 turns in (seed 23) 21 of an empire's 24
-    /// queues stood empty.
-    pub(super) fn arm_for_the_final_war(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !fights_the_final_war(g, pid) {
-            return;
-        }
-        let mut pending: f64 = g
-            .player_city_ids(pid)
+    /// Devices of either kind in stock.
+    fn final_war_devices(g: &Game, pid: usize) -> i64 {
+        ["nuclear_devices", "thermonuclear_devices"]
             .iter()
-            .filter_map(|cid| match g.cities[cid].queue.first() {
-                Some(Item::Unit { unit }) => Some(g.rules.units[unit].maintenance),
-                _ => None,
+            .filter_map(|kind| {
+                g.players[pid]
+                    .counters
+                    .get(format!("project_effect:{kind}").as_str())
             })
-            .sum();
-        for cid in g.player_city_ids(pid) {
-            if !g.cities[&cid].queue.is_empty() {
-                continue;
-            }
-            let counts = self.counts(g, pid);
-            let mut best: Option<(f64, Item)> = None;
-            for item in g.producible_items(pid, cid) {
-                let Item::Unit { unit } = &item else { continue };
-                let spec = &g.rules.units[unit];
-                if spec.class != "military"
-                    || spec.domain.as_deref() == Some("sea")
-                    || spec.promotion_class == "recon"
-                {
-                    continue;
-                }
-                let value = self.production_value(g, pid, cid, &item, plan, &counts);
-                if value.is_finite()
-                    && value > -1_000.0
-                    && best.as_ref().is_none_or(|(old, _)| value > *old)
-                {
-                    best = Some((value, item));
-                }
-            }
-            let Some((_, item)) = best else { continue };
-            let upkeep = match &item {
-                Item::Unit { unit } => g.rules.units[unit].maintenance,
-                _ => 0.0,
-            };
-            if !Self::final_war_treasury_carries(g, pid, pending + upkeep) {
-                break;
-            }
-            let name = g.cities[&cid].name.clone();
-            let what = Self::plain_item(&item);
-            if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
-                pending += upkeep;
-                think!(self.journal(), Cities, Decision,
-                    "{name} trains {what} for the final war";
-                    "only the last civilization standing wins, so an idle queue arms; income carries {pending:.0} more Gold a turn of soldiers in training");
-            }
-        }
+            .sum::<i64>()
+            .max(0)
+    }
+
+    /// See `last_civ_standing/arsenal.rs`: every idle queue, before the governors.
+    pub(super) fn arm_for_the_final_war(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        self.final_war_queues(g, pid, plan, false);
+    }
+
+    /// See `last_civ_standing/arsenal.rs`: the last word on every queue.
+    pub(super) fn final_war_has_the_last_word(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) {
+        self.final_war_queues(g, pid, plan, true);
     }
 
     /// The final war's objective: the nearest city of a living rival
@@ -191,6 +164,9 @@ impl AdvancedAi {
         Some((owner, city))
     }
 }
+
+mod arsenal;
+mod strikes;
 
 #[cfg(test)]
 mod tests;
