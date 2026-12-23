@@ -1,7 +1,7 @@
 //! What a trade route would pay, as the route chooser shows it.
 //!
 //! A decision view keeps a rival city without its districts, and a rival
-//! without its technologies and civics (`public_city`, `public_player`). The
+//! without its technologies and civics (see `public_city`). The
 //! model on that board therefore priced every route abroad at the city
 //! center's 3 Gold: in 387 departures of 24 Deity games no foreign choice
 //! showed Science, Culture or a district's Gold, so Traders stayed at home.
