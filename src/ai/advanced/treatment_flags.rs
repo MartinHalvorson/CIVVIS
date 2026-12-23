@@ -789,6 +789,10 @@ impl AdvancedAi {
         religion_seat_takes_the_debater => enable_religion_seat_takes_the_debater, disable_religion_seat_takes_the_debater;
         /// See `advanced/religion_seat_charts_the_rivals.rs`.
         religion_seat_charts_the_rivals => enable_religion_seat_charts_the_rivals, disable_religion_seat_charts_the_rivals;
+        /// Opt-in gene `war-seats-the-upgrade-card`: any seat at war with a
+        /// major slots the half-price upgrade card while two upgrades wait;
+        /// see `advanced/war_seats_the_upgrade_card.rs`.
+        war_seats_the_upgrade_card => enable_war_seats_the_upgrade_card, disable_war_seats_the_upgrade_card;
         /// See `advanced/religion_seat_spends_the_bank.rs`.
         religion_seat_spends_the_bank => enable_religion_seat_spends_the_bank, disable_religion_seat_spends_the_bank;
         /// `peace-waits-for-the-host-minimum`: see

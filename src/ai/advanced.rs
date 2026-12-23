@@ -7811,6 +7811,10 @@ pub struct AdvancedAi {
     /// Cartography sooner. See `advanced/religion_seat_charts_the_rivals.rs`.
     /// Off by default.
     religion_seat_charts_the_rivals: bool,
+    /// `war-seats-the-upgrade-card`: any seat at war with a major slots the
+    /// half-price upgrade card while two upgrades wait. See
+    /// `advanced/war_seats_the_upgrade_card.rs`. Opt-in.
+    war_seats_the_upgrade_card: bool,
     /// `religion-seat-spends-the-bank`: a Religion-target founder's corps
     /// caps stop binding once the bank holds two Apostles. See
     /// `advanced/religion_seat_spends_the_bank.rs`. Off by default.
@@ -9504,6 +9508,9 @@ mod tactics;
 mod units;
 /// `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
 mod walls_for_the_war_front;
+/// `war-seats-the-upgrade-card`: see
+/// `advanced/war_seats_the_upgrade_card.rs`.
+mod war_seats_the_upgrade_card;
 /// `wanted-deposit-outruns-the-near-job`: see
 /// `advanced/wanted_deposit_outruns_the_near_job.rs`.
 mod wanted_deposit_outruns_the_near_job;

@@ -4776,6 +4776,11 @@ pub const GENES: &[Gene] = &[
     // every rival's cities, and takes Cartography sooner. See
     // `advanced/religion_seat_charts_the_rivals.rs`.
     Gene { tag: "religion-seat-charts-the-rivals", field: "religion_seat_charts_the_rivals", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_charts_the_rivals, disable: AdvancedAi::disable_religion_seat_charts_the_rivals },
+    // Live games against RHAI, 2026-12: 65-77% of our wartime upgrade offers
+    // were refused for want of Gold, with the half-price card slotted on 2% of
+    // war turns: only a Domination seat asked for it. Opt-in; see
+    // `advanced/war_seats_the_upgrade_card.rs`.
+    Gene { tag: "war-seats-the-upgrade-card", field: "war_seats_the_upgrade_card", kind: Kind::OptIn, enable: AdvancedAi::enable_war_seats_the_upgrade_card, disable: AdvancedAi::disable_war_seats_the_upgrade_card },
     // A Religion-target founder's corps caps stop binding once the bank
     // holds two Apostles. See `advanced/religion_seat_spends_the_bank.rs`.
     Gene { tag: "religion-seat-spends-the-bank", field: "religion_seat_spends_the_bank", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_spends_the_bank, disable: AdvancedAi::disable_religion_seat_spends_the_bank },

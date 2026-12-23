@@ -218,7 +218,9 @@ impl AdvancedAi {
     /// from friendly territory must not hide it. Actual purchases still use
     /// the authoritative per-unit offer below.
     fn domination_upgrade_need(&self, g: &Game, pid: usize) -> Vec<(u32, f64)> {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        // A Domination seat, or with `war-seats-the-upgrade-card` any seat at
+        // war with a major. See `advanced/war_seats_the_upgrade_card.rs`.
+        if !self.upgrade_card_applies(g, pid) {
             return Vec::new();
         }
         g.player_unit_ids(pid)
@@ -307,6 +309,7 @@ impl AdvancedAi {
             || g.players[pid]
                 .civics
                 .contains(&crate::name!("urbanization"))
+            || self.upgrade_civic_is_too_far(g, pid)
             || self.domination_upgrade_need(g, pid).len() < 2
         {
             return None;
