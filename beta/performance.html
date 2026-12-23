@@ -1369,7 +1369,7 @@
                 <span class="speed-dot" aria-hidden="true"></span>
                 <span class="speed-label">
                   <b class="speed-name">Parallel games, <span>M5 Max, all 18 cores</span></b>
-                  <small class="speed-what">CIVVIS self-play on every core of one M5 Max at once: the time from one finished game to the next.</small>
+                  <small class="speed-what">CIVVIS self-play, many games at once on one M5 Max: the time from one finished game to the next.</small>
                   <span class="speed-read"><b data-speed="time"></b> <i data-speed="times"></i></span>
                   <small class="speed-second" data-speed="second" hidden></small>
                   <small class="speed-where" data-speed="where" hidden></small>
@@ -1567,7 +1567,7 @@
         </div>
         <div class="res-kind" id="perf-throughput" hidden>
           <h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3>
-          <p class="rank-sub">Experimental is a run on every core. Theoretical is a calculation, not a run.</p>
+          <p class="rank-sub">Experimental is a run. Theoretical is a calculation, not a run.</p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-throughput-table">
               <thead>
@@ -1932,7 +1932,7 @@
       firaxis_self_play: ["Firaxis self-play", "Civilization VI itself with Firaxis’s own AI in every seat."],
       deity_sim: ["CIVVIS against Deity rivals", "The simulator, one core: a CIVVIS seat against five Deity rivals that play as Civilization VI’s AI does. Not on the line under the tables."],
       self_play: ["CIVVIS self-play", "The simulator, one core: every seat a CIVVIS AI agent."],
-      all_cores: ["Parallel games", "CIVVIS self-play on every core of one machine at once: the time from one finished game to the next."],
+      all_cores: ["Parallel games", "CIVVIS self-play, many games at once on one machine: the time from one finished game to the next."],
     };
     const way = (key) => (WAYS[key] || [String(key), ""])[0];
     const KINDS = { measured: "Experimental", theory: "Theoretical", goal: "Goal" };
@@ -1966,9 +1966,9 @@
       };
       if (answer) {
         tile("One game, one core", text(answer.one), text(answer.one_time) + " a game", way(answer.stop) + " in the simulator");
-        tile("Every core, measured", text(answer.all), "a game every " + text(answer.all_time), text(answer.all_an_hour) + " games an hour on " + host, "is-measured");
+        tile(answer.workers ? text(answer.workers) + " games at once, measured" : "Every core, measured", text(answer.all), "a game every " + text(answer.all_time), text(answer.all_an_hour) + " games an hour on " + host, "is-measured");
         if (answer.theory) {
-          tile("Every core, in theory", text(answer.theory), "the measured run reaches " + text(answer.reaches),
+          tile("Every core, in theory", text(answer.theory), "the measured run reaches " + text(answer.reaches) + (answer.workers ? ", with " + text(answer.workers) + " games at once" : ""),
             (cores ? cores + " cores" : "every core") + (answer.theory_basis === "alone" ? " as fast as one game alone" : " as fast as one core was measured"));
         }
         // A goal, and what renting the rest of the way to it is estimated
@@ -1996,7 +1996,7 @@
 
       // One machine, every core: the run, the theory, the goals.
       const TOLD = {
-        measured: (row) => "A run on " + (cores ? "all " + cores : "the machine’s") + " cores: the games counted as they finish."
+        measured: (row) => "A run on " + (answer && answer.workers ? "the machine’s " + (cores || "") : cores ? "all " + cores : "the machine’s") + " cores" + (answer && answer.workers ? ", " + text(answer.workers) + " games at once" : "") + ": the games counted as they finish."
           + (row.had && cores ? " The workers were given " + text(row.had) + " of the " + cores + " cores." : ""),
         one_core: (row) => "Every core as fast as the one core of the table above: " + text(row.one_game) + " a game on each.",
         alone: (row) => "Every core as fast as one game with the machine to itself: " + text(row.one_game) + " a game on each.",
@@ -2083,7 +2083,7 @@
           const gameSecs = [];
           for (const key of played) {
             const game = (Array.isArray(row.games) ? row.games : []).find((cell) => cell && cell.key === key) || {};
-            tr.append(figured(game.time, game.kind === "theory" ? game.sum : "measured"));
+            tr.append(figured(game.time, game.kind === "theory" ? game.sum : game.kind === "worked" ? "worked out: " + text(game.sum) : "measured"));
             gameSecs.push(Number(game.seconds) || numVal(game.time));
           }
           // Each score links the website's page it was read on.
