@@ -119,7 +119,7 @@ class TheReading(unittest.TestCase):
         self.assertAlmostEqual(screen.bench.percent(read["m"]["mean"]), 0.2, places=6)
         self.assertAlmostEqual(screen.bench.percent(read["c"]["mean"]), 0.5, places=6)
         self.assertEqual((both["wins"]["m"]["games"], both["wins"]["c"]["games"]), (4, 12))
-        self.assertIn("research what a launch needs", screen.show(screen.report(early)))
+        self.assertIn("research science buildings first", screen.show(screen.report(early)))
 
     def test_too_few_games_say_so(self) -> None:
         result = screen.report([game(0), game(1)])
@@ -183,6 +183,22 @@ class TheMod(unittest.TestCase):
             self.assertFalse((folder / "CivvisTrialLevers.modinfo").exists())
             self.assertTrue(rival_mods.sync(parent, []))
             self.assertEqual(list(parent.iterdir()), [])
+
+    def test_the_research_orders_are_the_shipped_ones(self) -> None:
+        shipped = rivals.files()
+        launch, schools = levers.orders().split("schools = directResearch")[0].split("launch, marsPath = directResearch")
+        rule = (Path(rivals.__file__).parent / "Research.lua").read_text(encoding="utf-8")
+        self.assertIn(rule, shipped["CivvisRivals.lua"])
+        self.assertIn(rule.replace("CivvisRivalsBeyond", "CivvisTrialBeyond"), launch)
+        # Lever m changes two lines of it and nothing else.
+        apart = [(a, b) for a, b in zip(rule.replace("CivvisRivalsBeyond", "CivvisTrialBeyond").splitlines(),
+                                        schools.split("do\n", 1)[1].splitlines()) if a != b]
+        self.assertEqual(len(apart), 2, apart)
+        self.assertIn('"TECH_EDUCATION", "TECH_CHEMISTRY", "TECH_ROCKETRY"', apart[0][1])
+        self.assertIn("expensiveTech = 120", apart[1][1])
+        # What the tree shows a seat is the shipped answer too.
+        beyond = levers.orders().split("local Game = ", 1)[1].split("local function beyond", 1)[1].split("\nend\n")[0]
+        self.assertIn("local function beyond" + beyond, shipped["CivvisReport.lua"])
 
     def test_the_published_mod_carries_no_lever(self) -> None:
         for name, text in rivals.files().items():
