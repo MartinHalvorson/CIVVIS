@@ -1036,12 +1036,12 @@ class Testable(unittest.TestCase):
         # the page that carries it (Tournaments did too until 2026-12-13,
         # when it took a copy of Home's scoreboard, which says it its own
         # way, below).
-        said = '" A CIVVIS AI strategy is listed when a seat in Civilization VI can play it, so the Firaxis AI can test it"'
+        said = '["Strategies listed", "Those a seat in Civilization VI can play, so the Firaxis AI can test them."'
         self.assertEqual(PAGE.count(said), 1)
         self.assertIn("data.unlisted", PAGE)
         self.assertNotIn(said, tournaments)
         self.assertIn("Only the strategies Civilization VI can test are listed.", tournaments)
-        self.assertIn("Every Civ AI Agent that can be tested in <cite>Civilization VI</cite>", PAGE)
+        self.assertIn("The CIVVIS strategies that <cite>Civilization VI</cite> can test, and the game&#8217;s own AI, on one Elo scale.", PAGE)
         self.assertIn("CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI.</p>", PAGE)
         self.assertNotIn("top 10", PAGE)
         self.assertIn("Only the strategies Civilization VI can test are listed.", landing)

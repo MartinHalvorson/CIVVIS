@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""One strategy Elo rating run over every fit the site shows (docs/ELO.md).
+
+    elo_run.py plan    [--share N]                  print what a run would play
+    elo_run.py play    [--share N] [--jobs J]       build the rater and play the tables
+    elo_run.py publish [--keep K]                   refit every scope, append its history point
+
+A full run is 720 tables in each six-player setup and, since a table there seats
+three times as many, 2,160 in each duel setup. For the stock game and the same one with the Diplomatic victory off, 1,920 pool tables, 360 at each rung,
+twice that at Immortal and four times at Deity. `--share 4`, the default, plays
+a quarter of it. Every count is a total under the run's label (`--label`, by
+default today's date and the revision), so a run that was stopped is resumed
+by the same command, and a larger share under one label plays the difference.
+
+`publish --keep K` fits on the newest K runs. Set K so the window holds about a
+full run: one full run, or four quarters.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import pathlib
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import strategy_elo_history as history  # noqa: E402
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+RATER = "target/release/strategy_elo"
+SETUP_SEATS, POOL_TABLES, RUNG_TABLES = 4320, 1920, 360
+#: The stock game, then the same one with the Diplomatic victory off.
+STOCK = [[], ["--no-diplo"]]
+
+
+def scopes() -> list[list[str]]:
+    """The arguments that name each fit: the stock pair, then the setups."""
+    return STOCK + [["--setup", name.replace("_", "-")] for name in history.SETUPS]
+
+
+def setup_tables(name: str) -> int:
+    """Tables that seat as many players in a duel setup as in a six-player one.
+
+    360 duel tables put two agents 115 Elo apart with margins of 150 (2026-12-22),
+    and the leader there is the rival `--agents strongest` seats.
+    """
+    return SETUP_SEATS // int(re.match(r"[a-z]+(\d+)", name).group(1))
+
+
+def plays(label: str, share: int, jobs: int) -> list[list[str]]:
+    """The rater's arguments for one run, a setup to a line, the long four-player pair last."""
+    run = ["--run", label, "--jobs", str(jobs)]
+    out = [scope + run + ["--add-games", str(setup_tables(scope[1]) // share)]
+           for scope in scopes() if scope not in STOCK]
+    for scope in STOCK:
+        rung = RUNG_TABLES // share
+        out.append(scope + run + ["--add-games", str(POOL_TABLES // share), "--add-rung-games", str(rung)])
+        for name, times in (("immortal", 2), ("deity", 4)):
+            out.append(scope + run + ["--rungs", name, "--add-rung-games", str(times * rung)])
+    return out
+
+
+def fits(keep: int) -> list[list[str]]:
+    return [scope + ["--fit-only", "--keep-runs", str(keep)] for scope in scopes()]
+
+
+def label(root: pathlib.Path) -> str:
+    revision = subprocess.run(["git", "-C", str(root), "rev-parse", "--short=7", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+    return f"{datetime.date.today().isoformat()}-{revision}"
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=["plan", "play", "publish"])
+    parser.add_argument("--share", type=int, default=4, choices=[1, 2, 4, 8], help="play one part in N of a full run")
+    parser.add_argument("--keep", type=int, default=4, help="the newest runs a fit is made on")
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--label", help="the run's label; the same one resumes it")
+    args = parser.parse_args(argv)
+    if args.command == "publish":
+        steps = fits(args.keep)
+    else:
+        steps = plays(args.label or label(ROOT), args.share, args.jobs)
+    if args.command == "plan":
+        for step in steps:
+            print(RATER, *step)
+        return 0
+    if args.command == "play":
+        subprocess.run(["cargo", "build", "--release", "--locked", "--features", "developer-tools",
+                        "--bin", "strategy_elo", "--jobs", str(args.jobs)], cwd=ROOT, check=True)
+    for step in steps:
+        print("==", datetime.datetime.now().strftime("%H:%M:%S"), *step, flush=True)
+        subprocess.run([str(ROOT / RATER), *step], cwd=ROOT, check=True)
+    if args.command == "publish":
+        history.main(["", "append"])
+        return history.main(["", "check"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

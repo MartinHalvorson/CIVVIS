@@ -610,6 +610,8 @@
      sample size less than 5 from results"). */
   .res-rates { border-collapse: separate; border-spacing: 3px; }
   .res-rates th { padding-right: 8px; vertical-align: bottom; }
+  /* The second row of heads begins with a column of figures, not the levels. */
+  .res-rates tr + tr > th:first-child { text-align: right; }
   .res-rates th.is-group { padding: 0 2px 3px 0; border-bottom: 1px solid var(--border); font-size: 12px; text-align: center; }
   .res-rates td { padding: 7px 8px; border-top: 0; border-radius: 4px; font-size: 14.5px; }
   .res-rates td:first-child { padding-left: 0; }
@@ -1311,7 +1313,7 @@
         const table = (data.tournament_rates && data.tournament_rates.tables && data.tournament_rates.tables.religion_off) || {};
         const row = (table.levels || []).find((r) => String(r.level) === state.level);
         const cell = row && (row.windows || []).find((c) => String(c.days == null ? "all" : c.days) === state.windows.ai);
-        if (cell && cell.games >= 2 * LEAST) node.append(" With both switched off, it won " + fmt(cell.wins) + " of " + fmt(cell.games) + " tournament games.");
+        if (cell && cell.games >= 2 * LEAST) node.append(" With both switched off, it won " + fmt(cell.wins) + " of " + fmt(cell.games) + " games.");
       }
     };
     // A Diplomatic victory is decided by a World Congress vote, and at
@@ -1515,7 +1517,7 @@
       // The widest window is every game (`null`) since 2026-12-11 (operator:
       // "lets change last 30 days on our win rate tables to 'All'").
       const spans = Array.isArray(BENCH.days) ? BENCH.days : [], widest = spans[spans.length - 1];
-      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament game", "tournament games")
+      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament and benchmark game", "tournament and benchmark games")
         + " against Civilization VI\u2019s own AI" + (widest ? " in the last " + widest + " days" : "") + " · to " + day(date) + ", " + String(time).replace("Z", " UTC");
       document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now(), Number(BENCH.mods_since) || 0);
       for (const name of ["on", "off", "religion_off", "duel"]) {

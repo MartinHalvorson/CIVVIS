@@ -92,7 +92,10 @@ segment's own pace puts the boundary within the lead, the daemon starts one
 `<root>/logs/prebuild.log`). The lead is an hour until a boundary says
 otherwise: one that had to wait for its prebuild lengthens the next lead by
 three times the wait, up to three hours, and one that found it ready long
-before shortens it (`<root>/prebuild-lead.json`). The prebuild fetches `origin/main`, builds and trains the
+before shortens it (`<root>/prebuild-lead.json`). A prebuild still running 25
+minutes before the boundary is lifted out of the background while the games
+play on (macOS), because it costs them about one core then and all of them at
+the boundary. The prebuild fetches `origin/main`, builds and trains the
 profile-guided binary under `sources/<commit>/` exactly as the boundary would,
 and records it in `<root>/next-source.json`. At the boundary the new batch
 adopts that record once, after checking it: under six hours old, binary

@@ -59,10 +59,11 @@ function dirty(changes, expected, options={}) {
   const first = {...base[0], ...options.old};
   const old = [first, ...base.slice(1)];
   const tiles = options.tiles ?? [changes ? {...first, ...changes} : first, ...base.slice(1)];
-  const bake = {tiles:old, turn:30, visible:new Set(["1,0"])};
+  const [was, now] = options.sight ?? ["1,0", "2,0"];
+  const bake = {tiles:options.found ? base.slice(1) : old, turn:30, visible:new Set([was])};
   state = {map:{tiles}, turn:31};
   TMAP = new Map(tiles.map(t => [key(t.pos),t]));
-  const frame = {spectator:!options.fog, visible:new Set(["2,0"])};
+  const frame = {spectator:!options.fog, visible:new Set([now])};
   assert.deepEqual([...planetGpuMapDirtyCells(map, bake, frame)].sort(), expected);
 }
 const all = [0,1,2,3,4];
@@ -84,10 +85,50 @@ dirty({cliff_edges:[true]}, all);
 dirty(null, all, {old:{fallout_until:31}});
 dirty({yields:[]}, all, {old:{fallout_until:35}});
 dirty(null, [], {old:{fallout_until:42}});
-dirty(null, all, {fog:true});
+// In and out of sight only the inks of the cell itself fade; plain land and open sea keep their picture.
+dirty(null, [], {fog:true});
+dirty(null, [4], {fog:true, sight:["4,0", "2,0"]});
+for (const ink of [{road:1}, {feature:"ice"}, {feature:"volcanic_soil"}, {fallout_until:42}, {river_edges:[false,true]}])
+  for (const sight of [["0,0", "2,0"], ["2,0", "0,0"]]) dirty(null, [0], {fog:true, sight, old:ink});
+for (const old of [{feature:"forest"}, {river_edges:[false,false], cliff_edges:[]}, {terrain:"coast"}, {owner:1}])
+  dirty(null, [], {fog:true, sight:["0,0", "9,9"], old});
+dirty(null, [1,3], {fog:true, sight:["1,0", "3,0"], old:{terrain:"coast"}});   // the coast is the land's ink
+base[1].cliff_edges = [false,true]; dirty(null, [1,2], {fog:true, sight:["1,0", "9,9"]}); delete base[1].cliff_edges;   // a cliff stands in the water beyond it
+// A tile found: itself, and of those round it what looks across to it.
+dirty(null, [0,1], {found:true});
+dirty(null, [0], {found:true, old:{owner:null}});
+dirty(null, [0,4], {found:true, old:{owner:null, road:1}});
+dirty(null, all, {found:true, old:{owner:null, terrain:"coast"}});
+base[3].river_edges = [true]; dirty(null, [0,3], {found:true, old:{owner:null}}); delete base[3].river_edges;
+base[3].terrain = "coast"; dirty(null, [0,1,2,4], {found:true, old:{owner:null, terrain:"coast"}}); base[3].terrain = "grass";
+base[2].feature = "ice"; dirty(null, [0,2], {found:true, old:{owner:null}}); dirty(null, [0], {found:true, old:{owner:null, feature:"ice"}});
+base[2].feature = "volcanic_soil"; dirty(null, [0,2], {found:true, old:{owner:null, feature:"volcano"}}); dirty(null, [0], {found:true, old:{owner:null}});
+delete base[2].feature;
 dirty(null, all, {tiles:base.slice(1)});
 dirty(null, all, {tiles:base.slice().reverse()});
 """)
+
+    def test_every_ink_that_fades_out_of_sight_is_one_the_repaint_knows(self):
+        # `planetGpuMapSightShows` names them. A new one belongs there too, or it keeps its old shade on the globe.
+        def body(script, name):
+            start = script.index(f"function {name}(")
+            return script[start:script.index("\n}\n", start)]
+        ground = body(APP, "planetGpuMapPaintGround")
+        self.assertEqual(sorted(re.findall(r"(\w+)\(entries, visible, spectator\)", ground)), [
+            "drawPlanetCoastlines", "drawPlanetFallout", "drawPlanetIceSheets", "drawPlanetStrategicCliffs",
+            "drawPlanetStrategicRivers", "drawPlanetStrategicRoads", "drawPlanetStrategicVolcanicSoil"])
+        self.assertEqual(ground.count("visible"), 8)
+
+    def test_a_patch_lays_overlapping_ink_in_the_order_a_whole_face_does(self):
+        self.check_js("""
+const groups = order => ({byWeight:new Map(order.map(([weight, alpha]) => [`${weight}:${alpha}`, {weight, alpha}]))});
+const some = [[1,.52],[.5,1],[1,1],[.5,.52]], want = JSON.stringify(planetGroupsInOrder(groups(some)));
+assert.equal(want, JSON.stringify([[.5,.52],[.5,1],[1,.52],[1,1]].map(([weight, alpha]) => ({weight, alpha}))));
+assert.equal(JSON.stringify(planetGroupsInOrder(groups(some.slice().reverse()))), want);
+""")
+        for name in ("drawPlanetStrategicRoads", "drawPlanetStrategicCliffs", "drawPlanetStrategicRivers"):
+            start = APP.index(f"function {name}(")
+            self.assertIn("planetGroupsInOrder(groups)", APP[start:APP.index("\n}\n", start)])
 
     def test_patches_cover_the_padded_cells_once_even_across_a_face_edge(self):
         self.check_js("""
@@ -368,6 +409,19 @@ planetGpuMapMarks(gl, map, bigger); assert.equal(map.marks_, sheet); assert.equa
 assert.ok([...sheet.slotOf.values()].every(slot=>slot<sheet.capacity)); assert.equal(new Set(sheet.slotOf.values()).size, 60);
 """)
 
+    def test_a_landmarks_shadow_is_never_fetched_from_the_graphics_processor(self):
+        self.check_js("const SHADE_SPRITES = {};" + between(APP, "function shadeSprite(", "function wonderFace(") +
+                      between(APP, "function radialSprite(", "// Status marks keep their on-screen size") + """
+// Two kinds of canvas, as a browser has them; drawing the one onto the other waits for the graphics processor.
+let fetched=0, drawn=0;
+const surface=memory=>({memory, createRadialGradient:()=>({addColorStop(){}}), fillRect(){},
+  drawImage(source){ drawn++; if (memory && !source.context.memory) fetched++; }});
+globalThis.document={createElement:()=>{const c={getContext:(kind,options)=>c.context ||= surface(Boolean(options?.willReadFrequently))}; return c;}};
+let cx=surface(true);
+for (let i=0;i<40;i++) contactAO(i, 0, 9, 4);
+assert.equal(drawn, 40); assert.equal(fetched, 0);
+""")
+
     def test_lean_face_size_uses_half_octave_steps_and_idle_marks_shrink_to_1x1(self):
         face_fn = between(APP, "function planetGpuMapFaceSize(", "// A changed coast")
         marks_src = between(APP, "// --- marks", "// The stage as the camera has it now")
@@ -519,7 +573,7 @@ const setTimeout = (later, ms) => { asked = {later, ms}; return 1; }, clearTimeo
 let asked = null, gpuNeedsSettledPaint = false;
 const MAPW = 1000, MAPH = 700, DPR = 1, PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10,
       PLANET_GPU_MAP_SETTLE_MS = 600, PLANET_GPU_MAP_REBAKE_DRIFT = .02, PLANET_GPU_MAP_MOVING_DRIFT = .25,
-      PLANET_GPU_MAP_MOVING_REBAKE_MS = 300;
+      PLANET_GPU_MAP_MOVING_REBAKE_MS = 300, PLANET_GPU_MAP_FACE_QUALITY = 1.2, PLANET_GPU_CLOSE_PITCH = 504, PLANET_GPU_CLOSE_SLOT = 512;
 let cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {};
 const main = cx, PLANET_GPU_MAP_STATS = {faceBakes: 0, fullBakes: 0, bakeMs: 0, lineMs: 0};
 const planetGpuMapFaceSize = radius => radius < 500 ? 512 : radius < 1500 ? 1024 : 4096;
@@ -529,7 +583,8 @@ const gl = {TEXTURE_CUBE_MAP_POSITIVE_X: 10, bindTexture(target, texture) { asse
   pixelStorei() {}, texImage2D() {}, deleteTexture(texture) { assert.ok(live.delete(texture)); }, generateMipmap() { mips++; },
   texSubImage2D(face, l, x, y, w, h) { uploads.push([bound, face - 10, x, y, w, h]); }};
 const context = {setTransform() {}, clearRect() {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}};
-const map = {maxCube: 2048, lines: 1, faceCanvas: {width: 1, height: 1}, patchCanvas: {width: 1, height: 1},
+// No room for squares of ground (`maxClose`): this is about the faces.
+const map = {maxCube: 2048, maxClose: 0, lines: 1, faceCanvas: {width: 1, height: 1}, patchCanvas: {width: 1, height: 1},
   faceContext: context, patchContext: context, cells: [{nbrs: []}], cellIndex: new Map([["0,0", 0]])};
 const planetGpuMapFaceGeometry = (m, bake, face) => ({byIndex: new Map(face === 0 ? [[0, {box: [-3, -3, -1, -1]}]] : []), reach: 1});
 const planetGpuMapFaceEntries = (m, g, box) => box || "all";
@@ -583,6 +638,120 @@ assert.equal(draw(9000), "zooming");
 cameraZoom = null; clock += 1000; state = {...state, seed: 8};
 assert.equal(draw(800), ""); assert.equal(map.ahead, null); assert.equal(map.bake.pending.size, 0);
 assert.deepEqual([...live], [map.lines]);
+""")
+
+    def test_zoomed_in_only_the_squares_on_the_stage_are_kept_and_the_shader_finds_them(self):
+        look = between(APP, "vec4 closeInk(vec3 n) {", "float texels = ")
+        faces = re.sub(r"vec3\(([^()]*)\)", r"[\1]", look[look.index("  if (a.x"):])
+        self.check_js(between(APP, "const PLANET_GPU_CLOSE_SLOT =", "const PLANET_GPU_MAP_GROUND_FS") + """
+let clock = 0, asked = null, gpuNeedsSettledPaint = false, cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {}, lean = false;
+const performance = {now: () => clock}, setTimeout = (later, ms) => { asked = {later, ms}; return 1; }, clearTimeout = () => { asked = null; };
+let MAPW = 1500, MAPH = 800, DPR = 1.25; const PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10, PLANET_GPU_MAP_SETTLE_MS = 600, PLANET_GPU_MAP_REBAKE_DRIFT = .02,
+      PLANET_GPU_MAP_MOVING_DRIFT = .25, PLANET_GPU_MAP_MOVING_REBAKE_MS = 300, PLANET_GPU_MAP_FACE_QUALITY = 1.2, leanEffects = () => lean;
+const main = cx, PLANET_GPU_MAP_STATS = {faceBakes: 0, fullBakes: 0, bakeMs: 0, lineMs: 0};
+const planetGpuMapFaceSize = radius => 2 ** Math.ceil(Math.log2(radius * 2.36));
+// What a texel of each texture was last painted from: the face, and where on it.
+const live = new Map(); let made = 0, bound = null, mips = 0, skip = {}, uploads = [];
+const texture = () => { live.set(++made, new Map()); return made; }, planetGpuMapTexture = () => bound = texture();
+const gl = {TEXTURE_2D: 1, TEXTURE_CUBE_MAP: 2, TEXTURE_CUBE_MAP_POSITIVE_X: 10, UNPACK_SKIP_PIXELS: 20, UNPACK_SKIP_ROWS: 21,
+  createTexture: texture, bindTexture(target, t) { assert.ok(live.has(t)); bound = t; }, deleteTexture(t) { assert.ok(live.delete(t)); }, texParameteri() {},
+  texStorage2D(target, levels, format, w, h) { live.get(bound).size2 = [w, h]; }, texImage2D() {}, generateMipmap() { mips++; }, pixelStorei(name, value) { skip[name] = value; },
+  texSubImage2D(target, level, x, y, w, h, f, t, source) {
+    if (source instanceof Uint8Array) { live.get(bound).table = source.slice(); return; }
+    const patch = transforms.find(one => one.x === skip[20] && one.y === skip[21]); uploads.push({texture: bound, target, x, y, w, h, ...patch});
+    if (target === 1) { const [W, H] = live.get(bound).size2; assert.ok(x >= 0 && y >= 0 && x + w <= W && y + h <= H, "past the sheet"); live.get(bound).set([x >> 9, y >> 9].join(), {face: patch.face, x0: patch.x0 - (x & 511), y0: patch.y0 - (y & 511)}); }
+  }};
+let box = null, transforms = [], face0 = 0, cost = 0;
+const context = {setTransform(a, b, c, d, e, f) { if (a !== 1) { const size = a * Math.PI * painter.radius / 2; transforms.push({face: face0, x: box[0], y: box[1], x0: Math.round(size / 2 + box[0] - e), y0: Math.round(size / 2 + box[1] - f)}); } },
+  clearRect() { transforms = []; }, save() {}, restore() {}, beginPath() {}, rect(...r) { box = r; }, clip() {}};
+let painter = null;
+const map = {maxCube: 2048, maxClose: 8192, planet: {}, faceCanvas: {width: 1, height: 1}, patchCanvas: {width: 1, height: 1}, faceContext: context, patchContext: context, cells: [{nbrs: []}], cellIndex: new Map([["0,0", 0]])};
+map.lines = texture();
+let tileBox = null;
+const planetGpuMapFaceGeometry = (m, bake, face) => { painter = bake; return {face, reach: 18, byIndex: new Map(face === 0 ? [[0, {box: tileBox}]] : [])}; };
+const planetGpuMapFaceEntries = (m, geometry) => { face0 = geometry.face; return []; };
+function planetGpuMapPaintGround() { assert.equal(cx, context); clock += cost; }
+const frameAt = (radius, lon = .3, lat = .4) => { const out = [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)], right = [-Math.sin(lon), Math.cos(lon), 0];
+  return {radius, scale: radius / 900, spectator: true, centerX: MAPW / 2, centerY: MAPH / 2, basis: {out, right, up: [-Math.sin(lat) * Math.cos(lon), -Math.sin(lat) * Math.sin(lon), Math.cos(lat)]}}; };
+const draw = frame => { gpuNeedsSettledPaint = false; uploads = []; const answer = planetGpuMapBakeLines(gl, map, frame); assert.equal(cx, main); return answer; };
+// The shader's own choice of face, in its own words.
+const chosen = n => { const a = {x: Math.abs(n.x), y: Math.abs(n.y), z: Math.abs(n.z)}; let face, m; """ + faces + """ return [face, m]; };
+// Every point of the stage finds its square, and its square holds that point.
+function whole(frame) {
+  const {close} = map, {basis} = frame, table = live.get(close.where).table, sheet = live.get(close.ink); let asked = 0;
+  for (let px = 0; px <= MAPW; px += 23) for (let py = 0; py <= MAPH; py += 19) {
+    const u = (px - frame.centerX) / frame.radius, v = (frame.centerY - py) / frame.radius, w2 = 1 - u * u - v * v; if (w2 < 0) continue;
+    const p = [0, 1, 2].map(i => basis.right[i] * u + basis.up[i] * v + basis.out[i] * Math.sqrt(w2)), [face, m] = chosen({x: p[0], y: p[1], z: p[2]});
+    planetGpuMapFaceCoords(face, ...p).forEach((value, i) => assert.ok(Math.abs(value - m[i]) < 1e-12)); assert.ok(m[0] >= Math.max(...p.map(Math.abs)) - 1e-12);
+    const at = [m[1], m[2]].map(value => (Math.atan(value / m[0]) * 2 / Math.PI + .5) * close.side), square = at.map(value => Math.min(close.side - 1, Math.floor(value)));
+    const entry = ((square[1] * close.side * 6) + face * close.side + square[0]) * 4; assert.equal(table[entry + 3], 255, "a hole in the ground");
+    const held = sheet.get([table[entry], table[entry + 1]].join()); assert.equal(held.face, face);
+    // The texel the shader reads was painted from this very point of the face.
+    [0, 1].forEach(i => assert.equal(held[i ? "y0" : "x0"] + PLANET_GPU_CLOSE_GUTTER + (at[i] - square[i]) * PLANET_GPU_CLOSE_PITCH, square[i] * PLANET_GPU_CLOSE_PITCH + (at[i] - square[i]) * PLANET_GPU_CLOSE_PITCH));
+    asked++;
+  }
+  assert.ok(asked > 1000);
+}
+state = {seed: 7, turn: 1, map: {tiles: [{pos: [0, 0]}]}}; TMAP = new Map();
+const CLOSE = 1100;
+
+// A world opened zoomed in: every square on the stage at once, no faces, nothing left to the canvas.
+assert.equal(draw(frameAt(CLOSE)), ""); assert.equal(map.closeOn, true); assert.equal(map.bake, undefined); whole(frameAt(CLOSE));
+assert.ok(uploads.length < 40 && uploads.every(one => one.w === 512 && one.h === 512)); const slots = map.close.columns * map.close.rows; assert.ok(slots >= uploads.length && slots <= 64);
+while (uploads.length) draw(frameAt(CLOSE));                                                   // then those about to come round, one a frame
+assert.equal(draw(frameAt(CLOSE)), ""); assert.deepEqual(uploads, []);
+
+// The globe turns right round: the squares that come take the places of those that went.
+const sheet = map.close.ink, textures = live.size;
+for (let lon = .3; lon < 6.6; lon += .03) { const frame = frameAt(CLOSE, lon, .4 * Math.cos(lon)); assert.equal(draw(frame), ""); assert.ok(map.close.places.size <= slots); if (Math.round(lon * 100) % 5 === 0) whole(frame); }
+assert.equal(map.close.ink, sheet); assert.equal(live.size, textures);
+
+// A turn paints the changed tile's own patch, in every square its ink reaches, and nothing else.
+// Here it stands where four squares meet, so each has its own copy of it.
+const home = frameAt(CLOSE, 0, 0), corner = (2 * PLANET_GPU_CLOSE_PITCH - map.close.faceSize / 2) * Math.PI * CLOSE / 2 / map.close.faceSize; tileBox = [corner - 9, corner - 9, corner + 9, corner + 9];
+draw(home); while (uploads.length) draw(home);
+state = {...state, turn: 2, map: {tiles: [{pos: [0, 0], owner: 3}]}}; draw(home);
+assert.equal(uploads.length, 4); assert.ok(uploads.every(one => one.w < 60 && one.h < 60 && one.face === 0)); mips = 0;
+state = {...state, turn: 3}; draw(home); assert.deepEqual(uploads, []); assert.equal(mips, 0, "a turn that changes nothing costs nothing");
+// A square that is kept but has left the stage is let go when its tile changes, and painted afresh when it comes round.
+const its = planetGpuMapSquares(map.close.side * 512).filter(one => one.face === 0 && (one.a === 1 || one.a === 2) && (one.b === 1 || one.b === 2)); let lon = 0, hidden = [];
+while (lon < 3 && !hidden.length) { lon += .02; draw(frameAt(CLOSE, lon, 0)); hidden = its.filter(one => map.close.places.has(one) && !planetGpuCloseShows(one, frameAt(CLOSE, lon, 0))); }
+assert.ok(hidden.length); state = {...state, turn: 4, map: {tiles: [{pos: [0, 0], owner: 4}]}}; draw(frameAt(CLOSE, lon, 0)); assert.ok(hidden.every(one => !map.close.places.has(one) || uploads.some(u => u.w === 512 && u.face === 0)));
+draw(home); assert.ok(uploads.filter(one => one.w === 512 && one.face === 0).length >= hidden.length); whole(home);
+
+// A zoom: what there is serves, stretched, and the sharp one is made beside it a few squares a frame.
+const before = map.close; cameraZoom = {}; clock += 1000; assert.equal(draw(frameAt(1500)), ""); assert.equal(map.close, before); assert.equal(map.closeAhead ?? null, null); assert.equal(asked.ms, 620);
+cameraZoom = null; clock += 1000; cost = 5; let frames = 0;
+do { assert.equal(draw(frameAt(1500)), ""); assert.equal(map.closeOn, true); assert.ok(map.close !== before || uploads.length <= 2); frames++; } while (map.close === before && frames < 99);
+assert.ok(frames > 5 && frames < 40); assert.equal(map.closeAhead, null); assert.equal(live.has(before.ink), false); assert.equal(map.close.radius, 1500); whole(frameAt(1500));
+// However near the camera comes, the sheet is no larger.
+for (const radius of [2200, 3600]) { clock += 1000; for (let i = 0; i < 60 && map.close.radius !== radius; i++) draw(frameAt(radius)); cost = 0; draw(frameAt(radius)); whole(frameAt(radius)); assert.ok(map.close.columns * map.close.rows <= slots); }
+
+// In one long gesture, in and out and in: not one frame is left to the canvas, and no picture is made for every step of the way.
+cost = 1; cameraZoom = {}; const bakesBefore = PLANET_GPU_MAP_STATS.fullBakes, steps = [];
+for (let r = 1000; r < 9000; r *= 1.04) steps.push(r); for (let r = 9000; r > 1000; r /= 1.06) steps.push(r); for (let r = 1000; r < 5000; r *= 1.1) steps.push(r);
+for (const r of steps) { clock += 16; assert.equal(draw(frameAt(r)), "", `inked by the canvas at ${r}`); assert.ok(live.size <= 5); }
+assert.ok(PLANET_GPU_MAP_STATS.fullBakes - bakesBefore < 14);
+// Drawing back alone: each sheet made on the way is for a wider view than the one that asked for it.
+cameraZoom = null; clock += 1000; for (let i = 0; i < 60 && map.close.radius !== 9000; i++) draw(frameAt(9000)); cameraZoom = {}; let before2 = PLANET_GPU_MAP_STATS.fullBakes; map.bake = null;
+for (let r = 9000; r > 1000; r /= 1.03) { clock += 16; assert.equal(draw(frameAt(r)), ""); } const sheets = PLANET_GPU_MAP_STATS.fullBakes - before2; assert.ok(sheets > 0 && sheets <= 3, `${sheets} sheets to draw back once`);
+// One gesture from the whole globe to a single city: the faces, stretched, then the squares.
+cameraZoom = null; clock += 9000; draw(frameAt(400)); clock += 9000; draw(frameAt(400)); assert.equal(map.close, null); assert.ok(map.bake); cameraZoom = {};
+for (let r = 400; r < 6000; r *= 1.2) { clock += 16; assert.equal(draw(frameAt(r)), "", `inked by the canvas at ${r}`); } assert.equal(map.closeOn, true);
+cameraZoom = null; clock += 1000; for (let i = 0; i < 60 && map.close.radius !== 5000; i++) draw(frameAt(5000)); whole(frameAt(5000)); cost = 0;
+
+// Out again: the faces serve, and eight seconds later the squares' memory goes back.
+clock += 1000; draw(frameAt(500)); assert.equal(map.closeOn, false); assert.ok(map.close); clock += 9000; draw(frameAt(500)); assert.equal(map.close, null); assert.equal(live.size, 1);
+// From there in, the faces serve until the squares are there.
+clock += 1000; cost = 9; assert.equal(draw(frameAt(CLOSE)), ""); assert.equal(map.closeOn, false); for (let i = 0; i < 40 && !map.closeOn; i++) assert.equal(draw(frameAt(CLOSE)), ""); assert.equal(map.closeOn, true); whole(frameAt(CLOSE));
+// A lean page goes over sooner: it is the one short of memory.
+lean = true; for (let i = 0; i < 40 && map.close?.radius !== 600; i++) { clock += 1000; draw(frameAt(600)); } assert.equal(map.closeOn, true); whole(frameAt(600)); lean = false;
+// A screen of many more pixels gets coarser squares, not a sheet without end.
+[MAPW, MAPH, DPR] = [2560, 1300, 2]; for (const [thin, most] of [[false, 96], [true, 48]]) { lean = thin; state = {...state, seed: state.seed + 10}; map.bake = null; clock += 1000; assert.equal(draw(frameAt(CLOSE)), ""); assert.equal(map.closeOn, true);
+  const shown = planetGpuMapSquares(map.close.side * 512).filter(one => planetGpuCloseShows(one, frameAt(CLOSE))).length; assert.ok(shown <= most && shown > most / 3 && map.close.side < planetGpuCloseSide(CLOSE)); assert.ok(map.close.columns * map.close.rows < most * 1.6); whole(frameAt(CLOSE)); }
+lean = false; [MAPW, MAPH, DPR] = [1500, 800, 1.25];
+// Another world is not shown on this one's ground, and a sheet the browser cannot give leaves the tiles to the canvas.
+state = {...state, seed: 8}; clock += 1000; map.bake = null; map.maxClose = 256; assert.equal(draw(frameAt(CLOSE)), "zoomed past the bake"); assert.equal(map.closeOn, false); assert.equal(map.close, null);
 """)
 
     def test_both_stages_of_every_program_give_a_shared_uniform_one_precision(self):
@@ -834,6 +1003,93 @@ assert.deepEqual(loop.along, [.75, .75, .75, .75]);
 // Older is fainter, too old is gone, and one point is not a trail.
 assert.ok(Math.abs(draw(trail(1, 17, "a", "b"))[0].alpha - .3) < 1e-9);
 assert.equal(draw(trail(1, 14, "a", "b"), trail(1, 20, "a", "back")).length, 0);
+""")
+
+    def test_zoomed_in_a_landmark_is_painted_once_and_stamped_on_every_frame_after(self):
+        terrain = between(APP, "function drawPlanetStrategicTerrain(", "\n}\n")
+        self.assertIn("planetMarkStamper(cells, visible, spectator)", terrain)
+        self.assertIn("if (stamp) { stamp(entry, tileKey); continue; }", terrain)
+        marks_src = between(APP, "// --- marks", "// The stage as the camera has it now")
+        stamps_src = between(SETUP, "// ---- Zoomed in, a lean page stamps", "// ---- Active movement tails")
+        self.check_js(marks_src + """
+const DPR=1, PLANET_STRATEGIC_INRADIUS=31, PLANET_GPU_MAP_MARK_HALF=36, PLANET_GPU={map:{}},
+      RES_BADGE_DETAIL_SCALE=1, RES_WORD_LABEL_SCALE=2, WORLD_WONDER_LABEL_SCALE=2,
+      SHOW_RESOURCES=true, RESOURCE_DISPLAY="all", SHOW_ARTIFACT_SITES=false;
+let cam={scale:1.2,rot:0}, dragState=null, touchGesture=null, cameraFlight=null, cameraZoom=null, lean=true, cx=null, timers=[], clock=1000;
+performance.now=()=>clock;
+globalThis.setTimeout=(f,ms)=>(timers.push([f,ms]), timers.length);
+const PLANET_GPU_MAP_SETTLE_MS=100, leanEffects=()=>lean, FINE=()=>true, shouldDrawResourceBadges=()=>true,
+      districtBuildingsByTile=()=>new Map(), isNaturalWonder=()=>false, resourceMarkerVisible=()=>false,
+      planetStrategicAlpha=()=>1, hillSeatsLow=()=>false, planetCellInradius=e=>e.inradius,
+      planetStrategicScale=e=>e.inradius/PLANET_STRATEGIC_INRADIUS, planetPath=(c,points)=>c.path(points);
+// What reaches the page, and what reaches the sheet.
+const log=[];
+const surface=name=>({path(p){this.points=p;}, save(){}, restore(){}, beginPath(){}, rect(...r){this.box=r;}, clip(){},
+  clearRect(){}, setTransform(a,b,c,d,e,f){this.at=[a,e,f];}, drawImage(...a){log.push({stamp:a.slice(1), from:a[0], inside:this.points, on:name});}});
+const page=surface("page"), sheets=[];
+globalThis.document={createElement:()=>{const c={getContext:()=>c.context, context:surface("sheet")}; sheets.push(c); return c;}};
+cx=page;
+function drawPlanetStrategicMark(t, tileKey) { assert.notEqual(cx, page); log.push({paint:tileKey, at:cx.at, box:cx.box}); }
+""" + stamps_src + """
+let tiles=Array.from({length:900}, (_,i)=>({pos:[i,0], terrain:"grass", hills:i%3>0}));
+const world=()=>{state={seed:1, turn:(state?.turn||0)+1, camps:[], cities:[], active_disasters:[], map:{tiles}};};
+state=null; world();
+const VISIBLE=new Set();
+// A frame of the globe over tiles `from` to `to`, each `inradius` across.
+function draw(from, to, inradius=40) {
+  log.length=0; clock+=16;
+  const cells=[]; for (let i=from;i<to;i++) cells.push({tile:tiles[i], inradius, center:{x:i*10,y:50}, points:["hex", i]});
+  const stamp=planetMarkStamper(cells, VISIBLE, true);
+  for (const c of cells) stamp(c, key(c.tile.pos));
+  assert.equal(cx, page);
+  const stamps=log.filter(o=>o.stamp), paints=log.filter(o=>o.paint);
+  // Bare ground gets nothing; every landmark its own hex, from the sheet, in its own place.
+  assert.deepEqual(stamps.map(o=>o.inside[1]), cells.filter(c=>c.tile.hills).map(c=>c.tile.pos[0]));
+  for (const o of stamps) { assert.equal(o.on, "page"); assert.equal(o.from, markSheet.canvas); }
+  assert.equal(new Set(stamps.map(o=>o.stamp[0]+","+o.stamp[1])).size, stamps.length);
+  for (const {stamp:[x,y,w,h]} of stamps) assert.ok(x>=0 && y>=0 && w===h && x+w<=MARK_SHEET_SIDE && y+h<=MARK_SHEET_SIDE);
+  // All the painting comes before any stamp, or the browser copies the sheet.
+  if (paints.length) assert.ok(log.findLastIndex(o=>o.paint) < log.findIndex(o=>o.stamp));
+  return {stamps, paints:paints.map(o=>o.paint), all:paints};
+}
+const full=draw(0, 300); assert.equal(markSheet.step, 1);
+assert.equal(full.paints.length, 200);
+// The picture's middle is the painter's origin, and lands on the tile's middle at the tile's own size.
+for (const [i,o] of full.stamps.entries()) {
+  const [x,y,w,,dx,dy,dw]=o.stamp, {at:[k,e,f]}=full.all[i], tile=o.inside[1];
+  assert.deepEqual([e,f], [x+w/2, y+w/2]);
+  assert.ok(Math.abs(dx+dw/2-tile*10)<1e-9 && Math.abs(dy+dw/2-50)<1e-9);
+  assert.ok(Math.abs(dw/w*k-40/31)<1e-9 && dw>=2*PLANET_GPU_MAP_MARK_HALF*40/31);
+}
+assert.deepEqual(draw(0, 300).paints, []);
+// A turn paints what changed on the map, and not what no painter reads.
+tiles=tiles.map((t,i)=>i===4 ? {...t, improvement:"farm"} : i<40 ? {...t, appeal:9, yields:[3]} : t); world();
+assert.deepEqual(draw(0, 300).paints, [key([4,0])]);
+// The globe turns: the tiles that come take the squares of those that went, on the same sheet.
+for (let from=30; from<=600; from+=30) assert.equal(draw(from, from+300).paints.length, 20);
+assert.equal(markSheet.begun, 1); assert.equal(sheets.length, 1);
+// More landmarks than there is room for at this size: smaller pictures, one for each still.
+draw(0, 900); assert.equal(markSheet.begun, 2); assert.ok(markSheet.capacity >= 600 && markSheet.step === 0);
+assert.deepEqual(draw(0, 900).paints, []);
+// A zoom stretches what there is, and is painted sharp when it stops.
+draw(0, 90, 31); const begun=markSheet.begun; cameraZoom={};
+for (const r of [36, 42, 50]) assert.deepEqual(draw(0, 90, r).paints, []);
+cameraZoom=null; clock+=200; assert.equal(draw(0, 90, 50).paints.length, 60); assert.equal(markSheet.begun, begun+1);
+assert.deepEqual(draw(0, 90, 50).paints, []);
+// Towards the edge of the world a tile shrinks, and its picture is made again before it sparkles.
+assert.deepEqual(draw(0, 90, 49).paints, []);
+const cells=[{tile:tiles[1], inradius:50, center:{x:0,y:0}, points:["hex",1]}, {tile:tiles[2], inradius:12, center:{x:0,y:0}, points:["hex",2]}];
+log.length=0; planetMarkStamper(cells, VISIBLE, true); assert.deepEqual(log.filter(o=>o.paint).map(o=>o.paint), [key([2,0])]);
+// A sliver is left bare, as it always was.
+log.length=0; const sliver={tile:tiles[1], inradius:1.5, center:{x:0,y:0}, points:["hex",1]};
+planetMarkStamper([sliver], VISIBLE, true)(sliver, key([1,0])); assert.equal(log.length, 0);
+// Out of sight for eight seconds, the sheet's memory goes back; the next look makes another.
+const canvas=markSheet.canvas; assert.equal(canvas.width, 2048);
+timers.pop()[0](); assert.equal(markSheet.canvas, canvas);
+clock+=9000; timers.pop()[0](); assert.equal(canvas.width, 1); assert.equal(markSheet.canvas, null);
+assert.equal(draw(0, 300).paints.length, 200); assert.equal(sheets.length, 2);
+// Full effects: painted on the page, as ever.
+lean=false; assert.equal(planetMarkStamper(cells, VISIBLE, true), null);
 """)
 
     def test_a_wonder_is_painted_once_and_stamped_on_every_frame_after(self):

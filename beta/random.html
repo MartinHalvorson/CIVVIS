@@ -1665,7 +1665,7 @@
         <h2 class="rank-title" id="perf-batches-title">Game time, batch by batch</h2>
         <p class="rank-sub">One batch is one build&#8217;s self-play games, oldest on the left. <span id="perf-batches-counted"></span></p>
         <ul class="res-legend" aria-label="What is drawn">
-          <li><span class="res-linekey"></span>p50, the middle game</li>
+          <li><span class="res-linekey"></span>p50, the median</li>
           <li><span class="res-swatch" style="opacity: 0.42"></span>p10 to p90</li>
           <li><span class="res-swatch" style="opacity: 0.2"></span>p1 to p99</li>
         </ul>
@@ -1676,7 +1676,7 @@
               <tr>
                 <th scope="col">Batch began</th><th scope="col">Build</th><th scope="col">Games</th>
                 <th scope="col">p1</th><th scope="col">p10</th><th scope="col">p50</th><th scope="col">p90</th><th scope="col">p99</th>
-                <th scope="col">Fastest</th><th scope="col">Middle game</th><th scope="col">A turn</th>
+                <th scope="col">Fastest</th><th scope="col">Median</th><th scope="col">A turn</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -4931,7 +4931,7 @@
       const y = (s) => m.t + (1 - (Math.log10(s) - lo) / (hi - lo)) * (height - m.t - m.b);
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
       const first = BATCHES[0], last = BATCHES[n - 1];
-      root.setAttribute("aria-label", "The middle self-play game's time, batch by batch: " + secs(first.p[2]) + " in the batch begun "
+      root.setAttribute("aria-label", "The median self-play game's time, batch by batch: " + secs(first.p[2]) + " in the batch begun "
         + day(first.began) + ", " + secs(last.p[2]) + " in the batch begun " + day(last.began) + ". Every figure is in the table below.");
       // The batches the games control counts stand on a wash.
       const counted = BATCHES.map((b, i) => (w.batches.includes(b.batch) ? i : -1)).filter((i) => i >= 0);

@@ -35,8 +35,8 @@ so each fit is also kept here, as a point: when it was published, the tables
 and runs it was fitted on, and every entrant's Elo, 95% margin and bound,
 with the ladder a person is shown.
 
-The scheduled rating run (`elo_cadence.py` on the tournament host) appends
-its point before it commits, and `check` (run by
+A rating run (`tools/elo_run.py publish`, or `elo_cadence.py` on the
+tournament host) appends its point before it commits, and `check` (run by
 `tools/test_strategy_elo_history.py`) fails a revision whose published file
 is not the history's newest point, so a fit cannot ship without its point.
 
