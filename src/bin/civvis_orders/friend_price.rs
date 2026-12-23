@@ -162,13 +162,22 @@ pub(super) fn choose(
 /// declaration to the same rival holds it: a gift sent beside an open session
 /// hung the rival's turn (`CivvisTrade.quarantineFrom`). For a Neutral rival a
 /// market round, which can wait, gives way instead; for any other the gift
-/// waits.
+/// waits. A sale or purchase with that Neutral rival gives way too when our
+/// borders are in the gift: on 3 of 55 recorded boards it held the gift that
+/// the friendship ask was already waiting for, and neither went.
 pub(super) fn append(gift: Gift, orders: &mut Vec<Order>) -> Result<(), &'static str> {
     let player = gift.player as i64;
     let market = |order: &Order| matches!(order.kind, "luxury_market" | "favor_market");
+    let gives_way = |order: &Order| {
+        market(order)
+            || gift.neutral
+                && gift.borders
+                && order.subject == Some(player)
+                && matches!(order.kind, "sell" | "buy")
+    };
     if orders.iter().any(|order| {
         order.subject == Some(player)
-            && !market(order)
+            && !gives_way(order)
             && matches!(
                 order.kind,
                 "sell"
@@ -186,7 +195,7 @@ pub(super) fn append(gift: Gift, orders: &mut Vec<Order>) -> Result<(), &'static
         return Err("friend_gift_hold:deal_in_flight");
     }
     if gift.neutral {
-        orders.retain(|order| !market(order));
+        orders.retain(|order| !gives_way(order));
     } else if orders.iter().any(market) {
         return Err("friend_gift_hold:deal_in_flight");
     }
@@ -301,7 +310,7 @@ mod tests {
         let ready = borders_open_to_grant(300, "NEUTRAL", -2.0);
         // Off, the same board is the Gold gift it always was.
         assert_eq!(sent(&ready), Ok((1, 110)));
-        assert_eq!(choose(&ready, false, |_| false).unwrap().borders, false);
+        assert!(!choose(&ready, false, |_| false).unwrap().borders);
         // No Early Empire, or a grant that stands or was not read: Gold only.
         let mut early = ready.clone();
         early.civics.clear();
@@ -429,5 +438,17 @@ mod tests {
         };
         assert!(append(grant, &mut orders).is_ok());
         assert_eq!(orders[0].verb.as_deref(), Some("TRIBUTE_BORDERS"));
+        // A sale to that Neutral rival waits a turn; the reading will not.
+        let mut orders = vec![order("sell", 2), order("sell", 3)];
+        assert!(append(grant, &mut orders).is_ok());
+        let sold: Vec<_> = orders[1..].iter().map(|order| order.subject).collect();
+        assert_eq!(sold, [Some(3)]);
+        // An Unfriendly one keeps its mood, so there the gift waits.
+        let cold = Gift {
+            neutral: false,
+            ..grant
+        };
+        assert!(append(cold, &mut vec![order("sell", 2)]).is_err());
+        assert!(append(grant, &mut vec![order("delegation", 2)]).is_err());
     }
 }
