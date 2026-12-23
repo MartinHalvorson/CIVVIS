@@ -1268,6 +1268,8 @@ const escapeAttr = text => String(text ?? "").replaceAll("&", "&amp;").replaceAl
   .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const titleCase = n => (n || "").replace(/\b\w/g, c => c.toUpperCase());
 const reportedTurn = st => st.turn;
+let took = "9.86s";
+const liveClockResult = () => took;
 let battlefield = false;
 const worldStandingsInPlay = () => !battlefield;
 const metPlayer = player => player.met !== false;
@@ -1309,15 +1311,19 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// The line: turn, star, player and civilization, star, how.
+// Two lines: player and civilization, star, how; then the turn, dot, time.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Turn 187 ✦ Agent0 (Rome) ✦ Science", `the line reads ${said}`);
-check(line.startsWith('<strong class="winner-title"><span class="winner-turn">Turn 187</span>'), "the turn opens the line");
-check(line.split('<span class="winner-mark" aria-hidden="true">✦</span>').length === 3, "two stars part it");
+check(said === "Agent0 (Rome) ✦ Science Turn 187 · 9.86s", `the headline reads ${said}`);
+check(line.startsWith('<strong class="winner-title"><span class="winner-who">Agent0 (Rome)</span>'), "the winner opens the headline");
+check(line.endsWith('<span class="winner-turn">Turn 187 · 9.86s</span></strong>'), "the turn and the time are the line under it");
+check(line.split('<span class="winner-mark" aria-hidden="true">✦</span>').length === 2, "one star parts the first line");
+took = null;
+check(watchedResultHeadline(st, [0], "Science victory").endsWith('<span class="winner-turn">Turn 187</span></strong>'),
+  "a game this page did not time says its turn, with no dot after it");
 check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Agent0 (Rome) + Agent1 (Korea)"), "a team is each player with its civ");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
-check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 ✦ &lt;Rome&gt; ✦ Mercy Rule - Science",
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "&lt;Rome&gt; ✦ Mercy Rule - Science Turn 9",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
 
 // The table.
@@ -1371,8 +1377,8 @@ console.log("final standings checks passed");
 """
 
 
-class AWatchedResultReadsOneLineThenTheFinalStandings(unittest.TestCase):
-    """A watched game's result card: the count, one line, the final standings.
+class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
+    """A watched game's result card: the count, two lines, the final standings.
 
     Operator 2026-11-26: "on the final civvis game screen, at top is turn.
     remove the word "victory". lets just go civ <star symbol> "Science" or
@@ -1383,7 +1389,9 @@ class AWatchedResultReadsOneLineThenTheFinalStandings(unittest.TestCase):
     the winner so they stand out. cols can be Civ, Player, Start ELO, now ELO
     (if we are using these games to update ELO), closest victory-turns,
     cities, prod, sci, cul, tour, fpt, gpt, mil, suz, wonders, score. we can
-    box the leading cols like we do in the player hud". A played game's card
+    box the leading cols like we do in the player hud". Operator 2026-12-23:
+    "lets split [it] into 2 lines. top line is player (civ) - victory type.
+    second line is Turn N (dot symbol) 9.86s". A played game's card
     keeps its Victory or Defeat, its "wins" and its verdict.
     """
 
@@ -1411,7 +1419,8 @@ class AWatchedResultReadsOneLineThenTheFinalStandings(unittest.TestCase):
         self.assertNotIn("winner-player", self.app)
 
     def test_the_line_and_the_band(self):
-        self.assertIn("  .winner-title .winner-turn { color: #cbd3ce; }\n", self.page)
+        # The turn and the time are a line of their own under the winner.
+        self.assertIn("  .winner-title .winner-turn { display: block;", self.page)
         self.assertIn("  .winner-title .winner-mark { display: inline;", self.page)
         self.assertIn("  .winner-content > .winner-countdown:first-child { margin: 0 0 8px; }\n", self.page)
         # With the charts open the verdict folds into a band: the line takes
@@ -1480,6 +1489,45 @@ class AWatchedResultReadsOneLineThenTheFinalStandings(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("final standings checks passed", done.stdout)
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_the_time_is_the_live_clocks_or_nothing(self):
+        clock = (ASSETS / "app_clock.js").read_text(encoding="utf-8")
+        clock = clock[clock.index("let liveClock = {"):clock.index("// The plate is only rebuilt when")]
+        script = r"""
+let now = 0, banked = null, state = null, specPaused = false, SPEC = true;
+Date.now = () => now;
+const window = {}, livePause = {available:false}, gameFinished = st => st.done === true, turnGauge = () => "";
+const document = {querySelector: () => null};
+const sessionStorage = {setItem: (_, v) => { banked = v; }, getItem: () => banked};
+""" + clock + r"""
+const check = (ok, note) => { if (!ok) throw new Error(`${note}: ${liveClockResult()}`); };
+let shown = null;
+const see = (at, seed, turn, more = {}) => {
+  now = at; state = {seed, turn, paused:false, ...more}; specPaused = state.paused;
+  syncLiveClock(state, seed !== shown); shown = seed;
+};
+const reload = () => { liveClock = {seed: undefined, ms: 0, runningSince: null, whole: false}; shown = null; };
+see(1000, 1, 1); see(6000, 1, 90); see(10862, 1, 187, {done:true});
+check(liveClockResult() === "9.86s", "a game watched whole has its time");
+now = 14000; check(liveClockResult() === "9.86s", "which does not grow while the result is up");
+reload(); see(15000, 1, 187, {done:true});
+check(liveClockResult() === "9.86s", "and is still there after a reload");
+see(20000, 2, 1); see(25000, 2, 50, {paused:true}); see(95000, 2, 50); see(100000, 2, 99, {done:true});
+check(liveClockResult() === "10.00s", "a pause is left out of it");
+see(200000, 3, 1); see(272340, 3, 250, {done:true});
+check(liveClockResult() === "1:12.34", "a minute reads as the plate has it");
+banked = null; reload(); see(300000, 4, 40); see(305000, 4, 99, {done:true});
+check(liveClockResult() === null, "a game joined at turn 40 has none");
+reload(); see(306000, 4, 99, {done:true});
+check(liveClockResult() === null, "nor after a reload");
+banked = null; reload(); see(400000, 5, 1, {done:true});
+check(liveClockResult() === null, "nor a clock that never ran");
+console.log("result time checks passed");
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("result time checks passed", done.stdout)
 
     def test_five_seconds_between_games_by_default(self):
         # Operator 2026-12-20: "lets default back to 5s pause". Three seconds

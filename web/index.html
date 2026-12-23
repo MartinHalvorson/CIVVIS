@@ -2944,6 +2944,8 @@
     width: 100%;
     border-color: color-mix(in srgb, var(--winner-color, #d7b66a) 55%, #4a635a);
   }
+  /* What One more turn does, on a line of its own under it. */
+  .winner-again small { display: block; margin-top: 1px; font-size: .8em; font-weight: 500; line-height: 1.2; letter-spacing: 0; opacity: .78; }
   #tip {
     position: fixed; z-index: 30; display: none; max-width: 290px; padding: 10px 13px;
     color: var(--text); border: 1px solid #4a635a; border-radius: 11px;
@@ -3092,14 +3094,16 @@
      at top is turn. remove the word "victory". lets just go civ <star
      symbol> "Science" or whatever the win is. then the player line") is one
      line since 2026-12-20 (operator: "Turn N (symbol) Player (Civ) (symbol)
-     Victory type. game paused can be moved to be above this"): the turn, the
-     player and its civilization, and the kind of win, with the star in the
-     winner's colour between them. The count to the next game, which is where
-     Game paused is said, stands over the line. */
+     Victory type. game paused can be moved to be above this") and two since
+     2026-12-23 (operator: "top line is player (civ) - victory type. second
+     line is Turn N (dot symbol) 9.86s"): the player and its civilization and
+     the kind of win, with the star in the winner's colour between them, then
+     the turn and the time the game took, smaller. The count to the next game,
+     which is where Game paused is said, stands over both. */
   .winner-title:has(.winner-turn) { font-size: clamp(21px, 2.5vw, 30px); line-height: 1.15; text-wrap: balance; }
-  .winner-title .winner-turn { color: #cbd3ce; }
+  .winner-title .winner-turn { display: block; margin-top: .3em; color: #cbd3ce; font-size: .68em; font-variant-numeric: tabular-nums; }
   .winner-title .winner-mark { display: inline; margin: 0 .12em; font-size: .62em; vertical-align: .14em; }
-  /* Two stars part the line's three readings, so a dark jersey's is lifted
+  /* The star parts the line's two readings, so a dark jersey's is lifted
      toward white until it reads on the card. */
   .winner-title:has(.winner-turn) .winner-mark { color: color-mix(in srgb, var(--winner-color, var(--gold-bright)) 62%, #fff); }
   .winner-title .winner-kind { color: #f3e5bd; }
@@ -3303,7 +3307,7 @@
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content;
     justify-self: end; margin-top: 0;
   }
-  /* Pause here keeps the width of its longer reading while it says Resume,
+  /* Pause here keeps the width of its longer reading while it says Unpause,
      so the row does not re-divide under the pointer. */
   #winner:has(.game-stats) #finale-pause { min-width: 110px; }
   #winner:has(.game-stats) .winner-content > .winner-countdown-choice {
@@ -3484,7 +3488,7 @@
     grid-template-columns: none; grid-auto-columns: auto; gap: 6px;
   }
   #winner.winner-tactics .winner-actions-sim .winner-again { padding-inline: 6px; letter-spacing: 0; }
-  /* Pause here keeps the width of its longer reading while it says Resume,
+  /* Pause here keeps the width of its longer reading while it says Unpause,
      so the row does not re-divide under the pointer. */
   #winner.winner-tactics #finale-pause { min-width: 88px; }
 
