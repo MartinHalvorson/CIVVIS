@@ -20533,8 +20533,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		local asked = peaceAsked[key];
 		-- A tribute is one whole gift: a second to the same rival inside this
 		-- window bought about +2 for 80 or 120 Gold on the live Deity lane.
+		-- An aid gift goes once a turn: the next turn's scoreboard already
+		-- counts it, so a second order there answers a rival that passed us.
+		-- At two turns, one gift barred the reply on the last turn that counts
+		-- (`civvis-20261223T062036Z`: 401 against 600 at t101 with 265 Gold).
 		local retry = verb == "TRIBUTE" and (cfg.TributeRetryTurns or 30)
-			or (cfg.AidGiftRetryTurns or 2);
+			or (cfg.AidGiftRetryTurns or 1);
 		if asked ~= nil and (turn - asked) < retry then
 			return false, "aid_gift_cooldown";
 		end
