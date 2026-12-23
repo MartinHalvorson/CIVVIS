@@ -29264,7 +29264,8 @@ function drawPlayerHud() {
 // The victory tracker, which a turn in three pictures draws ahead of the
 // standings (`paintTurnSides`).
 function drawVictoryTracker() {
-  const victoryHud = document.getElementById("victoryhud"), overview = playerHudOverview();
+  const victoryHud = document.getElementById("victoryhud");
+  const overview = playerHudOverview();
   if (overview !== victoryHudHtml && hudLayoutGesture?.name !== "victory") {
     victoryHudHtml = overview;
     patchHudMarkup(victoryHud, overview);
