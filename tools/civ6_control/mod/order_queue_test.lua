@@ -2371,6 +2371,12 @@ do
 	host.units[176].x, host.units[176].y = 17, 4
 	check("Builder can repair its intended plot once it arrives", apply(player, PID, repair, 7), true)
 	check("the intended repair crosses with a parameterless native call", ops(176), "UNITOPERATION_REPAIR")
+	host.ops = {}
+	local clean = row(176, "CLEAR_CONTAMINATION", 18, 4)
+	check("a Builder short of the contaminated plot does not clean another", apply(player, PID, clean, 7), false)
+	host.units[176].x = 18
+	check("it cleans the plot it was sent to", apply(player, PID, clean, 7), true)
+	check("the cleaning is a parameterless native call", ops(176), "UNITOPERATION_CLEAR_CONTAMINATION")
 end
 
 if failures > 0 then

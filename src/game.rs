@@ -7596,6 +7596,11 @@ pub struct City {
     pub encampment_last_attacked: u32,
     #[serde(default)]
     pub encampment_pillaged: bool,
+    /// The City Center itself lies in ruins: it heals nothing, and its
+    /// buildings stay broken, until the district is repaired. A nuclear strike
+    /// does this on the host (`docs/FIDELITY.md`, "A ruined City Center").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub center_pillaged: bool,
     /// Independent state for defending districts outside the Encampment family.
     #[serde(default)]
     pub defending_districts: Vec<DefendingDistrict>,
@@ -9939,6 +9944,10 @@ pub enum Action {
         unit: u32,
     },
     RepairImprovement {
+        unit: u32,
+    },
+    /// Spend one build charge to end the fallout on the unit's own tile.
+    ClearContamination {
         unit: u32,
     },
     CoastalRaid {

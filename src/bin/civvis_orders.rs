@@ -520,6 +520,10 @@ fn civ6_live_build_name(item: &civvis::game::Item, game: &civvis::game::Game) ->
         // the wonder spellings in `civ6_building_type` while `Item::Wonder`
         // still formatted its own, and #983's map export was rejected wholesale
         // for a related reason. **One table, one formatter.**
+        // The City Center is no `tile.district` on this board: the plot says it.
+        Item::Repair { repair, pos } if repair == "district" && game.city_at(*pos).is_some() => {
+            Some("DISTRICT_CITY_CENTER".to_string())
+        }
         Item::Repair { repair, pos } if repair == "district" => game
             .map
             .get(*pos)
@@ -8246,6 +8250,12 @@ fn translate(
             verb: Some("REPAIR".to_string()),
             pos: None,
         }),
+        Action::ClearContamination { unit } => civ6_of.get(unit).map(|civ6| Order {
+            kind: "unit",
+            subject: Some(*civ6),
+            verb: Some("CLEAR_CONTAMINATION".to_string()),
+            pos: None,
+        }),
         // Civ VI `UnitOperations.xml:78` (`UNITOPERATION_FORTIFY`) refuses to
         // fortify units with 0 movement left, embarked units, units already
         // fortified (`fortified` / `fortify_turns > 0`), and units already
@@ -10582,8 +10592,13 @@ fn verify_unit_order(
         // it lifts the artifact and clears the site — so it rests on the
         // charge, the unit, an `improved` event, or the native pending-artifact
         // witness identifying the extracting Archaeologist and its artifact.
-        "IMPROVE" | "DESIGNATE_PARK" | "EXCAVATE" | "REMOVE_FEATURE" | "HARVEST_RESOURCE"
-        | "PLANT_FOREST" => {
+        "IMPROVE"
+        | "DESIGNATE_PARK"
+        | "EXCAVATE"
+        | "REMOVE_FEATURE"
+        | "HARVEST_RESOURCE"
+        | "PLANT_FOREST"
+        | "CLEAR_CONTAMINATION" => {
             let charges_spent = match (
                 was.and_then(|u| u.build_charges),
                 now.and_then(|u| u.build_charges),
