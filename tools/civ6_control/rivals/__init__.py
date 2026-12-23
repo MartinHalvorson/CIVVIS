@@ -105,7 +105,7 @@ def files() -> dict[str, str]:
         pace,
         "local ratings = " + install.lua_value(ratings()),
         "local conditions = " + install.lua_value(list(priorities.PRIORITIES)),
-        source("Plan.lua"), source("Observe.lua"), source("CivvisRivals.lua"),
+        source("Plan.lua"), source("Observe.lua"), source("Research.lua"), source("CivvisRivals.lua"),
     ])
     payload = {
         MANIFEST: source(MANIFEST),

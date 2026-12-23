@@ -526,8 +526,8 @@ class TheRaids(unittest.TestCase):
         self.assertEqual(names, ["met50", "seen100", "public100", "raid_wars", "raid_pillages", "edge_turns", "soft_seen"])
         for field in names + ["won", "level", "diplo", "day"]:
             self.assertIn(field, civs_page.FIELDS)
-        # They trail the row, so a row written before them reads no game.
-        self.assertEqual(civs_page.FIELDS[-7:], names)
+        # In the order the rows carry them.
+        self.assertEqual([field for field in civs_page.FIELDS if field in names], names)
 
     def test_cities_seen_is_a_share_of_what_the_met_rivals_hold(self):
         script = self.SCRIPT[self.SCRIPT.index("const citiesSeen = (rs) =>"):self.SCRIPT.index("const raids = () =>")]

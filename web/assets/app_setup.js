@@ -2658,6 +2658,7 @@ function planetGpuOverlayBegin(gpu, spectator) {
   s.wonder.count = 0; s.wonderEdge.count = 0; s.wonderOnPage = false;
   s.citySheet = null; s.unitSheet = null; s.wonderSheet = null; s.rim = null;
   if (!leanEffects() || !spectator || !gpu || gpu.lost || !(gpu.width > 0 && gpu.height > 0)) return false;
+  if (mapLens && (mapLens === "settler" || planetLensWrites(gpu.map))) return false;
   if (sel || mapSearchQuery || mapSearchCivId || state?.arena_flags?.length ||
       unitIntelLayers().length || sitePick || routePreviewNow() || anim.blasts.length)
     return false;
@@ -3317,6 +3318,10 @@ function wonderPicture(feature, entries, scale) {
   const mean = (entries, of) => entries.reduce((sum, entry) => sum + of(entry), 0) / entries.length;
   drawPlanetNaturalWonders = function (cells, visible, spectator) {
     if (!planetGpuOverlayActive()) return paint(cells, visible, spectator);
+    if (mapLens) {   // the lens tints a wonder after it, on the page
+      planetGpuOverlayState.wonderOnPage = true;
+      return paint(cells, visible, spectator);
+    }
     const wonders = [...buildPlanetNaturalWonderPlacements(cells).values()].map(({feature, entries}) => ({
       feature, entries, scale: mean(entries, planetStrategicScale),
       x: mean(entries, entry => entry.center.x), y: mean(entries, entry => entry.center.y)}));
@@ -3335,6 +3340,137 @@ function wonderPicture(feature, entries, scale) {
       const half = pictures[index].half * scale;
       planetGpuOverlayQueueWonder(wonderPictureSheet, pictures[index], x - half, y - half, half * 2, half * 2);
     });
+  };
+}
+
+// ---- A lens on this globe
+//
+// A map lens used to stand the whole-globe path down, so the page painted every
+// tile's ground, coast and landmark again by hand on every frame, sixteen frames
+// a second on a slow computer where the plain map had thirty-one. Nothing on the
+// ground has changed under a lens: it lays one colour over each tile. That colour
+// travels with the tile (`iMark.zw`, unused until then) and the graphics processor
+// mixes it in last, over the ink and the landmarks, where the page laid it.
+//
+// What a lens writes (a number on a tile, a ring or a bar at a city, a continent's
+// name) stays on the page's canvas. Units and cities have to come out over it, and
+// the overlay's lie under that canvas, so a lens that writes has them painted by the
+// page (`planetLensWrites`). The Settler lens is only outlines, over the same ground.
+function planetLensTinted() {
+  return mapLens && mapLens !== "settler" && mapLens !== "empire" ? `${mapLens}|${RULES ? 1 : 0}` : "";
+}
+function planetLensHasValues() {
+  return mapLens === "appeal" || mapLens === "tourism" || Boolean(districtLensDistrict());
+}
+// The same number on a tile takes a cell this wide to be read.
+const PLANET_LENS_VALUE_INRADIUS = 6.5;
+function planetLensValuesFit(map) {
+  return planetCamera().radius * cam.scale * (map?.inradiusMax ?? Infinity) > PLANET_LENS_VALUE_INRADIUS;
+}
+function planetLensWrites(map) {
+  if (!mapLens || mapLens === "political" || mapLens === "government") return false;
+  return !planetLensHasValues() || planetLensValuesFit(map);
+}
+// Over the whole known world, not the side in view: the strongest tourism is what
+// the other tiles' colours are measured against, and they must not change as it turns.
+let planetLensSaid = {state: null, context: null};
+function planetLensContext() {
+  if (planetLensSaid.state !== state) planetLensSaid = {state, context: mapLensContext(state.map.tiles)};
+  return planetLensSaid.context;
+}
+// Each cell's tint, and `changed(index)` for every one that is not what it was.
+function planetLensTints(map, data, tiles, lens, changed) {
+  const context = lens ? planetLensContext() : null, packed = new Map();
+  for (let index = 0; index < tiles.length; index++) {
+    const at = index * 8 + 6, tile = tiles[index];
+    let colour = 0, alpha = 0;
+    if (lens && tile && !isNaturalWonder(tile.feature)) {
+      const style = lensTileStyle(tile, context);
+      if (style) {
+        colour = packed.get(style.fill);
+        if (colour === undefined) {
+          const [red, green, blue] = rgbOf(style.fill);
+          packed.set(style.fill, colour = red * 65536 + green * 256 + blue);
+        }
+        alpha = Math.fround(style.alpha);
+      }
+    }
+    if (data[at] === colour && data[at + 1] === alpha) continue;
+    data[at] = colour; data[at + 1] = alpha;
+    changed(index);
+  }
+}
+// Every known tile on this side of the world and where its centre falls: three
+// products each, with none of the corners `planetCells` projects.
+function planetLensCenters(visit = null) {
+  const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME, map = PLANET_GPU.map;
+  const {right, up, out} = planetViewBasis(camera), radius = camera.radius * scale, found = [];
+  for (let index = 0; index < map.cells.length; index++) {
+    const cell = map.cells[index], z = dot3(cell.center, out);
+    if (z <= -.03) continue;
+    const tile = TMAP.get(map.cellKeys[index]);
+    if (!tile) continue;
+    const center = {x: centerX + dot3(cell.center, right) * radius, y: centerY - dot3(cell.center, up) * radius, z};
+    if (visit) visit(tile, center, cell); else found.push({tile, center});
+  }
+  return found;
+}
+function drawPlanetLensValue(tile, center, inradius) {
+  if (!(inradius > PLANET_LENS_VALUE_INRADIUS)) return;
+  const value = lensTileValue(tile), alpha = cx.globalAlpha;
+  if (!value) return;
+  cx.globalAlpha = 1;
+  drawCityStrokedText(cx, value, center.x, center.y, 900, 8, "#fff7de", "#101514", 2.6, "middle", "Inter,sans-serif");
+  cx.globalAlpha = alpha;
+}
+function drawPlanetLensValues() {
+  if (!planetLensValuesFit(PLANET_GPU.map)) return;
+  const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME, radius = camera.radius * scale;
+  const context = planetLensContext();
+  planetLensCenters((tile, center, cell) => {
+    if (center.x < -40 || center.x > MAPW + 40 || center.y < -40 || center.y > MAPH + 40) return;
+    // Only a tile the lens colours says a number: the sea has an appeal too.
+    if (lensTileValue(tile) && lensTileStyle(tile, context))
+      drawPlanetLensValue(tile, center, planetCellInradiusFromCache(cell, center, camera, scale, centerX, centerY, radius));
+  });
+}
+// What a lens says under a city, hung from its top edge. The size follows the
+// city's cell, so it is asked for as the picture's own size with an outline to
+// match: three pictures of each label at most, however the globe turns.
+function drawLensCityText(text, x, y, scale) {
+  const size = 8.2 * scale, type = Math.max(8, Math.ceil(size));
+  drawCityStrokedText(cx, text, x, y, 850, size, "#fff5d9", "#07100e", 2.6 * type / 8.2, "top", "Inter,sans-serif");
+}
+// Whether a tile is within three of a city. The cities' places decide it, not the
+// turn, and the Settler lens asks it of every free tile on every turn.
+const settleNear = {
+  state: null, about: "", tiles: new Map(),
+};
+function settleTooNearCity(pos) {
+  if (settleNear.state !== state) {
+    const about = JSON.stringify([state.seed, state.map.width, state.map.height, mapWrapsX(), mapWrapsY(), MOBIUS_H,
+                                  state.cities.map(city => city.pos)]);
+    if (about !== settleNear.about) { settleNear.about = about; settleNear.tiles.clear(); }
+    settleNear.state = state;
+  }
+  const tileKey = key(pos);
+  let near = settleNear.tiles.get(tileKey);
+  if (near === undefined) settleNear.tiles.set(tileKey, near = state.cities.some(city => whexDist(pos, city.pos) < 4));
+  return near;
+}
+// The cell a city stands on, out of the frame's own or, where the frame holds
+// only the cells that carry ink, projected now.
+function planetLensCellAt(cells, gpuMode) {
+  const held = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
+  if (!gpuMode) return pos => held.get(key(pos));
+  const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME;
+  return pos => {
+    const tileKey = key(pos);
+    if (!held.has(tileKey)) {
+      const tile = TMAP.get(tileKey);
+      held.set(tileKey, tile ? planetCellEntry(tile, camera, scale, centerX, centerY) : null);
+    }
+    return held.get(tileKey);
   };
 }
 
@@ -4075,10 +4211,11 @@ const CITY_TEXT_SPRITE_FONT = "system-ui, -apple-system, BlinkMacSystemFont, san
 // has none yet comes a picture or two later.
 const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0 };
 const CITY_TEXT_HAND_MS = 6;
-function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle") {
+function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle",
+                             family = CITY_TEXT_SPRITE_FONT) {
   if (!text) return;
   if (typeof document === "undefined" || typeof ctx.drawImage !== "function") {
-    ctx.font = `${weight} ${size}px ${CITY_TEXT_SPRITE_FONT}`;
+    ctx.font = `${weight} ${size}px ${family}`;
     ctx.textAlign = "center";
     ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth;
     ctx.strokeText(text, x, y);
@@ -4091,8 +4228,8 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
   const pageScale = toPage ? Math.hypot(toPage.a, toPage.b) : (typeof DPR === "number" ? DPR : 1);
   const res = Math.max(1, Math.min(3, Math.ceil(Math.max(1, pageScale) * 2) / 2));
   const lineKey = Math.round(lineWidth * 10);
-  const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${text}`;
-  const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${text}`;
+  const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${family}|${text}`;
+  const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${family}|${text}`;
   let sprite = map.get(id), shown = id, started = 0;
   if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && typeof handOnCamera === "function" && handOnCamera(performance.now())) {
     gpuNeedsSettledPaint = true;
@@ -4106,7 +4243,7 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
     started = performance.now();
     const canvas = document.createElement("canvas");
     const g = canvas.getContext("2d");
-    const font = `${weight} ${type}px ${CITY_TEXT_SPRITE_FONT}`;
+    const font = `${weight} ${type}px ${family}`;
     g.font = font;
     const textWidth = g.measureText(text).width;
     const pad = Math.ceil(lineWidth) + 2;
@@ -4131,7 +4268,8 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
     sprite = { canvas, width, height, anchorY: drawY, type };
     map.set(id, sprite); cityTextSprites.latest.set(kin, id);
     if (cityTextSprites.latest.size > 512) cityTextSprites.latest.clear();
-    const cap = typeof leanEffects === "function" && leanEffects() ? 128 : 256;
+    // A lens has as many labels again as there are cities' names.
+    const cap = (typeof leanEffects === "function" && leanEffects() ? 128 : 256) * (typeof mapLens !== "undefined" && mapLens ? 2 : 1);
     while (map.size > cap) {
       const oldest = map.keys().next().value;
       const evicted = map.get(oldest);
