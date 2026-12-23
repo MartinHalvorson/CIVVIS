@@ -8645,7 +8645,7 @@ pub struct AdvancedAi {
     /// See `advanced/culture_monuments.rs`. Off by default.
     science_seat_monuments: bool,
     /// `stacked-shooter-steps-out`: a City Center of ours where a shooter
-    /// shares the tile with another of our soldiers, with an enemy soldier in
+    /// is blocked by stacking, with an enemy soldier in
     /// sight nearby, keeps one shooter and steps the rest beside it, so the
     /// shooters can fire. See `advanced/stacked_shooter_steps_out.rs`. Off by
     /// default.
