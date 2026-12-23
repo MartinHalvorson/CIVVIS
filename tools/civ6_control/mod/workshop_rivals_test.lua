@@ -943,6 +943,17 @@ local function checkSettling()
     assert(h.plan(s,old).settling and h.plan(s,old).support~="EXPAND","the last Settler still lands")
     s.walkers=0
     assert(not h.plan(s,old).settling,"enough cities")
+    -- One citizen cannot train a Settler, and a party started now is lost.
+    s.cities,s.canSettle=1,false
+    assert(not h.plan(s,old).settling,"the only city has one citizen")
+    s.canSettle=true
+    assert(h.plan(s,old).settling,"its second citizen can go")
+    s.canSettle,s.queuedSettler=false,true
+    assert(h.plan(s,old).settling,"a Settler in production")
+    s.queuedSettler,s.walkers=false,1
+    assert(h.plan(s,old).settling,"and on the road")
+    s.walkers,s.cities=0,2
+    assert(h.plan(s,old).settling,"two small cities")
 end
 checkSettling()
 for key in pairs(ids) do assert(reached[key],"unreachable priority "..key) end

@@ -265,8 +265,11 @@ local function plan(s, old)
     end
     local screen = exposed or enemy > 0 or near >= 2 or (near > 0 and thin)
     local support = response(s, lane, job, guardUntil, screen)
-    local settling = support ~= "GUARD" and canTravel(s)
-        and (s.walkers > 0 or s.queuedSettler or wantsCity(s, lane))
+    -- A settling party that starts while the only city has one citizen never asks
+    -- for its Settler: Civ VI waits 11 turns, gives it up and starts another. So
+    -- the second party waits for the second citizen and gets the first Settler.
+    local settling = support ~= "GUARD" and canTravel(s) and (s.walkers > 0 or s.queuedSettler
+        or ((s.cities > 1 or s.canSettle) and wantsCity(s, lane)))
     return {
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
         settling = settling, opposes = opposes(s, lane),
