@@ -18,8 +18,16 @@ pub(super) struct Knobs {
     piv: f64,
     /// 1: no lane before the pivot.
     late: f64,
-    /// Settler weight: the payback a new city is priced at. 0 is off.
-    set: f64,
+    /// 1: a city due a Settler is left to train it.
+    sdu: f64,
+    /// Turns of a yield one cleared tile is weighed against. 0 is off.
+    chop: f64,
+    /// Farthest a Builder walks to clear.
+    crad: f64,
+    /// Factor on the policy deck's appetite for Production.
+    pol: f64,
+    /// Factor on what a wonder is worth. 0 leaves wonders alone.
+    won: f64,
 }
 
 fn knobs() -> &'static Knobs {
@@ -33,7 +41,7 @@ fn knobs() -> &'static Knobs {
             res: 0.0,
             piv: 0.48,
             late: 0.0,
-            set: 0.0,
+            sdu: 0.0, chop: 0.0, crad: 3.0, pol: 1.0, won: 0.0,
         };
         for part in std::env::var("PF").unwrap_or_default().split(',') {
             let Some((name, value)) = part.split_once('=') else {
@@ -48,13 +56,38 @@ fn knobs() -> &'static Knobs {
                 "res" => k.res = value,
                 "piv" => k.piv = value,
                 "late" => k.late = value,
-                "set" => k.set = value,
+                "sdu" => k.sdu = value,
+                "chop" => k.chop = value,
+                "crad" => k.crad = value,
+                "pol" => k.pol = value,
+                "won" => k.won = value,
                 other => panic!("PF knob {other}"),
             }
         }
         k
     })
 }
+
+/// The empire's cities, Factories and fuelled plants.
+#[derive(Default)]
+struct Works {
+    cities: Vec<(u32, Pos)>,
+    factories: Vec<(Pos, bool)>,
+    plants: Vec<Pos>,
+}
+
+impl Works {
+    /// The Factory Production that reaches a city at `pos` now.
+    fn supplied(&self, g: &Game, pos: Pos) -> f64 {
+        self.factories
+            .iter()
+            .filter(|(at, _)| g.wdist(*at, pos) <= 6)
+            .map(|(_, powered)| if *powered { 6.0 } else { 3.0 })
+            .fold(0.0, f64::max)
+    }
+}
+
+static PRODUCTION_FIRST_DECK: OnceLock<f64> = OnceLock::new();
 
 /// A yield bundle in Production.
 fn worth(y: Yields) -> f64 {
@@ -67,6 +100,18 @@ impl AdvancedAi {
             && !self.base.minor
             && !self.base.barb
             && f64::from(g.turn) < knobs().piv * f64::from(g.max_turns)
+    }
+
+    /// The policy deck's appetite for Production under the opening.
+    pub(super) fn production_first_deck(&mut self, g: &Game) {
+        if knobs().pol != 1.0 && self.production_first {
+            let base = PRODUCTION_FIRST_DECK.get_or_init(|| self.base.w.pol_production);
+            self.base.w.pol_production = if self.production_first_open(g) {
+                base * knobs().pol
+            } else {
+                *base
+            };
+        }
     }
 
     pub(super) fn production_first_holds_the_lane(&self, g: &Game) -> bool {
@@ -121,8 +166,158 @@ impl AdvancedAi {
                 }
             }
         }
+        if knobs().chop > 0.0 {
+            for cid in g.player_city_ids(pid) {
+                let plan = g.city_citizen_plan(cid);
+                for pos in &g.cities[&cid].owned_tiles {
+                    let paid = self.production_first_clearing(g, pid, *pos, &plan.worked_tiles);
+                    if paid.0 > 0.0 {
+                        jobs.push(paid.0 / knobs().chop);
+                    }
+                }
+            }
+        }
         jobs.sort_by(|a, b| b.total_cmp(a));
         jobs
+    }
+
+    /// What clearing `pos` pays in Production, and the order that does it.
+    /// Nothing for a tile a citizen works, one with a resource, or one that
+    /// stands improved.
+    fn production_first_clearing(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        worked: &[Pos],
+    ) -> (f64, Option<String>) {
+        let Some(tile) = g.map.get(pos) else {
+            return (0.0, None);
+        };
+        if tile.feature.is_none()
+            || tile.improvement.is_some()
+            || tile.resource.is_some()
+            || worked.contains(&pos)
+        {
+            return (0.0, None);
+        }
+        g.builder_operations(pid, pos)
+            .into_iter()
+            .filter(|op| op == "chop_woods" || op == "chop_rainforest")
+            .map(|op| {
+                let paid: f64 = g
+                    .builder_operation_payout(pid, pos, &op)
+                    .into_iter()
+                    .map(|(kind, amount)| match kind.as_str() {
+                        "production" => amount,
+                        "food" => 0.5 * amount,
+                        _ => 0.0,
+                    })
+                    .sum();
+                (paid, Some(op))
+            })
+            .fold((0.0, None), |a, b| if b.0 > a.0 { b } else { a })
+    }
+
+    /// A Builder clears Woods nobody works, where that beats the improvement
+    /// it could lay in the same time.
+    pub(super) fn production_first_clears(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<bool> {
+        if knobs().chop <= 0.0 || !self.production_first_open(g) {
+            return None;
+        }
+        let horizon = knobs().chop;
+        let (from, moves) = {
+            let unit = g.units.get(&uid)?;
+            (unit.pos, unit.moves_left)
+        };
+        if moves <= 0.0 {
+            return None;
+        }
+        let taken: Vec<Pos> = self
+            .builder_targets
+            .iter()
+            .filter(|(other, _)| **other != uid)
+            .map(|(_, pos)| *pos)
+            .collect();
+        let best = {
+            let _memo = g.query_memo();
+            let mut best: Option<(f64, Pos, Option<String>)> = None;
+            for cid in g.player_city_ids(pid) {
+                let city = &g.cities[&cid];
+                if g.wdist(from, city.pos) > 3 + knobs().crad as i32
+                    || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+                {
+                    continue;
+                }
+                let plan = g.city_citizen_plan(cid);
+                for pos in &city.owned_tiles {
+                    let far = g.wdist(from, *pos);
+                    if far > knobs().crad as i32 || taken.contains(pos) {
+                        continue;
+                    }
+                    let walk = 1.0 + (f64::from(far) * 0.75);
+                    let mut offer = self.production_first_clearing(g, pid, *pos, &plan.worked_tiles);
+                    if plan.worked_tiles.contains(pos) {
+                        let tile = &g.map.tiles[pos];
+                        if tile.improvement.is_none() && tile.district.is_none() {
+                            let gain = g
+                                .valid_improvements(pid, *pos)
+                                .into_iter()
+                                .filter(|name| g.rules.improvements[name].builder_buildable)
+                                .map(|name| {
+                                    worth(g.improvement_yield_change(pid, *pos, name))
+                                        + 0.5 * g.rules.improvements[name].housing
+                                })
+                                .fold(0.0, f64::max);
+                            offer = (gain * horizon, None);
+                        }
+                    }
+                    let rate = offer.0 / walk;
+                    if rate > 0.0
+                        && best.as_ref().is_none_or(|(old, at, _)| {
+                            rate > *old + 1e-9 || ((rate - old).abs() <= 1e-9 && pos < at)
+                        })
+                    {
+                        best = Some((rate, *pos, offer.1));
+                    }
+                }
+            }
+            best
+        };
+        // An improvement is the ordinary step's to lay.
+        let (_, target, order) = best?;
+        let order = order?;
+        if target == from {
+            let done = g
+                .apply(
+                    pid,
+                    &Action::Improve {
+                        unit: uid,
+                        improvement: Name::new(&order),
+                    },
+                )
+                .is_ok();
+            if done {
+                self.builder_targets.remove(&uid);
+                return Some(true);
+            }
+            return None;
+        }
+        let stepped = if self.builder_reach_safety_on() {
+            self.builder_step_out_of_reach(g, pid, uid, target)
+        } else {
+            self.builder_step_toward_barbarian_safe(g, pid, uid, target)
+        };
+        if stepped {
+            self.builder_targets.insert(uid, target);
+            return Some(true);
+        }
+        None
     }
 
     /// The Builder's claim: one a turn, in the city that trains it soonest.
@@ -184,15 +379,65 @@ impl AdvancedAi {
             && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
     }
 
-    /// What `item` adds a turn once it stands, and what it still costs
-    /// (with the building that makes a district pay).
+    /// The empire's Factories and plants, by the tile they reach from.
+    fn production_first_works(&self, g: &Game, pid: usize) -> Works {
+        let mut works = Works::default();
+        let fuelled = |fuel: &str| g.strategic_stockpile(pid, Name::new(fuel)) >= 1.0;
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            works.cities.push((cid, city.pos));
+            let Some(zone) = Self::production_first_zone(g, city) else {
+                continue;
+            };
+            for building in &city.buildings {
+                match g.rules.buildings[building].replaces.unwrap_or(*building).as_str() {
+                    "factory" => works.factories.push((zone, g.city_is_powered(city))),
+                    "coal_power_plant" if fuelled("coal") => works.plants.push(zone),
+                    "oil_power_plant" if fuelled("oil") => works.plants.push(zone),
+                    "nuclear_power_plant" if fuelled("uranium") => works.plants.push(zone),
+                    _ => {}
+                }
+            }
+        }
+        works
+    }
+
+    /// Where `city`'s Industrial Zone stands.
+    fn production_first_zone(g: &Game, city: &crate::game::City) -> Option<Pos> {
+        city.districts
+            .iter()
+            .find(|(name, _)| g.district_family(**name) == "industrial_zone")
+            .map(|(_, pos)| *pos)
+    }
+
+    /// Yield, in Production, that `more` Amenities would free in `cid`.
+    fn production_first_cheer(&self, g: &Game, cid: u32, more: f64) -> f64 {
+        let city = &g.cities[&cid];
+        let now = g.city_amenity_surplus(city);
+        let factor = |surplus: i64| match surplus {
+            5.. => 1.2,
+            3..=4 => 1.1,
+            0..=2 => 1.0,
+            -2..=-1 => 0.9,
+            -4..=-3 => 0.8,
+            -6..=-5 => 0.7,
+            _ => 0.6,
+        };
+        let mut yields = g.city_yields(cid);
+        // Food carries the growth factor instead; count it at the same rate.
+        yields.food = 0.0;
+        worth(yields) * (factor(now + more as i64) / factor(now) - 1.0)
+    }
+
+    /// What `item` adds a turn once it stands, in Production, and what it
+    /// still costs (with the building that makes a district pay).
     fn production_first_return(
         &self,
         g: &Game,
         pid: usize,
         cid: u32,
         item: &Item,
-        reach: &[(u32, Pos, bool, bool)],
+        works: &Works,
     ) -> Option<(f64, f64)> {
         let city = &g.cities[&cid];
         let cost = g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
@@ -207,76 +452,108 @@ impl AdvancedAi {
             )
         };
         let gain = match item {
+            Item::Wonder { wonder, .. } if knobs().won > 0.0 => {
+                let spec = &g.rules.buildings[wonder];
+                let gain = match wonder.as_str() {
+                    "colosseum" => works
+                        .cities
+                        .iter()
+                        .filter(|(_, pos)| g.wdist(*pos, city.pos) <= 6)
+                        .map(|(near, _)| self.production_first_cheer(g, *near, 2.0) + 0.3)
+                        .sum::<f64>(),
+                    "pyramids" => 6.0,
+                    "ruhr_valley" => 0.2 * g.city_yields(cid).production + 4.0,
+                    "temple_artemis" => 3.5,
+                    _ => return None,
+                };
+                if cost > 12.0 * g.city_yields(cid).production {
+                    return None;
+                }
+                (gain + worth(spec.yields)) * knobs().won
+            }
             Item::Building { building } => {
                 let spec = &g.rules.buildings[building];
                 if spec.wonder {
                     return None;
                 }
                 let mut y = spec.yields;
-                let family = spec.replaces.unwrap_or(*building);
                 let mut gain = 0.0;
-                if family == "factory" {
-                    // Regional: every own city in reach without one.
-                    let new = reach
-                        .iter()
-                        .filter(|(_, pos, covered, _)| {
-                            !covered && g.wdist(*pos, city.pos) <= spec.regional_range.max(6)
-                        })
-                        .count() as f64;
-                    gain += new * spec.yields.production;
-                    y.production = 0.0;
-                } else if family == "coal_power_plant" || family == "oil_power_plant" {
-                    let zone = city
-                        .districts
-                        .iter()
-                        .find(|(d, _)| g.district_family(**d) == "industrial_zone")
-                        .map_or(0.0, |(d, pos)| g.district_yields(d, *pos).production);
-                    let powered = reach
-                        .iter()
-                        .filter(|(_, pos, covered, powered)| {
-                            *covered && !powered && g.wdist(*pos, city.pos) <= 6
-                        })
-                        .count() as f64;
-                    let own = if family == "coal_power_plant" {
-                        zone
-                    } else {
-                        3.0
-                    };
-                    gain += powered * (3.0 + own);
-                    y.production = 0.0;
+                match spec.replaces.unwrap_or(*building).as_str() {
+                    "factory" => {
+                        let zone = Self::production_first_zone(g, city)?;
+                        let full = spec
+                            .effects
+                            .get("powered_production")
+                            .copied()
+                            .unwrap_or(0.0);
+                        let lit = works.plants.iter().any(|at| g.wdist(*at, city.pos) <= 6);
+                        let after = y.production + if lit { full } else { 0.0 };
+                        gain += works
+                            .cities
+                            .iter()
+                            .filter(|(_, pos)| g.wdist(zone, *pos) <= 6)
+                            .map(|(_, pos)| (after - works.supplied(g, *pos)).max(0.0))
+                            .sum::<f64>();
+                        y.production = 0.0;
+                    }
+                    "coal_power_plant" | "oil_power_plant" | "nuclear_power_plant" => {
+                        let zone = Self::production_first_zone(g, city)?;
+                        let fuel = match building.as_str() {
+                            "oil_power_plant" => "oil",
+                            "nuclear_power_plant" => "uranium",
+                            _ => "coal",
+                        };
+                        if g.strategic_stockpile(pid, Name::new(fuel)) < 2.0 {
+                            return None;
+                        }
+                        gain += works
+                            .cities
+                            .iter()
+                            .filter(|(_, pos)| {
+                                works.supplied(g, *pos) == 3.0
+                                    && works.factories.iter().any(|(at, _)| {
+                                        g.wdist(*at, *pos) <= 6 && g.wdist(*at, zone) <= 6
+                                    })
+                            })
+                            .count() as f64
+                            * 3.0;
+                        if spec.effects.contains_key("production_equal_industrial_adjacency") {
+                            let (name, pos) = city
+                                .districts
+                                .iter()
+                                .find(|(name, _)| g.district_family(**name) == "industrial_zone")?;
+                            gain += g.district_yields(name, *pos).production;
+                        }
+                    }
+                    "water_mill" => gain += 0.5,
+                    "market" | "lighthouse" => gain += 3.0,
+                    _ => {}
                 }
                 gain += worth(y);
+                if spec.amenity > 0.0 {
+                    gain += self.production_first_cheer(g, cid, spec.amenity);
+                }
                 if spec.housing > 0.0 && room < 2.0 {
-                    gain += 1.0 * f64::from(spec.housing as f32).min(3.0);
+                    gain += spec.housing.min(3.0);
                 }
                 gain
             }
             Item::District { district, pos } => {
                 let y = g.district_site_yields(*district, *pos);
-                let family = g.district_family(*district);
-                match family.as_str() {
-                    "industrial_zone" => {
-                        let shop = price("workshop");
-                        return Some((worth(y) + 3.0 + 1.0, cost + shop));
-                    }
-                    "campus" => {
-                        let shop = price("library");
-                        return Some((worth(y) + 0.6 * 2.0, cost + shop));
-                    }
+                match g.district_family(*district).as_str() {
+                    "industrial_zone" => return Some((worth(y) + 4.0, cost + price("workshop"))),
+                    "campus" => return Some((worth(y) + 1.2, cost + price("library"))),
                     "commercial_hub" => {
-                        let shop = price("market");
-                        return Some((worth(y) + 0.3 * 3.0 + 3.0, cost + shop + 20.0));
+                        return Some((worth(y) + 3.9, cost + price("market") + 20.0))
                     }
-                    "harbor" => {
-                        let shop = price("lighthouse");
-                        return Some((worth(y) + 0.5 + 3.0, cost + shop + 20.0));
+                    "harbor" => return Some((worth(y) + 3.5, cost + price("lighthouse") + 20.0)),
+                    "entertainment_complex" => {
+                        return Some((
+                            self.production_first_cheer(g, cid, 3.0),
+                            cost + price("arena"),
+                        ))
                     }
-                    "aqueduct" => {
-                        if room >= 2.0 {
-                            return None;
-                        }
-                        3.0
-                    }
+                    "aqueduct" if room < 2.0 => 3.0,
                     _ => return None,
                 }
             }
@@ -295,54 +572,24 @@ impl AdvancedAi {
         if knobs().que <= 0.0 || !self.production_first_open(g) {
             return;
         }
+        let counts = self.counts(g, pid);
+        let n_cities = g.player_city_ids(pid).len();
         for cid in g.player_city_ids(pid) {
-            if !self.production_first_city_free(g, pid, cid, plan) {
+            if !self.production_first_city_free(g, pid, cid, plan)
+                || (knobs().sdu > 0.0
+                    && self.base.settler_due(g, pid, cid, n_cities, counts.settlers))
+            {
                 continue;
             }
             let choice = {
                 let _memo = g.query_memo();
-                let own = g.player_city_ids(pid);
-                let works: Vec<(Pos, bool)> = own
-                    .iter()
-                    .flat_map(|c| {
-                        let city = &g.cities[c];
-                        let has = |f: &str| {
-                            city.buildings
-                                .iter()
-                                .any(|b| g.rules.buildings[b].replaces.unwrap_or(*b) == f)
-                        };
-                        let mut v = Vec::new();
-                        if has("factory") {
-                            v.push((city.pos, false));
-                        }
-                        if has("coal_power_plant") || has("oil_power_plant") {
-                            v.push((city.pos, true));
-                        }
-                        v
-                    })
-                    .collect();
-                let reach: Vec<(u32, Pos, bool, bool)> = own
-                    .iter()
-                    .map(|c| {
-                        let pos = g.cities[c].pos;
-                        (
-                            *c,
-                            pos,
-                            works
-                                .iter()
-                                .any(|(p, plant)| !plant && g.wdist(*p, pos) <= 6),
-                            works
-                                .iter()
-                                .any(|(p, plant)| *plant && g.wdist(*p, pos) <= 6),
-                        )
-                    })
-                    .collect();
+                let works = self.production_first_works(g, pid);
                 let made = g.city_yields(cid).production.max(1.0);
                 g.producible_items(pid, cid)
                     .into_iter()
                     .filter_map(|item| {
                         let (gain, cost) =
-                            self.production_first_return(g, pid, cid, &item, &reach)?;
+                            self.production_first_return(g, pid, cid, &item, &works)?;
                         // Payback: the build's own time, then its cost earned back.
                         let back = cost / made * 0.5 + cost / gain;
                         (back <= knobs().que).then_some((back, item))
@@ -364,6 +611,7 @@ impl AdvancedAi {
         if knobs().res <= 0.0 || !self.production_first_open(g) {
             return None;
         }
+        let knows = |tech: &str| g.players[pid].techs.contains(&Name::new(tech));
         let path: &[&'static str] = match knobs().res as i32 {
             1 => &["mining"],
             2 => &["mining", "construction"],
@@ -389,6 +637,11 @@ impl AdvancedAi {
                 "construction",
                 "industrialization",
             ],
+            // The rest wait for the ordinary order to reach the named step.
+            9 if knows("education") => &["industrialization"],
+            10 if knows("apprenticeship") => &["industrialization"],
+            11 if knows("education") => &["apprenticeship", "industrialization", "steam_power"],
+            9..=11 => return None,
             _ => &["mining", "apprenticeship", "construction"],
         };
         path.iter()

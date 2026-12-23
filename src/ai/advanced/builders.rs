@@ -857,6 +857,9 @@ impl AdvancedAi {
         if let Some(acted) = self.conversion_land_builder(g, pid, uid) {
             return acted;
         }
+        if let Some(acted) = self.production_first_clears(g, pid, uid) {
+            return acted;
+        }
         // `chop-feeds-the-long-build`: the same errand for a district, a
         // wonder or a space-race project. After the Settler, which is the
         // shorter deadline. `None` with the gene off, before anything is read.

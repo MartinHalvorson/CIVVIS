@@ -23660,6 +23660,7 @@ impl AdvancedAi {
         // off.
         self.observe_fresh_wars(g, pid);
         self.production_first_leans_the_citizens(g, pid);
+        self.production_first_deck(g);
         self.observe_prophet_offer(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See

@@ -40,6 +40,26 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 
+/// The technologies and civics whose first turn a row carries.
+const STEPS: [&str; 16] = [
+    "mining",
+    "bronze_working",
+    "writing",
+    "currency",
+    "construction",
+    "apprenticeship",
+    "education",
+    "mass_production",
+    "industrialization",
+    "steam_power",
+    "electricity",
+    "craftsmanship",
+    "early_empire",
+    "political_philosophy",
+    "feudalism",
+    "exploration",
+];
+
 /// The turns a seat is sampled on. Online speed: turn 50 is Civilization VI's
 /// Standard turn 100, and a peaceful win lands about turn 180.
 const MARKS: [u32; 10] = [20, 35, 50, 65, 80, 100, 120, 140, 160, 180];
@@ -140,6 +160,34 @@ fn sample(g: &Game, pid: usize, ledger: &Ledger) -> Value {
         }
     }
     let player = &g.players[pid];
+    let mut routes = civvis::rules::Yields::default();
+    let mut domestic = 0usize;
+    for route in g.routes.iter().filter(|route| route.owner == pid) {
+        if g.cities.contains_key(&route.dest) {
+            routes.add(g.trade_route_yields(pid, route.dest));
+            domestic += usize::from(g.cities[&route.dest].owner == pid);
+        }
+    }
+    let mut mood: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut housing_bound = 0usize;
+    for cid in &cities {
+        *mood.entry(g.city_happiness(&g.cities[cid])).or_default() += 1;
+        housing_bound += usize::from(g.city_housing_headroom(&g.cities[cid]) < 2.0);
+    }
+    let cards: BTreeMap<String, usize> = player
+        .policies
+        .iter()
+        .map(|card| (card.to_string(), 1))
+        .collect();
+    let mut rule: BTreeMap<String, usize> = BTreeMap::new();
+    rule.insert(player.government.clone().unwrap_or("none".into()), 1);
+    rule.insert(
+        format!("pantheon {}", player.pantheon.as_deref().unwrap_or("none")),
+        1,
+    );
+    for (governor, state) in player.governor_roster.iter() {
+        rule.insert(format!("governor {governor}"), 1 + state.promotions.len());
+    }
     json!({
         "turn": g.turn,
         "alive": player.alive,
@@ -161,6 +209,13 @@ fn sample(g: &Game, pid: usize, ledger: &Ledger) -> Value {
         "civics": player.civics.len(),
         "score": g.score(pid),
         "routes": g.routes.iter().filter(|route| route.owner == pid).count(),
+        "domestic_routes": domestic,
+        "route_yields": routes,
+        "treasury": player.gold,
+        "mood": mood,
+        "housing_bound": housing_bound,
+        "cards": cards,
+        "rule": rule,
         "built": built,
         "improved": improved,
         "bare_hills": bare_hills,
@@ -221,6 +276,7 @@ fn play(agents: &[String], seed: u64, index: usize, turns: u32, until: u32) -> V
         .collect();
     let mut ledgers: Vec<Ledger> = (0..PLAYERS).map(|_| Ledger::default()).collect();
     let mut marks: Vec<Vec<Value>> = vec![Vec::new(); PLAYERS];
+    let mut learned: Vec<BTreeMap<&str, u32>> = vec![BTreeMap::new(); PLAYERS];
     run_game_observed(&mut game, &mut fleet, |g| {
         for pid in 0..PLAYERS {
             for cid in g.player_city_ids(pid) {
@@ -231,6 +287,13 @@ fn play(agents: &[String], seed: u64, index: usize, turns: u32, until: u32) -> V
                 if let Some(item) = g.cities[&cid].queue.first() {
                     let made = std::mem::take(waiting);
                     *ledgers[pid].spent.entry(kind(g, item)).or_default() += made;
+                }
+            }
+            for step in STEPS {
+                let known = g.players[pid].techs.iter().any(|name| name == step)
+                    || g.players[pid].civics.iter().any(|name| name == step);
+                if known && !learned[pid].contains_key(step) {
+                    learned[pid].insert(step, g.turn);
                 }
             }
             if MARKS.contains(&g.turn) {
@@ -251,6 +314,7 @@ fn play(agents: &[String], seed: u64, index: usize, turns: u32, until: u32) -> V
                 "end_turn": game.turn,
                 "alive": game.players[pid].alive,
                 "score_share": game.score(pid).max(0) as f64 / total.max(1) as f64,
+                "learned": learned[pid],
                 "marks": marks[pid],
             })
         })
