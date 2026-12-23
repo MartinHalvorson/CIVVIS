@@ -3223,3 +3223,39 @@ Not measured: the two together in a game on the site.
 
 `beta/tiles_in_view_test.py` holds the list to what the canvas's own globe gives,
 tile for tile and in its order, and holds what is asked for to what is used.
+
+## A player's frame wrote its corners out as text (2026-12-23)
+
+With no yields shown, which is how most games are played, a turning globe cost a player
+three times the script it cost someone watching. Two things a player has were the
+difference, and both come from the line round what is in sight.
+
+- Its steps go to the graphics processor, each told whether it starts where another
+  ends. That was asked by writing both corners of every step out as text, some 900 of
+  them, a quarter of the whole frame. A corner is one number now
+  (`planetGpuOverlayQueueEdges`).
+- The tiles along that line were found by name, placed, and had six corners worked out
+  on every frame, on the stage or not. They are looked up once for as long as the line
+  holds (`planetGpuMapOverlayStanding`), placed as the yields' tiles are
+  (`planetNearPlacer`), and left out when they are off the stage. A wonder's tiles and
+  whatever a selection, a search or a missile asks for are kept wherever they are.
+- Yields are not shown from far out, yet with them on the page still went over every
+  tile in view there. It does so only from where they are shown.
+
+The page's own map frame, whole, on a turning globe, 4 GB laptop, a real opening world
+of 3,242 tiles grown to 55 cities and 200 units with 1,006 tiles in sight, the page's
+own code in Node 24 with stand-ins for the canvas and the graphics processor, middle of
+300 frames, three runs each, before and after in turn (milliseconds):
+
+| | before | after |
+|---|---|---|
+| a player, the whole globe | 4.0, 5.4, 4.7 | 3.9, 2.5, 2.5 |
+| a player, zoomed in | 5.0, 4.2, 4.1 | 2.0, 1.7, 1.8 |
+| the same with a unit selected | 5.5, 7.0, 5.8 | 2.3, 1.6, 2.6 |
+| yields on, the whole globe | 7.3, 6.8, 6.9 | 2.7, 2.4, 1.6 |
+
+What is drawn is the same: over 750 frames of nine views, everything sent to the graphics
+processor and every stroke on the page's canvas was compared, and the only ones gone
+are lines that lay off the stage. Not measured: a browser, or a game on the site.
+
+`beta/tiles_in_view_test.py` holds this shorter list to the canvas's own placing.

@@ -16854,6 +16854,8 @@ function planetGpuMapDeclines(camera) {
 
 // Dense overlays that walk every visible cell; sparse overlays ride planetGpuMapOverlayCells.
 function planetGpuMapOverlayWalksCells() {
+  // Yields are not shown from further out than this (`drawTileYields`).
+  if (cam.scale < .5) return !!(state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
   return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
 }
 
@@ -17046,29 +17048,40 @@ class PlanetNearCell {
     return planetCellInradiusFromCache(this.cell, this.center, camera, scale, centerX, centerY, radius);
   }
 }
+// Places a globe's cells for one frame. `place(cell)` is where its middle is, null
+// off the stage (unless `anywhere`), undefined where it has turned away.
+function planetNearPlacer(camera, scale, centerX, centerY) {
+  const basis = planetViewBasis(camera), radius = camera.radius * scale;
+  const slack = Math.max(48, radius * 4 / Math.max(1, PLANET?.frequency || 1));
+  const [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, [ox, oy, oz] = basis.out;
+  return (cell, anywhere = false) => {
+    const at = cell.center, x = at[0], y = at[1], z = at[2];
+    const toward = x * ox + y * oy + z * oz;
+    if (toward <= -.03) return undefined;
+    const sx = centerX + (x * rx + y * ry + z * rz) * radius;
+    const sy = centerY - (x * ux + y * uy + z * uz) * radius;
+    if (!anywhere) {
+      const groundY = planetGroundScreenY(sy, centerY);
+      if (sx < -slack || sx > MAPW + slack || groundY < -slack || groundY > MAPH + slack) return null;
+    }
+    return {x:sx, y:sy, z:toward};
+  };
+}
 // The cells of a frame whose ink the Canvas draws itself: those on the stage,
 // and every cell of a natural wonder, which is placed by all of them whether
 // they are on the stage or not. The nearest is last.
 let planetNearDepths = new Float64Array(0);
 function planetGpuMapNearCells(map, camera, scale, centerX, centerY) {
   if (camera.chart) return planetCells(camera, scale, centerX, centerY);
-  const basis = planetViewBasis(camera);
-  const radius = camera.radius * scale;
-  const slack = Math.max(48, radius * 4 / Math.max(1, PLANET?.frequency || 1));
-  const [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, [ox, oy, oz] = basis.out;
-  const found = [], view = {camera, scale, centerX, centerY, radius};
+  const place = planetNearPlacer(camera, scale, centerX, centerY);
+  const found = [], view = {camera, scale, centerX, centerY, radius:camera.radius * scale};
   const wonders = planetGpuMapWonderKeys(map);
   for (let index = 0; index < map.cells.length; index++) {
-    const cell = map.cells[index], at = cell.center, x = at[0], y = at[1], z = at[2];
-    const toward = x * ox + y * oy + z * oz;
-    if (toward <= -.03) continue;
-    const sx = centerX + (x * rx + y * ry + z * rz) * radius;
-    const sy = centerY - (x * ux + y * uy + z * uz) * radius;
-    const groundY = planetGroundScreenY(sy, centerY);
-    if ((sx < -slack || sx > MAPW + slack || groundY < -slack || groundY > MAPH + slack) &&
-        !wonders.has(map.cellKeys[index])) continue;
-    const tile = TMAP.get(map.cellKeys[index]);
-    if (tile) found.push(new PlanetNearCell(tile, cell, {x:sx, y:sy, z:toward}, view));
+    const cell = map.cells[index];
+    let center = place(cell);
+    if (center === null && wonders.has(map.cellKeys[index])) center = place(cell, true);
+    const tile = center && TMAP.get(map.cellKeys[index]);
+    if (tile) found.push(new PlanetNearCell(tile, cell, center, view));
   }
   // Sorted as numbers, each a depth with its place in `found` below it: a third of
   // what it takes to ask a function which of two cells is nearer.
@@ -17120,10 +17133,22 @@ function planetGpuMapOverlayKeys(map, radius, visible, spectator) {
   return keys;
 }
 
+// The tiles behind those names, looked up once for as long as the names hold.
+function planetGpuMapOverlayStanding(map, keys) {
+  const held = map.overlayStanding;
+  if (held?.keys === keys) return held.standing;
+  const wonders = planetGpuMapWonderKeys(map), standing = [];
+  for (const tileKey of keys) {
+    const tile = TMAP.get(tileKey), cell = PLANET.cells.get(tileKey);
+    if (tile && cell) standing.push({tileKey, tile, cell, wonder:wonders.has(tileKey)});
+  }
+  map.overlayStanding = {keys, standing};
+  return standing;
+}
+
 function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visible, spectator) {
-  const base = planetGpuMapOverlayKeys(PLANET_GPU.map, radius, visible, spectator);
-  let keys = base;
-  const addKey = k => { if (base.has(k)) return; if (keys === base) keys = new Set(base); keys.add(k); };
+  const map = PLANET_GPU.map, base = planetGpuMapOverlayKeys(map, radius, visible, spectator);
+  const asked = new Set(), addKey = k => asked.add(k);
   if (sel) {
     if (Array.isArray(sel.pos)) addKey(key(sel.pos));
     for (const pos of sel.reachable || []) addKey(key(pos));
@@ -17132,11 +17157,29 @@ function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visib
   }
   for (const b of anim.blasts) { if (Array.isArray(b.pos)) addKey(key(b.pos)); if (Array.isArray(b.from)) addKey(key(b.from)); }
   for (const k of mapSearchMatches()) addKey(k);
-  const out = [], behind = planetEdge(camera, scale, centerX, centerY);
-  for (const tileKey of keys) {
-    const tile = TMAP.get(tileKey);
-    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, behind);
-    if (entry) out.push(entry);
+  const out = [];
+  if (camera.chart) {
+    const behind = planetEdge(camera, scale, centerX, centerY);
+    for (const tileKey of asked.size ? new Set([...base, ...asked]) : base) {
+      const tile = TMAP.get(tileKey);
+      const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, behind);
+      if (entry) out.push(entry);
+    }
+  } else {
+    const place = planetNearPlacer(camera, scale, centerX, centerY);
+    const view = {camera, scale, centerX, centerY, radius:camera.radius * scale};
+    const add = (tile, cell, anywhere) => {
+      const center = place(cell, anywhere);
+      if (center) out.push(new PlanetNearCell(tile, cell, center, view));
+    };
+    // The line round what is in sight is wanted on the stage. A wonder is placed by
+    // all of its cells, and a missile's start or a match may be asked for off it.
+    for (const {tileKey, tile, cell, wonder} of planetGpuMapOverlayStanding(map, base))
+      if (!asked.has(tileKey)) add(tile, cell, wonder);
+    for (const tileKey of asked) {
+      const tile = TMAP.get(tileKey), cell = PLANET.cells.get(tileKey);
+      if (tile && cell) add(tile, cell, true);
+    }
   }
   out.sort((a, b) => a.center.z - b.center.z);
   return out;
