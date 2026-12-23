@@ -1346,8 +1346,10 @@
       const row = el("ol", "tour-strip");
       const mixed = list(t.levels).length > 0;
       const results = list(t.results);
-      const skipped = t.size == null ? Math.max(0, results.length - 100) : 0;
-      results.slice(skipped).forEach((g, i) => {
+      const offset = Number(t.results_offset) || 0;
+      const localSkip = t.size == null && !offset ? Math.max(0, results.length - 100) : 0;
+      const skipped = offset + localSkip;
+      results.slice(localSkip).forEach((g, i) => {
         const square = el("li", "tour-game" + (g.won ? " is-win" : ""));
         square.title = "Game " + (skipped + i + 1) + ": " + told(g, mixed);
         row.append(square);
@@ -1573,10 +1575,11 @@
       const results = over ? [] : list(t.results);
       if (results.length) {
         const mixed = list(t.levels).length > 0;
+        const offset = Number(t.results_offset) || 0;
         const latest = el("ol", "tour-latest");
         results.slice(-6).reverse().forEach((g, back) => {
           const item = el("li", g.won ? "is-win" : "");
-          item.append(el("span", "n", "#" + (results.length - back)),
+          item.append(el("span", "n", "#" + (offset + results.length - back)),
             el("span", "who", (mixed && g.level ? "Lv " + g.level + " · " : "") + (g.civ || "")),
             el("span", "how", g.how + (g.turns != null ? " · turn " + g.turns : "")));
           latest.append(item);
@@ -1920,7 +1923,17 @@
       const X = (x) => left + (W - left - right) * (x - x0) / (x1 - x0 || 1);
       const high = nice(Math.max(...points.map((p) => Math.max(p.pool, p.on))));
       const Y = (v) => top + upper * (1 - v / high);
-      const swing = Math.max(1, ...points.map((p) => Math.max(p.up, p.down)));
+      // Aggregate bars that fall into the same 3px bin (e.g. multiple batches
+      // finishing on one day) so overlapping bars sum instead of hiding each other.
+      const barBins = new Map();
+      for (const p of points) {
+        const bx = Math.round(X(p.x) / 3) * 3;
+        const bin = barBins.get(bx) || { x: bx, up: 0, down: 0 };
+        bin.up += p.up;
+        bin.down += p.down;
+        barBins.set(bx, bin);
+      }
+      const swing = Math.max(1, ...Array.from(barBins.values(), (b) => Math.max(b.up, b.down)));
       const mid = top + upper + gap + lower / 2;
       const B = (v) => (lower / 2) * v / swing;
       const svg = draw("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, "aria-hidden": "true" });
@@ -1979,14 +1992,14 @@
       svg.append(draw("text", { x: left - 6, y: mid + lower / 2, "text-anchor": "end" }, "−" + num(swing)));
       svg.append(draw("text", { x: left + 2, y: mid - lower / 2 + 9 }, "Turned on"));
       svg.append(draw("text", { x: left + 2, y: mid + lower / 2 }, "Turned off"));
-      for (const p of points) {
+      for (const bin of barBins.values()) {
         const bar = (count, cls, up) => {
           if (!count) return;
           const h = Math.max(2, B(count));
-          svg.append(draw("rect", { class: "sp-bar " + cls, x: (X(p.x) - 1.5).toFixed(1), y: (up ? mid - 1 - h : mid + 1).toFixed(1), width: 3, height: h.toFixed(1), rx: 1 }));
+          svg.append(draw("rect", { class: "sp-bar " + cls, x: (bin.x - 1.5).toFixed(1), y: (up ? mid - 1 - h : mid + 1).toFixed(1), width: 3, height: h.toFixed(1), rx: 1 }));
         };
-        bar(p.up, "is-on", true);
-        bar(p.down, "is-off", false);
+        bar(bin.up, "is-on", true);
+        bar(bin.down, "is-off", false);
       }
       // The tournament under the pointer, or the one the arrow keys chose.
       const cross = draw("line", { class: "sp-cross", y1: top, y2: mid + lower / 2, visibility: "hidden" });
@@ -2241,7 +2254,8 @@
           const td = el("td");
           if (found) {
             const [, seats, win, came] = found;
-            const wins = Math.round(win * seats);
+            const cameSum = list(came).reduce((sum, [, n]) => sum + n, 0);
+            const wins = cameSum || Math.round(win * seats);
             const cell = el("div", "sp-lane"), track = el("div", "sp-lane-track");
             cell.append(track);
             td.append(cell);
