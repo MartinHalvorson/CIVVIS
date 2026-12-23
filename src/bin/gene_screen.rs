@@ -12669,8 +12669,14 @@ mod tests {
     #[test]
     fn chairs_without_era_boosts_keep_the_rest_of_the_handicap() {
         let mut world = Game::new_full(2, 24, 16, 77_000_001, 250, 0, false);
+        // The shipped rungs grant none since 2026-12-23; a mod's may.
+        for rung in ["immortal", "deity"] {
+            let rules = std::sync::Arc::make_mut(&mut world.rules);
+            let spec = rules.difficulties.get_mut(rung).unwrap();
+            assert_eq!(spec.ai_era_boosts, 0, "{rung} ships none");
+            spec.ai_era_boosts = 4;
+        }
         let before = world.rules.difficulties["deity"].clone();
-        assert!(before.ai_era_boosts > 0, "the engine still grants them");
         without_era_boosts(&mut world, "deity");
         let after = &world.rules.difficulties["deity"];
         assert_eq!(after.ai_era_boosts, 0);

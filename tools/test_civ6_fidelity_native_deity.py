@@ -49,6 +49,7 @@ class NativeDeityCombat(unittest.TestCase):
             'Difficulties': [{'DifficultyType': rung} for rung in LADDER],
             'Modifiers': [{'ModifierId': MODIFIER}],
             'ModifierArguments': [copy.deepcopy(ARGUMENT)],
+            'TraitModifiers': [{'TraitType': audit.MAJOR_CIV_TRAIT, 'ModifierId': MODIFIER}],
         }
         for table, values in rows.items():
             db.tables[table] = {(i,): row for i, row in enumerate(values)}
