@@ -295,7 +295,7 @@ Divine Spark, so it was ours for nothing:
 
 | Religious Settlements | Our seat | A rival, median turn |
 |---|---|---|
-| Live Deity, 2026-12-11..22 | 6 of 103 | t10 |
+| Live Deity, 2026-12-11..22 | 6 of 103 | t9 |
 | `oldguard`, before | 56 of 60 | |
 | `oldguard`, after | 4 of 60 | t9 |
 | `rhai-5` and `rhai-5-live`, unchanged | 3 of 60 each | t8 |
