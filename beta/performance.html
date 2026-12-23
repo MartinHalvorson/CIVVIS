@@ -3372,7 +3372,7 @@
         const points = CDAYS.filter((d) => measure.p(d));
         const n = points.length;
         if (!n) return;
-        const width = Math.max(280, plot.clientWidth), height = 310, m = { l: 48, r: 64, t: 14, b: 44 };
+        const width = Math.max(240, plot.clientWidth), height = 310, m = { l: 48, r: 64, t: 14, b: 44 };
         const inner = width - m.l - m.r, bottom = height - m.b;
         const t0 = at(points[0].day), reach = Math.max(DAY_MS, at(points[n - 1].day) - t0);
         const across = (when) => m.l + ((when - t0) / reach) * inner;

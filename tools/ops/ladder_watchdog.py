@@ -87,7 +87,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import civ6_ladder  # noqa: E402
-from civ6_control import gamelock  # noqa: E402
+from civ6_control import gamelock, macos_window  # noqa: E402
 
 SUPERVISOR_LABEL = "com.civvis.ladder"
 STATE_DEFAULT = Path.home() / ".cache" / "civvis" / "ladder-watchdog.json"
@@ -606,6 +606,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # Alive, and not playing. KeepAlive can never see this; only the ledger can.
     memory = read_state(args.state)
+    if waits_for_unlock(args, memory, now, problem, alive):
+        return 1
     since = hours_since(memory.get("last_kick_utc"), now)
     if since is not None and since < args.cooldown_hours:
         log(args.log, f"STALE {problem} — supervisor pid {alive} was restarted "
@@ -663,6 +665,47 @@ def main(argv: list[str] | None = None) -> int:
                       f"The next tick starts a fresh one.",
                   lost=f"could not stop pid {alive}: {detail}")
     return 1
+
+
+def waits_for_unlock(args: argparse.Namespace, memory: dict, now: datetime,
+                     problem: str, alive: int) -> bool:
+    """Whether the loop is only waiting for a person to unlock the screen.
+
+    ⚠ A LOCKED SCREEN IS A CAUSE NO RESTART REACHES. Every attempt waits at the
+    lock and goes on by itself once it opens, so a stop only throws the wait
+    away. From 2026-12-17 19:35Z this keeper stopped 16 supervisors in 42 hours,
+    reported "stopped the wedged supervisor" each time, and never said that the
+    screen was locked.
+
+    A loop freed less than `--stale-hours` ago is not wedged either: it has not
+    had the time to finish a game.
+    """
+    if macos_window.screen_locked():
+        stamp = now.isoformat(timespec="seconds")
+        since = memory.setdefault("locked_since_utc", stamp)
+        memory["locked_seen_utc"] = stamp
+        told = hours_since(memory.get("locked_told_utc"), now)
+        log(args.log, f"LOCKED {problem} — this Mac's screen has been locked since "
+                      f"{since} or longer, and supervisor pid {alive} waits for it. "
+                      f"Unlock it: only a person can, and no restart helps")
+        if not args.dry_run:
+            if told is None or told >= args.cooldown_hours:
+                memory["locked_told_utc"] = stamp
+                notify("CIVVIS games are waiting", "Unlock this Mac: no game starts while its screen is locked.")
+            write_state(args.state, memory)
+        return True
+    freed = hours_since(memory.get("locked_seen_utc"), now)
+    if freed is None:
+        return False
+    if freed < args.stale_hours:
+        log(args.log, f"STALE {problem} — but the screen was locked until {freed:.1f}h ago, inside "
+                      f"the {args.stale_hours:g}h a game is given; leaving supervisor pid {alive} alone")
+        return True
+    for key in ("locked_since_utc", "locked_seen_utc", "locked_told_utc"):
+        memory.pop(key, None)
+    if not args.dry_run:
+        write_state(args.state, memory)
+    return False
 
 
 def start_the_loop(args: argparse.Namespace, now: datetime,

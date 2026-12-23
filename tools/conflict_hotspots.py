@@ -107,7 +107,14 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_MERGES = 200
+#: The ranking's window. It was 200 merges, which was two days in August 2026
+#: and 13 hours on 2026-12-22, so the reading followed whatever that day was
+#: about: `src/ai/advanced.rs` read 5% or more one night and 2% the next.
+#: Over 1,000 (nine days) it reads 8%, and over 2,000 13%.
+DEFAULT_MERGES = 1000
+
+#: `--modes` replays pairs of merges, which costs far more than counting them.
+MODES_MERGES = 200
 #: A file the objective names must be contended at least this often. The check
 #: is deliberately ONE-DIRECTIONAL: it fails a target nobody touches, and never
 #: demands that the objective name the current top N.
@@ -172,6 +179,28 @@ def touched(sha: str) -> frozenset[str]:
          "-m", "--first-parent", sha],
         capture_output=True, text=True, check=False).stdout
     return frozenset(line.strip() for line in out.splitlines() if line.strip())
+
+
+TOUCHED_BY = ("log", "--name-only", "--no-renames", "--no-walk=unsorted",
+              "--format=%x00%H", "-m", "--first-parent")
+
+
+def touched_by(shas: list[str]) -> dict[str, frozenset[str]]:
+    """`touched` for a whole window, from one git command.
+
+    `--no-renames`: finding a rename can read file contents, which the nightly
+    job's checkout does not have. A renamed file counts under both names.
+    """
+    if not shas:
+        return {}
+    out = subprocess.run(
+        ["git", "-C", str(REPO), *TOUCHED_BY, *shas],
+        capture_output=True, text=True, check=False).stdout
+    found = {}
+    for block in out.split("\0")[1:]:
+        sha, _, paths = block.partition("\n")
+        found[sha] = frozenset(line.strip() for line in paths.splitlines() if line.strip())
+    return found
 
 
 #: Below this many merges the ranking is not worth judging on. A shallow clone
@@ -443,8 +472,8 @@ def ranking(count: int = DEFAULT_MERGES,
     if not shas:
         raise SystemExit("no history to rank; fetch before measuring")
     tally: dict[str, int] = {}
-    for sha in shas:
-        for path in touched(sha):
+    for paths in touched_by(shas).values():
+        for path in paths:
             if not re.search(SOURCE_SUFFIXES, path):
                 continue
             tally[path] = tally.get(path, 0) + 1
@@ -469,7 +498,9 @@ def roadmap_objective(text: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--merges", type=int, default=DEFAULT_MERGES)
+    parser.add_argument("--merges", type=int,
+                        help=f"window (default {DEFAULT_MERGES}, or "
+                             f"{MODES_MERGES} with --modes)")
     parser.add_argument("--top", type=int, default=8)
     parser.add_argument("--check", action="store_true",
                         help="fail when the roadmap names a file outside the "
@@ -479,6 +510,8 @@ def main(argv: list[str] | None = None) -> int:
                              "collisions into appends-to-one-list and "
                              "edits-spread-through-the-file")
     args = parser.parse_args(argv)
+    if args.merges is None:
+        args.merges = MODES_MERGES if args.modes else DEFAULT_MERGES
 
     shas = recent_merges(args.merges)
     if args.check and len(shas) < MIN_HISTORY:
