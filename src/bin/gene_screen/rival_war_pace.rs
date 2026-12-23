@@ -461,7 +461,7 @@ impl Ai for PacedSeat {
                 }
                 let joins = pace.live_army && self.a_war_opened(g, pid, target);
                 let (chance, join) = if pace.moods {
-                    let mood = self.moods.toward(target);
+                    let mood = self.moods.stance(target, g.turn);
                     let chance = rival_moods::turn_chance(g, pid, target, mood, pace.pct);
                     (chance, rival_moods::joins(mood))
                 } else {

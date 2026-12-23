@@ -117,18 +117,53 @@ fn blend(from: f64, to: f64, share: f64) -> f64 {
     from * angle.cos() + to * angle.sin()
 }
 
-/// The part of the opinion our conduct does not set. Live, Emperor to Deity:
-/// mean -11 throughout; standard deviation 4.7 at contact, 8.1, 9.3 and 12.6
-/// after 10, 20 and 30 turns, 13.4 from there. The opinion at contact says
-/// little about the one 40 turns on (correlation 0.09), and from turn 20 on
-/// half of it stays with the pair (20 v 60: 0.55).
+/// The live opinion on the contact turn, our gestures left out (227 contacts):
+/// the share at or below each value. Mean -11, standard deviation 4.7, with a
+/// long cold tail: 4% stand at -5 or better, where a leader may warm, and 24% at
+/// -8, from where our Delegation carries it there.
+const CONTACT: [(f64, f64); 14] = [
+    (0.0, -36.0),
+    (0.048, -17.5),
+    (0.097, -14.5),
+    (0.185, -13.5),
+    (0.264, -12.5),
+    (0.392, -11.5),
+    (0.533, -10.5),
+    (0.634, -9.5),
+    (0.758, -8.5),
+    (0.890, -7.5),
+    (0.943, -6.5),
+    (0.956, -5.5),
+    (0.978, -3.5),
+    (1.0, 4.0),
+];
+
+/// The live standard deviation by turns since contact.
+const SPREAD: [(f64, f64); 6] = [
+    (0.0, 4.7),
+    (5.0, 5.0),
+    (10.0, 8.1),
+    (20.0, 9.3),
+    (30.0, 12.6),
+    (40.0, 13.4),
+];
+
+/// Read `points` at `x`, straight between them and flat past the ends.
+fn line(points: &[(f64, f64)], x: f64) -> f64 {
+    let after = points.partition_point(|&(at, _)| at <= x);
+    match (after.checked_sub(1).map(|i| points[i]), points.get(after)) {
+        (Some((x0, y0)), Some(&(x1, y1))) => y0 + (y1 - y0) * (x - x0) / (x1 - x0),
+        (Some((_, y)), None) | (None, Some(&(_, y))) => y,
+        (None, None) => 0.0,
+    }
+}
+
+/// The part of the opinion our conduct does not set. Live, Emperor to Deity,
+/// its mean is -11 throughout. The opinion at contact ([`CONTACT`]) holds for
+/// about five turns and says little about the one 40 turns on (correlation
+/// 0.09); from turn 20 on half of it stays with the pair (20 v 60: 0.55).
 fn drawn_opinion(seed: u64, chair: usize, seat: usize, age: u32) -> f64 {
-    const SPREAD: [f64; 5] = [4.7, 8.1, 9.3, 12.6, 13.4];
-    let step = (age / 10) as usize;
-    let spread = match SPREAD.get(step + 1) {
-        Some(next) => SPREAD[step] + (next - SPREAD[step]) * f64::from(age % 10) / 10.0,
-        None => SPREAD[4],
-    };
+    const MEAN: f64 = -11.0;
     let knot = age / 20;
     let wander = blend(
         normal(seed, chair, seat, 2 + knot),
@@ -136,8 +171,10 @@ fn drawn_opinion(seed: u64, chair: usize, seat: usize, age: u32) -> f64 {
         f64::from(age % 20) / 20.0,
     );
     let later = (normal(seed, chair, seat, 1) + wander) * std::f64::consts::FRAC_1_SQRT_2;
-    let first = normal(seed, chair, seat, 0);
-    -11.0 + spread * blend(first, later, f64::from(age) / 20.0)
+    let first = line(&CONTACT, keyed_roll(seed, 0, chair, seat, OPINION_SALT));
+    let first = (first - MEAN) / SPREAD[0].1;
+    let share = (f64::from(age) - 5.0) / 15.0;
+    MEAN + line(&SPREAD, f64::from(age)) * blend(first, later, share)
 }
 
 /// `chair`'s opinion of `seat`, met on turn `met`, in the host's points.
@@ -278,6 +315,23 @@ impl Moods {
         self.mood.get(&seat).copied().unwrap_or(Mood::Neutral)
     }
 
+    /// The state that decides whether this chair opens a war: a friendship that
+    /// has just lapsed still holds while an ask would renew it.
+    pub fn stance(&self, seat: usize, turn: u32) -> Mood {
+        if self.lapsed_lately(seat, turn) && self.toward(seat) == Mood::Neutral {
+            Mood::DeclaredFriend
+        } else {
+            self.toward(seat)
+        }
+    }
+
+    /// Whether a friendship with `seat` stood within [`RENEWAL_TURNS`].
+    fn lapsed_lately(&self, seat: usize, turn: u32) -> bool {
+        self.friends_on
+            .get(&seat)
+            .is_some_and(|on| turn.saturating_sub(*on) <= RENEWAL_TURNS)
+    }
+
     /// The start of the chair's turn: answer the seats' friendship asks in the
     /// state they were asked in, then move each state on one turn, denounce
     /// where it says so, and publish. Returns the friendships struck and the
@@ -344,10 +398,7 @@ impl Moods {
         seed: u64,
         opinion: f64,
     ) -> (u32, u32) {
-        let renewal = self
-            .friends_on
-            .get(&seat)
-            .is_some_and(|on| g.turn.saturating_sub(*on) <= RENEWAL_TURNS);
+        let renewal = self.lapsed_lately(seat, g.turn);
         let yes = keyed_roll(seed, g.turn, chair, seat, ANSWER_SALT)
             < accepts(self.toward(seat), opinion, renewal);
         let asks: Vec<(u32, bool)> = g
@@ -593,6 +644,27 @@ mod tests {
             assert!((mean + 11.0).abs() < 0.8, "age {age}: mean {mean}");
             assert!((sd / spread - 1.0).abs() < 0.06, "age {age}: sd {sd}");
         }
+    }
+
+    #[test]
+    fn a_delegation_at_contact_opens_the_door_as_often_as_live() {
+        let share = |at: f64| {
+            let near = |seed: &u64| drawn_opinion(*seed, 1, 0, 0).round() >= at;
+            (0..4_000).filter(near).count() as f64 / 4_000.0
+        };
+        assert!((share(-5.0) - 0.044).abs() < 0.015, "{}", share(-5.0));
+        assert!((share(-8.0) - 0.242).abs() < 0.03, "{}", share(-8.0));
+    }
+
+    #[test]
+    fn a_friendship_that_just_lapsed_opens_no_war() {
+        let mut moods = Moods::default();
+        moods.friends_on.insert(0, 60);
+        moods.mood.insert(0, Mood::Neutral);
+        assert_eq!(moods.stance(0, 61), Mood::DeclaredFriend);
+        assert_eq!(moods.stance(0, 61 + RENEWAL_TURNS), Mood::Neutral);
+        moods.mood.insert(0, Mood::Denounced);
+        assert_eq!(moods.stance(0, 61), Mood::Denounced);
     }
 
     #[test]
