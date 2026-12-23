@@ -302,6 +302,11 @@ impl AdvancedAi {
     /// empire of `cities` cities fielding `soldiers` soldiers. See the
     /// module.
     pub(super) fn no_city_limit_width_for(cities: usize, soldiers: usize) -> usize {
+        // Experiment only: one Settler for every city, whatever the army.
+        static WIDE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *WIDE.get_or_init(|| std::env::var_os("CIVVIS_WIDE_SETTLERS").is_some()) {
+            return cities.clamp(1, NO_CITY_LIMIT_MAX_WIDTH);
+        }
         if cities < 2 || soldiers < cities {
             1
         } else {
