@@ -4068,7 +4068,12 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
 // main-thread time. Quantizing to whole-point sprites (modelled on
 // `planetEmpireLabelSprite`) turns each stroke+fill pair into one `drawImage`.
 const CITY_TEXT_SPRITE_FONT = "system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-const cityTextSprites = { map: new Map(), measure: null };
+// A zoom passes through every size, and making fifty names again is a tenth of
+// a second on a slow computer: while a hand is on the camera a picture spends
+// CITY_TEXT_HAND_MS on them, the rest wear the size they have, and a name that
+// has none yet comes a picture or two later.
+const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0 };
+const CITY_TEXT_HAND_MS = 6;
 function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle") {
   if (!text) return;
   if (typeof document === "undefined" || typeof ctx.drawImage !== "function") {
@@ -4081,18 +4086,23 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
     return;
   }
   const type = Math.max(8, Math.ceil(size));
-  const shrink = size / type;
   const toPage = typeof ctx.getTransform === "function" ? ctx.getTransform() : null;
   const pageScale = toPage ? Math.hypot(toPage.a, toPage.b) : (typeof DPR === "number" ? DPR : 1);
   const res = Math.max(1, Math.min(3, Math.ceil(Math.max(1, pageScale) * 2) / 2));
   const lineKey = Math.round(lineWidth * 10);
   const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${text}`;
-  const map = cityTextSprites.map;
-  let sprite = map.get(id);
+  const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${text}`;
+  let sprite = map.get(id), shown = id, started = 0;
+  if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && typeof handOnCamera === "function" && handOnCamera(performance.now())) {
+    gpuNeedsSettledPaint = true;
+    sprite = map.get(shown = cityTextSprites.latest.get(kin));
+    if (!sprite) return;
+  }
   if (sprite) {
-    map.delete(id);
-    map.set(id, sprite);
+    map.delete(shown);
+    map.set(shown, sprite);
   } else {
+    started = performance.now();
     const canvas = document.createElement("canvas");
     const g = canvas.getContext("2d");
     const font = `${weight} ${type}px ${CITY_TEXT_SPRITE_FONT}`;
@@ -4117,8 +4127,9 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
     g.strokeText(text, width / 2, drawY);
     g.fillStyle = fill;
     g.fillText(text, width / 2, drawY);
-    sprite = { canvas, width, height, anchorY: drawY };
-    map.set(id, sprite);
+    sprite = { canvas, width, height, anchorY: drawY, type };
+    map.set(id, sprite); cityTextSprites.latest.set(kin, id);
+    if (cityTextSprites.latest.size > 512) cityTextSprites.latest.clear();
     const cap = typeof leanEffects === "function" && leanEffects() ? 128 : 256;
     while (map.size > cap) {
       const oldest = map.keys().next().value;
@@ -4127,8 +4138,10 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
       map.delete(oldest);
     }
   }
-  const dw = sprite.width * shrink, dh = sprite.height * shrink;
+  const shrink = size / sprite.type, dw = sprite.width * shrink, dh = sprite.height * shrink;
   ctx.drawImage(sprite.canvas, x - dw / 2, y - sprite.anchorY * shrink, dw, dh);
+  // To here, because the browser puts most of the work off until the first use.
+  if (started) cityTextSprites.spent += performance.now() - started;
 }
 
 // On an orthographic globe, a circular satellite orbit projects to an exact 2D
@@ -4341,7 +4354,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
     if (!whole) {
       const drift = frame.radius / bake.radius;
       const renew = bake.signature !== signature || (settling
-        ? Math.abs(drift - 1) > PLANET_GPU_MAP_MOVING_DRIFT && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
+        ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1) && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
         : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
       if (renew) {
         if (planetGpuMapBakeAhead(gl, map, frame, {ground, signature, radius:frame.radius, faceSize}, settling)) bake = map.bake;

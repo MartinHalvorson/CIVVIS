@@ -171,6 +171,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -272,6 +273,8 @@ BUILD_ORDERS = pathlib.Path("data/research/build_orders.json")
 BUILD_LEVEL = 8
 BUILD_DEPTH = 8
 BUILD_BRANCH = 2
+#: An opening is set against every other game from this many games of its own.
+BUILD_STANDS = 30
 
 #: A step of a build order the capital dropped unfinished, as the step's
 #: item stands among a game's builds and in the snapshot's `items`
@@ -1091,6 +1094,35 @@ def held_openings(snapshot: dict) -> dict[str, list[str]]:
     return {str(key): [items[at] for at in builds] for key, builds in snapshot.get("games") or []}
 
 
+def standing(root: dict, least: int = BUILD_STANDS) -> dict:
+    """Which openings win more or less often than luck gives: `tested`, how
+    many openings with `least` games or more (and as many without) were set
+    against every other game, and `clear`, those that differ, the unlikeliest
+    first, each `[[items], games, wins]`. The odds are exact: were the wins
+    dealt to the games at random, how often an opening's games would hold as
+    many, or as few. With so many compared, some are far apart by luck, so
+    the bar for one is a 5% chance shared over them all (Bonferroni). On
+    2026-12-22 the furthest of 39 won 17% of 58 games against 8% of the rest:
+    luck alone had one as far in 41 of 100 deals."""
+    games, wins, found = root["games"], root["wins"], []
+    deals = math.comb(games, wins)
+
+    def odds(n: int, w: int) -> float:
+        hold = lambda k: math.comb(n, k) * math.comb(games - n, wins - k)
+        more = sum(hold(k) for k in range(w, min(n, wins) + 1))
+        return 2 * min(more, deals - more + hold(w)) / deals
+
+    def walk(node: dict, path: list[str]) -> None:
+        for item, child in node["next"].items():
+            if least <= child["games"] <= games - least:
+                found.append((odds(child["games"], child["wins"]), [*path, item], child["games"], child["wins"]))
+            walk(child, [*path, item])
+
+    walk(root, [])
+    clear = sorted((row for row in found if row[0] * len(found) < 0.05), key=lambda row: row[0])
+    return {"least": least, "tested": len(found), "clear": [[path, n, w] for _, path, n, w in clear]}
+
+
 def build_orders(
     games: list[tuple], known: dict[str, list[str]], depth: int = BUILD_DEPTH, branch: int = BUILD_BRANCH
 ) -> dict | None:
@@ -1109,8 +1141,9 @@ def build_orders(
     nodes under a build can hold fewer games than it does. A build the
     capital dropped unfinished (`DROPPED`) is not a node: the game's builds
     close up over it (operator 2026-11-26: "lets also not list the dropped in
-    the trie for Capital Build ORder"). `None` when no game's opening is on
-    record."""
+    the trie for Capital Build ORder"). `stands` is which of them differ by
+    more than luck (`standing`), its items places in `items` as well. `None`
+    when no game's opening is on record."""
     root: dict = {"games": 0, "wins": 0, "next": {}}
     days = []
     for key, tags, won, day in games:
@@ -1146,6 +1179,8 @@ def build_orders(
         return out
 
     tree = listed(root)
+    stands = standing(root)
+    stands["clear"] = [[[seen.index(item) for item in path], n, w] for path, n, w in stands["clear"]]
     return {
         "level": BUILD_LEVEL,
         "games": root["games"],
@@ -1155,6 +1190,7 @@ def build_orders(
         "to": max(days),
         "depth": depth,
         "items": [build_name(item) for item in seen],
+        "stands": stands,
         "tree": tree,
     }
 
