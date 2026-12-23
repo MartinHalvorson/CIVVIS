@@ -858,7 +858,29 @@
   .rnd-elo .res-section[hidden] { display: none; }
   .rnd-elo .rank-title { margin: 0; color: #fff; font-size: 13.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; }
   .rnd-elo .rank-sub { margin: 2px 0 8px; color: var(--faint); font-size: 12px; line-height: 1.45; }
-  .rnd-elo .elo-scroll { overflow-x: auto; }
+  .rnd-elo .lev-says { display: block; margin: 4px 0 6px; color: var(--text); font-size: 13.5px; font-weight: 600; line-height: 1.45; }
+  .rnd-elo .lev-keys { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 10px; padding: 0; list-style: none; color: var(--muted); font-size: 12.5px; }
+  .rnd-elo .lev-keys li { display: flex; align-items: center; gap: 7px; }
+  .rnd-elo .lev-keys i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
+  .rnd-elo .lev-keys .is-range { width: 16px; height: 2px; border-radius: 1px; }
+  /* A row a level: the real AI and the simulator's on one scale, and how far
+     apart they stand. */
+  .rnd-elo .lev-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px 36px; }
+  .rnd-elo .lev-charts h3 { margin: 0 0 2px; color: #fff; font-size: 13px; font-weight: 600; }
+  .rnd-elo .lev-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 50px; gap: 0 12px; align-items: center; min-height: 32px; border-top: 1px solid var(--border); color: var(--text); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .rnd-elo .lev-row.is-axis { min-height: 20px; color: var(--muted); font-size: 11.5px; }
+  .rnd-elo .lev-row > b { color: #fff; text-align: right; }
+  .rnd-elo .lev-row.is-axis > b { color: inherit; font-weight: 500; }
+  .rnd-elo .lev-track { position: relative; height: 24px; }
+  .rnd-elo .lev-track > * { position: absolute; left: var(--at); top: 50%; }
+  .rnd-elo .lev-track .is-gap { width: var(--wide); height: 0; border-top: 1px dashed var(--border-strong); }
+  .rnd-elo .lev-track .is-range { width: var(--wide); height: 2px; margin-top: -1px; border-radius: 1px; background: var(--ink); opacity: 0.6; }
+  .rnd-elo .lev-track .is-dot { width: 11px; height: 11px; margin: -6.5px 0 0 -6.5px; border: 1px solid var(--panel); border-radius: 50%; background: var(--ink); }
+  .rnd-elo .lev-track .is-most { margin: -9px 0 0 -18px; color: var(--ink); font-size: 13px; line-height: 18px; }
+  .rnd-elo .lev-track .is-tick { transform: translate(-50%, -50%); }
+  .rnd-elo .is-real { --ink: var(--series-2); }
+  .rnd-elo .is-sim { --ink: var(--series); }
+  .rnd-elo .elo-scroll { overflow-x: auto; margin-top: 8px; }
   .rnd-elo .rank-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   .rnd-elo .rank-table th { padding: 4px 12px 4px 0; color: var(--faint); font-size: 11.5px; font-weight: 500; text-align: right; white-space: nowrap; vertical-align: bottom; }
   .rnd-elo .rank-table th:first-child, .rnd-elo .rank-table td:first-child { text-align: left; }
@@ -1585,19 +1607,29 @@
       <section class="rnd-group rnd-elo" id="rnd-elo" data-slot="elo-data" aria-labelledby="rnd-elo-from" hidden>
         <p class="rnd-from" id="rnd-elo-from">From <a href="../elo-rankings/">ELO Rankings</a></p>
         <section class="res-section" id="elo-levels" data-elo-card hidden aria-labelledby="elo-levels-title">
-          <h2 class="rank-title" id="elo-levels-title">Firaxis Civ 6 AI: Elo by level</h2>
-          <p class="rank-sub" id="elo-levels-sub">Benchmark: our games against the real AI. Simulator: its Difficulty setting.</p>
-          <div class="elo-scroll">
-            <table class="rank-table" id="elo-levels-table" aria-labelledby="elo-levels-title">
-              <thead>
-                <tr><th scope="col" rowspan="2">Level</th><th scope="colgroup" colspan="2" class="is-group"><span>Diplo on</span></th><th scope="colgroup" colspan="2" class="is-group is-split"><span>Diplo off</span></th></tr>
-                <tr><th scope="col">Benchmark</th><th scope="col">Simulator</th><th scope="col" class="is-split">Benchmark</th><th scope="col">Simulator</th></tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-          </div>
+          <h2 class="rank-title" id="elo-levels-title">Is the simulator&#8217;s Deity as hard as the real one?</h2>
+          <!-- Until 2026-12-23 this was the table alone, "Firaxis Civ 6 AI:
+               Elo by level": ten figures on one scale, whose finding, that
+               every setting of the simulator is far harder than the level it
+               is named after, was the reader's to notice. -->
+          <p class="lev-says" id="elo-levels-says"></p>
+          <ul class="lev-keys">
+            <li class="is-real"><i></i>Civilization VI&#8217;s AI</li>
+            <li class="is-sim"><i></i>The simulator&#8217;s Difficulty setting</li>
+            <li style="--ink: var(--muted)"><i class="is-range"></i>95% range</li>
+          </ul>
+          <div class="lev-charts" id="elo-levels-charts"></div>
           <details class="fine">
             <summary>How it is counted</summary>
+            <div class="elo-scroll">
+              <table class="rank-table" id="elo-levels-table" aria-labelledby="elo-levels-title">
+                <thead>
+                  <tr><th scope="col" rowspan="2">Level</th><th scope="colgroup" colspan="2" class="is-group"><span>Diplo on</span></th><th scope="colgroup" colspan="2" class="is-group is-split"><span>Diplo off</span></th></tr>
+                  <tr><th scope="col">Benchmark</th><th scope="col">Simulator</th><th scope="col" class="is-split">Benchmark</th><th scope="col">Simulator</th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
             <p class="rank-note" id="elo-levels-note"></p>
           </details>
         </section>
@@ -4758,6 +4790,62 @@
       }
       body.append(tr);
     }
+    // The chart: a panel for each switch of the Diplomatic victory, both on
+    // one scale, a row a level. A level's two ratings are apart when the gap
+    // is wider than their margins together.
+    const NAMED = { on: "Every victory allowed", off: "Diplomatic victory off" };
+    const pairs = SIDES.map((side) => ({ side, rows: levelRows.map((r) => {
+      const real = r[side] && r[side].now, sim = r.dial[side];
+      return real && sim ? { n: r.n, name: r.on ? r.on.name : r.off.name, real, sim, gap: sim.elo - real.elo, margin: Math.hypot(real.margin || 0, sim.margin || 0) } : null;
+    }).filter(Boolean) })).filter((p) => p.rows.length);
+    const ends = pairs.flatMap((p) => p.rows.flatMap((r) => [r.real.elo - (r.real.bound ? 0 : r.real.margin || 0), r.sim.elo - (r.sim.margin || 0), r.real.elo + (r.real.bound ? 0 : r.real.margin || 0), r.sim.elo + (r.sim.margin || 0)]));
+    const low = Math.min(...ends) - 90, high = Math.max(...ends) + 40, at = (v) => (100 * (v - low) / (high - low)).toFixed(2) + "%";
+    const mark = (cls, from, to, text) => {
+      const node = el("span", cls, text);
+      node.style.setProperty("--at", at(from));
+      if (to != null) node.style.setProperty("--wide", (100 * (to - from) / (high - low)).toFixed(2) + "%");
+      return node;
+    };
+    const signed = (r) => (r.real.bound === "upper" ? "≥" : r.gap < 0 ? "−" : "+") + count(Math.abs(Math.round(r.gap)));
+    for (const { side, rows } of pairs) {
+      const panel = el("div");
+      panel.append(el("h3", "", NAMED[side]));
+      for (const r of rows) {
+        const row = el("div", "lev-row"), track = el("div", "lev-track");
+        track.append(mark("is-gap", Math.min(r.real.elo, r.sim.elo), Math.max(r.real.elo, r.sim.elo)));
+        for (const [cls, one] of [["is-real", r.real], ["is-sim", r.sim]]) {
+          if (one.margin && !one.bound) track.append(mark("is-range " + cls, one.elo - one.margin, one.elo + one.margin));
+          if (one.bound === "upper") track.append(mark("is-most " + cls, one.elo, null, "≤"));
+          track.append(mark("is-dot " + cls, one.elo));
+        }
+        row.append(el("span", "", "Lv " + r.n + " " + r.name), track, el("b", "", signed(r)));
+        row.title = "Civilization VI’s " + r.name + ": " + elo(r.real) + " " + pm(r.real.margin) + " · the simulator’s: " + Math.round(r.sim.elo) + " " + pm(r.sim.margin);
+        panel.append(row);
+      }
+      const axis = el("div", "lev-row is-axis"), ticks = el("div", "lev-track");
+      for (let v = Math.ceil(low / 500) * 500; v <= high; v += 500) ticks.append(mark("is-tick", v, null, String(v)));
+      axis.append(el("span", "", "Elo"), ticks, el("b", "", "Gap"));
+      panel.append(axis);
+      document.getElementById("elo-levels-charts").append(panel);
+    }
+    // The answer, for Deity: how far apart, and which of the simulator's
+    // settings the real one falls between.
+    const between = (side, rating) => {
+      const rungs = levelRows.filter((r) => r.dial[side]), at = (over) => rungs.filter((r) => r.dial[side].elo > rating === over).map((r) => r.n);
+      const under = at(false), over = at(true);
+      return !under.length ? "under $Lv " + Math.min(...over) : !over.length ? "over $Lv " + Math.max(...under) : "between $Lv " + Math.max(...under) + " and Lv " + Math.min(...over);
+    };
+    const tops = pairs.filter((p) => p.rows[0].n === 8).map(({ side, rows }) => ({
+      side, sits: between(side, rows[0].real.elo), more: rows[0].gap > 0,
+      apart: Math.abs(rows[0].gap) > rows[0].margin, by: count(10 * Math.round(Math.abs(rows[0].gap) / 10)),
+    }));
+    const WITH = { on: "", off: " with the Diplomatic victory off" };
+    const answer = !tops.length ? "" : tops.every((t) => t.apart && t.more)
+      ? "No, it is far harder: by " + tops.map((t, i) => t.by + (i ? "" : " points") + WITH[t.side]).join(", or ")
+        + ". The real Deity falls " + tops.map((t, i) => t.sits.replace("$", i ? "" : "the simulator’s ") + (i ? " with it off" : "")).join(", or ") + "."
+      : (tops.some((t) => t.apart) ? "Not quite. " : "As far as the games can tell. ")
+        + tops.map((t) => NAMED[t.side] + ": " + (t.apart ? t.by + " points " + (t.more ? "harder" : "easier") : "too close to call") + ".").join(" ");
+    document.getElementById("elo-levels-says").textContent = answer;
     const days = (VIEWS.on.firaxis || (VIEWS.off && VIEWS.off.firaxis) || {}).days;
     document.getElementById("elo-levels-note").textContent =
       "Benchmark: Civilization VI’s own AI, rated from our seat’s games against five of it at each level"
@@ -4766,7 +4854,10 @@
       + " simulator’s tables played the same way: a diplo-off game against the agent’s diplo-off rating."
       + " ≤ is a level we have never lost to in the window: it is at most that; ≥ is one we have never beaten: it is at least that."
       + " Simulator: the simulator’s Difficulty setting, our stand-in agent playing with that level’s"
-      + " handicap, which is what the simulator’s games at that level are played against.";
+      + " handicap, which is what the simulator’s games at that level are played against. Both are on one scale, the"
+      + " simulator’s Lv 4 Prince at 1000. If our seat plays worse in Civilization VI than its agent does in the simulator,"
+      + " the real AI is weaker than shown. In the simulator, tables of one seat against copies of a rival read the rival 100"
+      + " to 180 low, so the gaps may be that much narrower.";
     document.getElementById("elo-levels").hidden = false;
   })();
   </script>
