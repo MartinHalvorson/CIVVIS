@@ -505,7 +505,7 @@ class Cheating(unittest.TestCase):
             rung, scale = past["lv" + level], int(level) - self.FAIR
             self.assertEqual(rung["name"], "Lv " + level)
             self.assertEqual(rung["order"] - fair["order"], scale)
-            self.assertEqual(rung["ai_era_boosts"], scale)
+            self.assertNotIn("ai_era_boosts", rung, "Gathering Storm gives none")
             self.assertEqual(rung["ai_xp_pct"], scale * step["ai_xp_pct"])
             for kind, pct in step["ai_yield_pct"].items():
                 self.assertEqual(rung["ai_yield_pct"][kind], scale * pct, (level, kind))
@@ -525,7 +525,7 @@ class Cheating(unittest.TestCase):
         for level, name in self.LEVELS:
             rung, scale = ladder[name.lower()], level - self.FAIR
             self.assertEqual(rung["order"] - fair["order"], scale, name)
-            self.assertEqual(rung.get("ai_era_boosts", 0), scale, name)
+            self.assertNotIn("ai_era_boosts", rung, name)
             self.assertEqual(rung.get("ai_xp_pct", 0), scale * step["ai_xp_pct"], name)
             self.assertEqual(rung.get("ai_yield_pct", {}).get("production", 0), scale * step["ai_yield_pct"]["production"], name)
 

@@ -1809,6 +1809,15 @@ pub struct DifficultySpec {
     /// Percentage added to AI experience awards.
     pub ai_xp_pct: f64,
     /// Random Eurekas and Inspirations granted to each AI on a new world era.
+    ///
+    /// Zero on every shipped rung, because Gathering Storm grants none. The
+    /// base game attaches one a rung above Prince
+    /// (`HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`), and both expansions take
+    /// the attachment away: `DLC/Expansion2/Data/Expansion1_Leaders.xml:136`,
+    /// `<Delete TraitType="TRAIT_LEADER_MAJOR_CIV"
+    /// ModifierId="HIGH_DIFFICULTY_FREE_TECH_BOOSTS"/>`, and 137 for the civic
+    /// one. A mod's `difficulties.json` can still set it, which plays the base
+    /// game's rule. King to Deity carried 1 to 4 here until 2026-12-23.
     pub ai_era_boosts: usize,
     /// Extra units each AI receives on its start tile.
     pub ai_bonus_units: BTreeMap<String, usize>,

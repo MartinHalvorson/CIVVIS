@@ -856,7 +856,7 @@ HolyRoller 1578, MoonshotMaven 1604):
 ## What the Civilization VI mapping does and does not prove
 
 It measures, in our engine, what each rung's *handicap* is worth: the yield
-percentages, Combat Strength, free units, era boosts and starting buildings the
+percentages, Combat Strength, free units and starting buildings the
 real game gives its AI above Prince, and the Combat Strength and experience it
 gives a person below it. Those tables are Firaxis's own rows.
 

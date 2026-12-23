@@ -435,9 +435,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // host's combat previews name it.
     // 2026-12-23: Russia's note says what its Tundra now pays; the rule is in
     // `game/city/mother_russia.rs`.
+    // 2026-12-23: no rung hands out free Eurekas and Inspirations at a new
+    // era: both expansions delete them (`Expansion1_Leaders.xml:136-137`).
+    // Prince had none, so its games do not move.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ebc41c0795c9cd6d"
+        "fnv1a64:16af1d5af93eb1a0"
     );
 }
 

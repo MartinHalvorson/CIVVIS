@@ -90,7 +90,7 @@ plays the binary's defaults: `--difficulty` falls back to
 `civvis::game::default_difficulty()`, which is `prince`, and `--handicap all`
 gives the rung to every major alike. A rung reaches a major only through
 `Game::takes_handicap`: the yield percentages, Combat Strength, experience,
-bonus start units and era boosts of `data/difficulties.json`. Prince's row
+and bonus start units of `data/difficulties.json`. Prince's row
 carries none of them. In the ledger's games the difficulty therefore changes
 nothing for any major. What is left is the city-states' two starting
 Warriors (one more per rung from Emperor up), and the genes that read the
@@ -3327,8 +3327,8 @@ one rival and not another.
 `--difficulty emperor` hands the rung's bonuses to **every** major alike,
 because the screen declares no seat human — six equally boosted seats, which is
 not what the live Civilization VI seat meets: there *we* get nothing at Emperor
-and every rival AI gets +16% science/culture, +40% production/gold, the bonus
-start units and the era boosts. The recipe for that shape is
+and every rival AI gets +16% science/culture, +40% production/gold and the
+bonus start units. The recipe for that shape is
 
 ```
 gene_screen --games N --difficulty emperor --rivals firaxis-mix --handicap rivals --rival-chairs 5 --out rows.jsonl
@@ -3486,7 +3486,7 @@ Two opt-in knobs, both for `--rivals firaxis-faithful` only, and both needed:
   handicapped rival chairs play a lower rung's **yield bonus**
   (`ai_yield_pct`), named outright or `N` rungs below each game's rung.
   Every discrete grant stays on the game's rung: the bonus start units (the
-  Immortal Settler), the era boosts, combat strength and experience — the rows
+  Immortal Settler), combat strength and experience — the rows
   `DebugGameplay.sqlite` says the live AI receives. Only the percentage moves,
   because the measured difference is conversion: the live Firaxis AI turns its
   +60% Production into a rival that holds 22.9 Production a city at turn 80;

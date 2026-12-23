@@ -31,7 +31,7 @@ table"). Food is never handicapped.
 Levels 5 and 6 are not in the game: it ships no difficulty past Deity. They
 are the same shipped amounts carried one and two steps on:
 
-- The yields, XP and era boosts are `LinearScaleFromDefaultHandicap` in the
+- The yields and XP are `LinearScaleFromDefaultHandicap` in the
   game's `Leaders.xml`: one fixed amount a step, so a ninth and tenth level
   are the same formula read two steps further.
 - Combat Strength goes up 1 a step from Deity's 4. That 4 is what the game's
@@ -56,7 +56,7 @@ with the game's own difficulty.
 
 `GameOptions::seat_cheat_levels` deals a major seat its own level. That level
 is then the whole of the seat's handicap (yields, Combat Strength, XP, start
-units, era boosts), whatever the game's difficulty gives the other seats and
+units), whatever the game's difficulty gives the other seats and
 whoever plays the seat. A seat that is not dealt one plays the game's rung as
 before, so nothing changes for a table that deals none.
 
@@ -348,7 +348,7 @@ Still off:
 - Whether RHAI itself would answer a new rule this way is not shown here. Only a
   live game shows that.
 
-### `--rival-lanes` and `--rival-no-era-boosts`: rivals that also win on Culture
+### `--rival-lanes`: rivals that also win on Culture
 
 **Use this field to test victory timing and rival openings** (2026-12-23).
 
@@ -356,25 +356,34 @@ Still off:
 gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
   --rival-pace --rival-host-tactics --rival-mod rhai-5 --rival-war-pace 1500 \
   --rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175 \
-  --rival-rung -1 --rival-no-era-boosts \
-  --rival-lanes culture:40,science:50,own-choice:10
+  --rival-rung -1 --rival-lanes culture:40,science:50,own-choice:10
 ```
 
+**No rival gets free boosts any more** (2026-12-23). Until then the engine gave
+every AI above Prince 1 to 4 free Eurekas and as many Inspirations at each new
+era. That is a base game rule that both expansions remove. The rows are gone
+from `data/difficulties.json` and `data/cheat_scale.json`, so every field below
+plays as if `--rival-no-era-boosts` were given. The flag is still accepted and
+changes nothing. **A King or higher result from an older build that did not pass
+it is not comparable with a newer one**, in any field: `oldguard`, `rhai-5`,
+`rhai-5-live`, `rhai-5-moods` or all seats alike. That covers the
+`oldguard` and `rhai-5` columns below and the tables above. Files played with
+the flag still merge with new ones; files without it are refused. Prince games
+are the same as before.
+
 Live RHAI v5 wins about as often on Culture as on Science. The fields above win
-on Science nine times in ten, for two reasons, and each has its switch:
+on Science nine times in ten, for two reasons:
 
 - **Few chairs try.** About one chair in ten draws Culture (`LIVE_IMMORTAL_LANES`,
   fitted before RHAI v5). `--rival-lanes` states the mix. It needs `--rivals
   firaxis-faithful` and refuses a victory the lobby has closed.
-- **The bar is too high.** The engine hands every AI above Prince free Eurekas and
-  Inspirations at each new era, on techs and civics of any era, and an
-  Inspiration credits 40% of its civic's cost to lifetime Culture. The chairs
-  hold two to three times the live rivals' home tourists for the Culture they
-  earn, and a Culture victory has to pass the largest of those.
-  `--rival-no-era-boosts` takes the boosts away. **Gathering Storm does not give
-  them:** they are the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`,
-  and the expansions delete both attachments
-  (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`). RHAI does not restore them.
+- **The bar was too high.** The free boosts fell on techs and civics of any era,
+  and an Inspiration credits 40% of its civic's cost to lifetime Culture. The
+  chairs held two to three times the live rivals' home tourists for the Culture
+  they earned, and a Culture victory has to pass the largest of those. They are
+  the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions
+  delete both attachments (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`).
+  RHAI does not restore them.
 
 **Check the first turn.** The row's `rival_target` records the draw. Compare
 it with `victory_portfolio.trace[0].primary` to see what the chair actually
@@ -441,9 +450,9 @@ The chairs also hold about eight cities at turn 125 where live rivals hold
 thirteen. Like the other fields but `rhai-5-live`, this one plays the defaults of
 the day, so check the turns again after a publication moves many of them.
 
-Neither switch changes a game that does not name it: 6 games on a build of the
-base commit gave the same 36 rows. The standing tournament passes neither, and
-its Prince games grant no era boosts in any case.
+`--rival-lanes` does not change a game that does not name it: 6 games on a build
+of the base commit gave the same 36 rows. The standing tournament does not pass
+it, and its Prince games never granted era boosts.
 
 #### A second check for the size of Deity rival economies
 
@@ -456,7 +465,7 @@ the yield bonus one more level and draw one Culture rival on average.
 gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
   --rival-host-tactics --rival-mod rhai-5 --rival-war-pace 1500 \
   --rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175 \
-  --rival-rung -2 --rival-no-era-boosts \
+  --rival-rung -2 \
   --rival-lanes culture:20,science:70,own-choice:10
 ```
 

@@ -153,7 +153,6 @@ fn profile(lane: &Lane, setting: &Setting) -> Profile {
         rival_host_tactics: true,
         rival_mod: None,
         rival_lanes: None,
-        rival_no_era_boosts: false,
         chair_tactics_census: false,
         seat_civ: lane.seat_civ.map(str::to_string),
         rival_chairs: lane.rival_chairs,
