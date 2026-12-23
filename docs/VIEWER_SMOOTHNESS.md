@@ -893,7 +893,8 @@ A city on the globe is a glow, a disc, a skyline, a gate, a pennant and a ring.
 A lean page has stamped them from a sheet since 2026-12-14; every other page
 painted them on every frame. 55 cities on a turning globe, by the page's own
 painter, 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a bench page,
-each arm twice in a run, four runs, two with the arms in each order:
+each arm twice in a run, four runs, two with the arms in each order (the first
+two from before a city-state's badge was painted through, below):
 
 | arm | graphics ms a frame over an empty page | script ms |
 |---|---|---|
