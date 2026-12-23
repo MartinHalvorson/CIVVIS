@@ -24,8 +24,8 @@ can be read, and the page reads it from both ends:
   tournament batch said they were doing, turn by turn. Every seat keeps a
   trace of its plan (`victory_portfolio.trace` on its row): its posture, the
   grand strategy of the turn. Under it, what each kind of seat aimed for and
-  what it won by, apart for each set of victories its games allowed
-  (`allowed`), and the size of its empire at every 25th turn.
+  what it won by, and the size of its empire at every 25th turn. All of it
+  apart for each set of victories its games allowed (`sets`, `allowed`).
 - **bottom up, the gene pool**: every screenable gene (one switch on one
   rule), with the difference it makes to the win rate when it is on, from
   `GENE_HEURISTIC_RANKING.md`, the table `tools/genes.py write` generates
@@ -424,8 +424,16 @@ def count(into: dict, row: dict, spans: list[tuple[int, int, str]]) -> None:
 def batch_plans(directory: pathlib.Path) -> dict | None:
     """One batch's seats, counted per target and all together, with the
     commit its build was made from. `None` for a batch whose header is not
-    the table in `SETUP`, or with no seat that kept a trace."""
-    tallies = {name: tally() for name in ["all", *TARGETS]}
+    the table in `SETUP`, or with no seat that kept a trace.
+
+    A batch dealt more than one set of victories has the same counts for each
+    under `sets`, keyed as its report keys them (`allowed`). ⭐ A plan is made
+    for the victories a game allows (2026-12-23): of the seats told to aim for
+    the Diplomatic victory nine turns in ten late in the game are for it where
+    it is allowed, and nine in ten for Science where it is not. Counted
+    together they were seats that mostly play for Science."""
+    fresh = lambda: {name: tally() for name in ["all", *TARGETS]}
+    tallies, sets = fresh(), {}
     seeds, commit, seen = set(), "", set()
     for rows in sorted(directory.glob("rows*.jsonl")):
         with rows.open(encoding="utf-8") as lines:
@@ -452,11 +460,22 @@ def batch_plans(directory: pathlib.Path) -> dict | None:
                     continue
                 seen.add((row.get("seed"), row.get("seat")))
                 seeds.add(row.get("seed"))
-                count(tallies["all"], row, spans)
-                if row.get("player_target") in tallies:
-                    count(tallies[row["player_target"]], row, spans)
+                dealt = sets.setdefault("+".join(row.get("victories_off") or []) or "none", {"seeds": set(), "targets": fresh()})
+                dealt["seeds"].add(row.get("seed"))
+                for held in (tallies, dealt["targets"]):
+                    count(held["all"], row, spans)
+                    if row.get("player_target") in held:
+                        count(held[row["player_target"]], row, spans)
     if not tallies["all"]["seats"]:
         return None
+    out = {"games": len(seeds), "seats": tallies["all"]["seats"], "commit": commit[:7], "targets": summed(tallies)}
+    if len(sets) > 1:
+        out["sets"] = {off: {"games": len(dealt["seeds"]), "targets": summed(dealt["targets"], places=1)} for off, dealt in sorted(sets.items())}
+    return out
+
+
+def summed(tallies: dict, places: int = 2) -> dict:
+    """Each kind of seat's tally as the snapshot holds it."""
     for into in tallies.values():
         # The middle seat of those still playing at each mark, and how many.
         into["at_marks"] = [len(values) for values in into["marks"]["cities"]]
@@ -464,12 +483,12 @@ def batch_plans(directory: pathlib.Path) -> dict | None:
             measure: [round(statistics.median(values), 1) if values else None for values in marks]
             for measure, marks in into["marks"].items()
         }
-        # Seats, to the hundredth: a seat that played a part through is one.
+        # Seats, to `places` decimals: a seat that played a part through is one.
         into["through"] = {
-            "playing": [round(value, 2) for value in into["through"]["playing"]],
-            "posture": {name: [round(value, 2) for value in values] for name, values in into["through"]["posture"].items()},
+            "playing": [round(value, places) for value in into["through"]["playing"]],
+            "posture": {name: [round(value, places) for value in values] for name, values in into["through"]["posture"].items()},
         }
-    return {"games": len(seeds), "seats": tallies["all"]["seats"], "commit": commit[:7], "targets": tallies}
+    return tallies
 
 
 def snapshot(batches: pathlib.Path) -> dict:
@@ -498,6 +517,7 @@ def snapshot(batches: pathlib.Path) -> dict:
             "postures": POSTURES,
             "victories": VICTORIES,
             "measures": MEASURES,
+            **({"sets": plans["sets"]} if "sets" in plans else {}),
             "targets": plans["targets"],
         }
     raise SystemExit(f"interpretability_page: no finished batch of the standard table under {batches}")
@@ -529,11 +549,13 @@ def compared(history: list[dict] | None, began: str) -> dict | None:
 def written(data: dict) -> str:
     """The snapshot as its file holds it: a line per target, so a refresh's
     diff is the targets."""
-    head = {key: value for key, value in data.items() if key not in ("history", "targets")}
+    head = {key: value for key, value in data.items() if key not in ("history", "sets", "targets")}
     history = [f"  {json.dumps(past, separators=(',', ':'))}" for past in data.get("history") or []]
-    targets = [f'  {json.dumps(key)}: {json.dumps(value, separators=(",", ":"))}' for key, value in data["targets"].items()]
+    lines = lambda targets, indent: ",\n".join(f'{indent}{json.dumps(key)}: {json.dumps(value, separators=(",", ":"))}' for key, value in targets.items())
     kept = ',\n "history": [\n' + ",\n".join(history) + "\n ]" if history else ""
-    return json.dumps(head, indent=1)[:-2] + kept + ',\n "targets": {\n' + ",\n".join(targets) + "\n }\n}\n"
+    sets = [f'  {json.dumps(off)}: {{"games": {dealt["games"]}, "targets": {{\n{lines(dealt["targets"], "   ")}\n  }}}}' for off, dealt in (data.get("sets") or {}).items()]
+    kept += ',\n "sets": {\n' + ",\n".join(sets) + "\n }" if sets else ""
+    return json.dumps(head, indent=1)[:-2] + kept + ',\n "targets": {\n' + lines(data["targets"], "  ") + "\n }\n}\n"
 
 
 def allowed(source: pathlib.Path, batch: str, targets: dict) -> dict | None:
@@ -574,6 +596,12 @@ def plans(source: pathlib.Path) -> dict | None:
             raise ValueError("no seat")
         out = {key: value for key, value in taken.items() if key not in ("about", "history")}
         out["rules"] = allowed(source, taken["batch"], taken["targets"])
+        # Where every set the batch was dealt is counted, the page draws each by
+        # itself and reads no plan over them all.
+        if out.get("sets") and set(out["sets"]) == set(out["rules"] or {}):
+            out["targets"] = {name: {key: counted[key] for key in ("seats", "wins", "won_by")} for name, counted in taken["targets"].items()}
+        else:
+            out.pop("sets", None)
         before = compared(taken.get("history"), taken["began"])
         if before:
             out["before"] = {**{key: before[key] for key in ("batch", "began", "commit", "games")},
