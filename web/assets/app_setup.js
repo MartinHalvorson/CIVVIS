@@ -4342,8 +4342,39 @@ function planetGpuMapChangedPatches(map, bake, face, dirty, frame) {
   }
   return patches;
 }
+// Ground past the horizon keeps what it has until the globe brings it round:
+// what several turns changed there is painted once, and on the home page a third
+// of what a turn changes is there. How far a tile faces the viewer is the cosine
+// of its angle: 1 in the middle of the stage, 0 on the horizon. A tile is due
+// three of its own radii before the horizon, for its size and for what is drawn
+// over its edges, and every painting takes with it what is nearly due.
+const PLANET_GPU_MAP_NEARLY_DUE = .12;
+function planetGpuMapFacing(map, index, out) {
+  const [x, y, z] = map.cells[index].center;
+  return x * out[0] + y * out[1] + z * out[2];
+}
+function planetGpuMapDueAt(map) { return -6 / Math.sqrt(map.cells.length); }
+function planetGpuMapOwedDue(map, bake, frame) {
+  if (!bake.owed?.size) return false;
+  const out = frame.basis.out, due = planetGpuMapDueAt(map);
+  for (const index of bake.owed) if (planetGpuMapFacing(map, index, out) > due) return true;
+  return false;
+}
+// Leave out of `dirty` the tiles that can wait, and add the ones that no longer can.
+function planetGpuMapOwe(map, bake, frame, dirty) {
+  const out = frame.basis?.out, away = planetGpuMapDueAt(map) - PLANET_GPU_MAP_NEARLY_DUE;
+  if (!out || away <= -1) return;
+  const owed = bake.owed ||= new Set();
+  for (const index of owed) dirty.add(index);
+  owed.clear();
+  for (const index of dirty) if (planetGpuMapFacing(map, index, out) < away) { owed.add(index); dirty.delete(index); }
+}
+function planetGpuMapIsCurrent(bake, frame) {
+  return bake.tiles === state.map.tiles && bake.turn === state.turn && (frame.spectator || bake.visible === frame.visible);
+}
 function planetGpuMapPaintChanges(gl, map, bake, frame, bakeFrame) {
-  const dirty = planetGpuMapDirtyCells(map, bake, frame), size = bake.faceSize;
+  const dirty = planetGpuMapIsCurrent(bake, frame) ? new Set() : planetGpuMapDirtyCells(map, bake, frame), size = bake.faceSize;
+  planetGpuMapOwe(map, bake, frame, dirty);
   let painted = 0; const patches = [];
   if (dirty.size) for (let face = 0; face < 6; face++) {
     const changed = planetGpuMapChangedPatches(map, bake, face, dirty, frame);
@@ -4387,7 +4418,7 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
     if (painted && performance.now() - started > PLANET_GPU_MAP_AHEAD_MS * (settling ? 1 : 3)) return false;
     planetGpuMapPaintSquare(gl, map, ahead, square, painter); painted++;
   }
-  if (ahead.tiles !== state.map.tiles || ahead.turn !== state.turn || (!frame.spectator && ahead.visible !== frame.visible))
+  if (!planetGpuMapIsCurrent(ahead, frame))
     planetGpuMapPaintChanges(gl, map, ahead, frame, painter);
   gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
   gl.deleteTexture(map.lines);
@@ -4440,7 +4471,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
       bake = map.bake = {ground, signature, radius:frame.radius, faceSize, madeAt:started, pending:new Set()};
     }
     const waiting = whole ? [] : [...bake.pending].filter(square => planetGpuMapSquareShows(square, frame));
-    const sameState = !whole && bake.tiles === state.map.tiles && bake.turn === state.turn && (frame.spectator || bake.visible === frame.visible);
+    const sameState = !whole && planetGpuMapIsCurrent(bake, frame) && !planetGpuMapOwedDue(map, bake, frame);
     if (sameState && !waiting.length) return "";
     const painter = planetGpuMapPainterFrame(bake, frame);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines);
