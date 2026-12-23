@@ -1163,7 +1163,9 @@ impl AdvancedAi {
     ///
     /// Domination also reuses its wall-research approach warning to prepare
     /// an exposed city before damage, even when another city is the plan's
-    /// named threat. The same legal wall-versus-defender choice applies.
+    /// named threat. The same legal wall-versus-defender choice applies. A
+    /// duel that turns from Domination to the tally keeps the warning
+    /// ([`Self::conquest_or_duel_tally_seat`]).
     /// All paths preserve fortification repairs, walls, and local defenders,
     /// and claim at most one unsafe queue each turn.
     pub(super) fn redirect_unsafe_city_queue_for_defense(
@@ -1192,7 +1194,7 @@ impl AdvancedAi {
         // Reuse the wall-research warning and keep the existing one-queue
         // arbitration, legal defender choice, and completed-defense guard.
         let approach_visible = (self.victory_planning
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self.conquest_or_duel_tally_seat(g, pid)
             && active_major_war)
             .then(|| g.player_vision_frame(pid));
         let mut best: Option<(i32, u32, Option<Item>, Item)> = None;
