@@ -3342,7 +3342,7 @@ function wonderPicture(feature, entries, scale) {
 //
 // Zoomed past what the ground's bake can hold, every tile on the stage is inked
 // by the canvas on every frame: its hill, woods, mine or badge as shapes inside
-// a clip of its own hex, about ten calls each (docs/VIEWER_SMOOTHNESS.md,
+// a clip of its own hex, some sixty calls each (docs/VIEWER_SMOOTHNESS.md,
 // "Zoomed in, the landmarks were painted again on every frame").
 //
 // The pictures are the GPU globe's own marks: the same painter, asked again
