@@ -423,11 +423,12 @@ flag, and stamped off the pixel grid they dim its outline. So these are made 1.8
 times finer, on a ladder of steps of 1.118, with the outline as wide as the
 middle of a step wants. How far each way is from the same flags painted at three
 or four times the resolution and averaged down (mean difference of 255, then the
-share of inked pixels more than 64 away):
+share of inked pixels more than 64 away; the lean page's column is from another
+run, over three views and not two):
 
 | pixels to one, flag radius | painted | a lean page's | twice as fine, steps of 1.25 | as shipped |
 |---|---|---|---|---|
-| 1, 6 px | 12.3, 2.6% | - | 10.8, 1.1% | 9.0, 0.7% |
+| 1, 6 px | 12.3, 2.6% | 18.2, 2.4% | 10.8, 1.1% | 9.0, 0.7% |
 | 1, 9 px | 9.9, 1.5% | 15.7, 1.9% | 8.3, 0.3% | 7.6, 0.3% |
 | 1.25, 9 px | 8.4, 1.0% | 12.7, 0.7% | 7.3, 0.1% | 6.1, 0.1% |
 | 1.5, 9 px | 7.0, 0.6% | 11.3, 0.3% | 7.6, 0.2% | 5.6, 0.1% |
@@ -442,8 +443,8 @@ about two.
 A picture larger than 128 pixels a side is not made and the flag is painted: a
 globe seen that close has few flags on it. The sheet is the lean page's, 512
 pixels a side at first and 2,048 at most (16 MB). A whole turn of the bench's
-globe, 200 units nearly all of different kinds, filled it once to that size and
-never again. `?fx=full` paints every flag, to compare with. Lean pages are as
+globe, 200 units nearly all of different kinds, grew it to that size and never
+filled it. `?fx=full` paints every flag, to compare with. Lean pages are as
 they were: the finer pictures take some six times the room.
 
 Not measured: a whole game on the site.
