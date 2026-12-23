@@ -825,6 +825,28 @@ class BuildOrders(unittest.TestCase):
         self.assertEqual((stands, clear[0]), ({"tested": 2, "apart": 2}, [[0], 300, 100, 223]))
         self.assertEqual(first["Scout"][2], 223)
 
+    def test_choices_may_differ_with_no_one_of_them_clearly_ahead(self):
+        # Two weeks, one won 5% and one 40%.
+        def spread(*wins):
+            owns = {f"civ {at}": {"bad": [40, bad], "good": [40, good]} for at, (bad, good) in enumerate(wins)}
+            held = {week: [40 * len(wins), sum(own[week][1] for own in owns.values())] for week in ("bad", "good")}
+            return research_page.spread(owns, held)
+        # Ten civs that won alike, week for week.
+        alike = spread(*[(2, 16)] * 10)
+        self.assertEqual((alike["tested"], alike["clear"]), (10, []))
+        self.assertGreater(alike["odds"], 0.95)
+        # Half of them won a little more in both weeks and half a little less:
+        # together that is past luck, and no one of them is.
+        half = spread(*[(4, 20)] * 5, *[(1, 11)] * 5)
+        self.assertLess(half["odds"], 0.05)
+        self.assertEqual(half["clear"], [])
+        # One far ahead is named.
+        self.assertEqual(spread((12, 34), *[(1, 14)] * 9)["clear"], ["civ 0"])
+        # A civ with too few games is not compared, and one alone is no spread.
+        few = research_page.spread({"a": {"w": [29, 29]}, "b": {"w": [40, 1]}}, {"w": [69, 30]})
+        self.assertEqual((few["tested"], few["odds"]), (1, None))
+        self.assertEqual(research_page.spread({}, {}), {"least": research_page.BUILD_STANDS, "tested": 0, "odds": None, "clear": []})
+
     def test_the_tree_is_no_deeper_than_its_depth_and_a_game_without_an_opening_is_left_out(self):
         games = [("a", ["a", "a-cont1"], True, "2026-11-20"), ("b", ["b"], False, "2026-11-21"), ("c", ["c"], False, "2026-11-22")]
         # A game's opening is asked of its first run, then of the rest.
