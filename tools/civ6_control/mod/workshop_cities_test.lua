@@ -95,7 +95,14 @@ local function city(id, spec)
             GetX = spec.site and constant(spec.site * 10), GetY = spec.site and constant(spec.site * 10 + 1)}
     end
     local function done(index, list) for name, amount in pairs(spec.done or {}) do if list[name] and list[name].Index == index then return amount end end return 0 end
-    return {spec = spec, GetID = constant(id), GetDistricts = constant({Members = function() return ipairs(districts) end}),
+    local owned = {Members = function() return ipairs(districts) end}
+    if spec.pillaged ~= nil then
+        function owned:IsPillaged(index)
+            assert(index == info.Districts.DISTRICT_SPACEPORT.Index)
+            return spec.pillaged
+        end
+    end
+    return {spec = spec, GetID = constant(id), GetDistricts = constant(owned),
         GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
@@ -106,9 +113,9 @@ local function city(id, spec)
                     assert(hash.MilitaryFormationType == "one unit", "a unit is asked for with its formation")
                     hash = hash.UnitType
                 end
-                if first == true then return ever[hash] == true end
+                if first == true then return ever[hash] == true and not spec.repairOnly end
                 assert(first == false and second == true, "the panel's second question")
-                return can[hash] == true, {}
+                return can[hash] == true, {reasons = spec.reasons}
             end})}
 end
 
@@ -134,6 +141,7 @@ local function direct(cities, options)
         Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(options.turn or 60),
             GetGreatPeople = options.people and constant({GetTimeline = constant(options.people)})},
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
+        CityCommandResults = {FAILURE_REASONS = "reasons"},
         PlayerManager = {GetAliveMajors = constant({{GetID = constant(0)}, {GetID = constant(1)}, {GetID = constant(2)}})},
         MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = "one unit"},
         TerrainManager = options.low and {
@@ -275,7 +283,37 @@ race({weak, strong}, {job = "LAUNCH", flown = {[EARTH] = true, [MOON] = true}}, 
 gets({now = "BUILDING_TEMPLE", can = {GROUND, LIBRARY}}, {job = "LASER", support = "GUARD"}, GROUND)
 gets({can = {LIBRARY}}, {job = "LASER", support = "GUARD"}, nil)
 
--- A Builder for every three tiles of bare land that citizens work.
+-- A pillaged Spaceport cannot launch or set the time a new site has to beat.
+-- Repair the district on its existing plot if the city can resume production.
+local broken = {has = {PORT}, pillaged = true, placed = true, can = {PORT, EARTH}, repairOnly = true,
+    done = {[PORT] = 150}, pace = 18}
+gets(broken, {job = "PORT"}, PORT)
+gets(broken, {job = "CAMPUS"}, nil)
+gets(broken, {job = "LAUNCH", eligible = false}, nil)
+-- Repair costs 50 here. At 18 Production the program takes 14 turns, versus 20
+-- in the working port. The working city launches while the faster city repairs.
+race({port, broken}, {job = "LAUNCH"}, {EARTH, PORT})
+race({weak, broken}, {job = "PORT"}, {LIBRARY, PORT})
+-- At exactly three turns saved, leave the work to the running port.
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 15, done = {[PORT] = 145}}},
+    {job = "LAUNCH"}, {EARTH, nil})
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 15, done = {[PORT] = 146}}},
+    {job = "LAUNCH"}, {EARTH, PORT})
+race({weak, {has = {PORT}, pillaged = true, placed = true, now = PORT, done = {[PORT] = 150}, pace = 18}},
+    {job = "PORT"}, {LIBRARY, nil})
+-- No permission to repair, no placed plot, or a flooded location. Try the next
+-- city instead of treating the unusable port as a very fast launch site.
+race({weak, {has = {PORT}, pillaged = true, placed = true, ever = {PORT}, pace = 80}}, {job = "PORT"}, {PORT .. " 1", nil})
+race({weak, {has = {PORT}, pillaged = true, can = {PORT}, tiles = {3}, pace = 80}}, {job = "PORT"}, {PORT .. " 1", nil})
+race({weak, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, reasons = {"Flooded"}, pace = 80}},
+    {job = "RESEARCH"}, {PORT .. " 1", nil})
+for _, current in ipairs({EARTH, ORBITAL, "UNIT_WARRIOR", "UNIT_SETTLER", "BUILDING_FLOOD_BARRIER", "BUILDING_STATUE_LIBERTY"}) do
+    gets({has = {PORT}, pillaged = true, placed = true, now = current, can = {PORT}}, {job = "LAUNCH", war = 2}, nil)
+end
+gets({has = {PORT}, pillaged = true, placed = true, now = "UNIT_WARRIOR", can = {PORT}}, {job = "LAUNCH"}, nil)
+gets({has = {PORT}, pillaged = false, placed = true, can = {EARTH, PORT}}, {job = "LAUNCH"}, EARTH)
+gets({has = {PORT}, pillaged = true, placed = true, can = {PORT}, now = WALLS}, {job = "RESEARCH"}, PORT)
+
 -- A Gathering Storm Spaceport can flood halfway through a launch. Prefer safe
 -- sites and use a gap between launches for a barrier at an existing low port.
 local BARRIER = "BUILDING_FLOOD_BARRIER"
@@ -311,6 +349,7 @@ gets({has = {PORT}, site = 2, can = {EARTH, BARRIER}}, coast, EARTH)
 gets({has = {PORT}, site = 2, can = {ORBITAL, BARRIER}}, {job = "LASER", low = coast.low}, ORBITAL)
 race({{has = {PORT}, site = 2, can = {BARRIER, EARTH}, pace = 6}, port}, coast, {BARRIER, EARTH})
 
+-- A Builder for every three tiles of bare land that citizens work.
 local BUILDER = "UNIT_BUILDER"
 local bare = {FIELD, WET, FIELD}
 gets({can = {BUILDER, LIBRARY}, land = bare}, nil, BUILDER)
