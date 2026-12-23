@@ -43,7 +43,7 @@ def play(job):
         return
     cmd = [BINS.get(arm, BIN), "--jobs", "1", "--rivals", "firaxis-faithful", "--handicap", "rivals", "--rival-chairs", "5",
            "--rival-host-tactics", *FIELDS[c["field"]],
-           "--rival-pace", "--difficulty", c["level"], "--deployment-genome", "--target-mix", c["lane"], "--victories", VICTORIES,
+           "--rival-pace", "--difficulty", c["level"], "--deployment-genome", "--target-mix", c["lane"], "--victories", c.get("victories", VICTORIES),
            "--quiet", "--trace", "--games", str(X["chunk"]), "--start-seed", str(seed), "--live-genome", genome, "--out", name + ".jsonl"]
     try:
         env = {k: v for k, v in os.environ.items() if k != "CIVVIS_SEAT_GIFT"}

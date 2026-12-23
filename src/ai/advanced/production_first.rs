@@ -101,7 +101,9 @@ impl AdvancedAi {
     /// games of 2026-12-23). A seat that chose Diplomacy for itself keeps the
     /// opening: it was not measured there.
     fn production_first_stands_aside(&self) -> bool {
-        self.victory_target == Some(VictoryTarget::Diplomacy) && !self.chose_its_lane
+        std::env::var("CIVVIS_PF_STATUE").as_deref() == Ok("0")
+            && self.victory_target == Some(VictoryTarget::Diplomacy)
+            && !self.chose_its_lane
     }
 
     /// Whether the opening is still being played.
