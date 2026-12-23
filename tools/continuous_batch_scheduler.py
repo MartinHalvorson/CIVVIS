@@ -195,6 +195,15 @@ PREBUILD_LEAD_SECONDS = 3600.0
 PREBUILD_LEAD_NAME = "prebuild-lead.json"
 PREBUILD_LEAD_MAX_SECONDS = 3 * 3600.0
 PREBUILD_LIFTED_SPEEDUP = 3.0
+# A prebuild still running this close to its boundary leaves the background
+# while the games play on. Lifted, a whole build takes about 16 minutes on an
+# idle machine, and most of it is one compiler thread; the rest of the time is
+# for a machine the games keep busy. One core for those minutes costs the games
+# far less than all of them standing still at the boundary: on mbp-m5-pro-64
+# four of five boundaries of 2026-12-22 waited 12 to 16 minutes, about 9% of
+# the time between them.
+PREBUILD_LIFT_SECONDS = 1500.0
+PREBUILD_LIFT_POLL_SECONDS = 30.0
 PREBUILD_READY_MARGIN_SECONDS = 900.0
 # Off macOS, where there is no darwin-background, the prebuild is niced.
 PREBUILD_NICENESS = 10
@@ -2301,7 +2310,11 @@ def learn_prebuild_lead(state_root: Path, *, waited: float, ready_for: float) ->
 
 
 class Prebuilder:
-    """Start one background ``prebuild`` a batch, once its boundary is near."""
+    """Start one background ``prebuild`` a batch, once its boundary is near.
+
+    One still running within ``PREBUILD_LIFT_SECONDS`` of the boundary is lifted
+    out of the background, so that the games do not stop to wait for it.
+    """
 
     def __init__(self, *, repo: Path, build_jobs: int | None, spawn: Any = None,
                  lead_seconds: float = PREBUILD_LEAD_SECONDS) -> None:
@@ -2310,6 +2323,8 @@ class Prebuilder:
         self.spawn = spawn or self._spawn
         self.lead_seconds = lead_seconds
         self.started_for: str | None = None
+        self.lifted_for: str | None = None
+        self.lift_due = 0.0
 
     def _spawn(self, command: list[str], log: Path) -> None:
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -2317,14 +2332,29 @@ class Prebuilder:
             subprocess.Popen(command, cwd=self.repo, stdout=output,
                              stderr=subprocess.STDOUT, start_new_session=True)
 
+    def lift_when_late(self, state_root: Path, batch_id: str, eta: float | None) -> None:
+        """Lift a prebuild the boundary would otherwise find unfinished."""
+        if eta is None or eta > PREBUILD_LIFT_SECONDS or time.monotonic() < self.lift_due:
+            return
+        self.lift_due = time.monotonic() + PREBUILD_LIFT_POLL_SECONDS
+        lock_path = state_root / PREBUILD_LOCK_NAME
+        if not lock_is_held(lock_path) or not lift_prebuild_from_background(lock_path):
+            return
+        # Lifted again on later polls, for a compiler that started in between.
+        if self.lifted_for != batch_id:
+            self.lifted_for = batch_id
+            print(f"{utc_now()} lifted the prebuild out of the background "
+                  f"(boundary in about {eta / 60:.0f} min)", flush=True)
+
     def poll(self, state_root: Path, state: dict[str, Any]) -> str | None:
         batch = state["current"]
-        if self.started_for == batch["id"]:
-            return None
         key = pace_key(batch)
         recent = _PACE.games_per_hour(key) if key is not None else None
         eta = ((int(batch["goal_completed_games"]) - int(batch.get("complete_games") or 0))
                * 3600.0 / recent if recent is not None else boundary_eta_seconds(batch))
+        self.lift_when_late(state_root, batch["id"], eta)
+        if self.started_for == batch["id"]:
+            return None
         if eta is None or eta > learned_prebuild_lead(state_root, self.lead_seconds):
             return None
         if lock_is_held(state_root / PREBUILD_LOCK_NAME):

@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""How good a set of clocks is, against how the games really ended.
+
+`clocks` is an array [sample, road] of turns left (nan = no clock), in the game's own turns.
+
+Run on freshly exported games, it scores the clocks the exporting build itself publishes
+beside the forecaster's alone, which is how to tell that the checked-in table has gone stale:
+
+    cargo run --release --features developer-tools --bin clock_export -- \
+        --field site --games 100 --jobs 4 --start-seed 7000 > fresh.jsonl
+    python3 tools/victory_clock_fit/score.py fresh.jsonl
+
+With `--write`, the scores are also kept in `fresh.json` beside the table, as the record of
+the last time the table was checked against games played after it was fitted.
+"""
+import json
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from corpus import ROADS, ROAD  # noqa: E402
+
+PHASES = [(0, 50), (50, 100), (100, 150), (150, 200), (200, 10_000)]
+
+
+def measure(corpus, clocks, samples=None, detail=None):
+    """Returns a dict of the headline numbers over `samples` (a boolean mask over samples).
+    A dict passed as `detail` is filled with the rows behind the two headline means: for the
+    winner's clock and for the soonest clock, each row's game and its miss in turns."""
+    s = corpus.sample
+    live = s["alive"] & (s["turn"] < s["end"])
+    if samples is not None:
+        live = live & samples
+    left = (s["end"] - s["turn"]).astype(float)
+    victory = corpus.victory[s["game"]]
+    out = {"roads": {}, "phases": {}, "losers": {}}
+    # 1. the winner's own clock on the road it won by
+    all_miss, all_games = [], []
+    for road in ("science", "culture", "religious", "diplomatic"):
+        r = ROAD[road]
+        rows = live & s["won"] & (victory == r)
+        clock = clocks[rows, r]
+        priced = np.isfinite(clock)
+        miss = clock[priced] - left[rows][priced]
+        all_miss.append(np.abs(miss))
+        all_games.append(s["game"][rows][priced])
+        out["roads"][road] = {
+            "n": int(rows.sum()), "unpriced": float(1 - priced.mean()) if rows.any() else 0.0,
+            "mean": float(np.abs(miss).mean()) if miss.size else float("nan"),
+            "median": float(np.median(np.abs(miss))) if miss.size else float("nan"),
+            "bias": float(np.median(miss)) if miss.size else float("nan"),
+        }
+    all_miss = np.concatenate(all_miss) if all_miss else np.array([])
+    if detail is not None:
+        detail["winner"] = (np.concatenate(all_games), all_miss)
+    out["winner_mean"] = float(all_miss.mean()) if all_miss.size else float("nan")
+    out["winner_median"] = float(np.median(all_miss)) if all_miss.size else float("nan")
+    out["winner_unpriced"] = float(1 - sum(v["n"] * (1 - v["unpriced"]) for v in out["roads"].values())
+                                   / max(1, sum(v["n"] for v in out["roads"].values())))
+    # 2. the table's soonest clock against the real end, one reading a game and turn
+    capped = np.where(np.isfinite(clocks), clocks, np.inf)
+    capped = np.where(corpus.enabled, capped, np.inf)
+    capped[~live] = np.inf
+    soonest_road = capped.argmin(axis=1)
+    soonest = capped.min(axis=1)
+    key = s["game"].astype(np.int64) * 100_000 + s["turn"]
+    order = np.lexsort((soonest, key))
+    first = np.ones(len(order), dtype=bool)
+    first[1:] = key[order][1:] != key[order][:-1]
+    lead = order[first]                    # the seat holding the soonest clock, per game-turn
+    lead = lead[live[lead]]
+    estimate = np.minimum(soonest[lead], (s["limit"] - s["turn"])[lead])
+    miss = estimate - left[lead]
+    right = (soonest_road[lead] == victory[lead]) & s["won"][lead] & np.isfinite(soonest[lead])
+    if detail is not None:
+        detail["soonest"] = (s["game"][lead], np.abs(miss))
+    for lo, hi in PHASES + [(0, 10_000)]:
+        rows = (s["turn"][lead] >= lo) & (s["turn"][lead] < hi)
+        if not rows.any():
+            continue
+        name = "all" if (lo, hi) == (0, 10_000) else f"t{lo}-{hi if hi < 10_000 else 'end'}"
+        out["phases"][name] = {
+            "n": int(rows.sum()), "mean": float(np.abs(miss[rows]).mean()),
+            "median": float(np.median(np.abs(miss[rows]))), "bias": float(np.median(miss[rows])),
+            "right": float(right[rows].mean()),
+        }
+    # 3. everybody else: a clock that had already run out when the game really ended
+    for road in ROADS:
+        r = ROAD[road]
+        rows = live & ~(s["won"] & (victory == r)) & np.isfinite(clocks[:, r])
+        if not rows.any():
+            continue
+        short = left[rows] - clocks[rows, r]
+        early = short > 0
+        out["losers"][road] = {
+            "n": int(rows.sum()), "early": float(early.mean()),
+            "by": float(short[early].mean()) if early.any() else 0.0,
+        }
+    return out
+
+
+def intervals(corpus, before, after, samples, draws=2000, seed=7):
+    """95% intervals for the two headline means, before and after, and for what the fit took
+    off each: the held-out games drawn again with replacement, whole games at a time, since
+    the readings of one game are not independent of each other."""
+    games = np.unique(corpus.sample["game"][samples])
+    slot = np.full(len(corpus.games), -1)
+    slot[games] = np.arange(len(games))
+    totals = {}
+    for arm, clocks in (("before", before), ("after", after)):
+        detail = {}
+        measure(corpus, clocks, samples, detail)
+        for name, (game, miss) in detail.items():
+            totals[name, arm] = (np.bincount(slot[game], weights=miss, minlength=len(games)),
+                                 np.bincount(slot[game], minlength=len(games)).astype(float))
+    rng = np.random.default_rng(seed)
+    picks = rng.integers(0, len(games), size=(draws, len(games)))
+    out = {}
+    for name, key in (("winner", "winner_mean"), ("soonest", "soonest_mean")):
+        mean = {arm: totals[name, arm][0][picks].sum(1) / totals[name, arm][1][picks].sum(1)
+                for arm in ("before", "after")}
+        mean["gain"] = mean["before"] - mean["after"]
+        out[key] = {arm: [float(v) for v in np.percentile(values, [2.5, 97.5])]
+                    for arm, values in mean.items()}
+    return out
+
+
+def show(label, m):
+    print(f"== {label}")
+    print(f"  winner's own clock: mean miss {m['winner_mean']:.1f}, median {m['winner_median']:.1f}, no clock {m['winner_unpriced']:.0%}")
+    for road, v in m["roads"].items():
+        print(f"    {road:11s} n={v['n']:6d} no clock={v['unpriced']:.2f} mean={v['mean']:6.1f} median={v['median']:6.1f} bias={v['bias']:+6.1f}")
+    print("  soonest clock on the table against the real end (mean miss, median miss, median clock - actual, winner and road named)")
+    for name, v in m["phases"].items():
+        print(f"    {name:9s} n={v['n']:6d} mean={v['mean']:5.1f} median={v['median']:5.1f} bias={v['bias']:+5.1f} right={v['right']:.2f}")
+    print("  everybody else: share of clocks already run out at the real end, by how many turns")
+    for road, v in m["losers"].items():
+        print(f"    {road:11s} n={v['n']:7d} early={v['early']:.3f} by={v['by']:5.1f}")
+
+
+def engine(corpus):
+    """The clocks the exporting build published: its fitted clock wherever it had one, and
+    the forecaster's own on every other road."""
+    return np.where(np.isfinite(corpus.fitted), corpus.fitted, corpus.published)
+
+
+FRESH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fresh.json")
+
+
+def main():
+    import corpus as C
+    import emit
+    paths = [arg for arg in sys.argv[1:] if arg != "--write"]
+    games = C.load(paths)
+    fields = sorted(set(games.field))
+    record = {}
+    for field in fields:
+        of_field = games.field == field
+        rows = of_field[games.sample["game"]]
+        before, after = measure(games, games.published, rows), measure(games, engine(games), rows)
+        show(f"{field}: {int(of_field.sum())} games, the forecaster alone", before)
+        show(f"{field}: the clocks the exporting build published", after)
+        seeds = [int(game["seed"]) for game, mine in zip(games.games, of_field) if mine]
+        record[field] = {"games": int(of_field.sum()), "seeds": [min(seeds), max(seeds)],
+                         "before": before, "after": after,
+                         "interval": intervals(games, games.published, engine(games), rows)}
+    if "--write" in sys.argv[1:]:
+        with open(FRESH, "w") as handle:
+            json.dump(emit.plain(record), handle, indent=1, sort_keys=True, allow_nan=False)
+            handle.write("\n")
+        print(f"wrote {FRESH}")
+
+
+if __name__ == "__main__":
+    main()
