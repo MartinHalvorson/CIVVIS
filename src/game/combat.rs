@@ -465,11 +465,26 @@ impl Game {
     /// government strictly stronger than the one Civ VI ships.
     pub(super) fn government_combat_bonus(&self, u: &Unit, attacking: bool) -> f64 {
         let bonus = self.gov_effects(u.owner).combat_strength;
-        match self.players[u.owner].government.as_deref() {
+        let government = match self.players[u.owner].government.as_deref() {
             Some("oligarchy") if !Self::oligarchy_applies(&self.rules.units[u.kind]) => 0.0,
             Some("fascism") if !attacking => 0.0,
             _ => bonus,
+        };
+        government + self.oligarchic_legacy_strength(u)
+    }
+
+    /// Oligarchy's bonus on a unit whose owner has left it and holds its legacy
+    /// card. Only a live board has such a rival
+    /// ([`Game::observed_oligarchic_legacies`]).
+    #[inline]
+    pub(super) fn oligarchic_legacy_strength(&self, u: &Unit) -> f64 {
+        if self.observed_oligarchic_legacies.is_empty()
+            || !self.observed_oligarchic_legacies.contains(&u.owner)
+            || !Self::oligarchy_applies(&self.rules.units[u.kind])
+        {
+            return 0.0;
         }
+        self.rules.governments["oligarchy"].effects.combat_strength
     }
 
     /// Garrison Commander: +5 for the owner's units in a fight inside the
