@@ -24,8 +24,9 @@
 //! scorer's own gates: under the settlement target, inside the Settler
 //! pipeline's width, the city at the host's Settler population and inside the
 //! expansion window, with a practical site somewhere. It never displaces a
-//! build in progress, and it runs only where the claim chain's growth claims
-//! run (not under the war holds). Exact no-op with the gene off.
+//! build in progress. Under `no-city-limit`, a city facing a close assault
+//! can spend the idle slot on a faster, host-quoted defense first. The
+//! Settler's progress stays banked. Exact no-op with the gene off.
 use super::*;
 
 /// The progress key a Settler's banked work is kept under, in
@@ -51,6 +52,56 @@ impl AdvancedAi {
         own.max(host)
     }
 
+    /// The Hague resumed 27 production on the turn Gaul declared war and
+    /// fell two turns later (civvis-t12-20261222T180112Z). Simply skipping
+    /// the claim gave the slot to a Granary. Require an actual defense the
+    /// host can finish within those two turns, before the Settler.
+    fn defense_before_banked_settler(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        settler: &Item,
+        soldiers: &mut Option<Vec<Pos>>,
+    ) -> Option<Item> {
+        if !self.no_city_limit {
+            return None;
+        }
+        let quote = |item: &Item| {
+            g.host_production_turns(cid, item)
+                .filter(|t| t.is_finite() && *t > 0.0)
+        };
+        let restart = quote(settler)?;
+        if restart <= 1.0 || !Self::at_war_with_a_major(g, pid) {
+            return None;
+        }
+        // Count only the expansion gate's visible, hostile land soldiers
+        // within two tiles. A walled city can ignore a lone advance.
+        let city = &g.cities[&cid];
+        let needed = if g.city_max_wall_hp(city) > 0 { 2 } else { 1 };
+        let close = soldiers
+            .get_or_insert_with(|| Self::no_city_limit_war_soldiers(g, pid))
+            .iter()
+            .filter(|pos| g.wdist(**pos, city.pos) <= 2)
+            .take(needed)
+            .count();
+        if close < needed {
+            return None;
+        }
+        let defense = self.preemptive_major_war_defense_item(g, pid, cid, Some(cid), true, true)?;
+        if let Item::Unit { unit } = &defense {
+            let spec = &g.rules.units[unit];
+            if !Self::war_front_defender(g, &defense)
+                || spec.siege
+                || spec.promotion_class == "recon"
+            {
+                return None;
+            }
+        }
+        let turns = quote(&defense)?;
+        (turns <= 2.0 && turns < restart).then_some(defense)
+    }
+
     /// The claim. Puts a banked Settler back at the head of each idle queue
     /// that qualifies; see the module documentation.
     pub(super) fn claim_banked_settler(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
@@ -59,6 +110,7 @@ impl AdvancedAi {
         }
         let item = Self::early_settler_item();
         let settlement_target = self.settlement_target(plan);
+        let mut war_soldiers = None;
         let mut cities = g.player_city_ids(pid);
         cities.sort_unstable();
         for cid in cities {
@@ -92,6 +144,25 @@ impl AdvancedAi {
                 continue;
             }
             let name = city.name.clone();
+            if let Some(defense) =
+                self.defense_before_banked_settler(g, pid, cid, &item, &mut war_soldiers)
+            {
+                if g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: cid,
+                        item: defense.clone(),
+                    },
+                )
+                .is_ok()
+                {
+                    think!(self.journal(), Military, Decision,
+                           "{name} starts {defense:?} before its banked Settler";
+                           "enemy troops are within two tiles and the city can finish its \
+                            defense first, keeping {banked:.0} Settler production");
+                    continue;
+                }
+            }
             if g.apply(
                 pid,
                 &Action::Produce {

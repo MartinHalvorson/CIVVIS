@@ -69,7 +69,7 @@
       if (text != null) node.textContent = text;
       return node;
     };
-    const count = (n) => Number(n).toLocaleString("en-US");
+    const count = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     const figure = (x) => (x.bound === "upper" ? "≤" : x.bound === "lower" ? "≥" : "") + Math.round(x.elo);
     const SAYS = { continents6: "6P Continents, every victory on", continents6_no_diplo: "6P Continents, Diplomatic victory off",
       continents6_no_diplo_religion: "6P Continents, Diplomatic and Religious victories off",

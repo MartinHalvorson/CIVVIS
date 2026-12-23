@@ -541,16 +541,20 @@
   /* A rule's worth in two kinds of game: two dots and the way between. */
   .int-aparts { display: grid; gap: 1px; margin: 8px 0 0; }
   .int-apart, .int-aparts .int-subject-scale { display: grid; grid-template-columns: 380px minmax(0, 1fr) 128px; gap: 0 14px; align-items: center; min-height: 40px; padding: 3px 8px; border-top: 1px solid var(--border); font: 13px/1.35 var(--sans); font-variant-numeric: tabular-nums; }
+  .int-aparts.is-three .int-apart, .int-aparts.is-three .int-subject-scale { grid-template-columns: 340px minmax(0, 1fr) 186px; }
   .int-aparts .int-subject-scale { min-height: 0; }
   .int-apart code { color: #fff; font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
   .int-apart small { display: block; color: var(--muted); font-size: 11.5px; }
   .int-apart .int-subject-range { background: var(--muted); }
   .int-apart .int-subject-dot { border-color: var(--v-diplomatic); background: var(--v-diplomatic); }
+  .int-apart .int-subject-dot.is-rel { border-color: var(--v-religious); background: var(--v-religious); }
   .int-apart .int-subject-dot.is-off { border-color: var(--text); background: var(--panel); }
   .int-apart-key { flex: none; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid var(--v-diplomatic); border-radius: 50%; background: var(--v-diplomatic); }
+  .int-apart-key.is-rel { border-color: var(--v-religious); background: var(--v-religious); }
   .int-apart-key.is-off { border-color: var(--text); background: var(--panel); }
   .int-apart-figures { text-align: right; white-space: nowrap; }
   .int-apart-figures b { color: #46c598; font-weight: 700; }
+  .int-apart-figures em { color: #e2a43b; font-style: normal; font-weight: 700; }
   .int-more { min-height: 28px; margin: 8px 0 0; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px/1 var(--sans); cursor: pointer; }
   .int-more[hidden] { display: none; }
   .int-subject.is-unclear .int-subject-range { background: var(--muted); opacity: 0.4; }
@@ -566,7 +570,8 @@
     .int-subject-track { grid-column: 1 / -1; grid-row: 2; height: 17px; align-self: auto; }
     .int-subject > small, .int-subject-scale > :nth-child(1), .int-subject-scale > :nth-child(n + 3) { display: none; }
     .int-subject-scale > span:nth-child(2) { grid-column: 1 / -1; }
-    .int-apart, .int-aparts .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
+    .int-apart, .int-aparts .int-subject-scale, .int-aparts.is-three .int-apart, .int-aparts.is-three .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
+    .int-aparts.is-three .int-apart-figures { font-size: 11.5px; }
   }
   .int-margin { margin-left: 5px; color: var(--faint); font-size: 11.5px; }
   .int-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; shape-rendering: crispEdges; }
@@ -931,7 +936,7 @@
         <div class="res-kind">
           <h3 class="res-kind-title">Every rule, by what it is worth</h3>
           <p class="int-genes-say" id="int-genes-say"></p>
-          <p class="int-kind-sub">A dot is a rule, right of zero when seats win more with it on. A large dot is clear of chance.</p>
+          <p class="int-kind-sub">A dot is a rule, right of zero when seats win more with it on. A large dot is clear of chance. <span id="int-genes-games"></span></p>
           <div class="int-tools" id="int-genes-tools"></div>
           <ul class="res-legend" id="int-genes-key" aria-label="Genes"></ul>
           <div class="res-plot" id="int-genes-plot"></div>
@@ -965,7 +970,7 @@
           </div>
         </div>
         <div class="res-kind" id="int-apart-box" hidden>
-          <h3 class="res-kind-title">The rules that depend on the Diplomatic victory</h3>
+          <h3 class="res-kind-title" id="int-apart-title">The rules that depend on the Diplomatic victory</h3>
           <p class="int-genes-say" id="int-apart-say"></p>
           <p class="int-kind-sub" id="int-apart-sub"></p>
           <ul class="res-legend" id="int-apart-key" aria-label="Kinds of game"></ul>
@@ -975,13 +980,13 @@
         <details class="fine">
           <summary>How it is counted</summary>
           <p class="rank-note">
-            The difference is in percentage points of win rate, over every seat that priced the gene, and ± is its 95% range
-            from those seats alone. <span id="int-genes-bar"></span> How sure a rule helps also allows for batches that
-            disagree. The rules that are on were chosen by some of these same games, so one that only just stands clear is
+            The difference is in percentage points of win rate, over the newest 200,000 games, and ± is its 95% range,
+            wider where batches disagree. <span id="int-genes-bar"></span> The rules that are on were chosen by some of
+            these same games, so one that only just stands clear is
             likely worth less than it reads. A subject&#8217;s worth is the plain average of its rules, on and off alike; a rule
-            is under one subject, by what it changes, and a rule taken out of the code is not counted. A gene is kept on or
-            turned off by its last three batches, with a margin so that one batch cannot flip it, so a rule in the best
-            genome can stand left of zero here and one outside it to the right. A rule that costs wins stays in the pool,
+            is under one subject, by what it changes, and a rule taken out of the code is not counted. The last three batches
+            propose a change to the best genome, and it is made when these same games show it beyond a 95% margin. A rule can
+            help and be off: another version of it is on, or it is held off by hand. A rule that costs wins stays in the pool,
             switched off, as the record of what was tried. In a tournament every seat draws its own genes: one of the best
             genome is on for about three seats in four, any other for about one in four. Every batch is six CIVVIS seats
             against each other at Prince, where the level hands no seat anything; the live seat plays one CIVVIS agent
@@ -990,7 +995,7 @@
         </details>
         <div class="rank-note">
           <p>
-            <a href="https://civvis.ai/github/blob/main/GENE_HEURISTIC_RANKING.md" target="_blank" rel="noreferrer">Every gene as a table</a> ·
+            <a href="https://civvis.ai/github/blob/main/GENE_HEURISTIC_RANKING.md" target="_blank" rel="noreferrer" title="Over the last three batches">Every gene as a table</a> ·
             <a href="https://civvis.ai/github/blob/main/docs/GENE_SCREEN.md" target="_blank" rel="noreferrer">How a tournament prices a gene</a> ·
             <a href="https://civvis.ai/github/blob/main/src/ai/advanced/genes.rs" target="_blank" rel="noreferrer">The gene pool in the source</a>
           </p>
@@ -1046,11 +1051,13 @@
       if (say) tip.append(el("p", "say", say));
       tip.hidden = false;
       const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
-      let x = event.pageX + pad, y = event.pageY + pad;
-      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = event.pageX - w - pad;
-      if (y + h > window.scrollY + window.innerHeight - 8) y = event.pageY - h - pad;
+      const px = event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX;
+      const py = event.pageY != null ? event.pageY : (event.clientY || 0) + window.scrollY;
+      let x = px + pad, y = py + pad;
+      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = px - w - pad;
+      if (y + h > window.scrollY + window.innerHeight - 8) y = py - h - pad;
       tip.style.left = Math.max(4, x) + "px";
-      tip.style.top = y + "px";
+      tip.style.top = Math.max(4, y) + "px";
     };
     const hideTip = () => { tip.hidden = true; };
     // Clean ticks from 0 to a little past `max`: steps of 1, 2, 2.5 or 5 in
@@ -1117,12 +1124,27 @@
         const cell = el("i", "int-cell k-" + step[2]);
         cell.dataset.i = i;
         strip.append(cell);
-        const item = el("li"), link = el("a", "", step[0]);
-        if (PATH.test(String(step[1]))) { link.href = REPO + "src/ai/" + step[1]; link.target = "_blank"; link.rel = "noreferrer"; }
-        item.append(el("i", "k-" + step[2]), link);
-        list.append(item);
-        stepItems.push({ item, kind: step[2], text: (step[0] + " " + step[1]).toLowerCase() });
       });
+      let stepsBuilt = false;
+      const buildStepsList = () => {
+        if (stepsBuilt) return;
+        stepsBuilt = true;
+        const frag = document.createDocumentFragment();
+        steps.forEach((step) => {
+          const item = el("li"), link = el("a", "", step[0]);
+          if (PATH.test(String(step[1]))) { link.href = REPO + "src/ai/" + step[1]; link.target = "_blank"; link.rel = "noreferrer"; }
+          item.append(el("i", "k-" + step[2]), link);
+          frag.append(item);
+          stepItems.push({ item, kind: step[2], text: (step[0] + " " + step[1]).toLowerCase() });
+        });
+        list.append(frag);
+      };
+      const stepDetails = list.closest("details");
+      if (stepDetails && !stepDetails.open) {
+        stepDetails.addEventListener("toggle", () => { if (stepDetails.open) buildStepsList(); }, { once: true });
+      } else {
+        buildStepsList();
+      }
       const stepTools = $("int-steps-tools");
       const stepSearch = el("input", "int-search");
       stepSearch.type = "search";
@@ -1130,6 +1152,7 @@
       stepSearch.setAttribute("aria-label", "Filter turn steps by name or file");
       const stepMeta = el("span", "int-tools-meta", fmt(steps.length) + " shown");
       stepSearch.addEventListener("input", () => {
+        buildStepsList();
         const q = stepSearch.value.trim().toLowerCase();
         let shown = 0;
         for (const s of stepItems) {
@@ -1344,8 +1367,9 @@
         root.append(grid);
         const hover = svg("rect", { class: "res-hover", y: m.t, height: height - m.t - m.b, width: slot, visibility: "hidden" });
         root.append(hover);
+        const drawnSet = new Set(drawn);
         cols.forEach((c, i) => {
-          if (!drawn.includes(c)) return;
+          if (!drawnSet.has(c)) return;
           const left = m.l + i * slot + gap / 2;
           let seen = 0;
           for (const p of POSTURES) {
@@ -1358,17 +1382,21 @@
             bar.style.fill = pcol(p);
             root.append(bar);
           }
-          const hit = svg("rect", { x: m.l + i * slot, y: m.t, width: slot, height: height - m.t - m.b, fill: "transparent" });
-          hit.addEventListener("pointermove", (event) => {
-            hover.setAttribute("x", m.l + i * slot);
-            hover.setAttribute("visibility", "visible");
-            const rows = POSTURES.slice().reverse().filter((p) => c.by[p] > 0)
-              .map((p) => ({ colour: pcol(p), value: pct(c.by[p] / c.playing), name: POSTURE[p][0] + ": " + POSTURE[p][1] }));
-            showTip(event, axis.name(c) + " · " + fmt(Math.round(axis.seats(c, group))) + " seats playing", rows);
-          });
-          hit.addEventListener("pointerleave", () => { hover.setAttribute("visibility", "hidden"); hideTip(); });
-          root.append(hit);
         });
+        const hit = svg("rect", { x: m.l, y: m.t, width: inner, height: height - m.t - m.b, fill: "transparent" });
+        hit.addEventListener("pointermove", (event) => {
+          const box = root.getBoundingClientRect();
+          const i = Math.floor((event.clientX - box.left - m.l) / slot);
+          const c = i >= 0 && i < cols.length ? cols[i] : null;
+          if (!c || !drawnSet.has(c)) { hover.setAttribute("visibility", "hidden"); hideTip(); return; }
+          hover.setAttribute("x", m.l + i * slot);
+          hover.setAttribute("visibility", "visible");
+          const rows = POSTURES.slice().reverse().filter((p) => c.by[p] > 0)
+            .map((p) => ({ colour: pcol(p), value: pct(c.by[p] / c.playing), name: POSTURE[p][0] + ": " + POSTURE[p][1] }));
+          showTip(event, axis.name(c) + " · " + fmt(Math.round(axis.seats(c, group))) + " seats playing", rows);
+        });
+        hit.addEventListener("pointerleave", () => { hover.setAttribute("visibility", "hidden"); hideTip(); });
+        root.append(hit);
         root.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
         const last = axis.last(spans);
         for (let at = 0; at <= last; at += axis.ticks(inner)) {
@@ -1565,12 +1593,13 @@
       const drawSmalls = () => {
         const kept = keptMarks();
         saySmalls(kept);
+        // Batch layout width reads before mutating any plot container.
+        const widths = kept.length >= 2 ? measures.map((k) => Math.max(200, boxes[k].clientWidth)) : [];
         for (const k of measures) boxes[k].replaceChildren();
         if (kept.length < 2) return;
-        for (const k of measures) {
+        measures.forEach((k, idx) => {
           const plot = boxes[k];
-          plot.replaceChildren();
-          const width = Math.max(200, plot.clientWidth), height = 168, m = { l: 40, r: 10, t: 8, b: 24 };
+          const width = widths[idx], height = 168, m = { l: 40, r: 10, t: 8, b: 24 };
           const inner = width - m.l - m.r;
           const top = Math.max(...aims.flatMap((a) => kept.map((i) => Number(value(a, k, i)) || 0)));
           const marks = ticks(top, 3), max = marks[marks.length - 1];
@@ -1633,7 +1662,7 @@
           hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
           root.append(cross, hit);
           plot.append(root);
-        }
+        });
       };
 
       const buttons = Array.from(seg.querySelectorAll("button"));
@@ -1681,12 +1710,14 @@
       const BAR = Number(genes.bar) || 4;
       const clear = (r) => r[5] > 0 && Math.abs(r[2]) > BAR * r[5];
       const helps = rows.filter((r) => clear(r) && r[2] > 0).length, hurt = rows.filter((r) => clear(r) && r[2] < 0).length;
+      const hurtOn = rows.filter((r) => clear(r) && r[2] < 0 && r[1]).length;
       const spread = rows.map((r) => r[5]).filter((s) => s > 0).sort((x, y) => x - y);
       const margin = (se) => "±" + (1.96 * se).toFixed(2);
       const certain = (p) => (p >= 99.95 ? ">99.9%" : p < 0.05 ? "<0.1%" : p.toFixed(1) + "%");
       const counted = (n) => fmt(n) + (n === 1 ? " rule" : " rules");
+      if (genes.games) $("int-genes-games").textContent = "The newest " + fmt(genes.games) + " games, which decide the best genome.";
       if (spread.length) {
-        $("int-genes-say").append(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them."),
+        $("int-genes-say").append(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them" + (hurt > 1 && hurtOn < 2 ? (hurtOn ? ", all but one of them switched off." : ", all of them switched off.") : ".")),
           " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Each is known to about " + margin(spread[Math.floor(spread.length / 2)]) + " points.");
         $("int-genes-bar").textContent = "A rule is clear of chance past " + BAR.toFixed(1) + " standard errors: were all " + fmt(rows.length) + " to do nothing, even one that far out would be a 1 in 20 chance.";
       }
@@ -1727,11 +1758,6 @@
         b.type = "button";
         b.dataset.status = id;
         b.setAttribute("aria-pressed", String(gState.status === id));
-        b.addEventListener("click", () => {
-          gState.status = id;
-          for (const x of statusSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x.dataset.status === id));
-          drawGenes();
-        });
         statusSeg.append(b);
       }
       const gSearch = el("input", "int-search");
@@ -1855,43 +1881,94 @@
         box.append(scale);
         $("int-subjects-box").hidden = false;
       }
-      // The rules worth something else where a Diplomatic victory is allowed,
-      // the widest apart first. A row has its two prices only when they stand
-      // further apart than any of this many would by luck (`depending`), the
-      // same bar as a rule clear of chance.
+      // The rules worth something else across the sets of victories dealt,
+      // the widest apart first. A row carries its per-mask prices only when
+      // at least one pair stands further apart than any of this many would by
+      // luck (`depending`), a bar of its own: three pairs a rule, not one.
       const split = genes.apart;
-      const sure = (worth, se) => Math.abs(worth) > BAR * se;
-      const depend = (split ? rows.filter((r) => Array.isArray(r[7])) : [])
-        .sort(([, , , , , , , p], [, , , , , , , q]) => Math.abs(q[0] - q[2]) - Math.abs(p[0] - p[2]));
+      const sure = (worth, se) => Math.abs(worth) > ((split && Number(split.bar)) || BAR) * se;
+      const maskWorths = (p) => {
+        const out = [];
+        for (let i = 0; i < p.length; i += 2) out.push(p[i]);
+        return out;
+      };
+      const maskSpan = (p) => {
+        const ws = maskWorths(p);
+        return Math.max(...ws) - Math.min(...ws);
+      };
+      const depend = (split ? rows.filter((r) => Array.isArray(r[7]) && r[7].length >= 4) : [])
+        .sort(([, , , , , , , p], [, , , , , , , q]) => maskSpan(q) - maskSpan(p));
       if (depend.length) {
-        const both = depend.filter(([, , , , , , , [a, ae, b, be]]) => a * b < 0 && sure(a, ae) && sure(b, be)).length;
-        $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on whether a Diplomatic victory is allowed."),
-          both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " in one kind of game and " + (both === 1 ? "costs" : "cost") + " wins in the other." : "");
-        $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + split.from + " to " + split.to + ", each known to about " + margin(Math.max(...depend.map((r) => r[7][1]).sort((p, q) => p - q).slice(0, Math.ceil(depend.length / 2)))) + ". The charts above add both kinds of game together.";
-        for (const [cls, text] of [["", "Diplomatic allowed (" + fmt(split.games[0]) + " games)"], [" is-off", "Diplomatic off (" + fmt(split.games[1]) + " games)"]]) {
-          const item = el("li"), mark = el("i", "int-apart-key" + cls);
-          item.append(mark, text);
-          $("int-apart-key").append(item);
+        const three = Array.isArray(split.games) && split.games.length === 3 && depend.every((r) => r[7].length >= 6);
+        const both = depend.filter((r) => {
+          const p = r[7];
+          let pos = false, neg = false;
+          for (let i = 0; i < p.length; i += 2) {
+            if (p[i] > 0 && sure(p[i], p[i + 1])) pos = true;
+            if (p[i] < 0 && sure(p[i], p[i + 1])) neg = true;
+          }
+          return pos && neg;
+        }).length;
+        if (three) {
+          $("int-apart-title").textContent = "The rules that depend on which victories are on";
+          $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on which victories are allowed."),
+            both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " under one set of victories and " + (both === 1 ? "costs" : "cost") + " wins under another." : "");
+          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + split.from + " to " + split.to + ", each known to about " + margin(Math.max(...depend.map((r) => r[7][1]).sort((p, q) => p - q).slice(0, Math.ceil(depend.length / 2)))) + ". The charts above add all three kinds of game together.";
+          for (const [cls, text] of [
+            ["", "All victories (" + fmt(split.games[0]) + " games)"],
+            [" is-rel", "Diplomatic off, Religious on (" + fmt(split.games[1]) + " games)"],
+            [" is-off", "Diplomatic & Religious off (" + fmt(split.games[2]) + " games)"],
+          ]) {
+            const item = el("li"), mark = el("i", "int-apart-key" + cls);
+            item.append(mark, text);
+            $("int-apart-key").append(item);
+          }
+        } else {
+          $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on whether a Diplomatic victory is allowed."),
+            both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " in one kind of game and " + (both === 1 ? "costs" : "cost") + " wins in the other." : "");
+          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + split.from + " to " + split.to + ", each known to about " + margin(Math.max(...depend.map((r) => r[7][1]).sort((p, q) => p - q).slice(0, Math.ceil(depend.length / 2)))) + ". The charts above add both kinds of game together.";
+          for (const [cls, text] of [["", "Diplomatic allowed (" + fmt(split.games[0]) + " games)"], [" is-off", "Diplomatic off (" + fmt(split.games[1]) + " games)"]]) {
+            const item = el("li"), mark = el("i", "int-apart-key" + cls);
+            item.append(mark, text);
+            $("int-apart-key").append(item);
+          }
         }
-        const worths = depend.flatMap((r) => [r[7][0], r[7][2]]), least = Math.min(0, ...worths), most = Math.max(0, ...worths);
+        const worths = depend.flatMap((r) => maskWorths(r[7])), least = Math.min(0, ...worths), most = Math.max(0, ...worths);
         const step = [0.5, 1, 2, 5].find((s) => (most - least) / s <= 7) || 10;
         const from = Math.floor(least / step) * step, to = Math.ceil(most / step) * step;
         const at = (v) => (100 * (v - from) / (to - from)).toFixed(2) + "%";
         const box = $("int-apart"), more = $("int-apart-more"), FEW = 10;
+        if (three) box.classList.add("is-three");
         const list = (all) => {
           box.replaceChildren(...(all ? depend : depend.slice(0, FEW)).map((r) => {
-            const [a, ae, b, be] = r[7], row = el("div", "int-apart"), name = el("div"), track = el("span", "int-subject-track"), figures = el("span", "int-apart-figures");
+            const row = el("div", "int-apart"), name = el("div"), track = el("span", "int-subject-track"), figures = el("span", "int-apart-figures");
             name.append(el("code", "", r[0]));
             if (r[4]) name.append(el("small", "", r[4]));
-            const zero = el("i", "int-subject-zero"), way = el("i", "int-subject-range"), off = el("i", "int-subject-dot is-off"), allowed = el("i", "int-subject-dot");
+            const zero = el("i", "int-subject-zero"), way = el("i", "int-subject-range");
             zero.style.left = at(0);
-            way.style.left = at(Math.min(a, b));
-            way.style.right = (100 - parseFloat(at(Math.max(a, b)))).toFixed(2) + "%";
-            off.style.left = at(b);
-            allowed.style.left = at(a);
-            track.append(zero, way, off, allowed);
-            figures.append(el("b", "", points(a)), " / " + points(b));
-            row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with a Diplomatic victory allowed, " + points(b) + " " + margin(be) + " with it off. " + (r[1] ? "On" : "Off") + " in the best genome.";
+            if (three) {
+              const [a, ae, b, be, c, ce] = r[7];
+              const loW = Math.min(a, b, c), hiW = Math.max(a, b, c);
+              way.style.left = at(loW);
+              way.style.right = (100 - parseFloat(at(hiW))).toFixed(2) + "%";
+              const off = el("i", "int-subject-dot is-off"), rel = el("i", "int-subject-dot is-rel"), allowed = el("i", "int-subject-dot");
+              off.style.left = at(c);
+              rel.style.left = at(b);
+              allowed.style.left = at(a);
+              track.append(zero, way, off, rel, allowed);
+              figures.append(el("b", "", points(a)), " / ", el("em", "", points(b)), " / " + points(c));
+              row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with all victories, " + points(b) + " " + margin(be) + " with Diplomatic off (Religious on), " + points(c) + " " + margin(ce) + " with Diplomatic and Religious off. " + (r[1] ? "On" : "Off") + " in the best genome.";
+            } else {
+              const [a, ae, b, be] = r[7];
+              const off = el("i", "int-subject-dot is-off"), allowed = el("i", "int-subject-dot");
+              way.style.left = at(Math.min(a, b));
+              way.style.right = (100 - parseFloat(at(Math.max(a, b)))).toFixed(2) + "%";
+              off.style.left = at(b);
+              allowed.style.left = at(a);
+              track.append(zero, way, off, allowed);
+              figures.append(el("b", "", points(a)), " / " + points(b));
+              row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with a Diplomatic victory allowed, " + points(b) + " " + margin(be) + " with it off. " + (r[1] ? "On" : "Off") + " in the best genome.";
+            }
             row.append(name, track, figures);
             return row;
           }));
@@ -1945,18 +2022,33 @@
         const near = rows.filter((r) => !clear(r)), far = rows.filter(clear);
         const peak = (size) => Math.max(chance(0) * size / per, ...Array.from(pile(near, size).values(), (c) => c.length)) * size;
         let size = 7;
-        while (size > 2 && peak(size) > tall - 20) size -= 0.25;
+        while (size > 1 && peak(size) > tall - 20) size -= size > 2 ? 0.25 : 0.1;
         const placed = [];
-        for (const [list, wide] of [[near, size], [far, Math.max(7, size)]]) {
-          for (const [i, col] of pile(list, wide)) {
-            // The best genome's rules stand at the foot of a pile.
-            col.sort((p, q) => q[1] - p[1] || q[2] - p[2]);
-            col.forEach((r, k) => placed.push({ r, hit: matchesRow(r), cx: x(0) + i * wide, cy: base - (k + 0.5) * wide, size: wide, top: base - col.length * wide }));
+        for (const [i, col] of pile(near, size)) {
+          // The best genome's rules stand at the foot of a pile.
+          col.sort((p, q) => q[1] - p[1] || q[2] - p[2]);
+          const cx = x(0) + i * size, top = base - col.length * size;
+          col.forEach((r, k) => placed.push({ r, hit: matchesRow(r), cx, cy: base - (k + 0.5) * size, size, top }));
+        }
+        const farSize = Math.max(7, size);
+        for (const [i, col] of pile(far, farSize)) {
+          col.sort((p, q) => q[1] - p[1] || q[2] - p[2]);
+          const cx = x(0) + i * farSize;
+          // Stack clear-of-chance dots above any overlapping near-zero pile so they never paint over it.
+          let floor = base;
+          for (const q of placed) {
+            if (Math.abs(q.cx - cx) < (q.size + farSize) / 2 - 0.5) floor = Math.min(floor, q.cy - q.size / 2);
           }
+          const top = floor - col.length * farSize;
+          col.forEach((r, k) => placed.push({ r, hit: matchesRow(r), cx, cy: floor - (k + 0.5) * farSize, size: farSize, top }));
         }
         const hill = (d) => base - chance(d) * (size / per) * size;
         if (errors.size) {
-          const reach = 4.5 * spread[spread.length - 1], pts = [];
+          // Out to where the hill has no height left: one rule known far less
+          // well than the rest drew a flat line out from its foot.
+          let reach = 4.5 * spread[spread.length - 1];
+          while (reach > spread[0] && base - hill(reach) < 0.3) reach *= 0.9;
+          const pts = [];
           for (let k = -60; k <= 60; k++) {
             const d = Math.max(lo, Math.min(hi, (k / 60) * reach));
             pts.push(x(d).toFixed(1) + "," + hill(d).toFixed(1));
@@ -1974,7 +2066,7 @@
         title.textContent = inner < 460 ? "Win rate, on less off (points)" : "Win rate with the rule on, less the win rate with it off (percentage points)";
         root.append(title);
         for (const p of placed) {
-          const dot = svg("circle", { cx: p.cx.toFixed(1), cy: p.cy.toFixed(1), r: (p.size / 2 - 0.35).toFixed(2), "fill-opacity": "0.95" });
+          const dot = svg("circle", { cx: p.cx.toFixed(1), cy: p.cy.toFixed(1), r: (p.size / 2 - Math.min(0.35, 0.15 * p.size)).toFixed(2), "fill-opacity": "0.95" });
           dot.style.fill = gcol(p.r);
           p.dot = dot;
           root.append(dot);

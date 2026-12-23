@@ -196,3 +196,95 @@ All deltas below are **ON minus OFF** over 48 exact paired maps (bootstrap 95% C
      **`medina-quarter-houses-the-districts`** (Prince #759, **on**) were flat on
      early-game survival (`composite_z` `+0.04` and `-0.04`) and require full
      250-turn `deity-no-diplo-religion` confirmation before a Deity verdict.
+
+---
+
+## Dated Snapshot — 2026-12-23 UTC (Stage A Paired Confirmation of `#8698`/`#8704` Swaps)
+
+**A dated snapshot, not a live status; do not update by hand.**
+
+- **Date (UTC):** 2026-12-23 17:37–20:04 UTC
+- **Binary:** commit `0055096bc8d3` · 830 screenable genes sha `cb1070cb01cf` · binary sha `83af966781c8` · `DEPLOYMENT_GENOME` 469 default-ON tags; live effective genome (`DEPLOYMENT_GENOME ∪ deploy/live-force-on.txt`) 699 active tags; Science effective genome (`live ∪ deploy/lane-force-on/science.txt`) 704 active tags
+- **Profiles & Seeds:**
+  - `rhai-5-live`: **64 exact paired maps** (120 turns, seeds `93100000..93100063`) — `DEPLOYMENT_GENOME` baseline: alive t80 `73.4%`, alive t100 `53.1%`, cities lost t100 `2.33`, score ratio `0.088x`, turn margin `-19.8t`, t100 prod `27.6`; live effective baseline: alive t80 `70.3%`, alive t100 `48.4%`, cities lost t100 `2.52`, score ratio `0.089x`, turn margin `-21.4t`, t100 prod `24.1`
+  - `deity-no-diplo-religion`: **48 exact paired maps** (250 turns, seeds `93200000..93200047`) — `DEPLOYMENT_GENOME` baseline: alive t100 `100.0%`, cities lost t100 `0.06`, score ratio `0.360x`, turn margin `-92.4t`, t100 prod `111.1`; live effective baseline: alive t100 `100.0%`, cities lost t100 `0.17`, score ratio `0.310x`, turn margin `-92.9t`, t100 prod `87.2`
+
+| Candidate / Bundle | Base | `rhai-5-live` (64 pairs, 120t) | `deity-no-diplo-religion` (48 pairs, 250t) | Decision |
+|---|---|---|---|---|
+| **Shipped live cut:** prune 22 off-lane leaks + drop `settle-sooner` (`deploy/live-force-on.txt` 508 → 485) | live (699) | **Comp z `+0.42`**: Alive t80 `+3.1pp`, Alive t100 `+7.8pp` (`48.4%→56.2%`, z=+1.04), Cities lost `-0.22` (z=-0.91), Turn margin `+3.3t` (z=+1.00) | **Comp z `+0.62`**: Turn margin `+0.8t`, Score ratio `+0.006x`, Cities taken `+0.04` (z=+1.43), t100 Prod `+0.4` | **KEPT** |
+| Prune 22 off-lane default-OFF leaks alone (all 22 remain in `deploy/lane-force-on/{culture,science,religious}.txt`) | live (699) | **Comp z `+0.14`** (22/64 changed): Alive t80/t100 `+0.0pp`, Cities lost `+0.00`, Score ratio `+0.001x` | Mixed seats: Score ratio `+0.007x` (z=+1.37), Turn margin `-0.8t` (all `-t` on Culture seats lacking `culture.txt` in sim); **non-lane `domination,civvis` (48 pairs): Comp z `+0.78`** (Score ratio `+0.003x`, Turn margin `+0.1t`, Cities taken `+0.02`, t100 Prod `+0.1`) | **KEPT** |
+| Drop `settle-sooner` alone (strong `#8698` Deity inversion) | live (699) | **Comp z `+0.04`** (64/64 changed): Alive t100 `+1.6pp`, Cities lost `-0.16` (z=-0.68), Turn margin `+1.2t` | **Comp z `+0.63`** (48/48 changed): Score ratio `+0.018x` (z=+1.38), t100 Prod `+2.2`, Cities taken `+0.02` | **KEPT** |
+| **Shipped Science swap:** `science-victory-drive-2` → `science-victory-drive` (`deploy/lane-force-on/science.txt`) | science (704, `--target-mix science`) | **Comp z `+1.07`** (2/64 changed): Alive t100 `+1.6pp`, Turn margin `+0.47t` (z=+1.35), Score ratio `+0.000x` (z=+1.15), K/D `+0.05x` | Comp z `-0.19` (8/48 changed): Turn margin `+0.38t` (z=+0.83), 0 survival/city-loss regression, Score ratio `-0.004x`; removes only `[FORCED WORSE]` `deployment_cross` in `science.txt` | **KEPT** |
+| `--without napoleon-establishments-before-the-army,surge-arm-yields-to-the-capture` (`DEPLOYMENT_GENOME` only; `genes.rs` untouched) | dep (469) | **Comp z `+0.00` (0/64 changed!)**: exact `0.000` on every metric (neither condition triggers in 120t RHAI) | **Comp z `-1.02`** (2/48 changed): Turn margin `-0.6t` (z=-1.03), Score ratio `-0.002x` (z=-1.04), t100 Prod `-1.5` | **REJECTED** (do not cull in `genes.rs`) |
+| Add `connect-the-luxury-2` (clobbers default-ON `connect-the-luxury`) | live (699) | **Comp z `-0.27`** (21/64 changed): **t100 Prod `-3.2` [-6.5, -0.6] (z=-2.06, P=0.9%)**, Alive t80 `-3.1pp`, Score ratio `-0.003x` | **Comp z `-0.22`** (17/48 changed): t100 Prod `-1.5` (z=-1.02), Cities lost `+0.02` | **REJECTED** |
+| Swap `first-builder-reserve-2` → `first-builder-reserve` | live (699) | **Comp z `-0.65`** (6/64 changed): Alive t80 `-1.6pp`, Cities lost `+0.03`, t100 Prod `-0.6` | **Comp z `-0.34`** (4/48 changed): Score ratio `-0.005x` (z=-1.03), t100 Prod `-0.3`, Turn margin `+0.3t` | **REJECTED** |
+| Add `builder-supply-floor` | live (699) | **Comp z `-1.05`** (2/64 changed): Score ratio `-0.000x` (z=-1.05), K/D `-0.004x` | Comp z `+1.00` (5/48 changed): Turn margin `+0.1t`, Score ratio `+0.000x`; Prince `#743` (`-0.26%`, P=10.5%) | **REJECTED** |
+| Drop `[FORCED WORSE]` `naval-recon-2` + `merchant-confederation-earns-its-slot-2` | live (699) | **Comp z `-0.70`**: Alive t100 `-1.6pp`, Turn margin `-0.7t` (z=-1.42), t100 Prod `-1.2` (z=-1.70) | Comp z `+0.03`: Turn margin `-0.3t`, t100 Prod `-0.3`, Cities taken `+0.02` | **REJECTED** |
+
+### Methodological Lesson from Stage A
+
+1. **Always confirm orthogonal foldover (`paired-random`) hits with isolated paired counterfactuals before shipping.** Because a foldover design flips all $K$ factors simultaneously in every block, even an **inert** gene inherits background multi-factor variance (`SE > 0`) and can produce $|z| \approx 1.0\text{–}1.3$ by chance. Exact single-bundle paired testing proved `napoleon-establishments-before-the-army` + `surge-arm-yields-to-the-capture` changed **0/64** `rhai-5-live` games (RHAI's starting 5-Warrior armies keep `neighbour_power > 1.5 * power`, and air-surge arming is not reached by t120) and slightly hurt when removed on `deity-no-diplo-religion` (`comp_z = -1.02`).
+2. **Test live-list edits against the resolved live genome (`DEPLOYMENT_GENOME ∪ deploy/live-force-on.txt`), not bare `DEPLOYMENT_GENOME`.** On the live baseline, clobbering `connect-the-luxury` with `connect-the-luxury-2` cut turn-100 Production by `-3.2` (`z = -2.06`, `P = 0.9%`) on `rhai-5-live` and `-1.5` (`z = -1.02`) on `deity-no-diplo-religion`, reversing the bare-genome $H_{12}$ signal. Meanwhile, pruning the 22 off-lane leaks + `settle-sooner` improved both `rhai-5-live` (`comp_z = +0.42`, Alive t100 `+7.8pp`) and `deity-no-diplo-religion` (`comp_z = +0.62`).
+
+---
+
+## Dated Snapshot — 2026-12-23 UTC (Stage B $H_{32}$ Sweep — 31 Default-ON Peacetime/Economy Genes on `rhai-5-live`, 64 Paired Maps)
+
+**A dated snapshot, not a live status; do not update by hand.**
+
+- **Date (UTC):** 2026-12-23 19:16 UTC
+- **Profile:** `rhai-5-live` (Deity 6P Continents, 120 turns, `--rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 1200 --trace`)
+- **Design:** `paired-random` (`orthogonal-hadamard-32`: 32 Hadamard $H_{32}$ foldover blocks × 2 maps/block × 2 complementary arms = **64 exact paired maps per gene**, 128 total games, seeds `92700000..92700063`)
+- **Binary:** commit `0055096bc8d3` · 830 genes sha `cb1070cb01cf` · binary sha `83af966781c8` · baseline `DEPLOYMENT_GENOME` (469 default-ON genes)
+- **Cohort mean (128 games):** win `0.0%` (0/128), alive at t80 `73.4%`, alive at t100 `59.4%`, cities lost at t100 `1.98`, score ratio `0.097x`, turn margin `-18.2t`, t100 production `30.9`, K/D `2.75x`
+- **Cohort:** 31 universal, distinct-family, currently default-ON peacetime/economy/army-floor-cut/expansion/gold-spend genes (zero overlap with the earlier $H_{12}$ cohort)
+- **Prince vs Deity rank correlation (Spearman ρ):** `+0.418` across all 31 genes · **Inversions:** 4 (`early-settler-floor`, `napoleon-fortresses-spare-the-army`, `napoleon-sallies-from-the-lines`, `plaza-serves-the-scientist-3`)
+
+All deltas below are **ON minus OFF** over 64 exact paired maps (bootstrap 95% CIs from 2,000 resamples; binary `Win Δ` was `0.0pp` at 120t). Per Stage A's lesson, treat every foldover hit below as a prioritized **candidate for exact single-gene paired confirmation** before modifying `DEPLOYMENT_GENOME`.
+
+| Deity Rank | Gene | Prince Rank / Default / Diff (P(>0)) | Alive t80 Δ | Alive t100 Δ | Cities lost t100 Δ | Score ratio Δ | Turn margin Δ | t100 Prod Δ | Comp z | Prince vs Deity |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 | `trade-district-before-the-library` | #20 · **on** · +0.86% (99.9%) | +6.2pp (z=+1.00) | **+18.8pp** (z=+2.83) | **-0.52** (z=-2.53) | **+0.016x** (z=+2.23) | **+7.2t** (z=+2.44) | +7.5 (z=+1.68) | +2.15 | AGREE (strong) |
+| 2 | `builders-work-through-raiders` | #2 · **on** · +4.67% (100.0%) | +9.4pp (z=+1.52) | +9.4pp (z=+1.35) | -0.17 (z=-0.81) | +0.012x (z=+1.69) | +4.4t (z=+1.45) | **+14.8** (z=+3.56) | +1.34 | AGREE (leaning) |
+| 3 | `gold-buys-the-idle-trader` | #15 · **on** · +0.98% (99.7%) | +9.4pp (z=+1.52) | +6.2pp (z=+0.89) | -0.08 (z=-0.37) | +0.009x (z=+1.22) | +4.2t (z=+1.39) | +3.0 (z=+0.67) | +1.00 | AGREE (leaning) |
+| 4 | `strategic-wonders` | #349 · **on** · +0.07% (59.6%) | +0.0pp (z=+0.00) | -3.1pp (z=-0.44) | **-0.45** (z=-2.19) | +0.010x (z=+1.29) | -2.3t (z=-0.75) | +6.9 (z=+1.55) | +0.76 | AGREE (strong) |
+| 5 | `expansion-schedule` | #153 · **on** · +0.26% (86.1%) | +6.2pp (z=+1.00) | +9.4pp (z=+1.35) | -0.05 (z=-0.22) | +0.003x (z=+0.46) | +3.8t (z=+1.26) | -2.4 (z=-0.54) | +0.76 | AGREE (leaning) |
+| 6 | `industry-before-the-army` | #230 · **on** · +0.18% (83.5%) | +3.1pp (z=+0.50) | +9.4pp (z=+1.35) | -0.20 (z=-0.96) | +0.001x (z=+0.16) | +4.1t (z=+1.34) | -3.6 (z=-0.79) | +0.74 | unresolved |
+| 7 | `campus-before-the-army-2` | #112 · **on** · +0.31% (93.2%) | +3.1pp (z=+0.50) | +9.4pp (z=+1.35) | -0.20 (z=-0.96) | +0.001x (z=+0.15) | +1.8t (z=+0.58) | -1.3 (z=-0.28) | +0.74 | unresolved |
+| 8 | `granary-before-the-army-2` | #479 · **on** · -0.02% (46.8%) | +3.1pp (z=+0.50) | +12.5pp (z=+1.82) | -0.14 (z=-0.66) | -0.007x (z=-0.89) | +3.3t (z=+1.07) | -0.1 (z=-0.03) | +0.52 | unresolved |
+| 9 | `commercial-hub-claims-a-peace-queue` | #185 · **on** · +0.23% (83.8%) | +3.1pp (z=+0.50) | +0.0pp (z=+0.00) | +0.17 (z=+0.81) | +0.012x (z=+1.67) | -0.3t (z=-0.10) | +6.7 (z=+1.49) | +0.34 | unresolved |
+| 10 | `napoleon-frontier-rests-on-nature` | #54 · **on** · +0.45% (97.3%) | +0.0pp (z=+0.00) | -3.1pp (z=-0.44) | -0.23 (z=-1.10) | +0.005x (z=+0.69) | -2.5t (z=-0.83) | +3.7 (z=+0.83) | +0.34 | unresolved |
+| 11 | `campus-buildings-first` | #141 · **on** · +0.28% (81.1%) | +3.1pp (z=+0.50) | +0.0pp (z=+0.00) | -0.14 (z=-0.66) | -0.003x (z=-0.46) | +1.1t (z=+0.36) | +3.1 (z=+0.68) | +0.17 | unresolved |
+| 12 | `pillaged-districts-repair-first` | #65 · **on** · +0.40% (97.3%) | -9.4pp (z=-1.52) | +0.0pp (z=+0.00) | **-0.45** (z=-2.19) | -0.000x (z=-0.03) | -1.9t (z=-0.62) | +1.8 (z=+0.39) | +0.16 | AGREE (strong) |
+| 13 | `napoleon-keeps-one-line` | #60 · **on** · +0.42% (97.9%) | +0.0pp (z=+0.00) | +0.0pp (z=+0.00) | -0.02 (z=-0.07) | +0.004x (z=+0.50) | -0.2t (z=-0.07) | +0.7 (z=+0.15) | +0.14 | unresolved |
+| 14 | `opportunistic-war` | #182 · **on** · +0.23% (89.7%) | +6.2pp (z=+1.00) | +0.0pp (z=+0.00) | +0.27 (z=+1.26) | +0.006x (z=+0.79) | +2.2t (z=+0.71) | -1.0 (z=-0.22) | +0.13 | unresolved |
+| 15 | `nearly-built-keeps-its-queue` | #116 · **on** · +0.30% (83.3%) | +3.1pp (z=+0.50) | +3.1pp (z=+0.44) | -0.05 (z=-0.22) | -0.005x (z=-0.63) | +2.6t (z=+0.86) | +0.7 (z=+0.16) | +0.13 | unresolved |
+| 16 | `gold-buys-the-production-tile` | #8 · **on** · +1.76% (100.0%) | +6.2pp (z=+1.00) | +0.0pp (z=+0.00) | +0.23 (z=+1.10) | +0.004x (z=+0.55) | +0.8t (z=+0.25) | +0.6 (z=+0.12) | +0.11 | unresolved |
+| 17 | `gold-buys-the-backlog-builder` | #260 · **on** · +0.15% (67.6%) | +0.0pp (z=+0.00) | +0.0pp (z=+0.00) | -0.20 (z=-0.96) | -0.006x (z=-0.77) | -0.8t (z=-0.26) | +1.4 (z=+0.30) | +0.05 | unresolved |
+| 18 | `rapid-city-expansion-2` | #26 · **on** · +0.73% (100.0%) | +3.1pp (z=+0.50) | +0.0pp (z=+0.00) | +0.20 (z=+0.96) | +0.003x (z=+0.41) | -0.4t (z=-0.12) | -0.7 (z=-0.16) | -0.01 | unresolved |
+| 19 | `campus-unlock-every-lane` | #98 · **on** · +0.33% (94.1%) | +0.0pp (z=+0.00) | +0.0pp (z=+0.00) | -0.11 (z=-0.51) | -0.005x (z=-0.62) | +1.2t (z=+0.39) | -3.1 (z=-0.68) | -0.03 | unresolved |
+| 20 | `deterrence-trusts-a-friend` | #489 · **on** · -0.03% (45.0%) | -6.2pp (z=-1.00) | -3.1pp (z=-0.44) | -0.20 (z=-0.96) | +0.002x (z=+0.32) | -3.2t (z=-1.06) | -0.4 (z=-0.08) | -0.04 | unresolved |
+| 21 | `napoleon-studies-the-great-captains` | #208 · **on** · +0.20% (89.1%) | -3.1pp (z=-0.50) | -9.4pp (z=-1.35) | -0.20 (z=-0.96) | +0.003x (z=+0.38) | -3.5t (z=-1.17) | +2.8 (z=+0.63) | -0.13 | unresolved |
+| 22 | `builder-before-the-army` | #675 · **on** · -0.18% (16.9%) | +0.0pp (z=+0.00) | +6.2pp (z=+0.89) | +0.14 (z=+0.66) | -0.007x (z=-0.87) | +3.7t (z=+1.23) | -0.1 (z=-0.03) | -0.16 | unresolved |
+| 23 | `napoleon-marches-to-meet-it` | #114 · **on** · +0.31% (93.0%) | +3.1pp (z=+0.50) | -3.1pp (z=-0.44) | +0.27 (z=+1.26) | +0.000x (z=+0.04) | +0.9t (z=+0.29) | -6.1 (z=-1.35) | -0.29 | unresolved |
+| 24 | `peacetime-classical-republic` | #359 · **on** · +0.06% (61.4%) | -6.2pp (z=-1.00) | +0.0pp (z=+0.00) | -0.05 (z=-0.22) | -0.008x (z=-1.10) | -4.5t (z=-1.50) | -4.6 (z=-1.03) | -0.47 | unresolved |
+| 25 | `plaza-serves-the-scientist-3` | #18 · **on** · +0.96% (100.0%) | +6.2pp (z=+1.00) | -3.1pp (z=-0.44) | **+0.42** (z=+2.03) | -0.005x (z=-0.65) | +0.9t (z=+0.30) | -4.8 (z=-1.06) | -0.53 | **INVERSION (strong)** |
+| 26 | `solvency-first-trade-slot` | #225 · **on** · +0.18% (80.7%) | -9.4pp (z=-1.52) | -6.2pp (z=-0.89) | +0.08 (z=+0.37) | +0.000x (z=+0.06) | -4.5t (z=-1.48) | +2.8 (z=+0.62) | -0.68 | unresolved |
+| 27 | `expansion-scales-with-difficulty` | #787 · **on** · -0.35% (4.5%) | **-15.6pp** (z=-2.61) | -3.1pp (z=-0.44) | -0.05 (z=-0.22) | -0.002x (z=-0.31) | -2.7t (z=-0.89) | -1.9 (z=-0.43) | -0.79 | AGREE (strong) |
+| 28 | `napoleon-sallies-from-the-lines` | #169 · **on** · +0.24% (76.9%) | -3.1pp (z=-0.50) | -12.5pp (z=-1.82) | +0.17 (z=+0.81) | -0.007x (z=-0.89) | -4.4t (z=-1.44) | -6.8 (z=-1.53) | -1.00 | **INVERSION (leaning)** |
+| 29 | `napoleon-fortresses-spare-the-army` | #163 · **on** · +0.25% (83.1%) | -9.4pp (z=-1.52) | -9.4pp (z=-1.35) | +0.14 (z=+0.66) | -0.006x (z=-0.74) | -3.8t (z=-1.24) | -6.1 (z=-1.36) | -1.07 | **INVERSION (leaning)** |
+| 30 | `first-granary-reserve` | #515 · **on** · -0.04% (42.0%) | -6.2pp (z=-1.00) | -9.4pp (z=-1.35) | +0.39 (z=+1.87) | -0.004x (z=-0.51) | -3.5t (z=-1.13) | -2.5 (z=-0.55) | -1.18 | AGREE (leaning) |
+| 31 | `early-settler-floor` | #280 · **on** · +0.13% (69.0%) | **-12.5pp** (z=-2.05) | **-15.6pp** (z=-2.31) | +0.20 (z=+0.96) | +0.000x (z=+0.06) | **-6.4t** (z=-2.16) | +3.6 (z=+0.80) | -1.31 | **INVERSION (strong)** |
+
+### Key Takeaways from the Stage B $H_{32}$ Sweep
+
+1. **Top Prince-vs-Deity inversions & cull candidates (next batch for single-gene paired confirmation):**
+   - **`early-settler-floor`** (#31/31, Prince #280 `+0.13%`, **INVERSION strong**): cut `Alive t80` by **`-12.5pp`** (`z=-2.05`, `P=1.7%`), `Alive t100` by **`-15.6pp`** (`51.6%` vs `67.2%`, `z=-2.31`, `P=1.0%`), and `Turn margin` by **`-6.4t`** (`z=-2.16`, `P=1.4%`). Forcing early Settlers ahead of defensive troops gets punished directly by Deity RHAI rushes.
+   - **`expansion-scales-with-difficulty`** (#27/31, Prince #787 `-0.35%`, **AGREE strong**): cut `Alive t80` by **`-15.6pp`** (`65.6%` vs `81.2%`, `z=-2.61`, `P=0.5%`), agreeing with Prince that scaling Settler demand up on Deity backfires.
+   - **`first-granary-reserve`** (#30/31, Prince #515 `-0.04%`, **AGREE leaning**): raised `Cities lost t100` by `+0.39` (`z=+1.87`, `P=3.1%`) and cut `Alive t100` `-9.4pp`.
+   - **`napoleon-fortresses-spare-the-army`** (#29/31, Prince #163 `+0.25%`, **INVERSION leaning**): lowered `Alive t80` `-9.4pp` (`z=-1.52`), `Alive t100` `-9.4pp`, and `t100 Prod` `-6.1` (`z=-1.36`) by cutting `mil_per_city` at peace once walls go up.
+   - **`napoleon-sallies-from-the-lines`** (#28/31, Prince #169 `+0.24%`, **INVERSION leaning**): lowered `Alive t100` `-12.5pp` (`z=-1.82`, `P=3.6%`), `t100 Prod` `-6.8` (`z=-1.53`), and `Turn margin` `-4.4t` (`z=-1.44`) by relaxing `local_superiority` and `mv_threat` to sally out against Deity combat bonuses.
+   - **`plaza-serves-the-scientist-3`** (#25/31, Prince #18 `+0.96%`, **INVERSION strong**): raised `Cities lost t100` by **`+0.42`** (`z=+2.03`), highlighting early Government Plaza greed as a Deity risk worth paired follow-up.
+2. **Strong Deity-validated economic anchors:**
+   - **`trade-district-before-the-library`** (#1/31, `comp_z = +2.15`, **AGREE strong**): boosted `Alive t100` by **`+18.8pp`** (`68.8%` vs `50.0%`, `z=+2.83`), cut `Cities lost t100` by **`-0.52`** (`z=-2.53`), and lifted `Score ratio` `+0.016x` (`z=+2.23`) and `Turn margin` `+7.2t` (`z=+2.44`) — early Gold & Trade Routes fund emergency defense far better than a Library.
+   - **`builders-work-through-raiders`** (#2/31, `comp_z = +1.34`, **AGREE leaning**): lifted `t100 Prod` by **`+14.8`** (`38.2` vs `23.5`, `z=+3.56`, `P=100.0%`) alongside `+9.4pp` survival at both t80 and t100.
