@@ -2363,7 +2363,8 @@ end;
 -- rival's strategy cannot leak into play.
 -- CIVVIS AI fix (`AiFixSeats`) keeps each seat's plan in a property of the
 -- player (`CivvisRivalsHistory1`, newest first, "61:MOON/-,1:OPEN/-",
--- rivals/CivvisRivals.lua) and says the last turn the game asked it for one.
+-- rivals/CivvisRivals.lua) and says the last turn the game asked it for one;
+-- a trial build (`AiFixTrial`) does the same under names of its own.
 -- A bare global: the main chunk is at its local ceiling.
 CivvisRivalAi = function(turn)
 	if type(turn) ~= "number" or turn % 5 ~= 0 then return nil; end
@@ -2371,13 +2372,14 @@ CivvisRivalAi = function(turn)
 		return ExposedMembers and ExposedMembers.RST and ExposedMembers.RST.Data or nil;
 	end, nil);
 	if type(data) ~= "table" and type(cfg.AiFixSeats) == "string" and cfg.AiFixSeats ~= "" then
+		local own = cfg.AiFixTrial and "CivvisTrialRivals" or "CivvisRivals";
 		local answered = try(function()
-			local _, turnAsked = ExposedMembers.CivvisRivalsStatus();
+			local _, turnAsked = ExposedMembers[own .. "Status"]();
 			return turnAsked;
 		end, nil);
 		data = {};
 		for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
-			local history = try(function() return Players[id]:GetProperty("CivvisRivalsHistory1"); end, nil);
+			local history = try(function() return Players[id]:GetProperty(own .. "History1"); end, nil);
 			local stage = type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
 			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered }; end
 		end

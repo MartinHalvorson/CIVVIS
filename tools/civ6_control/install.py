@@ -1294,7 +1294,7 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     if rivals and person_facing(config):
         raise SystemExit("RivalMods is for an unattended run's install, not a game a person plays")
     # Our own mod is built or subscribed, not fetched: `own` below installs it.
-    rivals = [name for name in rivals if name != rival_mods.OWN_NAME]
+    rivals = [name for name in rivals if name not in (rival_mods.OWN_NAME, rival_mods.TRIAL_NAME)]
     trial = "levers" if config.get("AiFixLevers") else bool(config.get("AiFixTrial"))
     own = bool(config.get("AiFixSeats")) and not trial
     if (own or trial) and person_facing(config):
