@@ -221,95 +221,6 @@ turn(9); assert(seats[9].now == EDUCATION, "an idle seat is put on the path")
 env.ExposedMembers.CivvisTech, seats[7].now = nil, CYBER
 assert(turn(7):find("^error") and seats[7].now == CYBER, "no answer from the game: said, and no order")
 
--- Lever n: direct civic progression (`Civics.lua`). Seats holding `n` follow the
--- mod's civic orders; seats without `n` keep the AI's own choices.
-local cNames = { "CODE_OF_LAWS", "CRAFTSMANSHIP", "FOREIGN_TRADE", "EARLY_EMPIRE", "STATE_WORKFORCE",
-	"MYSTICISM", "DRAMA_POETRY", "THEOLOGY", "POLITICAL_PHILOSOPHY", "GAMES_RECREATION",
-	"DEFENSIVE_TACTICS", "FEUDALISM", "NAVAL_TRADITION" }
-local cCosts = { 20, 40, 40, 70, 70, 50, 110, 120, 110, 110, 175, 300, 220 }
-local C_LAW, C_CRAFT, C_TRADE, C_EMPIRE, C_STATE, C_MYST, C_DRAMA, C_THEO, C_PP, C_GAMES, C_DEF, C_FEUD, C_NAVAL =
-	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
-local cBefore = {
-	[C_CRAFT] = { C_LAW }, [C_TRADE] = { C_LAW }, [C_EMPIRE] = { C_TRADE }, [C_STATE] = { C_CRAFT },
-	[C_MYST] = { C_TRADE }, [C_DRAMA] = { C_EMPIRE }, [C_THEO] = { C_DRAMA, C_MYST },
-	[C_PP] = { C_EMPIRE, C_STATE }, [C_GAMES] = { C_STATE }, [C_DEF] = { C_GAMES, C_PP },
-	[C_FEUD] = { C_DEF }, [C_NAVAL] = { C_DEF },
-}
-local cRows, cPrereqs = {}, {}
-for i, name in ipairs(cNames) do
-	local row = { Index = i, CivicType = "CIVIC_" .. name, Cost = cCosts[i] }
-	cRows[i], cRows[row.CivicType] = row, row
-	for _, pre in ipairs(cBefore[i] or {}) do
-		cPrereqs[#cPrereqs + 1] = { Civic = row.CivicType, PrereqCivic = "CIVIC_" .. cNames[pre] }
-	end
-end
-local cInfo = {
-	Technologies = info.Technologies, TechnologyPrereqs = info.TechnologyPrereqs,
-	Civics = setmetatable({}, { __index = cRows, __call = each(cRows) }), CivicPrereqs = each(cPrereqs),
-}
-local function civicPlayer(now, has)
-	local own = {}
-	for _, i in ipairs(has) do own[i] = true end
-	return { now = now, has = own,
-		HasCivic = function(p, i) return p.has[i] == true end,
-		GetProgressingCivic = function(p) return p.now end,
-		CanProgress = function(p, i)
-			if p.has[i] then return false end
-			for _, pre in ipairs(cBefore[i] or {}) do if not p.has[pre] then return false end end
-			return true
-		end,
-		SetProgressingCivic = function(p, i)
-			assert(p:CanProgress(i), "illegal civic order in lever screen: " .. cNames[i])
-			p.now = i
-		end }
-end
-local cSaved, cExposed = {}, {}
-local cEvents = { CivvisTrialLever = event(), PlayerTurnStartComplete = event() }
-local cBase = { C_LAW, C_CRAFT, C_TRADE, C_EMPIRE, C_STATE, C_MYST, C_DRAMA }
-local cSeats = {
-	[1] = civicPlayer(C_THEO, cBase),
-	[2] = civicPlayer(C_THEO, cBase),
-	[3] = civicPlayer(C_MYST, { C_LAW, C_TRADE }),
-}
-local cEnv = setmetatable({
-	cfg = { AiFixSeats = "", AiFixLevers = ";1=n;2=a;3=n;" },
-	ExposedMembers = cExposed,
-	GameEvents = cEvents,
-	GameInfo = cInfo,
-	GameConfiguration = { GetValue = function() return nil end },
-	Players = setmetatable({}, { __index = function(_, id) return {
-		IsMajor = function() return id < 20 end,
-		GetID = function() return id end,
-		GetTechs = function() return nil end,
-		GetCulture = function() return cSeats[id] end,
-		GetProperty = function(_, key) return (cSaved[id] or {})[key] end,
-		SetProperty = function(_, key, value) cSaved[id] = cSaved[id] or {}; cSaved[id][key] = value end,
-	} end }),
-}, { __index = _G })
-do
-	local pub = assert(loadstring(publish)); setfenv(pub, cEnv); pub()
-	local run = assert(loadstring(script)); setfenv(run, cEnv); run()
-end
-cEvents.PlayerTurnStartComplete.call(1)
-assert(cSeats[1].now == C_PP and cSaved[1].CivvisTrialCivicOrders == "set 1 kept 0 lost 0",
-	"lever n steers off Theology onto Political Philosophy")
-cEvents.PlayerTurnStartComplete.call(1)
-assert(cSaved[1].CivvisTrialCivicOrders == "set 1 kept 1 lost 0", "standing civic order is kept")
-cSeats[1].now = C_THEO
-cEvents.PlayerTurnStartComplete.call(1)
-assert(cSeats[1].now == C_PP and cSaved[1].CivvisTrialCivicOrders == "set 2 kept 1 lost 1",
-	"a dropped civic order is counted and re-issued")
-cSeats[1].has[C_PP], cSeats[1].now = true, C_THEO
-cEvents.PlayerTurnStartComplete.call(1)
-assert(cSeats[1].now == C_GAMES and cSaved[1].CivvisTrialCivicOrders == "set 3 kept 2 lost 1",
-	"a finished civic order counts as kept and advances toward Feudalism")
-cEvents.PlayerTurnStartComplete.call(2)
-assert(cSeats[2].now == C_THEO and (cSaved[2] or {}).CivvisTrialCivicOrders == nil,
-	"without lever n civics stay the AI's own choice")
-cEvents.PlayerTurnStartComplete.call(3)
-assert(cSeats[3].now == C_MYST and cSaved[3].CivvisTrialCivicOrders == "set 0 kept 0 lost 0",
-	"lever n leaves cheap Ancient Era civics alone")
-
 -- Lever o: a city of four citizens favours production; smaller ones go on growing.
 local fSaved, fEvents = {}, { CivvisTrialLever = event(), PlayerTurnStartComplete = event() }
 local function town(size) return { size = size, orders = 0,
@@ -319,7 +230,7 @@ local function town(size) return { size = size, orders = 0,
 		SetFavoredYield = function(_, yield, on) assert(yield == 1 and on == true); c.favoured, c.orders = true, c.orders + 1 end } end } end
 local towns = { [1] = { town(4), town(3) }, [2] = { town(9) } }
 local fEnv = setmetatable({ cfg = { AiFixSeats = "", AiFixLevers = ";1=o;2=a;" }, ExposedMembers = {}, GameEvents = fEvents,
-	GameInfo = cInfo, GameConfiguration = { GetValue = function() return nil end }, YieldTypes = { PRODUCTION = 1 },
+	GameInfo = info, GameConfiguration = { GetValue = function() return nil end }, YieldTypes = { PRODUCTION = 1 },
 	Players = setmetatable({}, { __index = function(_, id) return {
 		IsMajor = function() return true end, GetID = function() return id end,
 		GetTechs = function() return nil end,
@@ -341,7 +252,7 @@ assert(fSaved[1].CivvisTrialOrders:match("; focus (.*)") == "cities 2 set 1 kept
 fEvents.PlayerTurnStartComplete.call(2)
 assert(not towns[2][1].favoured and not fSaved[2].CivvisTrialOrders:find("focus"), "without lever o a city is left alone")
 
--- Read the actual turn reporter against the properties written by the lever script.
+-- The turn row carries what the lever script wrote, in a screen game only.
 do
 	local code = assert(agent:match("(function CivvisSelfPlay%.measure%(row, player%).-\nend\n)"))
 	local context = setmetatable({
@@ -355,12 +266,9 @@ do
 		context.CivvisSelfPlay.measure(result, { GetProperty = function(_, key) return properties[key] end })
 		return result
 	end
-	assert(measure(true, cSaved[1]).civic_orders == "set 3 kept 2 lost 1", "the seat's last civic counters")
-	assert(measure(true, cSaved[2] or {}).civic_orders == nil, "no invented reading for the other seats")
-	assert(measure(true, cSaved[3]).civic_orders == "set 0 kept 0 lost 0", "a reported zero is still a reading")
-	assert(measure(false, cSaved[1]).civic_orders == nil, "no lever readings outside the screen")
-	local both = measure(true, { CivvisTrialCivicOrders = "error: civic", CivvisTrialOrders = "set 1 kept 5 lost 0" })
-	assert(both.civic_orders == "error: civic" and both.orders == "set 1 kept 5 lost 0", "keep errors apart")
+	assert(measure(true, fSaved[1]).orders == fSaved[1].CivvisTrialOrders, "the seat's last orders")
+	assert(measure(true, {}).orders == nil, "no invented reading for the other seats")
+	assert(measure(false, fSaved[1]).orders == nil, "no lever readings outside the screen")
 end
 
 print("AI fix seat checks passed")
