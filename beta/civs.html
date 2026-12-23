@@ -1570,7 +1570,6 @@
             const src = (b.religion && Object.keys(b.religion).length) ? b.religion : (b.city2 || {});
             return s + Object.values(src).reduce((w, t) => w + t[1], 0);
           }, 0);
-          out.batches = kept.length;
           out.from = kept.length ? kept.map((b) => b.from).sort()[0] : null;
           out.to = kept.length ? kept.map((b) => b.to).sort().slice(-1)[0] : null;
           return out;
@@ -2279,7 +2278,7 @@
         const [one, many] = what();
         const span = c.from && c.to ? " \u00b7 " + days(c) : "";
         document.getElementById("civ-counted").textContent = pick.games === "self"
-          ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(c.batches, "batch", "batches") + span + " \u00b7 par 16.7%, one seat in six"
+          ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " \u00b7 par 16.7%, one seat in six"
           : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span
             + (ALLOWED[pick.diplo] ? " \u00b7 " + ALLOWED[pick.diplo] : "")
             + " \u00b7 CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
@@ -2470,7 +2469,7 @@
       }
       addCivSearch(card, rows, listBox, more, TOP);
       card.querySelector("[data-rank-note]").textContent = plural(selfCivs.seats, "seat", "seats") + " in "
-        + plural(selfCivs.batches, "batch", "batches") + (selfCivs.from && selfCivs.to ? ", " + days(selfCivs) : "")
+        + plural(Math.round(selfCivs.seats / 6), "game", "games") + " sampled" + (selfCivs.from && selfCivs.to ? ", " + days(selfCivs) : "")
         + ". One seat in six wins, so a civ\u2019s par is 16.7%.";
       card.hidden = false;
     }

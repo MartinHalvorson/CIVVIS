@@ -405,6 +405,22 @@ impl AdvancedAi {
             if !g.can_produce(pid, cid, &item) {
                 continue;
             }
+            // Do not train a paid deterrent into a bankruptcy drain that
+            // `bankruptcy-exits-the-drain` will immediately disband.
+            let discount = g.policy_effect(pid, "unit_maintenance_discount");
+            let surcharge = g.policy_effect(pid, "unit_maintenance_surcharge");
+            let base_upkeep = g
+                .rules
+                .units
+                .get(Name::new(&unit))
+                .map_or(0.0, |spec| spec.maintenance);
+            let net_upkeep = (base_upkeep - discount).max(0.0) + surcharge;
+            if net_upkeep > 0.0
+                && (self.drained(g, pid)
+                    || (g.players[pid].gold_per_turn < 0.0 && g.players[pid].gold < 40.0))
+            {
+                continue;
+            }
             let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
                 g.item_cost_for_city(pid, cid, &item) / g.city_yields(cid).production.max(0.5)
             });

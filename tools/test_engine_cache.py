@@ -365,11 +365,12 @@ class ThePublishScriptCallsIt(Fixture):
 
     def lines(self) -> str:
         text = PUBLISH.read_text(encoding="utf-8")
-        start = text.index("engine_build=(cargo rustc --lib\n")
+        named = text.index("engine_build=(cargo rustc --lib\n")
+        start = text.index('raw_wasm="${CARGO_TARGET_DIR:-$engine_tree/target}', named)
         end = text.index('[ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }\n', start)
-        return text[start:end]
+        return text[named:text.index("\n\n", named) + 1] + text[start:end]
 
-    def publish(self, *, cache: bool, pinned: bool = True, inline: bool = True):
+    def publish(self, *, cache: bool, pinned: bool = True, inline: bool = True, guide: str = ""):
         self.script("cargo", f'''#!/bin/sh
 [ "$1" = "-V" ] && {{ echo "cargo 1.99.1"; exit 0; }}
 echo run >> "{self.count}"
@@ -386,6 +387,7 @@ commit_time="2026-12-14T04:20:24Z"
 commit_ref="{self.commit if pinned else ''}"
 engine_cache="{self.scratch / 'engines' if cache else ''}"
 inline_args=({'-C "llvm-args=-inline-threshold=3000" -C "llvm-args=-inline-instr-cost=60"' if inline else ''})
+guide_args=({guide})
 {self.lines()}
 [ -f "$raw_wasm" ] || exit 9
 echo "USE $raw_wasm"
@@ -420,6 +422,23 @@ echo "USE $raw_wasm"
         self.assertEqual(self.publish(cache=True, pinned=False).stdout, f"USE {raw}\n")
         self.assertEqual(self.builds(), 3)
 
+    def test_a_record_of_a_game_is_added_to_the_command_and_not_to_the_name(self):
+        """An engine tested on /test and promoted the next day is that
+        engine, whatever record of a game has been made in between."""
+        guide = '"-Cprofile-use=/a place/engine.profdata" "-Cllvm-args=-inline-savings-multiplier=1"'
+        added = ["-Cprofile-use=/a place/engine.profdata", "-Cllvm-args=-inline-savings-multiplier=1"]
+        self.assertEqual(self.publish(cache=True, guide=guide).returncode, 0)
+        words = (self.scratch / "words").read_text().splitlines()
+        self.assertEqual(words[-3:], ["llvm-args=-inline-instr-cost=60", *added])
+        for other in ("", guide.replace("a place", "another place")):
+            taken = self.publish(cache=True, guide=other)
+            self.assertEqual(taken.returncode, 0, taken.stderr)
+            self.assertIn("was built before", taken.stderr)
+        self.assertEqual(self.builds(), 1)
+        self.assertEqual(self.publish(cache=False, guide=guide).returncode, 0)
+        self.assertEqual(self.builds(), 2)
+        self.assertEqual((self.scratch / "words").read_text().splitlines(), words)
+
     def test_the_pruned_tree_is_what_is_kept_under_its_own_name(self):
         self.assertEqual(self.publish(cache=True).returncode, 0)
         self.write({"src/genes.rs": "pub const ON: bool = false;\n"})          # as the prune leaves a gene
@@ -442,7 +461,7 @@ echo "USE $raw_wasm"
         text = self.lines()
         script = f'''set -euo pipefail
 repo_root="{ROOT}"; engine_tree="{self.tree}"; commit="{self.commit}"; commit_time="t"; commit_ref="{self.commit}"
-engine_cache="{self.scratch / 'engines'}"; inline_args=()
+engine_cache="{self.scratch / 'engines'}"; inline_args=(); guide_args=()
 {text}
 echo "WENT ON"
 '''
@@ -456,7 +475,7 @@ echo "WENT ON"
         text = PUBLISH.read_text(encoding="utf-8")
         self.assertIn('    --engine-cache) engine_cache="${2:?--engine-cache needs a directory}"; shift 2 ;;\n', text)
         self.assertEqual(text.count("cargo rustc"), 1)                         # one command, for both ways of building
-        self.assertEqual(text.count('"${engine_build[@]}"'), 2)
+        self.assertEqual(text.count('"${engine_build[@]}"'), 3)                # and one that makes a record of a game
         # The key reads the tree as the compiler will: after the genes are pruned.
         self.assertLess(text.index('python3 "$repo_root/tools/wasm_gene_prune.py" "$engine_tree"'),
                         text.index('python3 "$repo_root/tools/engine_cache.py" --tree "$engine_tree" --commit "$commit"'))
@@ -496,7 +515,7 @@ class ThePublishJobCarriesIt(unittest.TestCase):
     def test_the_lanes_are_resolved_before_any_engine_is_looked_for(self):
         job = self.job()
         self.assertLess(job.index("      - name: Resolve the two lanes\n"), job.index("        id: engine-stable\n"))
-        self.assertEqual(job.count("actions/cache/restore@v4"), 2)
+        self.assertEqual(job.count("actions/cache/restore@v4"), 3)            # the third is the record of a game
         self.assertEqual(job.count("actions/cache/save@v4"), 2)
         self.assertEqual(job.count("--engine-cache"), 2)
 
