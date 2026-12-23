@@ -11394,10 +11394,19 @@ impl AdvancedAi {
     /// and 132. With this chair (40 paired seeds) the chair loses 0.18
     /// Settlers and 2.5 Builders, and our seat makes 61 and 136.
     ///
+    /// It also wants Religious Settlements first (2026-12-23), as RHAI does:
+    /// its rows give that belief the top weight in every strategy. Our seat
+    /// asks for it first too, and in 97 of 103 live Deity games of
+    /// 2026-12-11..22 had to settle for another. The anchor asks for Divine
+    /// Spark first, so against it our seat took Religious Settlements, and
+    /// its free Settler, in 57 of 60 simulated games. Against this chair it
+    /// does in 5 of 60.
+    ///
     /// [`Self::legacy`] itself is untouched: it is the Elo anchor
     /// (`advanced_v1_plays_the_same_game_it_always_did`).
     pub fn oldguard_rival_chair() -> AdvancedAi {
         let mut ai = Self::legacy();
+        ai.enable_expansion_pantheon();
         ai.base.barbarian_tactics = true;
         ai.base.adjacent_camp_clear = true;
         ai.base.precise_evacuation = true;
