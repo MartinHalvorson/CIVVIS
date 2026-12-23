@@ -125,6 +125,119 @@ fn the_threatened_city_and_a_full_empire_keep_their_queues() {
     );
 }
 
+fn quote(game: &mut Game, cid: u32, item: Item, turns: f64) {
+    Arc::make_mut(&mut game.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&item),
+            crate::game::HostMenuEntry {
+                cost: None,
+                turns: Some(turns),
+            },
+        );
+}
+
+fn guard() -> Item {
+    Item::Unit {
+        unit: crate::name!("warrior"),
+    }
+}
+
+fn exposed_city() -> (Game, AdvancedAi, u32, StrategicPlan, u32) {
+    let (mut game, mut ai, cid, plan) = idle_capital_with_banked_settler(27.0);
+    assert_ne!(plan.threatened_city, Some(cid));
+    game.record_contact(0, 1);
+    game.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    let soldier = game.spawn_unit("warrior", 1, crate::hex::offset_to_axial(7, 8));
+    ai.enable_banked_settler_resumes();
+    (game, ai, cid, plan, soldier)
+}
+
+#[test]
+fn a_front_line_city_keeps_its_settler_work_until_the_enemy_leaves() {
+    let (mut game, mut ai, cid, plan, soldier) = exposed_city();
+    quote(&mut game, cid, settler(), 7.0);
+    quote(&mut game, cid, guard(), 2.0);
+    let mut without_limit = game.clone();
+    ai.claim_banked_settler(&mut without_limit, 0, &plan);
+    assert_eq!(head(&without_limit, cid), Some(settler()));
+
+    ai.enable_no_city_limit();
+    ai.run_idle_queue_claims(&mut game, 0, &plan);
+    assert_eq!(head(&game, cid), Some(guard()));
+    assert_eq!(AdvancedAi::banked_settler_work(&game, cid), 27.0);
+
+    game.remove_unit(soldier);
+    game.cities.get_mut(&cid).unwrap().queue.clear();
+    assert!(game.is_at_war(0, 1));
+    ai.claim_banked_settler(&mut game, 0, &plan);
+    assert_eq!(head(&game, cid), Some(settler()));
+}
+
+#[test]
+fn a_walled_city_resumes_unless_a_second_attacker_closes() {
+    let (mut game, mut ai, cid, plan, _) = exposed_city();
+    ai.enable_no_city_limit();
+    game.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    quote(&mut game, cid, settler(), 4.0);
+    quote(&mut game, cid, guard(), 2.0);
+    let mut lone = game.clone();
+    ai.claim_banked_settler(&mut lone, 0, &plan);
+    assert_eq!(head(&lone, cid), Some(settler()));
+    game.spawn_unit("warrior", 1, crate::hex::offset_to_axial(6, 8));
+    ai.claim_banked_settler(&mut game, 0, &plan);
+    assert_eq!(head(&game, cid), Some(guard()));
+}
+
+#[test]
+fn retain_the_restart_without_a_known_shorter_defense() {
+    let (game, mut ai, cid, plan, _) = exposed_city();
+    ai.enable_no_city_limit();
+    for (work, defense) in [
+        (None, None),
+        (Some(7.0), None),
+        (Some(7.0), Some(0.0)),
+        (Some(f64::INFINITY), Some(1.0)),
+        (Some(7.0), Some(3.0)),
+        (Some(2.0), Some(2.0)),
+        (Some(1.0), Some(2.0)),
+    ] {
+        let mut control = game.clone();
+        if let Some(t) = work {
+            quote(&mut control, cid, settler(), t);
+        }
+        if let Some(t) = defense {
+            quote(&mut control, cid, guard(), t);
+        }
+        ai.claim_banked_settler(&mut control, 0, &plan);
+        assert_eq!(
+            head(&control, cid),
+            Some(settler()),
+            "{work:?}, {defense:?}"
+        );
+    }
+}
+
+#[test]
+fn matching_two_turn_walls_use_the_existing_defense_choice() {
+    let (mut game, mut ai, cid, plan, _) = exposed_city();
+    ai.enable_no_city_limit();
+    let walls = Item::Building {
+        building: crate::name!("walls"),
+    };
+    game.players[0].techs.insert(crate::name!("masonry"));
+    quote(&mut game, cid, settler(), 4.0);
+    quote(&mut game, cid, guard(), 2.0);
+    quote(&mut game, cid, walls.clone(), 2.0);
+    ai.claim_banked_settler(&mut game, 0, &plan);
+    assert_eq!(head(&game, cid), Some(walls));
+}
+
 #[test]
 fn in_the_claim_chain_the_banked_settler_goes_first() {
     let (mut game, mut ai, cid, plan) = idle_capital_with_banked_settler(10.0);

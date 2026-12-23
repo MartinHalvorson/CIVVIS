@@ -612,6 +612,19 @@
   .perf-hbars-fill.is-now { background: var(--gold); }
   .perf-hbars-fill.is-third { background: var(--series-3); }
   .perf-hbars-value { color: #fff; font-weight: 700; text-align: right; white-space: nowrap; }
+  /* The fastest game solid, and the median game faded behind it. */
+  .perf-hbars-track.has-median { position: relative; }
+  .perf-hbars-track.has-median .perf-hbars-fill { position: absolute; left: 0; top: 0; }
+  .perf-hbars-fill.is-median { opacity: 0.38; }
+  .perf-hbars-value small { display: inline-block; min-width: 96px; color: var(--muted); font-size: inherit; font-weight: 400; }
+  .perf-keys i.is-faded { width: 22px; height: 10px; border-radius: 2px; background: linear-gradient(90deg, var(--muted) 50%, color-mix(in srgb, var(--muted) 38%, transparent) 50%); }
+  /* On a phone the names left the bars eight pixels: each stands over its own. */
+  @media (max-width: 560px) {
+    .perf-hbars { grid-template-columns: minmax(0, 1fr) max-content; row-gap: 2px; }
+    .perf-hbars-name { grid-column: 1 / -1; }
+    .perf-hbars-name:not(:first-child) { margin-top: 6px; }
+    .perf-hbars-value small { min-width: 88px; }
+  }
   .perf-headless-table td small { display: block; max-width: 230px; margin-left: auto; color: var(--faint); font-size: 11.5px; font-weight: 400; line-height: 1.4; white-space: normal; }
   .perf-headless-table td b { color: #fff; font-size: 14px; }
   .perf-headless-table td:first-child { white-space: normal; min-width: 150px; max-width: 280px; }
@@ -1707,7 +1720,7 @@
         <p class="rank-sub">The simulator with no screen to draw. Latency is one game, from launching the program to its ending. Throughput is the games a second with a game on every core.</p>
         <div class="perf-tiles perf-headless-tiles" id="perf-headless-tiles"></div>
         <div class="res-kind" id="perf-headless-latency" hidden>
-          <h3 class="res-kind-title">Latency: the fastest game, in seconds</h3>
+          <h3 class="res-kind-title">Latency: one game, in seconds</h3>
           <p class="rank-sub" id="perf-headless-behind" hidden></p>
           <ul class="perf-keys" id="perf-headless-keys"></ul>
           <div class="perf-hbars" id="perf-headless-latency-bars"></div>
@@ -1735,7 +1748,7 @@
           <summary>How it is counted</summary>
           <div class="rank-note">
             <p>
-              A latency is the fastest of twelve games, each a program of its own, timed from its launch to its exit; the median is in the table.
+              A latency is timed from the program&#8217;s launch to its exit, over twelve games one after another, each a program of its own. The fastest is also the luckiest: a game won early is a short one.
               A seat at a time is the game as the tournament plays it, on one thread. Every seat at once is the fast self-play mode: the seats plan a turn together, a thread each, which is another game under the same rules.
               Throughput is the games-per-minute test: a worker on every core playing one game after another, counted over the minutes after a cold first one. For the standard game it is that or the self-play tournament&#8217;s best full hour, whichever is more.
             </p>
@@ -3193,13 +3206,16 @@
       if (standard.throughput && Number(standard.throughput.games_per_second) > 0 && !(most && most.key === standard.key)) {
         tile("Every core", perSecond(standard.throughput.games_per_second), text(standard.name) + ", " + fmt(standard.throughput.workers) + " workers", aDay(standard.throughput.games_per_second) + " · " + day(standard.throughput.taken));
       }
-      const bar = (into, name, share, cls, value, title) => {
-        const track = el("div", "perf-hbars-track");
-        const fill = el("span", "perf-hbars-fill" + (cls ? " " + cls : ""));
-        fill.style.width = (100 * Math.max(0, Math.min(1, share))).toFixed(2) + "%";
-        track.append(fill);
+      const bar = (into, name, share, cls, value, title, median) => {
+        const track = el("div", "perf-hbars-track" + (median ? " has-median" : "")), said = el("span", "perf-hbars-value", value);
+        for (const [part, own] of [...(median ? [[median.share, " is-median"]] : []), [share, ""]]) {
+          const fill = el("span", "perf-hbars-fill" + (cls ? " " + cls : "") + own);
+          fill.style.width = (100 * Math.max(0, Math.min(1, part))).toFixed(2) + "%";
+          track.append(fill);
+        }
+        if (median) said.append(el("small", "", " median " + median.value));
         track.title = title;
-        into.append(el("span", "perf-hbars-name", name), track, el("span", "perf-hbars-value", value));
+        into.append(el("span", "perf-hbars-name", name), track, said);
       };
       const laps = [];
       for (const r of played) for (const [mode, , short, cls] of WAYS) {
@@ -3213,14 +3229,23 @@
           item.append(el("i", "is-block" + (cls ? " " + cls : "")), name);
           keys.append(item);
         }
-        const longest = Math.max(...laps.map((l) => l.cell.seconds));
+        // The fastest of twelve games is a lucky one, a duel won on turn 78:
+        // the median is what a game takes, and the bar has both.
+        const faded = el("li"), of = new Set(laps.map((l) => l.cell.games));
+        faded.append(el("i", "is-faded"), "Solid: the fastest" + (of.size === 1 ? " of " + fmt([...of][0]) + " games" : " game") + ". Faded: the median");
+        keys.append(faded);
+        const longest = Math.max(...laps.map((l) => Math.max(l.cell.seconds, l.cell.median)));
         const into = document.getElementById("perf-headless-latency-bars");
-        for (const l of laps) bar(into, l.name, l.cell.seconds / longest, l.cls, lap(l.cell.seconds), "The fastest of " + fmt(l.cell.games) + " games, " + ended(l.cell) + "; the median took " + lap(l.cell.median));
+        for (const l of laps) bar(into, l.name, l.cell.seconds / longest, l.cls, lap(l.cell.seconds), "The fastest of " + fmt(l.cell.games) + " games, " + ended(l.cell) + "; the median took " + lap(l.cell.median),
+          { share: l.cell.median / longest, value: lap(l.cell.median) });
         // The latencies are timed by hand and the throughput every six hours,
         // so the page says how far the simulator has moved between the two.
+        // And how far one game has come since it was first timed.
         const behind = bare.behind && bare.behind.times ? bare.behind : null, said = document.getElementById("perf-headless-behind");
-        if (behind) said.textContent = "Last timed " + day(behind.taken) + ". Throughput is up " + text(behind.times) + " since, so a game today should be faster than this.";
-        said.hidden = !behind;
+        const first = bare.first && bare.first.times ? bare.first : null, now = standard.latency.sequential;
+        if (first && now) said.append(el("b", "perf-says", "The median " + text(standard.name) + " game is " + text(first.times) + " as fast as on " + day(first.taken) + (first.a_turn ? ", a turn " + text(first.a_turn) : "") + "."), " It took " + lap(first.median) + " then and " + lap(now.median) + " on " + day(now.taken) + ". ");
+        if (behind) said.append("Last timed " + day(behind.taken) + ". Throughput is up " + text(behind.times) + " since, so a game today should be faster than this.");
+        said.hidden = !behind && !(first && now);
         document.getElementById("perf-headless-latency").hidden = false;
       }
       const rates = played.filter((r) => r.throughput && Number(r.throughput.games_per_second) > 0)
@@ -3273,8 +3298,10 @@
           : figure(null));
         table.append(tr);
       }
-      const box = (quick && quick.machine) || (most && most.machine) || "";
-      document.getElementById("perf-headless-note").textContent = (box ? "Run on one " + box + ". " : "")
+      // The latencies and the every-core runs need not be of one machine.
+      const boxes = (cells) => [...new Set(cells.filter((c) => c && c.machine).map((c) => text(c.machine)))].join(" and one ");
+      const alone = boxes(laps.map((l) => l.cell)), crowd = boxes(rates.map((r) => r.run));
+      document.getElementById("perf-headless-note").textContent = (alone && crowd && alone !== crowd ? "Latency was timed on one " + alone + ", throughput on one " + crowd + ". " : alone || crowd ? "Run on one " + (alone || crowd) + ". " : "")
         + "A figure is its game’s record among the runs, with the day and the build it was set on in the table.";
       document.getElementById("perf-headless").hidden = false;
     }
@@ -3570,7 +3597,15 @@
         document.getElementById("perf-control-lately").hidden = !points.some(lately);
         for (const run of runs) {
           const held = run.filter(lately);
-          if (held.length < 2) continue;
+          if (!held.length) continue;
+          // One day alone is a dot, as it is in the days' line: the newest
+          // stood five days from the last, and its label at nothing.
+          if (held.length < 2) {
+            const dot = svg("circle", { class: "perf-lately", cx: x(held[0]), cy: y(lately(held[0])), r: 3 });
+            dot.style.fill = "var(--series-3)";
+            root.append(dot);
+            continue;
+          }
           const trend = svg("path", { class: "perf-lately", d: "M" + held.map((d) => x(d).toFixed(1) + "," + y(lately(d)).toFixed(1)).join("L"),
             fill: "none", "stroke-width": 2.6, "stroke-linejoin": "round", "stroke-linecap": "round" });
           trend.style.stroke = "var(--series-3)";
