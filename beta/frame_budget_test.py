@@ -1846,7 +1846,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
 
     def test_wave11_webgl_shader_gating_aniso_cap_and_instance_subdata(self):
         app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
-        fs = app_src[app_src.index("const PLANET_GPU_MAP_GROUND_FS ="):app_src.index("const PLANET_GPU_MAP_OCEAN_VS =")]
+        shaders = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        fs = shaders[shaders.index("const PLANET_GPU_MAP_GROUND_FS ="):shaders.index("const PLANET_GPU_MAP_OCEAN_VS =")]
         self.assertIn("if (uInk > .5)", fs)
         self.assertIn("dFdx(markUv)", fs)
         self.assertIn("if (vMarkSlot.z > 0.)", fs)

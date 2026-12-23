@@ -741,9 +741,9 @@ assert.deepEqual([...live], [map.lines]);
 """)
 
     def test_zoomed_in_only_the_squares_on_the_stage_are_kept_and_the_shader_finds_them(self):
-        look = between(APP, "vec4 closeInk(vec3 n) {", "float texels = ")
+        look = between(PALETTE, "vec4 closeInk(vec3 n) {", "float texels = ")
         faces = re.sub(r"vec3\(([^()]*)\)", r"[\1]", look[look.index("  if (a.x"):])
-        self.check_js(between(APP, "const PLANET_GPU_CLOSE_SLOT =", "const PLANET_GPU_MAP_GROUND_FS") + """
+        self.check_js(between(PALETTE, "const PLANET_GPU_CLOSE_SLOT =", "const PLANET_GPU_MAP_GROUND_FS") + """
 let clock = 0, asked = null, gpuNeedsSettledPaint = false, cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {}, lean = false;
 const performance = {now: () => clock}, setTimeout = (later, ms) => { asked = {later, ms}; return 1; }, clearTimeout = () => { asked = null; };
 let MAPW = 1500, MAPH = 800, DPR = 1.25; const PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10, PLANET_GPU_MAP_SETTLE_MS = 600, PLANET_GPU_MAP_REBAKE_DRIFT = .02,
@@ -857,7 +857,7 @@ state = {...state, seed: 8}; clock += 1000; map.bake = null; map.maxClose = 256;
     def test_both_stages_of_every_program_give_a_shared_uniform_one_precision(self):
         # The rule of the language that kept the lean globe's overlay from ever
         # linking: the stand-in for WebGL below links whatever it is given.
-        source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_setup.js"))
+        source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app_palette.js", "app.js", "app_setup.js"))
         shaders = dict(re.findall(r"const (\w+_[VF]S) = `(.*?)`", source, re.S))
         kind = lambda type_: "int" if re.match(r"u?int|[iu]vec", type_) else "float"
 
