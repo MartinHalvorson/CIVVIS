@@ -249,16 +249,15 @@ class TheOrderOfThePage(unittest.TestCase):
     def test_a_column_and_its_interval_are_drawn_to_one_scale(self):
         # Until 2026-12-22 the interval was a share of a height 20px less
         # than the column's, so it stood a sixth too low beside it. Both, and
-        # the rate over them, are `share` of the same box.
+        # the par beside them, are `share` of the same box.
         script = PAGE[PAGE.index("const chart = (box, tally, city) => {"):PAGE.index("// A list of win rates, best first")]
         self.assertIn('const share = (rate) => (100 * Math.min(1, rate / top)).toFixed(2) + "%";', script)
         for drawn in ("bar.style.height = b.games ? share(rates[i])", "whisker.style.bottom = share(ci[0]);",
-                      'whisker.style.top = "calc(100% - " + share(ci[1]) + ")";', 'cap.style.bottom = ci ? share(ci[1]) : "0";'):
+                      'whisker.style.top = "calc(100% - " + share(ci[1]) + ")";', "par.style.bottom = share(b.par);"):
             self.assertIn(drawn, script)
-        # The hairline is in the plot, whose padding is over the columns.
-        self.assertEqual(re.findall(r"100% - (\d+)px", script), ["20"])
+        self.assertEqual(re.findall(r"100% - (\d+)px", script), [])
         self.assertIn("padding-top: 20px;", PAGE[PAGE.index(".civ-plot {"):].split("}")[0])
-        for part in (".civ-bar {", ".civ-ci {", ".civ-cap {"):
+        for part in (".civ-bar {", ".civ-ci {", ".civ-cap {", ".civ-par {"):
             self.assertIn("position: absolute;", PAGE[PAGE.index(part):].split("}")[0])
 
     def test_an_edge_inside_its_margin_is_not_said_to_be_one(self):
@@ -1261,11 +1260,16 @@ def made_record() -> dict:
         "build_orders": None, "self_play": None, "civs": None,
         "games": {"fields": ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
                              "cities50", "rival_cities50", "science100", "cities100"],
-                  "first": "2026-11-01", "names": ["Tithe"], "screens": [], "finished": {"8": 2000}, "capital_settlement": {},
+                  "first": "2026-11-01", "names": ["Tithe", "Pilgrimage"], "screens": [], "finished": {"8": 2000}, "capital_settlement": {},
                   "level": 8, "targets": [], "rows": [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1] for i in range(24)]
                   # Wide and won half, narrow and won none; and at turn 50
                   # five cities or two, which won 5 of 20 each.
-                  + [[8, 1, int(i < 10), 10, 15, 30, 0, 0, 0, 60, 5 if i < 5 or i > 24 else 2, 4, 40, 10 if i < 20 else 2] for i in range(40)]},
+                  + [[8, 1, int(i < 10), 10, 15, 30, 0, 0, 0, 60, 5 if i < 5 or i > 24 else 2, 4, 40, 10 if i < 20 else 2] for i in range(40)]
+                  # At Lv 6, a week that won 2 of 20 and the next, which won
+                  # 10 of 20: Sunday 11-15 and Monday 11-16. Pilgrimage was
+                  # picked in the first and Tithe in the second.
+                  + [[6, 1, int(i < 2), 14, 12 if i < 10 else 18, 0, 1, 2 if i < 10 else 0, 0, -1, -1, -1, -1, -1] for i in range(20)]
+                  + [[6, 1, int(i < 10), 15, 18, 0, 1, 1 if 5 <= i < 15 else 0, 0, -1, -1, -1, -1, -1] for i in range(20)]},
         "policy_tech": {"span": 10, "spans": 25, "cards": ["Professional Army of the Long Name", "Raid"], "slots": ["military", "wildcard"],
                         "techs": ["Clear", "Small", "Luck", "Worse"], "tree_places": [2, 3, 4, 5], "tree": 8,
                         "finished": {"8": 2000}, "tables": tables},
@@ -1409,6 +1413,52 @@ class Drawn(unittest.TestCase):
                 [["CIVVIS\u2019s cities at turn 50", "3", "median over 52 games \u00b7 the best rival it had met held 4"],
                  ["Level with the best rival or ahead", "38%", "20 of 52 games held as many cities as the best rival at turn 50, or more"],
                  ["Nine or more cities at turn 100", "50%", "20 of 40 games \u00b7 the median held 6"]])
+
+    def test_a_column_and_a_belief_stand_beside_their_own_weeks_par(self):
+        # Beside every game together (12 of 40, 30%) Tithe's 5 of 10 leads and
+        # Pilgrimage's 2 of 10 trails; Tithe won what its week did, and
+        # Pilgrimage twice what its own did.
+        for width in (1440, 390):
+            self.opened(width)
+            self.press("civ-f-games", "6")
+            told = json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-founders .civ-row')].map((r) => { const t = r.querySelector('.civ-row-track').getBoundingClientRect(),"
+                " p = r.querySelector('.civ-row-par').getBoundingClientRect(), f = r.querySelector('.civ-row-fill').getBoundingClientRect();"
+                " return [r.querySelector('.civ-row-name').textContent, Math.round(20 * f.width / t.width), Math.round(20 * ((p.left + p.right) / 2 - t.left) / t.width), r.dataset.tipText]; }))"))
+            self.assertEqual([row[:3] for row in told], [["Tithe", 20, 20], ["Pilgrimage", 8, 4]])
+            self.assertTrue(told[0][3].endswith(". Par 50% (0.0 points)."), told[0][3])
+            self.assertTrue(told[1][3].endswith(". Par 10.0% (+10.0 points)."), told[1][3])
+            # The second city: turn 12 in ten games of the first week, turn 18
+            # in its other ten and all twenty of the second, (1 + 10) of 30.
+            columns = json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-city2 .civ-col')].filter((c) => c.querySelector('.civ-par')).map((c) => {"
+                " const box = c.getBoundingClientRect(), line = c.querySelector('.civ-par').getBoundingClientRect(), bar = c.querySelector('.civ-bar').getBoundingClientRect();"
+                " return {par: (box.bottom - line.bottom) / box.height, bar: bar.height / box.height, wide: Math.round(box.width - line.width), tip: c.dataset.tipText}; }))"))
+            self.assertEqual(len(columns), 2)
+            self.assertTrue(columns[0]["tip"].endswith(". Par 10.0% (+10.0 points)."), columns[0]["tip"])
+            self.assertTrue(columns[1]["tip"].endswith(". Par 37% (\u22123.3 points)."), columns[1]["tip"])
+            for column, rate, par in ((columns[0], 0.2, 0.1), (columns[1], 10 / 30, 11 / 30)):
+                self.assertAlmostEqual(column["par"] / column["bar"], par / rate, delta=0.03)
+                self.assertEqual(column["wide"], 0)
+            self.assertIn("All 40 games: 30%. Line: par, what the same weeks\u2019 games won.",
+                          self.dev.evaluate("document.querySelector('#civ-city2 [data-sub]').textContent"))
+            self.assertEqual(json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-religion .civ-tile-sub')].map((n) => n.textContent))")),
+                ["CIVVIS won 7 of 20 games \u00b7 par 30%", "CIVVIS won 5 of 20 games \u00b7 par 30%"])
+
+    def test_no_figure_hides_its_column_s_par(self):
+        for width in (1440, 390):
+            self.opened(width)
+            hidden = json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-filtered .civ-col')].filter((c) => { const p = c.querySelector('.civ-par');"
+                " if (!p) return false; const line = p.getBoundingClientRect(), cap = c.querySelector('.civ-cap').getBoundingClientRect();"
+                " return line.top > cap.top + 1 && line.bottom < cap.bottom - 1; }).map((c) => c.dataset.tipText))"))
+            self.assertEqual(hidden, [])
+
+    def test_a_gap_that_is_the_weeks_and_not_the_choice_could_be_luck(self):
+        # `says` sets the two ends' rates less their pars against each other.
+        self.assertIn("const gap = Math.sign(w1 / g1 - w2 / g2) * ((w1 - e1) / g1 - (w2 - e2) / g2);", PAGE)
+        self.assertIn("const luck = gap <= 1.96 * Math.sqrt(", PAGE)
 
     def test_a_card_s_edge_and_its_shading_are_over_its_par(self):
         self.opened(1440)
