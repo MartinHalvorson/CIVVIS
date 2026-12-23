@@ -39,7 +39,7 @@ fn industrial_empire(seed: u64) -> (Game, Vec<u32>) {
 fn zone(game: &Game, cid: u32) -> Pos {
     *game.cities[&cid]
         .districts
-        .get(&crate::name!("industrial_zone"))
+        .get(crate::name!("industrial_zone"))
         .expect("fixture: an Industrial Zone")
 }
 

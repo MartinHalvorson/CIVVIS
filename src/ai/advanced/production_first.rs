@@ -76,7 +76,7 @@ impl AdvancedAi {
         let want: std::collections::BTreeMap<_, _> = if self.production_first_open(g) {
             g.player_city_ids(pid)
                 .into_iter()
-                .map(|cid| (cid, lean.clone()))
+                .map(|cid| (cid, lean))
                 .collect()
         } else {
             Default::default()

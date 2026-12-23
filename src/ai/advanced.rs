@@ -95,6 +95,9 @@ mod duel_settlement_age;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
+/// `production-first`: grow Production through the early and middle game, then
+/// turn it on a victory. See `advanced/production_first.rs`.
+mod production_first;
 /// Production values: the values `production_value` reads, defensive items,
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
@@ -10342,9 +10345,6 @@ mod gold_buys_the_opening_builder;
 /// beside a city working a poorer one. See
 /// `advanced/gold_buys_the_production_tile.rs`.
 mod gold_buys_the_production_tile;
-/// `production-first`: grow Production through the early and middle game, then
-/// turn it on a victory. See `advanced/production_first.rs`.
-mod production_first;
 /// `good-land-lifts-the-city-target`: the city target rises to at most twelve
 /// for good seats the empire can hold. See
 /// `advanced/good_land_lifts_the_city_target.rs`.
