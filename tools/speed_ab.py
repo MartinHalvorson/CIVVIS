@@ -29,6 +29,8 @@ def play(job):
         env = {k: v for k, v in os.environ.items() if k != "CIVVIS_SEAT_GIFT"}
         if X.get("gift", {}).get(arm):
             env["CIVVIS_SEAT_GIFT"] = X["gift"][arm]
+        if X.get("stop_at"):
+            env["CIVVIS_STOP_AT"] = str(X["stop_at"])
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(5, KILL - (time.time() - T0)), env=env)
         if r.returncode:
             say("FAILED", cell, arm, seed, (r.stdout + r.stderr)[-600:])
@@ -47,7 +49,7 @@ def play(job):
                                      "cities_lost", "religious_lost", "rivals_on_our_faith", "techs", "civ", "faith", "capital_held")}
         row.update(cell=cell, arm=arm, following_t120=next((x.get("cities_following") or 0 for x in tr if x["turn"] >= 120), f[-1] if f else 0),
                    peak_following=max(f or [0]), end_following=f[-1] if f else 0, mean_following=round(sum(f) / max(1, len(f)), 2), peak_majors=max(m or [0]))
-        for at in (50, 75, 100, 125):
+        for at in X.get("marks", (50, 75, 100, 125)):
             x = next((x for x in tr if x["turn"] >= at), None)
             if x:
                 row.update({f"{k}_t{at}": round(x.get(k) or 0, 1) for k in ("science", "culture", "production", "cities", "population", "techs", "districts")})
