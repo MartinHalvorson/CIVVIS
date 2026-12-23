@@ -581,9 +581,8 @@
 
   /* The filters (operator, 2026-11-23: "filterable by the typical stuff
      (lvs, etc)"): which games (a level of Civilization VI's AI, Lv 8 Deity
-     first picked, or CIVVIS self-play), the victories they allowed, and
-     how many days back. Each is a row of buttons, the one picked
-     filled. */
+     first picked), the victories they allowed, and how many days back.
+     Each is a row of buttons, the one picked filled. */
   .rnd-civs .civ-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
   .rnd-civs .civ-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
   .rnd-civs .civ-filter-name { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -1515,7 +1514,6 @@
         <p class="rank-note">
           Against the AI, a game counts once however many runs it took: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.
           A game&#8217;s victory aimed for is the one its seat was set to aim for, off the first of its runs&#8217; summaries that names one; a game whose summaries name none is not in the chart.
-          In self-play every seat is a CIVVIS AI agent and one in six wins, so a seat&#8217;s par is 16.7%; a self-play seat does not record the victory it aimed for.
           A figure over fewer than ten games is faint.
           <span id="rnd-civ-left"></span>
         </p>
@@ -2215,8 +2213,8 @@
   // `games.fields` (the level, the Diplomatic victory, 1 on, 0 off, 2
   // unsaid, whether CIVVIS won, the day it began, days after `games.first`,
   // and the victory it aimed for, a place in `games.targets` counted from
-  // 1, 0 for none); `self_play.batches` only offers the Self-play pick and
-  // its count of seats: a self-play seat records no victory it aimed for.
+  // 1, 0 for none). Self-play has no pick here: its seats record none of what
+  // these charts draw, and until 2026-12-23 one emptied all fourteen.
   // Every figure arrives through textContent: the slot holds names and
   // sentences from the repository's own files and the run ledger, and none
   // of it is trusted as markup.
@@ -2230,8 +2228,7 @@
       : rows ? rows.split(";").map((row) => row.split(",").map((cell) => (cell === "" ? -1 : Number(cell)))) : []);
     if (data.games) data.games.rows = unpackRows(data.games.rows);
     const GAMES = data.games && Array.isArray(data.games.rows) && data.games.rows.length ? data.games : null;
-    const SELF = data.self_play && Array.isArray(data.self_play.batches) && data.self_play.batches.length ? data.self_play : null;
-    if (!GAMES && !SELF) return;
+    if (!GAMES) return;
     const el = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -2329,7 +2326,7 @@
 
     // ---- The games the filters pick, counted.
     document.getElementById("rnd-civ-part").hidden = false;
-    const F = (name) => GAMES ? GAMES.fields.indexOf(name) : -1;
+    const F = (name) => GAMES.fields.indexOf(name);
     // The victory a game aimed for: -1 is a field the record lacks, and 0
     // no target.
     const [LEVEL, DIPLO, WON, DAY, VICTORY, RULES] = ["level", "diplo", "won", "day", "victory", "victories_on"].map(F);
@@ -2337,9 +2334,9 @@
     // Diplomatic, which `diplo` calls 0 like the games with one of them off
     // (`research_page.RATE_TABLES`): Deity won 5 of 308 of those.
     const bothOff = (r) => r[RULES] === 3;
-    const levels = GAMES ? [...new Set(GAMES.rows.map((r) => r[LEVEL]))].sort((a, b) => b - a) : [];
+    const levels = [...new Set(GAMES.rows.map((r) => r[LEVEL]))].sort((a, b) => b - a);
     const pick = {
-      games: levels.includes(Number(GAMES && GAMES.level)) ? String(GAMES.level) : levels.length ? String(levels[0]) : "self",
+      games: levels.includes(Number(GAMES.level)) ? String(GAMES.level) : String(levels[0]),
       diplo: "any",
       days: "all",
     };
@@ -2357,18 +2354,12 @@
       b.dataset.value = String(lv);
       gamesBox.append(b);
     }
-    if (SELF) {
-      const b = el("button", "", "Self-play");
-      b.type = "button";
-      b.dataset.value = "self";
-      gamesBox.append(b);
-    }
     const isoDay = (iso) => Date.UTC(...String(iso).split("-").map((v, i) => Number(v) - (i === 1 ? 1 : 0))) / 864e5;
     // The newest day on the page. A level's windows count back from its own
     // newest game, so "Last 7" of one not played of late is an older week:
     // Lv 4's was December 8 to 13 on the 23rd. Its dates then say so.
-    const FIRST = GAMES ? isoDay(GAMES.first) : 0;
-    const NEWEST = Math.max(GAMES ? FIRST + Math.max(...GAMES.rows.map((r) => r[DAY])) : 0, ...(SELF ? SELF.batches.map((b) => isoDay(b.to)) : []));
+    const FIRST = isoDay(GAMES.first);
+    const NEWEST = Math.max(FIRST + Math.max(...GAMES.rows.map((r) => r[DAY])), ...(data.newest ? [isoDay(data.newest)] : []));
     const isBehind = (iso) => NEWEST - isoDay(iso) >= 2;
     const backFrom = (n, unit, newest) => {
       const iso = new Date((isoDay(GAMES.first) + newest) * 864e5).toISOString().slice(0, 10);
@@ -2406,17 +2397,7 @@
     const wonShare = (rs) => (rs.length ? Object.assign([100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
       { par: 100 * rs.reduce((a, r) => a + parOf(r), 0) / rs.length }) : null);
     const counted = () => {
-      const out = { victory: {}, par: {}, games: 0, wins: 0, beliefs: !!GAMES, from: null, to: null };
-      if (pick.games === "self") {
-        out.beliefs = false;
-        const batches = SELF.batches;
-        const newest = Math.max(...batches.map((b) => isoDay(b.to)));
-        const kept = pick.days === "all" ? batches : batches.filter((b) => isoDay(b.to) > newest - Number(pick.days));
-        for (const b of kept) out.games += b.seats;
-        out.from = kept.length ? kept.map((b) => b.from).sort()[0] : null;
-        out.to = kept.length ? kept.map((b) => b.to).sort().slice(-1)[0] : null;
-        return out;
-      }
+      const out = { victory: {}, par: {}, games: 0, wins: 0, from: null, to: null };
       const lv = Number(pick.games);
       let rows = GAMES.rows.filter((r) => r[LEVEL] === lv);
       const newest = Math.max(...rows.map((r) => r[DAY]));
@@ -2440,7 +2421,6 @@
       return out;
     };
 
-    const what = () => (pick.games === "self" ? ["seat", "seats"] : ["game", "games"]);
     // A list of win rates, best first: [name, games, wins, par] rows, the par
     // the wins its games would have had at the rate of their own weeks.
     const list = (box, rows, none) => {
@@ -2449,7 +2429,6 @@
         host.replaceChildren(el("p", "civ-none", none));
         return;
       }
-      const [one, many] = what();
       rows.sort((a, b) => b[2] / b[1] - a[2] / a[1] || b[1] - a[1] || a[0].localeCompare(b[0]));
       const top = shareTop(rows.flatMap(([, games, wins, par]) => [[100 * wins / games, games], [100 * par / games, 0]]));
       const ol = el("ol", "rank-list");
@@ -2472,7 +2451,7 @@
         const value = el("span", "civ-row-value", pct(wins / games));
         value.append(el("small", "", "(" + fmt(games) + ")"), el("small", "civ-row-par-value", "par " + pct(par / games)));
         li.append(el("span", "civ-row-name", name), track, value);
-        tipped(li, pct(wins / games), name + ": CIVVIS won " + fmt(wins) + " of " + plural(games, one, many) + ", " + ranging(100 * wins / games, games) + ". Par " + pct(par / games) + ".");
+        tipped(li, pct(wins / games), name + ": CIVVIS won " + fmt(wins) + " of " + plural(games, "game", "games") + ", " + ranging(100 * wins / games, games) + ". Par " + pct(par / games) + ".");
         ol.append(li);
       }
       host.replaceChildren(ol);
@@ -2562,7 +2541,7 @@
       return out;
     };
     const weekByWeek = (rows, made, keep = () => true) => {
-      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const first = isoDay(GAMES.first);
       // 1970-01-01 was a Thursday: day 4 of a Monday week.
       const mondayOf = (r) => first + r[DAY] - ((first + r[DAY] + 3) % 7);
       const weeksOf = (some) => [...grouped(some, mondayOf)].sort(([a], [b]) => a - b)
@@ -2845,14 +2824,14 @@
       const grid = document.getElementById("civ-gap-grid");
       const none = document.getElementById("civ-gap-none");
       const figures = document.getElementById("civ-gap-figures");
-      const weeks = pick.games === "self" || !GAMES ? [] : weekly();
+      const weeks = weekly();
       answer("civ-gap-says", "");
       if (!weeks.length) {
         grid.hidden = true;
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks." : "No game here.";
+        none.textContent = "No game here.";
         return;
       }
       grid.hidden = false;
@@ -2967,7 +2946,7 @@
       const figures = document.getElementById("civ-statue-figures");
       const lv = Number(pick.games);
       answer("civ-statue-says", "");
-      const rows = pick.games === "self" || !GAMES || OFFERED < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[DIPLO] === 1 && r[OFFERED] >= 0);
+      const rows = OFFERED < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[DIPLO] === 1 && r[OFFERED] >= 0);
       const share = (rs, at) => [100 * rs.filter((r) => r[at] > 0).length / rs.length, rs.length];
       const weeks = weekByWeek(rows, (rs) => {
         return {
@@ -2988,8 +2967,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
-          : "No game with the Diplomatic victory on holds this reading yet: it is recorded from December 7, 2026.";
+        none.textContent = "No game with the Diplomatic victory on holds this reading yet: it is recorded from December 7, 2026.";
         return;
       }
       grid.hidden = false;
@@ -3101,7 +3079,7 @@
       const figures = document.getElementById("civ-faith-figures");
       answer("civ-faith-says", "");
       const lv = Number(pick.games);
-      let rows = pick.games === "self" || !GAMES || FOLLOW100 < 0 ? []
+      let rows = FOLLOW100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === RELIGIOUS);
       rows = rows.filter(allowed);
       const share = (rs, at) => {
@@ -3133,8 +3111,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
-          : "No game aiming at a Religious victory holds these readings for this pick.";
+        none.textContent = "No game aiming at a Religious victory holds these readings for this pick.";
         return;
       }
       grid.hidden = false;
@@ -3219,7 +3196,7 @@
       const none = document.getElementById("civ-space-none");
       const figures = document.getElementById("civ-space-figures");
       const lv = Number(pick.games);
-      let rows = pick.games === "self" || !GAMES || SPACEPORT < 0 ? []
+      let rows = SPACEPORT < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE);
       rows = rows.filter(allowed);
       const weeks = weekByWeek(rows, (rs) => {
@@ -3252,8 +3229,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
-          : "No game aiming at a Science victory holds these readings for this pick.";
+        none.textContent = "No game aiming at a Science victory holds these readings for this pick.";
         return;
       }
       grid.hidden = false;
@@ -3331,7 +3307,7 @@
       const figures = document.getElementById("civ-makeup-figures");
       answer("civ-makeup-says", "");
       const lv = Number(pick.games);
-      let rows = pick.games === "self" || !GAMES || CITIES100 < 0 ? []
+      let rows = CITIES100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE);
       rows = rows.filter(allowed);
       const weeks = weekByWeek(rows, (rs) => {
@@ -3348,8 +3324,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
-          : "No game aiming at a Science victory holds these readings for this pick.";
+        none.textContent = "No game aiming at a Science victory holds these readings for this pick.";
         return;
       }
       grid.hidden = false;
@@ -3416,7 +3391,7 @@
       const figures = document.getElementById("civ-research-figures");
       answer("civ-research-says", "");
       const lv = Number(pick.games);
-      let rows = pick.games === "self" || !GAMES || TECHS100 < 0 ? []
+      let rows = TECHS100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE && r[TECHS100] >= 0 && r[RIVAL_TECHS100] > 0);
       rows = rows.filter(allowed);
       const weeks = weekByWeek(rows, (rs) => {
@@ -3435,8 +3410,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
-          : "No game aiming at a Science victory holds these readings for this pick.";
+        none.textContent = "No game aiming at a Science victory holds these readings for this pick.";
         return;
       }
       grid.hidden = false;
@@ -3595,7 +3569,7 @@
       const figures = document.getElementById("civ-army-figures");
       answer("civ-army-says", "");
       const lv = Number(pick.games);
-      let rows = pick.games === "self" || !GAMES || ARMY50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
+      let rows = ARMY50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
       rows = rows.filter(allowed);
       const weeks = weekByWeek(rows, (rs) => {
         return {
@@ -3610,7 +3584,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks." : "No game holds these readings for this pick.";
+        none.textContent = "No game holds these readings for this pick.";
         return;
       }
       grid.hidden = false;
@@ -3708,7 +3682,7 @@
       const figures = document.getElementById("civ-raids-figures");
       answer("civ-raids-says", "");
       const lv = Number(pick.games);
-      let rows = pick.games === "self" || !GAMES || MET50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
+      let rows = MET50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
       rows = rows.filter(allowed);
       // A field the record lacks reads as no game.
       const reads = (rs, field) => (field < 0 ? [] : rs.filter((r) => r[field] >= 0));
@@ -3732,7 +3706,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks." : "No game holds these readings for this pick.";
+        none.textContent = "No game holds these readings for this pick.";
         return;
       }
       grid.hidden = false;
@@ -3810,8 +3784,8 @@
       const figures = document.getElementById("civ-volume-figures");
       answer("civ-volume-says", "");
       const lv = Number(pick.games);
-      const names = (GAMES && GAMES.targets) || [];
-      let rows = pick.games === "self" || !GAMES ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] > 0);
+      const names = GAMES.targets || [];
+      let rows = GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] > 0);
       rows = rows.filter(allowed);
       // The seats dealt a game in the last two weeks on record.
       const newest = Math.max(-1, ...rows.map((r) => r[DAY]));
@@ -3821,7 +3795,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks." : "No game here names the victory it aimed for.";
+        none.textContent = "No game here names the victory it aimed for.";
         return;
       }
       grid.hidden = false;
@@ -3891,10 +3865,10 @@
       const figures = document.getElementById("civ-ends-figures");
       answer("civ-ends-says", "");
       const lv = Number(pick.games);
-      const names = (GAMES && GAMES.targets) || [];
+      const names = GAMES.targets || [];
       const named = (name) => names.indexOf(name) + 1;
       const [SCI, REL, DIP, DOM] = [named("Science"), named("Religious"), named("Diplomatic"), named("Domination")];
-      let rows = pick.games === "self" || !GAMES || ENDED < 0 ? []
+      let rows = ENDED < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && [SCI, REL, DOM].includes(r[VICTORY]));
       rows = rows.filter(allowed);
       const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
@@ -3921,8 +3895,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
-          : "No game aiming at a Science, a Religious or a Domination victory ended here for this pick.";
+        none.textContent = "No game aiming at a Science, a Religious or a Domination victory ended here for this pick.";
         return;
       }
       grid.hidden = false;
@@ -3994,9 +3967,9 @@
       const lv = Number(pick.games);
       const says = document.getElementById("civ-cities-says");
       says.textContent = "How many cities does a win take?";
-      const names = (GAMES && GAMES.targets) || [];
+      const names = GAMES.targets || [];
       const [SCI, REL] = [names.indexOf("Science") + 1, names.indexOf("Religious") + 1];
-      let rows = pick.games === "self" || !GAMES || CITIES100 < 0 ? []
+      let rows = CITIES100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === lv && (r[VICTORY] === SCI || r[VICTORY] === REL) && r[CITIES100] >= 0);
       rows = rows.filter(allowed);
       const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
@@ -4012,8 +3985,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
-          : "No game aiming at a Science or a Religious victory holds a turn-100 mark for this pick.";
+        none.textContent = "No game aiming at a Science or a Religious victory holds a turn-100 mark for this pick.";
         return;
       }
       grid.hidden = false;
@@ -4120,9 +4092,9 @@
       const none = document.getElementById("civ-districts-none");
       const figures = document.getElementById("civ-districts-figures");
       answer("civ-districts-says", "");
-      const names = (GAMES && GAMES.targets) || [];
+      const names = GAMES.targets || [];
       const seats = ["Science", "Religious"].map((seat) => [seat, names.indexOf(seat) + 1]).filter(([, lane]) => lane > 0);
-      const rows = pick.games === "self" || !GAMES || CITIES100 < 0 || DISTRICTS100 < 0 ? []
+      const rows = CITIES100 < 0 || DISTRICTS100 < 0 ? []
         : GAMES.rows.filter((r) => r[LEVEL] === Number(pick.games) && seats.some(([, lane]) => r[VICTORY] === lane)
           && r[CITIES100] > 0 && r[DISTRICTS100] >= 0).filter(allowed);
       grid.hidden = !rows.length;
@@ -4130,8 +4102,7 @@
       if (!rows.length) {
         grid.replaceChildren();
         figures.replaceChildren();
-        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
-          : "No game aiming at a Science or a Religious victory holds these readings for this pick.";
+        none.textContent = "No game aiming at a Science or a Religious victory holds these readings for this pick.";
         return;
       }
       const perCity = (r) => r[DISTRICTS100] / r[CITIES100];
@@ -4202,11 +4173,11 @@
       // A block the host dealt without naming a screen (`civs_page.dealt_blocks`)
       // stands after the named screens, its games read as if a screen had
       // dealt them its arms: a game can be in a screen and a block at once.
-      const blocks = (GAMES && GAMES.blocks) || [];
-      const names = GAMES ? [...GAMES.screens, ...blocks.map((b) => b.name)] : [];
-      let rows = pick.games === "self" || !GAMES || SCREEN < 0 ? []
+      const blocks = GAMES.blocks || [];
+      const names = [...GAMES.screens, ...blocks.map((b) => b.name)];
+      let rows = SCREEN < 0 ? []
         : GAMES.rows.filter((r) => r[SCREEN] > 0 && r[ARM] >= 0);
-      if (GAMES && pick.games !== "self" && SCREEN >= 0) {
+      if (SCREEN >= 0) {
         for (const [b, block] of blocks.entries()) {
           for (const [on, places] of [[1, block.on], [0, block.off]]) {
             for (const at of places) {
@@ -4251,7 +4222,7 @@
         const h = 1.96 * sd / Math.sqrt(n);
         return { value: m, lo: Math.max(0, m - h), hi: m + h, n };
       };
-      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const first = isoDay(GAMES.first);
       const isoOf = (d) => new Date(d * 864e5).toISOString().slice(0, 10);
       // On less off, lane by lane: in each victory aimed for, the on arm's
       // mean less the off arm's, the lanes averaged by their games
@@ -4339,7 +4310,7 @@
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
-        none.textContent = pick.games === "self" ? "A self-play seat is never screened." : "No game here was dealt an arm of a live screen.";
+        none.textContent = "No game here was dealt an arm of a live screen.";
         return;
       }
       grid.hidden = false;
@@ -4495,23 +4466,14 @@
       for (const [id, key] of BOXES) {
         for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
       }
-      // A self-play batch here adds up games under all three (dealt in
-      // turn since 2026-12-12): nothing to pick.
-      for (const b of document.getElementById("rnd-civ-f-diplo").querySelectorAll("button")) {
-        b.disabled = pick.games === "self";
-        b.title = b.disabled ? "The self-play figures here are not split by the victories allowed." : "";
-      }
       const c = counted();
       const span = c.from && c.to ? " · " + days(c) + (isBehind(c.to) ? ", none since" : "") : "";
-      document.getElementById("rnd-civ-counted").textContent = pick.games === "self"
-        ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " · par 16.7%, one seat in six"
-        : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span
+      document.getElementById("rnd-civ-counted").textContent = plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span
           + (ALLOWED[pick.diplo] ? " · " + ALLOWED[pick.diplo] : "")
           + " · CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
-      const aimed = c.beliefs ? targeted(c.victory, c.par) : [];
+      const aimed = targeted(c.victory, c.par);
       document.getElementById("civ-victories-says").textContent = aimed.length ? against(aimed) : "";
-      list(document.getElementById("civ-victories"), aimed,
-        c.beliefs ? "No game here has the victory it aimed for on record." : "A self-play seat records no victory it aimed for.");
+      list(document.getElementById("civ-victories"), aimed, "No game here has the victory it aimed for on record.");
       // Only `#civ-victories` above depends on `pick.days`; the thirteen weekly
       // and screen sections below ignore `days`, so skip rebuilding ~55 SVGs
       // when only the `Days` toggle changed.
@@ -4534,7 +4496,7 @@
       // every day and either switch, where the count of finished games holds.
       const leftOut = document.getElementById("rnd-civ-left");
       leftOut.textContent = "";
-      if (pick.games !== "self" && pick.days === "all" && pick.diplo === "any" && GAMES.finished) {
+      if (pick.days === "all" && pick.diplo === "any" && GAMES.finished) {
         const finished = Number(GAMES.finished[pick.games]) || 0, missing = finished - c.games;
         if (missing > 0) leftOut.textContent = fmt(missing) + " of the " + fmt(finished) + " finished games at this level are left out: no published log holds their opening turns.";
       }

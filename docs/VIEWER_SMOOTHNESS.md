@@ -2769,6 +2769,61 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
 
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
 
+## A zoom stalled once, and zoomed in a turn repainted too much (2026-12-23)
+
+A sweep of the views at quarter speed put the zoomed-in ones last, and every zoom had
+one picture that took 200 to 450 ms. The stalls had five causes, each a pile of small
+work that came due in one picture. `drawPlanetMap` and the uploads were timed by
+function for the longest pictures of four zooms (in ×3, out, in ×2, in ×2):
+
+| what the picture was busy with | before | now |
+|---|---|---|
+| every city's name again at a new size: a picture outlasted the 150 ms a hand is remembered for, so the budget for names was off | 153 ms | 6 ms a picture, the camera itself is asked |
+| the first capital's star, district hexagon and building sign: the browser looks for a font that has them | 79 + 25 + 10 ms | looked for 3 s into the visit, each in an idle moment |
+| the plates of the cities (lean pages) | up to 100 ms | they share the names' budget; the others are stretched |
+| the marks' sheet outgrown by two looks: a new one, all 326 looks at once | 248 ms | a few rows a picture beside the old one, as for a new size |
+| out of a close-up, the marks that were not near the stage | 160 ms | the sheet stays one of near marks; a moving camera adds 12 looks a picture |
+
+| longest picture of a zoom, quarter speed, medians of 4 | lean | full effects |
+|---|---|---|
+| in ×3, from the whole globe | 108 → 116 ms (worst 278 → 145) | 154 → 158 ms |
+| out | 155 → 178 ms | 92 → 91 ms |
+| in ×2 | 209 → 100 ms | 213 → 97 ms |
+| in ×2 again, onto the plates | 217 → 96 ms | 186 → 82 ms |
+
+Pictures a second during a zoom did not change (28 to 29). Zooming out is no better:
+its longest picture is the ground of the faces, which waited while the squares were up.
+After ten seconds close up a thousand tiles are behind, and it takes 200 to 300 ms.
+
+**Standing zoomed in**, a turn painted far more than it changed:
+
+- Two changed spots at opposite corners of a 512-pixel square were one box, which was
+  the square. Each spot is a patch of its own now, joined only with those it touches.
+- The marks of the whole globe were kept up to date, on or off the stage. Only those
+  near the stage are painted once the squares are on, or on their way.
+- The marks' sheet was begun at the size for the faces and then again for the squares.
+
+| standing at ×3, quarter speed, lean, medians of 4 | before | now |
+|---|---|---|
+| map moves, a second | 31.9 | 36.8 |
+| 9 in 10 waits under | 54 ms | 45 ms |
+| longest wait | 128 ms | 97 ms |
+| turns a second | 11.1 | 12.4 |
+
+At ×6, and at ×4 with full effects at 1080p, nothing changed.
+
+- **A paused game is left complete.** Nothing draws it again by itself, so what waits
+  asks for another picture (`gpuNeedsSettledPaint`). After eight zooms of a paused game
+  on the globe and the flat map, no name, plate or mark was still waiting.
+- **Single runs mislead here.** The first zoom looked a fifth slower in two series of 4
+  and 5 pairs and was equal (28.6 and 28.4 a second) in 6 more. Compare the totals.
+- **Tried and dropped:** one canvas for all of a turn's marks (16.2 → 14.6 ms, noise).
+  Bringing the faces up to date 6 to 80 tiles a picture on the way out of a long
+  close-up: 247 → 214 ms in 5 pairs that overlap, and nothing with full effects.
+
+`beta/globe_patches_test.py` covers the spots and the sheets, `beta/lean_page_test.py`
+the plates and the signs.
+
 ## A phone opens on the map (2026-12-22)
 
 Operator, on civvis.ai on a phone: "with limited screen real estate, maybe we

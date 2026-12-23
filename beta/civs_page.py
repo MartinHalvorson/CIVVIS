@@ -2020,13 +2020,18 @@ def for_page(data: dict | None, page: str) -> dict | None:
     """
     if not isinstance(data, dict):
         return data
-    # Unreviewed Gen AI Charts (`#rnd-civs`) only draws `games`, `self_play`
-    # and `carried` from the civ slot; drop `policy_tech`, `build_orders`, and
-    # `civs` so it does not embed unused Civ Analytics sections.
+    # Unreviewed Gen AI Charts (`#rnd-civs`) only draws `games` and `carried`
+    # from the civ slot; drop `policy_tech`, `build_orders`, `civs` and
+    # `self_play` so it does not embed unused Civ Analytics sections. Of
+    # self-play it needs the newest day alone (`newest`), which says how far
+    # behind a level's own newest game is.
     if "carried" in data and ".carried" not in page:
         data = {k: v for k, v in data.items() if k != "carried"}
     if 'id="rnd-civs"' in page:
-        data = {k: v for k, v in data.items() if k not in ("policy_tech", "build_orders", "civs")}
+        newest = max((batch["to"] for batch in (data.get("self_play") or {}).get("batches") or []), default=None)
+        data = {k: v for k, v in data.items() if k not in ("policy_tech", "build_orders", "civs", "self_play")}
+        if newest:
+            data["newest"] = newest
     games = data.get("games")
     if not isinstance(games, dict) or not games.get("rows"):
         return data
