@@ -4043,7 +4043,49 @@ function planetWorkedTileSet(cities) {
   return workedTileSetCache = worked;
 }
 
+// Roads, cliffs and rivers are drawn in groups of one weight and one shade. A
+// patch meets the groups in another order than a whole face: a fixed one keeps
+// the same ink on top where two of them overlap.
+function planetGroupsInOrder(groups) {
+  return [...groups.byWeight.values()].sort((a, b) => a.weight - b.weight || a.alpha - b.alpha);
+}
+
 // ---- The globe's painted ground, a square at a time ------------------------
+
+// Whether the ground of a known tile, `across`, changes when the tile next to
+// it is found. Until then its inks took that side for foreign, dry, roadless
+// and, under ice, frozen over.
+function planetGpuMapFoundShows(tile, across) {
+  if (!across) return false;
+  const water = isWater(tile);
+  return (across.owner != null && across.owner === tile.owner) || (hasRoad(across) && hasRoad(tile)) ||
+    (water ? !isWater(across) : Boolean(across.river_edges?.some(Boolean))) ||
+    (across.feature === "ice" && tile.feature !== "ice") || (across.feature === "volcanic_soil" && isVolcano(tile.feature));
+}
+
+// The cells to paint again when `tileKey` comes into sight or leaves it: its
+// own, and the water its cliffs stand in.
+function planetGpuMapSightTouches(map, tileKey, dirty) {
+  const index = map.cellIndex.get(tileKey), cell = map.cells[index];
+  if (index === undefined || !planetGpuMapSightShows(tileKey, cell)) return;
+  dirty.add(index);
+  TMAP.get(tileKey).cliff_edges?.forEach((cliff, side) => {
+    const foot = cliff ? map.cellIndex.get(cell.nbrs[side]) : undefined;
+    if (foot !== undefined) dirty.add(foot);
+  });
+}
+
+// Whether the painted ground of a cell looks different in and out of sight.
+// Only what `planetStrategicAlpha` fades there does: roads, coasts, cliffs,
+// rivers, ice, volcanic soil and fallout, each drawn by its own cell with that
+// cell's own sight. The terrain under them is dimmed by the graphics processor.
+function planetGpuMapSightShows(tileKey, cell) {
+  const tile = TMAP.get(tileKey);
+  if (!tile) return false;
+  if (hasRoad(tile) || tile.feature === "ice" || tile.feature === "volcanic_soil" || tile.fallout_until) return true;
+  if (tile.river_edges?.some(Boolean) || tile.cliff_edges?.some(Boolean)) return true;
+  return !isWater(tile) && cell.nbrs.some(neighbour => { const across = TMAP.get(neighbour); return across && isWater(across); });
+}
 
 // The six faces are painted and kept in squares of at most this many texels a
 // side (docs/VIEWER_SMOOTHNESS.md, "A zoom painted the whole globe in one
