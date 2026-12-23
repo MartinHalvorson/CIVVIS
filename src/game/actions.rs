@@ -5942,10 +5942,8 @@ impl Game {
                     sim_moves.insert(*unit, 0.0);
                     sim_moves.insert(*with, 0.0);
                 }
-                Action::Fortify { unit } => {
-                    if sim_moves.get(unit).is_some_and(|&rem| rem <= 0.0) {
-                        exhausted.insert(*unit);
-                    }
+                Action::Fortify { unit } if sim_moves.get(unit).is_some_and(|&rem| rem <= 0.0) => {
+                    exhausted.insert(*unit);
                 }
                 _ => {}
             }
