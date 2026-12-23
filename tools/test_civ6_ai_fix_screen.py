@@ -106,9 +106,10 @@ class TheReading(unittest.TestCase):
         self.assertGreater(outside, 0)
 
     def test_a_lever_that_is_gone_leaves_its_games_to_the_others(self) -> None:
-        # Earlier builds had `m` and not yet `n`; their games still tell about the rest.
+        # Earlier builds had `m` and not yet `n` or `o`; their games still tell about the rest.
         def old(index):
-            held = {seat: letters.replace("n", "") + "m" * (seat % 2) for seat, letters in screen.deal(index).items()}
+            held = {seat: "".join(sorted(set(letters) - set("no") | set("m" * (seat % 2))))
+                    for seat, letters in screen.deal(index).items()}
             with mock.patch.object(screen, "deal", lambda _: held):
                 return game(index, {"c": 1.5}, build="2fe4f2f5b4c5")
 

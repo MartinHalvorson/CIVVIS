@@ -52,12 +52,16 @@ LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
     "l": ("no race for a religion", {
         "Yields": {"YIELD_FAITH": -50}, "PseudoYields": {"PSEUDOYIELD_GPP_PROPHET": -100}}),
     "n": ("direct civic progression", {}),
+    # The city focus a player sets with the yield buttons. The game's own AI is
+    # never seen to set one, and its seats make half our production per citizen
+    # by turn 125 with as much food.
+    "o": ("cities favour production", {}),
 }
 #: Earlier builds with the same doses, and the levers of theirs that are gone or
 #: that they did not have: their games are read with this build's, as if nobody
 #: had held those. `m` was schools first, which the mod's own orders do now.
-#: `n`, the civic orders, came after 842f708a4dea.
-EARLIER = {"58d739aacacb": "mn", "c38204766ee5": "mn", "299b43b993d2": "mn", "2fe4f2f5b4c5": "mn", "842f708a4dea": "mn"}
+#: `n`, the civic orders, came after 842f708a4dea, and `o` after that.
+EARLIER = dict.fromkeys(("58d739aacacb", "c38204766ee5", "299b43b993d2", "2fe4f2f5b4c5", "842f708a4dea"), "mno")
 LETTERS = "".join(LEVERS)
 
 
@@ -189,6 +193,21 @@ local function civics(id, player)
     if after ~= now then civicLast[id], seen.set = after, seen.set + 1 end
     player:SetProperty("CivvisTrialCivicOrders", ("set %d kept %d lost %d"):format(seen.set, seen.kept, seen.lost))
 end
+-- Lever o: a city of four citizens, when its second district opens, favours production.
+-- Said behind the research orders, which are written anew each turn and reach the log.
+local function focus(id, player)
+    if not held(id):find("o", 1, true) then return end
+    local cities, set, kept = 0, 0, 0
+    for _, city in player:GetCities():Members() do
+        if city:GetPopulation() >= 4 then
+            local citizens = city:GetCitizens()
+            cities = cities + 1
+            if citizens:IsYieldFavored(YieldTypes.PRODUCTION) then kept = kept + 1
+            else citizens:SetFavoredYield(YieldTypes.PRODUCTION, true); set = set + 1 end
+        end
+    end
+    return ("cities %d set %d kept %d"):format(cities, set, kept)
+end
 -- What the game really asked for and was given, for the report to check. A
 -- condition may not write, so it is written as the seat's turn starts.
 GameEvents.PlayerTurnStartComplete.Add(function(id)
@@ -197,6 +216,11 @@ GameEvents.PlayerTurnStartComplete.Add(function(id)
         if not ok then Players[id]:SetProperty("CivvisTrialOrders", "error: " .. tostring(why)) end
         local okC, whyC = pcall(civics, id, Players[id])
         if not okC then Players[id]:SetProperty("CivvisTrialCivicOrders", "error: " .. tostring(whyC)) end
+        local okF, said = pcall(focus, id, Players[id])
+        if said then
+            Players[id]:SetProperty("CivvisTrialOrders", tostring(Players[id]:GetProperty("CivvisTrialOrders"))
+                .. "; focus " .. (okF and "" or "error: ") .. said)
+        end
     end
     if not asked[id] then return end
     local given = letters:gsub("%a", function(letter) return asked[id][letter] and letter or "" end)

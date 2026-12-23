@@ -274,4 +274,35 @@ cEvents.PlayerTurnStartComplete.call(3)
 assert(cSeats[3].now == C_MYST and cSaved[3].CivvisTrialCivicOrders == "set 0 kept 0 lost 0",
 	"lever n leaves cheap Ancient Era civics alone")
 
+-- Lever o: a city of four citizens favours production; smaller ones go on growing.
+local fSaved, fEvents = {}, { CivvisTrialLever = event(), PlayerTurnStartComplete = event() }
+local function town(size) return { size = size, orders = 0,
+	GetPopulation = function(c) return c.size end,
+	GetCitizens = function(c) return {
+		IsYieldFavored = function(_, yield) assert(yield == 1); return c.favoured == true end,
+		SetFavoredYield = function(_, yield, on) assert(yield == 1 and on == true); c.favoured, c.orders = true, c.orders + 1 end } end } end
+local towns = { [1] = { town(4), town(3) }, [2] = { town(9) } }
+local fEnv = setmetatable({ cfg = { AiFixSeats = "", AiFixLevers = ";1=o;2=a;" }, ExposedMembers = {}, GameEvents = fEvents,
+	GameInfo = cInfo, GameConfiguration = { GetValue = function() return nil end }, YieldTypes = { PRODUCTION = 1 },
+	Players = setmetatable({}, { __index = function(_, id) return {
+		IsMajor = function() return true end, GetID = function() return id end,
+		GetTechs = function() return nil end,
+		GetCities = function() return { Members = function() return ipairs(towns[id]) end } end,
+		GetProperty = function(_, key) return (fSaved[id] or {})[key] end,
+		SetProperty = function(_, key, value) fSaved[id] = fSaved[id] or {}; fSaved[id][key] = value end } end }),
+}, { __index = _G })
+do
+	local pub = assert(loadstring(publish)); setfenv(pub, fEnv); pub()
+	local run = assert(loadstring(script)); setfenv(run, fEnv); run()
+end
+fEvents.PlayerTurnStartComplete.call(1)
+assert(towns[1][1].favoured and not towns[1][2].favoured, "from four citizens on")
+assert(fSaved[1].CivvisTrialOrders:match("; focus (.*)") == "cities 1 set 1 kept 0", "the first order is counted")
+towns[1][2].size = 4
+fEvents.PlayerTurnStartComplete.call(1)
+assert(fSaved[1].CivvisTrialOrders:match("; focus (.*)") == "cities 2 set 1 kept 1" and towns[1][1].orders == 1,
+	"a focus that stands is not set twice, and is said once")
+fEvents.PlayerTurnStartComplete.call(2)
+assert(not towns[2][1].favoured and not fSaved[2].CivvisTrialOrders:find("focus"), "without lever o a city is left alone")
+
 print("AI fix seat checks passed")
