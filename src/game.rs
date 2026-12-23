@@ -10530,6 +10530,10 @@ pub struct GameOptions {
     /// it, sink Builder charges and Great Engineers into it, and are then
     /// turned away from it by `AdvancedAi::rival_leaves_the_statue` (200 to
     /// 2,700 Production left in it per chair per game, 2026-12-17).
+    ///
+    /// The same seats answer Aid Requests as the live field does: most they
+    /// leave alone, and none gets their Gold at the finish line
+    /// (`Game::leaves_the_aid_request`, [`Game::sends_no_aid_gift`]).
     pub ai_leaves_the_statue: bool,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
