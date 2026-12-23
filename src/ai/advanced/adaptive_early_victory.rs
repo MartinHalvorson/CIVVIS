@@ -12,13 +12,12 @@
 //! (`data/strategy_elo*`, and tables of the deployment genome with the victory
 //! drawn per seat, 2026-12-23; `docs/ELO.md` has the setups):
 //!
-//! - **Religion** where Diplomacy is closed, or where it is open with three or
-//!   four civilizations: few rivals to convert, and won 20 to 50 turns before
-//!   any other race. Alone in it a seat won 83 of 100 four-player games with
-//!   Diplomacy closed; beside a second one, 12. So it leaves the race it opened
-//!   on once a rival it has met holds to a faith of its own
-//!   ([`AdvancedAi::leave_a_contested_religion`]).
-//! - **Diplomacy** in any other lobby that has it, duels included.
+//! - **Diplomacy** wherever it is open. With four players a Religion opening
+//!   won no more: 38 of 115 seats against 53 of 119.
+//! - **Religion** where Diplomacy is closed, won 20 to 50 turns before any
+//!   other race. Alone in it a seat won 83 of 100 four-player games; beside a
+//!   second one, 12. So it leaves the race it opened on once a rival it has met
+//!   holds to a faith of its own ([`AdvancedAi::leave_a_contested_religion`]).
 //! - **Culture** next, but beside Science only on level terms: a rival with a
 //!   difficulty bonus piles up the Culture that keeps its people at home.
 //! - **Science** after that, from the opening, which gives the first Campuses
@@ -95,11 +94,7 @@ impl AdvancedAi {
     fn religion_opens(&self, g: &Game, pid: usize, majors: usize) -> bool {
         let rules = &g.victory_conditions;
         let us = &g.players[pid];
-        if !rules.religious || majors < 2 {
-            return false;
-        }
-        // Few enough to convert before the Congress has met often enough.
-        if rules.diplomatic && !(3..=4).contains(&majors) {
+        if !rules.religious || rules.diplomatic || majors < 2 {
             return false;
         }
         // The industrial opening has its own victory to turn to

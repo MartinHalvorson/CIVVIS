@@ -149,19 +149,16 @@ fn the_space_opening_stays_inside_the_adaptive_lobby_and_clock() {
 }
 
 #[test]
-fn religion_opens_where_diplomacy_is_closed_and_at_three_or_four_players() {
-    for (players, beside_diplomacy) in [
-        (2, VictoryTarget::Diplomacy),
-        (3, VictoryTarget::Religion),
-        (4, VictoryTarget::Religion),
-        (5, VictoryTarget::Diplomacy),
-        (6, VictoryTarget::Diplomacy),
-        (8, VictoryTarget::Diplomacy),
-    ] {
+fn religion_opens_where_diplomacy_is_closed() {
+    for players in [2, 3, 4, 5, 6, 8] {
         for rung in ["prince", "deity"] {
             let mut g = opening(players);
             g.difficulty = rung.to_string();
-            assert_eq!(choice(&g), Some(beside_diplomacy), "{players} at {rung}");
+            assert_eq!(
+                choice(&g),
+                Some(VictoryTarget::Diplomacy),
+                "{players} at {rung}"
+            );
             g.victory_conditions.diplomatic = false;
             assert_eq!(choice(&g), Some(VictoryTarget::Religion));
             lobby(&mut g, "domination,score,religious");
@@ -206,25 +203,20 @@ fn the_prophet_race_requires_a_usable_exit() {
 
 #[test]
 fn a_lost_prophet_race_is_left_on_its_second_reading_and_stays_lost() {
-    for (diplomatic, expected) in [
-        (false, VictoryTarget::Culture),
-        (true, VictoryTarget::Diplomacy),
-    ] {
-        let mut g = opening(4);
-        g.victory_conditions.diplomatic = diplomatic;
-        let mut ai = adaptive();
-        ai.choose_early_victory(&g, 0);
-        assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
-        for rival in 1..=g.max_religions() {
-            g.players[rival].religion = Some(format!("faith_{rival}"));
-        }
-        assert_eq!(choice(&g), Some(expected));
-        ai.choose_early_victory(&g, 0);
-        assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
-        g.turn += 1;
-        ai.choose_early_victory(&g, 0);
-        assert_eq!(ai.victory_target(), Some(expected));
+    let mut g = opening(4);
+    g.victory_conditions.diplomatic = false;
+    let mut ai = adaptive();
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    for rival in 1..=g.max_religions() {
+        g.players[rival].religion = Some(format!("faith_{rival}"));
     }
+    assert_eq!(choice(&g), Some(VictoryTarget::Culture));
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    g.turn += 1;
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
 }
 
 #[test]
@@ -405,16 +397,17 @@ fn a_duel_needs_a_legal_race_and_a_way_out_before_committing() {
 #[test]
 fn three_player_opening_respects_prophet_exhaustion() {
     let mut g = opening(3);
+    g.victory_conditions.diplomatic = false;
     let mut ai = adaptive();
     ai.choose_early_victory(&g, 0);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
     g.players[0].live_great_person_exhausted = Some(["prophet".to_string()].into_iter().collect());
-    assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
+    assert_eq!(choice(&g), Some(VictoryTarget::Culture));
     ai.choose_early_victory(&g, 0);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
     g.turn += 1;
     ai.choose_early_victory(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
 }
 
 #[test]
@@ -438,7 +431,7 @@ fn teams_and_advanced_starts_keep_their_own_openings() {
     g.players[2].team = Some(5);
     assert_eq!(choice(&g), None);
     g.players[2].team = None;
-    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+    assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
     g.world_era = 2;
     assert_eq!(choice(&g), None);
 }
