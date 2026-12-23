@@ -320,6 +320,49 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(tested["benchmark"]["levels"][0]["games"], 6)
         self.assertEqual(len(asked), 1)
 
+    def test_a_kind_of_game_is_compared_with_itself_over_time(self):
+        # The chart set the benchmark's 17% at Lv 8 over kinds played weeks
+        # later. That 17% was two kinds in one, 33% with the Diplomatic
+        # victory allowed and 3.7% with it off, and the second was 15% by
+        # 2026-12-16: nothing on the page said so.
+        every = {"conquest": True, "culture": True, "diplomatic": True, "religious": True, "score": True, "technology": True}
+        off = {**every, "diplomatic": False}
+        said = {}
+
+        def played(name, day, wins, games, victories, **more):
+            rows = []
+            for i in range(games):
+                row = {**run(f"{name}-{i:03d}", "win" if i < wins else "defeat", "CIVILIZATION_ROME", 0, **more),
+                       "utc": f"2026-{day}T00:00:00Z", "players": more.get("players", 6), "map": more.get("map", "Continents.lua")}
+                said[row["tag"]] = victories
+                rows.append((row["tag"], row))
+            return rows
+
+        bench = (played("on", "11-23", 35, 106, every) + played("off", "11-22", 5, 134, off)
+                 + played("easy", "11-22", 9, 9, off, difficulty="DIFFICULTY_PRINCE"))   # another level's: not in it
+        later = played("later", "12-04", 8, 53, off) + played("modded", "12-05", 9, 9, off)
+        duel = played("duel", "12-01", 7, 118, {**dict.fromkeys(every, False), "conquest": True, "score": True},
+                      players=2, map="Pangaea.lua")
+        odd = played("odd", "12-01", 1, 2, {**every, "religious": False})   # no kind: only the Religious victory off
+        kinds = tournaments_page.kinds(
+            [(bench, "Benchmark", None), (later, "Tournament 8", 0), (duel, "Benchmark", 1), (odd, "Benchmark", 2)],
+            said, {key for key, _ in later if key.startswith("modded")})
+        self.assertEqual([(kind["name"], kind.get("moved", False)) for kind in kinds], [
+            ("6P Continents, every victory", False), ("6P Continents, Diplomatic off", True),
+            ("2P Pangaea, Domination and Score only", False)])
+        self.assertEqual(kinds[1]["periods"], [
+            {"of": "Benchmark", "card": None, "from": "2026-11-22", "to": "2026-11-22", "wins": 5, "games": 134, "range": [2, 8]},
+            {"of": "Tournament 8", "card": 0, "from": "2026-12-04", "to": "2026-12-04", "wins": 8, "games": 53, "range": [8, 27]}])
+        # Fisher's exact test, two-sided; and a record with nothing in it.
+        self.assertAlmostEqual(tournaments_page.chance(5, 134, 8, 53), 0.01008, places=5)
+        self.assertAlmostEqual(tournaments_page.chance(35, 106, 29, 83), 0.877, places=3)
+        self.assertEqual(tournaments_page.chance(0, 3, 0, 4), 1.0)
+        self.assertAlmostEqual(tournaments_page.chance(3, 3, 0, 3), 0.1)
+        self.assertEqual(tournaments_page.kinds([], {}), [])
+        # A kind the record does not name reads as every victory on.
+        self.assertEqual(tournaments_page.rule({}), "every victory")
+        self.assertEqual(tournaments_page.rule({"diplomatic": False, "religious": False}), "Diplomatic and Religious off")
+
     def test_the_benchmark_is_not_an_experiment(self):
         # Operator 2026-11-25: "tourney 7 is benchmark. please remove from
         # experiments and make the official benchmark for now." The
@@ -587,8 +630,8 @@ class TournamentsPage(unittest.TestCase):
         # The page draws each under the benchmark, in its section.
         for piece in (
             "const categories = list(data.categories);",
-            "for (const t of categories) {",
-            "kind.append(playing(t));",
+            "const t = p.card == null ? null : categories[p.card];",
+            "more.append(playing(t));",
             'benchBox.querySelector("[data-cards]").append(box);',
         ):
             self.assertIn(piece, PAGE)
@@ -1335,6 +1378,7 @@ class Drawn(unittest.TestCase):
         single.update(name="One game", results=single["results"][:1], games=1, wins=1, losses=0)
         record["benchmark"] = bench["benchmark"]
         record["categories"] = bench["categories"]
+        record["kinds"] = bench["kinds"]
         record["finished"] = record["finished"] + [single]
         cls.record = record
         bench_slot = {
@@ -1690,28 +1734,44 @@ class Drawn(unittest.TestCase):
         self.assertEqual([said for _, said in legends], [
             "hover a day for its record.", "hover a day for its record. 2 games against AI mods are left out."])
         self.assertTrue(legends[1][0].startswith("10% 1–9"), legends)
-        # Closed, a kind of game is a line of one chart: its win rate at Lv 8
-        # and that rate's 95% range, under the benchmark's own, all on one
-        # scale. Lv 8 alone, because the kinds are dealt their levels in
-        # different shares.
-        kinds = self.dev.evaluate("""(() => [...document.querySelectorAll('.tour-kind')].map((line) => {
+        # Under the benchmark, one chart: a head a kind of game, and under it
+        # a line a period with its dates, whose games they are, and the win
+        # rate at Lv 8 with its 95% range, all on one scale. Lv 8 alone,
+        # because the kinds are dealt their levels in different shares.
+        self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('.tour-kind-of')].map((head) => head.textContent)"),
+                         ["6P Continents, every victory", "6P Continents, Diplomatic and Religious off"])
+        lines = self.dev.evaluate("""(() => [...document.querySelectorAll('.tour-kind')].map((line) => {
           const track = line.querySelector('.tour-kind-track').getBoundingClientRect();
           const part = (side) => { const at = line.querySelector('.tour-kind-' + side).getBoundingClientRect();
             return [(at.left - track.left) / track.width, (at.right - track.left) / track.width]; };
           return {name: line.querySelector('.tour-kind-name').textContent, said: line.querySelector('.tour-kind-rate').textContent,
             opens: line.tagName === 'SUMMARY', bar: part('bar'), range: part('range')}; }))()""")
-        want = [self.record["benchmark"], *self.record["categories"]]
-        deity = [next(lv for lv in t["benchmark"]["levels"] if lv["level"] == 8) for t in want]
-        scale = max(10, 10 * math.ceil(max(lv["range"][1] for lv in deity) / 10))
-        self.assertEqual([kind["name"] for kind in kinds], ["Benchmark", "Lv 8 Deity, Diplomatic and Religious off"])
-        self.assertEqual([kind["opens"] for kind in kinds], [False, True])
-        for kind, lv in zip(kinds, deity):
-            low, high = lv["range"]
-            self.assertTrue(kind["said"].endswith(f"{low}–{high}% · {lv['wins']}–{lv['games'] - lv['wins']}"), kind)
-            self.assertAlmostEqual(kind["bar"][1], max(100 * lv["wins"] / lv["games"] / scale, 0), delta=0.02)
-            self.assertAlmostEqual(kind["range"][0], low / scale, delta=0.02)
-            self.assertAlmostEqual(kind["range"][1], high / scale, delta=0.02)
+        want = [period for kind in self.record["kinds"]["kinds"] for period in kind["periods"]]
+        scale = max(10, 10 * math.ceil(max(period["range"][1] for period in want) / 10))
+        self.assertEqual([line["name"] for line in lines], ["2026-11-21 to 2026-11-23 Benchmark", "2026-11-24 Benchmark"])
+        self.assertEqual([line["opens"] for line in lines], [False, True])   # the benchmark's own card is over them
+        for line, period in zip(lines, want):
+            low, high = period["range"]
+            self.assertTrue(line["said"].endswith(f"{low}–{high}% · {period['wins']}–{period['games'] - period['wins']}"), line)
+            self.assertAlmostEqual(line["bar"][1], 100 * period["wins"] / period["games"] / scale, delta=0.02)
+            self.assertAlmostEqual(line["range"][0], low / scale, delta=0.02)
+            self.assertAlmostEqual(line["range"][1], high / scale, delta=0.02)
+        # A period opens on the card of its own games.
+        self.dev.evaluate(OPENED)
+        self.assertEqual(self.dev.evaluate("""[...document.querySelectorAll('.tour-kind-more')].map((kind) =>
+          kind.querySelector('.tour-card .tour-rate').textContent)"""), ["12 games · indefinite · 8.3% won"])
+        self.assertEqual(self.dev.evaluate("document.querySelectorAll('.tour-kind-news').length"), 0)   # nothing to say
         self.assertEqual(self.dev.console, [])
+        # A kind that moved by more than chance is said, in words.
+        moved = copy.deepcopy(self.record)
+        moved["kinds"]["kinds"][1].update(moved=True, periods=[
+            {"of": "Benchmark", "card": None, "from": "2026-11-22", "to": "2026-12-04", "wins": 5, "games": 134, "range": [2, 8]},
+            {"of": "Tournament 8", "card": 0, "from": "2026-12-04", "to": "2026-12-16", "wins": 8, "games": 53, "range": [8, 27]}])
+        page = self.stage / "moved.html"
+        page.write_text(elo_page.fill(tournaments_page.fill(PAGE, moved), elo_record()), encoding="utf-8")
+        self.rows(1500, page.as_uri())
+        self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('.tour-kind-news')].map((line) => line.textContent)"),
+                         ["6P Continents, Diplomatic and Religious off: up from 3.7% to 15%, more than chance would give."])
 
     def test_a_tournament_the_agents_have_left_is_paused_and_not_being_played(self):
         # An indefinite tournament has no end, so having none does not say it
