@@ -2020,28 +2020,19 @@
   }
  },
  "cells": {
-  "prince.rhai.rel": {
-   "level": "prince",
-   "field": "rhai",
-   "lane": "religion",
-   "seed": 2026122400000
-  },
   "prince.rhai.cul": {
    "level": "prince",
    "field": "rhai",
    "lane": "culture",
-   "seed": 2026122410000
+   "seed": 2026122450000
   },
-  "emperor.rhai.rel": {
-   "level": "emperor",
+  "king.rhai.cul": {
+   "level": "king",
    "field": "rhai",
-   "lane": "religion",
-   "seed": 2026122420000
+   "lane": "culture",
+   "seed": 2026122460000
   }
  },
- "fires": [
-  "every-lane-claims-its-first-campus"
- ],
- "fires_lane": "religion",
- "fires_seed": 2026122430000
+ "launch_seconds": 1800,
+ "kill_seconds": 2100
 }

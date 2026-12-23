@@ -26,7 +26,10 @@ def play(job):
            "--rival-pace", "--difficulty", c["level"], "--deployment-genome", "--target-mix", c["lane"], "--victories", VICTORIES,
            "--quiet", "--trace", "--games", str(X["chunk"]), "--start-seed", str(seed), "--live-genome", genome, "--out", name + ".jsonl"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(5, KILL - (time.time() - T0)))
+        env = {k: v for k, v in os.environ.items() if k != "CIVVIS_SEAT_GIFT"}
+        if X.get("gift", {}).get(arm):
+            env["CIVVIS_SEAT_GIFT"] = X["gift"][arm]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(5, KILL - (time.time() - T0)), env=env)
         if r.returncode:
             say("FAILED", cell, arm, seed, (r.stdout + r.stderr)[-600:])
     except subprocess.TimeoutExpired:
