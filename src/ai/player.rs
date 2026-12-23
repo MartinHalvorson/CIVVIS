@@ -790,7 +790,7 @@ fn execute_observed_action_recorded_inner(
         // the next frame's view has the item blocked. The other refusals leave
         // the board as the plan read it, so a frame opened on one re-planned
         // the whole turn to repeat itself; no live frame opens on one either.
-        return economic.then(|| matches!(action, Action::Produce { .. }));
+        return economic.then_some(matches!(action, Action::Produce { .. }));
     }
     if !defer_safe || game.players[pid].team.is_some() {
         game.flush_deferred_visibility_if_pending();
