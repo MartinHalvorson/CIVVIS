@@ -210,6 +210,19 @@ whose stack had cleared by the frame the decider reads. The four control
 boards change nothing. Not verified: host execution (no live game was run:
 the operator is playing on this Mac), and any outcome.
 
+### At Deity the opening is armed: `outgunned-seat-opens-armed` (2026-12-22)
+
+`src/ai/advanced/outgunned_seat_opens_armed.rs`, armed live. Where the
+difficulty gives our rivals 3 or more Combat Strength (Deity only), Oligarchy
+comes before Classical Republic, and from live turn 20 to 60 the city that
+finishes one soonest builds an Archer until we hold four; a Settler keeps its
+queue. Each half was positive but under the bar on 400 paired maps. Together,
+on 800 paired maps of the live-strength RHAI field (`--rival-mod rhai-5-live
+--rival-war-pace 1200`, to turn 100): cities 2.42 to 2.73 (z 4.3), Production
++10% (z 3.2), science +8% (z 2.3), alive at turn 80 .74 to .77 (z 2.4) and at
+turn 100 .60 to .62 (z 1.6). Six Archers do no better than four, and
+Bastions add nothing on top of Oligarchy.
+
 ## 4. Where live arming happens
 
 `codemap --gene` reads `deploy/live-force-on.txt` (283 tags). The summary of
