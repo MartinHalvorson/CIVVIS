@@ -288,11 +288,11 @@ It makes a field that was already too easy with the Diplomatic victory open a
 little easier. Read a gene there by the turn we win, not by wins: in the live
 games a rival had won 15% of the time by t153, 45% by t177 and 87% by t193.
 
-**The faithful chairs turn on a Diplomatic leader at 15 points since 2026-12-23**
-(`HOST_WORLD_LEADER_VETO_DVP`; 16 before). In 336 real World Leader votes a
-rival voted against our leading seat with 18% of its ballots at 14 points and
-88% at 15, whatever its mod. From there a session pays about one point instead
-of five.
+**The faithful chairs turn on a Diplomatic leader as the live field does since
+2026-12-23** (`field_turns_on_the_leader`): at 15 points in 62% of World Leader
+votes, from 16 in 80%, all of them together. Before, never at 15 and always from
+16. Read from 262 real votes our seat went into leading; a session that won the
+game leaves no result in the log and has to be counted from our own ballot.
 
 **The chairs leave most Aid Requests alone since 2026-12-23**
 (`Game::leaves_the_aid_request`, on the same setting), and no request opens
