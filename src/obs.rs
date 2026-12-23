@@ -429,6 +429,10 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                     text,
                     #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
+                    #[cfg(any(target_arch = "wasm32", test))]
+                    places: Vec::new(),
+                    #[cfg(any(target_arch = "wasm32", test))]
+                    added: None,
                 }))
             });
             Vec::new()
@@ -516,10 +520,17 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         if let Some(request) = marks_asked {
             sight_from_tiles &= tile_docs.len() == vis.len();
             let marks: Vec<u64> = tile_docs.iter().map(tile_mark::mark_of).collect();
+            let places: Vec<Pos> = tile_docs.iter().map(|doc| doc.pos).collect();
             let prior_held = request.held;
+            let added = prior_held
+                .as_deref()
+                .and_then(|held| tiles_added(&request.places, held.len(), &places));
             let held = prior_held
                 .as_deref()
-                .filter(|held| held.len() == marks.len());
+                .filter(|held| held.len() == marks.len() || added.is_some());
+            // How many of the new tiles stand before the one being written: the
+            // page's own list is that much shorter there.
+            let mut new_before = 0;
             let values = tile_docs
                 .iter()
                 .enumerate()
@@ -527,7 +538,11 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                     if doc.improvement == Some(crate::name!("barbarian_camp")) {
                         camps_from_docs.push(json!(doc.pos));
                     }
-                    held.is_none_or(|held| held[at] != marks[at])
+                    let is_new = added
+                        .as_ref()
+                        .is_some_and(|added| added.get(new_before) == Some(&at));
+                    new_before += usize::from(is_new);
+                    (is_new || held.is_none_or(|held| held[at - new_before] != marks[at]))
                         .then(|| serde_json::to_value(doc).unwrap_or(Value::Null))
                 })
                 .collect();
@@ -538,6 +553,10 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                     text: None,
                     #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
+                    #[cfg(any(target_arch = "wasm32", test))]
+                    places,
+                    #[cfg(any(target_arch = "wasm32", test))]
+                    added,
                 }))
             });
         }
@@ -2550,9 +2569,55 @@ pub(crate) struct FrameTileMarks {
     text: Option<WholeMapText>,
     #[cfg(any(target_arch = "wasm32", test))]
     held: Option<Vec<u64>>,
+    /// Where each tile stands, for a seated view, whose list grows as it
+    /// explores. Empty for a spectator, who has every tile from the start.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) places: Vec<Pos>,
+    /// The tiles of this frame that the page's shorter list lacks, when it has
+    /// all the others in the same order ([`tiles_added`]).
+    #[cfg(any(target_arch = "wasm32", test))]
+    added: Option<Vec<usize>>,
+}
+
+/// Where the tiles a page lacks belong in this frame's list, when what it holds
+/// (`held` tiles at `places`) is this list without them; `None` otherwise.
+///
+/// ★★★ EVERY TILE FOUND SENT THE WHOLE MAP AGAIN. A patch was made only between
+/// lists of one length, which holds for a spectator. A seat finds new land on
+/// most turns, and each of those sent all of its tiles, a megabyte of the 1.3
+/// on the site's globe, for the hundred that had changed.
+fn tiles_added(places: &[Pos], held: usize, now: &[Pos]) -> Option<Vec<usize>> {
+    if places.len() != held || held >= now.len() {
+        return None;
+    }
+    let mut added = Vec::with_capacity(now.len() - held);
+    let mut next = 0;
+    for (at, place) in now.iter().enumerate() {
+        if places.get(next) == Some(place) {
+            next += 1;
+        } else {
+            added.push(at);
+        }
+    }
+    (next == held).then_some(added)
 }
 
 impl FrameTileMarks {
+    /// See [`FrameTileMarks::added`].
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn take_added(&mut self) -> Option<Vec<usize>> {
+        self.added.take()
+    }
+
+    /// Every tile this frame built, with its place in the list.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn take_built(&mut self) -> Vec<(usize, Value)> {
+        let built = self.values.iter_mut().enumerate();
+        built
+            .filter_map(|(at, tile)| Some((at, tile.take()?)))
+            .collect()
+    }
+
     /// The tile at `at` as the document carries it. Built for every tile the
     /// frame sends, as decided by the marks the page was found to hold.
     pub(crate) fn take(&mut self, at: usize) -> Value {
@@ -2649,6 +2714,8 @@ impl WholeMapText {
 struct TileRequest {
     /// The marks of the tiles the page holds, if it holds a frame.
     held: Option<Vec<u64>>,
+    /// Where those tiles stand, if its frame was a seat's ([`tiles_added`]).
+    places: Vec<Pos>,
     sight_from_tiles: bool,
     /// Whether a whole map may come back as [`WholeMapText`].
     whole_map_as_text: bool,
@@ -2688,6 +2755,7 @@ pub(crate) fn with_frame_tiles<T>(
 ) -> (T, Option<FrameTileMarks>) {
     let request = TileRequest {
         held,
+        places: Vec::new(),
         sight_from_tiles,
         whole_map_as_text: false,
     };
@@ -2699,11 +2767,13 @@ pub(crate) fn with_frame_tiles<T>(
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn with_whole_map_as_text<T>(
     held: Option<Vec<u64>>,
+    places: Vec<Pos>,
     sight_from_tiles: bool,
     observe: impl FnOnce() -> T,
 ) -> (T, Option<FrameTileMarks>) {
     let request = TileRequest {
         held,
+        places,
         sight_from_tiles,
         whole_map_as_text: true,
     };

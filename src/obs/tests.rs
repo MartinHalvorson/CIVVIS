@@ -2830,7 +2830,7 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
 
         // Asked for as text, a spectator's whole map is the same bytes the
         // tree would have written. A seated view's is still built as tiles.
-        let (mut document, marked) = with_whole_map_as_text(None, false, || observe(&game, 0));
+        let (mut document, marked) = with_whole_map_as_text(None, Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
         assert_eq!(marked.marks, marks);
         if let Some(text) = marked.take_text() {
@@ -2848,7 +2848,7 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
         let mut held = marks.clone();
         held[3] ^= 1;
         held[9] ^= 1;
-        let (_, marked) = with_whole_map_as_text(Some(held), false, || observe(&game, 0));
+        let (_, marked) = with_whole_map_as_text(Some(held), Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
         assert!(marked.take_text().is_none(), "a patch is made of tiles");
         assert_eq!(marked.marks, marks);
