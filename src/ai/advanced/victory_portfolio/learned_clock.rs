@@ -21,7 +21,8 @@
 
 use super::clock_model::{
     LATEST_START_ERA, LONGER_TURN_LIMIT, MAP_SIZES_LARGER, MAP_SIZES_SMALLER,
-    MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES, MODELS, SHORTER_TURN_LIMIT, TABLES,
+    MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES, MODELS, OWN_SETTINGS_TOGETHER,
+    SHORTER_TURN_LIMIT, TABLES,
 };
 use super::{
     empire_yields, grown_turns, growth_origin, VictoryEstimate, VictoryTarget, MAX_CLOCK_TURNS,
@@ -1232,9 +1233,10 @@ pub(super) fn turns_left(
 /// [`LATEST_START_ERA`], a turn limit past the speed's own
 /// ([`LONGER_TURN_LIMIT`]) or short of it ([`SHORTER_TURN_LIMIT`]), a map
 /// [`MAP_SIZES_SMALLER`] sizes smaller or [`MAP_SIZES_LARGER`] larger
-/// (`docs/eval/2026-12-23-victory-clock-live-games.md`). One of the three
-/// at a time, as those games were played, and in the engine's own games
-/// only: no mirrored game was recorded with any of them.
+/// (`docs/eval/2026-12-23-victory-clock-live-games.md`). As many of the
+/// three at once as games played with them together read closer
+/// ([`OWN_SETTINGS_TOGETHER`]), and in the engine's own games only: no
+/// mirrored game was recorded with any of them.
 fn stock_setup(g: &Game) -> bool {
     let limit = g.game_speed.turn_limit();
     let sizes = &crate::setup::CIV6_MAP_SIZES;
@@ -1267,7 +1269,7 @@ fn stock_setup(g: &Game) -> bool {
     ];
     let set = own.iter().filter(|(set, _)| *set).count();
     let carried = own.iter().all(|(set, carried)| !set || *carried);
-    (set == 0 || (set == 1 && carried && !is_mirror(g)))
+    (set == 0 || (set <= OWN_SETTINGS_TOGETHER && carried && !is_mirror(g)))
         && g.required_victory_types <= 1
         && g.mercy_rule.is_none()
         && g.seat_cheat_levels.is_empty()

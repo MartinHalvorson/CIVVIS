@@ -1000,6 +1000,47 @@ percentages.
 Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
 2 from the third era and 3 from the fifth.
 
+## Leaders' own trade routes (2026-12-23)
+
+`src/game/trade_routes/leader_routes.rs` holds the `TraitModifiers` rows that
+change what a route pays. The city that sends it, the city it reaches and the
+AI choosing a destination read the same rule.
+
+| Who | At home | Abroad |
+| --- | --- | --- |
+| Spain | 3 Gold, 2 Faith, 1 Production; three times that between continents | the same |
+| Persia | 2 Gold, 1 Culture; Nader Shah's captured cities 3 Gold and 2 Faith more | |
+| Ethiopia | | half a Faith for each resource of the origin |
+| Portugal | | half as much again of all six |
+| Cleopatra | | 4 Gold; a foreign route to her pays her 2 Gold and its sender 2 Food |
+| Poundmaker | a Food, and a Gold for the destination, for each Camp and Pasture there | the same |
+| Wilhelmina | | 2 Culture, and 2 for each foreign route to her |
+| Pachacuti | a Food for each Mountain of the origin | |
+| Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
+| Elizabeth | | from a city-state, 3 Gold for each specialty district of the origin |
+
+Checked on the routes of seven logged games of 2026-12-22, by taking the plain
+rule from what the host paid:
+
+- Philip II: Madrid on turn 78, 3 Gold, 2 Faith and 1 Production; Valencia and
+  Toledo overseas, 9, 6 and 3.
+- Nader Shah: Pasargadae to Mashhad, 2 Gold and 1 Culture.
+- Pachacuti: Qusqu 2 Food with two Mountains, 3 with three.
+- Tokugawa: every home route to a city of 3, 4 or 5 districts, one Culture, one
+  Science and two Gold for each.
+- Menelik: Harar 4 Faith from 8 resources, Addis Ababa 2.5 from 5. Axum, Dessie
+  and Adigrat were paid for one or two more than the log shows them. We count
+  every resource the city owns, one under a district too, and have not shown
+  that those are the ones.
+- Wilhelmina and Poundmaker: both ends.
+
+Cleopatra, Elizabeth, Portugal, Tokugawa abroad and Nader Shah's captured
+cities are in none of these logs, so they rest on the shipped rows. Not
+modelled: Wilhelmina's Loyalty from her routes at home.
+
+Gitarja's row is with the city yields above: a City Center beside the Coast pays
+2 Faith. All 53 of her logged city readings match.
+
 ## The "only in Civ VI" column, and what is actually left in it
 
 The audit's divergence count answers "is every number CIVVIS carries right?".

@@ -18,16 +18,13 @@ For local multiplayer, choose Multiplayer → Hot Seat and leave at least one pl
 
 No extra app or configuration files. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
-[h2]What changed in version 5[/h2]
-Mixed AI games can start with HolyRoller again. Rivals recognize an unclaimed Great Prophet even while the first Great People list is loading. If a leader cannot recruit one, an eligible rival can take the religious opening.
-
-Diplomatic rivals keep the Diplomatic Quarter, Consulate and Chancery in their plans after the opening, so they can build them when they unlock. This applies when those items are available in your game.
-
-With Science Victory enabled, a rival can redirect expensive research toward its next space launch. It can only choose a technology the game offers that rival. Rivals pursuing conquest keep their usual research choices. Tech and Civic Shuffle turns this feature off.
-
-Fresh CIVVIS tournament results guide which strategies appear at smaller tables and update the victory pace chart in Reports.
-
-Start a new game to see the updated mix. Existing saves keep their opening choices. Research and construction changes can take effect when you resume a game.
+[h2]What changed in version 6[/h2]
+[list]
+[*]Rivals can prioritize Campuses, Libraries and Universities and choose policy cards that pay off in their own cities. They switch cards when Civ VI allows a free change.
+[*]In the space race, rivals can pick faster cities for launches and build laser stations in Gathering Storm. They still pay the normal production and resource costs.
+[*]Rivals can turn against any leader close to winning, including you. A rival with enough military strength can declare war when diplomacy allows it. Friendships, alliances and peace treaties still apply.
+[/list]
+Existing saves keep their opening choices. Rivals can use the new decisions when you resume. Start a new game to pick a different AI lineup.
 
 [h2]Choose your opponents[/h2]
 In Gathering Storm, look below Game Modes for Choose AI on the regular Create Game screen. Play Now also uses the default mix.

@@ -1,0 +1,215 @@
+//! What a leader's or a civilization's own trait adds to trade routes: the
+//! `TraitModifiers` rows that adjust a route's yields.
+//!
+//! Three readers: the city that sends a route (`add_trade_route_yields`), the
+//! AI choosing one (`trade_route_yields_from`), and the city a route reaches
+//! (`scan_city_routes_for_yields`). A live board's own routes carry the host's
+//! figure instead (`observed_route_yields`).
+//!
+//! The amounts are the shipped rows. Seven of these leaders are in the logged
+//! games of 2026-12-22, and what the host paid their routes beyond the plain
+//! rule was these amounts: see "Leaders' own trade routes" in docs/FIDELITY.md.
+
+use super::*;
+
+/// The traits with a row, some of them for one leader of the civilization.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RouteTrait {
+    /// Treasure Fleet: 3 Gold, 2 Faith and 1 Production, three times that
+    /// between continents.
+    TreasureFleet,
+    /// Satrapies: 2 Gold and 1 Culture at home.
+    Satrapies,
+    /// Aksumite Legacy: half a Faith abroad for each resource of the origin.
+    Aksum,
+    /// Casa da Índia: half as much again of all six yields abroad.
+    CasaDaIndia,
+    /// Cleopatra: 4 Gold abroad. A foreign route to her pays its sender 2 Food
+    /// and her 2 Gold.
+    Cleopatra,
+    /// Poundmaker: a Food for each Camp and Pasture of the destination, which
+    /// gets a Gold for each.
+    Poundmaker,
+    /// Wilhelmina: 2 Culture abroad, and 2 for each foreign route to her.
+    Wilhelmina,
+    /// Pachacuti: a Food at home for each Mountain of the origin.
+    Pachacuti,
+    /// Tokugawa: at home a Culture, a Science and 2 Gold for each specialty
+    /// district of the destination; a quarter less of all six yields abroad.
+    Tokugawa,
+    /// Elizabeth: 3 Gold from a city-state for each specialty district of the
+    /// origin.
+    Elizabeth,
+}
+
+impl RouteTrait {
+    fn of_civ(civ: &str) -> Option<Self> {
+        Some(match civ {
+            "Spain" => Self::TreasureFleet,
+            "Persia" => Self::Satrapies,
+            "Ethiopia" => Self::Aksum,
+            "Portugal" => Self::CasaDaIndia,
+            "Egypt" => Self::Cleopatra,
+            "Cree" => Self::Poundmaker,
+            "Netherlands" => Self::Wilhelmina,
+            "Inca" => Self::Pachacuti,
+            "Japan" => Self::Tokugawa,
+            "England" => Self::Elizabeth,
+            _ => return None,
+        })
+    }
+
+    /// The one leader the row belongs to, and whether a game that observed no
+    /// leader plays them (`leader` in `data/civs.json`).
+    fn leader(self) -> Option<(&'static str, bool)> {
+        match self {
+            Self::TreasureFleet | Self::Satrapies | Self::Aksum | Self::CasaDaIndia => None,
+            Self::Cleopatra => Some(("LEADER_CLEOPATRA", true)),
+            Self::Poundmaker => Some(("LEADER_POUNDMAKER", true)),
+            Self::Wilhelmina => Some(("LEADER_WILHELMINA", true)),
+            Self::Pachacuti => Some(("LEADER_PACHACUTI", true)),
+            Self::Tokugawa => Some(("LEADER_TOKUGAWA", false)),
+            Self::Elizabeth => Some(("LEADER_ELIZABETH", false)),
+        }
+    }
+}
+
+/// `CITY_WAS_NOT_FOUNDED_BY_THEM_REQUIREMENTS`, beside Satrapies.
+const NADER_SHAH: &str = "LEADER_NADER_SHAH";
+
+fn all_six(yields: Yields, factor: f64) -> Yields {
+    Yields {
+        food: yields.food * factor,
+        production: yields.production * factor,
+        gold: yields.gold * factor,
+        science: yields.science * factor,
+        culture: yields.culture * factor,
+        faith: yields.faith * factor,
+    }
+}
+
+impl Game {
+    fn route_trait(&self, pid: usize) -> Option<RouteTrait> {
+        let player = &self.players[pid];
+        if player.is_minor {
+            return None;
+        }
+        let row = RouteTrait::of_civ(&player.civ)?;
+        let Some((leader, by_default)) = row.leader() else {
+            return Some(row);
+        };
+        match self.observed_leader_types.get(&pid) {
+            Some(observed) => observed == leader,
+            None => by_default,
+        }
+        .then_some(row)
+    }
+
+    /// `route`, what the city `origin` is paid for its route to `dest`, with
+    /// what the traits of the two owners add.
+    pub(in crate::game) fn with_leader_route_yields(
+        &self,
+        origin: &City,
+        dest: &City,
+        mut route: Yields,
+    ) -> Yields {
+        let domestic = origin.owner == dest.owner;
+        if !domestic && self.route_trait(dest.owner) == Some(RouteTrait::Cleopatra) {
+            route.food += 2.0;
+        }
+        let Some(row) = self.route_trait(origin.owner) else {
+            return route;
+        };
+        match row {
+            RouteTrait::TreasureFleet => {
+                let continent =
+                    |city: &City| self.map.get(city.pos).and_then(|tile| tile.continent);
+                // A continent the board does not know is not another one.
+                let share = match (continent(origin), continent(dest)) {
+                    (Some(from), Some(to)) if from != to => 3.0,
+                    _ => 1.0,
+                };
+                route.gold += 3.0 * share;
+                route.faith += 2.0 * share;
+                route.production += share;
+            }
+            RouteTrait::Satrapies if domestic => {
+                route.gold += 2.0;
+                route.culture += 1.0;
+                let taken = origin.original_owner != origin.owner;
+                if taken
+                    && self
+                        .observed_leader_types
+                        .get(&origin.owner)
+                        .is_some_and(|leader| leader == NADER_SHAH)
+                {
+                    route.gold += 3.0;
+                    route.faith += 2.0;
+                }
+            }
+            RouteTrait::Aksum if !domestic => {
+                let resources = self.count_owned_tiles(origin, |tile| tile.resource.is_some());
+                route.faith += 0.5 * resources;
+            }
+            RouteTrait::CasaDaIndia if !domestic => route = all_six(route, 1.5),
+            RouteTrait::Cleopatra if !domestic => route.gold += 4.0,
+            RouteTrait::Poundmaker => route.food += self.camps_and_pastures(dest),
+            RouteTrait::Wilhelmina if !domestic => route.culture += 2.0,
+            RouteTrait::Pachacuti if domestic => {
+                let mountain = crate::name!("mountain");
+                route.food += self.count_owned_tiles(origin, |tile| tile.terrain == mountain);
+            }
+            RouteTrait::Tokugawa if domestic => {
+                let districts = self.city_specialty_district_count(dest) as f64;
+                route.culture += districts;
+                route.science += districts;
+                route.gold += 2.0 * districts;
+            }
+            RouteTrait::Tokugawa => route = all_six(route, 0.75),
+            RouteTrait::Elizabeth if self.players[dest.owner].is_minor => {
+                route.gold += 3.0 * self.city_specialty_district_count(origin) as f64;
+            }
+            _ => {}
+        }
+        route
+    }
+
+    /// What `city` is paid for one route that `sender` sends it.
+    pub(in crate::game) fn leader_route_gift(&self, sender: usize, city: &City) -> Yields {
+        let mut gift = Yields::default();
+        if self.route_trait(sender) == Some(RouteTrait::Poundmaker) {
+            gift.gold = self.camps_and_pastures(city);
+        }
+        gift
+    }
+
+    /// What a city of `pid` is paid for each foreign route that reaches it.
+    /// Apart from [`Game::leader_route_gift`] because a live board counts
+    /// routes whose sender it cannot see.
+    pub(in crate::game) fn leader_foreign_arrival(&self, pid: usize) -> Yields {
+        let mut arrival = Yields::default();
+        match self.route_trait(pid) {
+            Some(RouteTrait::Wilhelmina) => arrival.culture = 2.0,
+            Some(RouteTrait::Cleopatra) => arrival.gold = 2.0,
+            _ => {}
+        }
+        arrival
+    }
+
+    fn camps_and_pastures(&self, city: &City) -> f64 {
+        let (camp, pasture) = (crate::name!("camp"), crate::name!("pasture"));
+        self.count_owned_tiles(city, |tile| {
+            !tile.pillaged && (tile.improvement == Some(camp) || tile.improvement == Some(pasture))
+        })
+    }
+
+    fn count_owned_tiles(&self, city: &City, counts: impl Fn(&Tile) -> bool) -> f64 {
+        city.owned_tiles
+            .iter()
+            .filter(|&&position| self.map.get(position).is_some_and(&counts))
+            .count() as f64
+    }
+}
+
+#[cfg(test)]
+mod tests;
