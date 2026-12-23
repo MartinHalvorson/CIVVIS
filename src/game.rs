@@ -556,9 +556,15 @@ pub(crate) use city_states::CachedCityStateTypes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// The generals and admirals of a live board. See `game/great_commanders.rs`.
+mod great_commanders;
+pub use great_commanders::{GreatCommander, Leads};
 /// Leaders' own Combat Strength. See `game/leader_combat.rs`.
 mod leader_combat;
+/// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
+mod previewed_cards;
 pub use combat_forecast::CombatForecast;
+pub use previewed_cards::PreviewedCard;
 /// Combat ledger: units each player killed and lost in combat, civilians it
 /// took and lost. See `game/combat_ledger.rs`.
 mod combat_ledger;
@@ -11137,6 +11143,9 @@ pub struct HostMirror {
     /// install). Read only by the opt-in `person-units-threaten-civilians`.
     /// Empty in native CIVVIS games and on every single-player board.
     pub observed_person_rivals: Arc<BTreeSet<usize>>,
+    /// The policy cards the live host's previews last showed each rival to
+    /// hold. Empty in native CIVVIS games.
+    pub observed_rival_cards: Arc<BTreeSet<(usize, PreviewedCard)>>,
     /// Hotseat: the met rival seats another CIVVIS seat of the same table
     /// plays, as the live host's export marks them (`rivals[].fellow_seat`,
     /// written only on a hotseat install from `HotseatSeats`). The table
@@ -11170,6 +11179,10 @@ pub struct HostMirror {
     /// the host type separate preserves identity without claiming their rules
     /// have been folded into the modeled civilization.
     pub observed_leader_types: Arc<BTreeMap<usize, String>>,
+    /// The Great Generals, Great Admirals and Comandante Generals the host
+    /// shows this seat, which help the units beside them. Empty in native
+    /// games, where a Great Person is used the turn it is recruited.
+    pub great_commanders: Arc<Vec<GreatCommander>>,
     /// Host-to-model yield corrections for mirrored empires. Native games leave
     /// this empty. A correction, rather than an absolute replacement, preserves
     /// counterfactual deltas when the AI evaluates a policy or build on a clone.
@@ -12349,6 +12362,8 @@ struct GameSer {
     observed_rival_wars: BTreeSet<(usize, usize)>,
     #[serde(default)]
     observed_person_rivals: BTreeSet<usize>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    observed_rival_cards: BTreeSet<(usize, PreviewedCard)>,
     #[serde(default)]
     observed_fellow_seats: BTreeSet<usize>,
     #[serde(default)]
@@ -12387,6 +12402,8 @@ struct GameSer {
     observed_tile_yield_adjustments: Vec<(Pos, crate::rules::Yields)>,
     #[serde(default)]
     observed_route_posts: Vec<((u32, u32), (i64, i64))>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    great_commanders: Vec<GreatCommander>,
     #[serde(default)]
     observed_great_work_housing: Option<BTreeMap<u32, BTreeMap<String, usize>>>,
     #[serde(default)]
@@ -12665,6 +12682,7 @@ impl From<GameSer> for Game {
                 observed_score: Arc::new(s.observed_score),
                 observed_rival_wars: Arc::new(s.observed_rival_wars),
                 observed_person_rivals: Arc::new(s.observed_person_rivals),
+                observed_rival_cards: Arc::new(s.observed_rival_cards),
                 observed_fellow_seats: Arc::new(s.observed_fellow_seats),
                 observed_city_palaces: Arc::new(s.observed_city_palaces),
                 observed_city_religion_markers: Arc::new(s.observed_city_religion_markers),
@@ -12689,6 +12707,7 @@ impl From<GameSer> for Game {
                     s.observed_tile_yield_adjustments.into_iter().collect(),
                 ),
                 observed_route_posts: Arc::new(s.observed_route_posts.into_iter().collect()),
+                great_commanders: Arc::new(s.great_commanders),
                 observed_great_work_housing: s.observed_great_work_housing.map(Arc::new),
                 observed_route_yields: Arc::new(s.observed_route_yields.into_iter().collect()),
                 observed_incoming_route_deltas: Arc::new(s.observed_incoming_route_deltas),
@@ -12918,6 +12937,7 @@ impl From<Game> for GameSer {
             observed_score: Arc::unwrap_or_clone(host.observed_score),
             observed_rival_wars: Arc::unwrap_or_clone(host.observed_rival_wars),
             observed_person_rivals: Arc::unwrap_or_clone(host.observed_person_rivals),
+            observed_rival_cards: Arc::unwrap_or_clone(host.observed_rival_cards),
             observed_fellow_seats: Arc::unwrap_or_clone(host.observed_fellow_seats),
             observed_city_palaces: Arc::unwrap_or_clone(host.observed_city_palaces),
             observed_city_religion_markers: Arc::unwrap_or_clone(
@@ -12951,6 +12971,7 @@ impl From<Game> for GameSer {
             )
             .into_iter()
             .collect(),
+            great_commanders: Arc::unwrap_or_clone(host.great_commanders),
             observed_route_posts: Arc::unwrap_or_clone(host.observed_route_posts)
                 .into_iter()
                 .collect(),
@@ -13507,6 +13528,7 @@ impl Game {
                 observed_score: Arc::new(BTreeMap::new()),
                 observed_rival_wars: Arc::new(BTreeSet::new()),
                 observed_person_rivals: Arc::new(BTreeSet::new()),
+                observed_rival_cards: Arc::new(BTreeSet::new()),
                 observed_fellow_seats: Arc::new(BTreeSet::new()),
                 observed_city_palaces: Arc::new(BTreeMap::new()),
                 observed_city_religion_markers: Arc::new(BTreeSet::new()),
@@ -13525,6 +13547,7 @@ impl Game {
                 observed_city_housing_adjustments: Arc::new(BTreeMap::new()),
                 observed_tile_yield_adjustments: Arc::new(BTreeMap::new()),
                 observed_route_posts: Arc::new(BTreeMap::new()),
+                great_commanders: Arc::new(Vec::new()),
                 observed_great_work_housing: None.map(Arc::new),
                 observed_route_yields: Arc::new(BTreeMap::new()),
                 observed_incoming_route_deltas: Arc::new(BTreeMap::new()),

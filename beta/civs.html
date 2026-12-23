@@ -1523,7 +1523,8 @@
       // The newest day on the page. A level's windows count back from its own
       // newest game, so "Last 7" of one not played of late is an older week:
       // Lv 4's was December 8 to 13 on the 23rd. Its dates then say so.
-      const isBehind = (iso) => Math.max(...(GAMES ? GAMES.rows.map((r) => isoDay(GAMES.first) + r[DAY]) : []), ...(SELF ? SELF.batches.map((b) => isoDay(b.to)) : [])) - isoDay(iso) >= 2;
+      const NEWEST = Math.max(GAMES ? isoDay(GAMES.first) + Math.max(...GAMES.rows.map((r) => r[DAY])) : 0, ...(SELF ? SELF.batches.map((b) => isoDay(b.to)) : []));
+      const isBehind = (iso) => NEWEST - isoDay(iso) >= 2;
 
       // A tally is {key: [games, wins, par]}, the last what those games would
       // have won at par; `add` counts one game into it.

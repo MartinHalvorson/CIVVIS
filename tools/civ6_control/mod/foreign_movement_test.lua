@@ -18,6 +18,7 @@ local env = {
  unitBaseType = function() return nil end,
  unitClass = function() return "PROMOTION_CLASS_HEAVY_CAVALRY" end,
  CivvisMilitaryFormation = function() return 0 end,
+ CivvisK = { seenGreatPerson = function() return nil end },
  try = function(fn, fallback)
   local ok, value = pcall(fn); if ok then return value end; return fallback
  end,

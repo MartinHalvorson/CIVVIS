@@ -450,7 +450,7 @@ impl Game {
         }
     }
 
-    fn oligarchy_applies(spec: &crate::rules::UnitSpec) -> bool {
+    pub(super) fn oligarchy_applies(spec: &crate::rules::UnitSpec) -> bool {
         matches!(
             spec.promotion_class.as_str(),
             "melee" | "anti_cavalry" | "naval_melee" | "warrior_monk"
@@ -465,11 +465,12 @@ impl Game {
     /// government strictly stronger than the one Civ VI ships.
     pub(super) fn government_combat_bonus(&self, u: &Unit, attacking: bool) -> f64 {
         let bonus = self.gov_effects(u.owner).combat_strength;
-        match self.players[u.owner].government.as_deref() {
+        let government = match self.players[u.owner].government.as_deref() {
             Some("oligarchy") if !Self::oligarchy_applies(&self.rules.units[u.kind]) => 0.0,
             Some("fascism") if !attacking => 0.0,
             _ => bonus,
-        }
+        };
+        government + self.oligarchic_legacy_strength(u)
     }
 
     /// Garrison Commander: +5 for the owner's units in a fight inside the
@@ -506,11 +507,13 @@ impl Game {
         }
     }
 
-    /// What a shooter has of itself: its leader's trait, and the Garrison
+    /// What a shooter has of itself: its leader's trait, a general or admiral
+    /// beside it, and the Garrison
     /// promotion while it stands in a district that is not pillaged. (Ten logged
     /// shots from a pillaged one went without it, 1,014 from others had it.)
     fn shooter_position_strength(&self, u: &Unit) -> f64 {
         self.leader_unit_strength(u)
+            + self.commander_strength(u)
             + if !u.promotions.is_empty()
                 && (self.city_at(u.pos).is_some()
                     || self

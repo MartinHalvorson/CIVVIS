@@ -970,6 +970,39 @@ Generals' +5 (the engine has no aura for them), Support and Flanking counted on
 units a turn-start board no longer has in place, Comandante Generals, and
 rivals short of Oil or Coal.
 
+## The cards a preview shows a rival to hold (2026-12-23)
+
+"+4 Combat Strength from Oligarchy" was the commonest bonus missing on a rival
+defender in 60 logged games, where the rival had another government. Each
+leaves a policy card behind (`POLICY_GOV_OLIGARCHY`), so a Communist, a Fascist
+or a Monarch can hold the +4. Wars of Religion, +4 against another religion, was
+the next. The host does not show a rival's cards.
+
+The preview of a blow names a card's bonus on the unit that would take it. What
+the last preview of a rival said, `src/mirror/previewed_cards.rs` takes to hold
+until the next one or the rival's next government:
+
+| | Oligarchy's card | Wars of Religion |
+|---|---:|---:|
+| Previews that named it | 377 | 182 |
+| The one before had said so | 333 | 163 |
+| We say so and the host does not | 11 | 6 |
+
+Past governments are no guide: one in four units of a former Oligarchy had its
+bonus. An embarked unit never has either. `Game::observed_rival_cards` keeps the
+cards with the other host facts, because a planning view blanks a rival's own
+deck.
+
+**Whose religion is another.** "Civilizations following another Religion" asked
+here that both sides had founded one. In the host a player's religion is the one
+it founded or, if it founded none, the one most of its cities follow. All 305
+previews under Philip II's trait or our own Wars of Religion agree; founded alone
+gets 35 wrong and majority alone 31. None had a player with both, and different.
+
+The other legacy cards are not modelled, but for the Classical Republic's. The
+host offered our own seat Monarchy's in 6 of the 60 games, the Merchant
+Republic's in 2, and Oligarchy's and Democracy's in one each.
+
 ## The host's blow (2026-12-23)
 
 Damage was `30·e^(Δ/25)·U(0.8, 1.2)` here, with a unit's wounds taken off its
@@ -1009,6 +1042,37 @@ its last hit point dies and the other stands on 1. All 12 such previews say so;
 after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
+
+## Generals and Admirals (2026-12-23)
+
+In the host a Great General is a unit that gives +5 Combat Strength to its
+owner's land units within two tiles, a Great Admiral the same to ships, and a
+Comandante General (Gran Colombia) to land units of every era. The engine uses
+a Great Person the turn it is recruited, so the mirror left them off the board
+and nothing gave the +5. In the previews of 60 logged games it was named on our
+attacker 100 times and on a rival defender 252 times.
+
+What those previews say about the rule, which is also the database's:
+
+- A General helps units of its own era and the next (`AOE_CLASSICAL_REQUIREMENTS`
+  names Classical and Medieval), by the era of the tech or civic that unlocks
+  the unit. Of 232 previews with one rival General in range, 224 fit one such
+  pair of eras for each of the 24 Generals.
+- Two Generals are one +5. A Comandante's is another ability, so it is added to
+  a General's here; no preview had both.
+
+`src/mirror/great_commanders.rs` puts every one in sight on
+`Game::great_commanders`, and `src/game/great_commanders.rs` gives the +5. It is
+empty in a simulated game. Replayed on the logs, 185 strengths that were wrong
+are the host's and none that was right is wrong: 99 of the 100 attackers beside
+a Comandante, and 86 of the 94 defenders.
+
+The other 158 defenders named had a Great General or Admiral beside them. No log
+says which person a rival's is, and without that not whom it helps, so they
+stay 5 short. The control mod names them from now on (`rivals[].units[].great_person`),
+as the unit's flag does in the game.
+
+Not modelled: the +1 Movement.
 
 ## Nine leaders' own city yields (2026-12-23)
 
@@ -1059,6 +1123,7 @@ AI choosing a destination read the same rule.
 | Pachacuti | a Food for each Mountain of the origin | |
 | Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
 | Elizabeth | | from a city-state, 3 Gold for each specialty district of the origin |
+| Peter | | a Science for every three technologies the other civilization is ahead, a Culture for every three civics, a part of three counting as three |
 
 Checked on the routes of seven logged games of 2026-12-22, by taking the plain
 rule from what the host paid:
@@ -1081,6 +1146,23 @@ modelled: Wilhelmina's Loyalty from her routes at home.
 
 Gitarja's row is with the city yields above: a City Center beside the Coast pays
 2 Faith. All 53 of her logged city readings match.
+
+## Mother Russia (2026-12-23)
+
+`src/game/city/mother_russia.rs` and Peter's row above. Read in five Deity games
+of 2026-12-23, Russia under Peter:
+
+- **Tundra.** 83 bare Tundra plots of ours pay 1 Food, 1 Production and 1 Faith,
+  14 on Hills 1, 2 and 1; the 38 nobody or somebody else owns pay neither. A City
+  Center on flat Tundra pays 2 Food, 2 Production and 1 Faith: on top of the
+  center's minimum.
+- **Land.** All 56 cities opened on eleven tiles beside the center: the first
+  ring and five of the second, or six where a neighbour held one of the first.
+  In the capitals they were the second-ring tiles border growth prices lowest.
+- **Peter's routes.** Over 5,182 changes of lead or pay from one turn to the next,
+  a part of three counted as three explains 5,154; rounding down, 1,786.
+
+Not modelled: the Blizzard rows of Gathering Storm.
 
 ## The "only in Civ VI" column, and what is actually left in it
 

@@ -3125,7 +3125,7 @@ drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityS
 // ladder, on a sheet twice the side. Asked for more than the sheet holds at
 // once, either kind paints them until it is asked for something else.
 const WONDER_PICTURE_STEP = 1.25;
-const wonderPictureSheet = {canvas: null, context: null, over: "", side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
+const wonderPictureSheet = {canvas: null, context: null, overfull: "", side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 // How far from its middle a wonder's art reaches, in the painters' own units:
 // the tallest silhouette there is, on `hexes` of them (`paintNaturalWonder`).
 function wonderPictureReach(hexes) {
@@ -3183,13 +3183,13 @@ function wonderPicture(feature, entries, scale) {
     // A sheet wiped for a later picture has lost the earlier ones: ask again.
     let pictures = [null], wiped = wonderPictureSheet.wiped;
     const asked = wonders.map(({feature, entries, scale}) => `${feature} ${entries.length} ${wonderPictureStep(scale, unitFlagFineness())}`).join();
-    for (let tries = 0; tries < 2 && wonderPictureSheet.over !== asked; tries++) {
+    for (let tries = 0; tries < 2 && wonderPictureSheet.overfull !== asked; tries++) {
       wiped = wonderPictureSheet.wiped;
       pictures = wonders.map(wonder => wonderPicture(wonder.feature, wonder.entries, wonder.scale));
       if (wiped === wonderPictureSheet.wiped) break;
     }
     if (wiped !== wonderPictureSheet.wiped || pictures.includes(null)) {
-      wonderPictureSheet.over = asked;
+      wonderPictureSheet.overfull = asked;
       planetGpuOverlayState.wonderOnPage = true;
       return paint(cells, visible, spectator);
     }
