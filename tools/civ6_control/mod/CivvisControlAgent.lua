@@ -37053,12 +37053,14 @@ CivvisCongressAvailable = function(pid, turn)
 		local list = type(category) == "table" and category.ProposalsOfType or nil;
 		for _, prop in pairs(type(list) == "table" and list or {}) do
 			if type(prop) == "table" then
-				local blocker = nil;
-				if prop.ProposalBlockerType ~= nil then
-					blocker = try(function()
-						return GameInfo.ProposalBlockers[prop.ProposalBlockerType].ProposalBlockerType;
-					end, nil) or tostring(prop.ProposalBlockerType);
-				end
+				-- -1 when nothing blocks it, which is no row: read as the shipped
+				-- tab does, `GameInfo.ProposalBlockers[...] or nil`
+				-- (DLC/Expansion2/UI/Additions/WorldCongressPopup.lua:1251).
+				local blocker = try(function()
+					local held = prop.ProposalBlockerType
+						and GameInfo.ProposalBlockers[prop.ProposalBlockerType];
+					return held and held.ProposalBlockerType or nil;
+				end, nil);
 				local target = tonumber(prop.Target) or -1;
 				local row = {
 					type = tostring(prop.TypeName or prop.Type or ""), target = target,
