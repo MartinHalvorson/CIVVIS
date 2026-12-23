@@ -529,6 +529,9 @@
   .res-kind-title .res-big-count { display: inline-block; margin-right: 2px; padding: 1px 9px; border-radius: 5px; background: var(--action-bg); color: #fff; font-size: 20px; font-weight: 800; line-height: 1.3; vertical-align: -2px; }
   .res-plot { position: relative; min-height: 40px; margin-top: 6px; }
   .res-plot svg { display: block; overflow: visible; }
+  /* How the games end by the victories allowed: a small chart a set. */
+  .res-rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 4px 22px; }
+  .res-rules h4 { margin: 8px 0 0; color: var(--text); font-size: 13px; font-weight: 600; }
   .res-plot .is-none { margin: 10px 0; color: var(--faint); font-size: 12.5px; }
   .res-grid line { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
   .res-base { stroke: var(--border-strong); stroke-width: 1; shape-rendering: crispEdges; }
@@ -610,6 +613,8 @@
      sample size less than 5 from results"). */
   .res-rates { border-collapse: separate; border-spacing: 3px; }
   .res-rates th { padding-right: 8px; vertical-align: bottom; }
+  /* The second row of heads begins with a column of figures, not the levels. */
+  .res-rates tr + tr > th:first-child { text-align: right; }
   .res-rates th.is-group { padding: 0 2px 3px 0; border-bottom: 1px solid var(--border); font-size: 12px; text-align: center; }
   .res-rates td { padding: 7px 8px; border-top: 0; border-radius: 4px; font-size: 14.5px; }
   .res-rates td:first-child { padding-left: 0; }
@@ -947,9 +952,14 @@
               </div>
             </div>
             <div class="res-kind" id="res-kind-self_play">
-              <h3 class="res-kind-title"><span data-title>Every victory</span> <small data-count></small></h3>
+              <h3 class="res-kind-title"><span data-title>When they end</span> <small data-count></small></h3>
               <p class="res-say" id="res-say-self_play" hidden></p>
               <div class="res-plot" data-plot></div>
+            </div>
+            <div class="res-kind" id="res-rules-kind" hidden>
+              <h3 class="res-kind-title">How they end, by the victories allowed <small id="res-rules-count"></small></h3>
+              <p class="res-say" id="res-say-rules"></p>
+              <div class="res-rules" id="res-rules"></div>
             </div>
           </div>
         </section>
@@ -1061,7 +1071,7 @@
       { id: "ai", kind: "ai", side: "all", label: "CIVVIS vs {level} AI: all games", head: "Turn Length and Victory Type Histogram of All Games", short: "CIVVIS vs {level} AI", total: "All victories" },
       { id: "ai-rival", kind: "ai", side: "rival", label: "CIVVIS vs {level} AI: {rung} AI wins", head: "{rung} AI wins", short: "{rung} AI wins", total: "All {rung} AI wins", none: "The {rung} AI won none of these games." },
       { id: "ai-civvis", kind: "ai", side: "civvis", label: "CIVVIS vs {level} AI: CIVVIS wins", head: "CIVVIS wins against {rung} AI", short: "CIVVIS wins", total: "All CIVVIS wins", none: "CIVVIS won none of these games." },
-      { id: "self_play", kind: "self_play", side: "all", label: "CIVVIS self-play", head: "Every victory", short: "CIVVIS self-play", total: "All victories" },
+      { id: "self_play", kind: "self_play", side: "all", label: "CIVVIS self-play", head: "When they end", short: "CIVVIS self-play", total: "All victories" },
     ];
     // Which games of each kind are counted. Self-play opens on its last
     // week, thousands of games; the games against the AI on their last 30
@@ -1311,7 +1321,7 @@
         const table = (data.tournament_rates && data.tournament_rates.tables && data.tournament_rates.tables.religion_off) || {};
         const row = (table.levels || []).find((r) => String(r.level) === state.level);
         const cell = row && (row.windows || []).find((c) => String(c.days == null ? "all" : c.days) === state.windows.ai);
-        if (cell && cell.games >= 2 * LEAST) node.append(" With both switched off, it won " + fmt(cell.wins) + " of " + fmt(cell.games) + " tournament games.");
+        if (cell && cell.games >= 2 * LEAST) node.append(" With both switched off, it won " + fmt(cell.wins) + " of " + fmt(cell.games) + " games.");
       }
     };
     // A Diplomatic victory is decided by a World Congress vote, and at
@@ -1328,6 +1338,69 @@
       if (node.hidden) return;
       node.append(el("b", "", "The green spikes are World Congress votes."),
         " " + pct(held / n) + " of Diplomatic victories land on turns " + listed(peaks.map((i) => String(i + 1))) + ".");
+    };
+    // How self-play's games end, a column a day of batches, a chart for each
+    // set of victories they are dealt. What is allowed decides it, so the
+    // chart above, which counts the sets together, cannot show it move.
+    const RULES = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
+    const ruleSets = (Array.isArray(data.self_play_rules) ? data.self_play_rules : []).filter(([off, held]) => RULES[off] && held.length);
+    if (ruleSets.length > 1) document.getElementById("res-counted-self_play").textContent += " The games are dealt " + (["two", "three"][ruleSets.length - 2] || ruleSets.length) + " sets of victories in turn.";
+    const drawRules = () => {
+      const box = document.getElementById("res-rules-kind"), charts = document.getElementById("res-rules"), node = document.getElementById("res-say-rules");
+      box.hidden = !ruleSets.length;
+      if (box.hidden) return;
+      const at = (iso) => Date.parse(iso + "T00:00:00Z") / 864e5;
+      const all = ruleSets.flatMap(([, held]) => held), first = Math.min(...all.map(([d]) => at(d))), last = Math.max(...all.map(([d]) => at(d)));
+      const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+      document.getElementById("res-rules-count").textContent = fmt(plus(all.map(([, ...won]) => plus(won)))) + " games · " + days({ from: iso(first), to: iso(last) }) + " · a column is a day";
+      // How most of a set's games ended on its last day.
+      const lead = (won) => VICTORIES.map((v, i) => ({ v, share: won[i] / plus(won) })).sort((a, b) => b.share - a.share)[0];
+      const said = ruleSets.map(([off, held]) => {
+        const [then, ...before] = held[0], [now, ...won] = held[held.length - 1], top = lead(won), i = VICTORIES.indexOf(top.v);
+        const was = before[i] / plus(before);
+        return { off, top, now, then, was, moved: now !== then && Math.abs(top.share - was) >= 0.1 };
+      });
+      const { top, then, was, moved } = said[0];
+      node.replaceChildren(el("b", "", "With " + (said[0].off === "none" ? "every victory allowed" : RULES[said[0].off]) + ", " + pct(top.share) + " now end in a " + NAMES[top.v] + " victory"
+        + (moved ? "; on " + day(then) + " it was " + pct(was) : "") + "."),
+        said.slice(1).map((one) => " With " + RULES[one.off] + ", " + pct(one.top.share) + " end in " + NAMES[one.top.v] + ".").join(""));
+      charts.replaceChildren(...ruleSets.map(() => el("div")));
+      ruleSets.forEach(([off, held], place) => {
+        const root = charts.children[place], width = Math.max(200, root.clientWidth), height = 170, m = { l: 38, r: 4, t: 8, b: 22 };
+        const each = (width - m.l - m.r) / (last - first + 1), x = (n) => m.l + (n - first) * each, y = (v) => height - m.b - v * (height - m.t - m.b);
+        const art = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", "aria-label": RULES[off] + ": share of games by the victory that ended them, a day at a time" });
+        const grid = svg("g", { class: "res-grid" });
+        for (const v of [0, 0.5, 1]) {
+          if (v) grid.append(svg("line", { x1: m.l, x2: width - m.r, y1: Math.round(y(v)) + 0.5, y2: Math.round(y(v)) + 0.5 }));
+          const label = svg("text", { class: "res-tick", x: m.l - 6, y: y(v) + 3.5, "text-anchor": "end" });
+          label.textContent = pct(v);
+          art.append(label);
+        }
+        art.append(grid);
+        for (const n of [first, Math.round((first + last) / 2), last]) {
+          const label = svg("text", { class: "res-tick", x: n === first ? m.l : n === last ? width - m.r : x(n) + each / 2, y: height - 6, "text-anchor": n === first ? "start" : n === last ? "end" : "middle" });
+          label.textContent = day(iso(n));
+          art.append(label);
+        }
+        for (const [d, ...won] of held) {
+          const games = plus(won), column = svg("g", {});
+          let foot = 0;
+          VICTORIES.forEach((v, i) => {
+            if (!won[i] || (onlyVictory && onlyVictory !== v)) return;
+            const share = won[i] / games;
+            column.append(svg("rect", { x: x(at(d)) + Math.min(1, each * 0.08), width: Math.max(1, each - Math.min(2, each * 0.16)), y: y(foot + share), height: Math.max(0.5, y(foot) - y(foot + share)), style: "fill:" + colour(v) }));
+            foot += share;
+          });
+          const hit = svg("rect", { x: x(at(d)), width: each, y: m.t, height: height - m.t - m.b, fill: "transparent" });
+          hit.addEventListener("pointermove", (event) => showTip(event, RULES[off] + " · " + day(d) + " · " + fmt(games) + " games",
+            VICTORIES.map((v, i) => ({ colour: colour(v), value: pct(won[i] / games), name: NAMES[v], n: fmt(won[i]), won: won[i] })).filter((r) => r.won && (!onlyVictory || NAMES[onlyVictory] === r.name))));
+          hit.addEventListener("pointerleave", hideTip);
+          column.append(hit);
+          art.append(column);
+        }
+        art.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
+        root.append(el("h4", "", RULES[off]), art);
+      });
     };
     // A chart's own key: each victory's share of its games. Isolating one
     // victory says its share beside the title instead.
@@ -1515,7 +1588,7 @@
       // The widest window is every game (`null`) since 2026-12-11 (operator:
       // "lets change last 30 days on our win rate tables to 'All'").
       const spans = Array.isArray(BENCH.days) ? BENCH.days : [], widest = spans[spans.length - 1];
-      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament game", "tournament games")
+      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament and benchmark game", "tournament and benchmark games")
         + " against Civilization VI\u2019s own AI" + (widest ? " in the last " + widest + " days" : "") + " · to " + day(date) + ", " + String(time).replace("Z", " UTC");
       document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now(), Number(BENCH.mods_since) || 0);
       for (const name of ["on", "off", "religion_off", "duel"]) {
@@ -1596,6 +1669,7 @@
       for (const chart of CHARTS) drawStacks(chart, ymax[chart.kind]);
       sayAi();
       saySelf();
+      drawRules();
       // The legend stands in self-play's panel: beside each name, its share there.
       const own = win("self_play");
       for (const [v, b] of Object.entries(legendButtons)) b.querySelector("small").textContent = own && own.games ? pct(plus(sided(own.victories[v], "all")) / own.games) : "";

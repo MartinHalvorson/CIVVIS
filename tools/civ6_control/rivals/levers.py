@@ -1,0 +1,239 @@
+"""Levers of Civ VI's own AI, to be measured one by one in the real game.
+
+`tools/civ6_ai_fix_screen.py` switches a random half of them on for each
+computer seat and reads what each is worth. This is a test mod of its own: it
+carries no planner, shares the trial build's mod ID (`rivals.TRIAL_ID`, so the
+two are never installed together) and is never uploaded. What proves itself
+here goes into `priorities.py`.
+
+Every computer seat follows the mod's own research orders (`Research.lua`), so
+the levers are read in the kind of game the mod makes. Lever `m` is not a list
+but a longer form of those orders. In 110 recorded seats Education came on turn
+61, with 71% of the science until then spent on technologies it does not need,
+and Chemistry on turn 120, with 55%. Straight there with the science they had,
+those are turns 43 and 87, and Nanotechnology comes 12 turns earlier. So a seat
+that holds `m` goes for the University, then the Research Lab, before the
+launches, and starts as soon as a technology costs 120. The first, cheapest
+technologies stay the AI's own choice.
+
+A lever is on for a seat from its first turn to its last. Values use the units
+of each native system, as in `priorities.py`: a per cent change of what the AI
+thinks a yield is worth, not of the yield. The doses are two to four times what
+Firaxis' own strategies use (their middle value is 20 for a yield and 50 for a
+pseudo-yield), because the planner's lists, at Firaxis' size, moved nothing in
+20 games.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from pathlib import Path
+
+LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
+    # One settling party at a time is the game's own limit.
+    "a": ("second settling party", {"AiOperationTypes": {"OP_SETTLE": 1}}),
+    # What a settling party bids for its Settler against everything else a city could build.
+    "b": ("settlers bid higher", {
+        "SettlementPreferences": {"SETTLEMENT_CITY_MINIMUM_VALUE": 100, "SETTLEMENT_CITY_VALUE_MULTIPLIER": 3},
+        "PseudoYields": {"PSEUDOYIELD_UNIT_SETTLER": 100}}),
+    "c": ("science first", {
+        "Yields": {"YIELD_SCIENCE": 60}, "YieldSensitivities": {"YIELD_SCIENCE": 25},
+        "PseudoYields": {"PSEUDOYIELD_GPP_SCIENTIST": 100, "PSEUDOYIELD_TECHNOLOGY": 50}}),
+    "d": ("culture first", {
+        "Yields": {"YIELD_CULTURE": 60}, "YieldSensitivities": {"YIELD_CULTURE": 25},
+        "PseudoYields": {"PSEUDOYIELD_CIVIC": 50}}),
+    "e": ("production first", {"Yields": {"YIELD_PRODUCTION": 60}}),
+    "f": ("growth first", {"Yields": {"YIELD_FOOD": 60}}),
+    "g": ("more improvements", {"PseudoYields": {"PSEUDOYIELD_IMPROVEMENT": 150}}),
+    "h": ("more trade routes", {"PseudoYields": {"PSEUDOYIELD_UNIT_TRADE": 200}}),
+    "i": ("more districts", {"PseudoYields": {"PSEUDOYIELD_DISTRICT": 150}}),
+    "j": ("fewer wonders", {"PseudoYields": {"PSEUDOYIELD_WONDER": -80}}),
+    "k": ("smaller army", {
+        "PseudoYields": {"PSEUDOYIELD_UNIT_COMBAT": -50, "PSEUDOYIELD_STANDING_ARMY_NUMBER": -50,
+                         "PSEUDOYIELD_STANDING_ARMY_VALUE": -50}}),
+    "l": ("no race for a religion", {
+        "Yields": {"YIELD_FAITH": -50}, "PseudoYields": {"PSEUDOYIELD_GPP_PROPHET": -100}}),
+    "m": ("research science buildings first", {}),
+}
+#: Earlier builds with the same doses, and the levers that were not this one in
+#: them: their games are read with this build's, as if nobody had held those.
+#: Until 299b43b993d2 `m` was the orders from Rocketry on, which nobody can have
+#: felt before a technology cost 1000 (about turn 90).
+EARLIER = {"58d739aacacb": "m", "c38204766ee5": "m", "299b43b993d2": "m"}
+LETTERS = "".join(LEVERS)
+
+
+def sql() -> str:
+    """One strategy a lever, asked for by its number: `GameEvents.CivvisTrialLever(player, number)`."""
+    lines = []
+    for number, (letter, (_, lists)) in enumerate(LEVERS.items(), 1):
+        strategy = f"CIVTRY_LEVER_{letter.upper()}"
+        lines += [
+            f"INSERT INTO Types (Type, Kind) VALUES ('{strategy}', 'KIND_VICTORY_STRATEGY');",
+            f"INSERT INTO Strategies (StrategyType, NumConditionsNeeded) VALUES ('{strategy}', 1);",
+            "INSERT INTO StrategyConditions (StrategyType, ConditionFunction, StringValue, ThresholdValue) "
+            f"VALUES ('{strategy}', 'Call Lua Function', 'CivvisTrialLever', {number});"]
+        for system, items in lists.items():
+            name = f"{strategy}_{system}"
+            lines += [f"INSERT INTO AiListTypes (ListType) VALUES ('{name}');",
+                      f"INSERT INTO AiLists (ListType, System) VALUES ('{name}', '{system}');",
+                      f"INSERT INTO Strategy_Priorities (StrategyType, ListType) VALUES ('{strategy}', '{name}');"]
+            lines += [f"INSERT INTO AiFavoredItems (ListType, Item, Value) VALUES ('{name}', '{item}', {value});"
+                      for item, value in items.items()]
+    return "\n".join(lines) + "\n"
+
+
+def stamp() -> str:
+    """Twelve hex digits over the levers' rows and script: another dose is another screen."""
+    return hashlib.sha256((sql() + SCRIPT + orders()).encode("utf-8")).hexdigest()[:12]
+
+
+def orders() -> str:
+    """The mod's research orders as `launch` and, with the schools first, as `schools`.
+
+    Both are the shipped `Research.lua`. A gameplay script cannot ask what the
+    tree shows a seat, so `CivvisReport.lua`'s answer to that runs here on the
+    plain values the control mod hands over (`CivvisTech`, `CivvisTechNeeds`).
+    """
+    here = Path(__file__).resolve().parent
+    rule = (here / "Research.lua").read_text(encoding="utf-8").replace("CivvisRivalsBeyond", "CivvisTrialBeyond")
+    beyond = re.search(r"^local function beyond\(id\)\n.*?^end\n",
+                       (here / "CivvisReport.lua").read_text(encoding="utf-8"), re.M | re.S)
+    first, floor = 'ipairs({"TECH_ROCKETRY",', "local expensiveTech = 1000\n"
+    if beyond is None or rule.count(first) != 1 or rule.count(floor) != 1:
+        raise ValueError("the mod's research orders no longer have the form lever m extends")
+    longer = rule.replace(first, 'ipairs({"TECH_EDUCATION", "TECH_CHEMISTRY", "TECH_ROCKETRY",').replace(
+        floor, "local expensiveTech = 120\n")
+    return (SHOWN.replace("--beyond--", beyond.group())
+            + f"local launch, schools, marsPath\ndo\n{rule}launch, marsPath = directResearch, toMars\nend\n"
+            + f"do\n{longer}schools = directResearch\nend\n")
+
+
+SHOWN = """do
+    local real = Players
+    local Players = setmetatable({}, {__index = function(_, id)
+        local techs = real[id]:GetTechs()
+        return {GetTechs = function() return {
+            HasTech = function(_, index) return techs:HasTech(index) end,
+            IsTechRevealed = function(_, index) return (ExposedMembers.CivvisTech(id, index)) end} end}
+    end})
+    local Game = {GetTechs = function() return {GetActiveTechNodes = function()
+        local nodes = {}
+        for kind, before in pairs(ExposedMembers.CivvisTechNeeds()) do
+            nodes[#nodes+1] = {TechType = kind, PrereqTechTypes = before}
+        end
+        return nodes
+    end} end}
+--beyond--    if ExposedMembers then ExposedMembers.CivvisTrialBeyond = beyond end
+end
+"""
+
+
+SCRIPT = """-- Which levers a seat holds: `ExposedMembers.CivvisAiFixLevers`, ";1=ac;2=;3=b;",
+-- set by the control mod for a screen game and absent in every other.
+local letters = "{letters}"
+local asked = {{}}
+local function held(id)
+    local all = ExposedMembers and ExposedMembers.CivvisAiFixLevers
+    return type(all) == "string" and all:match(";" .. id .. "=(%a*);") or ""
+end
+GameEvents.CivvisTrialLever.Add(function(id, number)
+    local letter = letters:sub(number, number)
+    if letter == "" or not held(id):find(letter, 1, true) then return false end
+    asked[id] = asked[id] or {{}}
+    asked[id][letter] = true
+    return true
+end)
+-- Every seat dealt a hand follows the mod's research orders; lever m, the longer
+-- form. What became of the orders is written down for the report to check.
+{orders}
+local last, count = {{}}, {{}}
+local function research(id, player)
+    local all = ExposedMembers and ExposedMembers.CivvisAiFixLevers
+    if type(all) ~= "string" or not all:find(";" .. id .. "=", 1, true) then return end
+    local techs, path, have = player:GetTechs(), {{}}, 0
+    for _, stage in ipairs(marsPath()) do for index in pairs(stage) do path[index] = true end end
+    for index in pairs(path) do if techs:HasTech(index) then have = have + 1 end end
+    player:SetProperty("CivvisTrialPath", have)
+    local now, seen = techs:GetResearchingTech(), count[id] or {{set = 0, kept = 0, lost = 0}}
+    count[id] = seen
+    -- Does the game keep an order? One that is finished counts as kept.
+    if last[id] then
+        local mark = (now == last[id] or techs:HasTech(last[id])) and "kept" or "lost"
+        seen[mark] = seen[mark] + 1
+        if now ~= last[id] then last[id] = nil end
+    end
+    local order = held(id):find("m", 1, true) and schools or launch
+    order(player, {{}}, {{moonshot = true}})
+    local after = techs:GetResearchingTech()
+    if after ~= now then last[id], seen.set = after, seen.set + 1 end
+    player:SetProperty("CivvisTrialOrders", ("set %d kept %d lost %d"):format(seen.set, seen.kept, seen.lost))
+end
+-- What the game really asked for and was given, for the report to check. A
+-- condition may not write, so it is written as the seat's turn starts.
+GameEvents.PlayerTurnStartComplete.Add(function(id)
+    if Players[id] and Players[id]:IsMajor() then
+        local ok, why = pcall(research, id, Players[id])
+        if not ok then Players[id]:SetProperty("CivvisTrialOrders", "error: " .. tostring(why)) end
+    end
+    if not asked[id] then return end
+    local given = letters:gsub("%a", function(letter) return asked[id][letter] and letter or "" end)
+    local player = Players[id]
+    if player and player:GetProperty("CivvisTrialLevers") ~= given then
+        player:SetProperty("CivvisTrialLevers", given)
+    end
+end)
+if ExposedMembers then ExposedMembers.CivvisAiFixLeversBuild = "{stamp}" end
+"""
+
+MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
+<Mod id="{mod_id}" version="1">
+  <Properties>
+    <Name>CIVVIS AI fix (lever screen)</Name>
+    <Teaser>A test of the game's own AI. Not for play.</Teaser>
+    <Description>Installed by tools/civ6_ai_fix_screen.py for one game and removed by the next.</Description>
+    <Authors>CIVVIS</Authors>
+    <EnabledByDefault>1</EnabledByDefault>
+    <CompatibleVersions>1.2,2.0</CompatibleVersions>
+    <AffectsSavedGames>1</AffectsSavedGames>
+  </Properties>
+  <InGameActions>
+    <UpdateDatabase id="CivvisTrialLeversData">
+      <Properties><LoadOrder>900</LoadOrder></Properties>
+      <File>CivvisTrialLevers.sql</File>
+    </UpdateDatabase>
+    <AddGameplayScripts id="CivvisTrialLeversScript">
+      <File>CivvisTrialLevers.lua</File>
+    </AddGameplayScripts>
+  </InGameActions>
+  <Files>
+    <File>CivvisTrialLevers.sql</File>
+    <File>CivvisTrialLevers.lua</File>
+  </Files>
+</Mod>
+"""
+
+
+def files(mod_id: str) -> dict[str, str]:
+    return {"CivvisTrialLevers.modinfo": MANIFEST.format(mod_id=mod_id),
+            "CivvisTrialLevers.sql": sql(),
+            "CivvisTrialLevers.lua": SCRIPT.format(letters=LETTERS, stamp=stamp(), orders=orders())}
+
+
+def parse(spec: str) -> dict[int, str]:
+    """`1=ac,2=,3=b` as {1: "ac", 2: "", 3: "b"}. Raises ValueError on anything else."""
+    held: dict[int, str] = {}
+    for part in spec.split(","):
+        seat, sep, letters = part.strip().partition("=")
+        if not sep or not seat.isdigit() or int(seat) < 1 or int(seat) in held:
+            raise ValueError(f"{part.strip()!r} is not a computer seat from 1 up and its levers, such as 1=ac")
+        if set(letters) - set(LETTERS) or len(set(letters)) != len(letters):
+            raise ValueError(f"seat {seat}: levers are letters of {LETTERS!r}, each once (got {letters!r})")
+        held[int(seat)] = "".join(sorted(letters))
+    return held
+
+
+def exposed(held: dict[int, str]) -> str:
+    """What the control mod hands the game: `;1=ac;2=;3=b;`."""
+    return ";" + ";".join(f"{seat}={letters}" for seat, letters in sorted(held.items())) + ";"

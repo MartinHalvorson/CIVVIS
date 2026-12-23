@@ -54,6 +54,7 @@ AFTER = "// ---- A finished move is let go of, drawn or not"
 MINI_CORNERS = "// ---- The minimap projects each corner of the planet once a redraw"
 SHED = "// ---- A page that cannot hold its frame rate sheds what the reader barely sees"
 CITY_BADGE = "// ---- On a lean page a city's badge is stamped from one sheet"
+WONDER_PICTURES = "// ---- On a lean page a natural wonder is stamped from a sheet too"
 ACTIVE_TAILS = "// ---- Active movement tails resolve their planet cells once per turn"
 LEAN_HEALTH_WONDERS = "// ---- Lean small health bars and cached natural-wonder perimeters"
 FLAT_BATCHING = "// ---- Flat map, flat minimap, and flat movement-tail batching"
@@ -70,6 +71,12 @@ def function(script: str, name: str) -> str:
     text = (ASSETS / script).read_text(encoding="utf-8")
     start = text.index(f"function {name}(")
     return text[start:text.index("\n}\n", start)]
+
+
+def lined_up_lists() -> str:
+    """What the page's caches ask of this turn's tiles and sight against the last's."""
+    text = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+    return text[text.index("function sameTilePosition("):text.index("function nextTileIndex(")]
 
 
 def node(script: str):
@@ -966,6 +973,7 @@ class TurningWorldGarbage(unittest.TestCase):
             "    index.coloured = {state, tiles:TMAP, visible, spectator};\n  }\n")
         block = source[start:end]
         out = node(
+            lined_up_lists() +
             "let colourings = 0;\n"
             "const planetMiniCellColor = (tile, visible, spectator) => { colourings++;"
             " return tile ? [tile.v, visible.has(tile.k) ? 1 : 0, spectator ? 1 : 0] : null; };\n"
@@ -988,6 +996,40 @@ class TurningWorldGarbage(unittest.TestCase):
         self.assertEqual([step["recoloured"] for step in out],
                          [True, False, False, True, False, True, True, True, False])
         self.assertTrue(all(step["right"] for step in out))
+
+    def test_a_seat_s_minimap_colours_only_what_was_found_changed_or_seen(self):
+        """`adoptTiles` hands a seat's view the list before with the new tiles in it."""
+        source = function("app.js", "drawPlanetMini")
+        last = "    index.coloured = {state, tiles:TMAP, visible, spectator};\n  }\n"
+        block = source[source.index("  const coloured = index.coloured;"):source.index(last) + len(last)]
+        out = node(
+            lined_up_lists() +
+            "let coloured_ = [];\n"
+            "const key = pos => pos.join(',');\n"
+            "const planetMiniCellColor = (tile, visible) => { coloured_.push(tile ? key(tile.pos) : null);"
+            " return tile ? [tile.v, visible.has(key(tile.pos)) ? 1 : 0, 0] : [0, 0, 9]; };\n"
+            "const index = {entries: Array.from({length:8}, (_, i) => ({key: i + ',0'}))};\n"
+            "const spectator = false, tile = (i, v = 1) => ({pos:[i, 0], v});\n"
+            "let state, TMAP, visible, tiles = null;\n"
+            "const turn = (next, added, changed, seen) => {\n"
+            "  if (tiles) Object.defineProperties(next, {_prevTiles:{value:tiles}, _changedIndices:{value:changed},"
+            " _before:{value:added ? withGaps(tiles, added) : tiles}, _added:{value:added}});\n"
+            "  tiles = next; state = {map:{tiles}}; TMAP = new Map(tiles.map(t => [key(t.pos), t])); visible = new Set(seen.map(i => i + ',0'));\n"
+            "  coloured_ = [];\n" + block +
+            "  return {coloured: coloured_, right: index.entries.every(e => { const t = TMAP.get(e.key);"
+            " return JSON.stringify(e.color) === JSON.stringify(t ? [t.v, visible.has(e.key) ? 1 : 0, 0] : [0, 0, 9]); })}; };\n"
+            "const [a, c, e] = [tile(1), tile(3), tile(5)];\n"
+            "const out = [turn([a, c, e], undefined, [], [1])];\n"
+            "const b = tile(2), f = tile(6), c2 = tile(3, 2);\n"
+            "out.push(turn([a, b, c2, e, f], [1, 4], [1, 2, 4], [2, 6]));\n"   # found two, one changed, 1 left sight
+            "out.push(turn([a, b, c2, e, f], undefined, [], [2, 5]));\n"       # only sight moved
+            "out.push(turn([a, b, c2, e, f], undefined, [], [2, 5]));\n"       # nothing at all
+            "console.log(JSON.stringify(out));")
+        self.assertTrue(all(step["right"] for step in out))
+        self.assertEqual(len(out[0]["coloured"]), 8)
+        self.assertEqual(sorted(set(out[1]["coloured"])), ["1,0", "2,0", "3,0", "6,0"])
+        self.assertEqual(sorted(out[2]["coloured"]), ["5,0", "6,0"])
+        self.assertEqual(out[3]["coloured"], [])
 
 
 class ChartClock(unittest.TestCase):
@@ -1017,6 +1059,80 @@ class StandingsMapHeight(unittest.TestCase):
         self.assertIn("if (!HUD_LAYOUT.players) {\n    pickPlayerHudHeight(mapHeight);", before)
         after = hud[hud.index("patchHudMarkup(hud, html);"):]
         self.assertIn("if (!HUD_LAYOUT.players) pickPlayerHudHeight();", after)
+
+
+class OpenLogsKeepTheirRows(unittest.TestCase):
+    """The AI strategy and event logs hold up to 240 entries, and a turn adds a
+    few. Writing them all again each turn held a slow computer at 7 frames a
+    second for as long as one of the two was open."""
+
+    # A list whose entries are `<r name>` elements, and a count of what is made.
+    LIST = """
+let made = 0, whole = 0;
+class Row { constructor(html) { made++; this.html = html; this.parentNode = null; }
+  remove() { const all = this.parentNode.children; all.splice(all.indexOf(this), 1); this.parentNode = null; }
+  insertAdjacentHTML(where, html) { this.parentNode.put(this.parentNode.children.indexOf(this), html); } }
+class List { children = [];
+  get childElementCount() { return this.children.length; }
+  put(at, html) { const rows = (html.match(/<r [^>]*>/g) || []).map(row => new Row(row)); for (const row of rows) row.parentNode = this; this.children.splice(at, 0, ...rows); }
+  set innerHTML(html) { whole++; for (const row of this.children) row.parentNode = null; this.children = []; this.put(0, html); }
+  insertAdjacentHTML(where, html) { this.put(this.children.length, html); }
+  get text() { return this.children.map(row => row.html).join(""); } }
+"""
+
+    def test_a_turn_makes_only_the_entries_it_adds(self):
+        out = node(self.LIST + function("app_setup.js", "writeListRows") + """
+}
+let seed = 7; const roll = n => { seed = (seed * 48271) % 0x7fffffff; return (seed >>> 7) % n; };
+const el = new List(), log = []; let id = 0, wrong = 0, lost = 0, spare = 0, shown = [];
+for (let turn = 1; turn <= 300; turn++) {
+  // A turn's own entries read forwards and the turns backwards, 40 at most; now and then the reader filters.
+  const some = roll(6); for (let i = 0; i < some; i++) log.push({id: ++id, turn});
+  if (!roll(4) && log.length) log.push({id: ++id, turn: log.at(-1).turn});
+  const kind = roll(12) ? 0 : 2, kept = log.filter(e => !kind || e.id % kind).sort((a, b) => b.turn - a.turn || a.id - b.id).slice(0, 40);
+  const rows = kept.map(e => `<r ${e.id}>`), before = new Map(el.children.map(row => [row.html, row])), count = made;
+  writeListRows(el, rows);
+  if (el.text !== rows.join("")) wrong++;
+  if (el.children.some(row => before.has(row.html) && before.get(row.html) !== row)) lost++;
+  spare += made - count - rows.filter(html => !before.has(html)).length;
+}
+const settled = made; writeListRows(el, el.children.map(row => row.html));
+console.log(JSON.stringify({wrong, lost, spare, whole, idle: made - settled}));
+""")
+        self.assertEqual(out, {"wrong": 0, "lost": 0, "spare": 0, "whole": 1, "idle": 0})
+
+    def test_a_list_written_by_someone_else_or_in_odd_pieces_is_written_whole(self):
+        out = node(self.LIST + function("app_setup.js", "writeListRows") + """
+}
+const el = new List(), got = [], write = rows => { const count = whole; writeListRows(el, rows); got.push([el.text === rows.join(""), whole - count]); };
+write(["<r 1>"]); el.innerHTML = "<r empty>"; write(["<r 1>"]);        // the empty state took its place
+write(["<r 3>", "<r 2>"]); write(["<r 4><r 5>", "<r 3>"]);             // an entry of two elements
+write(["<r 6>", "<r 4><r 5>", "<r 3>"]); write(["<r 6>"]); write(["<r 7>", "<r 6>", "<r 1>"]);
+write(["<r 1>", "<r 7>"]);                                              // the order turned round
+write([]); write(["<r 1>"]);
+console.log(JSON.stringify(got));
+""")
+        self.assertEqual([row[0] for row in out], [True] * len(out))
+        self.assertEqual([row[1] for row in out], [1, 1, 1, 1, 1, 1, 0, 0, 1, 1])
+
+    def test_an_entry_of_the_strategy_log_is_written_out_once(self):
+        out = node(
+            "let made = 0; const reasonItemHtml = t => `${++made}:${t.id}`, reasonRowsMade = new WeakMap();\n"
+            + function("app_setup.js", "reasonRow") + """
+}
+const thought = {id: 5}, first = reasonRow(thought, "red");
+console.log(JSON.stringify([first, reasonRow(thought, "red"), reasonRow(thought, "blue"), reasonRow({...thought}, "blue")]));
+""")
+        self.assertEqual(out, ["1:5", "1:5", "2:5", "3:5"])
+
+    def test_entries_out_of_sight_are_skipped_only_while_the_list_rests_at_its_top(self):
+        # Scrolled, every entry has its real height: one added above must not move the text being read.
+        draw = function("app.js", "drawReasoning")
+        self.assertIn('el.classList.toggle("at-top", !keepViewport);', draw)
+        self.assertLess(draw.index("anchor = ["), draw.index('toggle("at-top"'))
+        self.assertLess(draw.index('toggle("at-top"'), draw.index("writeListRows("))
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn(".reason-list.at-top > .reason-item { content-visibility: auto;", page)
 
 
 class WorldSpinPace(unittest.TestCase):
@@ -1086,7 +1202,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const screen = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", CITY_BADGE, ACTIVE_TAILS) + "\n"
+            stand_in + cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const a = drawPlanetCityStamp(screen, 100, 80, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const b = drawPlanetCityStamp(screen, 140, 90, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const cs = drawPlanetCityStamp(screen, 200, 120, 3.8, '#8844aa', '#10151d', true, false);\n"
@@ -1189,7 +1305,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const mx = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", CITY_BADGE, ACTIVE_TAILS) + "\n"
+            stand_in + cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const ok1 = drawPlanetMiniCityStamp(mx, 40, 50, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const ok2 = drawPlanetMiniCityStamp(mx, 60, 70, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const keys = [...cityBadgeSheet.places.keys()];\n"
@@ -1204,7 +1320,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         # 2x supersampled source box is larger than screen pixel draw box.
         self.assertGreater(out["stamps"][0]["sw"], out["stamps"][0]["dw"] * 1.25)
 
-    def test_lean_movement_tails_batch_by_owner_and_age(self):
+    def test_lean_movement_tails_are_a_path_a_trail_in_flat_tones(self):
         stand_in = (
             "let UNIT_TAIL_TURNS = 2;\n"
             "const c0 = {center: [0, 0, 1]}, c1 = {center: [0.1, 0, 1]}, c2 = {center: [0.2, 0, 1]};\n"
@@ -1213,9 +1329,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const key = p => `${p[0]},${p[1]}`;\n"
             "const pcol = o => `#c${o}`, pcol2 = o => `#t${o}`;\n"
             "const leanEffects = () => true;\n"
-            "const ops = {save: 0, restore: 0, stroke: 0, moveTo: 0, lineTo: 0};\n"
+            "const ops = {save: 0, restore: 0, beginPath: 0, stroke: 0, moveTo: 0, lineTo: 0};\n"
             "const cx = { globalAlpha: 1, strokeStyle: null, lineWidth: 0, lineCap: '', lineJoin: '',\n"
-            "  save() { ops.save++; }, restore() { ops.restore++; }, beginPath() {},\n"
+            "  save() { ops.save++; }, restore() { ops.restore++; }, beginPath() { ops.beginPath++; },\n"
             "  moveTo() { ops.moveTo++; }, lineTo() { ops.lineTo++; }, stroke() { ops.stroke++; } };\n"
             "let state = {turn: 10, unit_move_trails: [\n"
             "  {turn: 10, owner: 0, path: [[0,0],[1,0]]},\n"
@@ -1235,11 +1351,13 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
             "console.log(JSON.stringify({ops, gradientFallbacks}));\n"
         )
-        # 4 trails fall into 3 (owner, age) groups -> 6 strokes (trim + color per group), 0 gradient fallbacks.
+        # 4 trails -> 4 paths, each stroked twice (trim, then color), 0 gradient fallbacks. A path a
+        # group was fewer strokes and ten times the graphics work: its bounds were the whole globe.
         self.assertEqual(out["gradientFallbacks"], 0)
         self.assertEqual(out["ops"]["save"], 1)
         self.assertEqual(out["ops"]["restore"], 1)
-        self.assertEqual(out["ops"]["stroke"], 6)
+        self.assertEqual(out["ops"]["beginPath"], 4)
+        self.assertEqual(out["ops"]["stroke"], 8)
         self.assertEqual(out["ops"]["lineTo"], 5)
 
     def test_lean_small_health_bars_and_cached_wonder_perimeters(self):
@@ -1308,7 +1426,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn('faceCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('patchCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('markCanvas.getContext("2d", bakeOpts)', res)
-        lines = function("app.js", "planetGpuMapBakeLines")
+        lines = function("app_setup.js", "planetGpuMapBakeLines")
         self.assertIn("if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;", lines)
         self.assertIn("if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;", lines)
         # The sheet a turn's patches share is the most that is kept: 512 square, 1 MB.
@@ -1396,15 +1514,16 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         # Flat minimap calls miniHexCenter once per tile (100, not 180) and batches 4 terrain colors + 2 owners -> <= 10 fills.
         self.assertEqual(out["miniCenterCalls"], 100)
         self.assertLessEqual(out["mxFills"], 10)
-        # 3 active flat trails fall into 2 (owner, age) groups -> 4 strokes on lean; 3 route calls on full.
-        self.assertEqual(out["leanTailStrokes"], 4)
+        # 3 active flat trails -> a path each, 6 strokes on lean; 3 route calls on full.
+        self.assertEqual(out["leanTailStrokes"], 6)
         self.assertEqual(out["routeCalls"], 3)
 
     def test_draw_scene_draw_mini_and_mobius_fast_paths(self):
-        scene = function("app.js", "drawScene")
+        scene = function("app.js", "drawFlatGround")
         self.assertIn("const {visible, turnVisible: visSet} = tileSight();", scene)
         self.assertIn("strokeFlatHexBatch(onscreen, \"#00000038\")", scene)
         self.assertIn("drawFlatTerritoryWashes(onscreen);", scene)
+        scene = function("app.js", "drawFlatOverGround")
         self.assertIn("Math.hypot(stack.x, stack.y) + rr + tokenOutline / 2 > flatInradius;", scene)
         self.assertIn("if (!drawPlanetMiniCityStamp(cx, x, y + cityIconRadius * .16, cityIconRadius,", scene)
         mini = function("app.js", "drawMini")
@@ -1728,10 +1847,11 @@ class GlobeOverlayFastPaths(unittest.TestCase):
 
     def test_wave11_webgl_shader_gating_aniso_cap_and_instance_subdata(self):
         app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
-        fs = app_src[app_src.index("const PLANET_GPU_MAP_GROUND_FS ="):app_src.index("const PLANET_GPU_MAP_OCEAN_VS =")]
+        shaders = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        fs = shaders[shaders.index("const PLANET_GPU_MAP_GROUND_FS ="):shaders.index("const PLANET_GPU_MAP_OCEAN_VS =")]
         self.assertIn("if (uInk > .5)", fs)
         self.assertIn("dFdx(markUv)", fs)
-        self.assertIn("if (vMarkSlot.z > .5)", fs)
+        self.assertIn("if (vMarkSlot.z > 0.)", fs)
         self.assertIn("textureGrad(uMarks, markUv, markDx, markDy)", fs)
         out = node(
             "let lean = true; const leanEffects = () => lean;\n"
@@ -1753,7 +1873,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "let state = {turn: 1}, TMAP = new Map([['0,0', {c: '#112233'}], ['1,0', {c: '#112233'}]]);\n"
             "const map = { cells: [{}, {}], cellKeys: ['0,0', '1,0'], dynamicBuffer: {}, marks_: null, instances: null };\n"
             "const frame = { scale: 1, visible: new Set(['0,0', '1,0']), spectator: true };\n"
-            + function("app.js", "planetGpuMapInstances") + "\n}\n"
+            + lined_up_lists() + function("app.js", "planetGpuMapInstances") + "\n}\n"
             "planetGpuMapInstances(glBuf, map, frame);\n"
             "const after1 = {bufData, bufSub};\n"
             "state = {turn: 2}; TMAP = new Map([['0,0', {c: '#112233'}], ['1,0', {c: '#112233'}]]);\n"
@@ -1827,7 +1947,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const PLANET = {cells: new Map()}, anim = {blasts: []};\n"
             "let state = {view_player: null, cities: []}, TMAP = new Map([['0,0', {pos:[0,0], c:'#5e9440', owner:null}]]);\n"
             "let PLANET_MINI_BG = null;\n"
-            + function("app.js", "drawPlanetMini") + "\n}\n"
+            + lined_up_lists() + function("app.js", "drawPlanetMini") + "\n}\n"
             "drawPlanetMini();\n"
             "const mini1 = {bgFills, mainDraws};\n"
             "state = {view_player: null, cities: []}; TMAP = new Map([['0,0', {pos:[0,0], c:'#5e9440', owner:null}]]);\n"
@@ -2142,7 +2262,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cacheSame = ledgerRouteBetween._c.get(trails).size === 2;\n"
             # 2. Sparse GPU overlays
             "const key = p => p[0] + ',' + p[1];\n"
-            "let SHOW_YIELDS = false, cityY = false, intel = [];\n"
+            "let SHOW_YIELDS = false, cityY = false, intel = [], mapLens = null;\n"
             "const cityYieldsShowing = () => cityY, unitIntelLayers = () => intel;\n"
             "const sel = { id: 9, pos: [0,0], reachable: [[1,0]] };\n"
             "const anim = { blasts: [{pos: [4,0], from: [5,0]}] };\n"
@@ -2159,6 +2279,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             + function("app.js", "planetGpuMapOverlayCells") + "\n}\n"
             "const walksSparse = planetGpuMapOverlayWalksCells();\n"
             "SHOW_YIELDS = true; const walksYields = planetGpuMapOverlayWalksCells(); SHOW_YIELDS = false;\n"
+            "mapLens = 'political'; const walksTint = planetGpuMapOverlayWalksCells();\n"
+            "mapLens = 'settler'; const walksSettler = planetGpuMapOverlayWalksCells(); mapLens = null;\n"
             "const overlayEntries = planetGpuMapOverlayCells({}, 1, 0, 0, 100, new Set(), true);\n"
             "const baseUnmutated = baseSet.size === 1;\n"
             # 3. Neighbor-walk globe pointer picking (chain of 20 cells along x->z arc)
@@ -2201,7 +2323,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cellByKey = { centerOf: c => c.center };\n"
             "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
             "lean = false; drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
-            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields,\n"
+            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksTint, walksSettler,\n"
             "  projectedCount: projected.length, baseUnmutated, hit1, hit2, dots1, dots2, fullScans, leanStrokes, fullStrokes}));\n"
         )
         self.assertEqual(out["r1"], [[1, 0], [3, 0]])
@@ -2210,6 +2332,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertTrue(out["cacheSame"])
         self.assertFalse(out["walksSparse"])
         self.assertTrue(out["walksYields"])
+        self.assertEqual([out["walksTint"], out["walksSettler"]], [False, True])
         self.assertEqual(out["projectedCount"], 7)  # 1 base + 6 sparse overlay keys, NOT whole hemisphere
         self.assertTrue(out["baseUnmutated"])
         self.assertEqual(out["hit1"], [10, 0])
@@ -2689,7 +2812,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             # 3. Open log panels: WorldPolitics, WarLog, Reasoning, Events
             "let politicsPatches = 0, politicsKeyWrites = 0, warWrites = 0, reasonWrites = 0, eventWrites = 0, dsWrites = 0;\n"
             "const makeDs = () => new Proxy({}, { set(t, k, v) { dsWrites++; t[k] = v; return true; }, deleteProperty(t, k) { delete t[k]; return true; } });\n"
-            "const makeBox = (onWrite) => ({ dataset: makeDs(), scrollTop: 0, hidden: false, textContent: '', title: '',\n"
+            "const makeBox = (onWrite) => ({ dataset: makeDs(), classList: {toggle() {}}, scrollTop: 0, hidden: false, textContent: '', title: '',\n"
             "  set innerHTML(v) { onWrite(v); }, querySelector: () => null, querySelectorAll: () => [] });\n"
             "const polList = makeBox(() => {}), polScope = makeBox(() => {}), polKey = makeBox(() => { politicsKeyWrites++; }), polCav = makeBox(() => {});\n"
             "const warEl = makeBox(() => { warWrites++; }), warScope = makeBox(() => {});\n"
@@ -2728,6 +2851,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const reasonEscape = s => s, strategyMetaHtml = (a) => a, reasonItemHtml = t => `<div data-thought-id='${t.id}'></div>`;\n"
             "const heldEv = [{id: 1, turn: 1, icon: '*', text: 'Hi', important: false, tone: ''}];\n"
             "const eventsFor = () => heldEv, eventMatchesFilters = () => true;\n"
+            "const reasonTint = () => '#fff', reasonRowsMade = new WeakMap();\n"
+            + function("app_setup.js", "reasonRow") + "\n}\n"
+            + function("app_setup.js", "writeListRows") + "\n}\n"
             + function("app.js", "drawReasoning") + "\n}\n"
             + function("app.js", "drawEvents") + "\n}\n"
             + function("app.js", "applyLogFilter") + "\n}\n"
@@ -2831,10 +2957,111 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["partialFogColors"], ["rgba(6,9,15,0.26)", "rgba(6,9,15,0.45)"])
         self.assertLessEqual(out["partialFogFills"], 4)
         self.assertTrue(out["fullSkipOk"])
-        scene = function("app.js", "drawScene")
-        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY,", scene)
-        self.assertIn("drawFlatTerrainBatch(onscreen)", scene)
-        self.assertIn("drawFlatFogBatch(onscreen, visSet)", scene)
+        ground = function("app.js", "drawFlatGround")
+        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY,", ground)
+        self.assertIn("drawFlatTerrainBatch(onscreen)", ground)
+        self.assertIn("drawFlatFogBatch(onscreen, visSet)", function("app_setup.js", "drawFlatVeil"))
+
+    def test_the_flat_ground_is_one_sheet_while_units_walk_and_the_camera_glides(self):
+        """Ten frames of a walk, or of a drag, paint the chart once; anything
+        else that asks for a paint gets a whole one."""
+        out = node("""
+let clock = 1000, paintCost = 20, fallout = 0, made = 0, wraps = false, circumference = 9000;
+const performance = {now: () => clock};
+const paints = {ground: 0, veil: 0, over: 0}, shown = [], painted = [];
+const sheet = name => {
+  const canvas = {name, width: 0, height: 0};
+  const ink = {canvas, setTransform(k, b, c, d, x, y) { this.at = [k, x, y]; }, clearRect() {},
+               drawImage(from) { shown.push([canvas.name, from.name, ...this.at.map(v => +v.toFixed(3))]); }};
+  canvas.getContext = () => ink; return canvas;
+};
+const document = {createElement: () => sheet("sheet" + ++made)};
+const cv = sheet("page"); cv.width = 900; cv.height = 400; let cx = cv.getContext("2d");
+let MAPW = 900, MAPH = 400, mapLens = "", drawCost = 80, gpuNeedsSettledPaint = false, globe = false;
+let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}};
+const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, COSR = 1, SINR = 0;
+const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
+const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;
+const anim = {moves: new Map(), slotMoves: new Map()}, cameraTiltProjection = () => 1, hash2 = () => 0;
+const falloutStrength = (tile, turn) => { if (turn !== undefined) throw Error("a turn nobody meant"); return fallout; };
+const drawFlatFogBatch = () => { paints.veil++; painted.push(["veil", cx.canvas.name, MAPW, MAPH]); };
+const drawFlatGround = () => {
+  paints.ground++; clock += paintCost; painted.push(["ground", cx.canvas.name, MAPW, MAPH]);
+  return {hiddenMap: {cells: []}, onscreen: [], tiles: [], visSet: null};
+};
+const drawFlatOverGround = ground => { paints.over++; showFlatVeil(ground); };
+const draw = () => { if (!globe) drawFlatOverGround(flatGroundFor(0)); };
+""" + cut("app_setup.js", "function drawFlatVeil(", "function strokeFlatHexBatch(") + """
+const out = {};
+const count = (name, go) => { const was = {...paints}; shown.length = painted.length = 0; go(); out[name] = [paints.ground - was.ground, paints.over - was.over]; };
+const frames = (n, step) => { for (let i = 0; i < n; i++) { clock += 16; if (step) step(); drawAnimationFrame(!!step); } };
+// A page with nothing walking makes no sheet.
+count("still", draw); out.sheetsWhenStill = made;
+// Turns that come too fast for a walk to be seen make no sheet either.
+anim.moves.set(1, {}); count("fast", () => { draw(); draw(); }); out.sheetsWhenFast = made;
+count("firstWalk", () => frames(10));
+// Once a walk has been seen the turn's own paint is kept, and its walk paints no ground at all.
+count("turn", draw); out.painted = painted.slice();
+count("walk", () => frames(10)); out.order = shown.slice(0, 2); out.settles = gpuNeedsSettledPaint; out.cost = drawCost;
+out.restored = [cx === cv.getContext("2d"), MAPW, MAPH];
+// What a caller asks for is painted from the state, and the walk goes on from it.
+count("asked", draw); count("afterAsked", () => frames(3));
+// The sheet goes where the camera does, and the page is painted sharp afterwards.
+count("drag", () => frames(4, () => { cam.x += 10; })); out.dragged = shown.at(-2); out.owesSharp = gpuNeedsSettledPaint;
+count("resting", () => frames(3));
+count("glide", () => frames(3, () => { cam.scale *= 1.02; })); out.glided = shown.at(-2)[2];
+count("pastTheSheet", () => frames(2, () => { cam.x += 45; }));
+count("flung", () => frames(3, () => { cam.x += 300; }));
+// The seam of a world that comes round stays out of the view.
+frames(1); wraps = true; count("round", () => frames(3, () => { cam.x += 1; }));
+circumference = 950; count("seam", () => frames(3, () => { cam.x += 1; })); out.seamOn = painted.map(p => p[1]).slice(0, 2); wraps = false;
+frames(1); state = {...state, turn: 2}; count("newState", () => frames(3));
+mapLens = "settler"; count("lens", () => frames(3));
+fallout = 1; state = {...state}; count("fallout", () => frames(3)); fallout = 0;
+// A computer that paints the ground in time has no use for a softer picture.
+paintCost = 2; state = {...state}; draw(); draw(); count("quick", () => frames(3)); paintCost = 20;
+draw(); draw(); out.held = !!flatGround.picture; globe = true; frames(1); out.heldByAGlobe = !!flatGround.picture;
+console.log(JSON.stringify(out));
+""")
+        self.assertEqual((out["still"], out["sheetsWhenStill"]), ([1, 1], 0))
+        self.assertEqual((out["fast"], out["sheetsWhenFast"]), ([2, 2], 0))
+        self.assertEqual(out["firstWalk"], [1, 10])
+        self.assertEqual(out["turn"], [1, 1])
+        # Both sheets are wider than the view on every side.
+        self.assertEqual(out["painted"], [["ground", "sheet1", 1028, 528], ["veil", "sheet2", 1028, 528]])
+        self.assertEqual(out["restored"], [True, 900, 400])
+        self.assertEqual(out["walk"], [0, 10])
+        self.assertFalse(out["settles"])
+        self.assertLess(out["cost"], 20)
+        # The ground first, then the fog over whatever stands on it.
+        self.assertEqual(out["order"], [["page", "sheet1", 1, -64, -64], ["page", "sheet2", 1, -64, -64]])
+        self.assertEqual((out["asked"], out["afterAsked"]), ([1, 1], [0, 3]))
+        self.assertEqual(out["drag"], [0, 4])
+        self.assertEqual(out["dragged"], ["page", "sheet1", 1, -104, -64])
+        self.assertTrue(out["owesSharp"])
+        self.assertEqual(out["resting"], [1, 3])
+        self.assertEqual(out["glide"], [0, 3])
+        self.assertAlmostEqual(out["glided"], 1.061, places=3)
+        self.assertGreaterEqual(out["pastTheSheet"][0], 1)
+        # A camera too quick for a sheet, or a seam in view, is painted whole.
+        self.assertEqual(out["flung"], [3, 3])
+        self.assertEqual(out["round"], [0, 3])
+        self.assertEqual((out["seam"], out["seamOn"]), ([3, 3], ["page", "page"]))
+        for change in ("newState", "lens"):
+            self.assertEqual(out[change], [1, 3], change)
+        self.assertEqual(out["fallout"], [3, 3])
+        self.assertEqual(out["quick"], [3, 3])
+        self.assertTrue(out["held"])
+        self.assertFalse(out["heldByAGlobe"])
+        # The animation loop is the only caller that may be shown an old sheet.
+        tick = function("app.js", "animTick")
+        self.assertIn("drawAnimationFrame(cameraMoving);", tick)
+        self.assertIn("drawAnimationFrame(true); paintMiniWithCamera(now, true);", tick)
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(app.count("drawAnimationFrame("), 2)
+        # A turn that opens with nobody to order does not paint the map again.
+        self.assertIn("advanceToNextActionUnit(true, true);", function("app.js", "openTurnIfNew"))
+        self.assertIn("sel = null; if (!painted) draw();", function("app.js", "advanceToNextActionUnit"))
 
     def test_wave23_globe_inradius_labels_yields_and_orbits(self):
         palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
@@ -3017,6 +3244,175 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         # Neither asks for a clip as wide as the stage, which is painted in memory and uploaded every frame.
         for sky in (planet_map, function("app.js", "drawSkySatellites"), function("app.js", "drawSkyStars")):
             self.assertNotIn(".clip(\"evenodd\")", sky)
+
+
+class TheTileOverAnEdge(unittest.TestCase):
+    def test_the_grid_finds_the_tile_the_key_finds_in_every_kind_of_world(self):
+        said = node("""
+let MOBIUS_H = 0, MOBIUS_W = 0, state = null, TMAP = new Map(), indexedTiles = null, planet = false;
+let FLAT_MAP_WRAP_X = true, FLAT_MAP_WRAP_Y = false;
+const planetMap = () => planet, key = p => p[0] + "," + p[1];
+const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+""" + "\n}\n".join([function("app.js", name) for name in (
+            "worldWrapsX", "mapWrapsX", "mapWrapsY", "offsetColumn", "canonicalOffsetPos", "canonPos")])
+            + "\n}\nlet tileGrid = null;\n" + function("app.js", "nbrTile") + "\n}\n"
+            + function("app_palette.js", "tilesByCell") + """
+}
+const world = (width, height, wrap_x, known) => {
+  const tiles = [];
+  for (let row = 0; row < height; row++) for (let col = 0; col < width; col++)
+    if (known(col, row)) tiles.push({pos: [col - Math.floor(row / 2), row]});
+  state = {map: {width, height, wrap_x, tiles}};
+  indexedTiles = tiles; TMAP = new Map(tiles.map(tile => [key(tile.pos), tile]));
+};
+let asked = 0, wrong = 0, found = 0;
+const compare = () => {
+  for (let row = -2; row < state.map.height + 2; row++) for (let q = -9; q < state.map.width + 3; q++)
+    for (const d of [...DIRS, [2, -1], [-3, 2]]) {
+      const old = TMAP.get(key(canonPos([q + d[0], row + d[1]]))), now = nbrTile([q, row], d);
+      asked++; if (old) found++; if (old !== now) wrong++;
+    }
+};
+for (const wraps of [true, false]) for (const across of [true, false]) for (const down of [true, false])
+  for (const known of [() => true, (col, row) => (col * 7 + row * 5) % 3 > 0]) for (const round of [true, false]) {
+    FLAT_MAP_WRAP_X = across; FLAT_MAP_WRAP_Y = down; planet = round;
+    world(11, 8, wraps, known); compare();
+  }
+const everyWorld = {asked, wrong, found: found > 1000};
+// A turn gives a changed tile a new object, in the same index: the grid has to follow.
+planet = false; FLAT_MAP_WRAP_X = true; FLAT_MAP_WRAP_Y = false; world(11, 8, true, () => true); compare();
+const next = [...indexedTiles], at = next[20].pos;
+next[20] = {pos: at, road: 1}; TMAP.set(key(at), next[20]);
+indexedTiles = next; state = {map: {...state.map, tiles: next}};
+const followed = nbrTile([at[0] - 1, at[1]], DIRS[0]) === next[20];
+// A switch in the display settings counts from the next question.
+const over = nbrTile([10, 0], DIRS[0]); FLAT_MAP_WRAP_X = false; const wall = nbrTile([10, 0], DIRS[0]) === undefined;
+// A tile off the sheet has no cell, so that world is asked by key.
+indexedTiles = [...next, {pos: [40, 2]}]; TMAP.set("40,2", indexedTiles.at(-1)); state = {map: {...state.map, tiles: indexedTiles}};
+const strayed = nbrTile([39, 2], DIRS[0]) === indexedTiles.at(-1) && tileGrid.cells === null;
+console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, strayed}));
+""")
+        self.assertGreater(said["everyWorld"]["asked"], 20000)
+        self.assertTrue(said["everyWorld"]["found"])
+        self.assertEqual((said["everyWorld"]["wrong"], said["wrong"]), (0, 0))
+        self.assertTrue(said["followed"])
+        self.assertEqual((said["over"], said["wall"]), ([0, 0], True))
+        self.assertTrue(said["strayed"])
+
+
+class HandOnTheCamera(unittest.TestCase):
+    """While a hand moves the globe its pictures come before the next turn.
+
+    A slow computer painted turn after turn, each on the frame it was ready,
+    and the camera's own pictures were held to half of the time left over: in
+    a zoom every picture of the globe was a turn's (2026-12-22).
+    """
+
+    CLOCK = """
+let clock = 1000;
+const performance = {now: () => clock};
+"""
+
+    def budget(self):
+        return cut("app.js", "const MAX_ANIMATION_PAINT_SHARE =", "function animTick(now)")
+
+    def test_a_ready_turn_waits_for_the_camera_and_for_nobody_else(self):
+        out = node(self.CLOCK + self.budget() + """
+let drawCost = 20, specPending = null, specRestUntil = 0, lastSpecFrameAt = 0, lastSeed2 = 7;
+let state = {seed: 7}, tileStore = null, sel = null, selCity = null, next = null, turns = 0;
+const animationRefreshInterval = () => 1000 / 60, requestAnimationFrame = frame => { next = frame; };
+const samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {};
+const specFetch = () => { specPending ||= {seed: 7}; };
+const render = () => { turns++; clock += 50; };
+""" + cut("app.js", "(function specFrame() {", "// Take over a replacement server process") + """
+// A second of refreshes with a turn always ready, each picture of the camera taking 10 ms.
+const second = hand => {
+  const before = turns, end = clock + 1000; let camera = 0;
+  while (clock < end) {
+    if (hand) cameraHandAt = clock;
+    const had = turns; clock = (Math.floor(clock / 16.7) + 1) * 16.7; next();
+    if (turns === had && animationPaintInterval(clock, false) < 16) { camera++; clock += 10; }
+  }
+  return {turns: turns - before, camera};
+};
+specPending = {seed: 7};
+const still = second(false), held = second(true), after = second(false);
+console.log(JSON.stringify({still, held, after}));
+""")
+        # Fifty milliseconds a turn: as many as fit when nobody touches the globe, before and after.
+        self.assertGreaterEqual(out["still"]["turns"], 14)
+        self.assertGreaterEqual(out["after"]["turns"], 14)
+        self.assertEqual(out["still"]["camera"], 0)
+        # A third of the time at most under a hand, and the camera has every refresh in between.
+        self.assertTrue(4 <= out["held"]["turns"] <= 7, out)
+        self.assertGreaterEqual(out["held"]["camera"], 30)
+
+    def test_a_turn_never_waits_longer_than_the_cap(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.assertIn("turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, "
+                      "HAND_TURN_WAIT * (performance.now() - began));", app)
+        self.assertIn("const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;", app)
+
+    def test_a_drag_is_painted_once_a_refresh_however_many_moves_it_sent(self):
+        out = node(self.CLOCK + self.budget() + """
+let drawCost = 20, dragOwesPaint = false, gpuNeedsSettledPaint = true, lastIdleDraw = 0, lastMiniDraw = 0;
+let miniBehindCamera = false, cameraZoom = null, touchGesture = null, draws = 0, minis = 0;
+const state = {}, dragState = {controlled: true, lastT: 1000};
+const requestAnimationFrame = () => {}, recordPerformanceFrame = () => {}, advanceUserCameraMotion = () => false;
+const advanceCameraFollow = () => false, spinRunning = () => false, planetGpuCanAnimate = () => false;
+const planetEmpireLabelsSettling = () => false, planetSkyAnimating = () => false, flatSkyAnimating = () => false;
+const animationRefreshInterval = () => 1000 / 60, drawMini = () => minis++, paintMiniWithCamera = () => minis++;
+const anim = {moves: new Map(), slotMoves: new Map(), floats: [], sparks: [], deaths: [], blasts: []};
+const drawAnimationFrame = () => { draws++; };
+""" + function("app.js", "animTick") + "\n}\n" + """
+for (let refresh = 0; refresh < 10; refresh++) {
+  for (let move = 0; move < 3; move++) dragOwesPaint = true;
+  clock += 16.7; dragState.lastT = clock; animTick(clock);
+}
+const dragged = draws; animTick(clock += 16.7);
+console.log(JSON.stringify({dragged, idle: draws - dragged, minis, hand: handOnCamera(clock)}));
+""")
+        self.assertEqual(out["dragged"], 10)
+        self.assertEqual(out["idle"], 0)
+        self.assertEqual(out["minis"], 10)
+        self.assertTrue(out["hand"])
+        moves = cut("app.js", 'window.addEventListener("pointermove", ev => {\n  if (ev.pointerType === "touch") return;\n  if (dragState',
+                    "  if (rdrag && ev.pointerId === rdrag.pointerId) {")
+        self.assertNotIn("draw();", moves)
+        self.assertEqual(moves.count("dragOwesPaint = true;"), 6)
+        # A turn painted in the same refresh has shown the drag already.
+        self.assertIn("dragOwesPaint = false;", function("app.js", "render"))
+
+    def test_names_keep_their_size_under_a_hand_and_are_made_a_few_at_a_time(self):
+        out = node(self.CLOCK + """
+let hand = false, gpuNeedsSettledPaint = false, strokes = 0;
+const handOnCamera = () => hand, DPR = 1, shown = [];
+const document = {createElement: () => ({width: 0, height: 0, getContext: () => ({
+  measureText: text => ({width: text.length * 7}), setTransform() {}, fillText() {}, strokeText() { strokes++; clock += 2; }})})};
+const page = {getTransform: () => ({a: 1, b: 0}), drawImage(canvas, x, y, w, h) { shown.push([canvas, w]); }};
+""" + cut("app_setup.js", "const CITY_TEXT_SPRITE_FONT =", "// On an orthographic globe, a circular satellite orbit") + """
+const picture = (size, names) => {
+  cityTextSprites.spent = 0; shown.length = 0; strokes = 0; gpuNeedsSettledPaint = false;
+  for (let i = 0; i < names; i++) drawCityStrokedText(page, "City" + i, 0, 0, 800, size, "#fff", "#000", 3.5, "alphabetic");
+  return {drawn: shown.length, made: strokes, again: gpuNeedsSettledPaint, wide: Math.max(...shown.map(s => s[1]))};
+};
+const first = picture(11, 40);
+hand = true; const zooming = picture(14, 40), more = picture(14, 40), fresh = picture(14, 60);
+hand = false; const settled = picture(14, 60), rest = picture(14, 60);
+console.log(JSON.stringify({first, zooming, more, fresh, settled, rest}));
+""")
+        self.assertEqual((out["first"]["drawn"], out["first"]["made"]), (40, 40))
+        # Every name is there at once, four of them new; the others stretched to the size asked.
+        self.assertEqual(out["zooming"]["drawn"], 40)
+        self.assertEqual(out["zooming"]["made"], 4)
+        self.assertTrue(out["zooming"]["again"])
+        self.assertGreater(out["zooming"]["wide"], out["first"]["wide"] * 1.2)
+        self.assertEqual(out["more"]["made"], 4)
+        # One that has never been drawn waits its turn, and all are right once the hand is gone.
+        self.assertLess(out["fresh"]["drawn"], 60)
+        self.assertEqual(out["settled"]["drawn"], 60)
+        self.assertFalse(out["settled"]["again"])
+        self.assertEqual(out["rest"]["made"], 0)
 
 
 if __name__ == "__main__":

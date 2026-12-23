@@ -557,6 +557,9 @@
   .perf-trend-now small { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
   .perf-trend-pace { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
   .perf-trend-pace b { color: var(--text); }
+  .perf-trend-pace i { display: inline-block; width: 14px; height: 2px; margin-right: 6px; border-radius: 1px; background: var(--series); vertical-align: middle; }
+  .perf-trend-pace i.is-second { background: var(--series-2); }
+  .perf-trend-pace i.is-third { background: var(--series-3); }
   .perf-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
   .perf-keys li { display: inline-flex; align-items: center; gap: 6px; }
   .perf-keys i { display: inline-block; flex: none; width: 14px; height: 2px; border-radius: 1px; background: var(--series); }
@@ -606,6 +609,7 @@
   .perf-hbars-track { height: 12px; border-radius: 4px; background: var(--panel-raised); }
   .perf-hbars-fill { display: block; min-width: 2px; height: 100%; border-radius: 4px; background: var(--series); }
   .perf-hbars-fill.is-second { background: var(--series-2); }
+  .perf-hbars-fill.is-now { background: var(--gold); }
   .perf-hbars-fill.is-third { background: var(--series-3); }
   .perf-hbars-value { color: #fff; font-weight: 700; text-align: right; white-space: nowrap; }
   .perf-headless-table td small { display: block; max-width: 230px; margin-left: auto; color: var(--faint); font-size: 11.5px; font-weight: 400; line-height: 1.4; white-space: normal; }
@@ -1365,7 +1369,7 @@
                 <span class="speed-dot" aria-hidden="true"></span>
                 <span class="speed-label">
                   <b class="speed-name">Parallel games, <span>M5 Max, all 18 cores</span></b>
-                  <small class="speed-what">CIVVIS self-play on every core of one M5 Max at once: the time from one finished game to the next.</small>
+                  <small class="speed-what">CIVVIS self-play, many games at once on one M5 Max: the time from one finished game to the next.</small>
                   <span class="speed-read"><b data-speed="time"></b> <i data-speed="times"></i></span>
                   <small class="speed-second" data-speed="second" hidden></small>
                   <small class="speed-where" data-speed="where" hidden></small>
@@ -1494,8 +1498,8 @@
         <div class="perf-tiles perf-control-tiles" id="perf-control-tiles"></div>
         <p class="perf-facts" id="perf-control-split" hidden></p>
         <ul class="res-legend" aria-label="What is drawn">
-          <li id="perf-control-lately" hidden><span class="res-linekey" style="background: var(--series-3)"></span>Middle game of seven days</li>
-          <li><span class="res-linekey"></span>The day&#8217;s middle game</li>
+          <li id="perf-control-lately" hidden><span class="res-linekey" style="background: var(--series-3)"></span>Median of seven days or more</li>
+          <li><span class="res-linekey"></span>The day&#8217;s median</li>
           <li><span class="res-swatch" style="opacity: 0.42"></span><span>Eight games in ten<span id="perf-control-cut" hidden>, cut at the chart&#8217;s edge</span></span></li>
         </ul>
         <div class="res-plot" id="perf-control-plot"></div>
@@ -1505,7 +1509,7 @@
             <table class="rank-table" id="perf-control-table">
               <thead>
                 <tr>
-                  <th scope="col">Day</th><th scope="col">Games</th><th scope="col">One in ten faster than</th><th scope="col">Middle game</th>
+                  <th scope="col">Day</th><th scope="col">Games</th><th scope="col">One in ten faster than</th><th scope="col">Median</th>
                   <th scope="col">One in ten slower than</th><th scope="col">Turns</th><th scope="col">A turn</th><th scope="col">Level</th>
                 </tr>
               </thead>
@@ -1563,7 +1567,7 @@
         </div>
         <div class="res-kind" id="perf-throughput" hidden>
           <h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3>
-          <p class="rank-sub">Experimental is a run on every core. Theoretical is a calculation, not a run.</p>
+          <p class="rank-sub">Experimental is a run. Theoretical is a calculation, not a run.</p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-throughput-table">
               <thead>
@@ -1676,6 +1680,7 @@
         </div>
         <div class="res-kind" id="perf-headless-throughput" hidden>
           <h3 class="res-kind-title">Throughput: games a second, every core</h3>
+          <p class="rank-sub" id="perf-headless-alike" hidden></p>
           <div class="perf-hbars" id="perf-headless-throughput-bars"></div>
         </div>
         <details class="res-details">
@@ -1696,7 +1701,7 @@
           <summary>How it is counted</summary>
           <div class="rank-note">
             <p>
-              A latency is the fastest of twelve games, each a program of its own, timed from its launch to its exit; the middle game is in the table.
+              A latency is the fastest of twelve games, each a program of its own, timed from its launch to its exit; the median is in the table.
               A seat at a time is the game as the tournament plays it, on one thread. Every seat at once is the fast self-play mode: the seats plan a turn together, a thread each, which is another game under the same rules.
               Throughput is the games-per-minute test: a worker on every core playing one game after another, counted over the minutes after a cold first one. For the standard game it is that or the self-play tournament&#8217;s best full hour, whichever is more.
             </p>
@@ -1927,7 +1932,7 @@
       firaxis_self_play: ["Firaxis self-play", "Civilization VI itself with Firaxis’s own AI in every seat."],
       deity_sim: ["CIVVIS against Deity rivals", "The simulator, one core: a CIVVIS seat against five Deity rivals that play as Civilization VI’s AI does. Not on the line under the tables."],
       self_play: ["CIVVIS self-play", "The simulator, one core: every seat a CIVVIS AI agent."],
-      all_cores: ["Parallel games", "CIVVIS self-play on every core of one machine at once: the time from one finished game to the next."],
+      all_cores: ["Parallel games", "CIVVIS self-play, many games at once on one machine: the time from one finished game to the next."],
     };
     const way = (key) => (WAYS[key] || [String(key), ""])[0];
     const KINDS = { measured: "Experimental", theory: "Theoretical", goal: "Goal" };
@@ -1961,9 +1966,9 @@
       };
       if (answer) {
         tile("One game, one core", text(answer.one), text(answer.one_time) + " a game", way(answer.stop) + " in the simulator");
-        tile("Every core, measured", text(answer.all), "a game every " + text(answer.all_time), text(answer.all_an_hour) + " games an hour on " + host, "is-measured");
+        tile(answer.workers ? text(answer.workers) + " games at once, measured" : "Every core, measured", text(answer.all), "a game every " + text(answer.all_time), text(answer.all_an_hour) + " games an hour on " + host, "is-measured");
         if (answer.theory) {
-          tile("Every core, in theory", text(answer.theory), "the measured run reaches " + text(answer.reaches),
+          tile("Every core, in theory", text(answer.theory), "the measured run reaches " + text(answer.reaches) + (answer.workers ? ", with " + text(answer.workers) + " games at once" : ""),
             (cores ? cores + " cores" : "every core") + (answer.theory_basis === "alone" ? " as fast as one game alone" : " as fast as one core was measured"));
         }
         // A goal, and what renting the rest of the way to it is estimated
@@ -1991,7 +1996,7 @@
 
       // One machine, every core: the run, the theory, the goals.
       const TOLD = {
-        measured: (row) => "A run on " + (cores ? "all " + cores : "the machine’s") + " cores: the games counted as they finish."
+        measured: (row) => "A run on " + (answer && answer.workers ? "the machine’s " + (cores || "") : cores ? "all " + cores : "the machine’s") + " cores" + (answer && answer.workers ? ", " + text(answer.workers) + " games at once" : "") + ": the games counted as they finish."
           + (row.had && cores ? " The workers were given " + text(row.had) + " of the " + cores + " cores." : ""),
         one_core: (row) => "Every core as fast as the one core of the table above: " + text(row.one_game) + " a game on each.",
         alone: (row) => "Every core as fast as one game with the machine to itself: " + text(row.one_game) + " a game on each.",
@@ -2078,7 +2083,7 @@
           const gameSecs = [];
           for (const key of played) {
             const game = (Array.isArray(row.games) ? row.games : []).find((cell) => cell && cell.key === key) || {};
-            tr.append(figured(game.time, game.kind === "theory" ? game.sum : "measured"));
+            tr.append(figured(game.time, game.kind === "theory" ? game.sum : game.kind === "worked" ? "worked out: " + text(game.sum) : "measured"));
             gameSecs.push(Number(game.seconds) || numVal(game.time));
           }
           // Each score links the website's page it was read on.
@@ -2717,8 +2722,8 @@
       .filter((row) => row.key && row.lines.length);
     if (trends.length) {
       const LINES = {
-        readings: "Benchmark readings", days: "Every day’s middle game", tournament: "Tournament, the middle game of a batch",
-        hours: "Hourly benchmark, processor time a game", production: "Hourly benchmark, from one finished game to the next",
+        readings: "Benchmark", days: "Every day’s median", tournament: "Tournament batch, median",
+        hours: "Benchmark hour, processor time a game", production: "Benchmark hour, one finished game to the next",
       };
       const COLOURS = { readings: "var(--series)", days: "var(--series)", tournament: "var(--series-2)", hours: "var(--series-3)", production: "var(--series-3)" };
       const MARKS = { tournament: "is-second", hours: "is-third", production: "is-third" };
@@ -2752,21 +2757,13 @@
         if (newest.worked) now.append(el("small", "", "worked out, not timed"));
         head.append(el("b", "perf-trend-name", title(row.key)), now);
         panel.append(head);
+        // Two lines are told apart by name as well as by colour: each line's
+        // pace opens with its key.
         for (const line of row.lines) {
           const pace = el("p", "perf-trend-pace");
-          if (row.lines.length > 1) pace.append(LINES[line.kind] + ": ");
+          if (row.lines.length > 1) pace.append(el("i", MARKS[line.kind] || ""), (LINES[line.kind] || text(line.kind)) + ": ");
           pace.append(paced(line.pace));
           panel.append(pace);
-        }
-        // Two lines are told apart by a key as well as by colour.
-        if (row.lines.length > 1) {
-          const keys = el("ul", "perf-keys");
-          for (const line of row.lines) {
-            const item = el("li"), mark = el("i", MARKS[line.kind] || "");
-            item.append(mark, LINES[line.kind] || text(line.kind));
-            keys.append(item);
-          }
-          panel.append(keys);
         }
         const plot = el("div", "perf-trend-plot");
         panel.append(plot);
@@ -2824,7 +2821,10 @@
             const colour = COLOURS[line.kind] || "var(--series)";
             const points = line.points.map((point) => [x(placed(point)), y(point.seconds), point]);
             if (points.length > 1) {
-              const drawn = svg("path", { d: "M" + points.map(([px, py]) => px.toFixed(1) + "," + py.toFixed(1)).join("L"), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+              // The days' line stops where no games were played, as it does
+              // on the chart of those days alone.
+              const joined = (i) => i && !(line.kind === "days" && placed(points[i][2]) - placed(points[i - 1][2]) > 3 * DAY_MS);
+              const drawn = svg("path", { d: points.map(([px, py], i) => (joined(i) ? "L" : "M") + px.toFixed(1) + "," + py.toFixed(1)).join(""), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
               drawn.style.stroke = colour;
               root.append(drawn);
             }
@@ -3085,7 +3085,7 @@
       const standard = played[0];
       for (const [mode, , short] of WAYS) {
         const cell = standard.latency[mode];
-        if (cell && Number(cell.seconds) > 0) tile(short.charAt(0).toUpperCase() + short.slice(1), lap(cell.seconds), text(standard.name) + ", " + fmt(cell.threads) + (cell.threads === 1 ? " thread" : " threads"), "middle game " + lap(cell.median) + " · " + day(cell.taken));
+        if (cell && Number(cell.seconds) > 0) tile(short.charAt(0).toUpperCase() + short.slice(1), lap(cell.seconds), text(standard.name) + ", " + fmt(cell.threads) + (cell.threads === 1 ? " thread" : " threads"), "median " + lap(cell.median) + " · " + day(cell.taken));
       }
       // Its every-core figure has a tile of its own unless it is the record
       // of them all, whose tile it then is.
@@ -3114,7 +3114,7 @@
         }
         const longest = Math.max(...laps.map((l) => l.cell.seconds));
         const into = document.getElementById("perf-headless-latency-bars");
-        for (const l of laps) bar(into, l.name, l.cell.seconds / longest, l.cls, lap(l.cell.seconds), "The fastest of " + fmt(l.cell.games) + " games, " + ended(l.cell) + "; the middle game took " + lap(l.cell.median));
+        for (const l of laps) bar(into, l.name, l.cell.seconds / longest, l.cls, lap(l.cell.seconds), "The fastest of " + fmt(l.cell.games) + " games, " + ended(l.cell) + "; the median took " + lap(l.cell.median));
         // The latencies are timed by hand and the throughput every six hours,
         // so the page says how far the simulator has moved between the two.
         const behind = bare.behind && bare.behind.times ? bare.behind : null, said = document.getElementById("perf-headless-behind");
@@ -3122,13 +3122,29 @@
         said.hidden = !behind;
         document.getElementById("perf-headless-latency").hidden = false;
       }
-      const rates = played.filter((r) => r.throughput && Number(r.throughput.games_per_second) > 0);
+      const rates = played.filter((r) => r.throughput && Number(r.throughput.games_per_second) > 0)
+        .map((r) => ({ name: text(r.name), run: r.throughput, then: r.throughput_then || null }));
       if (rates.length) {
-        const top = Math.max(...rates.map((r) => r.throughput.games_per_second));
+        const top = Math.max(...rates.map((r) => r.run.games_per_second));
         // Bars counted on different days are of different builds, and say so.
-        const dated = new Set(rates.map((r) => r.throughput.taken)).size > 1;
+        const dated = new Set(rates.map((r) => r.run.taken)).size > 1;
         const into = document.getElementById("perf-headless-throughput-bars");
-        for (const r of rates) bar(into, text(r.name) + (dated ? ", " + day(r.throughput.taken) : ""), r.throughput.games_per_second / top, "is-third", perSecond(r.throughput.games_per_second), fmt(r.throughput.games_per_minute) + " games a minute on " + fmt(r.throughput.workers) + " workers");
+        const drawn = (name, run, cls) => bar(into, name + (dated ? ", " + day(run.taken) : ""), run.games_per_second / top, cls, perSecond(run.games_per_second), fmt(run.games_per_minute) + " games a minute on " + fmt(run.workers) + " workers");
+        // The standard game is counted every six hours and the others were
+        // counted once. Beside theirs stands its own run of that day, so that
+        // a game is measured against a game, and what it does now comes after:
+        // on 2026-12-22 six players stood at 3.07 games a second over a duel's
+        // 2.30, on a simulator that had become 5.9x faster in between.
+        const since = rates.find((r) => r.then);
+        for (const r of rates) drawn(r.name, r.then || r.run, "is-third");
+        if (since) {
+          drawn(since.name, since.run, "is-now");
+          const said = document.getElementById("perf-headless-alike"), most = rates.filter((r) => r !== since).sort((a, b) => b.run.games_per_second - a.run.games_per_second)[0];
+          const ratio = (a, b) => { const x = a.games_per_minute / b.games_per_minute; return (x < 9.95 ? x.toFixed(1) : fmt(Math.round(x))) + "x"; };
+          said.textContent = "On " + day(since.then.taken) + ", " + most.name + " ran " + ratio(most.run, since.then) + " the games of " + since.name + ". "
+            + since.name + " is up " + ratio(since.run, since.then) + " since; the others have not been run again.";
+          said.hidden = false;
+        }
         document.getElementById("perf-headless-throughput").hidden = false;
       }
       const table = document.querySelector("#perf-headless-table tbody");
@@ -3147,7 +3163,7 @@
         for (const [mode] of WAYS) {
           const cell = r.latency[mode];
           tr.append(cell && Number(cell.seconds) > 0
-            ? figure(lap(cell.seconds), "middle " + lap(cell.median) + " · " + fmt(Math.round(cell.turns)) + " turns · " + (cell.ms_per_turn != null ? fmt(Math.round(cell.ms_per_turn)) + " ms a turn · " : "") + stamp(cell))
+            ? figure(lap(cell.seconds), "median " + lap(cell.median) + " · " + fmt(Math.round(cell.turns)) + " turns · " + (cell.ms_per_turn != null ? fmt(Math.round(cell.ms_per_turn)) + " ms a turn · " : "") + stamp(cell))
             : figure(null));
         }
         const rate = r.throughput;
@@ -3170,7 +3186,7 @@
     if (HOUR) WINDOWS.hour = { games: HOUR.games, from: HOUR.taken, to: HOUR.taken, p: [null, ...HOUR.p, null], turns: HOUR.turns, batches: [] };
     const BATCHES = (Array.isArray(data.batches) ? data.batches : []).filter((b) => b && Array.isArray(b.p) && b.p.length === 5);
     const PERCENTILES = [1, 10, 50, 90, 99];
-    const SAID = ["1 game in 100 is faster", "1 game in 10 is faster", "the middle game", "1 game in 10 is slower", "1 game in 100 is slower"];
+    const SAID = ["1 game in 100 is faster", "1 game in 10 is faster", "the median", "1 game in 10 is slower", "1 game in 100 is slower"];
     const windowButtons = Array.from(document.querySelectorAll("#perf-window button"));
     // Each says its days: "latest" and "last 7 days" alone read as today's.
     const DATED = { hour: (w) => ", " + day(w.to), latest: (w) => ", " + day(w.from), 7: (w) => ", " + days(w.from, w.to), all: (w) => ", " + days(w.from, w.to) };
@@ -3230,9 +3246,9 @@
       });
       const facts = document.getElementById("perf-facts");
       const f = w.fastest || {};
-      if (hour) facts.replaceChildren(HOUR.turns ? "The middle game runs " + fmt(HOUR.turns) + " turns" + (HOUR.cpu ? " and takes " + secs(HOUR.cpu) + " of processor time" : "") + "." : "");
+      if (hour) facts.replaceChildren(HOUR.turns ? "The median game runs " + fmt(HOUR.turns) + " turns" + (HOUR.cpu ? " and takes " + secs(HOUR.cpu) + " of processor time" : "") + "." : "");
       else facts.replaceChildren("Fastest game ", el("b", "", secs(Number(f.secs))),
-        (NAMES[f.victory] ? ", a " + NAMES[f.victory] + " victory on turn " + f.turn : "") + ". The middle game runs "
+        (NAMES[f.victory] ? ", a " + NAMES[f.victory] + " victory on turn " + f.turn : "") + ". The median game runs "
         + fmt(w.turns) + " turns, at " + Number(w.a_turn).toFixed(2) + " s a turn.");
     };
 
@@ -3264,8 +3280,12 @@
     let drawControl = null;
     if (CDAYS.length && control.week && three(control.week.p)) {
       const week = control.week, first = control.first && three(control.first.p) ? control.first : null, newest = CDAYS[CDAYS.length - 1];
-      const hand = Number(control.by_hand) || 0, counted = Number(control.window_days) || 0;
-      const lately = counted ? "last " + counted + " days" : "lately";
+      const hand = Number(control.by_hand) || 0, counted = Number(control.window_days) || 0, least = Number(control.window_games) || 0;
+      // The reading is of seven days, or of more where those hold few games
+      // (`control_times.reading`), so its tiles say how many days it is.
+      const held = DAY_ISO.test(String(week.from)) && DAY_ISO.test(String(week.to))
+        ? Math.round((Date.parse(week.to + "T00:00:00Z") - Date.parse(week.from + "T00:00:00Z")) / 86400000) + 1 : 0;
+      const lately = held || counted ? "last " + Math.max(held, counted) + " days" : "lately";
       // A time as this part words it: seconds under a hundred of them, then
       // minutes to a tenth, then hours.
       const span = (x) => (x < 99.5 ? secs(x) : x < 5970 ? (x / 60).toFixed(1) + " min" : (x / 3600).toFixed(1) + " h");
@@ -3291,12 +3311,14 @@
       tile("A game, " + lately, span(week.p[1]), hand ? faster(hand / week.p[1]) + " faster than by hand" : "",
         count(week.games) + " · " + days(week.from, week.to), "is-measured");
       if (three(week.a_turn)) {
-        tile("A turn, " + lately, turnTime(week.a_turn[1]), week.turns ? "the middle game runs " + fmt(week.turns) + " turns" : "",
+        tile("A turn, " + lately, turnTime(week.a_turn[1]), week.turns ? "the median game runs " + fmt(week.turns) + " turns" : "",
           "eight in ten between " + turnTime(week.a_turn[0]) + " and " + turnTime(week.a_turn[2]));
       }
       tile("Newest day", span(newest.p[1]), day(newest.day), count(newest.games) + (levels(newest) ? " · " + levels(newest) : ""));
       if (first) {
-        tile("When the record began", span(first.p[1]), "a game is " + faster(first.p[1] / week.p[1]) + " faster now",
+        // The games are shorter now as well, so a turn's own gain is beside it.
+        const turned = three(first.a_turn) && three(week.a_turn) ? first.a_turn[1] / week.a_turn[1] : 0;
+        tile("When the record began", span(first.p[1]), "now " + faster(first.p[1] / week.p[1]) + " faster a game" + (turned ? ", " + faster(turned) + " a turn" : ""),
           days(first.from, first.to) + " · " + count(first.games) + (levels(first) ? " · " + levels(first) : ""));
       }
 
@@ -3312,15 +3334,15 @@
         const part = (x) => (x < 99.5 ? Math.round(x) + " s" : span(x));
         const lead = drawn && drawn < Number(week.games)
           ? "Where a game’s time goes, in the " + count(drawn) + " timed part by part so far: "
-          : "Where the middle game’s time goes: ";
+          : "Where a typical game’s time goes: ";
         split.append(lead, el("b", "", part(parts[0])), " to launch Civilization VI and set the game up, ",
           el("b", "", part(parts[1])), " of play, ", el("b", "", part(parts[2])), " to hold the final screen, quit and write the result.");
         split.hidden = false;
       }
 
       const all = control.all && typeof control.all === "object" ? control.all : {};
-      document.getElementById("perf-control-note").textContent = "The blue line is each day’s middle game and the band holds eight of its games in ten. "
-        + (counted ? "The green line is the middle game of the " + fmt(counted) + " days to each day, every game counted once: the first tile’s figure as it stood then. Neither is drawn over a stretch with no games. " : "")
+      document.getElementById("perf-control-note").textContent = "The blue line is each day’s median game and the band holds eight of its games in ten. "
+        + (counted ? "The green line is the median of the " + fmt(counted) + " days to each day" + (least ? ", or of the days it takes to hold " + fmt(least) + " games, four weeks at most" : "") + ": the first tile’s figure as it stood then. Neither is drawn over a stretch with no games. " : "")
         + "The scale goes by multiples, so the same drop anywhere on it is the same share of the time saved. "
         + "A game counts when it was played to a victory, ours or a rival’s"
         + (all.games ? ": " + count(all.games) + (all.from && all.to ? ", " + days(all.from, all.to) : "") : "") + ". "
@@ -3427,7 +3449,7 @@
           root.append(line);
         }
         // What the chart is for: the benchmark's reading as it stood each
-        // day, the middle of every game of the seven days to it
+        // day, the middle of every game of the days it counts
         // (`control_times.record` `lately`), so its last point is the first
         // tile's figure. Until 2026-12-22 it was a middle of the days'
         // middles, a day of three games and one of forty alike, drawn
@@ -3478,13 +3500,13 @@
           held.setAttribute("cx", x(d)); held.setAttribute("cy", y(p[1])); held.setAttribute("visibility", "visible");
           const rows = [
             { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[2]), name: "one in ten slower" + (p[2] > hiVal ? " (clipped)" : "") },
-            { colour: "var(--series)", value: measure.words(p[1]), name: "the middle game" },
-            ...(lately(d) ? [{ colour: "var(--series-3)", value: measure.words(lately(d)), name: "the middle of seven days, " + count(d.lately[0]) }] : []),
+            { colour: "var(--series)", value: measure.words(p[1]), name: "the median" },
+            ...(lately(d) ? [{ colour: "var(--series-3)", value: measure.words(lately(d)), name: "the median of " + count(d.lately[0]) + (Number(d.lately[3]) ? ", " + fmt(Math.max(d.lately[3], counted)) + " days" : "") }] : []),
             { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[0]), name: "one in ten faster" + (p[0] < loVal ? " (clipped)" : "") },
           ];
           if (cstate.measure === "turn") rows.push({ value: span(d.p[1]), name: "a game" });
           else if (three(d.a_turn)) rows.push({ value: turnTime(d.a_turn[1]), name: "a turn" });
-          if (d.turns) rows.push({ value: fmt(d.turns), name: "turns in the middle game" });
+          if (d.turns) rows.push({ value: fmt(d.turns), name: "turns in the median game" });
           if (levels(d)) rows.push({ value: levels(d), name: Number(d.players) ? Number(d.players) + " players" : "" });
           showTip(event, day(d.day) + " · " + count(d.games), rows);
         };

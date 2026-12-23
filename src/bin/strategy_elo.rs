@@ -597,14 +597,7 @@ fn publish(options: &Options) {
                 "margin95": (MARGIN_Z * sd[*at]).round(),
                 "games": sat[*at],
                 "wins": won[*at],
-                // Never lost, or never won: the fit bounds it from one side.
-                "bound": if sat[*at] > 0 && won[*at] == sat[*at] {
-                    "lower"
-                } else if won[*at] == 0 {
-                    "upper"
-                } else {
-                    ""
-                },
+                "bound": strategies::bound(sat[*at], won[*at], won[anchor]),
             }),
         );
     }

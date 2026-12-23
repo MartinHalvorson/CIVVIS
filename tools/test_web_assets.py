@@ -2135,8 +2135,8 @@ check(cam.scale === 1, "a camera nobody has placed was moved");
         painted = re.search(r"cx\.arc\(centerX, centerY, radius \* ([\d.]+), 0, Math\.PI \* 2\);\n"
                             r"\s*cx\.moveTo\(centerX \+ rimInner, centerY\);", self.app)
         self.assertEqual(float(painted.group(1)), self.reach())
-        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
-        shader = self.cut(setup, "const PLANET_GPU_OVERLAY_RIM_FS", "`;")
+        palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        shader = self.cut(palette, "const PLANET_GPU_OVERLAY_RIM_FS", "`;")
         self.assertEqual(float(re.search(r"float rClip = uRadius \* ([\d.]+);", shader).group(1)), self.reach())
 
     def test_every_whole_world_shot_is_that_one(self):
@@ -4578,14 +4578,15 @@ expect(skyOrbiter({mission:"satellite"}, civ) === civ, "a satellite did not fly 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class ALaunchKeepsUpWithTheGame(unittest.TestCase):
     """Operator, 2026-12-22: "lets make the rocket launch animations faster on
-    faster game speeds. maybe up to 4x the current speed at max speed".
+    faster game speeds. maybe up to 4x the current speed at max speed", and the
+    same day "cut the new speed in half for rocket launches on max speed".
 
     A launch is a wall-clock film of about three seconds up and three down, and
     a world watched at Max plays a whole game in about ten. These run the
     queueing, the landing's clock and the fly-by themselves, out of the scripts
     the page loads."""
 
-    def test_a_launch_is_played_up_to_four_times_faster_the_faster_the_world_is_watched(self):
+    def test_a_launch_is_played_up_to_twice_as_fast_the_faster_the_world_is_watched(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
 
@@ -4625,14 +4626,14 @@ const near = (a, b) => Math.abs(a - b) < 1e-6;
         scenarios = r"""
 // The page's own caps, as milliseconds a turn. Max is none.
 const watched = pace => ({spectate:true, pace});
-expect(skyLaunchRate(watched(0)) === 4, "Max is not four times the film: " + skyLaunchRate(watched(0)));
-expect(near(skyLaunchRate(watched(100)), 3), "ten turns a second is not three times: " + skyLaunchRate(watched(100)));
+expect(skyLaunchRate(watched(0)) === 2, "Max is not twice the film: " + skyLaunchRate(watched(0)));
+expect(near(skyLaunchRate(watched(100)), 5 / 3), "ten turns a second is not five thirds: " + skyLaunchRate(watched(100)));
 for (const pace of [1000, 2000, 5000, 10000])
   expect(skyLaunchRate(watched(pace)) === 1, `a world at ${pace} ms a turn does not play the film as it was cut`);
 const ladder = [1000, 500, 200, 100, 0].map(pace => skyLaunchRate(watched(pace)));
 for (let index = 1; index < ladder.length; index++)
   expect(ladder[index] > ladder[index - 1], "a faster world does not launch faster: " + ladder);
-expect(skyLaunchRate(watched(1)) < 4, "a capped world launches as fast as Max");
+expect(skyLaunchRate(watched(1)) < 2, "a capped world launches as fast as Max");
 // A seat somebody is playing, a live Civilization VI game and a world that
 // has not said its pace are all played as the film was cut.
 expect(skyLaunchRate({spectate:false, pace:0}) === 1, "a played seat's launch is hurried");
@@ -4650,9 +4651,9 @@ function launched(pace, mission = "launch_moon_landing") {
   expect(anim.skyLaunches.length === 1, "one mission is not one launch");
   return anim.skyLaunches[0];
 }
-// The Moon flight is 2.8 s of film: all of it at one turn a second, a third at
-// ten, a quarter at Max. The record ends when the flight does.
-for (const [pace, rate] of [[1000, 1], [100, 3], [0, 4]]) {
+// The Moon flight is 2.8 s of film: all of it at one turn a second, three fifths
+// at ten, half at Max. The record ends when the flight does.
+for (const [pace, rate] of [[1000, 1], [100, 5 / 3], [0, 2]]) {
   const moon = launched(pace);
   expect(near(moon.rate, rate) && near(moon.duration, 2800 / rate) && near(moon.endsAt, 1000 + 2800 / rate),
          `the Moon flight at ${pace} ms a turn: ` + JSON.stringify(moon));
@@ -4662,7 +4663,7 @@ for (const [pace, rate] of [[1000, 1], [100, 3], [0, 4]]) {
 const touchDown = launch => { launch.touchdown = {}; launch.labelPause = 2800 / launch.rate; return launch; };
 let moon = touchDown(launched(0));
 let landing = skyLandingUnderway(2, "moon", moon.t0 + moon.duration + 350);
-expect(landing && near(landing.progress, .5), "at Max the landing is not a quarter of its film: " + landing?.progress);
+expect(landing && near(landing.progress, .25), "at Max the landing is not half of its film: " + landing?.progress);
 moon = touchDown(launched(1000));
 landing = skyLandingUnderway(2, "moon", moon.t0 + moon.duration + 350);
 expect(landing && near(landing.progress, .125), "at one turn a second the landing is not its own film: " + landing?.progress);
@@ -4674,16 +4675,16 @@ const far = {exoplanet_distance:50, victories:{science:{distance_target:50}}};
 queueSkyLaunches(frame(0, ["exoplanet_expedition"], {exoplanet_distance:49, victories:far.victories}),
                  frame(0, ["exoplanet_expedition"], far), 5000);
 const arrival = anim.skyLaunches.find(launch => launch.mission === "arrival");
-expect(arrival && arrival.rate === 4 && near(arrival.labelPause, 700), "the arrival is not hurried: " + JSON.stringify(arrival));
-expect(near(skyLandingUnderway(2, "exo", 5350).progress, .5), "the arrival's landing is out of step with its record");
-expect(activeSkyLaunches(5699).includes(arrival) && !activeSkyLaunches(5700).includes(arrival),
+expect(arrival && arrival.rate === 2 && near(arrival.labelPause, 1400), "the arrival is not hurried: " + JSON.stringify(arrival));
+expect(near(skyLandingUnderway(2, "exo", 5700).progress, .5), "the arrival's landing is out of step with its record");
+expect(activeSkyLaunches(6399).includes(arrival) && !activeSkyLaunches(6400).includes(arrival),
        "the arrival's record does not end with its landing");
 
 // A rocket going by another world crosses the frame at its own launch's rate.
 const stage = {left:0, top:0, right:800, bottom:500};
-const passing = {t0:100, rate:4}, unhurried = {t0:100};
+const passing = {t0:100, rate:2}, unhurried = {t0:100};
 skyLaunchFlyby(passing, stage, 20); skyLaunchFlyby(unhurried, stage, 20);
-expect(near(passing.duration, 550) && near(passing.endsAt, 650), "a fly-by at Max: " + JSON.stringify(passing));
+expect(near(passing.duration, 1100) && near(passing.endsAt, 1200), "a fly-by at Max: " + JSON.stringify(passing));
 expect(unhurried.duration === 2200 && unhurried.endsAt === 2300, "a fly-by with no rate is not the film as cut");
 
 // Laser stations finished together go up one after another, the gaps between
@@ -4693,8 +4694,8 @@ const stations = count => ({id:2, laser_stations:count});
 const sky = pace => ({spectate:true, pace, cities:[{id:1, owner:2, is_capital:true, pos:[4, 4]}], map:{tiles:[]}});
 queueSkyLaserLaunches(sky(0), sky(0), stations(3), stations(0), 1000);
 expect(anim.skyLaunches.length === 3 &&
-       anim.skyLaunches.every((launch, index) => launch.rate === 4 && near(launch.t0, 1000 + index * 225) &&
-         near(launch.duration, 800) && near(launch.endsAt, launch.t0 + 800)),
+       anim.skyLaunches.every((launch, index) => launch.rate === 2 && near(launch.t0, 1000 + index * 450) &&
+         near(launch.duration, 1600) && near(launch.endsAt, launch.t0 + 1600)),
        "a volley at Max: " + JSON.stringify(anim.skyLaunches));
 """
         done = subprocess.run([NODE, "-e", stubs + code + scenarios], capture_output=True, text=True, timeout=30)

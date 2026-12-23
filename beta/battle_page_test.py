@@ -104,8 +104,9 @@ class SetupPage(unittest.TestCase):
         top = main.split('class="bt-os"', 1)[0]
         self.assertEqual(main.count(url), 1)
         start, stop = top.index('id="steam-workshop"'), top.index('id="desktop-app"')
-        guide = top[start:stop]
-        self.assertNotIn("<details", top[:stop])
+        # Only the optional lineup and troubleshooting help may collapse.
+        guide = top[start:stop].partition("<details")[0]
+        self.assertNotIn("<details", top[:start])
         self.assertNotIn(" hidden", guide)
         self.assertIn(f'href="{url}" target="_blank" rel="noopener"', guide)
         for label in ("CIVVIS AI fix", "Steam Workshop", "Public beta", "Subscribe", "Single Player",
@@ -113,10 +114,30 @@ class SetupPage(unittest.TestCase):
             self.assertIn(label, said(guide))
         self.assertIn("CIVVIS - Mixed AI Strategies", said(guide))
         self.assertIn("Choose AI", said(guide))
+        self.assertIn("below Game Modes", said(guide))
+        self.assertIn("Gathering Storm", said(guide))
         self.assertNotIn('class="bt-copy"', top)  # reserved for the two desktop Copy buttons
         self.assertNotIn(RELEASE, guide)
         self.assertIn("Hot Seat", said(top[stop:]))
         self.assertNotIn("no Steam Workshop step", said(main))
+
+    def test_workshop_help_names_the_menu_choices_and_fallback(self):
+        card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
+        extra = card.split('<details class="bt-ai-help">', 1)[1].split("</details>", 1)[0]
+        self.assertIn("<summary>", extra)
+        for label in ("Firaxis (original AI)", "CIVVIS + Firaxis", "at least two",
+                      "Computer", "Additional Content → Mods", "CIVVIS AI fix"):
+            self.assertIn(label, said(extra))
+        self.assertNotIn(" hidden", card)
+
+    def test_extended_workshop_help_explains_the_mix_and_mode_limits(self):
+        card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
+        main, details = card.split('<details class="bt-ai-help">', 1)
+        tips = said(details.split("</details>", 1)[0])
+        for fact in ("five Computer opponents", "all victory types", "Local Hot Seat",
+                     "experimental", "Internet, LAN and Play by Cloud"):
+            self.assertIn(fact, tips)
+            self.assertNotIn(fact, said(main))
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
@@ -189,7 +210,7 @@ class SetupPage(unittest.TestCase):
                 for phrase in ("Leader / Civ", "Difficulty", "Game speed", "Map", "Map size",
                                "7 standard UI mods", "Better Balanced Starts (BBS)"):
                     self.assertIn(phrase, step)
-        more = said(PAGE[PAGE.index('<details class="bt-more">'):PAGE.index("</details>")])
+        more = said(PAGE.split('<details class="bt-more">', 1)[1].split("</details>", 1)[0])
         for phrase in ("Quick Deals", "Detailed Map Tacks", "Extended Policy Cards",
                        "Better Report Screen", "Better Trade Screen",
                        "Better Builder Charges Tracking", "Sukritact's Simple UI Adjustments",

@@ -12508,26 +12508,11 @@ impl AdvancedAi {
     }
 
     fn rocketry_readiness(&self, g: &Game, pid: usize) -> i32 {
-        let player = &g.players[pid];
-        // The techs `tech_leads_to(_, "rocketry")` accepts: Rocketry and its
-        // ancestors, read off the ancestry table instead of testing every tech.
-        let rocketry_path = std::iter::once("rocketry")
-            .chain(
-                g.rules
-                    .tech_ancestors
-                    .get("rocketry")
-                    .into_iter()
-                    .flatten()
-                    .map(String::as_str)
-                    .filter(|tech| *tech != "rocketry"),
-            )
-            .filter(|tech| g.rules.techs.contains_key(tech));
-        let (mut path, mut completed) = (0, 0);
-        for tech in rocketry_path {
-            path += 1;
-            completed += usize::from(player.techs.contains(&Name::new(tech)));
-        }
-        25 + (40 * completed / path.max(1)) as i32
+        let known = &g.players[pid].techs;
+        // The techs `tech_leads_to(_, "rocketry")` accepts.
+        let path = &g.rules.rocketry_path;
+        let completed = path.iter().filter(|tech| known.contains(*tech)).count();
+        25 + (40 * completed / path.len().max(1)) as i32
     }
 
     fn diplomatic_science_backup(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {

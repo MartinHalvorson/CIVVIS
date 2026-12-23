@@ -114,12 +114,55 @@ class Line(unittest.TestCase):
         self.assertEqual([kind for kind, _ in row["endings"]], ["science", "culture", "diplomatic", "religious", "score"])
         self.assertAlmostEqual(sum(share for _, share in row["endings"]), 1, places=3)
 
+    def test_a_report_is_read_without_its_tables_however_it_is_laid_out(self):
+        """Its tables are nearly all of it, and no page here uses them. With
+        the layout of 2026-12-17 they were read, and kept in the cache every
+        page of a publish reads: 307 MB."""
+        rows = [{"tag": f"g{i}", "by": {"win": [i, None]}} for i in range(3)]
+        report = {"batch": {"partial": False}, "families": [{"base": "a", "cells": [{"seats": 1}]}], "games": 10, "genes": rows,
+                  "genes_by_mask": {"none": {"games": 4, "genes": rows}}, "kind": "gene_screen_analysis", "profile": {"genes": ["g0"], "families": [["a", "a-2"]]}}
+        # A line a member, and a line a row of the two lists.
+        flat = "{\n" + ",\n".join(
+            f'"{key}":' + ("[\n" + ",\n".join(json.dumps(row, separators=(",", ":")) for row in value) + "\n]" if key in ("genes", "families")
+                          else json.dumps(value, separators=(",", ":"))) for key, value in report.items()) + "\n}\n"
+        self.assertEqual(json.loads(flat), report)
+        expected = {**report, "families": [], "genes": [], "genes_by_mask": {}}
+        layouts = {"indented": json.dumps(report, indent=2), "flat": flat, "one line": json.dumps(report),
+                   "last": json.dumps({**{k: v for k, v in report.items() if k != "genes_by_mask"}, "genes_by_mask": report["genes_by_mask"]}, indent=2)}
+        with tempfile.TemporaryDirectory() as scratch:
+            path = pathlib.Path(scratch) / "report.json"
+            for name, text in layouts.items():
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(self_play_page._read_report_metadata(path), expected, name)
+                if name != "one line":
+                    self.assertNotIn(b"tag", self_play_page._without_tables(text.encode()), name)
+            # An empty table, one that is `null` and one that is not there: what
+            # stands between them and the next table's end is still read.
+            for none in ({"genes_by_mask": None}, {"genes_by_mask": {}}, {}):
+                bare = {"kind": "gene_screen_analysis", "families": [], "games": 1667, "genes": rows, **none, "profile": {"genes": ["g0"]}, "seats": 10000}
+                for text in (json.dumps(bare, indent=2), "{\n" + ",\n".join(
+                        f'"{key}":' + ("[\n" + ",\n".join(map(json.dumps, value)) + "\n]" if key == "genes" else json.dumps(value)) for key, value in bare.items()) + "\n}\n"):
+                    path.write_text(text, encoding="utf-8")
+                    self.assertEqual(self_play_page._read_report_metadata(path), {**bare, "genes": []})
+
     def test_an_early_report_counts_its_games_from_its_seats(self):
         report = {"kind": "gene_screen_analysis", "complete_pairs": 3300,
                   "profile": {"players": 4, "map": "pangaea", "turns": 250, "genes": ["a"] * 64, "screened": ["a"] * 64}}
         row = self_play_page.tournament("2026-08-19-p2-war-4p-allseats-3300-pairs.json", report)
         self.assertEqual((row["seats"], row["games"], row["design"], row["scope"], row["level"]), (6600, 1650, "paired", "screen", "Prince"))
         self.assertEqual((row["started"], row["hours"], row["endings"], row["genome"]), (None, None, [], None))
+
+    def test_who_won_is_read_on_the_games_that_allowed_every_victory(self):
+        """A batch since 2026-12-12 deals three sets of victories in turn:
+        over all of them this one's games are 20% Diplomatic, and 90% where
+        that is allowed, which is what an older batch's figure means."""
+        dealt = {"none": {"science": {"won_by": {"diplomatic": 60, "science": 10}}, "civvis": {"won_by": {"diplomatic": 30}}},
+                 "diplomatic": {"science": {"won_by": {"science": 350}}}}
+        kinds = {"science": {"games": 360}, "diplomatic": {"games": 90}}
+        self.assertEqual(self_play_page.endings({"endings": {"by_kind": kinds, "by_mask_target": dealt}}), [["science", 0.1], ["diplomatic", 0.9]])
+        self.assertEqual(self_play_page.endings({"endings": {"by_kind": kinds}}), [["science", 0.8], ["diplomatic", 0.2]])
+        # No game of it allowed every victory: nothing to set beside the rest.
+        self.assertEqual(self_play_page.endings({"endings": {"by_kind": kinds, "by_mask_target": {"diplomatic": dealt["diplomatic"]}}}), [])
 
     def test_a_tournament_that_draws_a_few_genes_is_a_probe_and_records_its_rung(self):
         tags, prior = pool(set())
@@ -133,13 +176,13 @@ class Line(unittest.TestCase):
 class Lanes(unittest.TestCase):
     """Who wins, by the lane a seat was dealt (`endings.by_target`, 2026-12-11)."""
 
-    CENSUS = {"science": {"seats": 200, "wins": 40}, "civvis": {"seats": 100, "wins": 22},
+    CENSUS = {"science": {"seats": 200, "wins": 40, "won_by": {"diplomatic": 30, "science": 10, "culture": 0}}, "civvis": {"seats": 100, "wins": 22},
               "culture": {"seats": 50, "wins": 7}, "nonsense": {"seats": 5, "wins": 5},
               "score": {"seats": 0, "wins": 0}}
 
     def test_the_lanes_are_read_in_order_and_an_empty_or_unknown_lane_left_out(self):
         self.assertEqual(self_play_page.lanes(self.CENSUS),
-                         [["science", 200, 0.2], ["culture", 50, 0.14], ["civvis", 100, 0.22]])
+                         [["science", 200, 0.2, [["science", 10], ["diplomatic", 30]]], ["culture", 50, 0.14, []], ["civvis", 100, 0.22, []]])
         self.assertEqual(self_play_page.lanes(None), [])
 
     def test_a_report_carries_its_lanes_and_each_masks_and_the_record_the_newest(self):
@@ -150,14 +193,14 @@ class Lanes(unittest.TestCase):
             "by_mask_target": {"none": {"science": {"seats": 100, "wins": 30}},
                                "diplomatic": {"science": {"seats": 100, "wins": 10}}}})
         row = self_play_page.tournament("2026-12-12-standard-continuous-120-total-seats.json", new)
-        self.assertEqual(row["lanes"][0], ["science", 200, 0.2])
-        self.assertEqual(row["lane_masks"], {"diplomatic": [["science", 100, 0.1]], "none": [["science", 100, 0.3]]})
+        self.assertEqual(row["lanes"][0][:3], ["science", 200, 0.2])
+        self.assertEqual(row["lane_masks"], {"diplomatic": [["science", 100, 0.1, []]], "none": [["science", 100, 0.3, []]]})
         self.assertEqual(self_play_page.tournament("2026-12-10-x.json", old)["lanes"], [])
         record = self_play_page.record([("2026-12-10-standard-continuous-60-total-seats.json", old),
                                         ("2026-12-12-standard-continuous-120-total-seats.json", new)], LEDGER)
         self.assertEqual(record["lanes"]["file"], "2026-12-12-standard-continuous-120-total-seats.json")
         self.assertEqual(record["lanes"]["games"], 20)
-        self.assertEqual(record["lanes"]["masks"]["none"], [["science", 100, 0.3]])
+        self.assertEqual(record["lanes"]["masks"]["none"], [["science", 100, 0.3, []]])
         self.assertIsNone(self_play_page.record([("2026-12-10-standard-continuous-60-total-seats.json", old)], LEDGER)["lanes"])
 
 
@@ -531,6 +574,57 @@ class Drawn(unittest.TestCase):
         self.assertEqual((seen["open"], seen["tip"]), (0, None))
         self.assertEqual(seen["page"][0], seen["page"][1])
 
+    def test_each_line_s_last_figure_stands_level_with_its_end(self):
+        # "828 in the pool" stood over the line's peak of 1,290, as if it
+        # were the peak's. Wide, a figure has its words; narrow, the key
+        # over the chart has them. Never past the chart's edge.
+        totals, now = self.record["totals"], self.record["now"]
+        for width, words in ((1440, (" in the pool", " on by default")), (390, ("", ""))):
+            self.section(width)
+            seen = self.dev.evaluate("""(() => {
+              const svg = document.querySelector("#self-play .sp-plot svg");
+              const edge = svg.getBoundingClientRect().right;
+              const labels = [...svg.querySelectorAll(".sp-value")].map((label) => {
+                const box = label.getBoundingClientRect();
+                return {text: label.textContent, y: (box.top + box.bottom) / 2, left: box.left, right: box.right}; });
+              const ends = ["pool", "on"].map((key) => {
+                const line = svg.querySelector(".sp-line.is-" + key), at = line.getPointAtLength(line.getTotalLength());
+                const point = at.matrixTransform(line.getScreenCTM());
+                return {x: point.x, y: point.y}; });
+              return {edge, labels, ends}; })()""")
+            self.assertEqual([label["text"] for label in seen["labels"]],
+                             [f"{totals['genes']:,}{words[0]}", f"{now['on']:,}{words[1]}"], width)
+            for label, end in zip(seen["labels"], seen["ends"]):
+                self.assertAlmostEqual(label["y"], end["y"], delta=4, msg=f"{width}: {label}, {end}")
+                self.assertGreater(label["left"], end["x"], width)
+                self.assertLessEqual(label["right"], seen["edge"] + 0.5, width)
+
+    def lane_columns(self) -> list[list]:
+        """The rows under each column of the lane table: a set of victories
+        each, every victory first, or every game when there was one set."""
+        lanes = self.record["lanes"]
+        return [lanes["masks"][key] for key in sorted(lanes["masks"], key=lambda key: (key != "none", len(key)))] or [lanes["all"]]
+
+    def test_the_lanes_wins_are_shown_by_the_victory_they_came_by(self):
+        if not self.record["lanes"]:
+            self.skipTest("the newest reports count no lanes")
+        ways = [{lane: [n for _, n in came] for lane, _, _, came in rows} for rows in self.lane_columns()]
+        for width in (1440, 1024, 360):
+            self.section(width)
+            bars, box, said = self.dev.evaluate("""(() => { const box = document.querySelector("#self-play [data-lanes]");
+              const say = box.querySelector("[data-lanes-say]"), scroll = box.querySelector(".sp-scroll");
+              return [[...box.querySelectorAll("tbody tr")].map((tr) => [...tr.cells].slice(1).map((td) => [...td.querySelectorAll(".sp-ends span")].map((part) => Number(part.style.flexGrow)))),
+                [scroll.scrollWidth, scroll.clientWidth], say.hidden ? "" : say.textContent]; })()""")
+            self.assertEqual(bars, [[column.get(lane, []) for column in ways] for lane, *_ in self.record["lanes"]["all"]])
+            # Every column is on a phone's screen.
+            self.assertLessEqual(box[0], box[1], width)
+        # The sentence is the share of the wins of seats told to aim for one
+        # victory that came by another, the one that ends most games.
+        if said:
+            share, top = re.fullmatch(r"With every victory allowed, (\d+)% of the wins by seats aiming for another victory are (\w+)\.", said).groups()
+            came = [(kind, n) for lane, _, _, by in self.lane_columns()[0] if lane not in ("civvis", top.lower()) for kind, n in by]
+            self.assertAlmostEqual(int(share), 100 * sum(n for kind, n in came if kind == top.lower()) / sum(n for _, n in came), delta=0.51)
+
     def test_the_separate_lane_table_shows_each_win_rate_by_victory_mask(self):
         self.section(1440)
         lanes = self.record["lanes"]
@@ -542,11 +636,10 @@ class Drawn(unittest.TestCase):
         if not lanes:
             self.assertIsNone(shown)
             return
+        columns = [{key: win for key, _, win, _ in rows} for rows in self.lane_columns()]
         self.assertEqual(len(shown), len(lanes["all"]))
-        columns = [dict((key, win) for key, _, win in rows)
-                   for rows in [lanes["all"], *lanes["masks"].values()]]
-        for (lane, _, _), (name, *cells) in zip(lanes["all"], shown):
-            self.assertEqual(name, "Unassigned (picks its own)" if lane == "civvis" else lane.capitalize())
+        for (lane, *_), (name, *cells) in zip(lanes["all"], shown):
+            self.assertEqual(name, "Its own choice" if lane == "civvis" else lane.capitalize())
             self.assertEqual(len(cells), len(columns))
             for cell, rates in zip(cells, columns):
                 if lane not in rates:
@@ -677,8 +770,8 @@ class Drawn(unittest.TestCase):
             low, high = (middle - half) / (1 + z * z / seats), (middle + half) / (1 + z * z / seats)
             return 1 if low > 1 / 6 else -1 if high < 1 / 6 else 0
 
-        columns = [{lane: (seats, win) for lane, seats, win in rows} for rows in [lanes["all"], *lanes["masks"].values()]]
-        self.assertEqual(shown, [[mark(*column[lane]) if lane in column else 0 for column in columns] for lane, _, _ in lanes["all"]])
+        columns = [{lane: (seats, win) for lane, seats, win, _ in rows} for rows in self.lane_columns()]
+        self.assertEqual(shown, [[mark(*column[lane]) if lane in column else 0 for column in columns] for lane, *_ in lanes["all"]])
 
 
 if __name__ == "__main__":

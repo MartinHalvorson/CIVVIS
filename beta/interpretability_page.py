@@ -22,10 +22,10 @@ can be read, and the page reads it from both ends:
   out.
 - **the plan through a game**: what the seats of the newest finished
   tournament batch said they were doing, turn by turn. Every seat keeps a
-  trace of its plan (`victory_portfolio.trace` on its row): its posture (the
-  grand strategy of the turn), and the bottleneck it names for its victory.
-  Beside it, what each kind of seat aimed for and what it won by, and the
-  size of its empire at every 25th turn.
+  trace of its plan (`victory_portfolio.trace` on its row): its posture, the
+  grand strategy of the turn. Under it, what each kind of seat aimed for and
+  what it won by, apart for each set of victories its games allowed
+  (`allowed`), and the size of its empire at every 25th turn.
 - **bottom up, the gene pool**: every screenable gene (one switch on one
   rule), with the difference it makes to the win rate when it is on, from
   `GENE_HEURISTIC_RANKING.md`, the table `tools/genes.py write` generates
@@ -36,7 +36,12 @@ the plans come from a snapshot, `data/interpretability/self_play_plans.json`,
 which `--self-play` rebuilds from the batch directories (the same directory
 the Performance and Win Analytics snapshots are rebuilt from). It reads the
 newest finished batch alone: the plan is a fact about one build of the AI,
-and a batch is one build.
+and a batch is one build. What each kind of seat won in the batches the file
+held before is kept under `history`, a week or more apart, so the page can
+say what changed (`compared`). The sets of victories are read off the batches'
+own reports in `docs/gene_screens/`, published with them. The scheduler that publishes a finished batch
+refreshes the file with it (`refresh_plans` in
+`tools/continuous_batch_scheduler.py`), so it is as new as the gene ranking.
 
 How a seat's trace becomes turns: a trace holds a point whenever the plan
 changes and at least every 17 turns, so a seat is in a point's posture from
@@ -78,6 +83,12 @@ SLOT = re.compile(r'(<script type="application/json" id="interpretability-data">
 
 #: The snapshot of the seats' plans, in the source tree.
 PLANS = pathlib.Path("data/interpretability/self_play_plans.json")
+#: The published reports of the batches, which split a batch's wins by the
+#: victories its games allowed.
+REPORTS = pathlib.Path("docs/gene_screens")
+
+#: Where a report's prices within each set of victories open.
+PRICED = re.compile(r'"genes_by_mask":\s*')
 
 #: The gene ranking `tools/genes.py write` generates, in the source tree.
 RANKING = pathlib.Path("GENE_HEURISTIC_RANKING.md")
@@ -99,6 +110,9 @@ BATCH = re.compile(r"(\d{4})(\d{2})(\d{2})T\d{6}Z-[0-9a-f]+")
 
 #: The table the snapshot keeps, as the other Charts/ snapshots do.
 SETUP = {"speed": "online", "turns": 250, "players": 6, "map": "continents", "all_seats": True}
+
+#: Days apart, at least, of the batches the snapshot remembers.
+WEEK = 7
 
 #: Turns to a column of the plan chart.
 SPAN = 5
@@ -268,9 +282,75 @@ def genes(source: pathlib.Path) -> dict | None:
     return {"seats": seats, "on": sum(row[1] for row in rows), "bar": round(bar, 2), "subjects": list(sorted_), "rows": rows}
 
 
-def seat_spans(row: dict) -> list[tuple[int, int, str, str]] | None:
-    """One seat's plan as `(from turn, to turn, posture, bottleneck)`, both
-    ends counted, or `None` for a row without a trace."""
+def apart(source: pathlib.Path) -> dict | None:
+    """What each rule was worth where a Diplomatic victory was allowed and
+    where it was off, over the batches of the last `WEEK` days: `{"from",
+    "to", "games": [allowed, off], "rules": {tag: [worth, error, worth,
+    error]}}`, in percentage points of win rate.
+
+    A batch has dealt its games three sets of victories in turn since
+    2026-12-12, two of them with the Diplomatic victory off, and its report
+    prices every rule within each (`genes_by_mask`). A batch alone knows a
+    rule there to a point or so; a week of them to 0.13. They are weighed by
+    their errors. The ranking (`genes`) adds all three together: a rule worth
+    eight points in one kind of game and nothing in the other reads as five
+    there, and one that helps in one and hurts in the other as nought."""
+    found = {}
+    for path in (source / REPORTS).glob("*-standard-continuous-*.json"):
+        at = BATCH.search(path.stem)
+        if at:
+            found[path] = datetime.date(int(at[1]), int(at[2]), int(at[3]))
+    if not found:
+        return None
+    since = max(found.values()) - datetime.timedelta(days=WEEK - 1)
+    sums, games, days = {}, [0, 0], []
+    for path, day in found.items():
+        if day < since:
+            continue
+        # A report is 3.6 MB and this a seventh of it: only it is parsed, from
+        # where it opens to where it ends, however the file is laid out (it
+        # was indented until 2026-12-17 and is not since).
+        text = path.read_text(encoding="utf-8")
+        opens = PRICED.search(text)
+        sets = json.JSONDecoder().raw_decode(text, opens.end())[0] if opens else None
+        if not sets or "none" not in sets or not any("diplomatic" in off.split("+") for off in sets):
+            continue
+        days.append(day.isoformat())
+        for off, priced in sets.items():
+            side = 0 if off == "none" else 1 if "diplomatic" in off.split("+") else None
+            if side is None:
+                continue
+            games[side] += priced["games"]
+            for gene in priced["genes"]:
+                worth, error = gene.get("win_delta_pp"), gene.get("win_se_pp")
+                if worth is None or not error:
+                    continue
+                into = sums.setdefault(gene["tag"], [0.0, 0.0, 0.0, 0.0])
+                into[2 * side] += worth / error ** 2
+                into[2 * side + 1] += 1 / error ** 2
+    if not days:
+        return None
+    return {"from": min(days), "to": max(days), "games": games,
+            "rules": {tag: [round(a / aw, 3), round(aw ** -0.5, 3), round(b / bw, 3), round(bw ** -0.5, 3)]
+                      for tag, (a, aw, b, bw) in sums.items() if aw and bw}}
+
+
+def depending(rows: list, rules: dict, bar: float) -> tuple[list, int]:
+    """`rows` with a rule's two worths (`apart`) after its subject, where they
+    stand further apart than `bar` errors of their difference: further than
+    any of this many rules would by luck. The rest are sent without, and
+    counted: how many of the rows were priced in both kinds of game."""
+    out, priced = [], 0
+    for row in rows:
+        held = rules.get(row[0])
+        priced += held is not None
+        out.append([*row, held] if held and abs(held[0] - held[2]) > bar * math.hypot(held[1], held[3]) else row)
+    return out, priced
+
+
+def seat_spans(row: dict) -> list[tuple[int, int, str]] | None:
+    """One seat's plan as `(from turn, to turn, posture)`, both ends
+    counted, or `None` for a row without a trace."""
     portfolio = row.get("victory_portfolio")
     trace = portfolio.get("trace") if isinstance(portfolio, dict) else None
     end = row.get("turn")
@@ -285,7 +365,7 @@ def seat_spans(row: dict) -> list[tuple[int, int, str, str]] | None:
         upto = points[index + 1]["turn"] - 1 if index + 1 < len(points) else last
         upto = min(upto, last)
         if upto >= point["turn"]:
-            out.append((point["turn"], upto, str(point.get("posture") or ""), str(point.get("bottleneck") or "")))
+            out.append((point["turn"], upto, str(point.get("posture") or "")))
     return out
 
 
@@ -303,20 +383,16 @@ def game_parts(length: int) -> tuple[int, ...]:
 def tally() -> dict:
     spans = TURNS // SPAN
     return {
-        "seats": 0, "forecasting": 0, "wins": 0, "won_by": dict.fromkeys(VICTORIES, 0),
+        "seats": 0, "wins": 0, "won_by": dict.fromkeys(VICTORIES, 0),
         "playing": [0] * spans, "posture": {name: [0] * spans for name in POSTURES},
         "through": {"playing": [0.0] * THROUGH, "posture": {name: [0.0] * THROUGH for name in POSTURES}},
-        "bottleneck": {}, "named": 0, "turns": 0,
+        "turns": 0,
         "marks": {measure: [[] for _ in MARKS] for measure in MEASURES},
     }
 
 
-def count(into: dict, row: dict, spans: list[tuple[int, int, str, str]]) -> None:
+def count(into: dict, row: dict, spans: list[tuple[int, int, str]]) -> None:
     into["seats"] += 1
-    # The seats whose `victory-portfolio` gene is on: the ones that forecast
-    # their victory and so name what is in its way.
-    if (row.get("victory_portfolio") or {}).get("enabled") is True:
-        into["forecasting"] += 1
     if row.get("win") is True:
         into["wins"] += 1
         if row.get("victory") in into["won_by"]:
@@ -324,12 +400,9 @@ def count(into: dict, row: dict, spans: list[tuple[int, int, str, str]]) -> None
     # How long the seat's game was, for the chart by how far through it.
     length = max(1, min(int(row["turn"]), TURNS))
     held_in = game_parts(length)
-    for start, upto, posture, bottleneck in spans:
+    for start, upto, posture in spans:
         held = upto - start + 1
         into["turns"] += held
-        if bottleneck:
-            into["named"] += held
-            into["bottleneck"][bottleneck] = into["bottleneck"].get(bottleneck, 0) + held
         for turn_ in range(max(start, 1), upto + 1):
             column = (turn_ - 1) // SPAN
             into["playing"][column] += 1
@@ -391,7 +464,6 @@ def batch_plans(directory: pathlib.Path) -> dict | None:
             measure: [round(statistics.median(values), 1) if values else None for values in marks]
             for measure, marks in into["marks"].items()
         }
-        into["bottleneck"] = dict(sorted(into["bottleneck"].items(), key=lambda item: (-item[1], item[0])))
         # Seats, to the hundredth: a seat that played a part through is one.
         into["through"] = {
             "playing": [round(value, 2) for value in into["through"]["playing"]],
@@ -431,12 +503,63 @@ def snapshot(batches: pathlib.Path) -> dict:
     raise SystemExit(f"interpretability_page: no finished batch of the standard table under {batches}")
 
 
+def days_between(first: str, last: str) -> int:
+    return (datetime.date.fromisoformat(last) - datetime.date.fromisoformat(first)).days
+
+
+def remembered(held: dict | None, batch: str) -> list[dict]:
+    """The batches before `batch` that a refresh of the snapshot `held`
+    keeps: which each was, and what each kind of seat won in it. Batches
+    finish daily, so one is kept only a week or more after the last kept."""
+    if not held:
+        return []
+    kept = list(held.get("history") or [])
+    if held["batch"] != batch and (not kept or days_between(kept[-1]["began"], held["began"]) >= WEEK):
+        kept.append({**{key: held[key] for key in ("batch", "began", "commit", "games")},
+                     "targets": {name: {key: counted[key] for key in ("seats", "wins")} for name, counted in held["targets"].items()}})
+    return kept
+
+
+def compared(history: list[dict] | None, began: str) -> dict | None:
+    """The batch the page sets the snapshot's win rates against: the newest
+    a week or more before it, or the oldest kept while none is."""
+    return next((past for past in reversed(history or []) if days_between(past["began"], began) >= WEEK), (history or [None])[0])
+
+
 def written(data: dict) -> str:
     """The snapshot as its file holds it: a line per target, so a refresh's
     diff is the targets."""
-    head = {key: value for key, value in data.items() if key != "targets"}
+    head = {key: value for key, value in data.items() if key not in ("history", "targets")}
+    history = [f"  {json.dumps(past, separators=(',', ':'))}" for past in data.get("history") or []]
     targets = [f'  {json.dumps(key)}: {json.dumps(value, separators=(",", ":"))}' for key, value in data["targets"].items()]
-    return json.dumps(head, indent=1)[:-2] + ',\n "targets": {\n' + ",\n".join(targets) + "\n }\n}\n"
+    kept = ',\n "history": [\n' + ",\n".join(history) + "\n ]" if history else ""
+    return json.dumps(head, indent=1)[:-2] + kept + ',\n "targets": {\n' + ",\n".join(targets) + "\n }\n}\n"
+
+
+def allowed(source: pathlib.Path, batch: str, targets: dict) -> dict | None:
+    """What `batch` won, apart for each set of victories its games allowed:
+    `{the victories off, or "none": {"ends": games by the victory that ended
+    them, "targets": seats, wins and wins by victory of each kind of seat}}`.
+
+    A batch is dealt its sets in turn since 2026-12-12 and had every victory
+    on before. With the Diplomatic victory on, nine games in ten end by it; a
+    kind of seat's rate over all the sets is of no game that is played, and
+    one batch's cannot be set against another's. `None` without the batch's
+    report, or when it does not say."""
+    found = sorted((source / REPORTS).glob(f"*{batch}.json"))
+    if not found:
+        return None
+    report = json.loads(found[-1].read_text(encoding="utf-8"))
+    endings, mask = report.get("endings") or {}, report["profile"].get("victory_mask")
+    if mask == "":
+        ends = {name: ((endings.get("by_kind") or {}).get(name) or {}).get("games", 0) for name in VICTORIES}
+        return {"none": {"ends": ends, "targets": {name: {key: targets[name][key] for key in ("seats", "wins", "won_by") if key in targets[name]}
+                                                   for name in TARGETS}}}
+    sets = {}
+    for off, counted in (endings.get("by_mask_target") or {}).items():
+        kinds = {name: {"seats": counted[name]["seats"], "wins": counted[name]["wins"], "won_by": counted[name]["won_by"]} for name in TARGETS}
+        sets[off] = {"ends": {name: sum(kind["won_by"].get(name, 0) for kind in kinds.values()) for name in VICTORIES}, "targets": kinds}
+    return sets or None
 
 
 def plans(source: pathlib.Path) -> dict | None:
@@ -449,7 +572,13 @@ def plans(source: pathlib.Path) -> dict | None:
             raise ValueError("the snapshot was taken with another span or other postures; rebuild it")
         if not taken["targets"]["all"]["seats"]:
             raise ValueError("no seat")
-        return {key: value for key, value in taken.items() if key != "about"}
+        out = {key: value for key, value in taken.items() if key not in ("about", "history")}
+        out["rules"] = allowed(source, taken["batch"], taken["targets"])
+        before = compared(taken.get("history"), taken["began"])
+        if before:
+            out["before"] = {**{key: before[key] for key in ("batch", "began", "commit", "games")},
+                             "rules": allowed(source, before["batch"], before["targets"])}
+        return out
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"interpretability_page: no plans ({error})", file=sys.stderr)
         return None
@@ -458,6 +587,15 @@ def plans(source: pathlib.Path) -> dict | None:
 def interpretability(source: pathlib.Path) -> dict | None:
     """The record, or `None` when no part of it can be read."""
     out = {"turn": turn(source), "genes": genes(source), "plans": plans(source)}
+    if out["genes"]:
+        try:
+            split = apart(source)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            print(f"interpretability_page: no rule priced by the victories allowed ({error})", file=sys.stderr)
+            split = None
+        if split:
+            out["genes"]["rows"], priced = depending(out["genes"]["rows"], split.pop("rules"), out["genes"]["bar"])
+            out["genes"]["apart"] = {**split, "priced": priced}
     return out if any(out.values()) else None
 
 
@@ -474,6 +612,15 @@ def main(argv: list[str]) -> int:
         data = snapshot(pathlib.Path(argv[2]))
         out = pathlib.Path(argv[3])
         out.parent.mkdir(parents=True, exist_ok=True)
+        held = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else None
+        # Two machines publish batches, and the older may land second. A
+        # batch's name opens with the time it began, so names sort by it.
+        if held and held["batch"] > data["batch"]:
+            print(f"interpretability_page: {out} holds the newer batch {held['batch']}; left as it is", file=sys.stderr)
+            return 0
+        history = remembered(held, data["batch"])
+        if history:
+            data["history"] = history
         out.write_text(written(data), encoding="utf-8")
         print(f"interpretability_page: the plans of {data['seats']} seats in {data['games']} games of batch {data['batch']} into {out}", file=sys.stderr)
         return 0

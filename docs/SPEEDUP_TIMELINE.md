@@ -228,7 +228,7 @@ The first stop is the one every other is divided into.
 | Stop | What plays the game | How it is timed |
 | --- | --- | --- |
 | Human Player (me) (`hand`) | One person, in Civilization VI: the project owner. | His own figure for a game: five hours. The stop says so under its figures, in his words: "Some are faster, some are slower. I'm a bit on the slower side but 5h seems reasonable." |
-| CIVVIS → Firaxis computer control (`control`) | Civilization VI itself, Firaxis's game, with CIVVIS at the controls of one seat. | The computer control benchmark (`beta/control_times.py`, [`docs/CONTROL_GAME_TIME.md`](CONTROL_GAME_TIME.md)): the middle game of the games played to a victory in the last seven days, each timed end to end, from launching the game to its ending. The stop names it (`"benchmark": "control"`), so a finished game moves the stop with the next publish. A clone without the run ledger shows the newest reading written in the ledger instead. |
+| CIVVIS → Firaxis computer control (`control`) | Civilization VI itself, Firaxis's game, with CIVVIS at the controls of one seat. | The computer control benchmark (`beta/control_times.py`, [`docs/CONTROL_GAME_TIME.md`](CONTROL_GAME_TIME.md)): the middle game of the games played to a victory in the last seven days, or in the days it takes to hold 50, each timed end to end, from launching the game to its ending. The stop names it (`"benchmark": "control"`), so a finished game moves the stop with the next publish. A clone without the run ledger shows the newest reading written in the ledger instead. |
 | Firaxis self-play (`firaxis_self_play`) | Civilization VI itself with Firaxis's own AI in every seat. | One game played by the verification lane between two of its own (`tools/civ6_play.py --firaxis-self-play`): the lane's setup at Lv 8, our seat handed to the game's autoplay manager on its first turn. Timed end to end by the harness's run clock, the clock the computer control games are timed by. See [Timing a Firaxis self-play game](#timing-a-firaxis-self-play-game). |
 | CIVVIS self-play (`self_play`) | The simulator, one core: every seat a CIVVIS AI agent. | The middle game of the best self-play benchmark hour (`"hour": "game"`, see [The benchmark hour](#the-benchmark-hour)). Before one was faster: the mean of twelve games, `gene_screen --jobs 1` with its defaults, from each game's `secs`. |
 | Parallel games, M5 Max, all 18 cores (`all_cores`) | CIVVIS self-play on every core of one machine at once. | Sixty seconds over the record of `data/performance/games_per_minute.json` (`docs/GAMES_PER_MINUTE.md`), or the best self-play benchmark hour where that is faster (`"hour": "machine"`): the time from one finished game to the next. |
@@ -309,6 +309,18 @@ A reading with `"worked": true` was worked out from other measurements and
 not timed itself. The line draws its stop as a broken ring and says
 "worked out, not yet timed", and the tables over it mark its row. A timed
 reading added after it takes its place, and the mark goes with it.
+
+### A game timed next to another
+
+A stop with `"beside": {"of", "ratio", "taken", "from"}` was timed next to
+another stop on one build, and has that ratio of the other's newest time
+(`speedup_timeline.beside`), marked as worked out. `deity_sim` is timed next to
+`self_play`: both play the one engine, so what makes one faster makes the other
+faster. Timed by hand alone, it stood at its 27 s of 2026-11-24 while self-play
+went from 34.5 s to 5 s, and the table had the quicker game as five times the
+slower. A timed reading of its own, later than the other's newest, takes the
+place of the ratio. To take the ratio again, play the two commands of "Adding a
+reading" at one time on one build and divide the median `secs`.
 
 Firaxis self-play began as such a reading on 2026-11-24, 549 s, worked out
 from the turns Firaxis's AI takes in our own computer control games. The same

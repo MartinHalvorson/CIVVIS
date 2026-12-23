@@ -610,8 +610,11 @@
   .sp-lanes h3 { margin: 0 0 4px; font-size: 13px; }
   .sp-lanes .sp-legend { margin-bottom: 6px; }
   .sp-scroll.is-short { max-height: none; }
-  .sp-lane-table td.is-up { color: #7fb8f5; font-weight: 600; }
-  .sp-lane-table td.is-down { color: #e8906a; font-weight: 600; }
+  /* Arrows, not colours: the bar under a rate has blue for Science and
+     orange for Culture. */
+  .sp-lane-table td.is-up, .sp-lane-table td.is-down { color: var(--text); font-weight: 600; }
+  .sp-lane-table td.is-up::before, .sp-lane-table td.is-down::before { content: "\25B2"; margin-right: 5px; color: var(--muted); font-size: 0.65em; vertical-align: 0.15em; }
+  .sp-lane-table td.is-down::before { content: "\25BC"; }
   .sp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .sp-table th, .sp-table td { padding: 4px 10px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; vertical-align: middle; }
   .sp-table thead th { position: sticky; top: 0; z-index: 1; border-top: 0; background: var(--panel-raised); color: var(--faint); font-size: 11.5px; font-weight: 500; }
@@ -628,6 +631,9 @@
   .sp-ends span { min-width: 2px; border-radius: 2px; }
   .sp-won { display: flex; align-items: center; gap: 8px; }
   .sp-won small { color: var(--muted); font-size: 11.5px; }
+  .sp-say { margin: 4px 0; color: var(--text); font-size: 13.5px; }
+  .sp-lane-table { table-layout: fixed; }
+  .sp-lane-table .sp-ends { width: 72px; height: 6px; margin: 4px 0 0 auto; }
   .sp-ends .is-science { background: var(--v-science); }
   .sp-ends .is-culture { background: var(--v-culture); }
   .sp-ends .is-diplomatic { background: var(--v-diplomatic); }
@@ -674,6 +680,7 @@
     .sp-lane-table th, .sp-lane-table td { padding: 5px 3px; white-space: normal; }
     .sp-lane-table thead th { font-size: 10px; line-height: 1.3; }
     .sp-lane-table tbody th { min-width: 0; }
+    .sp-lane-table .sp-ends { width: 100%; }
   }
   .sp-genes dt { color: var(--faint); font-size: 11px; }
   .sp-genes dd { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0; }
@@ -712,6 +719,8 @@
   .res-bench-title small { color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
   .res-rates { border-collapse: separate; border-spacing: 3px; }
   .res-rates th { padding-right: 8px; vertical-align: bottom; }
+  /* The second row of heads begins with a column of figures, not the levels. */
+  .res-rates tr + tr > th:first-child { text-align: right; }
   .res-rates th.is-group { padding: 0 2px 3px 0; border-bottom: 1px solid var(--border); font-size: 12px; text-align: center; }
   .res-rates td { padding: 7px 8px; border-top: 0; border-radius: 4px; font-size: 14.5px; }
   .res-rates td:first-child { padding-left: 0; }
@@ -1000,19 +1009,22 @@
   .tour-hyper dt { padding-right: 14px; color: var(--faint); white-space: nowrap; }
   .tour-hyper dd { margin: 0; color: var(--text); }
 
-  /* The kinds of game the benchmark is played in, a line each: the name,
-     the win rate at Lv 8 as a bar with its 95% range over it, and the
-     figures. A line opens on that kind's card, whose title is the line's. */
+  /* The kinds of game the benchmark is played in, each with a line a period:
+     its dates, the win rate at Lv 8 as a bar with its 95% range over it, and
+     the figures. A line opens on the card of the games it counts. */
   .tour-kinds { display: grid; gap: 0; padding: 12px 0 2px; border-top: 1px solid var(--border); }
   .tour-kinds > .tour-legend { margin: 0 0 6px; }
-  .tour-kind { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 34%) 148px; gap: 4px 14px; align-items: center; padding: 6px 0 6px 18px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.35; }
+  .tour-kind { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 34%) 148px; gap: 4px 14px; align-items: center; padding: 4px 0 4px 18px; font-size: 13px; line-height: 1.35; }
   summary.tour-kind { position: relative; cursor: pointer; list-style: none; }
   summary.tour-kind::-webkit-details-marker { display: none; }
-  summary.tour-kind::before { content: ""; position: absolute; left: 3px; top: 10px; border: solid transparent; border-width: 5px 0 5px 7px; border-left-color: var(--muted); }
+  summary.tour-kind::before { content: ""; position: absolute; left: 3px; top: 8px; border: solid transparent; border-width: 5px 0 5px 7px; border-left-color: var(--muted); }
   details[open] > summary.tour-kind::before { transform: rotate(90deg); }
   summary.tour-kind:hover .tour-kind-name { text-decoration: underline; }
   summary.tour-kind:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
-  .tour-kind-name { min-width: 0; color: var(--text); font-weight: 600; }
+  .tour-kind-of { margin: 0; padding: 9px 0 4px; border-top: 1px solid var(--border); color: var(--text); font-size: 13px; font-weight: 700; }
+  .tour-kind-news { margin: 0 0 4px; color: var(--text); font-size: 13px; line-height: 1.45; }
+  .tour-kind-name { min-width: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+  .tour-kind-name small { color: var(--faint); font-size: 11.5px; white-space: nowrap; }
   .tour-kind-track { position: relative; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--border) 70%, transparent); }
   .tour-kind-bar { position: absolute; inset: 0 auto 0 0; min-width: 2px; border-radius: 3px; background: var(--gold); }
   .tour-kind-range { position: absolute; top: 5px; height: 2px; min-width: 2px; background: #fff; }
@@ -1447,23 +1459,24 @@
           <button type="button" data-show="moved" aria-pressed="false" title="The genes on by default changed since the screen before">Changed the genome</button>
           <button type="button" data-show="all" aria-pressed="false" title="With the probes, which draw only the few genes they name">All</button>
         </p>
-        <input type="search" class="sp-search" data-sp-search placeholder="Filter tournaments or genes..." aria-label="Filter self-play tournaments">
+        <input type="search" class="sp-search" data-sp-search placeholder="Filter by name or gene" aria-label="Filter self-play tournaments">
         <span class="sp-count" data-sp-count></span>
-        <p class="sp-legend" data-victories></p>
+        <p class="sp-legend" data-victories><span title="A third of a batch since 2026-12-12, all of it before">Won by, with every victory allowed:</span></p>
       </div>
       <div class="sp-scroll" tabindex="0" role="region" aria-labelledby="self-play-title">
         <table class="sp-table sp-list" data-tournaments>
           <thead><tr>
             <th scope="col">Reported</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Genes</th>
-            <th scope="col" class="is-num">On by default</th><th scope="col">Genome change</th><th scope="col">Won by</th><th scope="col">Table</th><th scope="col" class="is-num">Wall time</th>
+            <th scope="col" class="is-num">On by default</th><th scope="col">Genome change</th><th scope="col" title="Of the games that allow every victory: a third of a batch since 2026-12-12, all of it before">Won by</th><th scope="col">Table</th><th scope="col" class="is-num">Wall time</th>
           </tr></thead>
           <tbody></tbody>
         </table>
       </div>
       <div class="sp-lanes" data-lanes hidden>
-        <h3>Who wins, by the lane a seat was dealt</h3>
+        <h3>Who wins, by the victory a seat aims for</h3>
+        <p class="sp-say" data-lanes-say hidden></p>
         <p class="sp-legend" data-lanes-sub></p>
-        <div class="sp-scroll is-short" tabindex="0" role="region" aria-label="Win share by the lane a seat was dealt">
+        <div class="sp-scroll is-short" tabindex="0" role="region" aria-label="Win rate by the victory a seat aims for">
           <table class="sp-table sp-lane-table"><thead><tr></tr></thead><tbody></tbody></table>
         </div>
       </div>
@@ -1478,6 +1491,7 @@
           A self-play tournament is one report: a batch of simulator games whose seats each carry a genome, a set of genes, each one switch on one rule of the AI.
           A screen draws the whole gene pool; a probe draws only the few genes it names.
           Until 2026-08-23 games were played in mirrored pairs.
+          Since 2026-12-12 a third of a batch allows every victory, a third has Diplomatic off, and a third has Religious off too; &#8220;Won by&#8221; counts the first third.
           The default genome is read from a batch&#8217;s own draw: a gene drawn on at more than half the seats was on by default when the batch was built.
           A genome change is counted against the standard screen before it: genes turned on, genes turned off, and genes whose version changed.
           The pool counts every version of a gene.
@@ -1719,7 +1733,8 @@
       const box = el("div", "tour-bench-box"), pane = el("div", "tour-bench-pane");
       pane.append(table);
       box.append(el("p", "tour-latest-title", "Win rate by level"), pane,
-        el("p", "tour-legend", "All games: win rate, record and 95% range. Then the last days that had games (UTC); hover a day for its record."));
+        el("p", "tour-legend", "All games: win rate, record and 95% range. Then the last days that had games (UTC); hover a day for its record."
+          + (b.mods ? " " + plural(b.mods, "game", "games") + " against AI mods " + (b.mods === 1 ? "is" : "are") + " left out." : "")));
       return box;
     };
 
@@ -1887,10 +1902,14 @@
         + (live.length ? ". The agents are playing " + live.map((t) => "Tournament " + t.id).join(" and ") + " now" : "")
         + (data.through ? ". Last game finished " + data.through : "")
         + (!live.length && since ? "; " + plural(since.games, "game", "games") + " outside the tournaments since, through " + since.through : "") + ".";
+      // The numbered tournaments alone. The benchmark is not one of them, and
+      // the table at the foot of the page counts both: this line said "Every
+      // tournament so far: 736 games" over that table's 1,539. The last
+      // game's time is in the line above.
       reelBox.querySelector("[data-rank-note]").textContent = totals.games
-        ? "Every tournament so far: " + plural(totals.games, "game", "games") + ", "
-          + totals.wins + "–" + totals.losses + " (" + (100 * totals.wins / totals.games).toFixed(1) + "% won)"
-          + (totals.through ? ", through " + totals.through : "") + "."
+        ? (totals.tournaments > 1 ? "All " + totals.tournaments + " tournaments: " : "") + plural(totals.games, "game", "games") + ", "
+          + totals.wins + "–" + totals.losses + " (" + (100 * totals.wins / totals.games).toFixed(1) + "% won)."
+          + (data.benchmark ? " The benchmark’s games are counted apart." : "")
         : "";
       reelBox.hidden = false;
     }
@@ -1911,48 +1930,57 @@
     // conductor plays as its own, set up with other victories off and
     // counted apart from it. Each, like the benchmark, has no number: its
     // title line is its description.
-    // Each is a line of one chart, its win rate at Lv 8 Deity beside the
-    // benchmark's, and opens on its card. The rate is the one level's because
-    // the kinds of game are dealt their levels in different shares (all Lv 8,
-    // half, four in five): over every game, the one with more easy games
-    // would read as the stronger. Drawn in full they were seven cards, 5,000
+    // Over them, one chart: each kind of game (its players, map and
+    // victories) with its win rate at Lv 8 Deity in every period it was
+    // played, oldest first, so like stands beside like and a change shows.
+    // One bar a series set games of different weeks side by side unsaid, and
+    // blended the benchmark's two kinds in one figure (`kinds` in
+    // `beta/tournaments_page.py`). A period opens on its card; the benchmark's
+    // own card is the one above. Drawn in full the cards were seven, 5,000
     // pixels, and no two could be compared.
     const categories = list(data.categories);
-    if (categories.length) {
-      const TOP = 8;
-      const at = (t) => list(t && t.benchmark && t.benchmark.levels).find((lv) => lv.level === TOP);
-      const kinds = [benchmark, ...categories].filter(Boolean);
-      const most = Math.max(10, ...kinds.map((t) => (at(t) ? list(at(t).range)[1] || 0 : 0)));
-      const scale = Math.ceil(most / 10) * 10;
-      const line = (node, t) => {
-        const lv = at(t);
-        const track = el("span", "tour-kind-track");
-        node.append(el("span", "tour-kind-name", t.description || "Benchmark"), track);
-        if (!lv || !lv.games) { node.append(el("span", "tour-kind-rate", "no Lv " + TOP + " games")); return node; }
-        const rate = 100 * lv.wins / lv.games, [low, high] = lv.range;
-        const bar = el("span", "tour-kind-bar"), range = el("span", "tour-kind-range");
-        bar.style.width = (100 * rate / scale).toFixed(2) + "%";
+    const compared = data.kinds || {}, kinds = list(compared.kinds);
+    if (kinds.length) {
+      const periods = kinds.flatMap((kind) => list(kind.periods));
+      const scale = Math.ceil(Math.max(10, ...periods.map((p) => list(p.range)[1] || 0)) / 10) * 10;
+      const rated = (p) => { const rate = 100 * p.wins / p.games; return rate.toFixed(rate && rate < 10 ? 1 : 0) + "%"; };
+      const line = (node, p) => {
+        const [low, high] = p.range;
+        const name = el("span", "tour-kind-name", p.from === p.to ? p.from : p.from + " to " + p.to);
+        name.append(el("small", "", " " + p.of));
+        const track = el("span", "tour-kind-track"), bar = el("span", "tour-kind-bar"), range = el("span", "tour-kind-range");
+        bar.style.width = (100 * p.wins / p.games / scale * 100).toFixed(2) + "%";
         range.style.left = (100 * low / scale).toFixed(2) + "%";
         range.style.width = (100 * (high - low) / scale).toFixed(2) + "%";
         track.append(bar, range);
         const said = el("span", "tour-kind-rate");
-        said.append(el("b", "", rate.toFixed(rate && rate < 10 ? 1 : 0) + "%"), " " + low + "–" + high + "% · " + lv.wins + "–" + (lv.games - lv.wins));
-        node.append(said);
+        said.append(el("b", "", rated(p)), " " + low + "–" + high + "% · " + p.wins + "–" + (p.games - p.wins));
+        node.append(name, track, said);
         return node;
       };
       const box = el("div", "tour-kinds");
-      box.append(el("p", "tour-latest-title", "Win rate at Lv " + TOP + " Deity, by kind of game"),
-        el("p", "tour-legend", "Bar: the win rate, from 0 to " + scale + "%. White line: its 95% range. Open a kind for its other levels and its games."));
-      if (benchmark) box.append(line(el("div", "tour-kind"), benchmark));
-      for (const t of categories) {
-        const kind = el("details", "tour-kind-more");
-        kind.append(line(el("summary", "tour-kind"), t));
-        kind.addEventListener("toggle", () => {
-          if (!kind.open || kind.children.length > 1) return;
-          kind.append(playing(t));
-          labelled(kind);
-        });
-        box.append(kind);
+      box.append(el("p", "tour-latest-title", "Win rate at Lv " + compared.level + " Deity, by kind of game"));
+      // What moved, where any did by more than chance.
+      for (const kind of kinds.filter((k) => k.moved)) {
+        const first = kind.periods[0], last = kind.periods[kind.periods.length - 1];
+        box.append(el("p", "tour-kind-news", kind.name + ": " + (last.wins / last.games > first.wins / first.games ? "up" : "down")
+          + " from " + rated(first) + " to " + rated(last) + ", more than chance would give."));
+      }
+      box.append(el("p", "tour-legend", "Bar: the win rate, from 0 to " + scale + "%. White line: its 95% range. Open a period for its other levels and its games."));
+      for (const kind of kinds) {
+        box.append(el("p", "tour-kind-of", kind.name));
+        for (const p of list(kind.periods)) {
+          const t = p.card == null ? null : categories[p.card];
+          if (!t) { box.append(line(el("div", "tour-kind"), p)); continue; }
+          const more = el("details", "tour-kind-more");
+          more.append(line(el("summary", "tour-kind"), p));
+          more.addEventListener("toggle", () => {
+            if (!more.open || more.children.length > 1) return;
+            more.append(playing(t));
+            labelled(more);
+          });
+          box.append(more);
+        }
       }
       benchBox.querySelector("[data-cards]").append(box);
       benchBox.hidden = false;
@@ -2469,7 +2497,11 @@
       chosen = -1;
       if (points.length < 2) { plot.hidden = true; return; }
       const W = Math.max(320, Math.round(plot.clientWidth || 960));
-      const left = 40, right = 14, top = 16, upper = 170, gap = 30, lower = 76, foot = 20;
+      // Each line's last figure stands at its end, in the margin: with its
+      // words where there is room for them, and the key over the chart has
+      // them where there is not.
+      const roomy = W >= 640;
+      const left = 40, right = roomy ? 118 : 36, top = 16, upper = 170, gap = 30, lower = 76, foot = 20;
       const H = top + upper + gap + lower + foot;
       const x0 = points[0].x, x1 = points[points.length - 1].x;
       const X = (x) => left + (W - left - right) * (x - x0) / (x1 - x0 || 1);
@@ -2505,22 +2537,20 @@
       }
       const stepped = (key) => points.map((p, i) => (i ? "H" + X(p.x).toFixed(1) + "V" + Y(p[key]).toFixed(1) : "M" + X(p.x).toFixed(1) + "," + Y(p[key]).toFixed(1))).join("");
       svg.append(draw("path", { class: "sp-line is-pool", d: stepped("pool") }), draw("path", { class: "sp-line is-on", d: stepped("on") }));
-      // Each line's last figure, over the highest the line stands in the
-      // label's width: push colliding labels apart vertically.
+      // The last figures, level with the ends of their lines: colliding ones
+      // are pushed apart. They stood over the highest their line reached in
+      // the label's width, and on 2026-12-22 "828 in the pool" was the name
+      // of a peak of 1,290.
       const end = points[points.length - 1];
-      const endLabels = [["pool", " in the pool"], ["on", " on by default"]].map(([key, words]) => {
-        const from = W - right - 7 * (num(end[key]) + words).length;
-        const first = Math.max(0, points.findIndex((p) => X(p.x) >= from) - 1);
-        const peak = Math.max(...points.slice(first).map((p) => p[key]));
-        return { text: num(end[key]) + words, y: Y(peak) - 7 };
-      });
+      const endLabels = [["pool", " in the pool"], ["on", " on by default"]].map(([key, words]) =>
+        ({ text: num(end[key]) + (roomy ? words : ""), y: Y(end[key]) + 4 }));
       if (endLabels.length === 2 && Math.abs(endLabels[1].y - endLabels[0].y) < 14) {
         const upper = endLabels[0].y <= endLabels[1].y ? endLabels[0] : endLabels[1];
         const lower = upper === endLabels[0] ? endLabels[1] : endLabels[0];
         upper.y = Math.max(top + 8, lower.y - 14);
       }
       for (const lbl of endLabels) {
-        svg.append(draw("text", { class: "sp-value", x: W - right, y: lbl.y, "text-anchor": "end" }, lbl.text));
+        svg.append(draw("text", { class: "sp-value", x: W - right + 6, y: lbl.y }, lbl.text));
       }
       // The genes turned on and off, a bar a tournament either side of none.
       svg.append(draw("line", { class: "sp-zero", x1: left, x2: W - right, y1: mid, y2: mid }));
@@ -2751,19 +2781,23 @@
     fill("screen");
 
     // Who wins, by the lane a seat was dealt: the newest report that records
-    // it (`endings.by_target`), every game and then each victory mask.
+    // it (`endings.by_target`), a column for each set of victories its games
+    // allowed. Added together they are no kind of game, so there is a column
+    // of every game only when the batch had one set. The bar under a rate is
+    // how those wins came: a seat aiming for Science wins as often as most,
+    // and nine in ten of its wins are Diplomatic where that is allowed.
     const dealt = data.lanes;
     const laneBox = box.querySelector("[data-lanes]");
     if (dealt && list(dealt.all).length && laneBox) {
       const LANE = { science: "Science", culture: "Culture", religious: "Religious", diplomatic: "Diplomatic",
-        domination: "Domination", score: "Score", civvis: "Unassigned (picks its own)" };
-      const MASK = { none: "Every lane open", diplomatic: "No Diplomatic", "diplomatic+religious": "No Diplomatic or Religious" };
-      const maskName = (key) => MASK[key] || "Closed: " + key.split("+").map(named).join(", ");
-      const masks = Object.keys(dealt.masks || {});
+        domination: "Domination", score: "Score", civvis: "Its own choice" };
+      const MASK = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
+      const maskName = (key) => MASK[key] || key.split("+").map(named).join(" and ") + " off";
+      const masks = Object.keys(dealt.masks || {}).sort((a, b) => (b === "none") - (a === "none") || a.length - b.length);
       const even = 1 / 6;
-      const columns = [["All games", dealt.all], ...masks.map((key) => [maskName(key), dealt.masks[key]])];
+      const columns = masks.length ? masks.map((key) => [maskName(key), dealt.masks[key], key.split("+")]) : [["All games", dealt.all, []]];
       const head = laneBox.querySelector("thead tr");
-      head.append(el("th", "", "Lane"));
+      head.append(el("th", "", "Aims for"));
       for (const [label] of columns) { const th = el("th", "is-num", label); th.scope = "col"; head.append(th); }
       const tbody = laneBox.querySelector("tbody");
       for (const [lane] of dealt.all) {
@@ -2771,11 +2805,11 @@
         const th = el("th", "", LANE[lane] || named(lane));
         th.scope = "row";
         tr.append(th);
-        for (const [, rows] of columns) {
+        for (const [, rows, off] of columns) {
           const found = list(rows).find((row) => row[0] === lane);
           const td = el("td", "is-num");
           if (found) {
-            const [, seats, win] = found;
+            const [, seats, win, came] = found;
             const wins = Math.round(win * seats);
             td.textContent = (100 * win).toFixed(1) + "%";
             let tipText = num(wins) + " wins in " + num(seats) + " seats";
@@ -2793,6 +2827,21 @@
               tipText += " (" + (100 * win).toFixed(1) + "%, 95% CI " + lo + "%–" + hi + "% · "
                 + (delta >= 0 ? "+" : "") + delta.toFixed(1) + " pp vs 16.7% par)";
             }
+            if (off.includes(lane)) tipText += ". " + LANE[lane] + " is off in these games";
+            const all = list(came).reduce((sum, [, n]) => sum + n, 0);
+            if (all) {
+              const bar = el("div", "sp-ends"), how = [];
+              for (const [kind, n] of came) {
+                const part = el("span", "is-" + kind);
+                part.style.flex = n + " 0 0";
+                bar.append(part);
+                how.push(named(kind) + " " + Math.round(100 * n / all) + "%");
+              }
+              bar.setAttribute("role", "img");
+              bar.setAttribute("aria-label", "Won by " + how.join(", "));
+              tipText += ". Won by " + how.join(", ");
+              td.append(bar);
+            }
             td.title = tipText;
           }
           tr.append(td);
@@ -2800,7 +2849,17 @@
         tbody.append(tr);
       }
       laneBox.querySelector("[data-lanes-sub]").textContent =
-        dealt.title + ", " + num(dealt.games) + " games. An even share is 16.7%: six seats, one winner. Blue is above it and orange below, beyond a 95% margin; grey could be luck.";
+        "Batch of " + String(dealt.file).slice(0, 10) + ", " + num(dealt.games) + " games. A bar is the victories those wins came by. An even share is 16.7%: \u25B2 is above it and \u25BC below, beyond a 95% margin; no mark could be luck.";
+      // Whether a plan is what wins: of the wins of seats told to aim for
+      // one victory, how many came by the one that ends most games.
+      const open = list((dealt.masks || {}).none), ways = {};
+      for (const [, , , came] of open) for (const [kind, n] of list(came)) ways[kind] = (ways[kind] || 0) + n;
+      const top = Object.keys(ways).sort((a, b) => ways[b] - ways[a])[0];
+      let elsewhere = 0, anyway = 0;
+      for (const [lane, , , came] of open) if (lane !== top && lane !== "civvis") for (const [kind, n] of list(came)) { elsewhere += n; if (kind === top) anyway += n; }
+      const say = laneBox.querySelector("[data-lanes-say]");
+      say.hidden = !(elsewhere && anyway / elsewhere >= 0.5);
+      if (!say.hidden) say.textContent = "With every victory allowed, " + Math.round(100 * anyway / elsewhere) + "% of the wins by seats aiming for another victory are " + named(top) + ".";
       laneBox.hidden = false;
     }
 
@@ -2868,7 +2927,7 @@
       // The widest window is every game (`null`) since 2026-12-11 (operator:
       // "lets change last 30 days on our win rate tables to 'All'").
       const spans = Array.isArray(BENCH.days) ? BENCH.days : [], widest = spans[spans.length - 1];
-      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament game", "tournament games")
+      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament and benchmark game", "tournament and benchmark games")
         + " against Civilization VI\u2019s own AI" + (widest ? " in the last " + widest + " days" : "") + " · to " + day(date) + ", " + String(time).replace("Z", " UTC");
       for (const name of ["on", "off", "religion_off", "duel"]) {
         const table = BENCH.tables[name] || {};

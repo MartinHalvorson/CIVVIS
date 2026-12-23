@@ -18,11 +18,19 @@ LAN and Play by Cloud games are outside this beta.
 3. Leave **Choose AI** on **CIVVIS - Mixed AI Strategies**, choose your
    difficulty and start. Leave opponents set to **Computer**.
 
-No other setup is needed. If the picker is missing, check **Additional
+In Gathering Storm, look below **Game Modes** on the regular Create Game
+screen. If **Choose AI** is missing, check **Additional
 Content → Mods** and make sure CIVVIS AI fix is enabled. For all five
 specialties, try Gathering Storm with five computer opponents and all
 victories enabled. If a leader cannot recruit a Great Prophet, an eligible
 opponent can take the religion opening instead. Play Now also uses the default mix.
+
+Version 5 restores the religious opening in new Mixed games when a Great
+Prophet is available. Diplomatic rivals also keep the Diplomatic Quarter
+and both of its buildings in their plans after the opening, if available
+in the active ruleset. The opening rankings and victory pace chart use
+the latest tournament results at build time. Saved games keep the
+openings already assigned.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -87,7 +95,7 @@ AI fix adapts the [CIVVIS roster](../src/strategies.rs) and decisions from
 [Spy training](../src/ai/advanced/science_denial_trains_spies.rs) and
 [victory defense](../src/ai/advanced/victory_heuristics.rs). These are native
 Civ VI preferences. They influence research, construction and force composition.
-Civ VI controls exact queues, movement, targeting and votes. The simulator's
+Civ VI controls production, movement, targeting and votes. The simulator's
 ratings describe the source strategies. AI fix needs its own in-game benchmarks.
 
 At build time the compiler reads ten [Elo tables](ELO.md) and their recorded
@@ -126,8 +134,19 @@ usual checks on Spy capacity and current production still apply.
 Opponents check the recruitment list before chasing a Prophet and city
 production options before pursuing the Statue of Liberty. A science
 rival can favor research while the next project is locked, then work
-on launches or lasers as the technology becomes available. After
-the opening, a land unit on visible, unclaimed fresh water four to six tiles
+on launches or lasers as the technology becomes available. With Science Victory
+enabled, a rival can also select its next technology directly, starting
+with prerequisites for Rocketry, then Satellites and Nanotechnology.
+The base game and Rise and Fall also need Robotics for the Mars
+habitation module and Nuclear Fusion for its reactor. Rivals pursue
+those technologies when the corresponding projects are in the game.
+A rival can interrupt expensive research that the next launch does not need.
+Research still costs science. Civ VI must offer the choice to that player.
+The rival leaves the randomized technology tree in Tech and Civic Shuffle
+alone. Rivals pursuing conquest keep their own research choices.
+These changes can apply when resuming an existing game.
+
+After the opening, a land unit on visible, unclaimed fresh water four to six tiles
 from home can trigger an expansion bid. The planner compares the expected
 return with the settler's cost and remaining turns. Civ VI chooses the site.
 Saved player properties hold commitment, defense memory and recent decisions.
@@ -204,18 +223,39 @@ Builds are never pooled.
 
 ```sh
 python3 tools/civ6_ai_fix_bench.py run --games 20     # Mixed and Strongest, two games each in turn
+python3 tools/civ6_ai_fix_bench.py run --trial        # this checkout's build, not published yet
+python3 tools/civ6_ai_fix_bench.py run --trial --rest published   # that build against the published one
 python3 tools/civ6_ai_fix_bench.py report
 ```
 
 It needs a signed-in Steam client and an idle Mac, and it starts nothing while
 the operator's halt is on. On a Mac that subscribes to the item the game loads
-Steam's copy, so publish a build (or unsubscribe) before measuring it.
+Steam's copy. `--trial` plays this checkout's build instead, under an ID and
+names of its own, beside Steam's copy and without touching the subscription, so
+a change is measured before anyone gets it. A trial is never uploaded, and the
+next game without `--trial` removes it.
 
 A subscription covers the whole Steam account and the item is on by default,
 so it also joins the unattended games on every Mac of that account. From the
 first build that reads the seat list, those games keep it out. An older build
 plays; the run then prints a warning and `live_status.py` files the game
 against `civvis-ai-fix` instead of the stock AI.
+
+**What to change next** comes from `tools/civ6_ai_fix_screen.py`. Twenty
+Deity games of the build published on 2026-12-22 read no gain (10 wins where
+equal AIs take 10.0; cities -1% and science -4% at turn 100, both within the
+noise), and a test of one new idea takes 20 games. The screen
+tests twelve single levers of the game's own AI (`rivals/levers.py`) in the
+same games: each computer seat holds a random half of them, and the report fits
+all twelve together inside each game. A thirteenth lever is an
+order, not a list: it moves a seat's expensive research to what a launch needs.
+CIVVIS AI fix sits out. A lever that
+stands out there goes into the mod's priorities and then through `--trial`.
+
+```sh
+python3 tools/civ6_ai_fix_screen.py run --games 24
+python3 tools/civ6_ai_fix_screen.py report
+```
 
 **Why Strongest exists.** 260 of the ladder's six-player Deity games since
 2026-11-01 that an opponent won were drawn at random and 251 could be read
@@ -225,6 +265,25 @@ science 105 (median turn 185), score 18, culture 17 (173), diplomacy 3, religion
 paths by CIVVIS strategies in the simulator. The record shows what an unsteered
 AI wins with, not that steering it helps, so Mixed stays the default until the
 strength test says otherwise.
+
+### Single Player checks for the current beta
+
+In 20 automated Gathering Storm games on Deity, the subscribed version 4
+and the original AI each won ten games. We used the Continents map,
+Small map size and Online speed. Each side had 50 computer slots across
+the series. The benchmark
+assigned those slots directly and put the human slot on autoplay. The
+Create Game screen showed **CIVVIS - Mixed AI Strategies** by default.
+The comparison measures computer opponents under those settings.
+It does not establish an advantage against human players.
+
+The games also exposed an opening bug. No CIVVIS opponent started on the
+religious path, even though the game offered a Great Prophet on turn one.
+In two private tests of the version 5 opening fix, Civ VI followed the
+founding priority for one eligible rival on each map. Those rivals founded
+religions on turns 18 and 34. The unchanged opponents won both games by
+science. This checked the starting strategies and left the question of
+playing strength open.
 
 ### In-game evidence for versions 2 and 3
 

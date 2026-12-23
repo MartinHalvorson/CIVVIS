@@ -627,12 +627,14 @@ pub struct Params {
 /// and every frame `tools/follow.py` publishes through `/load`). Nothing here
 /// plays it: the host's one human slot is our live decider, a separate
 /// process, and every other major is Civilization VI's own AI.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MirrorTable {
     /// The seat our decider plays, by player index.
     pub seat: usize,
     /// The lane it is playing, once the follower has said which.
     pub lane: Option<crate::strategies::LiveLane>,
+    /// The AI mod the other majors play with, by the label the page prints.
+    pub rivals_mod: Option<String>,
 }
 
 /// The world a server opens on.
@@ -2866,11 +2868,14 @@ impl Session {
             // decider is playing at ours, Civilization VI's own AI at its
             // level everywhere else. No name is generated for either, since
             // nothing in this process is playing them.
-            if let Some(table) = self.mirror {
+            if let Some(table) = &self.mirror {
                 let seat = if id == table.seat {
                     crate::strategies::live_seat_json(table.lane)
                 } else {
-                    crate::strategies::civ6_ai_seat_json(&self.game.difficulty)
+                    crate::strategies::civ6_ai_seat_json(
+                        &self.game.difficulty,
+                        table.rivals_mod.as_deref(),
+                    )
                 };
                 if let (Some(player), Value::Object(seat)) = (player.as_object_mut(), seat) {
                     player.extend(seat);
@@ -4217,15 +4222,15 @@ fn held_frame(token: &str) -> Option<SpectatorFrame> {
 /// How far each road to a win is for one major, as `[victory, turns]` pairs,
 /// soonest first — the standings' Closest victory column reads the head.
 ///
-/// The turns are the victory planner's own clocks read with the economy
-/// still growing (`AdvancedAi::victory_clocks`), not a meter extrapolated by
-/// the page: that forecaster already prices the research, the launch
-/// production, the tourism race against every defender and the capitals still
-/// to take. A
-/// road it cannot yet put a clock on — no religion founded, no army able to
-/// take a capital — is left out rather than guessed at, so a seat with no
-/// such road at all sends an empty list. Ties keep the victory order the
-/// forecaster lists them in.
+/// The turns are the published victory clocks (`AdvancedAi::victory_clocks`),
+/// not a meter extrapolated by the page: the research, the launch production,
+/// the tourism race against every defender and the cities still to convert
+/// are read off the board and, at the table self-play games were recorded at,
+/// fitted to how long those games really took from a board like it. A
+/// road with no clock from here — every religion founded by somebody else, no
+/// army able to take a capital — is left out rather than guessed at, so a
+/// seat with no such road at all sends an empty list. Ties keep the victory
+/// order the forecaster lists them in.
 fn victory_eta_json(game: &Game, pid: usize) -> Option<Value> {
     let seat = game.players.get(pid)?;
     if seat.is_minor || seat.is_barbarian || !seat.alive {
