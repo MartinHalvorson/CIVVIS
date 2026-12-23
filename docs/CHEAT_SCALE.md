@@ -444,3 +444,54 @@ the day, so check the turns again after a publication moves many of them.
 Neither switch changes a game that does not name it: 6 games on a build of the
 base commit gave the same 36 rows. The standing tournament passes neither, and
 its Prince games grant no era boosts in any case.
+
+#### A second check for the size of Deity rival economies
+
+The field above still gives rivals too few cities after #8813. To check
+whether a conclusion about the economy holds against larger empires, run
+the same maps again with these rival options. Omit `--rival-pace`, lower
+the yield bonus one more level and draw one Culture rival on average.
+
+```
+gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
+  --rival-host-tactics --rival-mod rhai-5 --rival-war-pace 1500 \
+  --rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175 \
+  --rival-rung -2 --rival-no-era-boosts \
+  --rival-lanes culture:20,science:70,own-choice:10
+```
+
+At `601bb87877` I checked the combination on 120 initial maps, then kept
+it fixed for 120 separate maps. Each row below uses 60 of the separate maps
+and compares the field above with this second check. The reference is 35
+Online Deity games against RHAI v5 from December 20–22, 2026.
+
+| Target | Mean rival cities at 100 | Economy error | Rival finish turn | Culture finishes | CPU time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Live, known rivals | 12.46 | — | 158 | 4/11 | — |
+| Science | 6.79 → 9.51 | 23.77% → 7.62% | 146.5 → 154 | 26/38 → 20/38 | +9.9% |
+| Religion | 6.73 → 9.61 | 24.61% → 7.82% | 152 → 151 | 23/39 → 20/36 | +8.9% |
+
+For cities, population, Production, Science and Culture, average living
+rivals within each game, then average games. Economy error is the mean of
+the ten absolute percentage differences from the live means at turns 50 and
+100. The live side had known rivals in 33 and 24 games respectively. The
+simulation sees every living opponent. CPU deltas are geometric means of
+paired ratios on a shared machine.
+
+Finish dates are medians for rival wins while CIVVIS was alive. The
+aggregate date hides early Culture wins. Their medians in the second field
+were 130 and 135.5, versus 148.5 in just four live games. CIVVIS won no
+games in either field here. Use this comparison for economy sensitivity.
+Keep `rhai-5-live` for survival.
+
+To reproduce the separate maps, use 30 games per block, the Continents
+script on a Small map (74 × 46), six players, nine city-states, Online,
+Deity, a 250-turn limit and `--deployment-genome --trace`. Read each
+`--live-genome` from the named run's `summary.json`. Set `--target-mix`
+to the indicated target. Use the `trace` snapshots on the `rival` rows for
+the economy and the single measured `game` row for each result.
+
+| Target | Run | Start seeds | Victories |
+| --- | --- | --- | --- |
+| `science` | `civvis-t12-20261220T151253Z` | 88545000, 88547000 | `domination,science,culture,score` |
+| `religion` | `civvis-t12-20261222T154244Z` | 88546000, 88548000 | `domination,science,culture,religious,score` |
