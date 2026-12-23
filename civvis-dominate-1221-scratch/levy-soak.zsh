@@ -1,0 +1,4 @@
+export PATH=$HOME/.cargo/bin:$PATH; S=/private/tmp/claude-501/s/925671207554/scratchpad; W=/Users/civvis/civvis-one-levy-contract-at-a-time-1fb3; cd $W
+nice -n 5 cargo build --release --locked --features developer-tools --bin gene_screen > $S/levy-build.log 2>&1 || { tail -5 $S/levy-build.log; exit 1; }
+cd /Users/civvis/civvis-runs/2026-12-22-statue-road; export CIVVIS_COMMIT=$(git -C $W rev-parse HEAD) CIVVIS_PRODUCIBLE_CACHE_AUDIT=1
+nice -n 5 $W/target/release/gene_screen --rivals oldguard --handicap rivals --rival-chairs 5 --rival-war-pace 100 --difficulty deity --deployment-genome --live-genome diplomatic-base.json --target-mix diplomatic --games 12 --jobs 6 --start-seed 68001000 --quiet --out $S/levy-soak.jsonl > $S/levy-soak.log 2>&1; echo "soak exit $? games $(grep -c '"kind":"game"' $S/levy-soak.jsonl) panics $(grep -c panicked $S/levy-soak.log)"
