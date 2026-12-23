@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """Print the checked-in fit's record as the tables a write-up cites.
 
-    python3 tools/victory_clock_fit/report.py [--fields]
+    python3 tools/victory_clock_fit/report.py
 
-Reads `clock_model.json` and nothing else, so it needs no numpy and no games. `--fields` adds
-every field's own three tables.
+Reads `clock_model.json` and nothing else, so it needs no numpy and no games.
 """
 import json
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROADS = ["science", "culture", "religious", "diplomatic"]
+ROADS = ["science", "culture", "religious", "diplomatic", "domination", "score"]
 PHASES = ["t0-50", "t50-100", "t100-150", "t150-200", "t200-end", "all"]
-LOSERS = ["science", "culture", "religious", "diplomatic"]
+LOSERS = ["science", "culture", "religious", "diplomatic", "domination"]
+AXES = [("seats", "Majors"), ("speed", "Speed"), ("difficulty", "Difficulty"), ("map", "Map"),
+        ("victories_off", "Victories switched off")]
+SPEEDS = ["online", "quick", "standard", "epic", "marathon"]
 
 
 def tables(before, after):
@@ -48,18 +50,39 @@ def tables(before, after):
     return "\n".join(lines)
 
 
-def fields(record):
-    """One line a field: the two headline means, and which way the table's soonest clock leans."""
-    lines = ["| Field | Games | Fitted on | Winner's clock, before | after | Soonest clock, before | after | Median clock minus real, before | after | Winner and road named, before | after |",
-             "|---|---|---|---|---|---|---|---|---|---|---|"]
-    for field, scores in sorted(record["held_out"]["by_field"].items()):
+def axis(record, key, name):
+    """One line for each value along an axis: its games, each scored by clocks fitted without
+    it, and whether the fit is carried there."""
+    levels = record["levels"]
+    order = {"seats": int, "speed": SPEEDS.index, "difficulty": levels.index}.get(key, str)
+    rule = record["tables"]
+    carried = {"seats": [str(v) for v in rule["seats"]], "speed": rule["speeds"],
+               "difficulty": rule["difficulties"]}.get(key)
+    head = f"| {name} | Games | Winner's clock, before | after | Soonest clock, before | after | Median clock minus real, before | after | Winner and road named, before | after |"
+    lines = [head + (" Carried |" if carried is not None else ""),
+             "|---" * (11 if carried is not None else 10) + "|"]
+    for value in sorted(record["held_out"]["by_axis"][key], key=order):
+        scores = record["held_out"]["by_axis"][key][value]
         b, a = scores["before"], scores["after"]
-        tb, ta = b["phases"]["all"], a["phases"]["all"]
-        fitted = "yes, 3 in 10 held out" if field in record["fitted_on"] else "no"
-        lines.append(f"| `{field}` | {record['corpus'][field]['games']} | {fitted} | "
-                     f"{b['winner_mean']:.1f} | {a['winner_mean']:.1f} | {tb['mean']:.1f} | {ta['mean']:.1f} | "
-                     f"{tb['bias']:+.1f} | {ta['bias']:+.1f} | {tb['right']:.0%} | {ta['right']:.0%} |")
+        line = (f"| {value} | {scores['games']} | {b['winner']:.1f} | {a['winner']:.1f} | "
+                f"{b['soonest']:.1f} | {a['soonest']:.1f} | {b['bias']:+.1f} | {a['bias']:+.1f} | "
+                f"{b['right']:.0%} | {a['right']:.0%} |")
+        if carried is not None:
+            line += (" yes |" if value in carried else " no |")
+        lines.append(line)
     return "\n".join(lines)
+
+
+def headline(scores, name):
+    print(f"### {name}: {scores['games']} games, each scored by clocks fitted without it\n")
+    print(tables(scores["before"], scores["after"]))
+    for key, label in (("winner_mean", "winner's own clock"), ("soonest_mean", "soonest clock")):
+        if "interval" not in scores:
+            break
+        b, a, g = (scores["interval"][key][arm] for arm in ("before", "after", "gain"))
+        print(f"\nMean miss of the {label}, 95% over games: {b[0]:.1f} to {b[1]:.1f} before, "
+              f"{a[0]:.1f} to {a[1]:.1f} after, {g[0]:.1f} to {g[1]:.1f} taken off.")
+    print()
 
 
 def main():
@@ -67,20 +90,20 @@ def main():
         record = json.load(handle)
     held = record["held_out"]
     print(f"Corpus: {json.dumps(record['corpus'], sort_keys=True)}")
-    print(f"Table: {json.dumps(record['table'], sort_keys=True)}")
-    print(f"Censored weight {record['censored_weight']}; {held['games']} games held out.\n")
-    print("### The held-out games of the fields fitted on\n")
-    print(tables(held["before"], held["after"]))
-    for key, name in (("winner_mean", "winner's own clock"), ("soonest_mean", "soonest clock")):
-        b, a, g = (held["interval"][key][arm] for arm in ("before", "after", "gain"))
-        print(f"\nMean miss of the {name}, 95% over games: {b[0]:.1f} to {b[1]:.1f} before, "
-              f"{a[0]:.1f} to {a[1]:.1f} after, {g[0]:.1f} to {g[1]:.1f} taken off.")
-    print("\n### Every field\n")
-    print(fields(record))
-    if "--fields" in sys.argv:
-        for field, scores in sorted(held["by_field"].items()):
-            print(f"\n### `{field}` games\n")
-            print(tables(scores["before"], scores["after"]))
+    print(f"Censored weight {record['censored_weight']}; {record['folds']} parts.\n")
+    headline(held["stock"], "The stock table")
+    headline(held["other_tables"], "Every other table")
+    for key, name in AXES:
+        print(f"### By {name.lower()}\n")
+        print(axis(record, key, name))
+        print()
+    for pool, scores in sorted(held["pools"].items()):
+        headline(scores, f"The {pool} pool, never fitted on")
+    rule = record["tables"]
+    print(f"### Published to {len(rule['published'])} shapes\n")
+    print(f"Majors {rule['seats']}; speeds {rule['speeds']}; difficulties {rule['difficulties']}; "
+          f"a value is carried on {rule['fewest_games']} games or more, and every two of a shape's "
+          f"three were played together in {rule['fewest_together']} games or more.")
     print("\n### The shipped models\n")
     print("| Regime | Rows | Winners' rows | Censored weight | Readings | Hidden units | Start kept | Sigma |")
     print("|---|---|---|---|---|---|---|---|")

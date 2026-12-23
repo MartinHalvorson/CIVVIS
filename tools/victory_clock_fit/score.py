@@ -36,9 +36,9 @@ def measure(corpus, clocks, samples=None, detail=None):
     left = (s["end"] - s["turn"]).astype(float)
     victory = corpus.victory[s["game"]]
     out = {"roads": {}, "phases": {}, "losers": {}}
-    # 1. the winner's own clock on the road it won by
+    # 1. the winner's own clock on the road it won by, whichever road that was
     all_miss, all_games = [], []
-    for road in ("science", "culture", "religious", "diplomatic"):
+    for road in ROADS:
         r = ROAD[road]
         rows = live & s["won"] & (victory == r)
         clock = clocks[rows, r]

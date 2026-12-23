@@ -6,7 +6,9 @@ clocks the engine published that turn, and for every regime (`Regime::name` in
 readings themselves, exactly as the engine computed them.
 """
 import json
+import math
 import sys
+import zlib
 
 import numpy as np
 
@@ -16,14 +18,87 @@ REGIME_ROAD = {
     "science_flight": "science", "science_build": "science", "culture": "culture",
     "religion": "religious", "religion_open": "religious",
     "diplomacy": "diplomatic", "diplomacy_open": "diplomatic",
+    "domination": "domination",
 }
 # The speed every clock is fitted at; see FITTED_TURN_LIMIT in learned_clock.rs.
 FITTED_TURN_LIMIT = 250.0
 LOG_OFFSET = 3.0
+# The table's shape, read last in every regime: the majors dealt, the game's turn limit
+# against the fitted speed's (as a logarithm) and the difficulty's rung. `TABLE_READINGS` and
+# `Seat::read` in learned_clock.rs.
+SHAPE = ["seats", "pace", "level"]
+LEVELS = ["settler", "chieftain", "warlord", "prince", "king", "emperor", "immortal", "deity"]
+# The shape the first fit was made at and a first visit to the site opens on.
+STOCK = (6, 250, "prince")
+
+
+# The Domination road's readings (`domination_readings` in learned_clock.rs), for games a
+# build exported before it read them: it wrote the road's parts, rounded to a tenth, and the
+# readings are those parts on the clocks' scale.
+DOMINATION = ["frac", "left", "cities", "score_share", "held", "remaining", "travel", "power",
+              "edge", "power_share", "capture", "breach", "walls", "wars", "taken", "clock_flat",
+              "alive"]
+# `Game::standard_duration(20)` at each speed: the turns the planner allows a capital.
+CAPITAL_TURNS = {"online": 14, "quick": 18, "standard": 20, "epic": 25, "marathon": 40}
+MAX_CLOCK_TURNS = 10_000.0
+
+
+def domination(shared, parts, speed, limit):
+    """One seat's Domination readings from its exported parts; None where the engine reads
+    none (no city to march from, no capital left to take)."""
+    if shared[2] <= 0 or parts["remaining"] == 0:
+        return None
+    power, strongest = max(parts["power"], 0.0), max(parts["strongest"], 0.0)
+    flat = parts["travel"] + parts["remaining"] * max(CAPITAL_TURNS[speed], 5)
+    return list(shared) + [
+        parts["held"] / max(parts["capitals"], 1), float(parts["remaining"]),
+        math.log1p(parts["travel"]), math.log1p(power), math.log((power + 1) / (strongest + 1)),
+        power / max(power + max(parts["rival_power"], 0.0), 1.0),
+        float(parts["capture"]), float(parts["breach"]), float(parts["walls"]),
+        float(parts["wars"]), math.log1p(max(parts["taken"], 0)),
+        math.log(min(max(flat, 0.0), MAX_CLOCK_TURNS) / (limit / FITTED_TURN_LIMIT) + LOG_OFFSET),
+        parts["alive"] / max(parts["majors"], 1),
+    ]
+
+
+HOST_ROADS = {"VICTORY_TECHNOLOGY": "science", "VICTORY_CULTURE": "culture",
+              "VICTORY_RELIGIOUS": "religious", "VICTORY_DIPLOMATIC": "diplomatic",
+              "VICTORY_CONQUEST": "domination", "VICTORY_SCORE": "score"}
+HOST_SWITCHES = {"technology": "science", "culture": "culture", "religious": "religious",
+                 "diplomatic": "diplomatic", "conquest": "domination", "score": "score"}
+
+
+def hosted(game):
+    """A finished game of Civilization VI, replayed turn by turn through the engine's mirror
+    (`odds_export --replay`), as the same record a game the engine played itself is read
+    from. Its pool is `host`: every seat but the first is one of the game's own rivals, seen
+    through the figures the game publishes."""
+    switches = game.get("victories") or {}
+    return {
+        "schema": "civvis-clock-v2", "field": "host", "seed": zlib.crc32(game["run"].encode()),
+        "run": game["run"],
+        "majors": list(range(game["players"])), "winners": game["winners"],
+        "end_turn": game["end_turn"], "max_turns": game["max_turns"],
+        "speed": game["speed"].replace("GAMESPEED_", "").lower(),
+        "difficulty": game["difficulty"].replace("DIFFICULTY_", "").lower(),
+        "victory": HOST_ROADS.get(game["victory"]),
+        "victories": [road for key, road in HOST_SWITCHES.items() if switches.get(key, True)],
+        "reading_names": game["reading_names"],
+        "samples": [{"turn": sample["turn"], "seats": [seat["probe"] for seat in sample["seats"]]}
+                    for sample in game["samples"]],
+    }
+
+
+def shape(seats, limit, difficulty):
+    """A table's shape as the engine reads it for a clock."""
+    return [float(seats), math.log(limit / FITTED_TURN_LIMIT), float(LEVELS.index(difficulty))]
 
 
 class Corpus:
-    def __init__(self):
+    def __init__(self, pulse=False):
+        # Every seat's readings on every turn (`AdvancedAi::victory_clock_pulse`) are kept only
+        # for the study that reads them: a Marathon game holds a megabyte of them.
+        self.pulse = pulse
         self.games = []          # one dict a game
         self.names = None        # regime -> reading names
         self.sample = {k: [] for k in ("game", "seat", "turn", "end", "limit", "won", "alive")}
@@ -45,11 +120,23 @@ class Corpus:
                 self.add_game(game)
 
     def add_game(self, game):
+        if game.get("schema") == "civvis-odds-v1" and game.get("source") == "host-replay":
+            game = hosted(game)
         if game.get("schema") != "civvis-clock-v2":
             raise SystemExit(f"unexpected schema {game.get('schema')!r}")
+        # A build from before the shape was a reading left it out: it is the same for every
+        # row of a game and is in the game's own header, so it is added here.
+        names = game["reading_names"]
+        shapeless = not all(regime[-len(SHAPE):] == SHAPE for regime in names.values())
+        if shapeless:
+            names = {regime: listed + SHAPE for regime, listed in names.items()}
+        # ... and one from before the Domination road was read wrote its parts instead.
+        marchless = "domination" not in names
+        if marchless:
+            names = dict(names, domination=DOMINATION + SHAPE)
         if self.names is None:
-            self.names = game["reading_names"]
-        elif self.names != game["reading_names"]:
+            self.names = names
+        elif self.names != names:
             raise SystemExit("games exported by different builds: the readings differ")
         index = len(self.games)
         majors = game["majors"]
@@ -71,12 +158,16 @@ class Corpus:
                if road not in game["victories"]]
         if off and game["field"] == "site":
             field += "-no-" + "-".join(off)
+        off = [road for road in ROADS if road not in game["victories"]]
         self.games.append({
             "seed": game["seed"], "field": field, "end": end, "limit": limit,
             "victory": game["victory"], "players": len(majors), "speed": game["speed"],
-            "difficulty": game["difficulty"],
-            "pulse": np.array(game["pulse"], dtype=np.float32),
+            "difficulty": game["difficulty"], "map": game.get("map", "continents"),
+            "pool": game["field"], "off": "-".join(off) or "none",
         })
+        if self.pulse:
+            self.games[-1]["pulse"] = np.array(game["pulse"], dtype=np.float32)
+        table = shape(len(majors), limit, game["difficulty"])
         for sample in game["samples"]:
             turn = sample["turn"]
             for seat, probe in enumerate(sample["seats"]):
@@ -101,7 +192,14 @@ class Corpus:
                 self.fitted.append(clocks)
                 for regime, values in probe["readings"]:
                     self.rows[regime]["sample"].append(sid)
-                    self.rows[regime]["x"].append(values)
+                    self.rows[regime]["x"].append(values + table if shapeless else values)
+                if marchless:
+                    shared = next(values[:4] for regime, values in probe["readings"]
+                                  if regime.startswith("diplomacy"))
+                    values = domination(shared, probe["domination"], game["speed"], limit)
+                    if values is not None:
+                        self.rows["domination"]["sample"].append(sid)
+                        self.rows["domination"]["x"].append(values + table)
 
     def freeze(self):
         for key, values in self.sample.items():
@@ -112,6 +210,8 @@ class Corpus:
         self.victory = np.array([ROAD.get(g["victory"], -1) for g in self.games])
         self.field = np.array([g["field"] for g in self.games])
         self.seed = np.array([g["seed"] for g in self.games])
+        self.pool = np.array([g["pool"] for g in self.games])
+        self.stock = np.array([(g["players"], g["limit"], g["difficulty"]) == STOCK for g in self.games])
         for regime, rows in self.rows.items():
             rows["sample"] = np.array(rows["sample"], dtype=int)
             width = len(self.names[regime])
@@ -138,6 +238,13 @@ class Corpus:
         return sid, x, y, obs, s["game"][sid]
 
 
+def fold(seeds, folds, salt=0x9E3779B97F4A7C15):
+    """Which of `folds` parts each game falls in, by its seed, so that a game is in the same
+    part however the corpus is assembled."""
+    mixed = (np.asarray(seeds, dtype=np.uint64) * np.uint64(salt)) >> np.uint64(40)
+    return (mixed % np.uint64(1000)).astype(int) * folds // 1000
+
+
 def held_out(seeds, share=0.3, salt=0x9E3779B97F4A7C15):
     """Games held out of a fit, chosen by seed so that the same games stay out however the
     corpus is assembled."""
@@ -151,8 +258,8 @@ def set_aside(seeds, share=0.2):
     return held_out(seeds, share, salt=0xC2B2AE3D27D4EB4F)
 
 
-def load(paths):
-    corpus = Corpus()
+def load(paths, pulse=False):
+    corpus = Corpus(pulse)
     for path in paths:
         corpus.add_file(path)
     return corpus.freeze()
