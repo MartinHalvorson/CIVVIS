@@ -5946,6 +5946,28 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     assert narrow["track"] > narrow["name"] and narrow["track"] > narrow["acts"], narrow
     assert narrow["fits"] is True and narrow["jump"] <= narrow["right"] == narrow["wide"], narrow
     assert narrow["area"] == narrow["top"] and narrow["bottom"] == narrow["tall"], narrow
+    # On a phone they stand one under the other. Until 2026-12-23 the buttons
+    # took more than the window: the name lay over Jump back, and the CIVVIS
+    # AI picker, Checkpoint here and the sentence ran off the edge. (The left
+    # panel floats over a phone's map; this stand-in's stands beside it.)
+    bar.ev("document.getElementById('side').style.display = 'none', true")
+    for width in (390, 320):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === {width}", "the window is a phone's")
+        bar.ev("""document.getElementById('autoplaybtn').textContent = '▶▶ Auto-play 250 turns',
+          tomorrowSay('Jump back returns the world to turn 1, as it stood. What you saw of it stays with you.'), window.dispatchEvent(new Event('resize')), true""")
+        phone = bar.ev("""(() => {
+          const box = pick => { const r = document.querySelector(pick).getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; };
+          const cut = pick => { const one = document.querySelector(pick); return Math.max(one.scrollWidth - one.clientWidth, one.scrollHeight - one.clientHeight - 2); };
+          const rows = ['#tomorrowbar .tmr-name', '#tomorrowbar .tmr-rail', '#tomorrowbar .tmr-said', '#tomorrowbar .tmr-acts'].map(box);
+          const parts = ['#autoplayturns', '#autoplaystrategy', '#tmr-jump', '#autoplaybtn', '#tmr-wake', '#tmr-said'];
+          return {apart: rows.every((row, i) => !i || row.top >= rows[i - 1].bottom), inside: parts.map(box).every(r => r.left >= 0 && r.right <= innerWidth),
+            cut: parts.map(pick => [pick, cut(pick)]).filter(([, over]) => over > 1), foot: Math.round(box('#tomorrowbar').bottom), tall: innerHeight,
+            map: Math.round(box('#maparea').bottom - box('#tomorrowbar').top), height: box('#tomorrowbar').bottom - box('#tomorrowbar').top};
+        })()""")
+        assert phone["apart"] and phone["inside"] and phone["cut"] == [], (width, phone)
+        assert phone["foot"] == phone["tall"] and phone["map"] == 0 and phone["height"] < 220, (width, phone)
+    bar.ev("document.getElementById('side').style.display = '', tomorrowSay(''), tomorrowDraw(false), true")
     bar.dev.call("Emulation.clearDeviceMetricsOverride")
     bar.until("innerWidth > 760", "the window is wide again")
     bar.ev("window.dispatchEvent(new Event('resize')), true")
