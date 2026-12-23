@@ -1432,7 +1432,7 @@ impl Game {
         }
         let mut own = Yields::default();
         if !city.pillaged_buildings.contains(&slot.building)
-            && self.building_district_is_active(city, &slot.building)
+            && self.building_district_is_active(city, slot.building)
         {
             self.add_building_adjacency(city, &self.rules.buildings[&slot.building], &mut own);
         }
