@@ -124,6 +124,8 @@ fn recipe(score: bool, journal_base: &str, seed: u64) -> Profile {
         rival_walls: None,
         rival_host_tactics: true,
         rival_mod: None,
+        rival_lanes: None,
+        rival_no_era_boosts: false,
         chair_tactics_census: false,
         seat_civ: civ,
         rival_chairs: chairs,
