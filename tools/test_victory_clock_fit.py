@@ -335,6 +335,11 @@ class RecordTest(unittest.TestCase):
         self.assertLess(played["interval"]["winner_mean"]["gain"][0], 0.0)
         self.assertLess(played["interval"]["soonest_mean"]["gain"][1], -5.0)
         self.assertEqual(mirror["corpus"]["own_turn_limit"], 21)
+        # Games the game played on autoplay replay to no reading and are counted apart: the
+        # table the fit is published at has the games with a board to read, well past forty.
+        self.assertEqual(mirror["corpus"]["without_readings"], 147)
+        self.assertEqual(mirror["tables"]["together"]["seats 6, deity"], 85)
+        self.assertEqual(mirror["held_out"]["published"]["games"], 85)
         self.assertEqual(mirror["tables"]["published"], [[6, 250, rec["levels"].index("deity")]])
         self.assertEqual(mirror["corpus"]["pools"], {"host": sum(mirror["corpus"]["seats"].values())})
         self.assertGreaterEqual(mirror["corpus"]["pools"]["host"], 130)
@@ -562,8 +567,8 @@ class RecordTest(unittest.TestCase):
             self.assertGreaterEqual(held["games"], 100, count)
             self.assertGreater(held["interval"]["winner_mean"]["gain"][0], 4.0, count)
             self.assertGreater(held["interval"]["soonest_mean"]["gain"][0], 6.0, count)
-        # Four and five at once were played too, and keep the forecaster: the fitted clocks
-        # read the end of those games some twenty turns closer, but the roads finished
+        # Four and five at once were played too, and do not read closer outright: the fitted
+        # clocks read the end of those games some twenty turns closer, but the roads finished
         # short of winning further out, and with four the seat that wins no closer.
         for count in ("4", "5"):
             held = made["together"]["held_out"][count]
@@ -583,6 +588,30 @@ class RecordTest(unittest.TestCase):
             self.assertLess(held["after"]["winner_unpriced"], 0.05, count)
             same = held["same_readings"]["all"]
             self.assertLess(same["after"], same["before"] - 4, count)
+        # So past the count carried outright the fit is tried where the forecaster has a
+        # clock of its own, a road it has none for keeping none: as many at once as every
+        # count on the way reads closer so. Four and five both do, on every measure.
+        more = made["together"]["where_priced"]
+        so_many = made["together"]["carried"]
+        for count in sorted(more["held_out"], key=int):
+            held = more["held_out"][count]
+            self.assertGreater(int(count), made["together"]["carried"])
+            self.assertEqual(held["closer"], reads_closer(held, fewest), count)
+            if not (held["closer"] and int(count) == so_many + 1):
+                break
+            so_many = int(count)
+        self.assertEqual(more["carried"], so_many)
+        self.assertEqual(readers["together_where_priced"], so_many)
+        self.assertEqual(so_many, 5)
+        for count in ("4", "5"):
+            held = more["held_out"][count]
+            before, after = held["before"], held["after"]
+            self.assertGreater(held["interval"]["winner_mean"]["gain"][0], 0.5, count)
+            self.assertLess(after["phases"]["all"]["mean"], before["phases"]["all"]["mean"], count)
+            self.assertLess(after["banked"]["mean"], before["banked"]["mean"] - 3, count)
+            # No clock where the forecaster has none.
+            self.assertGreaterEqual(after["winner_unpriced"], before["winner_unpriced"], count)
+            self.assertGreaterEqual(after["banked"]["unpriced"], before["banked"]["unpriced"], count)
         self.assertTrue(readers["every_table"])
         self.assertGreaterEqual(other["games"], 250)
         self.assertGreaterEqual(len(other["tables"]), 20)
@@ -595,6 +624,7 @@ class RecordTest(unittest.TestCase):
             written = "".join(f"(Setting::{SETUP_KINDS[kind]},{value})," for kind, value in listed)
             self.assertIn(f"pub(super)static{name}:[(Setting,usize);{len(listed)}]=[{written.rstrip(',')}];", table)
         self.assertIn(f"pub(super)staticSET_UP_TOGETHER:usize={at_once};", table)
+        self.assertIn(f"pub(super)staticSET_UP_TOGETHER_WHERE_PRICED:usize={so_many};", table)
         self.assertIn(f"pub(super)staticOWN_SETUPS_AT_EVERY_TABLE:bool={str(readers['every_table']).lower()};", table)
 
     def test_two_victories_needed_are_read_with_a_wait_behind_the_seats_soonest_road(self):
@@ -1095,6 +1125,14 @@ class FitTest(unittest.TestCase):
         self.assertEqual(game["majors"], [0, 1, 2, 3, 4, 5])
         self.assertEqual(game["samples"], [{"turn": 5, "seats": [{"seat": 0}, {"seat": 1}]}])
         self.assertEqual(game["seed"], corpus.hosted(dict(game_of("run-1")))["seed"])
+
+    def test_a_mirrored_game_recorded_without_its_boards_is_no_game_of_the_corpus(self):
+        """A game of Civilization VI none of our seats sat in replays to no reading at all:
+        counted as a game it would pad every count of games the fit is judged on."""
+        import corpus
+        games = corpus.Corpus()
+        games.add_game(game_of("run-1"))
+        self.assertEqual((len(games.games), games.unread), (0, 1))
 
     def played(self, limit, shown=None):
         """A two-seat game of one reading: the least the corpus reads."""

@@ -352,8 +352,9 @@ impl Own {
 /// A setup of the player's own is read by the fit the record names for it:
 /// one thing set, by the fit of the engine's own games where that reads it
 /// closest; otherwise by the fit that reads the setup, as far as each thing
-/// set is carried and as many at once as games played so read closer. Never
-/// on a mirror, where none was recorded.
+/// set is carried and as many at once as games played so read closer: on
+/// every road, or, with more at once at the stock table, on the roads the
+/// forecaster has a clock for. Never on a mirror, where none was recorded.
 #[test]
 fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
     let record = record();
@@ -366,6 +367,13 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             .as_u64()
             .expect("how many at once")
             .max(1)
+    );
+    assert_eq!(
+        SET_UP_TOGETHER_WHERE_PRICED as u64,
+        readers["together_where_priced"]
+            .as_u64()
+            .expect("how many at once where the forecaster has a clock")
+            .max(SET_UP_TOGETHER as u64)
     );
     assert_eq!(
         OWN_SETUPS_AT_EVERY_TABLE,
@@ -387,12 +395,18 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             .as_bool()
             .expect("the Mercy Rule or not")
     );
-    let wanted = |own: &[(Setting, usize)]| match own {
+    let wanted = |own: &[(Setting, usize)], stock: bool| match own {
         [] => Some(Fit::Played),
         [only] if PLAYED_READS.contains(only) => Some(Fit::Played),
-        _ => (own.len() <= SET_UP_TOGETHER
-            && own.iter().all(|setting| SET_UP_READS.contains(setting)))
-        .then_some(Fit::SetUp),
+        _ => {
+            let at_once = if stock {
+                SET_UP_TOGETHER_WHERE_PRICED
+            } else {
+                SET_UP_TOGETHER
+            };
+            (own.len() <= at_once && own.iter().all(|setting| SET_UP_READS.contains(setting)))
+                .then_some(Fit::SetUp)
+        }
     };
     let none = Own::NONE;
     let mut games = vec![none];
@@ -447,6 +461,30 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             },
         ]);
     }
+    // Four and five at once.
+    games.extend([
+        Own {
+            era: 2,
+            limit: 400,
+            step: 1,
+            needed: 1,
+            teams: true,
+        },
+        Own {
+            era: 1,
+            limit: 400,
+            step: -1,
+            needed: 2,
+            teams: false,
+        },
+        Own {
+            era: 3,
+            limit: 400,
+            step: 2,
+            needed: 2,
+            teams: true,
+        },
+    ]);
     for own in games {
         let g = Game::new_with(own.options());
         assert_eq!(
@@ -456,8 +494,13 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
         );
         let set = own.settings();
         assert_eq!(own_settings(&g), Some(set.clone()), "{own:?}");
-        let fit = wanted(&set);
+        let fit = wanted(&set, true);
         assert_eq!(reader(&g), fit, "{own:?}");
+        assert_eq!(
+            only_where_priced(&g),
+            set.len() > SET_UP_TOGETHER,
+            "{own:?}"
+        );
         assert_eq!(fitted_for(&g), fit.is_some(), "{own:?}");
         if let Some(fit) = fit {
             assert_eq!(Fit::of(&g), fit, "{own:?}");
@@ -482,7 +525,12 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
     // only once games with setups of their own were read closer there.
     assert!(TABLES.contains(&(4, 250, 4)), "four majors at King");
     let size = crate::setup::MapSize::for_players(4);
-    for (era, limit) in [(1, 250), (0, 400), (2, 400)] {
+    for (era, limit, needed, teams) in [
+        (1, 250, 1, false),
+        (0, 400, 1, false),
+        (2, 400, 1, false),
+        (2, 400, 2, true),
+    ] {
         let mut set = Vec::new();
         if era != 0 {
             set.push((Setting::StartEra, era));
@@ -490,16 +538,30 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
         if limit != 250 {
             set.push((Setting::LongerTurnLimit, 1));
         }
+        if needed > 1 {
+            set.push((Setting::VictoriesNeeded, needed));
+        }
+        if teams {
+            set.push((Setting::Teams, 1));
+        }
         let elsewhere = Game::new_with(GameOptions {
             speed: "online".into(),
             difficulty: "king".into(),
             start_era: era,
+            required_victory_types: needed,
+            teams: if teams {
+                vec![Some(0), Some(0), Some(1), Some(1)]
+            } else {
+                Vec::new()
+            },
             ..GameOptions::new(4, size.width, size.height, 914_356_900, limit, 0)
         });
         assert_eq!(own_settings(&elsewhere), Some(set.clone()));
+        // More at once than read closer on every road is read at the stock
+        // table alone: none was played with so many anywhere else.
         assert_eq!(
             fitted_for(&elsewhere),
-            OWN_SETUPS_AT_EVERY_TABLE && wanted(&set).is_some(),
+            OWN_SETUPS_AT_EVERY_TABLE && wanted(&set, false).is_some(),
             "four majors at King from era {era} to turn {limit}"
         );
     }
