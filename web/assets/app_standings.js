@@ -326,7 +326,9 @@ function finalStandingsMarkup(st, winnerIds) {
     return `<tr class="${won ? "final-winner" : ""}${player.alive === false ? " final-dead" : ""}"` +
       `${won ? ` aria-label="${escapeAttr(player.civ)}, the winner"` : ``}>` +
       `<th scope="row" class="final-civ"><span class="final-jersey" style="background:${pcol(player.id)};color:${hudJerseyInk(player.id)}" ` +
-      `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span></th>` +
+      `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
+      // Under its civilization on a phone, where the Player column is not shown.
+      `<span class="final-name">${escapeAttr(name)}</span></th>` +
       `<td class="final-player">${escapeAttr(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
