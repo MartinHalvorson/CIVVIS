@@ -2096,3 +2096,42 @@ stretched one is a little soft until the camera rests.
 
 `beta/frame_budget_test.py` counts the paints: none of the ground in ten frames
 of a walk or four of a drag, and one for everything else that asks.
+
+## A flat turn waited for its own nameplates (2026-12-22)
+
+A watched flat world plays a turn in one paint, and that paint is most of the
+turn. A profile of it found two costs that draw nothing.
+
+- **The first stamp off a changed sheet waits.** A lean page painted each city's
+  pill, population and name once, on one 1,024-pixel sheet for all, and stamped
+  them from there. Fifty stamps cost 0.2 ms, but the first one after the sheet
+  had changed cost 8-16 ms, whether one city had grown or nine: the sheet is
+  held by the graphics processor, and to read it the page waits for the
+  processor to catch up. Some city grows nearly every turn. Each shell is now
+  painted on a small canvas of its own, which Chrome keeps in memory, and the
+  256 made last are kept. One sheet kept in memory (`willReadFrequently`) was
+  tried and is no better, for all of it is sent again after a change: 7.6 ms a
+  turn, against 11.8 for the old sheet and 2.1 for the small canvases. The unit
+  flags keep their sheet, since new flags are rare.
+- **A neighbour was looked up by its name.** `nbrTile` built the text "12,7" and
+  looked that up, some twenty thousand times a turn, and asked four times over
+  whether the world is a globe. It now reads the known tiles by row and column
+  (`tilesByCell`). A sheet that folds, or a tile outside the world's own rows and
+  columns, is still looked up by key.
+
+Measured on pages served from disk, with the page's thread held to a quarter of
+an M5 Max, old and new alternating (3 pairs, the middle one):
+
+| the page's own work in a turn | before | after |
+|---|---|---|
+| `/test/?players=6&map=continents&shape=flat&game=5150&fx=lean` | 117 ms | 96 ms |
+| the debugger's "10 turns", about turn 100 | 76 ms | 68 ms |
+
+Two more were tried and left out. Painting only the ground a turn changed needs
+a camera that stands still, and it does not: a watched world turns, and the
+debugger fits the map to the empire every turn. Keeping the masthead's width
+between turns, to lay the page out once less, saved nothing that could be
+measured, because the next question lays it out instead.
+
+`beta/frame_budget_test.py` asks the grid and the key for every neighbour in 32
+kinds of world, and `beta/lean_page_test.py` counts the shells painted.

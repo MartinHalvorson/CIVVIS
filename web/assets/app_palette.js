@@ -113,6 +113,21 @@ function fullTileIndex(tiles) {
   return index;
 }
 
+// The same tiles by row and column. A tile outside the world's own rows and
+// columns, or a sheet that folds, has no cell: those are looked up by key.
+function tilesByCell() {
+  const tiles = indexedTiles, map = state?.map, grid = {tiles, map, width: map?.width, height: map?.height, cells: null};
+  if (!tiles || !map || MOBIUS_H || !(grid.width > 0 && grid.height > 0)) return grid;
+  const cells = new Array(grid.width * grid.height).fill(undefined);
+  for (const tile of tiles) {
+    const row = tile.pos[1], col = tile.pos[0] + Math.floor(row / 2);
+    if (!(row >= 0 && row < grid.height && col >= 0 && col < grid.width)) return grid;
+    cells[row * grid.width + col] = tile;
+  }
+  grid.cells = cells;
+  return grid;
+}
+
 function territoryChanges(before, tiles, now) {
   const seized = [];
   const lined = tilesBefore(before, tiles);

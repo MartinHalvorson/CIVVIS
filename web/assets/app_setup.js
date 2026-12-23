@@ -4035,64 +4035,28 @@ function drawFlatMiniTiles(tiles, layout, visible) {
   };
 }
 
-// ── lean city nameplate static shell sheet ───────────────────────────────────
-// Mirrors unitFlagSheet: on a lean page, the static pill shell, strokes, pop
-// capsule and text of each city nameplate are rasterized once into one shared
-// shelf canvas (512->1024 px max) and stamped in a single drawImage call.
-const CITY_PLATE_SCALE_STEP = 1.25;
-const CITY_PLATE_SHEET_START = 512;
-const CITY_PLATE_SHEET_SIDE = 1024;
-const cityPlateSheet = {canvas: null, context: null, side: CITY_PLATE_SHEET_START, places: new Map(), shelves: new Map(), below: 0, wiped: 0};
-function cityPlateSheetPlace(pw, ph) {
-  const sheet = cityPlateSheet, limit = sheet.side;
-  let shelf = sheet.shelves.get(ph);
-  if (!shelf || shelf.x + pw > limit) {
-    if (pw > limit || sheet.below + ph > limit) return null;
-    shelf = {x: 0, y: sheet.below};
-    sheet.below += ph;
-    sheet.shelves.set(ph, shelf);
-  }
-  const place = {x: shelf.x, y: shelf.y, w: pw, h: ph};
-  shelf.x += pw;
-  return place;
-}
-function wipeCityPlateSheet() {
-  const sheet = cityPlateSheet;
-  sheet.places.clear(); sheet.shelves.clear(); sheet.below = 0; sheet.wiped++;
-  sheet.context.setTransform(1, 0, 0, 1, 0, 0);
-  sheet.context.clearRect(0, 0, sheet.side, sheet.side);
-}
+// ── lean city nameplate shells ───────────────────────────────────────────────
+// On a lean page the pill, strokes, population and name of each city nameplate
+// are painted once, on a small canvas of their own, and stamped in a single
+// drawImage call. Not on one sheet for all, as the unit flags are: some city
+// grows nearly every turn, and the first stamp off a sheet the graphics
+// processor holds waits for it after every change. Chrome keeps a canvas this
+// small in memory.
+const CITY_PLATE_SCALE_STEP = 1.25, CITY_PLATE_SIDE = 1024, CITY_PLATES_KEPT = 256;
+const cityPlates = new Map();
 function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, pop, name, nameFont, toPage) {
   if (!leanEffects() || ctx.globalAlpha !== 1 || !toPage) return false;
   if (Math.abs(toPage.b) > 1e-4 || Math.abs(toPage.c) > 1e-4 || !(toPage.a > 0) || !(toPage.d > 0) || Math.abs(toPage.a - toPage.d) > 1e-3) return false;
   const made = CITY_PLATE_SCALE_STEP ** Math.ceil(Math.log(Math.max(0.5, toPage.a)) / Math.log(CITY_PLATE_SCALE_STEP) - 1e-9);
   const pad = 2, pw = Math.ceil((tw + pad * 2) * made), ph = Math.ceil((bannerHeight + pad * 2) * made);
-  if (pw > CITY_PLATE_SHEET_SIDE || ph > CITY_PLATE_SHEET_SIDE) return false;
-  const sheet = cityPlateSheet;
+  if (pw > CITY_PLATE_SIDE || ph > CITY_PLATE_SIDE) return false;
   const key = `${minorPlate ? 1 : 0}|${Math.round(tw)}|${bannerColor}|${strokeColor}|${nameInk}|${pop}|${name}|${made}`;
-  let pic = sheet.places.get(key);
+  let pic = cityPlates.get(key);
   if (!pic) {
-    if (!sheet.canvas) {
-      sheet.side = pw <= CITY_PLATE_SHEET_START && ph <= CITY_PLATE_SHEET_START / 2 ? CITY_PLATE_SHEET_START : CITY_PLATE_SHEET_SIDE;
-      sheet.canvas = document.createElement("canvas");
-      sheet.canvas.width = sheet.canvas.height = sheet.side;
-      sheet.context = sheet.canvas.getContext("2d");
-    }
-    let place = cityPlateSheetPlace(pw, ph);
-    if (!place) {
-      if (sheet.side < CITY_PLATE_SHEET_SIDE) {
-        sheet.side = CITY_PLATE_SHEET_SIDE;
-        sheet.canvas.width = sheet.canvas.height = sheet.side;
-      }
-      wipeCityPlateSheet();
-      place = cityPlateSheetPlace(pw, ph);
-    }
-    if (!place) return false;
-    const g = sheet.context;
-    g.save();
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.beginPath(); g.rect(place.x, place.y, pw, ph); g.clip();
-    g.setTransform(made, 0, 0, made, place.x + pad * made, place.y + pad * made);
+    pic = document.createElement("canvas");
+    pic.width = pw; pic.height = ph;
+    const g = pic.getContext("2d");
+    g.setTransform(made, 0, 0, made, pad * made, pad * made);
     g.textAlign = "center"; g.textBaseline = "middle";
     g.fillStyle = shade(bannerColor, minorPlate ? .43 : .31);
     g.beginPath(); g.roundRect(0, 0, tw, bannerHeight, bannerHeight / 2); g.fill();
@@ -4107,10 +4071,10 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
     g.fillText(pop, 2 + popWidth / 2, bannerHeight / 2 + .5);
     g.fillStyle = nameInk; g.font = nameFont; g.textAlign = "left";
     g.fillText(name, popWidth + 7, bannerHeight / 2 + .5);
-    g.restore();
-    sheet.places.set(key, pic = place);
+    if (cityPlates.size >= CITY_PLATES_KEPT) cityPlates.delete(cityPlates.keys().next().value);
+    cityPlates.set(key, pic);
   }
-  ctx.drawImage(sheet.canvas, pic.x, pic.y, pic.w, pic.h, bx - pad, by - pad, pic.w / made, pic.h / made);
+  ctx.drawImage(pic, bx - pad, by - pad, pic.width / made, pic.height / made);
   return true;
 }
 
