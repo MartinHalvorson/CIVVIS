@@ -569,6 +569,7 @@ fn main() {
     // Without them the board lacks what they left behind, Tesla's Production
     // and reach or Einstein's Science, and the report blames the model for it.
     let mut great_people = mirror::UsedGreatPeople::before(std::path::Path::new(&path), &raw);
+    let mut eras = mirror::EraClock::default();
     let mut pending: Option<(StateSnapshot, Snapshot)> = None;
     let mut pending_combats: Vec<LedgerCombat> = Vec::new();
     // `(turn, unit)` of every `strike` the mod emitted with the verb
@@ -639,6 +640,7 @@ fn main() {
                     state.seat = seat.clone();
                 }
                 great_people.record_on(&mut state);
+                eras.record_on(&mut state);
                 report.frames += 1;
                 report.frame_turns.push(state.turn);
                 if let Some((prev, prev_snapshot)) = pending.take() {
