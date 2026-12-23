@@ -1330,9 +1330,9 @@ pub struct CivSpec {
     /// `city_faith` are flat yields every city of this civilization earns;
     /// `unit_production_pct`, `settler_production_pct`,
     /// `building_production_pct`, `district_production_pct`,
-    /// `encampment_district_production_pct`, `holy_site_district_production_pct`,
-    /// `theater_square_district_production_pct`, `dam_district_production_pct`
-    /// and `wonder_production_pct` speed what a city is building;
+    /// `dam_district_production_pct` and `wonder_production_pct` speed what a
+    /// city is building (what asks for a leader, a river or a class of unit is
+    /// in `game/leader_production.rs`);
     /// `science_pct` is a percentage of every city's Science (Babylon's -50);
     /// `happy_science_pct`, `happy_production_pct`,
     /// `happy_campus_scientist_gpp`, and `happy_industrial_engineer_gpp` are

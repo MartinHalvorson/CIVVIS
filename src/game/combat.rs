@@ -1756,12 +1756,6 @@ impl Game {
             multiplier += self.policy_effect(owner, crate::name!("recon_xp_pct")) / 100.0;
         }
         multiplier += self.policy_effect(owner, crate::name!("unit_xp_pct")) / 100.0;
-        // To Arms! pays its Golden Age half in two parts: POLICY_TO_ARMS_GA_XP
-        // is +50% experience beside POLICY_TO_ARMS_GA_PRODUCTION's +25%
-        // Production. Only the Production half was modelled, and at 15%.
-        if self.dedication_active(owner, "to_arms") {
-            multiplier += 0.5;
-        }
         multiplier += trained_bonus / 100.0;
         if spec.promotion_class == "ranged" && self.has_ability(owner, "ta_seti") {
             multiplier += 0.5;
