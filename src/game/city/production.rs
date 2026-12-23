@@ -3103,6 +3103,9 @@ impl Game {
             }
         } else if (meta.extra_flags & BX_COMPLEX_REQS) != 0 {
             let spec = &self.rules.buildings[building];
+            if !self.scratch_plaza_tier_open(pid, building) {
+                return false;
+            }
             if !spec.requires.iter().all(|required| has_b_family(*required))
                 || (!spec.requires_any.is_empty()
                     && !spec
@@ -5718,6 +5721,9 @@ impl Game {
                     }
                     if (bx & BX_COMPLEX_REQS) != 0 || (bx & BX_BUILDABLE) == 0 {
                         let spec = &self.rules.buildings[name];
+                        if !self.scratch_plaza_tier_open(pid, name) {
+                            return;
+                        }
                         if (bx & BX_COMPLEX_REQS) != 0
                             && (!spec.requires.iter().all(|req| built_families.contains(req))
                                 || (!spec.requires_any.is_empty()
@@ -5845,6 +5851,9 @@ impl Game {
                     if city.buildings.contains(&name)
                         || (!replaced_buildings.is_empty() && replaced_buildings.contains(&name))
                     {
+                        return;
+                    }
+                    if !self.scratch_plaza_tier_open(pid, name) {
                         return;
                     }
                     if !spec.requires.iter().all(|req| built_families.contains(req))

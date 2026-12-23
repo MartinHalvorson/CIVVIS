@@ -716,6 +716,10 @@ impl Game {
         }
     }
 
+    pub(crate) fn scratch_inspire(&mut self, pid: usize, node: Name) {
+        self.grant_civic_inspiration(pid, node);
+    }
+
     /// An Inspiration adds to the civilization's lifetime Culture when it is
     /// awarded, even before that civic is selected. Store the same credit
     /// for selection so a change of era cannot reprice past Culture.

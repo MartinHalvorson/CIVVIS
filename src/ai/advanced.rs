@@ -23592,6 +23592,30 @@ impl AdvancedAi {
     }
 
     fn take_turn_inner(&mut self, g: &mut Game, pid: usize) {
+        if self.diplo_seat_statue_civic_first && std::env::var("SCRATCH_LOG").is_ok() {
+            if g.scratch_tier(pid) >= 2 { eprintln!("SCRATCH tier2 {} {}", g.turn, g.seed); }
+            for what in ["government_plaza", "ancestral_hall", "foreign_ministry", "intelligence_agency"] {
+                let key = format!("scratch_{what}");
+                let stands = g.player_city_ids(pid).into_iter().any(|cid| {
+                    let city = &g.cities[&cid];
+                    city.buildings.contains(&Name::new(what)) || g.city_has_district_family(city, Name::new(what))
+                });
+                if stands && g.players[pid].counters.get(key.as_str()).copied().unwrap_or(0) == 0 {
+                    *g.players[pid].counters.entry(key).or_insert(0) += 1;
+                    eprintln!("SCRATCH {what} {} {}", g.turn, g.seed);
+                }
+            }
+        }
+        // SCRATCH measurement only: hand this seat the named Inspirations once their prerequisites are known.
+        if self.diplo_seat_statue_civic_first {
+            if let Ok(list) = std::env::var("SCRATCH_INSPIRE") {
+                for civic in list.split(',') {
+                    let node = Name::new(civic);
+                    let near = g.rules.civics.get(civic).is_some_and(|spec| spec.requires.iter().all(|r| g.players[pid].civics.contains(r) || g.players[pid].civic.as_deref() == Some(r.as_str())));
+                    if near { g.scratch_inspire(pid, node); }
+                }
+            }
+        }
         // An earlier planning pass may write a different local queue. Read
         // the paid native commitment before pricing a secondary wall.
         let observed_frontier_queues = self.take_frontier_wall_production(g, pid);

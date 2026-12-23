@@ -152,6 +152,20 @@ impl Game {
             .max(self.start_era)
     }
 
+    pub(crate) fn scratch_plaza_tier_open(&self, pid: usize, building: crate::name::Name) -> bool {
+        let need = match building.as_str() {
+            "ancestral_hall" | "audience_chamber" | "warlords_throne" => 1,
+            "foreign_ministry" | "intelligence_agency" | "grand_masters_chapel" | "queens_bibliotheque" => 2,
+            "national_history_museum" | "royal_society" | "war_department" => 3,
+            _ => return true,
+        };
+        self.government_tier(pid).unwrap_or(0) >= need
+    }
+
+    pub(crate) fn scratch_tier(&self, pid: usize) -> u8 {
+        self.government_tier(pid).unwrap_or(0)
+    }
+
     pub(in crate::game) fn government_tier(&self, pid: usize) -> Option<u8> {
         match self.players.get(pid)?.government.as_deref()? {
             "autocracy" | "oligarchy" | "classical_republic" => Some(1),

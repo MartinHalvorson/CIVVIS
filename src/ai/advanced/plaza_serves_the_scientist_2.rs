@@ -83,7 +83,12 @@ impl AdvancedAi {
     /// Whether the Science tier list is in force: either version on, on a
     /// Science aim.
     pub(super) fn plaza_serves_science_on(&self) -> bool {
-        self.plaza_serves_the_scientist_3 && self.victory_target == Some(VictoryTarget::Science)
+        self.scratch_plaza_seat()
+    }
+    pub(super) fn scratch_plaza_seat(&self) -> bool {
+        self.plaza_serves_the_scientist_3
+            && (self.victory_target == Some(VictoryTarget::Science)
+                || (self.victory_target == Some(VictoryTarget::Diplomacy) && std::env::var("SCRATCH_PLAZA").is_ok()))
     }
 
     /// Whether a city may give the head of its queue to the Plaza: not the
@@ -110,8 +115,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.plaza_serves_the_scientist_3
-            || self.victory_target != Some(VictoryTarget::Science)
+        if !self.scratch_plaza_seat()
             || !BasicAi::plaza_absent(g, pid)
             || self.base.plaza_prophet_race_open(g, pid)
         {
@@ -197,12 +201,18 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.plaza_serves_the_scientist_3 || self.victory_target != Some(VictoryTarget::Science)
-        {
+        let mode = std::env::var("SCRATCH_PLAZA").unwrap_or_default();
+        let diplomat = self.victory_target == Some(VictoryTarget::Diplomacy);
+        if !self.scratch_plaza_seat() || (diplomat && mode == "district") {
             return;
         }
         let claim = g.player_city_ids(pid).into_iter().find_map(|cid| {
-            let item = BasicAi::plaza_building_item_for(g, pid, cid, true)?;
+            let item = if diplomat && mode == "favor" {
+                if !g.city_has_district_family(&g.cities[&cid], crate::name!("government_plaza")) { return None; }
+                ["ancestral_hall", "foreign_ministry"].into_iter().find_map(|b| BasicAi::civ_building(g, pid, cid, b))?
+            } else {
+                BasicAi::plaza_building_item_for(g, pid, cid, true)?
+            };
             let city = &g.cities[&cid];
             let attacked = city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY;
