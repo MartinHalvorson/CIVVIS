@@ -81,6 +81,25 @@ The games played to a victory, ours or a rival's. A game we were eliminated
 from, one the harness conceded early and one somebody stopped all end sooner
 than a game does, and would read as speed.
 
+A game on a busy computer does not count either. Civilization VI and CIVVIS
+then wait for a processor, and the game times the other work. A run notes the
+computer's load average about every 30 seconds, and its line of
+`results.jsonl` carries the median over the number of processors as `load`
+(`civ6_play.run_load`). From 2.5 (`control_times.BUSY`) the game is drawn as a
+ring on its day and is in none of the figures.
+
+| Load | Games read | Seconds a turn, the middle game |
+| --- | --- | --- |
+| under 1.0 | 207 | 4.8 |
+| 1.0 to 2.5 | 62 | 4.8 |
+| 2.5 or more | 13 | 12.6 |
+
+Those are the 231 clocked games that took 4.5 s a turn or more and 51 faster
+ones, read on 2026-12-23, so the middle games of the first two rows are slower
+than the usual 4.2. `data/performance/busy_games.json` names the 13:
+twelve of 2026-12-16, which took 28 to 61 minutes while the five other games of
+that day took 9 to 14, and one of 2026-12-04.
+
 Every Civilization VI level and every setup counts. The games were four
 players on Pangaea for some weeks and six on Continents for others, and the
 level has climbed from Settler to Deity. The chart's other measure, the time
