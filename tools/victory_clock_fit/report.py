@@ -263,6 +263,20 @@ def set_up(record):
         for count, held in several["held_out"].items():
             row(f"{count} things", held, "the setup's" if int(count) <= several["carried"] else "the forecaster")
         print(f"\nCarried: {several['carried']} at once.\n")
+        more = several.get("where_priced") or {}
+        if more.get("held_out"):
+            print("| More at once, the fit only where the forecaster has a clock | Games | Winner's own clock: "
+                  "forecaster | fit | 95% taken off | Soonest clock: forecaster | fit | 95% taken off | "
+                  "A road finished short of winning: forecaster | fit | Closer |")
+            print("|" + "---|" * 11)
+            for count, held in more["held_out"].items():
+                b, a, gain = held["before"], held["after"], held["interval"]
+                print(f"| {count} things | {held['games']} | {b['winner_mean']:.1f} | {a['winner_mean']:.1f} | "
+                      f"{gain['winner_mean']['gain'][0]:+.1f} to {gain['winner_mean']['gain'][1]:+.1f} | "
+                      f"{b['phases']['all']['mean']:.1f} | {a['phases']['all']['mean']:.1f} | "
+                      f"{gain['soonest_mean']['gain'][0]:+.1f} to {gain['soonest_mean']['gain'][1]:+.1f} | "
+                      f"{b['banked']['mean']:.1f} | {a['banked']['mean']:.1f} | {'yes' if held['closer'] else 'no'} |")
+            print(f"\nCarried so: {more['carried']} at once.\n")
         print("| Set together | Games | Winner's own clock: forecaster | the setup's fit | Soonest clock: forecaster | the setup's fit |")
         print("|---|---|---|---|---|---|")
         for name, scores in several["kinds"].items():

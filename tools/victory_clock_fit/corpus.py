@@ -124,6 +124,7 @@ class Corpus:
         self.done = []           # per sample: by road, the turn the seat finished it short of
                                  # winning (a game that asks more than one of its winner); -1
         self.rows = {name: {"sample": [], "x": []} for name in REGIME_ROAD}
+        self.unread = 0          # mirrored games left out for having no reading at all
 
     def add_file(self, path):
         with open(path) as handle:
@@ -141,6 +142,12 @@ class Corpus:
         # A mirrored game is read as one set up as dealt, whatever its board: no fit reads a
         # mirror's setup, and its header does not hold one.
         mirrored = game.get("schema") == "civvis-odds-v1" and game.get("source") == "host-replay"
+        if mirrored and not game.get("samples"):
+            # A game of Civilization VI none of our seats sat in is recorded without its
+            # boards: the mirror has nothing to replay and the standings nothing to show. It
+            # is no game of the corpus, or every count of games would be padded with it.
+            self.unread += 1
+            return
         if mirrored:
             game = hosted(game)
         if game.get("schema") != "civvis-clock-v2":
