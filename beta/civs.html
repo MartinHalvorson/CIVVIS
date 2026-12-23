@@ -1192,8 +1192,8 @@
           The line through a column is the 95% interval of its win rate; one that fades out runs past the top of the chart. The sentence over a chart sets one end of it against the other, split at the same places under every filter (chosen on the Deity games to 22 December 2026), and says when the gap over par is inside its own 95% margin.
           A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.
           A tech counts on the turn it was first CIVVIS&#8217;s, the first board of the turn after it was researched. Its place in the order is among the techs that game researched, the first being 1 and techs of one turn sharing the middle of their places; the bar spans the middle half of the games and its mark is the median. Before the others is how often it came ahead of another tech the same game also researched, a tie counting half. Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it the games took it. Early is at its median place in the order or sooner: its place and not its turn, as a game that is fast has every tech at an early turn. Edge when early is how far above par the early games won, less how far the later ones did; the sentence over the table names a tech only when its edge is clear with every tech compared at once. A late tech is researched only in games that last, and those are its games.
-          A game&#8217;s par is the win rate of the games begun the same week with the same victories on: for a column, a belief or a religion those its chart counts, for a card those still being played on the same turns, for a tech those that had it and had, like the game, been invaded by its middle turn or not. (An attack brings the military techs forward: of the Deity games to 23 December 2026 that took Iron Working early, 55% had been invaded by then, and 9% of the rest.) A column&#8217;s par is the mean of its games&#8217;. CIVVIS won 1 of the 322 Deity games it began in the week of 9 November 2026 and 60 of 422 two weeks later: beside every game together, a card only the first had would look like one that loses.
-          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over par and orange when under, full at 15 points: a game that ends early never reaches a late card, so a late card is read against the games that reached its turns. Edge is the card&#8217;s win rate less its par, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it; the figure after it is its 95% margin, by the card&#8217;s games, and an edge smaller than its margin is grey. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
+          A game&#8217;s par is the win rate of the games begun the same week with the same victories on: for a column, a belief or a religion those its chart counts, for a card those it was on offer to on the same turns, for a tech those that had it and had, like the game, been invaded by its middle turn or not. (An attack brings the military techs forward: of the Deity games to 23 December 2026 that took Iron Working early, 55% had been invaded by then, and 9% of the rest.) A column&#8217;s par is the mean of its games&#8217;. CIVVIS won 1 of the 322 Deity games it began in the week of 9 November 2026 and 60 of 422 two weeks later: beside every game together, a card only the first had would look like one that loses.
+          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over par and orange when under, full at 15 points. A card is read against the games that could have slotted it, as only a game going well unlocks a late one: beside every game still being played, 19 cards at Deity looked clearly better than par to 23 December 2026, and beside the games that had them on offer, one. A game whose log does not say what was on offer (157 of Lv 5 and Lv 6, to 9 September 2026) is not in the table. Edge is the card&#8217;s win rate less its par, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it; the figure after it is its 95% margin, by the card&#8217;s games, and an edge smaller than its margin is grey. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck; the sentence over the table names only those clear with every card compared at once. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
           In self-play every seat is a CIVVIS AI agent and one in six wins, so a seat&#8217;s par is 16.7%; a self-play seat records its cities and whether it founded a religion, not its pantheon, beliefs, invasions, techs, policy cards or marks at turns 50 and 100, and its cities from 2026-11-20 on.
           A figure over fewer than ten games is faint.
           <span id="civ-left"></span>
@@ -1987,13 +1987,14 @@
         const gamesIn = (r) => (key === "any" || key === "edge" ? r.g : r.spans[key][0]);
         const valueOf = (r) => (key === "any" ? r.w / r.g : key === "edge" ? r.sure : r.spans[key][0] ? r.spans[key][1] / r.spans[key][0] : 0);
         const tier = (r) => (gamesIn(r) >= FEW ? 0 : gamesIn(r) > 0 ? 1 : 2);
-        rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a) || (key === "edge" && b.edge - a.edge) || b.g - a.g || a.name.localeCompare(b.name));
+        rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a) || (key === "edge" && b.edge / b.margin - a.edge / a.margin) || b.g - a.g || a.name.localeCompare(b.name));
         const q = filterState.cardQuery.trim().toLowerCase();
         const filtered = rows.filter((r) => (filterState.cardSlot === "all" || r.slot === filterState.cardSlot) && (!q || r.name.toLowerCase().includes(q)));
         const listed = everything.cards || q || filterState.cardSlot !== "all" ? filtered : filtered.filter((r) => r.g >= FEW);
         const by = key === "any" ? "win rate at any turn" : key === "edge" ? "the edge outside its margin" : "win rate in " + spanWords(key);
-        sub.textContent = "Edge: points above par, the win rate of the same week’s games with the same victories on. Grey could be luck. "
-          + plural(C.games, "game", "games") + ", best first by " + by + ".";
+        const answer = clearly(rows.filter((r) => r.g >= FEW), "", "No card", "card");
+        sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []), "Edge: points above par, the win rate of the games that could slot the card. Grey could be luck. "
+          + plural(C.games, "game", "games") + ", best first by " + by + ".");
         // The spans some game was still being played in: the rest are empty.
         const played = 1 + base.reduce((last, [g], s) => (g ? s : last), 0);
 
@@ -2086,7 +2087,7 @@
           const margin = (100 * r.margin).toFixed(1);
           const edge = el("td", "civ-heat-edge" + (r.sure > 0 ? " is-up" : r.sure < 0 ? " is-down" : " is-unsure"), points(r.edge));
           edge.append(el("small", "", "±" + margin));
-          tipOn(edge, points(r.edge) + " points, ±" + margin, r.name + ": against the games begun the same weeks with the same victories on, still being played on the same turns."
+          tipOn(edge, points(r.edge) + " points, ±" + margin, r.name + ": against the games begun the same weeks with the same victories on that could slot it on the same turns."
             + (r.sure ? "" : " Inside its margin, so it could be luck."));
           tr.append(name, any, edge);
           r.spans.slice(0, played).forEach(([g, w, par], s) => {
@@ -2153,21 +2154,20 @@
         const t = Math.sqrt(-2 * Math.log(0.025 / n));
         return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
       };
-      // The chart's answer: the techs whose place in the order clearly went
-      // with more wins or with fewer.
-      const techAnswer = (rows) => {
-        const told = rows.filter((r) => r.paid && r.ge >= FEW && r.gl >= FEW);
+      // A chart's answer: of `told`, each a name and its edge, those that
+      // clearly went with more wins or with fewer.
+      const clearly = (told, before, none, others) => {
         if (!told.length) return "";
         const out = clearOf(told.length) / 1.96;
-        const clear = told.filter((r) => Math.abs(r.paid.edge) > out * r.paid.margin).sort((a, b) => Math.abs(b.paid.edge) - Math.abs(a.paid.edge));
+        const clear = told.filter((r) => Math.abs(r.edge) > out * r.margin).sort((a, b) => Math.abs(b.edge) - Math.abs(a.edge));
         const named = (side) => {
           const names = side.map((r) => r.name), kept = names.length > 4 ? [...names.slice(0, 3), names.length - 3 + " more"] : names;
           return kept.length > 1 ? kept.slice(0, -1).join(", ") + " and " + kept[kept.length - 1] : kept[0];
         };
-        const more = clear.filter((r) => r.paid.edge > 0), fewer = clear.filter((r) => r.paid.edge < 0);
-        if (!clear.length) return "No tech’s place in the order clearly went with more wins or fewer.";
-        return "Taken early, " + [more.length ? named(more) + " went with more wins" : "", fewer.length ? named(fewer) + (more.length ? " with fewer" : " went with fewer wins") : ""].filter(Boolean).join(", and ")
-          + "; no other tech’s place clearly mattered.";
+        const more = clear.filter((r) => r.edge > 0), fewer = clear.filter((r) => r.edge < 0);
+        if (!clear.length) return none + " clearly went with more wins or fewer.";
+        return before + [more.length ? named(more) + " went with more wins" : "", fewer.length ? named(fewer) + (more.length ? " with fewer" : " went with fewer wins") : ""].filter(Boolean).join(", and ")
+          + "; no other " + others + " clearly mattered.";
       };
       const techsChart = () => {
         const box = document.getElementById("civ-techs");
@@ -2206,7 +2206,8 @@
         const tq = filterState.techQuery.trim().toLowerCase();
         const filtered = tq ? rows.filter((r) => r.name.toLowerCase().includes(tq)) : rows;
         const listed = everything.techs || tq ? filtered : filtered.slice(0, TOP_TECHS);
-        const answer = techAnswer(rows);
+        const answer = clearly(rows.filter((r) => r.paid && r.ge >= FEW && r.gl >= FEW).map((r) => ({ name: r.name, ...r.paid })),
+          "Taken early, ", "No tech’s place in the order", "tech’s place");
         sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []), plural(T.games, "game", "games") + " · "
           + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the clearest edge when early first, though one in twenty is coloured by luck" }[key]
           + ". The bar is the middle half of the games’ places in the order, the mark the median.");
