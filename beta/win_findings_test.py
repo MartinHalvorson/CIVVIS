@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""What Win Analytics says of its own charts, in a browser, on games made for it.
+
+Until 2026-12-22 the page drew how each side wins and when and left it to be
+worked out: that Lv 8 Deity wins by Science and CIVVIS by Diplomatic and
+Religious victories, thirteen turns sooner; that with both of those off
+CIVVIS had won 3 games of 229; and that self-play's tall columns are World
+Congress votes. The colours' one legend stood a screen above the charts.
+
+    python3 beta/win_findings_test.py
+"""
+
+from __future__ import annotations
+
+import pathlib
+import shutil
+import tempfile
+import unittest
+
+import research_page
+from pages_draw_test import browser, opened
+
+PAGE = (pathlib.Path(__file__).resolve().parent / "research.html").read_text(encoding="utf-8")
+VICTORIES = ["science", "culture", "diplomatic", "religious", "domination", "score"]
+
+
+def window(rival: dict, civvis: dict) -> dict:
+    """A window of games: for each side, each victory's games by their turn."""
+    victories = {}
+    for name in VICTORIES:
+        turns, won = [0] * 250, [0] * 250
+        for turn, games in civvis.get(name, {}).items():
+            won[turn - 1] += games
+            turns[turn - 1] += games
+        for turn, games in rival.get(name, {}).items():
+            turns[turn - 1] += games
+        victories[name] = {"games": sum(turns), "won": sum(won), "median": None, "turns": turns}
+        if any(won):
+            victories[name]["won_turns"] = won
+    return {"from": "2026-12-01", "to": "2026-12-16", "games": sum(v["games"] for v in victories.values()), "victories": victories}
+
+
+def votes(on: int, between: int) -> dict:
+    """Self-play whose Diplomatic victories land on three votes, and between."""
+    return window({}, {"science": {210: 500}, "diplomatic": {162: on, 182: on, 202: on, 170: between, 175: between, 191: between}})
+
+
+AI = {"science": {186: 80}, "culture": {168: 20}}
+RECORD = {
+    "turns": 250, "victories": VICTORIES, "level": 8, "self_play_taken": "2026-12-22",
+    "self_play": {"name": "CIVVIS self-play", "windows": {
+        # All five, or the page leaves out the buttons of those it lacks.
+        "1": votes(80, 20), "3": votes(80, 20), "7": votes(80, 20), "30": votes(40, 60), "all": votes(80, 20)}},
+    "levels": {
+        "8": {"name": "CIVVIS vs Lv 8 Deity AI", "windows": {
+            "7": window({"science": {190: 30}}, {"religious": {160: 9}}),
+            "30": window(AI, {"diplomatic": {172: 12}, "religious": {165: 6}, "science": {190: 2}}),
+            # The same turn either way, so there is no sooner to say.
+            "all": window(AI, {"science": {186: 12}, "religious": {186: 12}, "diplomatic": {186: 12}})}},
+        "4": {"name": "CIVVIS vs Lv 4 Prince AI", "windows": {
+            "7": window({"culture": {196: 1}}, {"science": {200: 3}}),
+            "30": window({"culture": {196: 1}}, {"science": {200: 30}}),
+            "all": window({}, {"science": {200: 30}})}},
+    },
+    "tournament_rates": {"to": "2026-12-16 12:24Z", "days": [2, 7, 30, None], "games": 229, "mods_since": 0, "tables": {
+        "religion_off": {"games": 229, "levels": [{"level": 8, "windows": [
+            {"days": 2, "games": 8, "wins": 1}, {"days": 7, "games": 29, "wins": 1},
+            {"days": 30, "games": 229, "wins": 3}, {"days": None, "games": 229, "wins": 3}]}]}}},
+}
+
+#: What the page says for each level and window of the games against the AI.
+SAID = {
+    (8, "30"): "The Deity AI wins by Science (80%). CIVVIS wins by Diplomatic (60%) and Religious (30%), typically 14 turns sooner. "
+               "With both switched off, it won 3 of 229 tournament games.",
+    (8, "7"): "The Deity AI wins by Science (100%). CIVVIS won only 9 games: too few to say how.",
+    (8, "all"): "The Deity AI wins by Science (80%). CIVVIS wins by Science (33%), Diplomatic (33%) and Religious (33%).",
+    (4, "30"): "CIVVIS wins by Science (100%). The Prince AI won only 1 game: too few to say how.",
+    (4, "all"): "CIVVIS wins by Science (100%). The Prince AI won none.",
+    (4, "7"): None,
+}
+
+
+class Findings(unittest.TestCase):
+    def setUp(self):
+        stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-win-findings-"))
+        self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
+        page = stage / "index.html"
+        page.write_text(research_page.fill(PAGE, RECORD), encoding="utf-8")
+        self.dev = browser(self)
+        self.address = page.as_uri()
+        opened(self.dev, self.address, 1280)
+
+    def said(self, chart: str) -> str | None:
+        return self.dev.evaluate(f'(() => {{ const say = document.getElementById("res-say-{chart}"); return say.offsetHeight ? say.textContent.trim() : null; }})()')
+
+    def press(self, group: str, window_: str) -> None:
+        self.dev.evaluate(f"document.querySelector('#res-window-{group} [data-window=\"{window_}\"]').click()")
+
+    def test_each_side_s_ways_to_win_are_said_for_the_level_and_window_chosen(self):
+        for (level, window_), wanted in SAID.items():
+            with self.subTest(level=level, window=window_):
+                self.dev.evaluate(f"(() => {{ const at = document.getElementById('res-level'); at.value = {level}; at.dispatchEvent(new Event('input')); }})()")
+                self.press("ai", window_)
+                self.assertEqual(self.said("ai"), wanted)
+        self.assertEqual(self.dev.console, [])
+
+    def test_the_votes_are_said_only_where_the_columns_are_the_votes(self):
+        self.assertEqual(self.said("self_play"), "The green spikes are World Congress votes. 80% of Diplomatic victories land on turns 162, 182 and 202.")
+        # Three turns that are no votes apart are the tallest here.
+        self.press("self_play", "30")
+        self.assertIsNone(self.said("self_play"))
+        self.press("self_play", "7")
+        press = "document.querySelector('#res-legend [data-victory=\"%s\"]').click()"
+        self.dev.evaluate(press % "science")
+        self.assertIsNone(self.said("self_play"))
+        self.dev.evaluate(press % "diplomatic")
+        self.assertIsNotNone(self.said("self_play"))
+
+    def test_nothing_runs_past_the_narrowest_phone(self):
+        # At 320 px the five windows' buttons took the page 17 px past it. A
+        # phone's scrollbar takes no room, so this is one width on every
+        # computer.
+        for width in (300, 320, 360):
+            self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 2, "mobile": True})
+            seen, past = self.dev.evaluate("""(async () => {
+                for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+                const edge = document.documentElement.clientWidth;
+                return [edge, [...document.querySelectorAll("#res-record *")].filter((one) => one.getBoundingClientRect().right > edge + 1)
+                    .map((one) => (one.id || one.getAttribute("class") || one.tagName) + " " + one.textContent.trim().slice(0, 40))];
+            })()""")
+            self.assertEqual((seen, past), (width, []))
+        self.assertEqual(self.dev.evaluate("""[...document.querySelectorAll("#res-window-self_play button")].filter((one) => one.offsetWidth).length"""), 5)
+
+    def test_each_chart_carries_the_key_to_its_own_colours(self):
+        keys = """[...document.querySelectorAll("[data-mix]")].map((key) => key.offsetHeight
+            ? [...key.children].map((one) => one.textContent + (getComputedStyle(one.firstChild).backgroundColor === "rgba(0, 0, 0, 0)" ? " no colour" : "")) : null)"""
+        # Every game, then the AI's wins, then CIVVIS's: shares of their own.
+        self.assertEqual(self.dev.evaluate(keys), [
+            ["Science68%", "Culture17%", "Diplomatic10%", "Religious5.0%"],
+            ["Science80%", "Culture20%"],
+            ["Science10%", "Diplomatic60%", "Religious30%"]])
+        self.assertEqual(self.dev.evaluate('document.getElementById("res-legend").innerText.split(/\\s+/).join(" ")'),
+                         "Science 63% Culture 0% Diplomatic 38% Religious 0% Domination 0% Score 0%")
+        # With one victory picked out its share stands by the title instead.
+        self.dev.evaluate("document.querySelector('#res-legend [data-victory=\"science\"]').click()")
+        self.assertEqual(self.dev.evaluate(keys), [None, None, None])
+
+
+if __name__ == "__main__":
+    unittest.main()

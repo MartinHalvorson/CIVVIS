@@ -1062,6 +1062,25 @@ def _num(x: float) -> float | int:
     return int(x) if float(x).is_integer() else x
 
 
+def cohort(table: str | None, day: str) -> tuple[str | None, str]:
+    """The games one is fairly read against: those with the same victories on
+    (`research_page.rate_table`), begun the same week, by its Monday.
+
+    ⭐ WHY (2026-12-22). CIVVIS won 1 of the 322 Deity games it began in the
+    week of 9 November and 60 of 422 a fortnight later, and with the
+    Religious victory off it wins one in sixty. Against every game together,
+    a card it slotted only in the early weeks read as a card that loses:
+    Gunboat Diplomacy stood at -5.3 points, outside its margin, and is at
+    -0.1 against its own weeks' games. So read, 20 of Deity's 88 cards and
+    15 of its 77 techs moved into their margin or out of it."""
+    began = datetime.date.fromisoformat(day)
+    return table, (began - datetime.timedelta(days=began.weekday())).isoformat()
+
+
+def _par(tally: list[int]) -> float:
+    return tally[1] / tally[0]
+
+
 def card_table(games: list[dict], cards: list[str]) -> dict:
     """The chart of cards over `games` (each `{"won", "first", "last",
     "policies"}`): per span of `CARD_SPAN` turns, the games still being
@@ -1070,9 +1089,14 @@ def card_table(games: list[dict], cards: list[str]) -> dict:
     place in `cards`, the games that ever slotted it and the wins among them,
     the first span it was in play in, then from that span on the games it
     was in play in during each span and the wins among them, the spans after
-    its last left out."""
+    its last left out. `pars` has a row for each of those: from the same span
+    on, the card's par in thousandths, the win rate its games would have had
+    if each had won as often as the games of its `cohort` still being played
+    in that span."""
     base = [0] * (2 * CARD_SPANS)
+    alive: dict[tuple, list[int]] = {}
     tallies: dict[str, list[int]] = {}
+    expected: dict[str, list[float]] = {}
     wins = 0
     def span(turn: int) -> int:
         return min(CARD_SPANS - 1, max(0, (turn - 1) // CARD_SPAN))
@@ -1083,14 +1107,23 @@ def card_table(games: list[dict], cards: list[str]) -> dict:
         for s in range(span(game["first"]), span(game["last"]) + 1):
             base[2 * s] += 1
             base[2 * s + 1] += won
+            tally = alive.setdefault((s, game.get("cohort")), [0, 0])
+            tally[0] += 1
+            tally[1] += won
+    for game in games:
+        won = int(game["won"])
         for card, runs in game["policies"].items():
             spans = {s for a, b in runs for s in range(span(a), span(b) + 1)}
             tally = tallies.setdefault(card, [0, 0] + [0] * (2 * CARD_SPANS))
             tally[0] += 1
             tally[1] += won
+            pars = expected.setdefault(card, [0.0] * CARD_SPANS)
             for s in spans:
                 tally[2 + 2 * s] += 1
                 tally[3 + 2 * s] += won
+                # A board outside the turns the game is said to have run is
+                # read against the game itself, which says nothing of it.
+                pars[s] += _par(alive.get((s, game.get("cohort"))) or [1, won])
     rows = []
     for card, tally in tallies.items():
         if tally[0] < CARD_GAMES:
@@ -1100,9 +1133,11 @@ def card_table(games: list[dict], cards: list[str]) -> dict:
         start = 0
         while 2 + 2 * start < len(tally) and not tally[2 + 2 * start]:
             start += 1
-        rows.append([cards.index(card), tally[0], tally[1], start, *tally[2 + 2 * start:]])
-    rows.sort(key=lambda row: (-row[2] / row[1], -row[1], row[0]))
-    return {"games": len(games), "wins": wins, "base": base, "rows": rows}
+        held = tally[2 + 2 * start:]
+        pars = [round(1000 * expected[card][start + i] / g) if g else 0 for i, g in enumerate(held[::2])]
+        rows.append(([cards.index(card), tally[0], tally[1], start, *held], pars))
+    rows.sort(key=lambda item: (-item[0][2] / item[0][1], -item[0][1], item[0][0]))
+    return {"games": len(games), "wins": wins, "base": base, "rows": [row for row, _ in rows], "pars": [pars for _, pars in rows]}
 
 
 def tech_table(games: list[dict], techs: list[str]) -> dict:
@@ -1113,14 +1148,17 @@ def tech_table(games: list[dict], techs: list[str]) -> dict:
     percentile of its place in the game's order (first is 1, techs of one
     turn sharing the middle of their places), to the half; how often it
     came before another tech that game also had, in thousandths (a tie a
-    half); and the games that had it by its middle turn, the wins among
-    them, the games that had it later and the wins among those. Its place
+    half); the games that had it by its middle turn, the wins among
+    them, the games that had it later and the wins among those; and the par
+    of the first and of the second in thousandths, a game's being the win
+    rate of the games of its `cohort` that had the tech. Its place
     in the tree is the same in every table, so the record holds it once
     (`tree_places`)."""
     turns: dict[str, list[int]] = {}
     places: dict[str, list[float]] = {}
     before: dict[str, list[float]] = {}
-    won_by: dict[str, list[tuple[int, int]]] = {}
+    won_by: dict[str, list[tuple[int, int, tuple | None]]] = {}
+    peers: dict[tuple, list[int]] = {}
     for game in games:
         won = int(game["won"])
         held = sorted(game["techs"].items(), key=lambda item: item[1])
@@ -1138,20 +1176,24 @@ def tech_table(games: list[dict], techs: list[str]) -> dict:
                     tally = before.setdefault(tech, [0.0, 0])
                     tally[0] += (n - end) + 0.5 * (end - at - 1)
                     tally[1] += n - 1
-                won_by.setdefault(tech, []).append((turn, won))
+                won_by.setdefault(tech, []).append((turn, won, game.get("cohort")))
+                tally = peers.setdefault((tech, game.get("cohort")), [0, 0])
+                tally[0] += 1
+                tally[1] += won
             at = end
     rows = []
     for tech, seen in turns.items():
         t50 = _quartiles(seen)[1]
         o25, o50, o75 = (round(2 * o) / 2 for o in _quartiles(places[tech]))
         b = before.get(tech, [0.0, 0])
-        early = [won for turn, won in won_by[tech] if turn <= t50]
-        late = [won for turn, won in won_by[tech] if turn > t50]
+        early = [(won, _par(peers[tech, of])) for turn, won, of in won_by[tech] if turn <= t50]
+        late = [(won, _par(peers[tech, of])) for turn, won, of in won_by[tech] if turn > t50]
         rows.append([
-            techs.index(tech), len(seen), sum(won for _, won in won_by[tech]),
+            techs.index(tech), len(seen), sum(won for _, won, _ in won_by[tech]),
             round(t50), _num(o25), _num(o50), _num(o75),
             round(1000 * b[0] / b[1]) if b[1] else 500,
-            len(early), sum(early), len(late), sum(late),
+            len(early), sum(won for won, _ in early), len(late), sum(won for won, _ in late),
+            *(round(1000 * sum(par for _, par in side) / len(side)) if side else 0 for side in (early, late)),
         ])
     rows.sort(key=lambda row: (row[5], row[3], row[0]))
     return {"games": len(games), "wins": sum(int(g["won"]) for g in games), "rows": rows}
@@ -1177,14 +1219,14 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
                 file=sys.stderr,
             )
         known.update(read_policy_techs(source, unread[:POLICY_TECH_READ_AT_PUBLISH]))
-    tags_needed = sorted({tag for game in games for tag in game[1] if game[0] in known})
+    tags_needed = sorted({tag for game in games for tag in game[1]})
     meta = research_page.summaries(
         source,
         tags_needed,
-        lambda summary: (research_page.diplomatic(summary), bool(summary.get("rival_mods"))),
+        lambda summary: (research_page.diplomatic(summary), bool(summary.get("rival_mods")), research_page.rate_table(summary)),
     )
-    switched = {tag: on for tag, (on, _) in meta.items() if on is not None}
-    modded_tags = {tag for tag, (_, modded) in meta.items() if modded}
+    switched = {tag: on for tag, (on, _, _) in meta.items() if on is not None}
+    modded_tags = {tag for tag, (_, modded, _) in meta.items() if modded}
     tree = tree_places(source)
     by_level: dict[int, list[dict]] = {}
     finished: dict[str, int] = {}
@@ -1196,7 +1238,8 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
         if not found or not day:
             continue
         on = next((switched[tag] for tag in tags if tag in switched), None)
-        by_level.setdefault(level, []).append({"won": won, "day": day, "diplo": on, **found})
+        table = next((meta[tag][2] for tag in tags if tag in meta and meta[tag][2]), None)
+        by_level.setdefault(level, []).append({"won": won, "day": day, "diplo": on, "cohort": cohort(table, day), **found})
     if not by_level:
         return None
     techs = sorted({tech for level in by_level.values() for game in level for tech in game["techs"]}, key=lambda t: (tree.get(t, 999), t))
@@ -1247,6 +1290,27 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
     }
 
 
+def level_pars(settled: dict[tuple[int, int], list[int]]) -> dict[int, dict]:
+    """The capital's founding turns, 1 through 5, each with its `games` and
+    `wins` over every level and its `par`: the win rate those games would have
+    had if each had won as often as all the counted games at its own level.
+    The levels are not dealt evenly to the turns, and a Prince game is won
+    several times as often as a Deity one, so a turn's rate alone says as much
+    of which levels it was played at as of the turn. `None` with no game."""
+    levels: dict[int, list[int]] = {}
+    for (_, level), (games, wins) in settled.items():
+        tally = levels.setdefault(level, [0, 0])
+        tally[0] += games
+        tally[1] += wins
+    out = {}
+    for turn in CAPITAL_TURNS:
+        held = {level: tally for (at, level), tally in settled.items() if at == turn}
+        games = sum(tally[0] for tally in held.values())
+        expected = sum(tally[0] * levels[level][1] / levels[level][0] for level, tally in held.items())
+        out[turn] = {"games": games, "wins": sum(tally[1] for tally in held.values()), "par": round(expected / games, 4) if games else None}
+    return out
+
+
 def game_rows(
     source: pathlib.Path, rows: list[dict], held: dict[str, dict], invaded: dict[str, int] | None = None
 ) -> dict | None:
@@ -1268,7 +1332,8 @@ def game_rows(
     level, those without a reading among them. `capital_settlement` pools
     recorded capital foundings on turns 1 through 5 across these levels,
     with one observation per finished game whose opening run records
-    Online speed."""
+    Online speed, and beside each turn's games and wins its `par`
+    (`level_pars`)."""
     games = finished_games(rows)
     if not games:
         return None
@@ -1306,7 +1371,7 @@ def game_rows(
 
     counted = []
     finished: dict[str, int] = {}
-    capital_settlement = {turn: {"games": 0, "wins": 0} for turn in CAPITAL_TURNS}
+    settled: dict[tuple[int, int], list[int]] = {}
     for key, tags, won, day, level in games:
         reached = marks.get(key) or {}
         # ⭐ Only games against Firaxis' own AI (2026-12-08). T12 plays our
@@ -1326,10 +1391,22 @@ def game_rows(
             continue
         cities = found.get("cities") or []
         turn = capital_turns.get(key)
-        if turn is not None and tags and opening_speeds.get(tags[0], (None, None))[0] == "GAMESPEED_ONLINE":
-            tally = capital_settlement[turn]
-            tally["games"] += 1
-            tally["wins"] += int(won)
+        opening_speed, opening_max_turns = opening_speeds.get(tags[0], (None, None)) if tags else (None, None)
+        if (
+            turn is not None
+            and opening_speed == "GAMESPEED_ONLINE"
+            and (
+                opening_max_turns is None
+                or (
+                    isinstance(opening_max_turns, int)
+                    and not isinstance(opening_max_turns, bool)
+                    and opening_max_turns >= research_page.TURNS
+                )
+            )
+        ):
+            tally = settled.setdefault((turn, level), [0, 0])
+            tally[0] += 1
+            tally[1] += int(won)
         religion = found.get("religion") or {}
         on = next((switched[tag] for tag in tags if tag in switched), None)
         counted.append((day, tags, [
@@ -1367,7 +1444,7 @@ def game_rows(
         "blocks": dealt(source, played, out[-1][3] - DEALT_DAYS, [row[3] for row in out]),
         "rows": out,
         "finished": finished,
-        "capital_settlement": capital_settlement,
+        "capital_settlement": level_pars(settled),
         "level": OPENING_LEVEL,
         "targets": TARGET_NAMES,
     }
@@ -1832,6 +1909,34 @@ def packed(data: dict | None, page: str) -> dict | None:
     return {**data, "games": {**games, "rows": text}}
 
 
+#: The file beside the page that holds every table of cards and techs, and
+#: what in a page's source says that it asks for one.
+REST = "tables.json"
+ASKS_FOR_THE_REST = "PT.rest"
+
+
+def split(data: dict | None, page: str) -> tuple[dict | None, dict | None]:
+    """The record for the page's slot, and what goes in the file beside it.
+
+    ⭐ WHY (2026-12-22). The page weighed 149 KB of gzip, 86 of them the
+    tables of cards and techs for the levels, switches and windows of days it
+    does not open on, read by a visitor who presses a filter and sent to all.
+    The slot keeps the table the page opens on. The file is the whole of
+    `policy_tech` and not the tables alone, because a table names a card by
+    its place in the list, and a page can be older than the file it asks for.
+
+    A page that asks for no file keeps everything, and so does a record
+    without the table the page would open on."""
+    whole = (data or {}).get("policy_tech")
+    if not data or not whole or ASKS_FOR_THE_REST not in page:
+        return data, None
+    opens = f"{(data.get('games') or {}).get('level')}/any/all"
+    table = whole["tables"].get(opens)
+    if not table or "same" in table:
+        return data, None
+    return {**data, "policy_tech": {**whole, "tables": {opens: table}, "rest": REST}}, whole
+
+
 def fill(page: str, data: dict | None) -> str | None:
     """The page with its slot filled, or `None` when it has no slot."""
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
@@ -1920,11 +2025,13 @@ def main(argv: list[str]) -> int:
                 pass
     else:
         raw_data = record(pathlib.Path(argv[1]), cards_and_techs=want_cards)
-    data = packed(for_page(raw_data, text), text)
+    data, rest = split(packed(for_page(raw_data, text), text), text)
     filled = fill(text, data)
     if filled is None:
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
         return 0
+    if rest is not None:
+        (page.parent / REST).write_text(json.dumps(rest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     page.write_text(filled, encoding="utf-8")
     if data is None:
         print(f"civs_page: no figures to write into {page}", file=sys.stderr)

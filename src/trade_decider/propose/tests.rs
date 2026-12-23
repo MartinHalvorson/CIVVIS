@@ -284,6 +284,29 @@ fn an_offer_turned_down_comes_back_higher() {
 }
 
 #[test]
+fn a_strategic_sale_must_fit_our_side_of_this_partners_trade_screen() {
+    let seller = canada();
+    let mut buyer = seen(CANADA_T32, 1);
+    let sells_horses = |rival: &StateRival| {
+        candidates(&seller, rival, &History::default())
+            .iter()
+            .any(|terms| terms.give == [strategic("RESOURCE_HORSES", STRATEGIC_LOT)])
+    };
+    // Older boards supply no catalogue. The seat can still make its usual offer.
+    buyer.our_tradeable_resources = None;
+    assert!(sells_horses(&buyer));
+    // An empty catalogue and a column with only a luxury are both known limits.
+    buyer.our_tradeable_resources = Some(BTreeMap::new());
+    assert!(!sells_horses(&buyer));
+    buyer.our_tradeable_resources = Some(BTreeMap::from([("RESOURCE_HONEY".into(), 1)]));
+    assert!(!sells_horses(&buyer));
+    for (limit, allowed) in [(STRATEGIC_LOT - 1, false), (STRATEGIC_LOT, true)] {
+        buyer.our_tradeable_resources = Some(BTreeMap::from([("RESOURCE_HORSES".into(), limit)]));
+        assert_eq!(sells_horses(&buyer), allowed);
+    }
+}
+
+#[test]
 fn canada_sells_its_spare_horses_and_the_two_seats_settle_by_counter() {
     // Canada's 12 Horses rise 2 a turn toward the cap: 10 cost it nothing.
     // It asks the Ottomans 40 Gold, in what its board says they hold

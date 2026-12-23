@@ -998,6 +998,31 @@ class FreshnessTests(unittest.TestCase):
                 self.assertTrue(collab.fetch_ledger_without_logs(clone))
             self.assertEqual(self.missing(clone, tip), {log, summary})
             self.assertEqual(collab.ledger_small_files_missing(clone, "refs/remotes/origin/ledger"), [summary])
+            # What the clone holds is listed once and the difference taken,
+            # not asked a name at a time (2026-12-22: git looked through
+            # 1,829 packs again after each of 2,333 misses, 9.5 s a scan).
+            asked = []
+            real = collab.subprocess.run
+
+            def listening(argv, *args, **kwargs):
+                asked.append(tuple(argv))
+                return real(argv, *args, **kwargs)
+
+            with mock.patch.object(collab.subprocess, "run", listening):
+                self.assertEqual(collab.ledger_small_files_missing(clone, "refs/remotes/origin/ledger"), [summary])
+            listings = [argv for argv in asked if "cat-file" in argv]
+            self.assertEqual(len(listings), 1)
+            self.assertIn("--batch-all-objects", listings[0])
+
+            # A listing that fails calls nothing missing.
+            def failing(argv, *args, **kwargs):
+                done = real(argv, *args, **kwargs)
+                if "cat-file" in argv:
+                    done.returncode = 1
+                return done
+
+            with mock.patch.object(collab.subprocess, "run", failing):
+                self.assertEqual(collab.ledger_small_files_missing(clone, "refs/remotes/origin/ledger"), [])
             # Within it: the summary comes, the log never does.
             self.assertTrue(collab.fetch_ledger_without_logs(clone))
             self.assertEqual(self.missing(clone, tip), {log})

@@ -756,7 +756,7 @@ class Drawn(unittest.TestCase):
                                   "than Deity’s. The game has no such level: CIVVIS hands them to an AI. None is rated yet")
         self.assertEqual(said[10], "Lv 9\nScale of cheating 5: 5 steps of the bonuses Civilization VI hands its own AI, one more "
                                   "than Deity’s. The game has no such level: CIVVIS hands them to an AI. None is rated yet")
-        self.assertEqual(said[11], "Mods of Civilization VI’s AI: none is rated yet")
+        self.assertEqual(said[11], "Mods of Civilization VI’s AI: rated on Home and Tournaments")
         self.assertEqual(drawn["cells"][11][2][:39], "AI mods rated on Home and Tournaments:\n")
         self.assertIn("RHAI v3.2.8", drawn["cells"][11][2])
         self.assertIn("RHAI v5.222 Beta", drawn["cells"][11][2])
@@ -833,11 +833,12 @@ class Drawn(unittest.TestCase):
       const rows = [...block.querySelectorAll('tbody tr')];
       return {hidden: block.hidden || block.closest('section').hidden, title: document.querySelector('[data-fair-title]').textContent,
         scale: document.querySelector('[data-fair-scale]').textContent, sub: block.querySelector('[data-fair-sub]').textContent,
+        key: [...block.querySelectorAll('[data-fair-key] li')].map(item => item.textContent),
         play: [...block.querySelectorAll('[data-fair-play]')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.fairPlay),
         checks: [...block.querySelectorAll('[data-fair-check]')].map(c => [c.dataset.fairCheck, c.checked]),
         cheat: !block.querySelector('thead [data-fair-cheat]').hidden,
         stars: rows.map(row => row.querySelector('td.is-cheat').getAttribute('aria-label')),
-        heads: [...block.querySelectorAll('thead th')].map(th => (th.querySelector('b') || th).textContent.trim()),
+        heads: [...block.querySelectorAll('thead tr:last-child th')].map(th => (th.querySelector('b') || th).textContent.trim()),
         headTitles: [...block.querySelectorAll('thead [data-fair-col] button')].map(b => b.title),
         sorted: [...block.querySelectorAll('thead [aria-sort]')].map(h => h.dataset.fairCol),
         empty: !block.querySelector('[data-fair-empty]').hidden,
@@ -887,7 +888,8 @@ class Drawn(unittest.TestCase):
         home = PAGES["home"]
         section = cut(home, '<section class="res-block home-elo" id="elo"', "</section>")
         self.assertEqual(re.findall(r'data-fair-col="(\w+)"', section), list(elo_page.SCOREBOARD))
-        self.assertEqual(re.findall(r"<button type=\"button\"><b>([^<]+)</b><small>([^<]+)</small>", section),
+        self.assertEqual([(re.sub(r"<[^>]+>", "", name), when) for name, when in
+                          re.findall(r"<button type=\"button\"><b[^>]*>(.*?)</b><small>([^<]+)</small>", section)],
                          [("6P Continents", "All victories · often Diplomatic"), ("6P Continents · No Diplo", "often Religious"),
                           ("6P Continents · No Diplo or Religion", "often Science or Culture"),
                           ("2P Pangaea Duel", "Domination or Score only")])
@@ -979,11 +981,13 @@ class Drawn(unittest.TestCase):
         self.assertIn('? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"', FAIR_SCRIPT)
         self.assertIn("no official game leads to Lv 4 Prince yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
-        self.assertEqual(read["sub"], "From official games in Civilization VI against the Firaxis AI alone, single player and hot seat (270 in "
-                                      "the last 30 days), no self-play. Lv 4 Prince is 1000 on every scale, and every other figure is measured "
-                                      "from it. ± is the 95% margin of error, white where it is over 200, a figure still uncertain; a dash "
-                                      "is a player not rated there yet. A star on the Scale of Cheating is a step of the AI bonuses a player "
-                                      "is given: none at Prince, ★★★★ at Deity.")
+        # The mods' games are among them, and it says so.
+        self.assertEqual(read["sub"], "Lv 4 Prince is 1000 in every column. Rated from 270 games in Civilization VI over the last 30 days, "
+                                      "against the Firaxis AI and AI mods.")
+        # Under the table, the marks that are on it and no other: no figure
+        # is a bound yet, and no player listed has a star.
+        margin, unrated = "± 95% margin of error, white over 200", "– not rated there"
+        self.assertEqual(read["key"], [margin, unrated])
         self.assertFalse(read["page_wide"])
         # Include centaur games checked: the centaur joins, named for Dev,
         # the Online turn of the handover and HolyRoller, and nobody else's
@@ -1000,6 +1004,7 @@ class Drawn(unittest.TestCase):
         self.assertIn("Centaur: a person opens, a CIVVIS AI strategy closes the game out", centaurs["titles"][1][1])
         self.assertIn("Dev to turn 54 (counted at Online speed), then HolyRoller", centaurs["titles"][1][1])
         self.assertIn("never beaten there, so at least this", centaurs["titles"][1][4])
+        self.assertEqual(centaurs["key"], [margin, "≥ unbeaten there, so at least this", unrated])
         # Its margin, ±290, is over 200 as well: white.
         self.assertEqual([at for at, wide in enumerate(centaurs["wide"][1]) if wide], [4])
         # The centaurs alone, with the scale's two unchecked.
@@ -1025,6 +1030,7 @@ class Drawn(unittest.TestCase):
         # "(none)".
         self.assertEqual(both["stars"][:5], ["2", "4", "0", "0", "4"])
         self.assertEqual([row[3] for row in both["rows"]], ["★" * int(said) or none for said in both["stars"]])
+        self.assertEqual(both["key"][-1], "★ one step of AI bonuses; the Firaxis AI has ★★★★ at Deity")
         self.assertEqual(len(both["rows"]), 7 + 4 + 1 + 5 + 5 + 4)
         self.assertIn("Scale of Cheating 2: plays with 2 steps of the AI bonuses Civilization VI hands its own AI over Prince",
                       both["titles"][0][1])
@@ -1126,14 +1132,11 @@ class Drawn(unittest.TestCase):
             "6P Continents, Diplomatic and Religious victories off: CIVVIS self-play, 480 simulator tables of 6 players, read at the "
             "6P Continents, Diplomatic victory off fit, the nearest one played. Rank by this column",
             "2P Pangaea duel, Domination or Score only: no CIVVIS self-play fit yet"])
-        self.assertEqual(read["sub"], "From CIVVIS self-play in the simulator alone (960 tables), no game in Civilization VI. Only the "
-                                      "strategies that can also be tested in Civilization VI are listed. Each Firaxis AI "
-                                      "level is the simulator’s stand-in for it, our agent with that level’s handicap; Lv 4 Prince’s is 1000 "
-                                      "on every scale, and every other figure is measured from it. 6P Continents · No Diplo or Religion is "
-                                      "read at the 6P Continents, Diplomatic victory off fit, the nearest one played. ± is the 95% margin of "
-                                      "error, white where it is over 200, a figure still uncertain; a dash is a player not rated there yet. "
-                                      "A star on the Scale of Cheating is a step of the AI bonuses a player is given: none at Prince, ★★★★ at "
-                                      "Deity.")
+        self.assertEqual(read["sub"], "Lv 4 Prince is 1000 in every column. Rated from 960 CIVVIS self-play tables in the simulator, where our "
+                                      "agent with a level’s handicap stands in for the Firaxis AI. Only the strategies Civilization VI can test "
+                                      "are listed. 6P Continents · No Diplo or Religion is read from the nearest kind played: 6P Continents, "
+                                      "Diplomatic victory off.")
+        self.assertEqual(read["key"], ["± 95% margin of error, white over 200", "– not rated there"])
         # The checks keep working in self-play: Cheating lists the levels
         # over Prince, none with a stand-in at these setups, and the title
         # swaps.
@@ -1172,14 +1175,37 @@ class Drawn(unittest.TestCase):
                          (["self"], ["continents6"], ["is-agent", "1", "HolyRoller Religion", self.NONE, "1920 ±30"]))
         self.assertEqual(self.dev.console, [])
 
-    def test_home_s_scoreboard_keeps_the_players_names_while_its_columns_scroll_on_a_narrow_screen(self):
-        self.scored(width=500)
-        read = self.dev.evaluate("""(() => { const block = document.querySelector('.fair-elo');
-          const scroll = block.querySelector('.fair-elo-scroll'); scroll.scrollLeft = 400;
-          const name = block.querySelector('tbody td.is-ident').getBoundingClientRect(), box = scroll.getBoundingClientRect();
-          return {wide: document.documentElement.scrollWidth > innerWidth, scrolls: scroll.scrollWidth > scroll.clientWidth,
-            moved: scroll.scrollLeft > 0, name: Math.round(name.left - box.left)}; })()""")
-        self.assertEqual(read, {"wide": False, "scrolls": True, "moved": True, "name": 0})
+    def test_every_rating_is_in_sight_on_a_phone(self):
+        # Until 2026-12-22 a phone showed the players' names and "(none)",
+        # and every rating was off its right edge, to be scrolled to.
+        shown = """(() => { const block = document.querySelector('.fair-elo'), pane = block.querySelector('.fair-elo-scroll').getBoundingClientRect();
+          const seen = node => { const r = node.getBoundingClientRect(); return r.width > 0 && r.left >= pane.left - 1 && r.right <= pane.right + 1; };
+          const word = head => { const b = head.querySelector('b'); const before = getComputedStyle(b, '::before').content;
+            return (before === 'none' ? '' : before.replace(/"/g, '')) + b.innerText; };
+          return {figures: [...block.querySelectorAll('tbody td.is-value, tbody td.is-none')].every(seen), names: [...block.querySelectorAll('.fair-elo-name')].every(seen),
+            heads: [...block.querySelectorAll('thead [data-fair-col]')].map(word), kinds: (row => row.offsetHeight ? row.innerText.trim() : '')(block.querySelector('.fair-elo-kinds')),
+            cheat: [...block.querySelectorAll('.is-cheat')].some(seen),
+            stars: [...block.querySelectorAll('tbody td.is-ident small')].map(note => [note.closest('tr').dataset.cheat, getComputedStyle(note, '::after').content]),
+            heights: [...new Set([...block.querySelectorAll('tbody tr')].map(row => Math.round(row.getBoundingClientRect().height)))],
+            rows: block.querySelectorAll('tbody tr').length}; })()"""
+        self.scored(width=390)
+        phone = self.dev.evaluate(shown)
+        self.assertEqual((phone["figures"], phone["names"], phone["rows"]), (True, True, 7), phone)
+        # The three kinds on Continents have that name once, over them.
+        self.assertEqual((phone["kinds"], phone["heads"]), ("6P Continents", ["All victories", "No Diplo", "No Diplo or Religion", "2P Pangaea Duel"]))
+        # A player's stars follow its note, in place of a column of them.
+        self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
+        both = self.dev.evaluate(shown)
+        self.assertEqual((both["figures"], both["cheat"]), (True, False))
+        self.assertIn(["4", '" ★★★★"'], [[cheat, said.replace('" " "', '" ')] for cheat, said in both["stars"]])
+        self.assertTrue(all((said == "none") == (cheat == "0") for cheat, said in both["stars"]), both["stars"])
+        # With the room, as it was: the column of stars, the names in full,
+        # and no name broken over two lines.
+        self.scored(width=1280)
+        wide = self.dev.evaluate(shown)
+        self.assertEqual((wide["cheat"], wide["kinds"], wide["heights"]), (True, "", [32]), wide)
+        self.assertEqual(wide["heads"], ["6P Continents", "6P Continents · No Diplo", "6P Continents · No Diplo or Religion", "2P Pangaea Duel"])
+        self.assertTrue(all(said == "none" for _, said in wide["stars"]))
         self.assertEqual(self.dev.console, [])
 
     def test_each_figure_stands_in_a_box_of_its_own(self):
@@ -1330,13 +1356,14 @@ class Drawn(unittest.TestCase):
         fitted, page_fits, head, _ = self.dev.evaluate(fits)
         self.assertEqual((fitted, page_fits), (True, True))
         self.assertLess(head, 40)
-        # A phone: the names on one line again, the columns scrolling under
-        # the players' names, the page itself still.
-        self.scored("full", 390, "home")
-        fitted, page_fits, head, card = self.dev.evaluate(fits)
-        self.assertEqual((fitted, page_fits), (False, True))
-        self.assertLess(head, 40)
-        self.assertLess(card, 600)
+        # And on a phone, and in the widths between: 602px of card scrolled
+        # 90px until 2026-12-22, and a phone's 687px.
+        for width in (740, 720, 640, 430, 390, 360):
+            with self.subTest(width=width):
+                self.scored("full", width, "home")
+                self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
+                fitted, page_fits, _, card = self.dev.evaluate(fits)
+                self.assertEqual((fitted, page_fits), (True, True), f"the table scrolls sideways in a card {card}px wide")
 
     def test_the_active_sort_column_stands_in_focus_with_larger_bolder_figures(self):
         # The column the scoreboard is ranked by stands out with ~50% larger,
@@ -1368,12 +1395,53 @@ class Drawn(unittest.TestCase):
             self.assertTrue(seen["fits"], seen)
         self.assertEqual(self.dev.console, [])
 
-    def test_on_a_phone_the_columns_scroll_under_the_players_names(self):
-        # The table is wider than a phone: it scrolls sideways inside its
+    def test_a_phone_shows_the_ranking_it_is_in_and_a_list_to_pick_another(self):
+        # Until 2026-12-22 a phone showed the names, "(none)" and the edge of
+        # one figure of seventeen, ranked by a column out of sight.
+        shown = """(() => { const table = document.querySelector('.elo-table'), pane = table.querySelector('.elo-scroll');
+          const on = node => node.offsetWidth > 0;
+          return {fits: pane.scrollWidth <= pane.clientWidth && document.documentElement.scrollWidth <= innerWidth,
+            heads: [...table.querySelectorAll('thead th')].filter(on).map(head => head.textContent),
+            columns: [...new Set([...table.querySelectorAll('tbody tr')].map(row => [...row.querySelectorAll('td[data-elo-side]')].filter(on).map(cell => cell.dataset.eloSide).join(' ')))],
+            names: [...table.querySelectorAll('td.is-ident')].every(on), pick: on(table.querySelector('.elo-pick')), value: table.querySelector('[data-elo-pick]').value,
+            stars: [...table.querySelectorAll('td.is-ident small[data-stars]')].filter(on).map(note => note.dataset.stars.length),
+            by: table.querySelector('[data-elo-by]').textContent, any: on(table.querySelector('.elo-any'))}; })()"""
+        choose = "(value => { const pick = document.querySelector('[data-elo-pick]'); pick.value = value; pick.dispatchEvent(new Event('change')); })"
+        self.drawn("elo", width=390)
+        phone = self.dev.evaluate(shown)
+        self.assertEqual((phone["fits"], phone["names"], phone["pick"], phone["any"]), (True, True, True, False), phone)
+        # As it opens: by two columns, both in sight, and it says which ranks whom.
+        self.assertEqual((phone["heads"], phone["columns"], phone["value"]),
+                         (["", "Player", "Civilization VI", "Self-play"], ["control self"], "both:continents6_no_diplo"))
+        self.assertEqual(phone["by"], "Ranked by 6P Continents · Diplo off: CIVVIS AI by self-play, the Firaxis AI and people by Civilization VI.")
+        self.assertEqual(sorted(phone["stars"]), [1, 2, 3, 4, 5, 6])
+        # Every column of the table is in the list, under the part it is of.
+        options = self.dev.evaluate("[...document.querySelectorAll('[data-elo-pick] option')].map(option => option.value)")
+        sorts = self.dev.evaluate("[...document.querySelectorAll('.elo-table .rank-sort')].map(button => button.dataset.sort)")
+        self.assertEqual(options, ["both:continents6_no_diplo", *sorts])
+        for value, heads, columns, by in (
+                ("self:pangaea2", ["", "Player", "Self-play"], ["self"], "Ranked by 2P Pangaea · Religion on in CIVVIS self-play."),
+                ("control:continents6", ["", "Player", "Civilization VI"], ["control"], "Ranked by 6P Continents · Diplo on in Civilization VI.")):
+            with self.subTest(value=value):
+                self.dev.evaluate(f"{choose}({json.dumps(value)})")
+                picked = self.dev.evaluate(shown)
+                self.assertEqual((picked["heads"], picked["columns"], picked["by"], picked["fits"]), (heads, columns, by, True))
+                self.assertEqual(self.dev.evaluate(self.READ)["pressed"], [value])
+        # With more room: every column, its own head to press, and no list,
+        # which still says what a pressed head ranks by.
+        self.drawn("elo", width=1280)
+        self.dev.evaluate("document.querySelector('.rank-sort[data-sort=\"self:pangaea4\"]').click()")
+        wide = self.dev.evaluate(shown)
+        self.assertEqual((wide["pick"], wide["any"], wide["value"]), (False, True, "self:pangaea4"))
+        self.assertEqual(wide["columns"], [" ".join(["control"] * 4 + ["self"] * 13)])
+        self.assertEqual(self.dev.console, [])
+
+    def test_on_a_tablet_the_columns_scroll_under_the_players_names(self):
+        # The table is wider than a tablet: it scrolls sideways inside its
         # card, the page itself does not, and the player's name stays at the
         # card's edge, opaque, with a line down its side while anything is
         # under it.
-        self.drawn("elo", width=390)
+        self.drawn("elo", width=768)
         moved = self.dev.evaluate("""new Promise(done => {
           const table = document.querySelector('.elo-table'), pane = table.querySelector('.elo-scroll');
           // Under the page's head, a phone's height and more.

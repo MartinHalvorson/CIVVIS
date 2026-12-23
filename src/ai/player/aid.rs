@@ -2,8 +2,17 @@
 use crate::game::{Action, DealItems, Game, Item};
 
 pub const FINISH_WINDOW: i64 = 3;
-const GOLD_RESERVE: f64 = 100.0;
-const SCORE_MAX: f64 = 200.0;
+/// Gold a gift leaves behind. It was 100, and live seats watched Aid Requests
+/// nobody had scored on close while holding 24 to 98 Gold, one short gift from
+/// 2 Diplomatic Victory points and 100 Favor.
+const GOLD_RESERVE: f64 = 10.0;
+/// The most Gold one gift may carry: a Send Aid project's score, or twice that
+/// from [`LAST_TURNS`] on, when a rival has the least time left to answer.
+/// First place pays 100 Favor beside its points, and rivals have paid us 5 to
+/// 24 Gold for each point of Favor.
+const GIFT_MAX: f64 = 200.0;
+const LAST_GIFT_MAX: f64 = 400.0;
+const LAST_TURNS: i64 = 1;
 /// The least Gold an Unfriendly or Denounced rival is offered. Live, 12-20 to
 /// 12-22: such a rival took a 1-Gold gift once in 16 and a gift of 30 to 100
 /// Gold 64 times in 101, 30 as often as 100. A refused gift scores nothing.
@@ -30,10 +39,12 @@ pub fn is_aid(kind: &str) -> bool {
     )
 }
 
-/// Preserve 100 Gold, spend at most one Send Aid project's score, and choose
-/// the earliest deadline, cheapest winning gap, then recipient deterministically.
-/// A cold recipient is offered at least [`COLD_GIFT`]; only what that adds to
-/// the winning gap may come out of the 100.
+/// Keep [`GOLD_RESERVE`], spend at most [`GIFT_MAX`] ([`LAST_GIFT_MAX`] at the
+/// very end), and choose the earliest deadline, cheapest gift, then recipient
+/// deterministically. A cold recipient is offered at least [`COLD_GIFT`].
+/// A score below zero is still falling (Firaxis charges a bad CO2 footprint
+/// every turn), so the gift covers that debt twice: once to reach zero, once
+/// for the turns that are left.
 /// Missing/non-finite scoreboard facts are not a zero-score rival.
 pub fn choose<'a, 'b>(
     gold: f64,
@@ -55,14 +66,19 @@ pub fn choose<'a, 'b>(
             {
                 return None;
             }
-            let ours = op.ours.filter(|v| v.is_finite() && *v >= 0.0)?;
+            let ours = op.ours.filter(|v| v.is_finite())?;
             let leader = op.leader.filter(|v| v.is_finite() && *v >= 0.0)?;
             if ours > leader {
                 return None;
             }
-            let gap = (leader - ours).floor() + 1.0;
+            let gap = (leader - ours).floor() + 1.0 + (-ours).max(0.0).ceil();
             let amount = if op.cold { gap.max(COLD_GIFT) } else { gap };
-            (gap <= SCORE_MAX && gap <= gold - GOLD_RESERVE).then_some((op, amount as i64))
+            let most = if op.turns_left <= LAST_TURNS {
+                LAST_GIFT_MAX
+            } else {
+                GIFT_MAX
+            };
+            (amount <= most && amount <= gold - GOLD_RESERVE).then_some((op, amount as i64))
         })
         .min_by_key(|(op, amount)| (op.turns_left, *amount, op.target))
 }

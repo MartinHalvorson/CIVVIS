@@ -263,6 +263,33 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
         let movement_memory = ai.observed_movement_memory();
         let finishing = begin_player_turn(ai, &mut view, pid, &mapped);
+        // A volley with a target on the board is fired before the rest of the
+        // turn is planned, while a frame is left to plan it in: the plan then
+        // reads what the volley did, not what the view expected of it. Planned
+        // first, as it was until 2026-12-22, that plan was dropped unread
+        // every time, and dropped plans were 4% of all planning time.
+        if frame < REPLAN_FRAMES && finishing.fires_on(game) {
+            ai.view_yields.count(&view);
+            let notes = view.players[pid].counters.clone();
+            drop(view);
+            game.players[pid].counters.adopt_notes(&notes);
+            drop(notes);
+            let mut executed_movement = Vec::new();
+            ai.production_stands = false;
+            execute_frame_recorded(
+                game,
+                pid,
+                &finishing,
+                std::iter::empty(),
+                &mut executed_movement,
+                &mut refused,
+                &mut ai.refused_city_sites,
+            );
+            ai.policy_window.note(game, pid, &deck);
+            ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
+            record_replan(game, pid);
+            continue;
+        }
         let ordinary_begin = plan_ordinary(ai, &mut view, pid);
         // Extract the small outputs needed from `view` and drop it before
         // mutating `game` (`adopt_notes`, `city_directives`, and
@@ -323,8 +350,9 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // turn when a frame is left to plan it again. See
         // `advanced/frame_steps_past_a_refusal.rs`.
         let (refused_before, cities) = (refused.len(), game.player_city_ids(pid));
-        ai.production_stands = false;
-        let mut changed = execute_frame_recorded(
+        // Only the last frame still has a volley to fire here, and it carries
+        // its orders out behind it: no frame is left to plan them again.
+        let volleyed = execute_frame_recorded(
             game,
             pid,
             &finishing,
@@ -333,25 +361,20 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             &mut refused,
             &mut ai.refused_city_sites,
         );
-        // A volley that landed is observed before anything else moves, while
-        // a frame is left to observe it in.
-        if frame == REPLAN_FRAMES || !changed {
-            let (reopened, stepped) = execute_past_refusals(
-                game,
-                pid,
-                ordinary,
-                changed,
-                &mut executed_movement,
-                &mut refused,
-                &mut ai.refused_city_sites,
-            );
-            changed = reopened;
-            ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
-            // The queues this frame chose are on the board, and the next
-            // frame may keep them. See `advanced/standing_production.rs`.
-            ai.production_stands =
-                refused.len() == refused_before && game.player_city_ids(pid) == cities;
-        }
+        let (changed, stepped) = execute_past_refusals(
+            game,
+            pid,
+            ordinary,
+            volleyed,
+            &mut executed_movement,
+            &mut refused,
+            &mut ai.refused_city_sites,
+        );
+        ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
+        // The queues this frame chose are on the board, and the next frame
+        // may keep them. See `advanced/standing_production.rs`.
+        ai.production_stands =
+            refused.len() == refused_before && game.player_city_ids(pid) == cities;
         ai.policy_window.note(game, pid, &deck);
         ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
         // The hold drew its posts on the view; a post whose orders the
@@ -801,3 +824,6 @@ mod exploration_replans_need_a_sighting_tests;
 
 #[cfg(test)]
 mod policy_window_tests;
+
+#[cfg(test)]
+mod volley_first_tests;

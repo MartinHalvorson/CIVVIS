@@ -2546,6 +2546,43 @@ class Civ6PlayTest(unittest.TestCase):
             folded.setdefault(key(label), set()).add(label)
         self.assertEqual({k: v for k, v in folded.items() if len(v) > 1}, {})
 
+    def test_a_name_the_field_cuts_off_is_the_one_leader_it_fits(self) -> None:
+        """Live 2026-12-22: the field shows "atherine de Medici (Magnificence",
+        and Vision returned it as written, with a C, or with a stray l."""
+        labels = civ6_play._leader_field_labels()
+        read = lambda text: civ6_play._clipped_leader_label(text, labels)
+        magnificence = "Catherine de Medici (Magnificence)"
+        for text in ("atherine de Medici (Magnificence", "latherine de Medici (Magnificence",
+                     "| atherine de Medici (Magnificence", "atherine de Medici (Magnificenc"):
+            self.assertEqual(read(text), magnificence)
+        self.assertEqual(read("atherine de Medici (Black Queen"), "Catherine de Medici (Black Queen)")
+        # Too much missing, too short to be sure, or another name altogether.
+        for text in ("herine de Medici (Magnif", "atherine de Medici", "eter", "adwiga",
+                     "Choose Civilization", "Expansion: Gathering Storm", ""):
+            self.assertIsNone(read(text), text)
+        # Cut by up to two letters, every shipped name is itself or nobody.
+        for label in civ6_play.LEADER_PICKER_LABELS.values():
+            whole = civ6_play._normalized_label(label)
+            for front in range(3):
+                for back in range(3 - front):
+                    self.assertIn(read(whole[front:len(whole) - back]), (None, label))
+
+    def test_the_setup_reads_a_leader_whose_name_the_field_cuts_off(self) -> None:
+        """The three readings of civvis-t11-20261222T211018Z, whose launch ended
+        `leader_unverified` with the asked leader already in the field."""
+        label = "Catherine de Medici (Magnificence)"
+        bounds = (0, 0, 1000, 1000)
+        row = lambda text, y: {"text": text, "x": 0.45, "y": y, "width": 0.14, "height": 0.01}
+        shown = [row("CHOOSE CIVILIZATION", 0.250), row("atherine de Medici (Magnificence", 0.280),
+                 row("CHOOSE GAME DIFFICULTY", 0.312)]
+        with mock.patch.object(civ6_play, "desktop_size", return_value=(1000, 1000)), \
+             mock.patch.object(civ6_play, "recognize_once", return_value=list(shown)), \
+             mock.patch.object(civ6_play, "_menu_crop_ocr", return_value=[]), \
+             mock.patch.object(civ6_play, "_leader_ocr", return_value=[]):
+            read = civ6_play._setup_current_leader(Path("unused.png"), bounds, label)
+            self.assertIsNotNone(read)
+            self.assertEqual(read[0], label)
+
     def test_requested_majors_replace_the_size_default(self) -> None:
         """`--players 3` on a Duel map (operator 2026-12-03: "start playing 3 civ
         battles on duel maps"): three majors are configured, two are drift; the

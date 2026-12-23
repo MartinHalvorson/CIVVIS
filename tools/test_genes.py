@@ -1103,6 +1103,39 @@ class ThePrecisionWeightedPosterior(unittest.TestCase):
         self.assertAlmostEqual(constant / math.sqrt(3600), 39.09, places=2)
 
 
+class OneEvidenceFloorDecides(unittest.TestCase):
+    """A selection that says the floor chose it is chosen by this tree's floor."""
+
+    @staticmethod
+    def asked(**given) -> argparse.Namespace:
+        return argparse.Namespace(**{
+            "preserve_deployment_defaults": True, "reselect_deployment_defaults": False,
+            "evidence_floor": False, "retained_deployment_genome": '["a-gene"]',
+            "retained_selection_note": None, **given})
+
+    def test_a_carried_floor_selection_is_decided_again_here(self):
+        args = self.asked(retained_selection_note=evidence_floor.NOTE_HEAD + " over the newest 3 reports")
+        self.assertTrue(gene_ledger.floor_decides(args))
+        self.assertTrue(args.reselect_deployment_defaults and args.evidence_floor)
+        self.assertFalse(args.preserve_deployment_defaults)
+        self.assertIsNone(args.retained_deployment_genome)
+        self.assertIsNone(args.retained_selection_note)
+
+    def test_an_operators_kept_selection_is_left_alone(self):
+        for note in (None, "The operator kept this selection through a short first batch."):
+            args = self.asked(retained_selection_note=note)
+            before = dict(vars(args))
+            self.assertFalse(gene_ledger.floor_decides(args))
+            self.assertEqual(vars(args), before)
+
+    def test_a_reselection_is_left_alone(self):
+        args = self.asked(preserve_deployment_defaults=False, reselect_deployment_defaults=True,
+                          evidence_floor=True, retained_deployment_genome=None)
+        before = dict(vars(args))
+        self.assertFalse(gene_ledger.floor_decides(args))
+        self.assertEqual(vars(args), before)
+
+
 class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
     """The checked-in ledger's selection follows its recorded policy.
 
@@ -1129,6 +1162,14 @@ class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
         self.assertEqual(prior, sorted(set(prior)), "sorted, unique")
         tags = gene_ledger.screenable_tags()
         note = rules.get("retained_selection_note")
+        if note and note.startswith(evidence_floor.NOTE_HEAD) and evidence_floor.NOTE_FORM not in note:
+            # Decided by an earlier form of the floor, which this one cannot
+            # re-derive. The next publication is decided by this form.
+            self.assertFalse(holds & set(rules["deployment_genome"]))
+            for family in gene_ledger.families_of(tags):
+                self.assertLessEqual(
+                    len([tag for tag in family if tag in rules["deployment_genome"]]), 1, family)
+            return
         if note and note.startswith(evidence_floor.NOTE_HEAD) and prior != rules["deployment_genome"]:
             # A batch publication: the window's re-pick held to the evidence
             # floor. The ledger keeps the selection it started from, so the

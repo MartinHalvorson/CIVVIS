@@ -628,64 +628,6 @@ impl HousedGwBoardSet {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct HousedGwPiecesBoardKey {
-    housed_key: HousedGwBoardKey,
-    pieces_len: usize,
-    pieces_sig: u64,
-}
-
-impl HousedGwPiecesBoardKey {
-    #[inline]
-    fn tag(&self) -> u64 {
-        let h = self.housed_key.tag()
-            ^ self.pieces_sig.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            ^ (self.pieces_len as u64);
-        if h == 0 {
-            1
-        } else {
-            h
-        }
-    }
-}
-
-struct HousedGwPiecesBoardEntry {
-    key: HousedGwPiecesBoardKey,
-    rules_weak: std::sync::Weak<Rules>,
-    pieces: Arc<GreatWorkPiecesByCity>,
-    last_use: u32,
-}
-
-struct HousedGwPiecesBoardSet {
-    tags: [u64; 8],
-    ways: [Option<HousedGwPiecesBoardEntry>; 8],
-    clock: u32,
-}
-
-impl HousedGwPiecesBoardSet {
-    const fn empty() -> Self {
-        Self {
-            tags: [0; 8],
-            ways: [const { None }; 8],
-            clock: 0,
-        }
-    }
-
-    #[inline]
-    fn tick(&mut self) -> u32 {
-        if self.clock == u32::MAX {
-            for (i, slot) in self.ways.iter_mut().enumerate() {
-                if let Some(e) = slot.as_mut() {
-                    e.last_use = (i as u32) + 1;
-                }
-            }
-            self.clock = 9;
-        }
-        self.clock += 1;
-        self.clock
-    }
-}
-
 #[inline]
 fn gw_cache_audit_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
@@ -719,8 +661,6 @@ thread_local! {
         const { RefCell::new([const { GwSlotsBoardSet::empty() }; 32]) };
     static HOUSED_GW_BOARD_CACHE: RefCell<[HousedGwBoardSet; 32]> =
         const { RefCell::new([const { HousedGwBoardSet::empty() }; 32]) };
-    static HOUSED_GW_PIECES_BOARD_CACHE: RefCell<[HousedGwPiecesBoardSet; 32]> =
-        const { RefCell::new([const { HousedGwPiecesBoardSet::empty() }; 32]) };
 }
 
 impl Game {
@@ -2634,7 +2574,7 @@ impl Game {
         crate::game::remembered(&self.query_memo.housed_pieces, pid, || {
             let player = &self.players[pid];
             if !(pid == 0 && self.observed_great_work_housing.is_some()) {
-                let (counts, named_total) = Self::standard_great_work_counts(player);
+                let (_, named_total) = Self::standard_great_work_counts(player);
                 let legacy_artists = if named_total == 0 {
                     player.gp_claimed.get("artist").copied().unwrap_or(0).max(0)
                 } else {
@@ -2642,103 +2582,6 @@ impl Game {
                 };
                 if named_total == 0 && legacy_artists <= 0 {
                     return empty_housed_pieces_arc();
-                }
-                if let Some(housed_key) = self.housed_gw_board_key(pid, counts, legacy_artists) {
-                    const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-                    let mut pieces_sig = (player.great_work_pieces.len() as u64).wrapping_mul(MUL);
-                    for piece in &player.great_work_pieces {
-                        pieces_sig = (pieces_sig ^ (piece.era as u64)).wrapping_mul(MUL);
-                        let mut kh = 0xcbf2_9ce4_8422_2325u64 ^ (piece.kind.len() as u64);
-                        for &b in piece.kind.as_bytes() {
-                            kh = (kh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-                        }
-                        pieces_sig = (pieces_sig ^ kh).wrapping_mul(MUL);
-                        let mut ch = 0xcbf2_9ce4_8422_2325u64 ^ (piece.creator.len() as u64);
-                        for &b in piece.creator.as_bytes() {
-                            ch = (ch ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-                        }
-                        pieces_sig = (pieces_sig ^ ch).wrapping_mul(MUL);
-                    }
-                    pieces_sig ^= pieces_sig >> 29;
-                    let key = HousedGwPiecesBoardKey {
-                        housed_key,
-                        pieces_len: player.great_work_pieces.len(),
-                        pieces_sig,
-                    };
-                    let tag = key.tag();
-                    let set_idx = (key.housed_key.slots_key.pid.wrapping_mul(0x9E37_79B9)
-                        ^ (key.pieces_sig as usize)
-                        ^ (key.housed_key.slots_key.sig as usize))
-                        & 31;
-                    let hit = HOUSED_GW_PIECES_BOARD_CACHE.with(|cell| {
-                        let mut sets = cell.borrow_mut();
-                        let set = &mut sets[set_idx];
-                        for w in 0..8 {
-                            if set.tags[w] != tag {
-                                continue;
-                            }
-                            if let Some(entry) = set.ways[w].as_ref() {
-                                if entry.key == key && entry.rules_weak.strong_count() > 0 {
-                                    let res = Arc::clone(&entry.pieces);
-                                    let stamp = set.tick();
-                                    if let Some(e) = set.ways[w].as_mut() {
-                                        e.last_use = stamp;
-                                    }
-                                    return Some(res);
-                                }
-                            }
-                        }
-                        None
-                    });
-                    if let Some(cached) = hit {
-                        if gw_cache_audit_enabled() {
-                            let fresh = self.housed_great_work_pieces_uncached(pid);
-                            assert_eq!(
-                                *cached, fresh,
-                                "CIVVIS_GW_CACHE_AUDIT: stale housed_great_work_pieces for seat {pid} on turn {}",
-                                self.turn
-                            );
-                        }
-                        return cached;
-                    }
-                    let allocation = self.housed_great_work_pieces_uncached(pid);
-                    let built = if allocation.is_empty() {
-                        empty_housed_pieces_arc()
-                    } else {
-                        Arc::new(allocation)
-                    };
-                    HOUSED_GW_PIECES_BOARD_CACHE.with(|cell| {
-                        let mut sets = cell.borrow_mut();
-                        let set = &mut sets[set_idx];
-                        let mut victim = 0usize;
-                        let mut lru_use = u32::MAX;
-                        for (w, s) in set.ways.iter().enumerate() {
-                            match s {
-                                None => {
-                                    victim = w;
-                                    break;
-                                }
-                                Some(e) if e.rules_weak.strong_count() == 0 => {
-                                    victim = w;
-                                    break;
-                                }
-                                Some(e) if e.last_use < lru_use => {
-                                    lru_use = e.last_use;
-                                    victim = w;
-                                }
-                                _ => {}
-                            }
-                        }
-                        let stamp = set.tick();
-                        set.tags[victim] = tag;
-                        set.ways[victim] = Some(HousedGwPiecesBoardEntry {
-                            key,
-                            rules_weak: Arc::downgrade(&self.rules),
-                            pieces: Arc::clone(&built),
-                            last_use: stamp,
-                        });
-                    });
-                    return built;
                 }
             }
             let allocation = self.housed_great_work_pieces_uncached(pid);

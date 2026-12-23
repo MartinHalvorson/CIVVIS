@@ -26,9 +26,14 @@ page's record:
   category's key, the title, the detail, `major` and `label` where the file
   sets them, and `sources`, each a `label` to print and, where there is a
   page to open, an `href`.
-- **progress**, the row of figures over the timeline, as the file gives
-  them: what was measured, the reading before and the reading now, the days
-  they were read on, and the category whose colour the figure wears.
+- **progress**, the row of figures over the timeline: what was measured, the
+  reading before and the reading now, the days they were read on, and the
+  category whose colour the figure wears. A figure the file marks `live` has
+  its reading now, and the days of it, read when the site is published
+  (`LIVE`), by the functions Home and CIVVIS Performance read theirs with;
+  the file's own stand where that cannot be read. Written by hand they said
+  93 s to a self-play game for a month after 2026-11-22, down to the day the
+  benchmark read 5.0.
 - **checked**, the file's sentence on when the ledger's figures were read.
 
 How a source is worded (`source`): a pull request is `#541` and opens on
@@ -60,6 +65,8 @@ REPO = "https://civvis.ai/github"
 KINDS = ("pr", "commit", "ledger", "data", "video", "release")
 COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 VIDEO = re.compile(r"^https://www\.youtube\.com/watch\?v=[\w-]{11}$")
+#: What stands in a span between the days before and the days now.
+THEN = ", then "
 #: What a figure of the progress row carries, every one of them words.
 PROGRESS = ("category", "label", "was", "now", "span")
 #: A release tag, a ledger game's tag and a path in the tree are put into an
@@ -145,6 +152,10 @@ def problems(data) -> list[str]:
                 out.append(f"progress {at + 1}: needs {', '.join(f'`{field}`' for field in PROGRESS)}")
             elif figure["category"] not in keys:
                 out.append(f"progress {at + 1} ({figure['label']}): `category` is one of {', '.join(keys)}")
+            elif figure.get("live") is not None and figure["live"] not in LIVE:
+                out.append(f"progress {at + 1} ({figure['label']}): `live` is one of {', '.join(LIVE)}, or is left out")
+            elif figure.get("live") and THEN not in figure["span"]:
+                out.append(f"progress {at + 1} ({figure['label']}): the `span` of a live figure has a before and an after, with `{THEN}` between")
     milestones = data.get("milestones")
     if not isinstance(milestones, list) or not milestones:
         return out + ["no `milestones`"]
@@ -186,6 +197,51 @@ def problems(data) -> list[str]:
     return out
 
 
+def deity(source_tree: pathlib.Path) -> tuple[str, str] | None:
+    """Our win rate against five Deity AIs as Home has it
+    (`home_rankings.benchmark`): the thirty days to the newest such game,
+    with every victory allowed."""
+    # Read here and not at the top of the file: only a publish needs it.
+    import home_rankings
+
+    rates = home_rankings.benchmark(source_tree)
+    level = next(row for row in rates["tables"]["on"]["levels"] if row["level"] == 8)
+    month = next(window for window in level["windows"] if window["days"] == 30)
+    if month["games"] < 30:
+        return None
+    return (f"{100 * month['wins'] / month['games']:.0f}%",
+            f"{month['wins']} of {month['games']} in the 30 days to {rates['to'][5:10]}")
+
+
+def self_play(source_tree: pathlib.Path) -> tuple[str, str] | None:
+    """The middle game of the newest full benchmark hour, as CIVVIS
+    Performance opens on it (`performance_page.newest_hour`)."""
+    import performance_page
+
+    hour = performance_page.newest_hour(source_tree)
+    return (f"{hour['p'][1]:.1f} s", f"an hour's {hour['games']:,} on {hour['taken'][5:]}") if hour else None
+
+
+#: What a progress figure may be read from: its reading now, and the days of
+#: it, which follow the file's own words for the reading before.
+LIVE = {"deity": deity, "self_play": self_play}
+
+
+def figured(figure: dict, source_tree: pathlib.Path) -> dict:
+    """One progress figure as the page prints it, read again where it is live."""
+    out = {field: figure[field].strip() for field in PROGRESS}
+    if figure.get("live"):
+        try:
+            read = LIVE[figure["live"]](source_tree)
+        except Exception as error:  # noqa: BLE001 (never the publish)
+            print(f"chronology_page: {figure['label']}: not read again ({type(error).__name__}: {error})", file=sys.stderr)
+            read = None
+        if read:
+            out["now"] = read[0]
+            out["span"] = f"{out['span'].split(THEN)[0]}{THEN}{read[1]}"
+    return out
+
+
 def record(source_tree: pathlib.Path) -> dict | None:
     """The page's record, or `None` when the file cannot be read or is out of shape."""
     path = source_tree / DATA
@@ -220,7 +276,7 @@ def record(source_tree: pathlib.Path) -> dict | None:
         "to": last.isoformat(),
         "days": (last - first).days,
         "checked": data.get("checked") if isinstance(data.get("checked"), str) else None,
-        "progress": [{field: figure[field].strip() for field in PROGRESS} for figure in data.get("progress", [])],
+        "progress": [figured(figure, source_tree) for figure in data.get("progress", [])],
         "categories": [
             {
                 "key": category["key"],

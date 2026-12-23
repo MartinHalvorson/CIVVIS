@@ -910,6 +910,7 @@ impl BasicAi {
             && !self.minor
             && !self.barb
             && !emergency_defense
+            && !Self::diplomacy_settles_the_game(g)
             && !self.settler_due(g, pid, cid, n_cities, settlers)
         {
             if let Some(item) = Self::campus_before_the_army_item(g, pid, cid, n_cities, false) {
@@ -1937,6 +1938,20 @@ impl BasicAi {
         })
     }
 
+    /// A lobby of four or more majors with Diplomatic Victory open is won there,
+    /// around turn 180 at Online speed and before Science can pay: 93 in 100 of
+    /// its wins over 6,668 games. `campus_before_the_army_2` stands aside in
+    /// one. Over 202,588 games it cost a seat 1.19 points of win rate there
+    /// (z -8.7) and earned 0.4 with Diplomacy closed.
+    pub(crate) fn diplomacy_settles_the_game(g: &Game) -> bool {
+        g.victory_conditions.diplomatic
+            && g.players
+                .iter()
+                .filter(|player| !player.is_minor && !player.is_barbarian)
+                .count()
+                >= 4
+    }
+
     /// See `campus_before_the_army`: this city's first Campus, else the
     /// Library of the Campus it holds, from three cities on and while fewer
     /// than one city in two has a Campus or a Library first in its queue, so
@@ -2700,3 +2715,6 @@ impl BasicAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod campus_yields_to_diplomacy_tests;

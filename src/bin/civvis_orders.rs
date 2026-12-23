@@ -91,6 +91,8 @@ mod diagnostics;
 mod formation_cancellation;
 #[path = "civvis_orders/formation_refusals.rs"]
 mod formation_refusals;
+#[path = "civvis_orders/friend_price.rs"]
+mod friend_price;
 #[path = "civvis_orders/friendship_refusals.rs"]
 mod friendship_refusals;
 #[path = "civvis_orders/generals_lead_the_army.rs"]
@@ -129,6 +131,8 @@ mod native_laser_power;
 mod native_launch_peace;
 #[path = "civvis_orders/native_plot_swap.rs"]
 mod native_plot_swap;
+#[path = "civvis_orders/native_settler_detour.rs"]
+mod native_settler_detour;
 #[path = "civvis_orders/native_yongle_lijia.rs"]
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
@@ -741,19 +745,44 @@ fn adopt_emergency_wall_production(
     adopted
 }
 
-/// Firaxis remembers a submitted peace offer per target for five turns.
+/// Turns between two peace asks to one target, unless the war is quiet
+/// ([`QUIET_PEACE_RETRY_TURNS`]).
 ///
-/// `CivvisControlAgent.lua` rejects another offer while
-/// `turn - asked < (cfg.PeaceRetryTurns or 5)`. Keep that host-only fact at the
-/// persistent outbound boundary: the planner can still decide to seek peace on
+/// `CivvisControlAgent.lua` rejects another offer inside its own floor
+/// (`PeaceQuietRetryTurns`, two turns, on a seat this process decides for). Keep
+/// the pacing at the persistent outbound boundary: the planner can still decide to seek peace on
 /// every turn, but the bridge emits only the first request and the next legal
 /// retry. It also survives a fresh mirror or fresh AI, because the cooldown
-/// belongs to Firaxis rather than either reconstructed object.
+/// belongs to neither reconstructed object.
 const HOST_PEACE_RETRY_TURNS: u32 = 5;
+
+/// Turns between two peace asks to one major while the war is quiet.
+///
+/// Live 2026-12-20 to 22 (88 six-player games, 266 wars with majors): 78 wars
+/// that had been quiet ended in peace, 77 of them within two turns of an ask of
+/// ours. In a quiet spell 61 of 373 asks were accepted, against 55 of 638 with
+/// a city of ours under attack, and the seat asked on 4.2 of 24 quiet war turns
+/// a game. Those same wars cost 2.45 cities a game.
+const QUIET_PEACE_RETRY_TURNS: u32 = 2;
+/// A war is quiet once no city of ours was hit or lost for this many turns...
+const QUIET_PEACE_SPELL_TURNS: u32 = 4;
+/// ...and it is this old. The host makes no peace in a war's first turns.
+const QUIET_PEACE_WAR_TURNS: u32 = 8;
+/// City damage a frame may gain without counting as a hit.
+const QUIET_PEACE_DAMAGE_SLACK: f64 = 2.0;
 
 #[derive(Default)]
 struct HostPeaceRetries {
     last_request: std::collections::BTreeMap<i64, u32>,
+    /// First turn each open war with a major was seen.
+    war_since: std::collections::BTreeMap<i64, u32>,
+    /// City and Wall damage of our cities on the last frame, by plot.
+    city_damage: std::collections::BTreeMap<(i32, i32), f64>,
+    /// The last turn a city of ours was hit or lost, or the turn the watch
+    /// began: before that nothing is known, so nothing is quiet.
+    unquiet_on: Option<u32>,
+    /// The last turn observed.
+    observed_on: Option<u32>,
 }
 
 impl HostPeaceRetries {
@@ -769,12 +798,72 @@ impl HostPeaceRetries {
                         .iter()
                         .any(|minor| minor.at_war && minor.player as i64 == *target))
         });
+        self.observe_quiet(state);
+    }
+
+    fn observe_quiet(&mut self, state: &civvis::mirror::StateSnapshot) {
+        // A reloaded save starts the watch again.
+        if self.observed_on.is_some_and(|last| state.turn < last) {
+            self.war_since.clear();
+            self.city_damage.clear();
+            self.unquiet_on = None;
+        }
+        self.observed_on = Some(state.turn);
+        let fighting = |player: i64| {
+            state
+                .rivals
+                .iter()
+                .any(|rival| rival.at_war && rival.player as i64 == player)
+        };
+        self.war_since.retain(|player, _| fighting(*player));
+        for rival in state.rivals.iter().filter(|rival| rival.at_war) {
+            self.war_since
+                .entry(rival.player as i64)
+                .or_insert(state.turn);
+        }
+        let damage: std::collections::BTreeMap<(i32, i32), f64> = state
+            .cities
+            .iter()
+            .map(|city| {
+                (
+                    (city.x, city.y),
+                    city.damage.max(0.0) + city.wall_damage.max(0.0),
+                )
+            })
+            .collect();
+        let hit = self
+            .city_damage
+            .iter()
+            .any(|(plot, before)| match damage.get(plot) {
+                Some(now) => *now > before + QUIET_PEACE_DAMAGE_SLACK,
+                None => true,
+            });
+        if hit || self.unquiet_on.is_none() {
+            self.unquiet_on = Some(state.turn);
+        }
+        self.city_damage = damage;
+    }
+
+    /// Whether the war with this major is quiet: old enough for a peace, and
+    /// no city of ours hit or lost lately.
+    fn quiet(&self, target: i64, turn: u32) -> bool {
+        self.war_since
+            .get(&target)
+            .is_some_and(|since| turn.saturating_sub(*since) >= QUIET_PEACE_WAR_TURNS)
+            && self
+                .unquiet_on
+                .is_some_and(|hit| turn.saturating_sub(hit) >= QUIET_PEACE_SPELL_TURNS)
     }
 
     fn permits(&self, target: i64, turn: u32) -> bool {
+        let window = if self.quiet(target, turn) {
+            QUIET_PEACE_RETRY_TURNS
+        } else {
+            HOST_PEACE_RETRY_TURNS
+        };
         self.last_request
             .get(&target)
-            .is_none_or(|asked| turn.saturating_sub(*asked) >= HOST_PEACE_RETRY_TURNS)
+            .is_none_or(|asked| turn.saturating_sub(*asked) >= window)
     }
 
     fn record(&mut self, target: i64, turn: u32) {
@@ -798,6 +887,10 @@ impl HostPeaceRetries {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "civvis_orders/quiet_peace_tests.rs"]
+mod quiet_peace_tests;
 
 /// The minimum delegation Civilization VI requires for any suzerainty, before a
 /// rival's standing raises that floor.
@@ -2169,8 +2262,11 @@ const RANSOM_FAVOR_CAP: i64 = 150;
 const RANSOM_FAVOR_MIN: i64 = 20;
 /// While the bank is held for Congress (`favor_banked_for_votes`: a rival or
 /// the seat itself at [`FAVOR_HOLD_DVP`] or more, which on the live Deity lane
-/// is every turn past 100), this much Favor stays for the votes.
-const RANSOM_FAVOR_VOTE_RESERVE: i64 = 120;
+/// is every turn past 100), this much Favor stays for the votes: twelve
+/// votes, which paid nine in ten of the 196 Diplomatic Victory claims won in
+/// six-player games of 2026-12-05..22. At 120, five of those games paid 142 to
+/// 151 Favor for one Spy and met the next session short of its claim.
+const RANSOM_FAVOR_VOTE_RESERVE: i64 = 264;
 /// A rival this near a Diplomatic Victory keeps the whole bank for Congress.
 const RANSOM_FAVOR_DVP_CEILING: i64 = 15;
 
@@ -3627,7 +3723,16 @@ fn diplomatic_victory_off(state: &civvis::mirror::StateSnapshot) -> bool {
 /// banked) and lost on 16; civvis-t11-20261205T135816Z sold 74 at t90 and
 /// t104 on 4 and 5 against 2 and 3, and won at t172 with its last claim. A
 /// seat at four of its own holds the bank exactly as a rival at four makes it
-/// hold; the drained-treasury and conquest exceptions stand.
+/// hold; the drained-treasury exception stands.
+///
+/// ★ A CONQUEST SEAT HOLDS IT TOO. Until 2026-12-22 a Domination or Score plan
+/// sold past this hold, on forty Deity games of 2026-11-11/12 of which none
+/// ended on a Diplomatic Victory. Live six-player games with that victory on,
+/// 2026-12-05..22: Domination seats won 14 of 19, 11 on Diplomatic Victory,
+/// 3 on Science and none by conquest. King civvis-t12-20261222T152134Z sold
+/// 131 Favor by t117, 61 of it to the rival that won, met the t141 session
+/// with 0 against a claim priced at 112, and lost 18 points to 22. With the
+/// victory off the bank still sells ([`diplomatic_victory_off`]).
 fn favor_banked_for_votes(state: &civvis::mirror::StateSnapshot) -> bool {
     let sell_anyway = std::env::var("CIVVIS_SELL_IDLE_FAVOR")
         .is_ok_and(|value| !value.is_empty() && value != "0");
@@ -3678,44 +3783,6 @@ fn drain_sells_the_bank(state: &civvis::mirror::StateSnapshot) -> bool {
             .rivals
             .iter()
             .any(|rival| rival.dvp.unwrap_or(0) >= FAVOR_DRAIN_HOLD_DVP)
-}
-
-/// Whether a Domination plan sells its bank past the vote hold: the seat's
-/// victory target is Domination and no met rival has reached
-/// [`FAVOR_BUY_LEADER_DVP`], the count at which `favor-bought-before-congress`
-/// starts buying Favor back for the deciding session.
-///
-/// ★ THE CONQUEST SEAT BANKED ITS FAVOR AND RAN ON ELEVEN GOLD A TURN. Live
-/// Deity Gran Colombia, forty Domination games of 2026-11-11/12: the bank
-/// read 23 Favor at t60, 64 at t80, 102 at t100 and 137 at t120 (one to three
-/// points a turn) while net Gold read 10 to 16 a turn and 83 in hand at
-/// t100. A rival reached [`FAVOR_HOLD_DVP`] by t76 in 38 of the 40, so
-/// nothing sold unless the treasury was already drained; the 26 sales that
-/// did close then paid about 0.22 Gold a turn for each point (150 Favor for
-/// 33 Gold a turn at t115 and again at t132). None of those games ended on a
-/// Diplomatic Victory: rivals won on Culture by t111-149 and on Science by
-/// t184-195, with the highest rival count a median 11 points at the end.
-/// A seat that wins by taking capitals casts no vote that decides its game
-/// before then, and the bank is the one income it was leaving unsold. It
-/// keeps the cadence and the drained treasury's reserve.
-///
-/// ★ A SCORE SEAT BANKS IT THE SAME WAY, AND ITS GAME ENDS AT THE TURN
-/// LIMIT. Live Deity Rome, Score target, 6 players, limit 160, sixteen to
-/// eighteen games of 2026-11-13: the bank read a median 20 Favor at t50, 79
-/// at t75, 154 at t100 and 250 at t150 while net Gold read 10 a turn to t75
-/// and 25 at t100, with 94 to 138 in hand; the richest met rival made 46
-/// Gold a turn at t75, 129 at t100 and 574 at t150. Not one sale was
-/// journalled. A seat that wins on points at the limit casts no deciding
-/// vote either, so it sells on the same reading, to the same stop.
-fn conquest_sells_the_bank(
-    plan: Option<(&str, Option<&str>)>,
-    state: &civvis::mirror::StateSnapshot,
-) -> bool {
-    plan.is_some_and(|(_, victory)| matches!(victory, Some("domination" | "score")))
-        && !state
-            .rivals
-            .iter()
-            .any(|rival| rival.dvp.unwrap_or(0) >= FAVOR_BUY_LEADER_DVP)
 }
 
 /// ★ Until 2026-08-24 the floor was a flat Gold a point; the engine's own
@@ -3802,8 +3869,7 @@ fn drop_off_lane_alliances(
 /// Drop the planner's own favor sales when the plan means to cast that favor,
 /// or once a rival's DVP or our own makes the bank votes
 /// ([`favor_banked_for_votes`]),
-/// unless the treasury is drained or the plan is a conquest
-/// ([`drain_sells_the_bank`], [`conquest_sells_the_bank`]).
+/// unless the treasury is drained ([`drain_sells_the_bank`]).
 /// `Game::quick_deals` quotes a ten-favor block to any partner two DVP richer,
 /// plan-blind — a sale to a rival nearer the win than we are. Returns how many
 /// orders were held back.
@@ -3814,9 +3880,7 @@ fn hold_planner_favor_sales(
 ) -> usize {
     if !plan_keeps_favor(plan)
         && (!plan_races_diplomacy(plan) || diplomatic_victory_off(state))
-        && (!favor_banked_for_votes(state)
-            || drain_sells_the_bank(state)
-            || conquest_sells_the_bank(plan, state))
+        && (!favor_banked_for_votes(state) || drain_sells_the_bank(state))
     {
         return 0;
     }
@@ -3987,10 +4051,7 @@ fn append_favor_sale_order(
     // See `treasury_drained`: a drained treasury sells past the vote hold,
     // off the cadence, and down to a smaller reserve.
     let drained = drain_sells_the_bank(state);
-    // See `conquest_sells_the_bank`: a Domination plan sells past the vote
-    // hold too, on the cadence, down to the same smaller reserve.
-    let conquest = conquest_sells_the_bank(plan, state);
-    if favor_banked_for_votes(state) && !drained && !conquest {
+    if favor_banked_for_votes(state) && !drained {
         return Some("favor_hold:contender");
     }
     if !drained && state.turn % FAVOR_SALE_CADENCE != FAVOR_SALE_PHASE {
@@ -4000,7 +4061,7 @@ fn append_favor_sale_order(
         return Some("favor_hold:unknown");
     };
     let surplus = favor
-        - if drained || conquest || victory_off {
+        - if drained || victory_off {
             FAVOR_DRAIN_RESERVE
         } else {
             FAVOR_RESERVE
@@ -4294,10 +4355,9 @@ fn append_work_sale_order(
 // already-visible gap immediately, provided the target accepts it.
 //
 // This is deliberately a finish-line fallback, not a treasury-to-score
-// conversion.  It acts only in the final three host turns, keeps 100 Gold for
-// ordinary emergency purchases, and will never spend more score than the
-// official project gives.  The current tracker—not a guessed opponent total—
-// sets the exact amount required to move strictly ahead.
+// conversion.  It acts only in the final three host turns, within the reserve
+// and the limits `civvis::ai::player::aid` sets.  The current tracker, not a
+// guessed opponent total, sets the amount required to move strictly ahead.
 #[cfg(test)]
 use civvis::ai::player::aid::FINISH_WINDOW as AID_GIFT_FINISH_WINDOW;
 
@@ -5422,6 +5482,30 @@ fn decide(
     // the frame opened stays known while our own units walk out of sight of
     // it. See `Game::rival_unit_sight`.
     planned_game.mark_observed_by(0);
+    // The Gold gift that warms a cold rival, at the host's price: set aside
+    // before the plan can spend it. See `friend_price`.
+    let mut friend_gift = (ai.tribute_buys_the_friendship_enabled()
+        || ai.tribute_warms_the_neighbour_enabled())
+    .then(|| {
+        friend_price::choose(state, |player| {
+            ai.friend_gift_sent_lately(player, state.turn)
+        })
+    })
+    // A board without the host's rules keeps the older pickers.
+    .filter(|gift| *gift != Err("friend_gift_hold:no_rules"));
+    let mut gift_seat = None;
+    if let Some(Ok(gift)) = friend_gift {
+        let seat = (1..planned_game.players.len()).find(|seat| {
+            host_player_target(mirror_state, state, *seat) == Some(gift.player as i64)
+        });
+        if seat.is_some_and(|seat| ai.mission_goes_first(&planned_game, 0, seat)) {
+            friend_gift = Some(Err("friend_gift_hold:mission_first"));
+        } else {
+            planned_game.players[0].gold -= gift.gold as f64;
+            gift_seat = seat.filter(|_| gift.neutral);
+        }
+    }
+    ai.expect_friend_gift(gift_seat);
     ai.native_plan_for_space_people(&mut planned_game, state);
     if let Some((deadline, late)) = &late_first_pads {
         ai.native_plan_skips_late_first_pads(&mut planned_game, *deadline, late);
@@ -6044,7 +6128,23 @@ fn decide(
     let tribute_gold_per_point = ai
         .tribute_gold_per_point(state.world_era)
         .unwrap_or(TRIBUTE_GOLD_PER_POINT);
-    if ai.tribute_buys_the_friendship_enabled() {
+    if let Some(gift) = friend_gift {
+        match gift.and_then(|gift| {
+            friend_price::append(gift, &mut orders)?;
+            ai.note_friend_gift(gift.player, state.turn);
+            Ok(gift)
+        }) {
+            Ok(gift) => note_bits.push(format!(
+                "friend_gift={}:{}{}",
+                gift.player,
+                gift.gold,
+                if gift.neutral { ":neutral" } else { "" }
+            )),
+            Err("friend_gift_hold:none_in_reach") => {}
+            Err(why) => note_bits.push(why.to_string()),
+        }
+    }
+    if friend_gift.is_none() && ai.tribute_buys_the_friendship_enabled() {
         match append_tribute_order_priced(
             state,
             &mut orders,
@@ -6061,7 +6161,7 @@ fn decide(
     // `tribute-warms-the-neighbour`: Gold to the nearest stronger neighbour
     // until it can be asked for a friendship. See
     // `append_neighbour_tribute_order`.
-    if ai.tribute_warms_the_neighbour_enabled() {
+    if friend_gift.is_none() && ai.tribute_warms_the_neighbour_enabled() {
         match append_neighbour_tribute_order_priced(state, &mut orders, tribute_gold_per_point) {
             None => note_bits.push("neighbour_tribute=1".to_string()),
             Some("neighbour_tribute_hold:no_neighbour") => {}
@@ -6787,6 +6887,11 @@ fn decide(
             note_bits.push(format!("observed_first_pad_held={held}"));
         }
     }
+    let detours =
+        native_settler_detour::continue_route(host_order_refusals, snapshot, state, &mut orders);
+    if detours > 0 {
+        note_bits.push(format!("settler_detour={detours}"));
+    }
     let same_turn_replays = host_move_refusals.suppress_same_turn_replays(&mut orders, state, ours);
     if same_turn_replays > 0 {
         note_bits.push(format!("same_turn_replays={same_turn_replays}"));
@@ -6848,12 +6953,13 @@ fn decide(
     if let Some(swap) = native_plot_swap::choose(snapshot, state, &orders) {
         orders.push(swap);
     }
-    let (mut orders, refused_before, friendship_spared) =
-        withhold_refused_orders_sparing(orders, state, host_order_refusals, |order| {
-            friendship_lands && order.kind == "friendship"
+    let (mut orders, refused_before, asks_spared) =
+        withhold_refused_orders_sparing(orders, state, host_order_refusals, |order, reason| {
+            (friendship_lands && order.kind == "friendship")
+                || declined_peace_is_paced_elsewhere(order, reason)
         });
-    if friendship_spared > 0 {
-        note_bits.push(format!("friendship_ask_spared={friendship_spared}"));
+    if asks_spared > 0 {
+        note_bits.push(format!("diplomacy_ask_spared={asks_spared}"));
     }
     if !refused_before.is_empty() {
         note_bits.push(format!(
@@ -6932,6 +7038,16 @@ fn decide(
     let (host_legal, deferred_peace_retries) =
         defer_host_peace_retries(orders, state, host_peace_retries);
     orders = host_legal;
+    let quiet_asks: Vec<String> = orders
+        .iter()
+        .filter(|order| order.kind == "peace")
+        .filter_map(|order| order.subject)
+        .filter(|target| host_peace_retries.quiet(*target, state.turn))
+        .map(|target| target.to_string())
+        .collect();
+    if !quiet_asks.is_empty() {
+        note_bits.push(format!("quiet_peace_ask=[{}]", quiet_asks.join(",")));
+    }
     // The AI chooses whether/where to buy; the host quotes a tradeable work.
     // Keep higher-priority resource, passage and amenity purchases first.
     if !orders.iter().any(|order| order.kind == "buy") {
@@ -6999,7 +7115,9 @@ fn decide(
     // `own-price-proposes-the-deal`: this turn's one proposal by the seat's
     // own price. See `hotseat_deals`.
     if proposes_deals {
-        if let Some((order, note)) = hotseat_deals::propose_order(state, ai.victory_target()) {
+        if let Some((order, note)) =
+            hotseat_deals::propose_order(state, ai.victory_target(), host_order_refusals)
+        {
             deal_orders.push(order);
             note_bits.push(note);
         }
@@ -7051,13 +7169,29 @@ fn decide(
     }
     // Last among the session writers. A spare can fund a purchase but
     // must never displace the deal, peace or rescue already being asked.
-    if let Some((first, verb)) = luxury_market::sale(state, &orders) {
+    // What the plan just made still needs its strategics: read the spares
+    // after it, less what the guns and the army's upgrades are waiting on.
+    let market_spares = {
+        let wants = ai.siege_gun_resource_wants(&planned_game, 0);
+        let mut held = ai.siege_gun_resources_held(&planned_game, 0, &wants);
+        if ai.army_upgrade_materials_enabled() {
+            held.extend(
+                ai.army_upgrade_material_wants(&planned_game, 0)
+                    .into_iter()
+                    .map(|want| want.resource),
+            );
+        }
+        ai.siege_barter_spares(&planned_game, 0, &held)
+    };
+    if let Some((first, verb, floor)) =
+        luxury_market::offer(state, &orders, &market_spares, planned_game.map.width)
+    {
         note_bits.push(format!("luxury_market={verb}"));
         orders.push(Order {
             kind: "luxury_market",
             subject: Some(first),
             verb: Some(verb),
-            pos: Some((LUXURY_BUY_CEILING_MIN, 0)),
+            pos: Some((floor, 0)),
         });
     }
     if let Some((target, needed)) = envoy_reclaim {
@@ -8962,6 +9096,9 @@ const EVIDENCE_KINDS: &[&str] = &[
     // neighbour step sent in its place. A `did_not_move` with one of these
     // on the ledger is a named refusal, not a position diff.
     "move_noop",
+    // A settler can only follow a detour the host actually quoted.
+    "move_capped",
+    "escort_cap_synced",
     "move_fallback",
     // A unit order the mod refused when it applied it, with its unit and the
     // reason (#5339). Read the exact `move_no_path` leg in host_move_refusal.
@@ -8993,6 +9130,14 @@ const EVIDENCE_KINDS: &[&str] = &[
     "deal_answer",
 ];
 
+/// Extra scans of the growing log only pay for orders on this turn.
+#[derive(Default)]
+struct ReceiptNeeds {
+    repairs: bool,
+    levies: bool,
+    detours: bool,
+}
+
 /// Ledger evidence and state frames stamped with one of `turns`.
 ///
 /// A rival answers a deal during its own part of the game turn, so the answer
@@ -9005,8 +9150,7 @@ const EVIDENCE_KINDS: &[&str] = &[
 fn ledger_evidence_and_states(
     path: &Path,
     turns: &[u32],
-    verifying_builder_repairs: bool,
-    verifying_levies: bool,
+    needs: ReceiptNeeds,
 ) -> (
     Vec<serde_json::Value>,
     Vec<civvis::mirror::StateSnapshot>,
@@ -9034,8 +9178,9 @@ fn ledger_evidence_and_states(
     {
         // Most turns have no repair request. Do not search the growing log
         // for another event kind unless this settlement can use it.
-        if (*kind == "repair_result" && !verifying_builder_repairs)
-            || (*kind == "levy" && !verifying_levies)
+        if (*kind == "repair_result" && !needs.repairs)
+            || (*kind == "levy" && !needs.levies)
+            || (matches!(*kind, "move_capped" | "escort_cap_synced") && !needs.detours)
         {
             continue;
         }

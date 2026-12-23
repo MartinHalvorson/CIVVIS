@@ -1729,6 +1729,7 @@ const REDUCED_MOTION_QUERY = {matches:false};
 let COSR = 1, SINR = 0, state, globe = false, geometry = false, planetFallback = 0;
 let cam = {x:0, y:0, scale:1}, cameraFlight = null, cameraZoom = null;
 let watchedEmpireSubjectsCache = {};
+let planetFacingOwed = false;
 const key = pos => pos.join(",");
 const xy = ([c, r]) => [c - Math.floor(r / 2), r];
 const WW = () => state.map.width * S * SQ3;
@@ -1742,6 +1743,7 @@ const planetReady = () => geometry;
 const MOBIUS_H = 0;
 const planetCameraTargetFor = ([q, r]) => [S * SQ3 * (q + r / 2), S * 1.5 * r];
 const planetScaleClamp = n => n;
+const planetWholeScale = () => .05;
 const mapProjectionY = () => .8;
 const observedFrameRect = () => ({left:100, right:960, top:140, bottom:730});
 const mapFocusPoint = () => ({x:515, y:431});
@@ -1824,6 +1826,338 @@ check(planetFallback === 1 && cam.scale > 0, "a ready Pangaea globe frames land,
         done = subprocess.run([NODE, "-e", stubs + block + scenarios], capture_output=True,
                               text=True, timeout=20)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class AWatchedGlobeOpensOnItsCivilizations(unittest.TestCase):
+    """Operator, 2026-12-22: "lets try to always roughly start the spinning
+    planet view on www.civvis.ai viewing a landmass with civs [...] sometimes
+    it starts viewing ocean and misses most of the game", and then "starting
+    viewing the right side of the major landmass might work well as the planet
+    spins".
+
+    A globe in the stage is half a world, and the whole-world shot used to face
+    the middle of the sheet whatever lay under it. These run the real framing
+    and the real camera arithmetic on a small globe of two continents with the
+    middle of the sheet in open ocean."""
+
+    def test_the_whole_world_shot_faces_the_land_most_civilizations_live_on(self):
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        start = camera.index("function fitPlanetView()")
+        framing = camera[start:camera.index("function setFullWorldView()", start)]
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def between(first: str, after: str) -> str:
+            begin = app.index(first)
+            return app[begin:app.index(after, begin)]
+
+        arithmetic = (
+            between("function planetCameraBase()", "// A ground plane can be foreshortened")
+            + between("function planetTiltBasis(", "function planetCamera()")
+            + between("const dot3 = ", "// The globe's radius on screen")
+            + between("function planetSpin(", "// The axis and angle that move the surface")
+            + between("function statePlayerAnchor(", "function observedPlayerAnchors()")
+        )
+        stubs = r"""
+const S = 25, SQ3 = Math.sqrt(3), COLUMNS = 72, ROWS = 19;
+let state = null, PLANET = null, geometry = true, chart = false;
+let WORLD_SPIN = false, turns = true;
+let cam = {x:0, y:0, scale:1, rot:0, tilt:0}, cameraFlight = null, cameraZoom = null;
+const key = pos => pos.join(",");
+const WW = () => S * SQ3 * state.map.width;
+const isWater = tile => ["ocean", "coast", "lake"].includes(tile.terrain);
+const planetMap = () => true;
+const planetReady = () => geometry;
+const planetMainUsesChart = () => chart;
+const clampCameraTilt = tilt => tilt;
+const spinAvailable = () => turns;
+const planetWholeScale = () => 1;
+const clearCameraInertia = () => {};
+const skyReturnHome = () => {};
+"""
+        scenarios = r"""
+const check = (ok, why) => { if (!ok) throw Error(why); };
+const RAD = Math.PI / 180;
+// A globe ruled every five degrees of longitude and ten of latitude. Column 36
+// is longitude zero: the middle of the sheet, where every world used to open.
+const column = longitude => Math.round((longitude + 180) / 5) % COLUMNS;
+const row = latitude => Math.round((90 - latitude) / 10);
+const at = (longitude, latitude = 0) => [column(longitude), row(latitude)];
+function globe() {
+  const cells = new Map();
+  for (let c = 0; c < COLUMNS; c++) for (let r = 0; r < ROWS; r++) {
+    const longitude = (5 * c - 180) * RAD, latitude = (90 - 10 * r) * RAD;
+    const nbrs = [[(c + 1) % COLUMNS, r], [(c + COLUMNS - 1) % COLUMNS, r]];
+    if (r > 0) nbrs.push([c, r - 1]);
+    if (r < ROWS - 1) nbrs.push([c, r + 1]);
+    cells.set(key([c, r]), {pos:[c, r], nbrs:nbrs.map(key),
+      center:[Math.cos(latitude) * Math.cos(longitude), Math.cos(latitude) * Math.sin(longitude),
+              Math.sin(latitude)]});
+  }
+  return {cells};
+}
+// `lands` are [west, east, south, north] in degrees; a civilization is the
+// places its cities stand, or with none, where its settler is.
+function world(lands, civs, extras = {}) {
+  const tiles = [];
+  for (let c = 0; c < COLUMNS; c++) for (let r = 0; r < ROWS; r++) {
+    const longitude = 5 * c - 180, latitude = 90 - 10 * r;
+    const dry = lands.some(([west, east, south, north]) =>
+      longitude >= west && longitude <= east && latitude >= south && latitude <= north);
+    tiles.push({pos:[c, r], terrain:dry ? "plains" : "ocean"});
+  }
+  const cities = [], units = [];
+  civs.forEach((civ, id) => {
+    for (const place of civ.cities || []) cities.push({owner:id, pos:at(...place), is_capital:!cities.some(c => c.owner === id)});
+    if (civ.settler) units.push({owner:id, pos:at(...civ.settler)});
+  });
+  return {spectate:true, view_player:null, map:{width:COLUMNS, height:ROWS, tiles}, cities, units,
+          players:civs.map((civ, id) => ({id, alive:civ.alive !== false, is_minor:!!civ.minor})), ...extras};
+}
+const facing = () => cam.x / WW() * 360 - 180;
+const near = (degrees, wanted, slack = 2.01) =>
+  Math.abs(((degrees - wanted + 540) % 360) - 180) <= slack;
+function open(next) { state = next; cam.x = -1; fitPlanetView(); return facing(); }
+PLANET = globe();
+
+// Two continents and an ocean under the middle of the sheet. Three peoples
+// live on the eastern one and one on the western.
+const EAST = [70, 130, -30, 30], WEST = [-100, -40, -30, 30];
+const start = () => world([EAST, WEST], [
+  {settler:[80, 0]}, {settler:[100, 10]}, {settler:[120, -10]}, {settler:[-70, 0]},
+]);
+check(near(open(start()), 100), "a world held still does not face the land most of its civilizations live on: " + facing());
+check(cam.y === S * 1.5 * (ROWS - 1) / 2, "the camera left the equator");
+
+// A world about to turn opens east of that, by as far east as they reach: the
+// easternmost of them is in the middle of the picture.
+WORLD_SPIN = true;
+check(near(open(start()), 120), "a turning world does not open on the east side of that land: " + facing());
+const wide = world([[20, 170, -40, 40], WEST], [
+  {settler:[50, 0]}, {settler:[100, 0]}, {settler:[150, 0]}, {settler:[-70, 0]},
+]);
+check(near(open(wide), 145), "a wider land is not met further east, or is met past forty-five degrees: " + facing());
+// Never so far that the bearing itself has left the middle of the picture.
+const ring = world([[-180, 175, -20, 20]], [
+  {settler:[95, 0]}, {settler:[100, 0]}, {settler:[105, 0]}, {settler:[-175, 0]},
+]);
+check(near(open(ring), 145, 4.01), "the lead is not held to forty-five degrees: " + facing());
+// Ground already behind the world is not what the opening is waiting for.
+const behind = world([[-180, 175, -20, 20]], [
+  {settler:[95, 0]}, {settler:[100, 0]}, {settler:[105, 0]}, {settler:[-140, 0]},
+]);
+check(near(open(behind), 115), "ground behind the world pulled the opening east: " + facing());
+// One city is still arriving rather than already leaving.
+check(near(open(world([EAST], [{cities:[[100, 0]]}])), 115), "a single city is centred and so already leaving: " + facing());
+// Ground beside a pole hardly moves, and asks for no more lead than that.
+check(near(open(world([[70, 130, -30, 80]], [{settler:[100, 0]}, {settler:[160, 80]}])), 115, 4.01),
+      "ground at the pole dragged the opening east: " + facing());
+// The control turned off, a reader who asked for less motion, a watched seat:
+// nothing is going to carry the ground anywhere, so it is simply faced.
+turns = false;
+check(near(open(start()), 100), "a world that cannot turn opens off its own bearing: " + facing());
+turns = true; WORLD_SPIN = false;
+
+// The same number of peoples on each: the larger land has it.
+const even = world([[70, 130, -30, 30], [-100, -80, -10, 10]], [{settler:[-90, 0]}, {settler:[100, 0]}]);
+check(near(open(even), 100), "an even count is not settled by the size of the land: " + facing());
+// More peoples outweigh more cities: two capitals against one empire of three.
+const crowded = world([EAST, WEST], [
+  {cities:[[-90, 0], [-70, 0], [-50, 0]]}, {cities:[[95, 0]]}, {cities:[[105, 0]]},
+]);
+check(near(open(crowded), 100), "the land with more cities beat the land with more civilizations: " + facing());
+// Land is what is looked for: two peoples afloat do not outweigh one ashore.
+const afloat = world([EAST], [{settler:[-60, 0]}, {settler:[-60, 0]}, {settler:[100, 0]}]);
+check(near(open(afloat), 100), "peoples at sea were counted as a landmass: " + facing());
+// A founded civilization is its cities, wherever its units have wandered, and
+// the fallen and the city-states are nobody's reason to look anywhere.
+const settled = world([EAST, WEST], [
+  {cities:[[-100, 0], [-60, 0], [-50, 0], [-40, 0]], settler:[100, 0]},
+  {cities:[[-45, 0]]}, {settler:[80, 0]},
+  {settler:[100, 0], alive:false}, {cities:[[110, 0], [120, 10]], minor:true},
+]);
+settled.units.push({owner:0, pos:at(120, 0)});
+check(near(open(settled), -52, 4.01), "an empire is not all of its cities, or the land they stand on lost to a wandering unit, the fallen or a city-state: " + facing());
+// Watching through one seat's eyes, the world is framed on that seat's land.
+check(near(open({...start(), view_player:3}), -70), "one seat's world does not face that seat: " + facing());
+// What a seat has not seen is not land, and joins no two lands into one.
+const charted = world([EAST, [135, 170, -30, 30]], [{settler:[80, 0]}, {settler:[80, 0]}, {settler:[80, 0]},
+                                                    {cities:[[90, 0], [110, 0], [160, 0]]}], {view_player:3});
+for (const tile of charted.map.tiles)
+  if (tile.pos[0] >= column(135) && tile.pos[0] <= column(145)) tile.terrain = "unknown";
+check(near(open(charted), 100), "ground nobody has seen joined two lands: " + facing());
+// A people still at sea have no land to be counted on and are faced as they are.
+check(near(open(world([WEST], [{settler:[40, 0]}])), 40), "a people at sea are not faced: " + facing());
+
+// The camera's own pitch looks further up the same meridian, and a rolled
+// camera is still asked which bearing shows the most of them.
+cam.tilt = .5;
+check(near(open(start()), 100), "the pitch moved the bearing: " + facing());
+cam.rot = Math.PI / 3;
+const rolled = open(start());
+const shown = longitude => {
+  const out = planetTiltBasis(planetViewBasis({...planetCameraBase(), longitude:longitude * RAD})).out;
+  return [80, 100, 120].reduce((sum, where, index) =>
+    sum + dot3(out, PLANET.cells.get(key(at(where, [0, 10, -10][index]))).center), 0);
+};
+check(shown(rolled) > 2.4, "a rolled camera does not face them squarely: " + shown(rolled));
+for (const aside of [-30, -20, -10, 10, 20, 30])
+  check(shown(rolled) > shown(rolled + aside), `a pitched and rolled camera sees more of them ${aside} degrees round`);
+// A camera looking straight down the pole has nothing carried across it.
+cam.rot = 0; cam.tilt = Math.PI / 2; WORLD_SPIN = true;
+check(near(open(start()), 0, .01), "a camera over the pole chose a bearing: " + cam.x);
+cam.tilt = 0; WORLD_SPIN = false;
+// A chart is flat on the stage whatever the pitch, and is centred the same way.
+chart = true; cam.tilt = .5;
+check(near(open(start()), 100), "the chart is not centred on them: " + facing());
+chart = false; cam.tilt = 0;
+
+// Nobody to face leaves the old opening, and so does a globe whose cells have
+// not arrived, which owes the frame until they have.
+check(near(open(world([EAST], [{alive:false, settler:[100, 0]}])), 0, .01), "an empty world left the middle of the sheet");
+check(!planetFacingOwed, "a globe with its cells owes a frame");
+geometry = false;
+check(near(open(start()), 0, .01) && planetFacingOwed, "a globe without its cells does not wait for them");
+geometry = true;
+check(near(open(start()), 100) && !planetFacingOwed, "the frame owed was not paid when the cells arrived");
+"""
+        done = subprocess.run([NODE, "-e", stubs + arithmetic + framing + scenarios],
+                              capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+    def test_the_frame_owed_is_taken_when_the_globe_arrives(self):
+        """`fitPlanetView` owes the frame while the cells are missing; the two
+        ends of that are in different scripts, so each is held here."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        start = app.index("async function ensurePlanetGeometry()")
+        arrival = app[start:app.index("\n}\n", start)]
+        self.assertRegex(arrival, r"if \([^{;]*\bplanetFacingOwed\b[^{;]*\)\s*setObservedPlayersView\(false\);")
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        start = camera.index("function setObservedPlayersView(smooth = false)")
+        self.assertIn("planetFacingOwed = false;", camera[start:camera.index("\n}\n", start)])
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheWholePlanetOnlyJustFits(unittest.TestCase):
+    """Operator, 2026-12-22: "lets zoom in the default view on the planet a tad
+    more. the whole planet (+ atmosphere) should be in view but just barely.
+    this makes action on the planet a bit more visible".
+
+    The whole-world shot is measured from the middle of the map area, where the
+    globe is drawn, to the nearest edge nothing stands on, and is taken again
+    when the map area changes under it."""
+
+    def setUp(self):
+        self.camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        self.app = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+    def cut(self, source, first, after):
+        start = source.index(first)
+        return source[start:source.index(after, start)]
+
+    def test_the_atmosphere_reaches_the_nearest_open_edge(self):
+        fit = self.cut(self.camera, "const PLANET_ATMOSPHERE_REACH", "// Moving to a simpler display mode")
+        stubs = r"""
+let MAPW = 956, MAPH = 686, open = null, globe = true, net = false;
+let cam = {x:123, y:45, scale:1}, cameraFlight = null, cameraZoom = null;
+const WORLD = 5000, WW = () => WORLD;
+const planetMap = () => globe, tetraNetIsOpen = () => net;
+const planetStageCenter = () => [MAPW / 2, MAPH / 2];
+const mapFocusBounds = () => open || {left:0, right:MAPW, top:0, bottom:MAPH};
+let floor = 0;
+const planetScaleClamp = scale => Math.max(floor, scale);
+"""
+        scenarios = r"""
+const check = (ok, why) => { if (!ok) throw Error(why); };
+// How far the outside of the atmosphere is drawn from the middle, in pixels.
+const reach = scale => scale * WORLD / (2 * Math.PI) * PLANET_ATMOSPHERE_REACH;
+const fits = (wanted, why) => {
+  const got = reach(planetWholeScale());
+  check(Math.abs(got - wanted) < 1e-6, `${why}: ${got}, not ${wanted}`);
+};
+fits(343, "a wide map area is not filled from top to bottom");
+MAPW = 390; MAPH = 506;
+fits(195, "a tall map area is not filled from side to side");
+MAPW = 1000; MAPH = 800;
+open = {left:0, right:1000, top:60, bottom:800};
+fits(340, "a masthead over the map area covers the top of the world");
+open = {left:0, right:1000, top:0, bottom:750};
+fits(350, "a panel along the bottom covers the world");
+open = {left:180, right:1000, top:0, bottom:800};
+fits(320, "a deck over the left of the map area covers the world");
+open = {left:0, right:830, top:0, bottom:800};
+fits(330, "a rail over the right of the map area covers the world");
+open = {left:0, right:1000, top:300, bottom:800};
+fits(200, "panels that no zoom can clear shrank the world past half its size");
+open = {left:0, right:1000, top:500, bottom:800};
+fits(200, "panels over the middle of the map area lost the world");
+open = null; floor = 9;
+check(planetWholeScale() === 9, "the whole-world shot is let past the zoom's own stops");
+floor = 0;
+
+// The map area changes under a framed world: the zoom follows, and nothing
+// else about the camera does.
+cam.scale = planetWholeScale();
+MAPW = 700; MAPH = 500;
+keepWholePlanetInView();
+check(Math.abs(reach(cam.scale) - 250) < 1e-6, "a smaller map area cuts the world off");
+MAPW = 1600; MAPH = 1000;
+keepWholePlanetInView();
+check(Math.abs(reach(cam.scale) - 500) < 1e-6, "a larger map area leaves the world small");
+check(cam.x === 123 && cam.y === 45, "a turning world lost its place");
+// Whoever has the camera keeps it.
+const left = (why, change, back) => {
+  cam.scale = planetWholeScale();
+  change();
+  const before = cam.scale;
+  MAPH = 600; keepWholePlanetInView();
+  check(cam.scale === before, why);
+  back?.(); MAPH = 1000;
+};
+left("a viewer's own zoom was taken away", () => { cam.scale *= 1.4; });
+left("a flight was interrupted", () => { cameraFlight = {}; }, () => { cameraFlight = null; });
+left("a zoom under way was interrupted", () => { cameraZoom = {}; }, () => { cameraZoom = null; });
+left("a flat map was zoomed", () => { globe = false; }, () => { globe = true; });
+left("an unfolded map was zoomed", () => { net = true; }, () => { net = false; });
+// Nothing has been framed yet: there is no shot to keep.
+planetWholeShot = null; cam.scale = 1;
+keepWholePlanetInView();
+check(cam.scale === 1, "a camera nobody has placed was moved");
+"""
+        done = subprocess.run([NODE, "-e", stubs + fit + scenarios],
+                              capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+    def reach(self):
+        return float(re.search(r"const PLANET_ATMOSPHERE_REACH = ([\d.]+);", self.camera).group(1))
+
+    def test_the_reach_is_where_the_atmosphere_stops_being_painted(self):
+        painted = re.search(r"cx\.arc\(centerX, centerY, radius \* ([\d.]+), 0, Math\.PI \* 2\);\n"
+                            r"\s*cx\.moveTo\(centerX \+ rimInner, centerY\);", self.app)
+        self.assertEqual(float(painted.group(1)), self.reach())
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        shader = self.cut(setup, "const PLANET_GPU_OVERLAY_RIM_FS", "`;")
+        self.assertEqual(float(re.search(r"float rClip = uRadius \* ([\d.]+);", shader).group(1)), self.reach())
+
+    def test_every_whole_world_shot_is_that_one(self):
+        shot = self.cut(self.camera, "function fitPlanetView()", "\n}\n")
+        self.assertIn("cam.scale = planetWholeScale();", shot)
+        widest = self.cut(self.camera, "function observedPlanetViewGoal(", "\n}\n")
+        self.assertIn("const wholeWorld = planetWholeScale();", widest)
+
+    def test_the_shot_follows_the_map_area(self):
+        """Asked once the area has its new size, and only when that changed."""
+        sync = self.cut(self.app, "function syncMapViewport()", "\n}\n")
+        kept = sync.index("if (changed && state) keepWholePlanetInView();")
+        self.assertLess(sync.index("MAPW = viewWidth; MAPH = viewHeight;"), kept)
+        self.assertLess(kept, sync.index("return changed;"))
+
+    def test_the_sky_bar_stands_on_the_whole_world_shot(self):
+        """The bar about the sky comes down while home fills the frame, and the
+        shot a world opens on is not that."""
+        up, comes_up = re.search(r"stage \* \(SKY_NAV_UP \? ([\d.]+) : ([\d.]+)\);", self.app).groups()
+        self.assertGreater(float(comes_up), 1 / self.reach())
+        self.assertGreater(float(up), float(comes_up))
 
 
 VICTORY_FIT_SCENARIOS = r"""
@@ -2631,6 +2965,96 @@ console.log("defeated order checks passed");
         self.assertIn("defeated order checks passed", done.stdout)
 
 
+class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
+    """Operator, 2026-12-22: "lets add a 10turns/s speed. and lets convert
+    turns/s < 1 to s/turn. so 2, 5, 10 instrad of 0.5, 0.2, 0.1".
+
+    A cap's value is its whole-turn budget in milliseconds, and its name is
+    worked out from that value here, so a cap cannot be renamed, or a new one
+    added, with a name that says something else."""
+
+    def offered(self) -> list[tuple[int, str]]:
+        page = INDEX.read_text(encoding="utf-8")
+        block = re.search(r'<select id="specspeed".*?</select>', page, re.S)
+        self.assertIsNotNone(block, "#specspeed is not on the page")
+        caps = re.findall(r'<option value="(\d+)"[^>]*>([^<]*)</option>', block.group(0))
+        self.assertEqual(len(caps), block.group(0).count("<option"), "an option the test cannot read")
+        return [(int(ms), label.strip()) for ms, label in caps]
+
+    def test_each_cap_is_named_for_its_budget_and_none_as_a_fraction(self):
+        for ms, label in self.offered():
+            if ms == 0:
+                wanted = "Max"
+            elif ms <= 1000:
+                self.assertEqual(1000 % ms, 0, f"{ms} ms is not a whole number of turns a second")
+                rate = 1000 // ms
+                wanted = f"{rate} turn{'' if rate == 1 else 's'}/s"
+            else:
+                self.assertEqual(ms % 1000, 0, f"{ms} ms is not a whole number of seconds a turn")
+                wanted = f"{ms // 1000} s/turn"
+            self.assertEqual(label, wanted, f"the {ms} ms cap")
+
+    def test_the_caps_run_from_max_through_ten_turns_a_second_to_the_slowest(self):
+        budgets = [ms for ms, _ in self.offered()]
+        self.assertEqual(budgets, sorted(budgets), "the caps are not in order, fastest first")
+        self.assertEqual(budgets[:2], [0, 100], "Max is not followed by 10 turns/s")
+        self.assertEqual([ms // 1000 for ms in budgets if ms > 1000], [2, 5, 10])
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_a_visitor_who_kept_the_four_second_cap_still_watches_slowly(self):
+        """0.25 turns/s, four seconds a turn, became 5 s/turn. A browser that
+        kept the old pick would find it off the list and open at Max, forty
+        times faster than the game its owner asked for. This runs the viewer's
+        own `restorePace` and the shim's own `openingSettings` over the list
+        the page offers."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        shim = (REPO / "beta/shim.js").read_text(encoding="utf-8")
+
+        def cut(source: str, start: str, end: str) -> str:
+            begin = source.index(start)
+            return source[begin:source.index(end, begin) + len(end)]
+
+        restore = cut(app, "function paceOffered(", "\n}\n") + cut(app, "function restorePace() {", "\n}\n")
+        opening = (cut(shim, "  const WATCH_PACE_KEY", "\n")
+                   + cut(shim, "  const WATCH_PACES_MS", "\n") + cut(shim, "  const PUBLISHED_SITE_PACE_MS", "\n")
+                   + cut(shim, "  const FINALE_KEY", "\n") + cut(shim, "  const DEFAULT_FINALE_MS", "\n")
+                   + cut(shim, "  function openingSettings() {", "\n  }\n"))
+        script = r"""
+const offered = JSON.parse(process.argv[1]);
+let kept = null;
+const localStorage = {getItem: () => kept};
+const window = {CIVVIS_PUBLISHED_SITE: true};
+function viewer(stored) {
+  kept = stored;
+  const select = {value: "", options: offered.map(ms => ({value: String(ms)}))};
+  const document = {getElementById: () => select};
+  const PACE_KEY = "civvis-watch-pace", PUBLISHED_SITE_PACE_MS = 0;
+  let paceChoice = null, pacePreference = null;
+  eval(process.argv[2] + "\nrestorePace();");
+  if (paceChoice !== pacePreference || String(paceChoice) !== select.value)
+    throw Error("the control, the choice and the preference disagree");
+  return paceChoice;
+}
+function page(stored) {
+  kept = stored;
+  const OPENING_PRESET = null, FINALE_OPTIONS_MS = new Set([5000]);
+  return eval("(() => {" + process.argv[3] + "\nreturn openingSettings().ms; })()");
+}
+const cases = [["4000", 5000], ["5000", 5000], ["100", 100], ["2000", 2000], ["10000", 10000],
+               ["0", 0], [null, 0], ["", 0], ["250", 0], ["nonsense", 0]];
+for (const [stored, pace] of cases) {
+  for (const [who, read] of [["the viewer", viewer], ["the page", page]]) {
+    const got = read(stored);
+    if (got !== pace) throw Error(`${who}, having kept ${JSON.stringify(stored)}, opens at ${got} and not ${pace}`);
+  }
+}
+"""
+        offered = json.dumps([ms for ms, _ in self.offered()])
+        done = subprocess.run([NODE, "-e", script, offered, restore, opening],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-2000:])
+
+
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PublishedViewingDefaults(unittest.TestCase):
     def test_fresh_visitors_spin_with_two_turn_trails_and_saved_choices_win(self):
@@ -2990,7 +3414,29 @@ expect(near(onBoard.y, board.top + SKY_LABEL_TOP * scale), "board name is off it
 const zoomed = {left:-400, right:400, top:-250, bottom:250};
 const held = paint(flat, rise, 1300, zoomed, 1);
 expect(near(held.y, zoomed.top + SKY_LABEL_TOP), "board name did not keep its place on screen");
+anim.skyLaunches.length = 0;
+
+// A film that comes down to land keeps its name up for as long as the landing
+// takes, and a launch played four times as fast lands four times as fast.
+const lander = flight(), quick = flight();
+quick.rate = 4;
+const comingDown = {...film({x:100, y:100}, false), lands:true, hover:0};
+paint(lander, comingDown, 900); paint(quick, comingDown, 900);
+expect(lander.labelPause === SKY_TOUCHDOWN_MS && near(quick.labelPause, SKY_TOUCHDOWN_MS / 4) && !!quick.touchdown,
+       "a landing's name does not keep the landing's own time: " + lander.labelPause + ", " + quick.labelPause);
+anim.skyLaunches.length = 0;
+// The name a rocket leaves at the edge is there to be read, at any pace.
+const hurried = flight();
+hurried.rate = 4;
+paint(hurried, film({x:300, y:560}), 950);
+expect(hurried.labelPause === SKY_LABEL_PAUSE, "a hurried launch took its name away sooner: " + hurried.labelPause);
 """
+        launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+        code += launches[launches.index("function skyLaunchMs("):
+                         launches.index("// All launch views use one silhouette vocabulary.")]
+        if "const SKY_TOUCHDOWN_MS" not in code:
+            start = source.index("const SKY_TOUCHDOWN_MS")
+            code += source[start:source.index("\n", start) + 1]
         done = subprocess.run([NODE, "-e", code + scenarios], capture_output=True, text=True, timeout=15)
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -3001,6 +3447,13 @@ expect(near(held.y, zoomed.top + SKY_LABEL_TOP), "board name did not keep its pl
         project = source[start:source.index("// ------------------------------------------------------- turning it by hand", start)]
         start = source.index("const PLANET_MAJOR_CITY_LABEL_SCALE")
         names = source[start:source.index("// While the GPU turns the ground on every display refresh", start)]
+        # Where each territory's name belongs is worked out in the setup script.
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        ground = setup[setup.index("let PLANET_EMPIRE_GROUND = null;"):]
+        for name in ("planetEmpireLabelSpots", "planetEmpireGroundSpots"):
+            start = ground.index(f"function {name}(")
+            names += "\n" + ground[start:ground.index("\n}\n", start) + 3]
+        names += "\nlet PLANET_EMPIRE_GROUND = null;\n"
         scenarios = r'''
 let T = 1000;
 const performance = {now:() => T};
@@ -4043,6 +4496,8 @@ expect(skyOrbitSlot([b, c], a) === -1, "a civilization with no craft was given a
         start = launches.index("const SKY_LASER_SEAT")
         block = (self.STUBS + self.fn("districtIconPositions") + self.fn("citySpaceportPos")
                  + self.fn("statePlayerAnchor")
+                 + launches[launches.index("const SKY_LAUNCH_TOP_RATE"):
+                            launches.index("// All launch views use one silhouette vocabulary.")]
                  + launches[start:launches.index("// How much of one station is out of its rocket")])
         scenarios = r'''
 const RULES = {districts:{spaceport:{}, campus:{}, cosmodrome:{replaces:"spaceport"}}};
@@ -4118,6 +4573,189 @@ const civ = {id:5};
 expect(skyOrbiter({mission:"satellite"}, civ) === civ, "a satellite did not fly to its civilization's orbit");
 '''
         self.run_node(block + scenarios)
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ALaunchKeepsUpWithTheGame(unittest.TestCase):
+    """Operator, 2026-12-22: "lets make the rocket launch animations faster on
+    faster game speeds. maybe up to 4x the current speed at max speed", and the
+    same day "cut the new speed in half for rocket launches on max speed".
+
+    A launch is a wall-clock film of about three seconds up and three down, and
+    a world watched at Max plays a whole game in about ten. These run the
+    queueing, the landing's clock and the fly-by themselves, out of the scripts
+    the page loads."""
+
+    def test_a_launch_is_played_up_to_twice_as_fast_the_faster_the_world_is_watched(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+
+        def cut(source: str, start: str, end: str) -> str:
+            begin = source.index(start)
+            return source[begin:source.index(end, begin)]
+
+        def fn(name: str) -> str:
+            return cut(app, f"function {name}(", "\n}\n") + "\n}\n"
+
+        def line(start: str) -> str:
+            return cut(app, start, "\n") + "\n"
+
+        code = (
+            cut(launches, "const SKY_LAUNCH_TOP_RATE", "// All launch views use one silhouette vocabulary.")
+            + cut(launches, "const SKY_LASER_SEAT", "// How much of one station is out of its rocket")
+            + cut(app, "const SKY_CHAIN = {", "// A mission lifts off from the Spaceport")
+            + fn("districtIconPositions") + fn("citySpaceportPos") + fn("statePlayerAnchor")
+            + fn("skyLaunchOrigin") + fn("queueSkyLaunches") + fn("activeSkyLaunches")
+            + fn("skyExpeditionArrived")
+            + line("const SKY_TOUCHDOWN_MS") + line("const SKY_LANDING_MISSION") + fn("skyLandingUnderway")
+            + line("const SKY_LABEL_TOP") + line("const SKY_FLYBY_MS") + line("const SKY_FLYBY_TOP")
+            + fn("skyLaunchFlyby")
+        )
+        stubs = r"""
+let state = null;
+const livePause = {available:false};
+const anim = {skyLaunches:[]};
+const SHOW_ROCKET_ANIMATIONS = true, REDUCED_MOTION_QUERY = {matches:false};
+const RULES = {districts:{spaceport:{}}};
+const performance = {now:() => 0};
+const skyCoastLaw = clock => clock;
+function skyWidgetBoxes() { return []; }
+function expect(condition, message) { if (!condition) throw Error(message); }
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+"""
+        scenarios = r"""
+// The page's own caps, as milliseconds a turn. Max is none.
+const watched = pace => ({spectate:true, pace});
+expect(skyLaunchRate(watched(0)) === 2, "Max is not twice the film: " + skyLaunchRate(watched(0)));
+expect(near(skyLaunchRate(watched(100)), 5 / 3), "ten turns a second is not five thirds: " + skyLaunchRate(watched(100)));
+for (const pace of [1000, 2000, 5000, 10000])
+  expect(skyLaunchRate(watched(pace)) === 1, `a world at ${pace} ms a turn does not play the film as it was cut`);
+const ladder = [1000, 500, 200, 100, 0].map(pace => skyLaunchRate(watched(pace)));
+for (let index = 1; index < ladder.length; index++)
+  expect(ladder[index] > ladder[index - 1], "a faster world does not launch faster: " + ladder);
+expect(skyLaunchRate(watched(1)) < 2, "a capped world launches as fast as Max");
+// A seat somebody is playing, a live Civilization VI game and a world that
+// has not said its pace are all played as the film was cut.
+expect(skyLaunchRate({spectate:false, pace:0}) === 1, "a played seat's launch is hurried");
+expect(skyLaunchRate({spectate:true}) === 1 && skyLaunchRate(null) === 1, "an unknown pace hurried a launch");
+livePause.available = true;
+expect(skyLaunchRate(watched(0)) === 1, "a live game's launch is hurried");
+livePause.available = false;
+
+const seat = (projects, extras = {}) => ({id:2, alive:true, science_projects:projects, ...extras});
+const frame = (pace, projects, extras) => ({seed:7, spectate:true, pace, players:[seat(projects, extras)],
+  cities:[{id:1, owner:2, is_capital:true, pos:[4, 4]}], map:{tiles:[]}});
+function launched(pace, mission = "launch_moon_landing") {
+  anim.skyLaunches.length = 0;
+  queueSkyLaunches(frame(pace, []), frame(pace, [mission]), 1000);
+  expect(anim.skyLaunches.length === 1, "one mission is not one launch");
+  return anim.skyLaunches[0];
+}
+// The Moon flight is 2.8 s of film: all of it at one turn a second, three fifths
+// at ten, half at Max. The record ends when the flight does.
+for (const [pace, rate] of [[1000, 1], [100, 5 / 3], [0, 2]]) {
+  const moon = launched(pace);
+  expect(near(moon.rate, rate) && near(moon.duration, 2800 / rate) && near(moon.endsAt, 1000 + 2800 / rate),
+         `the Moon flight at ${pace} ms a turn: ` + JSON.stringify(moon));
+}
+// The landing that follows runs on the same clock as the flight that brought it.
+// (The painter leaves the landing's length on the record as `labelPause`.)
+const touchDown = launch => { launch.touchdown = {}; launch.labelPause = 2800 / launch.rate; return launch; };
+let moon = touchDown(launched(0));
+let landing = skyLandingUnderway(2, "moon", moon.t0 + moon.duration + 350);
+expect(landing && near(landing.progress, .25), "at Max the landing is not half of its film: " + landing?.progress);
+moon = touchDown(launched(1000));
+landing = skyLandingUnderway(2, "moon", moon.t0 + moon.duration + 350);
+expect(landing && near(landing.progress, .125), "at one turn a second the landing is not its own film: " + landing?.progress);
+
+// An expedition's arrival is a landing with no flight before it, and its
+// record lasts exactly as long as that landing does.
+anim.skyLaunches.length = 0;
+const far = {exoplanet_distance:50, victories:{science:{distance_target:50}}};
+queueSkyLaunches(frame(0, ["exoplanet_expedition"], {exoplanet_distance:49, victories:far.victories}),
+                 frame(0, ["exoplanet_expedition"], far), 5000);
+const arrival = anim.skyLaunches.find(launch => launch.mission === "arrival");
+expect(arrival && arrival.rate === 2 && near(arrival.labelPause, 1400), "the arrival is not hurried: " + JSON.stringify(arrival));
+expect(near(skyLandingUnderway(2, "exo", 5700).progress, .5), "the arrival's landing is out of step with its record");
+expect(activeSkyLaunches(6399).includes(arrival) && !activeSkyLaunches(6400).includes(arrival),
+       "the arrival's record does not end with its landing");
+
+// A rocket going by another world crosses the frame at its own launch's rate.
+const stage = {left:0, top:0, right:800, bottom:500};
+const passing = {t0:100, rate:2}, unhurried = {t0:100};
+skyLaunchFlyby(passing, stage, 20); skyLaunchFlyby(unhurried, stage, 20);
+expect(near(passing.duration, 1100) && near(passing.endsAt, 1200), "a fly-by at Max: " + JSON.stringify(passing));
+expect(unhurried.duration === 2200 && unhurried.endsAt === 2300, "a fly-by with no rate is not the film as cut");
+
+// Laser stations finished together go up one after another, the gaps between
+// them shortened with the flights.
+anim.skyLaunches.length = 0;
+const stations = count => ({id:2, laser_stations:count});
+const sky = pace => ({spectate:true, pace, cities:[{id:1, owner:2, is_capital:true, pos:[4, 4]}], map:{tiles:[]}});
+queueSkyLaserLaunches(sky(0), sky(0), stations(3), stations(0), 1000);
+expect(anim.skyLaunches.length === 3 &&
+       anim.skyLaunches.every((launch, index) => launch.rate === 2 && near(launch.t0, 1000 + index * 450) &&
+         near(launch.duration, 1600) && near(launch.endsAt, launch.t0 + 1600)),
+       "a volley at Max: " + JSON.stringify(anim.skyLaunches));
+"""
+        done = subprocess.run([NODE, "-e", stubs + code + scenarios], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+
+
+    def test_a_landing_site_is_chosen_for_as_long_as_that_landing_will_take(self):
+        """A site has to face the viewer until its flag has stood a while, on a
+        world that turns the whole time. A landing played four times as fast is
+        down four times sooner, so the world has turned less by then, and ground
+        the slower landing would have lost round the back is still a seat."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+
+        def cut(source: str, start: str, end: str) -> str:
+            begin = source.index(start)
+            return source[begin:source.index(end, begin)]
+
+        code = (
+            cut(launches, "function skyLaunchMs(", "// All launch views use one silhouette vocabulary.")
+            + cut(app, "const SKY_SITE_STAYS_MS", "\n") + "\n"
+            + cut(app, "const SKY_SITE_CHOICES", "\n") + "\n"
+            + cut(app, "const SKY_TOUCHDOWN_MS", "\n") + "\n"
+            + cut(app, "function skySettleLandingSite(", "\n}\n") + "\n}\n"
+        )
+        scenarios = r"""
+const MAPW = 1000, MAPH = 800, SKY_LANDER_SCALE = .8;
+const WORLD_SPIN = true, SPEC = true, worldSpinPeriodMs = 36000;
+const SKY_LAUNCH_FLIGHTS = {moon:{body:"moon", rocket:"saturn_v"}};
+const SKY_SETTLED_SITES = new Map();
+function spinAvailable() { return true; }
+function skyGroundFade() { return 1; }
+function skyOnCanvas() { return true; }
+function skyRocketGeometry() { return {length:10}; }
+function skyLandingMarkSize() { return 10; }
+function skyWidgetBoxes() { return []; }
+function skyBodyCamera() { return {longitude:0}; }
+function skyLandingSite() { return [1, 0, 0]; }
+function hash2() { return .5; }
+// Every lens the chooser looks through, as how long from now it is for.
+let waits = [];
+function planetProject(site, lens) {
+  waits.push(Math.round(-lens.longitude / (2 * Math.PI) * worldSpinPeriodMs));
+  return {x:500, y:400, z:1};
+}
+function expect(condition, message) { if (!condition) throw Error(message); }
+function looked(launch) {
+  waits = [];
+  skySettleLandingSite(launch, {id:2}, {id:"moon", r:100, x:500, y:400}, [], 1000);
+  return waits.join(",");
+}
+// Still two seconds out: now, at arrival, flag up, and four seconds standing.
+expect(looked({t0:0, duration:3000}) === "0,2000,4800,8800",
+       "a landing played as cut is not looked ahead to its own end: " + looked({t0:0, duration:3000}));
+expect(looked({t0:0, duration:3000, rate:4}) === "0,2000,2700,6700",
+       "a landing played four times as fast is looked ahead as if it were slow: " +
+       looked({t0:0, duration:3000, rate:4}));
+"""
+        done = subprocess.run([NODE, "-e", code + scenarios], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")

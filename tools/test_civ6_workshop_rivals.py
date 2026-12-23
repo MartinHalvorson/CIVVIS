@@ -64,10 +64,63 @@ class RivalsBuild(unittest.TestCase):
         changes = re.findall(r"[:.]((?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*)\(", gameplay)
         self.assertEqual(set(changes), {"SetProperty"})
 
+    def test_players_see_one_name_everywhere(self):
+        # Operator 2026-12-22: "lets call the mod "CIVVIS AI fix"". Only the
+        # Workshop page may mention the old name, to say it is the same item.
+        self.assertEqual(rivals.NAME, "CIVVIS AI fix")
+        shipped = {name: text for name, text in rivals.files().items()}
+        for name in ("CivvisRivals.modinfo", "CivvisSetup.sql", "CivvisReport.xml", "CivvisRivals.lua"):
+            self.assertIn(rivals.NAME, shipped[name], name)
+        for name, text in shipped.items():
+            self.assertNotRegex(text, r"CIVVIS Rivals|(?<![A-Za-z])Rivals (?:add|adapt|answer|cannot|leaves|is )|R I V A L S", name)
+        self.assertIn(rivals.NAME, rivals.DESCRIPTION)
+        self.assertIn("Previously called CIVVIS Rivals", rivals.PUBLIC_DESCRIPTION)
+
+    def test_choose_ai_is_a_basic_game_option_separate_from_difficulty(self):
+        payload = rivals.files()
+        mod = ET.fromstring(payload[rivals.MANIFEST])
+        setup, = mod.findall("FrontEndActions/UpdateDatabase/File")
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("""
+                CREATE TABLE Parameters(
+                    ParameterId PRIMARY KEY, Name, Description, Domain, DefaultValue,
+                    ConfigurationGroup, ConfigurationId UNIQUE, GroupId, SortIndex,
+                    SupportsSinglePlayer DEFAULT 1, SupportsHotSeat DEFAULT 1,
+                    SupportsLANMultiplayer DEFAULT 1, SupportsInternetMultiplayer DEFAULT 1,
+                    SupportsPlayByCloud DEFAULT 1);
+                CREATE TABLE DomainValues(Domain, Value, Name, Description, SortIndex,
+                    PRIMARY KEY(Domain, Value));
+                CREATE TABLE ParameterDependencies(
+                    ParameterId REFERENCES Parameters, ConfigurationGroup, ConfigurationId,
+                    Operator, ConfigurationValue);
+                INSERT INTO Parameters (ParameterId, Domain, DefaultValue, ConfigurationGroup,
+                    ConfigurationId, GroupId, SortIndex)
+                VALUES ('GameDifficulty', 'StandardDifficulties', 'DIFFICULTY_PRINCE', 'Game',
+                    'GAME_HANDICAP', 'GameOptions', 50);
+            """)
+            before = db.execute("SELECT * FROM Parameters").fetchone()
+            db.executescript(payload[setup.text])
+            self.assertEqual(db.execute("SELECT * FROM Parameters WHERE ParameterId='GameDifficulty'").fetchone(), before)
+            choice, = db.execute("""
+                SELECT ParameterId, Name, Domain, DefaultValue, SortIndex FROM Parameters
+                WHERE ConfigurationId='CIVVIS_LINEUP' AND ConfigurationGroup='Game'
+                  AND GroupId='BasicGameOptions' AND SupportsSinglePlayer AND SupportsHotSeat
+                  AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
+            """)
+            self.assertEqual(choice[:4], ("CivvisLineup", "Choose AI", "CivvisLineups", "mixed"))
+            self.assertLess(choice[4], 50)
+            modes = list(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain=? ORDER BY SortIndex",
+                                    (choice[2],)))
+            self.assertEqual(modes[:3], [("mixed", "CIVVIS - Mixed AI Strategies"),
+                                        ("firaxis", "Firaxis (original AI)"), ("split", "CIVVIS + Firaxis")])
+            self.assertEqual({k for k, _ in modes[3:]}, {"strong", "jack", *rivals.SPECIALISTS})
+            self.assertIn(("CivvisOpenBook", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
+                          list(db.execute("SELECT * FROM ParameterDependencies")))
+
     def test_private_item_is_self_contained_and_rebuildable(self):
         self.cli("vdf", self.stage, "--item", 123, "--note", 'Version "A"')
         vdf = (self.stage / "workshop_item.vdf").read_text(encoding="utf-8")
-        self.assertIn('"title"\t\t"CIVVIS Rivals"', vdf)
+        self.assertIn('"title"\t\t"CIVVIS AI fix"', vdf)
         self.assertIn('"visibility"\t"2"', vdf)
         self.assertIn('"publishedfileid"\t"123"', vdf)
         self.assertIn('Version \\"A\\"', vdf)
@@ -188,8 +241,8 @@ class RivalsBuild(unittest.TestCase):
             verify.verify(self.content, logs=self.stage)
         self.ai.write_text(self.header + self.record, encoding="utf-8")
         self.assertEqual(verify.verify(self.content, logs=self.stage)["native_following"], [(1, "CIVVIS_CAMPUS")])
-        (self.stage / "Lua.log").write_text("CIVVIS Rivals could not plan 2 1 test", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "Rivals error"):
+        (self.stage / "Lua.log").write_text("CIVVIS AI fix could not plan 2 1 test", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "AI fix error"):
             verify.verify(self.content, logs=self.stage)
         self.modding.write_text(self.mod.replace("Applying Component -", "*"), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Applying Component"):
@@ -208,6 +261,42 @@ class RivalsBuild(unittest.TestCase):
             verify.subscription(self.stage)
         self.ai.write_text(self.header + self.record + "9, 0, CIVVIS_FOUND, Following\n", encoding="utf-8")
         self.assertEqual(verify.subscription(self.stage)["native_seats"], [0, 1])
+
+    def test_combined_ai_requires_the_right_computers_on_both_sides(self):
+        self.log_fixture()
+        with self.assertRaisesRegex(ValueError, "two computer"):
+            verify.subscription(self.stage, expect_ai="split")
+        self.core.write_text(self.players + "".join(
+            f"Player {i}: Civilization - F, - Level - CIVILIZATION_LEVEL_FULL_CIV, SlotStatus - AI\n"
+            for i in (7, 4)), encoding="utf-8")
+        civvis = self.header + self.record + "8, 7, CIVVIS_FOUND, Following\n"
+        self.ai.write_text(civvis, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Firaxis.*4"):
+            verify.subscription(self.stage, expect_ai="split")
+        both = civvis + "8, 4, STRATEGY_EARLY_EXPLORATION, Following\n"
+        self.ai.write_text(both, encoding="utf-8")
+        self.cli("check-subscription", "--item", "12345", "--logs", self.stage, "--expect-ai", "split")
+        self.assertEqual(verify.subscription(self.stage, expect_ai="split")["firaxis_seats"], [4])
+        with self.assertRaisesRegex(ValueError, "computer seats"):
+            verify.subscription(self.stage)  # default remains strict
+        self.ai.write_text(both + "9, 4, CIVVIS_FOUND, Following\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "unexpected.*4"):
+            verify.subscription(self.stage, expect_ai="split")
+
+    def test_original_ai_needs_positive_stock_records_and_no_civvis_activations(self):
+        self.log_fixture()
+        with self.assertRaisesRegex(ValueError, "unexpected.*1"):
+            verify.subscription(self.stage, expect_ai="firaxis")
+        self.ai.write_text(self.header, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Firaxis.*1"):
+            verify.subscription(self.stage, expect_ai="firaxis")
+        self.ai.write_text(self.header + "5, 1, STRATEGY_RAPID_EXPANSION, Following\n", encoding="utf-8")
+        self.cli("verify", self.content, "--logs", self.stage, "--expect-ai", "firaxis")
+        receipt = verify.subscription(self.stage, expect_ai="firaxis")
+        self.assertEqual(receipt["native_following"], [])
+        self.assertEqual(receipt["firaxis_seats"], [1])
+        with self.assertRaisesRegex(ValueError, "No native AI"):
+            verify.subscription(self.stage)
 
     def test_subscription_is_read_from_the_item_civ_vi_actually_loaded(self):
         self.log_fixture()
@@ -272,10 +361,10 @@ class RivalsBuild(unittest.TestCase):
             verify.subscription(self.stage, "9")
         for evidence, error in (
             (active.replace(script, "../../../Mods/CivvisRivals.lua"), "Steam Workshop item"),
-            (active.replace("CivvisRivals.lua", "Unrelated.lua"), "did not load Rivals"),
-            (active.replace(component, "Applying Component - Other (AddGameplayScripts)"), "did not load Rivals"),
-            (active + "\n" + cached, "did not load Rivals"),
-            (cached + "\n" + registration, "did not load Rivals"),
+            (active.replace("CivvisRivals.lua", "Unrelated.lua"), "did not load AI fix"),
+            (active.replace(component, "Applying Component - Other (AddGameplayScripts)"), "did not load AI fix"),
+            (active + "\n" + cached, "did not load AI fix"),
+            (cached + "\n" + registration, "did not load AI fix"),
             (active + "\n" + f"Loading Mod - {self.path.replace('12345', '45678')}", "Multiple copies"),
         ):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
@@ -289,7 +378,7 @@ class RivalsBuild(unittest.TestCase):
             (self.mod.replace("Detected 1", "Detected 0"), "No Steam subscriptions"),
             (self.mod.replace(self.path, manual), "Steam Workshop item"),
             (self.mod.replace("289070", "123"), "Steam Workshop item"),
-            (self.mod.replace(self.path, "Other.modinfo"), "did not load Rivals"),
+            (self.mod.replace(self.path, "Other.modinfo"), "did not load AI fix"),
             (self.mod + f"\nLoading Mod - {manual}", "Multiple copies"),
             (self.mod + "\nApplying Component - CivvisControlAgentUI (AddUserInterfaces)", "desktop controller"),
             (self.mod.replace("CivvisSetup.sql", "Unrelated.sql"), "setup options"),
@@ -331,6 +420,25 @@ class RivalsBuild(unittest.TestCase):
         path = install.MOD_SOURCE / "workshop_rivals_test.lua"
         rt.execute(path.read_text(encoding="utf-8"))
 
+    @unittest.skipIf(LuaRuntime is None, "separately covered by the lua5.1 control-mod job")
+    def test_a_trial_build_plays_by_the_same_rules(self):
+        rt = LuaRuntime()
+        rt.globals().built = rt.table_from(
+            {**rivals.trial_files(), "CivvisSetup.sql": rivals.files()["CivvisSetup.sql"]})
+        rt.execute(rivals.trial_names((install.MOD_SOURCE / "workshop_rivals_test.lua").read_text(encoding="utf-8")))
+
+    def test_a_trial_build_is_the_same_mod_and_shares_no_name(self):
+        published, trial = rivals.files(), rivals.trial_files()
+        self.assertNotIn(rivals.MOD_ID, "".join(trial.values()))
+        self.assertFalse(published.keys() & trial.keys())
+        quoted = re.compile(r"""["'](C(?:IVVIS|ivvis|IVTRY)[A-Za-z0-9_]*)["']|ExposedMembers\.(\w+)|GameEvents\.(Civvis\w+)""")
+        shared = {name for payload in (published,) for text in payload.values()
+                  for found in quoted.findall(text) for name in found if name} & {
+                  name for text in trial.values() for found in quoted.findall(text) for name in found if name}
+        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK"}, "one lineup setting reaches both")
+        self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],
+                         "one build, one stamp")
+
 
 class NativeLists(unittest.TestCase):
     def test_ruleset_filter_and_special_replacements(self):
@@ -364,6 +472,10 @@ class NativeLists(unittest.TestCase):
             """)
             db.executemany("INSERT INTO Types(Type) VALUES (?)", [(key,) for key in available])
             db.executescript(priorities.sql())
+            # A trial build's rows go in beside the published ones.
+            db.executescript(rivals.trial_files()["CivvisTrialPriorities.sql"])
+            self.assertEqual(*(db.execute(f"SELECT count(*) FROM AiFavoredItems WHERE ListType GLOB '{name}_*'").fetchone()
+                               for name in ("CIVVIS", "CIVTRY")))
             items = dict(db.execute("SELECT Item, Value FROM AiFavoredItems WHERE ListType GLOB 'CIVVIS_*'"))
             self.assertIn("DISTRICT_LAVRA", items)
             self.assertIn("BUILDING_PRASAT", items)

@@ -707,3 +707,85 @@ fn military_strategic_deal_blocks_uranium_and_duel_or_target_modern_fuel() {
         &make_deal(2, "strategic", "aluminum", "sell")
     ));
 }
+
+/// Conscription is worth what the host would take off each unit's own bill,
+/// and nothing for a unit that costs nothing or a levy.
+#[test]
+fn an_upkeep_card_is_priced_unit_by_unit() {
+    let (mut g, _, units) = fixture();
+    let saving = |g: &Game| AdvancedAi::upkeep_card_saving(g, 0, "conscription");
+    assert_eq!(
+        g.modeled_unit_maintenance(0),
+        2.0,
+        "two Archers at one each"
+    );
+    assert_eq!(saving(&g), 2.0);
+    g.spawn_test_unit("warrior", 0, (6, 6));
+    assert_eq!(saving(&g), 2.0, "a free Warrior saves nothing");
+    let knight = g.spawn_test_unit("knight", 0, (6, 7));
+    assert_eq!(saving(&g), 3.0);
+    assert_eq!(AdvancedAi::upkeep_card_saving(&g, 0, "levee_en_masse"), 4.0);
+    std::sync::Arc::make_mut(&mut g.host_unit_facts)
+        .entry(units[0])
+        .or_default()
+        .maintenance = Some(0.0);
+    assert_eq!(saving(&g), 2.0, "the host's own bill rules");
+    g.units.get_mut(&knight).unwrap().levied_from = Some(1);
+    assert_eq!(saving(&g), 1.0);
+    assert_eq!(AdvancedAi::upkeep_card_saving(&g, 0, "caravansaries"), 0.0);
+
+    let before = g.modeled_unit_maintenance(0);
+    let priced = saving(&g);
+    g.players[0].policies.insert(crate::name!("conscription"));
+    assert_eq!(before - g.modeled_unit_maintenance(0), priced);
+    assert_eq!(saving(&g), priced, "slotted, what giving it up would cost");
+}
+
+/// Live Immortal `civvis-t12-20261222T173518Z` t77: a Classical Republic with
+/// Urban Planning in its wildcard seat, 11 Gold at -3.4 a turn and a dozen
+/// units. Conscription covers the deficit alone and takes the seat.
+#[test]
+fn a_drained_seat_slots_conscription_over_urban_planning() {
+    let (mut g, _, _) = fixture();
+    for pos in [(6, 6), (6, 7), (7, 6), (7, 7)] {
+        g.spawn_test_unit("archer", 0, pos);
+    }
+    for civic in ["foreign_trade", "state_workforce", "political_philosophy"] {
+        g.players[0].civics.insert(Name::new(civic));
+    }
+    g.players[0].government = Some("classical_republic".to_string());
+    for card in [
+        "caravansaries",
+        "god_king",
+        "urban_planning",
+        "charismatic_leader",
+    ] {
+        g.players[0].policies.insert(Name::new(card));
+    }
+    g.players[0].gold = 11.0;
+    g.players[0].gold_per_turn = -3.4;
+    // At peace and at war alike: the wartime maintenance emergency on its own
+    // gives the card a military seat only, and this government has none.
+    for (war, hysteresis) in [(false, false), (true, false), (true, true)] {
+        let mut g = g.clone();
+        if war {
+            g.at_war.insert((0, 1));
+        }
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        ai.enable_bankruptcy_exits_the_drain_2();
+        ai.policy_deck_hysteresis_2 = hysteresis;
+        let cards = ai.drain_gold_cards(&g, 0);
+        assert_eq!(cards.first(), Some(&("conscription", 6.0)), "{cards:?}");
+        ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+        let deck = &g.players[0].policies;
+        assert!(
+            deck.contains(&crate::name!("conscription")),
+            "war {war}, hysteresis {hysteresis}: {deck:?}"
+        );
+        assert_eq!(
+            ai.drain_card_turn.get(),
+            Some(g.turn),
+            "nothing is disbanded"
+        );
+    }
+}

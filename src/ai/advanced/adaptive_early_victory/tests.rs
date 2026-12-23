@@ -65,7 +65,7 @@ fn disabled_assignment_yields_to_a_live_race_and_neither_disabled_race_is_chosen
     let mut ai = adaptive();
     ai.retarget(VictoryTarget::Diplomacy);
     ai.plan_observed_turn(&mut g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
     g.victory_conditions.religious = false;
     g.victory_conditions.score = true;
     assert_eq!(choice(&g), Some(VictoryTarget::Science));
@@ -113,8 +113,22 @@ fn the_space_opening_stays_inside_the_adaptive_lobby_and_clock() {
 }
 
 #[test]
-fn a_contested_prophet_requires_a_usable_exit() {
+fn a_large_lobby_without_diplomacy_opens_on_science_unless_it_holds_a_prophet() {
     let mut g = opening(6);
+    g.victory_conditions.diplomatic = false;
+    assert_eq!(choice(&g), Some(VictoryTarget::Science));
+    g.players[0].prophet_pending = true;
+    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+    g.players[0].prophet_pending = false;
+    g.players[0].religion = Some("ours".to_string());
+    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+    g.victory_conditions.religious = false;
+    assert_eq!(choice(&g), Some(VictoryTarget::Science));
+}
+
+#[test]
+fn a_contested_prophet_requires_a_usable_exit() {
+    let mut g = opening(3);
     g.victory_conditions.diplomatic = false;
     let mut ai = adaptive();
     ai.disable_religion_lane_hands_over();
@@ -133,7 +147,7 @@ fn a_contested_prophet_requires_a_usable_exit() {
 
 #[test]
 fn a_lost_prophet_race_stays_lost_after_the_handover() {
-    let mut g = opening(6);
+    let mut g = opening(3);
     g.victory_conditions.diplomatic = false;
     let mut ai = adaptive();
     ai.choose_early_victory(&g, 0);
@@ -152,7 +166,7 @@ fn a_lost_prophet_race_stays_lost_after_the_handover() {
 
 #[test]
 fn kongo_requires_evidence_it_can_found() {
-    let mut g = opening(4);
+    let mut g = opening(3);
     g.victory_conditions.diplomatic = false;
     g.players[0].civ = "Kongo".to_string();
     assert_eq!(choice(&g), None);

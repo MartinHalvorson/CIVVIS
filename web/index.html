@@ -3427,6 +3427,10 @@
   /* AI decision factors — the selected civilization's live decision history. */
   .reason-list { flex: 1 1 auto; min-height: 132px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; }
   .reason-list > * { flex: 0 0 auto; }
+  /* Two of the 240 entries show. The rest are not drawn while the list rests at
+     its top; scrolled, all have their real height, so that new entries above
+     cannot move what is being read. */
+  .reason-list.at-top > .reason-item { content-visibility: auto; contain-intrinsic-size: auto 62px; }
   /* One recorded decision. The selected civilization's own jersey colour runs
      down its edge, while a gold ground marks strategy-level assessments. */
   .reason-item {
@@ -6864,7 +6868,7 @@
     </header>
     <nav class="fd-nav" aria-label="Main menu">
       <button type="button" class="fd-entry" id="fd-continue" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
-      <button type="button" class="fd-entry fd-primary" id="fd-play"><b>Sim debugger</b><small>Pick a civilization and take your first turn</small></button>
+      <button type="button" class="fd-entry fd-primary" id="fd-play"><b>AI Debugger</b><small>Pick a civilization and take your first turn</small></button>
       <button type="button" class="fd-entry" id="fd-watch"><b>Watch the AIs</b><small>This game is live: four AIs playing right now</small></button>
       <a class="fd-entry" href="/home"><b>About CIVVIS</b><small>What this is and how it was built</small></a>
     </nav>
@@ -7258,7 +7262,7 @@
         <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
 <span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
         <div class="home-folder" id="gamesfolder">
-          <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
+          <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
           <div class="home-menu">
             <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>
             <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange's CIVVIS</a>
@@ -7391,8 +7395,8 @@
              driving this viewer — and its one job there is the way back to
              Civvis. Nothing on civvis.ai leads into the arena any more. -->
         <label class="small civ6-hidden tactics-only">Game mode<select id="gamemode" style="margin-top:4px"
-          title="Civvis is the full game. Tactics is a playground for tactical unit combat: a named historical battle, or a custom one on a small flat field or a small globe — land or ocean, with mountains, rivers, woods and water but no resources or city-states — where two evenly-armed sides begin at opposite ends of the ground.">
-          <option value="civ" selected>Civvis</option>
+          title="CIVVIS is the full game. Tactics is a playground for tactical unit combat: a named historical battle, or a custom one on a small flat field or a small globe — land or ocean, with mountains, rivers, woods and water but no resources or city-states — where two evenly-armed sides begin at opposite ends of the ground.">
+          <option value="civ" selected>CIVVIS</option>
           <option value="tactics">Tactics</option>
         </select></label>
         <!-- The Human players choice is gone from the panel (operator,
@@ -7403,7 +7407,7 @@
              from code, and the restart control reads it. -->
         <label class="small human-players-setting" hidden>Human players<select id="humanplayers" style="margin-top:4px">
           <option value="ai_sim" selected>AI-only simulation</option>
-          <option value="single">Sim debugger - WIP</option>
+          <option value="single">AI Debugger - WIP</option>
           <option value="civ6" hidden>Play Firaxis Civ 6 with computer control</option>
         </select></label>
         <div id="civ6-status">
@@ -7870,18 +7874,19 @@
         <div class="observer-settings" id="observer-settings">
           <div class="view-row"><span>Watch as</span>
             <select id="viewplayer" aria-label="Observation perspective">
-              <option value="spectator">Spectator - Full Map Visablity</option>
+              <option value="spectator">Spectator - Full Map Visibility</option>
             </select>
           </div>
           <div class="speed-row"><span>Max Speed</span>
-            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice caps the turns per second">
+            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice is a cap, in turns a second down to one and in seconds a turn below it">
               <option value="0" selected>Max</option>
+              <option value="100">10 turns/s</option>
               <option value="200">5 turns/s</option>
               <option value="500">2 turns/s</option>
               <option value="1000">1 turn/s</option>
-              <option value="2000">0.5 turns/s</option>
-              <option value="4000">0.25 turns/s</option>
-              <option value="10000">0.1 turns/s</option>
+              <option value="2000">2 s/turn</option>
+              <option value="5000">5 s/turn</option>
+              <option value="10000">10 s/turn</option>
             </select>
           </div>
           <div class="speed-row"><span>Unit Tail (Turns)</span>
@@ -7959,7 +7964,7 @@
                 <summary>
                   <input type="checkbox" data-overlay="lenses" checked
                          title="Show or hide the Map lenses menu item" aria-label="Show the Map lenses menu item">
-                  <span class="overlay-menu-title">Map lenses<small>Specialised map readings</small></span>
+                  <span class="overlay-menu-title">Map lenses<small>Specialized map readings</small></span>
                 </summary>
                 <div class="overlay-menu-body">
                   <div class="small overlay-menu-help">Map lenses recolor the map by a single reading. Hiding the menu item also switches any active lens off.</div>
@@ -8077,9 +8082,9 @@
               <span class="map-lens-label">Political</span>
             </button>
             <button type="button" data-map-lens="settler" aria-pressed="false"
-              title="Settler map — legal sites, quality, and water access (2)">
+              title="Settler map — legal sites, quality, and water access (4)">
               <span class="map-lens-icon" aria-hidden="true">⌂</span>
-              <span class="map-lens-label">Settler</span><kbd aria-hidden="true">2</kbd>
+              <span class="map-lens-label">Settler</span><kbd aria-hidden="true">4</kbd>
             </button>
             <button type="button" data-map-lens="empire" aria-pressed="false"
               title="Empire lens — city borders, districts, adjacency, and wonders">

@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
-<link rel="expect" href="#slots-read" blocking="render">
+<link rel="expect" href="#intro-read" blocking="render">
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>Civ AI Interpretability · CIVVIS.ai</title>
 <meta name="description" content="How a CIVVIS AI agent decides, read from both ends: the steps of one turn in order, the plan its seats write down through a game, and every rule it is made of with what that rule is worth in wins.">
 <link rel="canonical" href="https://civvis.ai/charts/civ-ai-interpretability/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
+  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Charts and Tournaments pages repeat them: the pages are one site
      and read as one. Each is a single file with no shared stylesheet, so
@@ -515,6 +517,41 @@
   .res-hover { fill: rgba(255, 255, 255, 0.08); }
   .res-cross { stroke: var(--muted); stroke-width: 1; shape-rendering: crispEdges; }
   .int-mark-name { fill: var(--text); font: 600 11px var(--sans); }
+  .int-hill { fill: rgba(255, 255, 255, 0.13); stroke: var(--muted); stroke-width: 1; }
+  .int-flag { stroke: var(--border-strong); stroke-width: 1; shape-rendering: crispEdges; }
+  .int-hill-key { width: 16px; height: 9px; border: 1px solid var(--muted); border-bottom: 0; border-radius: 8px 8px 0 0; background: rgba(255, 255, 255, 0.13); flex: none; }
+  .int-genes-say { max-width: 900px; margin: 4px 0 0; color: var(--text); font-size: 13.5px; line-height: 1.5; }
+  .int-genes-say b { color: #fff; }
+  /* What a kind of rule is worth: a row a subject, its rules' average as a
+     dot on its 95% range. A row is a button: it leaves its rules lit below. */
+  .int-subjects { display: grid; gap: 1px; margin: 8px 0 0; }
+  .int-subject, .int-subject-scale { display: grid; grid-template-columns: 250px minmax(0, 1fr) 104px 108px; gap: 0 12px; align-items: center; width: 100%; padding: 0 8px; font: 13px/1.3 var(--sans); font-variant-numeric: tabular-nums; text-align: left; }
+  .int-subject { min-height: 27px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text); cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+  .int-subject:hover { background: var(--panel-raised); }
+  .int-subject:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .int-subject[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); }
+  .int-subject-name { color: #fff; font-weight: 600; }
+  .int-subject-name small { margin-left: 6px; color: var(--faint); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
+  .int-subject-track { position: relative; align-self: stretch; }
+  .int-subject-track i { position: absolute; }
+  .int-subject-zero { top: 0; bottom: 0; border-left: 1px dashed var(--muted); }
+  .int-subject-range { top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--v-civvis); opacity: 0.55; }
+  .int-subject-dot { top: 50%; width: 11px; height: 11px; box-sizing: border-box; margin: -5.5px 0 0 -5.5px; border-radius: 50%; border: 2px solid var(--v-civvis); background: var(--v-civvis); }
+  .int-subject.is-unclear .int-subject-range { background: var(--muted); opacity: 0.4; }
+  .int-subject.is-unclear .int-subject-dot { border-color: var(--muted); background: var(--panel); }
+  .int-subject b { color: #fff; font-weight: 700; }
+  .int-subject > small { color: var(--faint); font-size: 11.5px; }
+  .int-subject-scale { color: var(--muted); font-size: 11px; }
+  .int-subject-scale > span:nth-child(2) { position: relative; height: 15px; }
+  .int-subject-scale i { position: absolute; font-style: normal; transform: translateX(-50%); }
+  @media (max-width: 759px) {
+    .int-subject, .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
+    .int-subject { padding-top: 5px; padding-bottom: 3px; }
+    .int-subject-track { grid-column: 1 / -1; grid-row: 2; height: 17px; align-self: auto; }
+    .int-subject > small, .int-subject-scale > :nth-child(1), .int-subject-scale > :nth-child(n + 3) { display: none; }
+    .int-subject-scale > span:nth-child(2) { grid-column: 1 / -1; }
+  }
+  .int-margin { margin-left: 5px; color: var(--faint); font-size: 11.5px; }
   .int-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; shape-rendering: crispEdges; }
   .int-thin { margin: 4px 0 0; color: var(--faint); font-size: 11.5px; }
   .int-thin[hidden] { display: none; }
@@ -544,8 +581,16 @@
   .int-aim:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .int-aim[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); }
   .int-aim-name { color: #fff; font-weight: 600; }
-  .int-aim-track { position: relative; display: flex; gap: 2px; height: 16px; }
-  .int-aim-track i { display: block; height: 100%; min-width: 2px; }
+  .int-aim-track { position: relative; display: flex; height: 16px; }
+  /* The gap between two victories is cut out of the second, so a bar is as
+     long as its win rate whatever it is cut into. */
+  .int-aim-track i { display: block; flex: none; box-sizing: border-box; height: 100%; min-width: 2px; background-clip: padding-box; }
+  .int-aim-track i + i { min-width: 4px; border-left: 2px solid transparent; }
+  .int-aim-range { position: absolute; top: 50%; height: 0; border-top: 2px solid #fff; }
+  .int-aim-range::before, .int-aim-range::after { content: ""; position: absolute; top: -5px; height: 8px; border-left: 2px solid #fff; }
+  .int-aim-range::before { left: 0; }
+  .int-aim-range::after { right: 0; }
+  .int-range-key { width: 14px; height: 0; border-top: 2px solid #fff; flex: none; }
   .int-aim-track i:last-of-type { border-radius: 0 4px 4px 0; }
   .int-aim-even { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 1px dashed var(--muted); }
   .int-aim-figure { color: var(--muted); white-space: nowrap; }
@@ -571,10 +616,29 @@
   .rank-table td:first-child { color: #fff; font-weight: 600; white-space: normal; }
   .rank-table td small { display: block; max-width: 520px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
   .rank-table td code { font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  /* Eleven columns want 900px. With less, a kind of seat takes a line and
+     its figures stand under it, each below its column's name (`data-label`). */
+  @media (max-width: 1079px) {
+    #int-aims-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #int-aims-table tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px 10px; padding: 7px 0 8px; border-top: 1px solid var(--border); }
+    #int-aims-table tbody td { padding: 0; border-top: 0; text-align: left; }
+    #int-aims-table tbody td:first-child { grid-column: 1 / -1; }
+    #int-aims-table td.is-none { display: none; }
+    #int-aims-table td[data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 11px; line-height: 1.35; }
+  }
   .res-details { margin-top: 10px; }
   .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
   .int-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 26px; margin-top: 6px; }
   @media (max-width: 899px) { .int-lists { grid-template-columns: minmax(0, 1fr); } }
+  /* A phone has no room for a rule's words beside its figures: the rule
+     takes a line, and its figures the line under it. */
+  @media (max-width: 519px) {
+    .int-rules thead tr, .int-rules tbody tr { display: grid; grid-template-columns: 1.3fr 1fr 1fr; }
+    .int-rules th:first-child { display: none; }
+    .int-rules td:first-child { grid-column: 1 / -1; padding-bottom: 0; }
+    .int-rules td:not(:first-child) { border-top: 0; }
+    .int-rules th:nth-child(2), .int-rules td:nth-child(2) { text-align: left; }
+  }
   .int-on { display: inline-block; padding: 0 6px; border-radius: 3px; background: var(--action-bg); color: #fff; font-size: 11.5px; font-weight: 700; }
   .int-off { color: var(--faint); font-size: 11.5px; }
   .int-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 6px; }
@@ -636,7 +700,7 @@
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
-        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
+        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
@@ -721,6 +785,7 @@
       A CIVVIS AI agent is a program of written rules, not a neural network.
       Every decision it makes traces to the line that made it.
     </p>
+    <span id="intro-read" hidden></span>
 
     <!-- The record. `beta/publish.sh` fills the `interpretability-data` slot
          below (`beta/interpretability_page.py`): the steps of a turn and the
@@ -781,13 +846,14 @@
         <div class="int-pair">
           <div class="res-kind">
             <h3 class="res-kind-title">What the turn is for</h3>
-            <p class="int-kind-sub">Most seats open on Expansion; the push for the victory starts near turn 100.</p>
+            <p class="int-genes-say" id="int-posture-say"></p>
             <ul class="res-legend" id="int-posture-key" aria-label="Postures"></ul>
             <div class="res-plot" id="int-posture-plot"></div>
             <p class="int-thin" id="int-posture-thin" hidden></p>
           </div>
           <div class="res-kind">
             <h3 class="res-kind-title">What it says is in its way</h3>
+            <p class="int-genes-say" id="int-bottleneck-most"></p>
             <p class="int-kind-sub" id="int-bottleneck-say"></p>
             <ul class="int-bars" id="int-bottleneck"></ul>
             <p class="int-bars-none" id="int-bottleneck-none" hidden>These seats named nothing.</p>
@@ -795,20 +861,22 @@
         </div>
         <div class="res-kind" id="int-through" hidden>
           <h3 class="res-kind-title">What the turn is for, by how far through the game</h3>
-          <p class="int-kind-sub">Every game stretched to one length, 0% its first turn and 100% its last. Most seats open on Expansion and turn to the victory a little past halfway.</p>
+          <p class="int-genes-say" id="int-through-say"></p>
+          <p class="int-kind-sub">Every game stretched to one length, 0% its first turn and 100% its last.</p>
           <ul class="res-legend" id="int-through-key" aria-label="Postures"></ul>
           <div class="res-plot" id="int-through-plot"></div>
         </div>
         <div class="res-kind">
           <h3 class="res-kind-title">What it aims for, and what it wins by</h3>
-          <p class="int-kind-sub">The share of those seats that won, cut by the victory they won with. Press a row to count only its seats.</p>
+          <p class="int-genes-say" id="int-aims-say"></p>
+          <p class="int-kind-sub">The share of each row&#8217;s seats that won, by the victory they won with. Press a row to count only its seats.</p>
           <ul class="res-legend" id="int-aims-key" aria-label="Victories"></ul>
           <div class="int-aims" id="int-aims"></div>
           <details class="res-details">
             <summary>The same as a table</summary>
             <div class="res-scroll">
               <table class="rank-table" id="int-aims-table">
-                <thead><tr><th scope="col">The seat aims for</th><th scope="col">Seats</th><th scope="col">Won</th><th scope="col">Win rate</th></tr></thead>
+                <thead><tr><th scope="col">The seat aims for</th><th scope="col">Seats</th><th scope="col">Won</th><th scope="col">Win rate</th><th scope="col">95% range</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -816,6 +884,7 @@
         </div>
         <div class="res-kind">
           <h3 class="res-kind-title">The empire it builds, at every 25th turn</h3>
+          <p class="int-genes-say" id="int-smalls-say"></p>
           <p class="int-kind-sub">The middle seat of each kind, among those still playing.</p>
           <ul class="res-legend" id="int-smalls-key" aria-label="What the seat aims for"></ul>
           <div class="int-smalls" id="int-smalls"></div>
@@ -842,15 +911,22 @@
       <section class="res-section" id="int-genes" aria-labelledby="int-genes-title" hidden>
         <h2 class="rank-title" id="int-genes-title">Bottom up: one rule at a time</h2>
         <p class="rank-sub">A gene switches one rule, such as <q>a Settler always has somewhere to go</q>. Its price, in Prince self-play with no Firaxis AI: the win rate with it on, less with it off.</p>
+        <div class="res-kind" id="int-subjects-box" hidden>
+          <h3 class="res-kind-title">What kind of rule wins games</h3>
+          <p class="int-genes-say" id="int-subjects-say"></p>
+          <p class="int-kind-sub">A dot is the average worth of a subject&#8217;s rules, its bar the 95% range; hollow, it may be nothing. Pick a subject to see its rules.</p>
+          <div class="int-subjects" id="int-subjects" role="group" aria-label="Rules by subject"></div>
+        </div>
         <div class="res-kind">
           <h3 class="res-kind-title">Every rule, by what it is worth</h3>
-          <p class="int-kind-sub">A dot is a gene. Right: seats win more with the rule on. Switch the y-axis or filter all genes below.</p>
+          <p class="int-genes-say" id="int-genes-say"></p>
+          <p class="int-kind-sub">A dot is a rule, right of zero when seats win more with it on. A large dot is clear of chance.</p>
           <div class="int-tools" id="int-genes-tools"></div>
           <ul class="res-legend" id="int-genes-key" aria-label="Genes"></ul>
           <div class="res-plot" id="int-genes-plot"></div>
           <div class="res-scroll" id="int-genes-matches" hidden>
-            <table class="rank-table" id="int-genes-filtered">
-              <thead><tr><th scope="col">Rule</th><th scope="col">On less off</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
+            <table class="rank-table int-rules" id="int-genes-filtered">
+              <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -858,18 +934,20 @@
         <div class="int-lists">
           <div class="res-kind">
             <h3 class="res-kind-title">The rules that add the most wins</h3>
+            <p class="int-kind-sub" id="int-genes-best-say"></p>
             <div class="res-scroll">
-              <table class="rank-table" id="int-genes-best">
-                <thead><tr><th scope="col">Rule</th><th scope="col">On less off</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
+              <table class="rank-table int-rules" id="int-genes-best">
+                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
           </div>
           <div class="res-kind">
             <h3 class="res-kind-title">The rules that cost the most</h3>
+            <p class="int-kind-sub" id="int-genes-worst-say"></p>
             <div class="res-scroll">
-              <table class="rank-table" id="int-genes-worst">
-                <thead><tr><th scope="col">Rule</th><th scope="col">On less off</th><th scope="col">Sure it hurts</th><th scope="col">Best genome</th></tr></thead>
+              <table class="rank-table int-rules" id="int-genes-worst">
+                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it hurts</th><th scope="col">Best genome</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -878,7 +956,11 @@
         <details class="fine">
           <summary>How it is counted</summary>
           <p class="rank-note">
-            The difference is in percentage points of win rate, over every seat that priced the gene. A gene is kept on or
+            The difference is in percentage points of win rate, over every seat that priced the gene, and ± is its 95% range
+            from those seats alone. <span id="int-genes-bar"></span> How sure a rule helps also allows for batches that
+            disagree. The rules that are on were chosen by some of these same games, so one that only just stands clear is
+            likely worth less than it reads. A subject&#8217;s worth is the plain average of its rules, on and off alike; a rule
+            is under one subject, by what it changes, and a rule taken out of the code is not counted. A gene is kept on or
             turned off by its last three batches, with a margin so that one batch cannot flip it, so a rule in the best
             genome can stand left of zero here and one outside it to the right. A rule that costs wins stays in the pool,
             switched off, as the record of what was tried. In a tournament every seat draws its own genes: one of the best
@@ -928,7 +1010,7 @@
     };
     const fmt = (n) => Number(n).toLocaleString("en-US");
     const pct = (x, digits) => (100 * x).toFixed(digits == null ? 1 : digits) + "%";
-    const points = (x) => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(2);
+    const points = (x) => (x >= 0.005 ? "+" : x <= -0.005 ? "−" : "") + Math.abs(x).toFixed(2);
     const key = (shape, colour) => { const k = el("i", "res-" + shape); k.style.background = colour; return k; };
 
     const tip = $("int-tip");
@@ -973,7 +1055,7 @@
     if (turn) tiles.push([fmt(turn.steps.length), "steps in a turn", "the same order, every turn"]);
     if (genes) tiles.push([fmt(genes.rows.length), "genes", "each a switch on one rule"]);
     if (genes) tiles.push([fmt(genes.on), "genes switched on", "the best genome so far"]);
-    if (genes && genes.seats) tiles.push([fmt(genes.seats), "max seats pricing a gene", "Prince self-play; a seat is one civ"]);
+    if (genes && genes.seats) tiles.push([fmt(genes.seats), "seats behind one gene's price", "the most of any; a seat is one civ in a Prince self-play game"]);
     for (const [figure, name, say] of tiles) {
       const tile = el("div", "int-tile");
       tile.append(el("b", "", figure), el("span", "", name), el("small", "", say));
@@ -1088,6 +1170,13 @@
       const aims = AIMS.filter((a) => T[a] && T[a].seats > 0);
       const target = () => T[state.target] || T.all;
       const rate = (t) => t.wins / t.seats;
+      // An answer over a chart: what it shows in bold, then the rest.
+      const answer = (id, first, rest = "") => $(id).replaceChildren(...(first ? [el("b", "", first), rest && " " + rest] : []));
+      // A label inside a sentence: "World Congress" keeps its capitals.
+      const inside = (label) => (/^\S+ [A-Z]/.test(label) ? label : label[0].toLowerCase() + label.slice(1));
+      const listed = (words) => (words.length > 1 ? words.slice(0, -1).join(", ") + " and " + words[words.length - 1] : words.join(""));
+      const aimed = (a) => (a === "civvis" ? inside(AIM[a]) : AIM[a]);
+      const seatOf = (a) => (a === "civvis" ? "a seat of " + inside(AIM[a]) : "a " + AIM[a] + " seat");
 
       const seg = $("int-target");
       for (const a of ["all", ...aims]) {
@@ -1111,7 +1200,9 @@
       }
       const even = el("li");
       even.append(el("i", "int-even-key"), "An even share, 1 seat in 6");
-      $("int-aims-key").append(even);
+      const ranged = el("li");
+      ranged.append(el("i", "int-range-key"), "95% range");
+      $("int-aims-key").append(even, ranged);
       for (const a of aims) {
         const item = el("li");
         item.append(key("linekey", vcol(a)), AIM[a]);
@@ -1138,7 +1229,7 @@
       const THROUGH = Number(plans.through) || 0, STEP = THROUGH ? 100 / THROUGH : 0;
       const AXES = {
         turn: {
-          plot: "int-posture-plot", counts: (t) => t,
+          plot: "int-posture-plot", say: "int-posture-say", when: (at) => "turn " + at, counts: (t) => t,
           from: (i) => i * SPAN + 1, to: (i, spans) => Math.min(spans, i) * SPAN,
           name: (c) => "Turns " + c.from + " to " + c.to, seats: (c) => c.playing / (c.to - c.from + 1),
           last: (spans) => spans * SPAN, ticks: (inner) => (inner >= 420 ? 25 : 50), tick: (at) => (at === 0 ? "1" : String(at)),
@@ -1146,7 +1237,7 @@
           mid: (drawn, group) => drawn[Math.min(drawn.length - 1, Math.floor(150 / (SPAN * group)))],
         },
         through: {
-          plot: "int-through-plot", counts: (t) => t.through,
+          plot: "int-through-plot", say: "int-through-say", when: (at) => at + "% through", counts: (t) => t.through,
           from: (i) => +(i * STEP).toFixed(1), to: (i, spans) => +(Math.min(spans, i) * STEP).toFixed(1),
           name: (c) => c.from + "% to " + c.to + "% through the game", seats: (c, group) => c.playing / group,
           last: () => 100, ticks: () => 25, tick: (at) => at + "%",
@@ -1154,11 +1245,23 @@
           mid: (drawn) => drawn[Math.floor(drawn.length / 2)],
         },
       };
+      // What the chart shows, in a sentence, of the seats picked: what most of
+      // them open on, and from when fewer than half still are.
+      const opening = (counted, axis) => {
+        const most = Math.max(...counted.playing), shares = counted.playing.map((n) => (n > 0 && n >= 0.03 * most ? n : 0));
+        const share = (p, i) => (Number((counted.posture[p] || [])[i]) || 0) / shares[i];
+        const first = POSTURES.reduce((best, p) => (share(p, 0) > share(best, 0) ? p : best), POSTURES[0]);
+        let held = 0;
+        shares.forEach((n, i) => { if (n && share(first, i) >= 0.5) held = i; });
+        const after = held + 1 < shares.length && shares[held + 1] ? axis.when(axis.from(held + 1)) : "";
+        return pct(share(first, 0), 0) + " of these seats open on " + POSTURE[first][0] + (after ? "; from " + after + ", fewer than half are on it." : ", and most stay on it.");
+      };
       const drawPosture = (kind = "turn") => {
         const axis = AXES[kind], plot = $(axis.plot), counted = axis.counts(target());
         if (!plot) return;
         plot.replaceChildren();
         if (!counted || !Array.isArray(counted.playing)) return;
+        answer(axis.say, opening(counted, axis));
         const spans = counted.playing.length;
         const width = Math.max(260, plot.clientWidth), height = 252, m = { l: 38, r: 6, t: 8, b: 36 };
         const inner = width - m.l - m.r;
@@ -1251,10 +1354,11 @@
         const t = target(), list = $("int-bottleneck");
         list.replaceChildren();
         $("int-bottleneck-say").textContent = fmt(t.forecasting) + " of these " + fmt(t.seats)
-          + " seats name the one thing holding their victory back. Bars: the share of the turns it was named.";
+          + " seats name the one thing holding their victory back. Bars: the share of the turns one was named.";
         const named = Object.entries(t.bottleneck || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
         const total = named.reduce((sum, [, n]) => sum + n, 0);
         $("int-bottleneck-none").hidden = total > 0;
+        answer("int-bottleneck-most", total && "Most often: " + inside(BOTTLENECK[named[0][0]] || named[0][0].replace(/_/g, " ")) + ".");
         if (!total) return;
         const shown = named.slice(0, 6), rest = named.slice(6).reduce((sum, [, n]) => sum + n, 0);
         if (rest) shown.push(["", rest]);
@@ -1268,7 +1372,13 @@
       };
 
       // What it aims for and what it wins by: built once, a row a kind of seat.
-      const scale = Math.max(0.05, Math.ceil(Math.max(...aims.map((a) => rate(T[a]))) * 20) / 20);
+      // Wilson's 95% range of a share, as Unreviewed Gen AI Charts draws one.
+      const range = (won, n) => {
+        const z = 1.96, p = won / n, mid = (p + z * z / (2 * n)) / (1 + z * z / n);
+        const half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n);
+        return [Math.max(0, mid - half), Math.min(1, mid + half)];
+      };
+      const scale = Math.max(0.05, Math.ceil(Math.max(...aims.map((a) => range(T[a].wins, T[a].seats)[1])) * 20) / 20);
       const aimRows = {};
       for (const a of aims) {
         const t = T[a], row = el("button", "int-aim");
@@ -1279,12 +1389,16 @@
           if (!n) continue;
           const part = el("i");
           part.style.width = (100 * (n / t.seats) / scale).toFixed(2) + "%";
-          part.style.background = vcol(v);
+          part.style.backgroundColor = vcol(v);
           track.append(part);
         }
         const mark = el("span", "int-aim-even");
         mark.style.left = (100 * (1 / 6) / scale).toFixed(2) + "%";
-        track.append(mark);
+        const [least, most] = range(t.wins, t.seats), whisker = el("span", "int-aim-range");
+        whisker.style.left = (100 * least / scale).toFixed(2) + "%";
+        whisker.style.width = (100 * (most - least) / scale).toFixed(2) + "%";
+        track.append(mark, whisker);
+        const between = pct(least) + " to " + pct(most);
         const figure = el("span", "int-aim-figure");
         figure.append(el("b", "", pct(rate(t))), " · " + fmt(t.wins) + " of " + fmt(t.seats));
         row.append(el("span", "int-aim-name", AIM[a]), track, figure);
@@ -1292,24 +1406,40 @@
         row.addEventListener("pointermove", (event) => {
           const rows = VICTORIES.filter((v) => (t.won_by || {})[v] > 0)
             .map((v) => ({ colour: vcol(v), value: pct(t.won_by[v] / t.seats), name: "won by " + VICTORY[v], n: fmt(t.won_by[v]) }));
-          showTip(event, AIM[a] + " · " + fmt(t.seats) + " seats", rows, pct(rate(t)) + " won. An even share is " + pct(1 / 6) + ".");
+          showTip(event, AIM[a] + " · " + fmt(t.seats) + " seats", rows, pct(rate(t)) + " won, 95% range " + between + ". An even share is " + pct(1 / 6) + ".");
         });
         row.addEventListener("pointerleave", hideTip);
         aimRows[a] = row;
         $("int-aims").append(row);
         const tr = el("tr");
-        tr.append(el("td", "", AIM[a]), el("td", "", fmt(t.seats)), el("td", "", fmt(t.wins)), el("td", "", pct(rate(t))));
+        tr.append(el("td", "", AIM[a]), el("td", "", fmt(t.seats)), el("td", "", fmt(t.wins)), el("td", "", pct(rate(t))), el("td", "", between));
         $("int-aims-table").querySelector("tbody").append(tr);
       }
+      // Who beats an even share and who falls short of it, clear of the 95%
+      // range; then the kind of seat whose wins come least by its own aim.
+      const byRate = aims.slice().sort((a, b) => rate(T[b]) - rate(T[a]));
+      const over = byRate.filter((a) => range(T[a].wins, T[a].seats)[0] > 1 / 6), under = byRate.filter((a) => range(T[a].wins, T[a].seats)[1] < 1 / 6);
+      const own = (a) => (Number((T[a].won_by || {})[a]) || 0) / T[a].wins;
+      const stray = aims.filter((a) => a !== "civvis" && T[a].wins >= 10 && own(a) < 0.5).sort((a, b) => own(a) - own(b))[0];
+      const by = stray && VICTORIES.reduce((best, v) => ((T[stray].won_by[v] || 0) > (T[stray].won_by[best] || 0) ? v : best), VICTORIES[0]);
+      const share = " an even share, one seat in six: ";
+      const beats = [over.length && "Above" + share + listed(over.map(aimed)) + ".", under.length && "Below" + (over.length ? ": " : share) + listed(under.map(aimed)) + "."].filter(Boolean);
+      answer("int-aims-say", beats.join(" "), stray && "Of the " + fmt(T[stray].wins) + " wins by seats aiming for " + AIM[stray] + ", "
+        + fmt(T[stray].won_by[by]) + " came by " + VICTORY[by] + " and " + (T[stray].won_by[stray] ? fmt(T[stray].won_by[stray]) : "none") + " by " + VICTORY[stray] + ".");
       // The table names every victory once, as columns after the win rate.
       const headRow = $("int-aims-table").querySelector("thead tr");
       for (const v of VICTORIES) {
-        const th = el("th", "", "By " + VICTORY[v]);
+        const th = el("th", "", VICTORY[v] + " wins");
         th.scope = "col";
         headRow.append(th);
       }
       Array.from($("int-aims-table").querySelectorAll("tbody tr")).forEach((tr, i) => {
         for (const v of VICTORIES) tr.append(el("td", "", fmt(Number((T[aims[i]].won_by || {})[v]) || 0)));
+        // Where the columns do not fit, each figure carries its column's name.
+        Array.from(tr.cells).forEach((td, k) => {
+          if (k) td.dataset.label = headRow.cells[k].textContent;
+          if (k > 4 && td.textContent === "0") td.className = "is-none";
+        });
       });
 
       // The empire at every 25th turn: a line a kind of seat, a chart a measure.
@@ -1318,6 +1448,18 @@
       // playing, and a seat kind's line while thirty of its seats are.
       const kept = MARKS.map((_, i) => i).filter((i) => (T.all.at_marks || [])[i] >= 0.05 * T.all.seats);
       const value = (a, k, i) => ((T[a].at_marks || [])[i] >= 30 ? (T[a].marks[k] || [])[i] : null);
+      // The measure the kinds of seat differ most in and the one they differ
+      // least in, at the last mark a hundred seats of every kind still play.
+      const at = kept.filter((i) => aims.every((a) => (T[a].at_marks || [])[i] >= 100)).pop();
+      const spreads = at == null || aims.length < 2 ? [] : measures.map((k) => {
+        const by = aims.map((a) => [a, Number(value(a, k, at))]).sort((a, b) => b[1] - a[1]);
+        return { k, high: by[0], low: by[by.length - 1], ratio: by[0][1] / by[by.length - 1][1] };
+      }).filter((s) => Number.isFinite(s.ratio)).sort((a, b) => b.ratio - a.ratio);
+      if (spreads.length > 1) {
+        const [most, least] = [spreads[0], spreads[spreads.length - 1]], named = (k) => (k === "cities" || k === "military" ? inside(MEASURE[k]) : MEASURE[k]);
+        answer("int-smalls-say", "At turn " + MARKS[at] + " they differ most in " + named(most.k) + ": " + fmt(Math.round(most.high[1])) + " for " + seatOf(most.high[0]) + ", "
+          + fmt(Math.round(most.low[1])) + " for " + seatOf(most.low[0]) + ".", "They differ least in " + named(least.k) + ", " + fmt(Math.round(least.low[1])) + " to " + fmt(Math.round(least.high[1])) + ".");
+      }
       const smalls = $("int-smalls"), boxes = {};
       for (const k of measures) {
         const box = el("div", "int-small"), plot = el("div", "res-plot");
@@ -1424,18 +1566,34 @@
       const rows = genes.rows.filter((r) => Array.isArray(r) && Number.isFinite(r[2]) && Number.isFinite(r[3])).sort((a, b) => b[2] - a[2]);
       const gcol = (r) => (r[1] ? "var(--g-on)" : "var(--g-off)");
       const on = rows.filter((r) => r[1]).length;
-      const gState = { axis: "volcano", status: "all", query: "" };
+      const gState = { status: "all", query: "", sort: "pos", showAll: false, subject: -1 };
+      // A rule is clear of chance when it stands further from nought than any
+      // of this many rules would be likely to, were none to do anything.
+      const BAR = Number(genes.bar) || 4;
+      const clear = (r) => r[5] > 0 && Math.abs(r[2]) > BAR * r[5];
+      const helps = rows.filter((r) => clear(r) && r[2] > 0).length, hurt = rows.filter((r) => clear(r) && r[2] < 0).length;
+      const spread = rows.map((r) => r[5]).filter((s) => s > 0).sort((x, y) => x - y);
+      const margin = (se) => "±" + (1.96 * se).toFixed(2);
+      const certain = (p) => (p >= 99.95 ? ">99.9%" : p < 0.05 ? "<0.1%" : p.toFixed(1) + "%");
+      const counted = (n) => fmt(n) + (n === 1 ? " rule" : " rules");
+      if (spread.length) {
+        $("int-genes-say").append(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them."),
+          " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Each is known to about " + margin(spread[Math.floor(spread.length / 2)]) + " points.");
+        $("int-genes-bar").textContent = "A rule is clear of chance past " + BAR.toFixed(1) + " standard errors: were all " + fmt(rows.length) + " to do nothing, even one that far out would be a 1 in 20 chance.";
+      }
       for (const [colour, text] of [["var(--g-on)", "On in the best genome (" + fmt(on) + ")"], ["var(--g-off)", "Off (" + fmt(rows.length - on) + ")"]]) {
         const item = el("li");
         item.append(key("dotkey", colour), text);
         $("int-genes-key").append(item);
       }
+      if (spread.length) {
+        const item = el("li");
+        item.append(el("i", "int-hill-key"), "Where " + fmt(rows.length) + " rules that do nothing would land");
+        $("int-genes-key").append(item);
+      }
       const matchesRow = (r) => (gState.status === "all" || (gState.status === "on" ? r[1] === 1 : r[1] === 0))
+        && (gState.subject < 0 || r[6] === gState.subject)
         && (!gState.query || (r[0] + " " + (r[4] || "")).toLowerCase().includes(gState.query));
-      // Two-sided certainty (0% = coin flip, 100% = sure it helps or hurts):
-      // separates the 29 genes pinned at P(>0)=100% cleanly into volcano wings
-      // opposite the most harmful genes.
-      const yMetric = (r) => (gState.axis === "volcano" ? Math.abs(r[3] - 50) * 2 : r[3]);
       const table = (id, list, hurts) => {
         const body = $(id).querySelector("tbody");
         body.replaceChildren();
@@ -1445,27 +1603,13 @@
           if (r[4]) name.append(el("small", "", r[4]));
           const kept = el("td");
           kept.append(el("span", r[1] ? "int-on" : "int-off", r[1] ? "on" : "off"));
-          const prob = hurts ? 100 - r[3] : r[3];
-          tr.append(name, el("td", "", points(r[2])), el("td", "", prob.toFixed(1) + "%"), kept);
+          const worth = el("td", "", points(r[2]));
+          if (r[5] > 0) worth.append(el("span", "int-margin", margin(r[5])));
+          tr.append(name, worth, el("td", "", certain(hurts ? 100 - r[3] : r[3])), kept);
           body.append(tr);
         }
       };
       const gTools = $("int-genes-tools");
-      const axisSeg = el("div", "res-seg");
-      axisSeg.setAttribute("role", "group");
-      axisSeg.setAttribute("aria-label", "Gene plot vertical axis");
-      for (const [id, label] of [["volcano", "Volcano (certainty)"], ["prob", "Sure it helps P(>0)"]]) {
-        const b = el("button", "", label);
-        b.type = "button";
-        b.dataset.axis = id;
-        b.setAttribute("aria-pressed", String(gState.axis === id));
-        b.addEventListener("click", () => {
-          gState.axis = id;
-          for (const x of axisSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x.dataset.axis === id));
-          drawGenes();
-        });
-        axisSeg.append(b);
-      }
       const statusSeg = el("div", "res-seg");
       statusSeg.setAttribute("role", "group");
       statusSeg.setAttribute("aria-label", "Filter genes by best genome status");
@@ -1483,90 +1627,270 @@
       }
       const gSearch = el("input", "int-search");
       gSearch.type = "search";
-      gSearch.placeholder = "Search " + fmt(rows.length) + " genes…";
-      gSearch.setAttribute("aria-label", "Search genes by name or description");
+      gSearch.placeholder = "Search " + fmt(rows.length) + " rules…";
+      gSearch.setAttribute("aria-label", "Search rules by name or description");
+      const gSort = el("select", "int-search");
+      gSort.setAttribute("aria-label", "Sort matching rules");
+      for (const [val, label] of [["pos", "Most positive"], ["neg", "Most negative"], ["abs", "Largest |effect|"], ["cert", "Most certain"], ["az", "A–Z"]]) {
+        const opt = el("option", "", label);
+        opt.value = val;
+        gSort.append(opt);
+      }
+      const gMoreBtn = el("button", "res-seg-btn", "");
+      gMoreBtn.type = "button";
+      gMoreBtn.hidden = true;
+      gMoreBtn.style.cssText = "min-height:28px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--accent);font:600 12px/1 var(--sans);cursor:pointer;";
       const gMeta = el("span", "int-tools-meta", "");
-      gSearch.addEventListener("input", () => { gState.query = gSearch.value.trim().toLowerCase(); drawGenes(); });
-      gTools.append(axisSeg, statusSeg, gSearch, gMeta);
+      let genePlotCache = null;
+      const updateGeneFilter = () => {
+        const active = rows.filter(matchesRow);
+        const filtering = gState.status !== "all" || !!gState.query || gState.subject >= 0;
+        const sorted = active.slice();
+        if (gState.sort === "neg") sorted.sort((a, b) => a[2] - b[2]);
+        else if (gState.sort === "abs") sorted.sort((a, b) => Math.abs(b[2]) - Math.abs(a[2]));
+        else if (gState.sort === "cert") sorted.sort((a, b) => Math.max(b[3], 100 - b[3]) - Math.max(a[3], 100 - a[3]));
+        else if (gState.sort === "az") sorted.sort((a, b) => a[0].localeCompare(b[0]));
+        const limit = gState.showAll ? sorted.length : 40;
+        const shown = sorted.slice(0, limit);
+        gMeta.textContent = filtering
+          ? (sorted.length > shown.length ? "Showing " + fmt(shown.length) + " of " + fmt(sorted.length) + " matching" : fmt(sorted.length) + " of " + fmt(rows.length) + " rules")
+          : "";
+        if (gState.subject >= 0) gMeta.textContent += " · " + genes.subjects[gState.subject];
+        gMoreBtn.hidden = !filtering || sorted.length <= 40;
+        if (!gMoreBtn.hidden) gMoreBtn.textContent = gState.showAll ? "Show top 40" : "Show all " + fmt(sorted.length);
+        const matchBox = $("int-genes-matches");
+        matchBox.hidden = !filtering || !sorted.length;
+        if (filtering && sorted.length) table("int-genes-filtered", shown, gState.sort === "neg");
+        if (genePlotCache) {
+          for (const p of genePlotCache.placed) {
+            p.hit = matchesRow(p.r);
+            p.dot.setAttribute("fill-opacity", filtering && !p.hit ? "0.14" : "0.95");
+            if (filtering && p.hit && (gState.query || gState.subject >= 0)) {
+              p.dot.style.stroke = "#fff";
+              p.dot.setAttribute("stroke-width", "1");
+            } else {
+              p.dot.style.stroke = "";
+              p.dot.removeAttribute("stroke-width");
+            }
+          }
+          genePlotCache.searchList = filtering && sorted.length ? genePlotCache.placed.filter((p) => p.hit) : genePlotCache.placed;
+        }
+      };
+      for (const b of statusSeg.querySelectorAll("button")) {
+        b.onclick = () => {
+          gState.status = b.dataset.status;
+          gState.showAll = false;
+          for (const x of statusSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x.dataset.status === gState.status));
+          updateGeneFilter();
+        };
+      }
+      gSearch.addEventListener("input", () => { gState.query = gSearch.value.trim().toLowerCase(); gState.showAll = false; updateGeneFilter(); });
+      gSort.addEventListener("change", () => { gState.sort = gSort.value; updateGeneFilter(); });
+      gMoreBtn.addEventListener("click", () => { gState.showAll = !gState.showAll; updateGeneFilter(); });
+      gTools.append(statusSeg, gSearch, gSort, gMoreBtn, gMeta);
+      // What a kind of rule is worth: the plain average of its rules, and that
+      // average's own error from theirs.
+      const average = (list) => {
+        const known = list.filter((r) => r[5] > 0);
+        return known.length ? { n: known.length, worth: known.reduce((sum, r) => sum + r[2], 0) / known.length, se: Math.sqrt(known.reduce((sum, r) => sum + r[5] * r[5], 0)) / known.length } : null;
+      };
+      const names = Array.isArray(genes.subjects) ? genes.subjects : [];
+      const kinds = names.map((name, at) => {
+        const list = rows.filter((r) => r[6] === at);
+        return { name, at, sure: list.filter(clear).length, ...average(list) };
+      }).filter((k) => k.n).sort((a, b) => b.worth - a.worth);
+      if (kinds.length > 1) {
+        const about = (...wanted) => average(rows.filter((r) => wanted.includes(names[r[6]])));
+        const grow = about("Builders and land", "Settling", "What cities build", "Research, policies and Gold"), fight = about("War and army", "Taking cities");
+        const worth = (k) => points(k.worth) + " " + margin(k.se);
+        if (grow && fight) {
+          $("int-subjects-say").append(el("b", "", "A rule about growing the empire is worth " + worth(grow) + " win-rate points on average; one about war or taking cities, " + worth(fight) + "."));
+        }
+        const lo = Math.min(0, ...kinds.map((k) => k.worth - 1.96 * k.se)), hi = Math.max(0, ...kinds.map((k) => k.worth + 1.96 * k.se));
+        const step = [0.05, 0.1, 0.2, 0.5, 1, 2, 5].find((s) => (hi - lo) / s <= 5) || 10;
+        const from = Math.floor(lo / step) * step, to = Math.ceil(hi / step) * step;
+        const at = (v) => (100 * (v - from) / (to - from)).toFixed(2) + "%";
+        const box = $("int-subjects");
+        for (const k of kinds) {
+          const row = el("button", "int-subject" + (Math.abs(k.worth) > 1.96 * k.se ? "" : " is-unclear"));
+          row.type = "button";
+          row.setAttribute("aria-pressed", "false");
+          const name = el("span", "int-subject-name", k.name), track = el("span", "int-subject-track");
+          name.append(el("small", "", counted(k.n)));
+          const zero = el("i", "int-subject-zero"), range = el("i", "int-subject-range"), dot = el("i", "int-subject-dot");
+          zero.style.left = dot.style.left = at(0);
+          range.style.left = at(k.worth - 1.96 * k.se);
+          range.style.right = (100 - parseFloat(at(k.worth + 1.96 * k.se))).toFixed(2) + "%";
+          dot.style.left = at(k.worth);
+          track.append(zero, range, dot);
+          const figure = el("b", "", points(k.worth));
+          figure.append(el("span", "int-margin", margin(k.se)));
+          row.append(name, track, figure, el("small", "", k.sure ? fmt(k.sure) + " clear of chance" : ""));
+          row.setAttribute("aria-label", k.name + ": " + fmt(k.n) + " rules, " + points(k.worth) + " points a rule, 95% range " + margin(k.se) + ", " + fmt(k.sure) + " of them clear of chance");
+          row.addEventListener("click", () => {
+            gState.subject = gState.subject === k.at ? -1 : k.at;
+            gState.showAll = false;
+            for (const other of box.children) if (other.type === "button") other.setAttribute("aria-pressed", String(other === row && gState.subject === k.at));
+            updateGeneFilter();
+          });
+          box.append(row);
+        }
+        const scale = el("div", "int-subject-scale"), marks = el("span");
+        for (let i = 0; i <= Math.round((to - from) / step); i++) {
+          const v = from + i * step, mark = el("i", "", Math.abs(v) < step / 2 ? "0" : points(v));
+          mark.style.left = at(v);
+          marks.append(mark);
+        }
+        scale.append(el("span"), marks, el("span"), el("span"));
+        scale.setAttribute("aria-hidden", "true");
+        box.append(scale);
+        $("int-subjects-box").hidden = false;
+      }
       drawGenes = () => {
         const plot = $("int-genes-plot");
         plot.replaceChildren();
+        genePlotCache = null;
         if (!rows.length) return;
-        const active = rows.filter(matchesRow);
-        const filtering = gState.status !== "all" || !!gState.query;
-        gMeta.textContent = filtering ? fmt(active.length) + " of " + fmt(rows.length) + " genes" : "";
-        const matchBox = $("int-genes-matches");
-        matchBox.hidden = !filtering || !active.length;
-        if (filtering && active.length) table("int-genes-filtered", active.slice(0, 40), false);
-        const width = Math.max(260, plot.clientWidth), height = width < 520 ? 300 : 340, m = { l: 44, r: 14, t: 22, b: 40 };
-        const inner = width - m.l - m.r, tall = height - m.t - m.b;
+        const width = Math.max(260, plot.clientWidth), height = 360, m = { l: 14, r: 16, t: 14, b: 40 };
+        const inner = width - m.l - m.r, base = height - m.b, tall = base - m.t;
         const lo = Math.floor(rows[rows.length - 1][2]), hi = Math.ceil(rows[0][2]);
-        const span = Math.max(1, hi - lo);
-        const x = (d) => m.l + ((d - lo) / span) * inner, y = (p) => m.t + (1 - p / 100) * tall;
-        const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
-        root.setAttribute("aria-label", fmt(rows.length) + " genes by the win rate with the rule on, less the win rate with it off, from "
-          + points(rows[rows.length - 1][2]) + " to " + points(rows[0][2]) + " percentage points, and by how sure the estimate is that the rule helps. "
-          + "The best and the worst are in the tables below.");
-        const grid = svg("g", { class: "res-grid" });
-        for (const p of [0, 25, 50, 75, 100]) {
-          if (p > 0) grid.append(svg("line", { x1: m.l, x2: width - m.r, y1: Math.round(y(p)) + 0.5, y2: Math.round(y(p)) + 0.5 }));
-          const label = svg("text", { class: "res-tick", x: m.l - 6, y: y(p) + 3.5, "text-anchor": "end" });
-          label.textContent = p + "%";
-          root.append(label);
+        const span = Math.max(1, hi - lo), per = inner / span;
+        const x = (d) => m.l + (d - lo) * per;
+        const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", tabindex: "0" });
+        root.setAttribute("aria-label", fmt(rows.length) + " rules by the win rate with the rule on, less the win rate with it off, from "
+          + points(rows[rows.length - 1][2]) + " to " + points(rows[0][2]) + " percentage points. " + $("int-genes-say").textContent
+          + " Use left and right arrow keys to inspect rules.");
+        // Dots are piled in columns one dot wide, so a pile's height is how
+        // many rules are worth that much. The hill is the same count for
+        // rules that do nothing: each one's own standard error, about nought,
+        // in rules to a point. A dot is the largest that fits both.
+        const errors = new Map();
+        for (const s of spread) errors.set(s, (errors.get(s) || 0) + 1);
+        const chance = (d) => Array.from(errors).reduce((sum, [s, n]) => sum + n * Math.exp(-d * d / (2 * s * s)) / (s * Math.sqrt(2 * Math.PI)), 0);
+        const pile = (list, size) => {
+          const cols = new Map();
+          for (const r of list) {
+            const i = Math.round((r[2] * per) / size);
+            if (!cols.has(i)) cols.set(i, []);
+            cols.get(i).push(r);
+          }
+          return cols;
+        };
+        const near = rows.filter((r) => !clear(r)), far = rows.filter(clear);
+        const peak = (size) => Math.max(chance(0) * size / per, ...Array.from(pile(near, size).values(), (c) => c.length)) * size;
+        let size = 7;
+        while (size > 2 && peak(size) > tall - 8) size -= 0.25;
+        const placed = [];
+        for (const [list, wide] of [[near, size], [far, Math.max(7, size)]]) {
+          for (const [i, col] of pile(list, wide)) {
+            // The best genome's rules stand at the foot of a pile.
+            col.sort((p, q) => q[1] - p[1] || q[2] - p[2]);
+            col.forEach((r, k) => placed.push({ r, hit: matchesRow(r), cx: x(0) + i * wide, cy: base - (k + 0.5) * wide, size: wide, top: base - col.length * wide }));
+          }
         }
-        root.append(grid, svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
-        const step = inner / span >= 44 ? 1 : 2;
+        const hill = (d) => base - chance(d) * (size / per) * size;
+        if (errors.size) {
+          const reach = 4.5 * spread[spread.length - 1], pts = [];
+          for (let k = -60; k <= 60; k++) {
+            const d = Math.max(lo, Math.min(hi, (k / 60) * reach));
+            pts.push(x(d).toFixed(1) + "," + hill(d).toFixed(1));
+          }
+          root.append(svg("path", { class: "int-hill", d: "M" + x(Math.max(lo, -reach)).toFixed(1) + "," + base + "L" + pts.join("L") + "L" + x(Math.min(hi, reach)).toFixed(1) + "," + base + "Z" }));
+        }
+        root.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: base + 0.5, y2: base + 0.5 }));
+        const step = per >= 44 ? 1 : 2;
         for (let d = Math.ceil(lo / step) * step; d <= hi; d += step) {
-          const label = svg("text", { class: "res-tick", x: x(d), y: height - m.b + 15, "text-anchor": "middle" });
+          const label = svg("text", { class: "res-tick", x: x(d), y: base + 15, "text-anchor": "middle" });
           label.textContent = d === 0 ? "0" : points(d).replace(".00", "");
           root.append(label);
         }
-        root.append(svg("line", { class: "int-zero", x1: Math.round(x(0)) + 0.5, x2: Math.round(x(0)) + 0.5, y1: m.t - 6, y2: height - m.b }));
-        const sure = svg("text", { class: "res-axis-title", x: m.l, y: 10 });
-        sure.textContent = gState.axis === "volcano" ? "Certainty it helps or hurts" : "Sure it helps";
         const title = svg("text", { class: "res-axis-title", x: m.l + inner / 2, y: height - 4, "text-anchor": "middle" });
         title.textContent = inner < 460 ? "Win rate, on less off (points)" : "Win rate with the rule on, less the win rate with it off (percentage points)";
-        root.append(sure, title);
-        // The genes that are off first, so the best genome's stand over them.
-        const placed = rows.map((r) => ({ r, hit: matchesRow(r), cx: x(r[2]), cy: y(yMetric(r)) }));
-        for (const pass of [0, 1]) {
-          for (const p of placed) {
-            if (p.r[1] !== pass) continue;
-            const dot = svg("circle", { cx: p.cx.toFixed(1), cy: p.cy.toFixed(1), r: filtering && p.hit ? 4.2 : 3.4, "fill-opacity": filtering && !p.hit ? 0.14 : 0.85, "stroke-width": 0.75 });
-            dot.style.fill = gcol(p.r);
-            dot.style.stroke = "var(--panel)";
-            root.append(dot);
-          }
+        root.append(title);
+        for (const p of placed) {
+          const dot = svg("circle", { cx: p.cx.toFixed(1), cy: p.cy.toFixed(1), r: (p.size / 2 - 0.35).toFixed(2), "fill-opacity": "0.95" });
+          dot.style.fill = gcol(p.r);
+          p.dot = dot;
+          root.append(dot);
         }
-        // The two ends are named on the plot; every other name is a hover away.
-        for (const [p, anchor, dx] of [[placed[0], "end", -8], [placed[placed.length - 1], "start", 8]]) {
-          const name = svg("text", { class: "int-mark-name", x: p.cx + dx, y: p.cy + (p.cy < m.t + 20 ? 14 : -8), "text-anchor": anchor });
+        if (lo <= 0 && hi >= 0) {
+          root.append(svg("line", { class: "int-zero", x1: Math.round(x(0)) + 0.5, x2: Math.round(x(0)) + 0.5, y1: m.t - 6, y2: base }));
+        }
+        // The rules worth the most are named, each on a flag over its dot.
+        // From the right: a name stands over every name that starts under
+        // it, so that no staff runs through one. What finds no room is a
+        // hover away, and the eight best are in the table.
+        const flags = [], long = (r) => 6.4 * r[0].length + 8;
+        const flag = (p, y, end) => {
+          const at = Math.round(p.cx) + 0.5;
+          root.append(svg("line", { class: "int-flag", x1: at, x2: at, y1: y - 9, y2: p.top - 1 }));
+          const name = svg("text", { class: "int-mark-name", x: at + (end ? -5 : 5), y, "text-anchor": end ? "end" : "start" });
           name.textContent = p.r[0];
           root.append(name);
+        };
+        for (const p of placed.filter((q) => clear(q.r) && q.r[2] > 0).sort((p, q) => q.r[2] - p.r[2]).slice(0, 8)) {
+          const w = long(p.r), end = p.cx + w > width;
+          if (flags.some((f) => f.from < p.cx && p.cx < f.to)) continue;
+          const from = end ? p.cx - w : p.cx, to = end ? p.cx : p.cx + w;
+          const level = Math.max(-1, ...flags.filter((f) => f.from <= to && f.to >= from).map((f) => f.level)) + 1, y = base - 34 - level * 17;
+          if (y < m.t + 8) break;
+          flags.push({ from, to, level });
+          flag(p, y, end);
+        }
+        const worst = placed.filter((q) => clear(q.r) && q.r[2] < 0).sort((p, q) => p.r[2] - q.r[2])[0];
+        if (worst) {
+          const w = long(worst.r), end = worst.cx - w > 0, over = placed.filter((q) => q.cx >= worst.cx && q.cx <= worst.cx + w).map((q) => q.top);
+          flag(worst, end ? base - 34 : Math.max(m.t + 10, Math.min(...over, hill(Math.min(0, (worst.cx + w - x(0)) / per))) - 10), end);
         }
         const ring = svg("circle", { r: 6.5, fill: "none", stroke: "#fff", "stroke-width": 2, visibility: "hidden" });
         root.append(ring);
-        const searchList = filtering && active.length ? placed.filter((p) => p.hit) : placed;
-        root.addEventListener("pointermove", (event) => {
-          const box = root.getBoundingClientRect(), px = event.clientX - box.left, py = event.clientY - box.top;
-          let best = null, near = 18 * 18;
-          for (const p of searchList) {
-            const d = (p.cx - px) * (p.cx - px) + (p.cy - py) * (p.cy - py);
-            if (d < near) { near = d; best = p; }
-          }
-          if (!best) { ring.setAttribute("visibility", "hidden"); hideTip(); return; }
+        const byX = placed.slice().sort((a, b) => a.cx - b.cx || a.cy - b.cy);
+        genePlotCache = { placed, searchList: placed, byX };
+        updateGeneFilter();
+        let lastHover = null, keyIdx = -1;
+        const showGenePoint = (best, event) => {
           ring.setAttribute("cx", best.cx); ring.setAttribute("cy", best.cy); ring.setAttribute("visibility", "visible");
           const hurts = best.r[2] < 0;
           showTip(event, best.r[0], [
             { colour: gcol(best.r), shape: "dotkey", value: points(best.r[2]), name: "points of win rate, on less off" },
-            { value: (hurts ? 100 - best.r[3] : best.r[3]).toFixed(1) + "%", name: hurts ? "sure it hurts" : "sure it helps" },
+            ...(best.r[5] > 0 ? [{ value: margin(best.r[5]), name: clear(best.r) ? "95% range: clear of chance" : "95% range: not clear of chance" }] : []),
+            { value: certain(hurts ? 100 - best.r[3] : best.r[3]), name: hurts ? "sure it hurts" : "sure it helps" },
           ], (best.r[4] ? best.r[4] + " " : "") + (best.r[1] ? "On in the best genome." : "Off in the best genome."));
+        };
+        root.addEventListener("pointermove", (event) => {
+          const box = root.getBoundingClientRect(), px = event.clientX - box.left, py = event.clientY - box.top;
+          let best = null, near = 18 * 18;
+          for (const p of genePlotCache.searchList) {
+            const d = (p.cx - px) * (p.cx - px) + (p.cy - py) * (p.cy - py);
+            if (d < near) { near = d; best = p; }
+          }
+          if (!best) { lastHover = null; ring.setAttribute("visibility", "hidden"); hideTip(); return; }
+          if (best === lastHover) return;
+          lastHover = best;
+          showGenePoint(best, event);
         });
-        root.addEventListener("pointerleave", () => { ring.setAttribute("visibility", "hidden"); hideTip(); });
+        root.addEventListener("pointerleave", () => { lastHover = null; ring.setAttribute("visibility", "hidden"); hideTip(); });
+        root.addEventListener("keydown", (event) => {
+          const list = genePlotCache.searchList.slice().sort((a, b) => a.cx - b.cx || a.cy - b.cy);
+          if (!list.length) return;
+          if (event.key === "Escape") { keyIdx = -1; lastHover = null; ring.setAttribute("visibility", "hidden"); hideTip(); return; }
+          if (event.key === "ArrowRight") keyIdx = keyIdx < 0 ? 0 : Math.min(list.length - 1, keyIdx + 1);
+          else if (event.key === "ArrowLeft") keyIdx = keyIdx < 0 ? list.length - 1 : Math.max(0, keyIdx - 1);
+          else if (event.key === "Home") keyIdx = 0;
+          else if (event.key === "End") keyIdx = list.length - 1;
+          else return;
+          event.preventDefault();
+          const best = list[keyIdx], box = root.getBoundingClientRect();
+          showGenePoint(best, { clientX: box.left + best.cx, clientY: box.top + best.cy });
+        });
+        root.addEventListener("blur", () => { keyIdx = -1; lastHover = null; ring.setAttribute("visibility", "hidden"); hideTip(); });
         plot.append(root);
       };
-      table("int-genes-best", rows.slice(0, 8), false);
-      table("int-genes-worst", rows.slice(-8).reverse(), true);
+      const best = rows.slice(0, 8), worst = rows.slice(-8).reverse();
+      const standing = (list) => { const n = list.filter(clear).length; return (n === list.length ? "All " + n + " are" : n ? n + " of " + list.length + (n === 1 ? " is" : " are") : "None is") + " clear of chance."; };
+      if (spread.length) { $("int-genes-best-say").textContent = standing(best); $("int-genes-worst-say").textContent = standing(worst); }
+      table("int-genes-best", best, false);
+      table("int-genes-worst", worst, true);
       $("int-genes").hidden = false;
     }
 
@@ -1579,6 +1903,5 @@
     });
   })();
   </script>
-  <span id="slots-read" hidden></span>
 </body>
 </html>

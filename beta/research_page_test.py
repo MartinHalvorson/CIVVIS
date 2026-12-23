@@ -356,6 +356,14 @@ class TournamentWinRates(unittest.TestCase):
                 "civvis-t7-20261122T070000Z": "on"}
         switch = lambda tags: {**self.switch(tags), **{tag: said[tag] for tag in tags if tag in said}}
         self.assertEqual(sorted(research_page.tournament_games(rows, self.SPECS, switch)), sorted(self.games()))
+        # 2026-12-22: the tables stood at 2026-12-16 for six days and said
+        # only that no game had finished, while the seat played mods. Asked
+        # for them, the games left out for their mods are handed over by when
+        # each began, so the page can say how many are newer than its newest.
+        met_mods: list = []
+        research_page.tournament_games(rows, self.SPECS, switch, met_mods)
+        self.assertEqual(sorted(at.strftime("%Y-%m-%d %H:%M") for at in met_mods),
+                         ["2026-11-22 05:00", "2026-11-22 06:00", "2026-11-22 07:00"])
         # Played against Firaxis' own AI the same three games are Lv 8 losses in the table.
         plain = [{key: value for key, value in row.items() if key != "rival_mods"} for row in rows]
         firaxis = lambda tags: {**self.switch(tags), **{tag: "on" for tag in tags if tag in said}}
@@ -635,7 +643,9 @@ class TournamentWinRates(unittest.TestCase):
             with contextlib.redirect_stderr(said):
                 self.assertEqual(research_page.main(["research_page.py", scratch, str(page)]), 0)
             written = json.loads(research_page.SLOT.search(page.read_text(encoding="utf-8"))[2])
-        self.assertEqual(record["tournament_rates"], research_page.win_rates(self.games()))
+        # With the games against an AI mod begun since the newest counted:
+        # none here.
+        self.assertEqual(record["tournament_rates"], {**research_page.win_rates(self.games()), "mods_since": 0})
         self.assertEqual(written["tournament_rates"], record["tournament_rates"])
         self.assertIn("12 tournament games into", said.getvalue())
         self.assertEqual(bare["levels"], record["levels"])
@@ -752,6 +762,35 @@ class BuildOrders(unittest.TestCase):
         games = [(key, [key], won, "2026-11-20") for key, won, _ in played]
         tree = research_page.build_orders(games, {key: builds for key, _, builds in played})
         self.assertEqual([(tree["items"][node[0]], node[1], node[2]) for node in tree["tree"]], [("Settler", 4, 2), ("Scout", 2, 1), ("Slinger", 2, 1)])
+
+    def test_an_opening_stands_out_only_past_what_luck_gives_so_many(self):
+        # `(builds, games, wins)`: the games of each opening.
+        def stands(*openings):
+            games, known = [], {}
+            for at, (builds, played, won) in enumerate(openings):
+                for n in range(played):
+                    key = f"{at}-{n}"
+                    games.append((key, [key], n < won, "2026-11-20"))
+                    known[key] = builds
+            tree = research_page.build_orders(games, known)
+            found = tree["stands"]
+            self.assertEqual(found["least"], research_page.BUILD_STANDS)
+            return found["tested"], [([tree["items"][at] for at in path], n, w) for path, n, w in found["clear"]]
+        scout, slinger, settler = [self.SCOUT], [self.SLINGER], [self.SETTLER]
+        # 2026-12-22, near enough: the thin Settler leads the list and is not
+        # compared, and Scout and Slinger are one rate.
+        self.assertEqual(stands((scout, 1494, 130), (slinger, 231, 19), (settler, 18, 2)), (2, []))
+        # One that wins twice as often over as many games is clear, and the
+        # rest with it, below: they are what it is set against.
+        self.assertEqual(stands((scout, 500, 40), (slinger, 500, 90)), (2, [(["Scout"], 500, 40), (["Slinger"], 500, 90)]))
+        # A second build is compared as well, named down to it.
+        tested, clear = stands((scout, 400, 20), ([self.SCOUT, self.SETTLER], 100, 30), (slinger, 500, 40))
+        self.assertEqual((tested, clear[0]), (3, (["Scout", "Settler"], 100, 30)))
+        # Alone it would pass at 5%; among three it is what luck gives.
+        gap = stands((scout, 1000, 80), ([self.SCOUT, self.SETTLER], 60, 10), (slinger, 1000, 80))
+        self.assertEqual(gap, (3, []))
+        # Every game opening alike leaves nothing to set it against.
+        self.assertEqual(stands((scout, 200, 20)), (0, []))
 
     def test_the_tree_is_no_deeper_than_its_depth_and_a_game_without_an_opening_is_left_out(self):
         games = [("a", ["a", "a-cont1"], True, "2026-11-20"), ("b", ["b"], False, "2026-11-21"), ("c", ["c"], False, "2026-11-22")]
@@ -1265,6 +1304,50 @@ class RunSummaries(unittest.TestCase):
         self.assertEqual(research_page.summaries(source, ["no such run", "b"], self.speed), {})
         self.assertEqual(research_page.limits(source, ["a", "f"]), {"a": ("GAMESPEED_ONLINE", 250), "f": ("GAMESPEED_STANDARD", None)})
 
+    def test_fill_cache_extracts_incrementally_and_reuses_cached_summaries(self):
+        source = self.ledger()
+        with tempfile.TemporaryDirectory() as cache_dir, mock.patch.dict(os.environ, {"CIVVIS_FILL_CACHE": cache_dir}):
+            research_page._SUMMARY_EXTRACTS.clear()
+            first = research_page.summaries(source, ["a", "f/deeper"], self.speed)
+            self.assertEqual(first, {"a": "GAMESPEED_ONLINE", "f/deeper": "not this one"})
+            # Second call in a fresh process state (cleared in-memory dict) reads from disk without cat-file.
+            research_page._SUMMARY_EXTRACTS.clear()
+            calls, real = [], subprocess.run
+
+            def recorded(argv, **more):
+                calls.append(argv[3:])
+                return real(argv, **more)
+
+            with mock.patch.object(research_page.subprocess, "run", recorded):
+                second = research_page.summaries(source, ["a"], self.speed)
+            self.assertEqual(second, {"a": "GAMESPEED_ONLINE"})
+            self.assertFalse(any(argv[:1] == ["cat-file"] for argv in calls))
+            # Asking for an unseen tag fetches only the missing tag and merges into the cache.
+            calls.clear()
+            with mock.patch.object(research_page.subprocess, "run", recorded):
+                third = research_page.summaries(source, ["a", "f"], self.speed)
+            self.assertEqual(third, {"a": "GAMESPEED_ONLINE", "f": "GAMESPEED_STANDARD"})
+            self.assertEqual(sum(1 for argv in calls if argv[:1] == ["cat-file"]), 1)
+
+    def test_level_groups_and_build_games_deduplicate_resumes_and_drop_modded_runs(self):
+        rows = [
+            {"tag": "civvis-20261215T010000Z", "outcome": "unfinished", "difficulty": "DIFFICULTY_DEITY",
+             "players": 6, "map": "Continents.lua", "civ": "CIVILIZATION_ROME"},
+            {"tag": "civvis-20261215T010000Z-cont1", "outcome": "win", "victory": "VICTORY_TECHNOLOGY",
+             "turns": 180, "difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua",
+             "civ": "CIVILIZATION_ROME"},
+            {"tag": "civvis-20261215T020000Z", "outcome": "win", "victory": "VICTORY_TECHNOLOGY",
+             "turns": 175, "difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua",
+             "civ": "CIVILIZATION_GREECE"},
+            {"tag": "civvis-20261215T030000Z", "outcome": "win", "victory": "VICTORY_TECHNOLOGY",
+             "turns": 100, "difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua",
+             "max_turns": 150, "civ": "CIVILIZATION_JAPAN"},
+        ]
+        lg = research_page.level_groups(rows, limit=lambda tags: {t: ("GAMESPEED_ONLINE", 250) for t in tags})
+        self.assertEqual(sum(g["games"] for g in lg[8]), 2)
+        bg = research_page.build_games(rows, modded_tags=frozenset({"civvis-20261215T020000Z"}))
+        self.assertEqual([g[0] for g in bg], ["civvis-20261215T010000Z"])
+
     def test_the_runs_are_listed_once_and_each_summary_asked_of_its_own_directory(self):
         """By its path from the top of the branch, each summary has git read
         `runs` again, and `runs` holds every run."""
@@ -1708,18 +1791,41 @@ class Page(unittest.TestCase):
     def test_two_hours_or_more_since_the_newest_game_is_said(self):
         # 2026-12-09: the live host stopped at 06:24 UTC and the charts read
         # its last game for hours with nothing to say so.
-        start = PAGE.index("    const stalled = (to, now) => {")
+        start = PAGE.index("    const stalled = (to, now, mods) => {")
         script = "const fmt = (n) => Number(n).toLocaleString('en-US');" + PAGE[start : PAGE.index("    };", start) + 6]
         at = "Date.parse('2026-12-09T06:24Z')"
         out = subprocess.run(
             ["node", "-e", script + f"console.log(JSON.stringify([stalled('2026-12-09 06:24Z', {at} + 119 * 6e4),"
              f" stalled('2026-12-09 06:24Z', {at} + 3.7 * 36e5), stalled('2026-12-09 06:24Z', {at} + 30 * 36e5),"
-             f" stalled('', {at})]));"],
+             f" stalled('', {at}), stalled('2026-12-09 06:24Z', {at} + 47.9 * 36e5),"
+             f" stalled('2026-12-09 06:24Z', {at} + 149 * 36e5),"
+             f" stalled('2026-12-09 06:24Z', {at} + 149 * 36e5, 226), stalled('2026-12-09 06:24Z', {at} + 3 * 36e5, 1),"
+             f" stalled('2026-12-09 06:24Z', {at} + 60 * 6e4, 9)]));"],
             check=True, capture_output=True, text=True,
         ).stdout
+        # From two days on it is said in days (2026-12-22: the page read
+        # "149 hours ago").
         self.assertEqual(json.loads(out), ["", " (3 hours ago: none has finished since)",
-                                           " (30 hours ago: none has finished since)", ""])
-        self.assertIn('document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now());', PAGE)
+                                           " (30 hours ago: none has finished since)", "",
+                                           " (47 hours ago: none has finished since)",
+                                           " (6 days ago: none has finished since)",
+                                           # What the seat played instead is said (2026-12-22).
+                                           " (6 days ago: the 226 games since were against AI mods)",
+                                           " (3 hours ago: the 1 game since was against an AI mod)", ""])
+        self.assertIn('document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now(), Number(BENCH.mods_since) || 0);', PAGE)
+
+    def test_the_turn_axis_opens_where_the_games_begin_to_end(self):
+        # 2026-12-22: no game ends in its first hundred turns, and an axis
+        # from 0 left two fifths of every histogram empty. The axis opens on
+        # the fifty turns of the earliest ending, the same in every chart.
+        self.assertIn("      const x = (turn) => m.l + ((turn - turnFrom) / (TURNS - turnFrom)) * (width - m.l - m.r);\n", PAGE)
+        self.assertIn("      for (let t = turnFrom; t <= TURNS; t += every) {\n", PAGE)
+        self.assertIn("        if (i * state.span < turnFrom) return;\n", PAGE)
+        self.assertIn('          const at = sided(w.victories[v], "all").findIndex((n) => Number(n) > 0);\n', PAGE)
+        # Fifty is a multiple of both spans a column can be (5 and 10 turns)
+        # and of both tick steps (25 and 50), so no column is cut by the edge.
+        self.assertIn("      turnFrom = Math.min(Math.floor(first / 50) * 50, Math.floor(Math.max(0, TURNS - 100) / 50) * 50);\n", PAGE)
+        self.assertIn('(turnFrom ? ", from turn " + turnFrom : "")', PAGE)
 
     def test_a_cell_of_fewer_than_5_games_is_grey_and_has_no_rate(self):
         # Operator 2026-11-26: "for the firaxis civ 6 ai benchmark, lets
@@ -1958,7 +2064,7 @@ class Page(unittest.TestCase):
         self.assertIn('document.getElementById("res-builds-left").textContent = left > 0', draw)
         # The two figures keep their widths, so they stand in columns down
         # the tree, and the builds after a build are set in under a rule.
-        self.assertIn(".res-build { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) 52px 58px;", PAGE)
+        self.assertIn(".res-build { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) 150px 52px 58px;", PAGE)
         self.assertIn(".res-builds ul { margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--border-strong); }", PAGE)
         self.assertIn(".res-builds ul[hidden] { display: none; }", PAGE)
         self.assertIn('.res-build[aria-expanded="true"] > .res-build-mark { border-left-color: var(--accent); transform: rotate(90deg); }', PAGE)

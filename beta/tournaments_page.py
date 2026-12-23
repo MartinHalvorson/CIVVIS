@@ -26,7 +26,11 @@ played, and the games are counted off the ledger's `results.jsonl` exactly
 as `home_rankings.tournament_series` counts them for the live mirror's Mode
 line. The record holds three lists of tournaments:
 
-- **running**: a series that has games and no end yet.
+- **running**: a series that has games and no end yet. One whose last game
+  is `RESTING_HOURS` or more behind the newest game on the ledger is
+  `resting`: the agents have moved on to other games, so the page calls it
+  paused and not being played. An `indefinite` series never ends, so having
+  no end does not say it is being played.
 - **scheduled**: a definition none of whose games has finished, in the order
   the file lists them. Scheduling a tournament is adding its definition.
 - **finished**: every series that has ended, newest first.
@@ -404,6 +408,38 @@ def series_view(row: dict, spec: dict, number: int | None, names: list[str], vid
     }
 
 
+#: How far behind the ledger's newest game a series' last game is once the
+#: series is not being played. A day: a series dealt in turn with others is
+#: never this far behind, and one night's stop reads the same for all.
+RESTING_HOURS = 24
+
+
+def finished(rows: list[dict]) -> dict[str, str]:
+    """Every finished game on the ledger and when it ended, by its root tag.
+    Counted as `tournament_series` counts: a launch that never reached a
+    board is not a game, and a resumed game is one."""
+    ended: dict[str, str] = {}
+    for row in rows:
+        key = ranks.game_key(row)
+        if key and row.get("outcome") in ranks.OUTCOMES and row["outcome"] != "unfinished":
+            ended[key] = max(ended.get(key, ""), str(row.get("utc") or ""))
+    return ended
+
+
+def resting(last: str, newest: str) -> bool:
+    """Whether a series whose last game ended at `last` is not being played:
+    the ledger's newest game, at `newest`, is `RESTING_HOURS` or more later."""
+    try:
+        gap = clock(newest) - clock(last)
+    except ValueError:
+        return False
+    return gap >= datetime.timedelta(hours=RESTING_HOURS)
+
+
+def clock(utc: str) -> datetime.datetime:
+    return datetime.datetime.strptime(utc[:16], "%Y-%m-%dT%H:%M")
+
+
 def passed_over(spec: dict, rows: list[dict]) -> bool:
     """Whether a definition with no finished game has had its turn and lost it.
 
@@ -487,8 +523,17 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
             "size": None if spec.get("indefinite") else int(spec.get("series_size") or 10),
         })
     last = max((str(result.get("utc") or "") for row in series for _, result in row["played"]), default="")
+    # What the agents have played since: the games of no series listed here
+    # that ended after the last one that is.
+    ended = finished(rows)
+    newest = max(ended.values(), default="")
+    listed_games = {key for row in series for key, _ in row["played"]}
+    since = sorted(utc for key, utc in ended.items() if key not in listed_games and utc > last) if last else []
+    for view in views + [bench] * bool(bench) + categories:
+        view["resting"] = view["end"] is None and resting((view["last"] or "").replace(" ", "T"), newest)
     return {
         "through": last[:16].replace("T", " ") if last else None,
+        "elsewhere": {"games": len(since), "through": since[-1][:16].replace("T", " ")} if since else None,
         "running": [view for view in views if view["end"] is None],
         "scheduled": scheduled,
         "finished": [view for view in views if view["end"] is not None],

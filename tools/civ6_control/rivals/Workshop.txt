@@ -1,18 +1,26 @@
-[b]Public beta • Five rival playbooks, one Steam subscription[/b]
+[b]Public beta • Computer opponents that play to win[/b]
 
-Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. Rivals adapts strategies from CIVVIS tournaments. Civ VI chooses the moves and uses your normal difficulty settings.
+(Previously called CIVVIS Rivals. Your subscription and saves carry over.)
+
+Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI chooses the moves and uses your normal difficulty settings.
 
 [h2]Start playing[/h2]
 [list]
 [*]Close Civilization VI, click Subscribe and let Steam finish downloading.
-[*]Launch Civ VI. Check Additional Content → Mods if CIVVIS Rivals isn't enabled.
-[*]Start a new single-player game with computer opponents. Try Gathering Storm, six players and all victories enabled for the full lineup.
+[*]Launch Civ VI and open [b]Single Player → Create Game[/b].
+[*]Leave [b]Choose AI[/b] on [b]CIVVIS - Mixed AI Strategies[/b]. Pick your difficulty and start with Computer opponents.
 [/list]
+Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. King, Emperor, Immortal and Deity keep their usual advantages. The mod adds no extra bonuses.
+
+For all five specialties, try Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
+
 For local multiplayer, choose Multiplayer → Hot Seat and leave at least one player set to Computer. Pass the game between human players as usual.
 
-No extra app or configuration files. Keep Rivals enabled when continuing a save. Use one major AI overhaul at a time.
+No extra app or configuration files. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
-[h2]What changed in Rivals 4[/h2]
+[h2]What changed in version 4[/h2]
+If a leader cannot recruit a Great Prophet, an eligible opponent can take the religion opening instead.
+
 Computer opponents react to visible ranged attackers near their cities. Once at peace, they can resume their main plan as soon as the threat clears. They count Traders and Spies in production, check for a Great Prophet and adjust space priorities as they unlock projects.
 
 When another civilization reaches the Moon, rivals check whether a city can train a Spy. If none can, they can respond to another threat and check again next turn.
@@ -20,7 +28,13 @@ When another civilization reaches the Moon, rivals check whether a city can trai
 In team games, computer players recognize their teammates' contributions to a shared victory. In a culture race they watch which opponent is closest to the required number of tourists.
 
 [h2]Choose your opponents[/h2]
-Mixed rivals is the default. In Create Game → Advanced Setup, choose CIVVIS Rivals to practice against one style or pick JackOfAllTrades for opponents that adapt to their position.
+Choose AI is on the regular Create Game screen. Play Now also uses the default mix.
+[list]
+[*][b]CIVVIS - Mixed AI Strategies[/b] gives computer opponents different openings, starting with the top-rated strategies for the victories in play.
+[*][b]Firaxis (original AI)[/b] turns off CIVVIS strategies and the report for this game.
+[*][b]CIVVIS + Firaxis[/b] alternates computer opponents in slot order, starting with CIVVIS. Use at least two to face both.
+[/list]
+Choose Strongest for a focus on science and culture, JackOfAllTrades for opponents that adapt to their position, or one of these specialties for every opponent.
 [list]
 [*]HolyRoller races for a religion and sends Apostles.
 [*]TouristTrap develops a cultural core and pursues tourism.
@@ -30,11 +44,11 @@ Mixed rivals is the default. In Create Game → Advanced Setup, choose CIVVIS Ri
 [/list]
 
 [h2]See it working[/h2]
-After a computer turn, open Reports → Global → CIVVIS Rivals. Connected means the game requested a strategy and Rivals answered. After loading a save, play one more turn if it says Waiting.
+After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connected means the game requested a strategy and the mod answered. After loading a save, play one more turn if it says Waiting.
 
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 
 [b]Beta scope[/b]
-The Steam subscription was tested in Gathering Storm single-player on macOS. Local Hot Seat with computer opponents is experimental. Online and LAN games are left unchanged. Rivals adds no yields, units or difficulty bonuses.
+The Steam subscription was tested in Gathering Storm single-player on macOS. Local Hot Seat with computer opponents is experimental. Online and LAN games are left unchanged. CIVVIS AI fix adds no yields, units or difficulty bonuses.
 
 If a rival makes a puzzling choice, please share the turn, ruleset, difficulty and what happened.

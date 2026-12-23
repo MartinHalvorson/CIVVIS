@@ -304,18 +304,51 @@ function watchedEmpireSubjects(player) {
   return result;
 }
 
+// ------------------------------------------------ how close a whole world is
+// The whole planet and its atmosphere in the picture, and only just (operator,
+// 2026-12-22: "the whole planet (+ atmosphere) should be in view but just
+// barely. this makes action on the planet a bit more visible").
+//
+// The globe is drawn about the middle of the map area (`planetStageCenter`),
+// so what it has room for is the distance from there to the nearest edge
+// nothing stands on. It used to be fitted into `observedFrameRect`, which
+// keeps nominal strips for a masthead, a rail, a minimap and a dock that a
+// fitted map area already stops short of: the ball filled 84% of the height
+// of the map in a 1440x900 window and 55% in a 1024x768 one.
+//
+// The atmosphere is painted out to this many of the world's own radii: the
+// rim in `drawPlanetMap` and `PLANET_GPU_OVERLAY_RIM_FS`.
+const PLANET_ATMOSPHERE_REACH = 1.05;
+// The last answer given. A camera standing at exactly this zoom is showing
+// the whole world, and nothing else has to remember that it is.
+let planetWholeShot = null;
+function planetWholeScale() {
+  const [x, y] = planetStageCenter();
+  const stage = Math.min(x, y, MAPW - x, MAPH - y);
+  const open = mapFocusBounds();
+  const clear = Math.min(x - open.left, open.right - x, y - open.top, open.bottom - y);
+  // A map area set by hand can put the panels over the middle of itself. No
+  // zoom clears those, so they never cost the world more than half its size.
+  const reach = Math.max(1, clear, stage / 2);
+  return planetWholeShot = planetScaleClamp(
+    reach / PLANET_ATMOSPHERE_REACH / (WW() / (2 * Math.PI)));
+}
+// A shot this close has no margin to lose, so it follows the map area: the
+// panels settle around a world after it has been framed, a window is resized,
+// a panel is shut. Only the zoom is taken again, so a turning world does not
+// lose its place, and only for a camera still on the whole-world shot: one the
+// viewer has zoomed, or one on its way somewhere, is left where it is.
+function keepWholePlanetInView() {
+  if (planetWholeShot === null || !planetMap() || tetraNetIsOpen()) return;
+  if (cam.scale !== planetWholeShot || cameraFlight || cameraZoom) return;
+  cam.scale = planetWholeScale();
+}
+
 // Moving to a simpler display mode is also an explicit return to the atlas:
 // cancel close-up tracking, put north back at the top, and fit one complete
 // copy of the world inside the unobstructed map stage. Deriving the bounds from
 // the tiles keeps this correct for both cylindrical and bounded scripts.
 function fitPlanetView() {
-  const frame = observedFrameRect();
-  const padding = Math.min(32, (frame.right - frame.left) * .06,
-                           (frame.bottom - frame.top) * .08);
-  const usableWidth = Math.max(1, frame.right - frame.left - padding * 2);
-  const usableHeight = Math.max(1, frame.bottom - frame.top - padding * 2);
-  const radius = WW() / (2 * Math.PI);
-  const projectedWidth = radius * 2, projectedHeight = radius * 2;
   cameraFlight = null; cameraZoom = null; clearCameraInertia();
   // Framing the world means framing *this* world, so the camera comes back in
   // from wherever in the system it had wandered to.
@@ -323,10 +356,146 @@ function fitPlanetView() {
   // Fitting one whole world in the stage is fitting an object in it, so on a
   // world nobody has proved round this lands on the chart's own stop instead —
   // "the whole world" is not a shot that exists yet.
-  cam.scale = planetScaleClamp(Math.min(usableWidth / projectedWidth,
-                                        usableHeight / projectedHeight));
-  cam.x = S * SQ3 * state.map.width / 2;
+  cam.scale = planetWholeScale();
   cam.y = S * 1.5 * (state.map.height - 1) / 2;
+  // Half a world fits in the shot, so which half is the whole question. The
+  // middle of the sheet is the answer only for a globe that cannot say yet
+  // where anybody lives; `ensurePlanetGeometry` asks again when it can.
+  planetFacingOwed = planetMap() && !planetReady();
+  cam.x = planetOpeningColumn() ?? S * SQ3 * state.map.width / 2;
+}
+
+// ------------------------------------------------ the face a world opens on
+// A globe in the stage shows half a world, and it used to open on whichever
+// half lay under the middle of the sheet. A watched game can be over in less
+// than one turn of the world, so one that opened on its ocean played most of
+// itself on the far side (operator, 2026-12-22: "sometimes it starts viewing
+// ocean and misses most of the game").
+//
+// So the whole-world shot faces the land most of the watched civilizations
+// live on, at the bearing that puts the most of their ground squarely in
+// front of the viewer. A world that is about to turn opens east of that
+// bearing instead (operator, the same day: "starting viewing the right side
+// of the major landmass might work well as the planet spins"): the ground
+// travels west to east, so what is centred at the start is the first thing
+// carried away, while a landmass met from its eastern side is carried across
+// the whole stage.
+//
+// How far east was chosen on sixteen six-player Continents games recorded on
+// the published build (2026-12-22, eight and a half seconds a game, a quarter
+// turn of the world) and replayed under each opening. The share of the
+// civilizations' ground facing the viewer, each civilization counted once,
+// over a whole game and over its first three seconds: 0.26 and 0.21 from the
+// middle of the sheet, 0.30 and 0.37 faced squarely, 0.34 and 0.38 opened as
+// far east as their ground reaches, which is the rule here, where the best
+// any opening could do was 0.36 and 0.40. Half of them live on the far side
+// of such a world whichever way it is turned.
+//
+// Only the longitude is chosen. The camera stays on the equator, where the
+// turn shows both hemispheres alike for the rest of the game.
+const PLANET_OPENING_BEARINGS = 180;                   // every two degrees
+const PLANET_OPENING_LEAD_MIN = Math.PI / 12;          // fifteen degrees
+const PLANET_OPENING_LEAD_MAX = Math.PI / 4;           // forty-five
+let planetFacingOwed = false;
+// The civilizations' own ground: every city of each one being watched, and
+// where a civilization that has founded nothing yet is standing.
+function planetOpeningSubjects() {
+  const subjects = [];
+  for (const id of observedPlayerIds()) {
+    const cities = state.cities.filter(city => city.owner === id);
+    if (cities.length) subjects.push(...cities);
+    else {
+      const anchor = playerAnchor(id);
+      if (anchor) subjects.push({pos:anchor.pos, owner:id});
+    }
+  }
+  return subjects;
+}
+// The subjects standing on the landmass most of the civilizations live on:
+// the most civilizations first, then the most of their ground, then the most
+// land. Only the land somebody stands on is walked. Subjects with no land
+// under any of them (a people still at sea) are all there is to face.
+function planetOpeningLandmass(subjects) {
+  const land = new Set();
+  for (const tile of state.map.tiles)
+    if (tile && tile.terrain && tile.terrain !== "unknown" && !isWater(tile)) land.add(key(tile.pos));
+  const home = new Map(), masses = [];
+  for (const subject of subjects) {
+    const start = key(subject.pos);
+    if (!land.has(start)) continue;
+    let mass = home.get(start);
+    if (!mass) {
+      mass = {tiles:0, civs:new Set(), subjects:[]};
+      masses.push(mass);
+      home.set(start, mass);
+      const stack = [start];
+      while (stack.length) {
+        mass.tiles++;
+        for (const next of PLANET.cells.get(stack.pop())?.nbrs || [])
+          if (land.has(next) && !home.has(next)) { home.set(next, mass); stack.push(next); }
+      }
+    }
+    mass.civs.add(subject.owner);
+    mass.subjects.push(subject);
+  }
+  let best = null;
+  for (const mass of masses) {
+    const order = best && (mass.civs.size - best.civs.size ||
+      mass.subjects.length - best.subjects.length || mass.tiles - best.tiles);
+    if (!best || order > 0) best = mass;
+  }
+  return best ? best.subjects : subjects;
+}
+// The camera column a whole-world shot opens on, or null where there is
+// nothing to choose between: no geometry yet, nobody to face, or a camera
+// looking straight down the pole, which the turn carries nothing across.
+function planetOpeningColumn() {
+  if (!planetReady()) return null;
+  const centers = planetOpeningLandmass(planetOpeningSubjects())
+    .map(subject => PLANET.cells.get(key(subject.pos))?.center).filter(Boolean);
+  if (!centers.length) return null;
+  // The point of the globe that faces the viewer with the camera on longitude
+  // zero. The pitch and the roll ride round the pole with the camera, so the
+  // point facing the viewer from any other longitude is this one turned about
+  // the pole by it.
+  const [x0, y0, z0] = planetTiltBasis(planetViewBasis({...planetCameraBase(), longitude:0})).out;
+  if (Math.hypot(x0, y0) < 1e-6) return null;
+  const facingFrom = longitude => {
+    const cos = Math.cos(longitude), sin = Math.sin(longitude);
+    return [cos * x0 - sin * y0, sin * x0 + cos * y0, z0];
+  };
+  // Ground square to the viewer counts in full and ground near the limb for
+  // little, twice over: it is both foreshortened and about to leave. Ground
+  // behind the world counts for nothing.
+  let facing = 0, most = -1;
+  for (let step = 0; step < PLANET_OPENING_BEARINGS; step++) {
+    const longitude = 2 * Math.PI * step / PLANET_OPENING_BEARINGS - Math.PI;
+    const out = facingFrom(longitude);
+    let seen = 0;
+    for (const center of centers) {
+      const toward = dot3(out, center);
+      if (toward > 0) seen += toward * toward;
+    }
+    if (seen > most) { most = seen; facing = longitude; }
+  }
+  // A world that holds still opens on that bearing. One that is going to turn
+  // opens east of it by as far east as their ground reaches, which puts the
+  // easternmost of it in the middle of the picture. That reach is measured
+  // across the picture, so ground near a pole (which hardly moves) asks for
+  // nothing. Never less than fifteen degrees, so even one city is still
+  // arriving, and never more than forty-five, so the bearing itself is in
+  // plain view.
+  let lead = 0;
+  if (WORLD_SPIN && spinAvailable()) {
+    const out = facingFrom(facing), reach = Math.hypot(out[0], out[1]);
+    let east = 0;
+    for (const center of centers)
+      if (dot3(out, center) > 0)
+        east = Math.max(east, (out[0] * center[1] - out[1] * center[0]) / reach);
+    lead = Math.min(PLANET_OPENING_LEAD_MAX,
+                    Math.max(PLANET_OPENING_LEAD_MIN, Math.asin(Math.min(1, east))));
+  }
+  return (facing + lead + Math.PI) / (2 * Math.PI) * WW();
 }
 
 function setFullWorldView() {
@@ -565,8 +734,7 @@ function observedPlanetViewGoal(anchors, maximum, centerOnLand, focusIndex) {
   // scout on the far side of the world asks for a fit wider than the world is.
   // The whole globe is the widest shot there is: past it the camera is leaving
   // for the system, which is never what framing somebody's empire meant.
-  const projected = WW() / Math.PI;
-  const wholeWorld = Math.min(usableWidth / projected, usableHeight / projected);
+  const wholeWorld = planetWholeScale();
   const scale = planetScaleClamp(Math.max(wholeWorld, Math.min(maximum, fitX, fitY)));
   return {
     x,
@@ -579,6 +747,8 @@ function isPangaeaOverview(st) {
   return st?.spectate && st.map?.script === "pangaea" && !Number.isInteger(st.view_player);
 }
 function setObservedPlayersView(smooth = false) {
+  // Whatever frame was owed, this is it; only `fitPlanetView` can owe another.
+  planetFacingOwed = false;
   const watched = Number.isInteger(state?.view_player);
   // Framing the whole of a round world is the right shot only when the whole
   // of it is being watched. A seat has seen the ground it walked and nothing

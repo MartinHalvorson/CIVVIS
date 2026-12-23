@@ -71,7 +71,7 @@ def speed(source: pathlib.Path) -> dict | None:
     rows = ranks.results(source)
     if not rows:
         return None
-    played = research_page.level_groups(rows, lambda tags: research_page.limits(source, tags))
+    played = research_page.level_groups(rows, lambda tags: research_page.unmodded_limits(source, tags))
     levels = []
     for level in LEVELS:
         games = research_page.window(played.get(level) or [], None)

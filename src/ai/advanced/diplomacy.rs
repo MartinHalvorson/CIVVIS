@@ -2721,8 +2721,14 @@ impl AdvancedAi {
             // See `bank_envoys`: retain the bounded discovery/reclaim reserve
             // once nothing on the board is worth an Envoy. Any surplus has a
             // productive opportunity cost, so it reinforces the best available
-            // city-state instead of accumulating indefinitely.
-            if self.bank_envoys && score < 0 && g.players[pid].envoys_free <= liquidity_reserve {
+            // city-state instead of accumulating indefinitely. A saved envoy's
+            // work encoding is negative by construction and is no such score:
+            // `saved-envoys-work-the-takeover` has chosen its place.
+            if self.bank_envoys
+                && score < 0
+                && !self.saved_envoy_work_chosen(score)
+                && g.players[pid].envoys_free <= liquidity_reserve
+            {
                 think!(self.journal(), Diplomacy, Decision,
                        "Banking {} envoy{}", g.players[pid].envoys_free,
                        if g.players[pid].envoys_free == 1 { "" } else { "s" };

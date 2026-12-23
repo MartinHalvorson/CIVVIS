@@ -11,6 +11,41 @@
 // `planetProject`, `activeSkyLaunches`, `SKY_LAUNCH_FLIGHTS` and the rest)
 // exist by the time they are needed.
 
+// ------------------------------------------------ how fast a launch is played
+// A launch is a wall-clock event, and its film was cut for a game followed a
+// turn at a time: about three seconds up and nearly three more to come down.
+// A world watched at Max plays a whole game in about ten seconds, so a Moon
+// landing took most of the space race it was the first step of (operator,
+// 2026-12-22: "lets make the rocket launch animations faster on faster game
+// speeds. maybe up to 4x the current speed at max speed"). It was four times at
+// Max for an afternoon and is half that now (operator, the same day: "cut the
+// new speed in half for rocket launches on max speed"). The paces below Max came
+// down in step, or a capped world would launch faster than Max does.
+//
+// So a launch is played at a rate set by the pace the world is watched at: the
+// film's own at one turn a second and slower, rising with the turns a second
+// (1.2 at two, 1.5 at five, 1.7 at ten) to twice at Max. A seat somebody is
+// playing and a live Civilization VI game go at a person's pace whatever the
+// control reads, and keep the film's own.
+//
+// The rate is settled as the rocket leaves and rides on its record, so a pace
+// changed mid-flight neither jumps a rocket along its route nor leaves a
+// landing out of step with the flight that brought it in.
+const SKY_LAUNCH_TOP_RATE = 2;
+function skyLaunchRate(st = state) {
+  if (!st?.spectate || livePause.available) return 1;
+  const pace = Number(st.pace);
+  if (!Number.isFinite(pace)) return 1;
+  if (pace <= 0) return SKY_LAUNCH_TOP_RATE;
+  // Two thirds of the way to Max at ten turns a second, and no further under a cap.
+  const share = Math.max(0, Math.min(1, Math.log10(1000 / pace))) * 2 / 3;
+  return 1 + (SKY_LAUNCH_TOP_RATE - 1) * share;
+}
+// How long a stretch of a launch's film takes on the clock at that launch's rate.
+function skyLaunchMs(launch, ms) {
+  return ms / (launch?.rate || 1);
+}
+
 // All launch views use one silhouette vocabulary. Apollo 11's Saturn V is a
 // long, staged white stack; Mars uses the compact stainless Starship outline;
 // the exoplanet ship is that same outline at exactly twice the scale — still
@@ -237,16 +272,17 @@ function queueSkyLaserLaunches(prev, next, player, old, now) {
   const flight = SKY_LAUNCH_FLIGHTS.laser;
   const fresh = Math.min(SKY_LASER_VOLLEY, stations - had);
   const pads = skyLaserOrigins(prev, next, player.id, fresh);
+  const rate = skyLaunchRate(next);
   for (let index = 0; index < fresh; index++) {
     const station = stations - fresh + index + 1;
     // Repeated snapshots of one transition must not restart the flight.
     if (anim.skyLaunches.some(launch => launch.playerId === player.id &&
         launch.mission === "laser" && launch.station === station)) continue;
     const origin = pads[index] || statePlayerAnchor(next, player.id)?.pos;
-    const t0 = now + index * SKY_LASER_STAGGER;
+    const t0 = now + index * SKY_LASER_STAGGER / rate;
     anim.skyLaunches.push({
-      playerId:player.id, player:{id:player.id}, mission:"laser", station, t0,
-      duration:flight.duration, endsAt:t0 + flight.duration,
+      playerId:player.id, player:{id:player.id}, mission:"laser", station, t0, rate,
+      duration:flight.duration / rate, endsAt:t0 + flight.duration / rate,
       originPos:Array.isArray(origin) ? [...origin] : null, crew:[],
     });
   }

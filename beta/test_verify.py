@@ -540,6 +540,48 @@ class NoRecordingTests(unittest.TestCase):
         self.assertIn("engine was in while it was being held back", self.still({**self.STILL, "ready": True}))
 
 
+class MarkerSizeTests(unittest.TestCase):
+    """The build marker's size is expected in the units the viewer's own
+    source prints, whatever the minifier named that source's variables."""
+
+    SOURCE = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets" / "app.js"
+    NAMED = "function formatBuildSize(bytes){return!Number.isSafeInteger(bytes)||bytes<=0?\"\":`${(bytes/1e6).toFixed(1)} MB`}"
+    #: The same function as esbuild 0.24.0 prints it with --minify-identifiers,
+    #: which the publish has asked for since #8478.
+    SHORT = "function formatBuildSize(e){return!Number.isSafeInteger(e)||e<=0?\"\":`${(e/1e6).toFixed(1)} MB`}"
+
+    def test_a_viewer_that_prints_megabytes_is_held_to_megabytes(self):
+        current = self.SOURCE.read_text(encoding="utf-8")
+        for name, source in (("as written", current), ("white space out", self.NAMED), ("names shortened", self.SHORT),
+                             ("a name with a dollar", self.SHORT.replace("(e)", "($e)").replace("(e/", "($e/"))):
+            with self.subTest(name):
+                self.assertEqual(verify.marker_size('<span class="buildmark-size">' + source, 5087019), "Build 5.1 MB")
+
+    def test_a_pinned_viewer_that_prints_mebibytes_is_held_to_those(self):
+        old = "function formatBuildSize(bytes) { return `${(bytes / 1048576).toFixed(1)} MiB`; }"
+        self.assertEqual(verify.marker_size("Build size" + old, 5087019), "Build size 4.9 MiB")
+        # Another function's megabytes are not the marker's.
+        other = "function formatBinarySize(n){return`${(n/1e6).toFixed(1)} MB`}"
+        self.assertEqual(verify.marker_size("Build size" + old + other, 5087019), "Build size 4.9 MiB")
+
+
+class RestFileTests(unittest.TestCase):
+    def test_a_page_that_asks_for_a_file_has_it_beside_it(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            lane = pathlib.Path(scratch)
+            for name, text in (("home", "<p>no file</p>"), ("charts/civ-analytics", '{"tables":{},"rest":"tables.json"}')):
+                (lane / name).mkdir(parents=True)
+                (lane / name / "index.html").write_text(text, encoding="utf-8")
+            pages, rest = ["home", "charts/civ-analytics", "charts/not-in-this-lane"], lane / "charts/civ-analytics/tables.json"
+            self.assertIn("it is not there", verify.rest_problem(lane, pages))
+            rest.write_text('{"tables": {"8/any/', encoding="utf-8")
+            self.assertIn("cannot be read", verify.rest_problem(lane, pages))
+            rest.write_text('{"tables": {}}', encoding="utf-8")
+            self.assertIn("holds no tables", verify.rest_problem(lane, pages))
+            rest.write_text('{"tables": {"8/any/all": {}}}', encoding="utf-8")
+            self.assertIsNone(verify.rest_problem(lane, pages))
+
+
 class TetherTests(unittest.TestCase):
     """A child is tethered to the process that started it, however that
     process ends (operator 2026-11-29, of the headless browsers four killed

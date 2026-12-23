@@ -136,6 +136,18 @@ def apply_firaxis_self_play(args) -> str | None:
         return (f"--firaxis-self-play needs a tag that starts with "
                 f"{FIRAXIS_SELF_PLAY_PREFIX!r} (got {args.tag!r}); leave --tag "
                 "out to have one made")
+    seats = getattr(args, "ai_fix_seats", None)
+    if seats is not None:
+        numbers = [part.strip() for part in str(seats).split(",")]
+        # Seat 0 is the one handed to the autoplay manager: it plays without
+        # the difficulty bonus the computer seats get, so it is on neither side.
+        if not all(part.isdigit() and int(part) > 0 for part in numbers):
+            return (f"--ai-fix-seats takes computer seats from 1 up, such as 1,3,5 "
+                    f"(got {seats!r})")
+        args.ai_fix_seats = ",".join(str(seat) for seat in sorted({int(part) for part in numbers}))
+    if getattr(args, "ai_fix_rest", None) == "published" and rival_mods.own_subscribed() is None:
+        return ("--ai-fix-rest published needs the copy Steam keeps of CIVVIS AI fix, "
+                "and this computer has none")
     # No seat is ours: no decider, and no board for one.
     args.civvis_decides = False
     args.export_state = False
@@ -203,8 +215,16 @@ def firaxis_self_play_note(reading: dict, event: dict) -> None:
         return
     if kind == "autoplay":
         reading["autoplay"] = {key: event.get(key) for key in (
-            "started", "turn", "turns", "seat", "observe", "manager", "error", "scale")}
+            "started", "turn", "turns", "seat", "observe", "manager", "error", "scale",
+            "ai_fix_seats", "ai_fix_build", "ai_fix_trial", "ai_fix_rest",
+            "ai_fix_rest_build", "ai_fix_lineup") if key in event or not key.startswith("ai_fix")}
         reading["autoplay"]["utc"] = event.get("utc")
+        if wanted := reading.get("requested_lineup"):
+            handover = reading["autoplay"]
+            handover["requested_lineup"] = wanted
+            seen = event.get("ai_fix_lineup")
+            if wanted != seen:
+                handover["lineup_error"] = f"Choose AI requested {wanted}, game reported {seen!r}"
         if event.get("majors"):
             reading["majors"] = event["majors"]
     elif kind == "autoplay_start":
@@ -2500,6 +2520,10 @@ def build_config(args: argparse.Namespace) -> dict:
         # with one left on is caught as surely as a modded game without it.
         "RivalMods": list(getattr(args, "rival_mods", None) or []),
         "RivalModIds": rival_mods.known_ids(),
+        # Our own Workshop mod, CIVVIS AI fix: which seats play with it. None
+        # in a game of ours, whatever this host's Steam account subscribes to.
+        "AiFixId": rival_mods.OWN_MOD_ID,
+        "AiFixSeats": "",
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -2856,7 +2880,8 @@ def build_config(args: argparse.Namespace) -> dict:
         # carry a target the ballot offers (`CivvisWcJoinCast`, `offer`).
         "WcCarryOffered": bool(getattr(args, "wc_carry_offered", False)),
         # A Science, Culture or Religious seat votes itself into every scored
-        # competition while the Diplomatic victory is on (`CivvisCongressJoin`).
+        # competition while the Diplomatic victory is on, and any other seat
+        # into the Aid Requests (`CivvisCongressJoin`).
         "WcJoinCompetitions": bool(getattr(args, "wc_join_competitions", False)),
         # The Diplomatic Victory resolution claims A on us with the fewest
         # votes the rivals' cast votes leave winning, when the bank pays it
@@ -2885,6 +2910,20 @@ def build_config(args: argparse.Namespace) -> dict:
     if firaxis_self_play(args):
         config["FiraxisSelfPlay"] = True
         config["FiraxisSelfPlayObserve"] = getattr(args, "firaxis_self_play_observe", "seat")
+        # A strength test of our own Workshop mod: which seats play with it,
+        # and the lineup, set as the player's own setup screen sets it.
+        if getattr(args, "ai_fix_seats", None):
+            config["AiFixSeats"] = args.ai_fix_seats
+            if getattr(args, "ai_fix_trial", False):
+                config["AiFixTrial"] = True
+                if getattr(args, "ai_fix_rest", None) == "published":
+                    dealt = {int(seat) for seat in args.ai_fix_seats.split(",")}
+                    config["AiFixRest"] = ",".join(
+                        str(seat) for seat in range(1, getattr(args, "players", None) or 6)
+                        if seat not in dealt)
+            if getattr(args, "ai_fix_lineup", None):
+                config["GameValues"] = {**(config.get("GameValues") or {}),
+                                        "CIVVIS_LINEUP": args.ai_fix_lineup}
         config["Play"] = False
     return config
 
@@ -4213,6 +4252,39 @@ _LEADER_OCR_ALIASES = {
 }
 
 
+#: `_clipped_leader_label`: the fewest letters a cut-off name must still show,
+#: and the most the field may have cut. With 20 letters left, no two shipped
+#: labels share a stretch.
+CLIPPED_LABEL_MIN = 20
+CLIPPED_LABEL_MISSING = 2
+
+
+def _clipped_leader_label(text: str, labels: dict[str, str]) -> str | None:
+    """The one label whose ends the Choose Civilization field cut off.
+
+    ★ THE FIELD IS NARROWER THAN ITS LONGEST NAME. "Catherine de Medici
+    (Magnificence)" is centred in it and loses a letter behind the portrait and
+    the closing bracket at the right edge: the pixels say "atherine de Medici
+    (Magnificence". Vision guessed the C back in some passes and not in others,
+    so the same leader seated one launch and ended the next two
+    `leader_unverified` (civvis-t11-20261222T210826Z, "latherine de Medici
+    (Magnificence" in one pass; civvis-t11-20261222T211018Z, "atherine ..." in
+    every pass). The name counts when it is one unbroken stretch of exactly one
+    label, long (`CLIPPED_LABEL_MIN`) and short of it by no more than
+    `CLIPPED_LABEL_MISSING` letters; one stray letter in front is the cut edge
+    of the clipped one.
+    """
+    key = _normalized_label(text)
+    for shown in (key, key[1:]):
+        if len(shown) < CLIPPED_LABEL_MIN:
+            return None
+        found = {label for whole, label in labels.items()
+                 if shown in whole and len(whole) - len(shown) <= CLIPPED_LABEL_MISSING}
+        if len(found) == 1:
+            return found.pop()
+    return None
+
+
 def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
                           expected: str | None = None
                           ) -> tuple[str, tuple[int, int]] | None:
@@ -4247,7 +4319,8 @@ def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
     folded = {_leader_label_key(value): value for value in labels.values()}
     for observation in observations:
         text = str(observation.get("text", ""))
-        label = labels.get(_normalized_label(text)) or folded.get(_leader_label_key(text))
+        label = (labels.get(_normalized_label(text)) or folded.get(_leader_label_key(text))
+                 or _clipped_leader_label(text, labels))
         if label is None:
             continue
         point = _observation_point(observation)
@@ -7810,6 +7883,16 @@ def rival_ai_summary(record: dict | None) -> dict | None:
             "players": players, "stale": stale, "thinking": not stale}
 
 
+def ai_fix_builds(args: argparse.Namespace) -> list[str]:
+    """The builds of CIVVIS AI fix that play in this game, as the seat names them."""
+    if not getattr(args, "ai_fix_seats", None):
+        return []
+    if not getattr(args, "ai_fix_trial", False):
+        return [rival_mods.OWN_NAME]
+    published = getattr(args, "ai_fix_rest", None) == "published"
+    return [rival_mods.TRIAL_NAME, *([rival_mods.OWN_NAME] if published else [])]
+
+
 def rival_mods_drift(event: dict, args: argparse.Namespace) -> list[str]:
     """How the rival AI mods the game says are active differ from `--rival-mods`.
 
@@ -7820,12 +7903,21 @@ def rival_mods_drift(event: dict, args: argparse.Namespace) -> list[str]:
     missing from a game filed under it, or left on in a stock-AI game. An
     older mod that reports nothing is unverified, not wrong, the rule
     `setup_drift` follows.
+
+    CIVVIS AI fix, our own Workshop mod, is the exception one way: a Steam
+    subscription turns it on in every game of the account, and stopping the
+    lane over it would stop it on every Mac at once. Such a game is played and
+    filed under what it was played against (`rival_mods_active`, and
+    `live_status.py`'s opponent table reads the same answer).
     """
     reported = event.get("rival_mods")
     if not isinstance(reported, list):
         return []
     have = rival_mods.names_for_ids(reported)
-    want = sorted(getattr(args, "rival_mods", None) or [])
+    want = sorted([*(getattr(args, "rival_mods", None) or []),
+                   *ai_fix_builds(args)])
+    if rival_mods.OWN_NAME not in want:
+        have = [name for name in have if name != rival_mods.OWN_NAME]
     if have != want:
         return [f"rival AI mods {have or 'none'} != requested {want or 'none'}"]
     return []
@@ -8300,6 +8392,8 @@ def _play(args: argparse.Namespace) -> int:
     # A Firaxis self-play run (`FIRAXIS_SELF_PLAY_PREFIX`): its own folder, and
     # what its summary is built from. `None` for every game of ours.
     self_play = {"load_start": host_load()} if firaxis_self_play(args) else None
+    if self_play is not None and getattr(args, "ai_fix_lineup", None):
+        self_play["requested_lineup"] = args.ai_fix_lineup
     run_dir = run_root(args) / args.tag
     run_dir.mkdir(parents=True, exist_ok=True)
     # Bound the corpus before adding to it. See `prune_old_run_screenshots`.
@@ -8820,6 +8914,12 @@ def _play(args: argparse.Namespace) -> int:
             state["rival_mods"] = (rival_mods.names_for_ids(reported_rivals)
                                    if isinstance(reported_rivals, list) else None)
             rival_drift = rival_mods_drift(event, args)
+            if (rival_mods.OWN_NAME in (state["rival_mods"] or [])
+                    and not getattr(args, "ai_fix_seats", None)):
+                print("[agent] the rivals also play with CIVVIS AI fix, which this "
+                      "Steam account subscribes to: the game is filed against it, "
+                      "not the AI that was asked for. Unsubscribe, or let Steam "
+                      "update the item to a build that sits out.", file=sys.stderr, flush=True)
             if rival_drift:
                 print(f"[agent] {'; '.join(rival_drift)} -- refusing to play "
                       f"against a different opponent", file=sys.stderr)
@@ -8999,6 +9099,7 @@ def _play(args: argparse.Namespace) -> int:
             # the run ends when the game does, or on a game that is not the
             # one asked for.
             return (firaxis_self_play_over(event)
+                    or bool((self_play.get("autoplay") or {}).get("lineup_error"))
                     or (kind == "seat" and not state["configured"]))
         if is_terminal_result(event):
             return True
@@ -9275,6 +9376,8 @@ def _play(args: argparse.Namespace) -> int:
             and (self_play.get("autoplay") or {}).get("started") is False):
         print("the autoplay manager did not take the seat; ending the run "
               f"({(self_play.get('autoplay') or {}).get('error')})", flush=True)
+        refused_at_seat = True
+    if self_play is not None and (self_play.get("autoplay") or {}).get("lineup_error"):
         refused_at_seat = True
 
     # Unattended upkeep is optional on a shared desktop. Keep processing
@@ -9942,11 +10045,16 @@ def _play(args: argparse.Namespace) -> int:
         # Not a result of ours: no ladder row and no ledger publish. The run's
         # folder is the whole record.
         reading = summary["firaxis_self_play"]
+        if error := (reading.get("autoplay") or {}).get("lineup_error"):
+            print(error, file=sys.stderr, flush=True)
+            return 1
         print(f"[self-play] {reading['outcome'] or 'no outcome'} at turn "
               f"{reading['final_turn']}: {reading['play_seconds']} s from the first "
               f"turn, {reading['run_seconds']} s the whole run; "
               f"{run_dir / 'summary.json'}", flush=True)
-        if reading["outcome"]:
+        # A game some seats played with our own mod is not Firaxis's AI against
+        # itself, which is all that record counts.
+        if reading["outcome"] and not getattr(args, "ai_fix_seats", None):
             record_self_play_in_background(run_dir)
         return 0 if reading["outcome"] else 1
 
@@ -10257,6 +10365,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(raw_argv)
     apply_tree_mod_arms(args)
+    if getattr(args, "ai_fix_seats", None) and not firaxis_self_play(args):
+        ap.error("--ai-fix-seats is for a --firaxis-self-play game")
+    if getattr(args, "ai_fix_lineup", None) and not getattr(args, "ai_fix_seats", None):
+        ap.error("--ai-fix-lineup needs --ai-fix-seats")
+    if getattr(args, "ai_fix_trial", False) and not getattr(args, "ai_fix_seats", None):
+        ap.error("--ai-fix-trial needs --ai-fix-seats")
+    if getattr(args, "ai_fix_rest", None) == "published" and not getattr(args, "ai_fix_trial", False):
+        ap.error("--ai-fix-rest published needs --ai-fix-trial")
     if firaxis_self_play(args) and not args.status:
         refusal = apply_firaxis_self_play(args)
         if refusal is not None:
@@ -10755,7 +10871,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "carry a target the ballot offers (opt-in)")
     ap.add_argument("--wc-join-competitions", dest="wc_join_competitions", action="store_true",
                     help="a Science, Culture or Religious seat votes itself into every scored "
-                         "competition while the Diplomatic victory is on (opt-in)")
+                         "competition while the Diplomatic victory is on, and any other seat "
+                         "into the Aid Requests (opt-in)")
     ap.add_argument("--wc-military-edge", dest="wc_military_edge", action="store_true",
                     help="in a two-major game, Military Advisory votes B on the rival's own "
                          "class (or A on ours) with the votes that carry it (opt-in)")
@@ -10820,6 +10937,21 @@ def build_parser() -> argparse.ArgumentParser:
                          f"with {FIRAXIS_SELF_PLAY_PREFIX!r}. The lane starts one "
                          "from ~/.civvis-firaxis-self-play-once "
                          "(tools/civ6_civvis_climb.py)")
+    ap.add_argument("--ai-fix-seats", dest="ai_fix_seats", default=None, metavar="1,3,5",
+                    help="with --firaxis-self-play: the computer seats that play "
+                         "with CIVVIS AI fix, our Workshop mod, against the stock "
+                         "AI in the others (tools/civ6_ai_fix_bench.py deals them)")
+    ap.add_argument("--ai-fix-lineup", dest="ai_fix_lineup", default=None,
+                    choices=modinstall.AI_FIX_LINEUPS,
+                    help="with --ai-fix-seats: the mod's lineup (its setup option); "
+                         "without this the game's default")
+    ap.add_argument("--ai-fix-trial", dest="ai_fix_trial", action="store_true",
+                    help="with --ai-fix-seats: those seats play this checkout's "
+                         "build of the mod, before it is published")
+    ap.add_argument("--ai-fix-rest", dest="ai_fix_rest", default=None,
+                    choices=("stock", "published"),
+                    help="with --ai-fix-trial: what the other computer seats play, "
+                         "the stock AI (the default) or the build Steam keeps here")
     ap.add_argument("--firaxis-self-play-observe", dest="firaxis_self_play_observe",
                     choices=("seat", "none"), default="seat",
                     help="what a self-play game draws: our seat's view, as a lane "

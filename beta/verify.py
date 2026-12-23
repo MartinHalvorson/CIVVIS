@@ -1318,6 +1318,26 @@ for (const name of names) {
 """
 
 
+#: What a filled page's record says of a file beside the page that it asks
+#: for: Civ Analytics' tables (`civs_page.split`).
+REST_FILE = re.compile(r'"rest":\s*"([^"/]+\.json)"')
+
+
+def rest_problem(folder: pathlib.Path, pages: list) -> str | None:
+    """Why a chart page's filters would find nothing, if they would: a page
+    that keeps some of its figures in a file has that file beside it, whole."""
+    for name in pages:
+        page = folder / name / "index.html"
+        for rest in REST_FILE.findall(page.read_text(encoding="utf-8") if page.is_file() else ""):
+            try:
+                whole = json.loads((page.parent / rest).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return f"{name} asks for {rest}, and it is not there or cannot be read"
+            if not isinstance(whole, dict) or not whole.get("tables"):
+                return f"{name} asks for {rest}, and it holds no tables"
+    return None
+
+
 def bank_copies_problem(folder: pathlib.Path, names: list) -> str | None:
     """What is wrong with the brotli copies beside the bank's gzip files
     `names` in `folder`, or `None` when each is its file's text."""
@@ -1333,6 +1353,23 @@ def bank_copies_problem(folder: pathlib.Path, names: list) -> str | None:
         return f"the bank's brotli copies could not be read ({ran.stderr.strip()[-200:]})"
     wrong = ran.stdout.split()
     return f"the baked {wrong[0]} is not the text of the file it is sent in place of" if wrong else None
+
+
+#: `formatBuildSize` in megabytes, its white space taken out. Its argument has
+#: whatever name the minifier left it: `bytes` in the source, one letter in a
+#: published script since #8478 (2026-12-22), when this looked for `bytes`,
+#: took the lane for one that still says MiB and refused every publish.
+SIZE_IN_MB = re.compile(r"functionformatBuildSize\(([\w$]+)\)\{.{0,200}?\(\1/1e6\)\.toFixed\(1\)\}MB")
+
+
+def marker_size(viewer_source: str, shown_bytes: int) -> str:
+    """The build marker's size as this viewer's own source prints it: a
+    current one says "Build" and megabytes, a pinned one can still say
+    "Build size" and MiB."""
+    label = "Build" if "buildmark-size" in viewer_source else "Build size"
+    if SIZE_IN_MB.search(re.sub(r"\s+", "", viewer_source)):
+        return f"{label} {shown_bytes / 1e6:.1f} MB"
+    return f"{label} {shown_bytes / 1048576:.1f} MiB"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1655,6 +1692,11 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+
+    problem = rest_problem(dist / lane, pages)
+    if problem:
+        print(f"    {problem}", file=sys.stderr)
+        return 1
 
     print(
         f"    the viewer is relative-pathed for /{lane}; JS, WASM, and atlases are content-versioned"
@@ -2035,10 +2077,6 @@ def main(argv: list[str] | None = None) -> int:
         shown_bytes = (
             download_bytes if shim_counts_download and positive(download_bytes) else wasm_bytes
         )
-        # A current viewer labels it "Build"; a pinned one still says
-        # "Build size". Whitespace-insensitive: the published scripts are
-        # minified, and `(bytes / 1e6)` arrives as `(bytes/1e6)`.
-        compact_source = re.sub(r"\s+", "", viewer_source)
         marker_contract = ("formatBuildSize", "server_artifact_bytes")
         marker_has_build_size = all(token in viewer_source for token in marker_contract) and (
             "buildmark-size" in viewer_source or "Build size" in viewer_source
@@ -2051,13 +2089,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"download_bytes={download_bytes!r} wasm_bytes={wasm_bytes!r}"
                 )
             else:
-                label = "Build" if "buildmark-size" in viewer_source else "Build size"
-                # A pinned root lane can still carry the MiB formatter;
-                # expect whichever units this viewer's own source renders.
-                if "(bytes/1e6).toFixed(1)}MB" in compact_source:
-                    expected_size = f"{label} {shown_bytes / 1e6:.1f} MB"
-                else:
-                    expected_size = f"{label} {shown_bytes / 1048576:.1f} MiB"
+                expected_size = marker_size(viewer_source, shown_bytes)
                 if expected_size not in build_marker:
                     problems.append(
                         f"the build marker does not show {expected_size!r}: {build_marker!r}"

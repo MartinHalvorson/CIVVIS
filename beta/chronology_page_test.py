@@ -25,6 +25,7 @@ right the day it is written, so this holds it three ways:
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import io
 import json
 import pathlib
@@ -33,6 +34,8 @@ import tempfile
 import unittest
 
 import chronology_page
+import general_page
+import self_play_page
 import verify
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -70,6 +73,19 @@ def one(title: str) -> dict:
 def script() -> str:
     start = PAGE.index("<script>", PAGE.index('id="chronology-data"'))
     return PAGE[start:PAGE.index("</script>", start)]
+
+
+#: The readings a publish takes (`chronology_page.LIVE`), each a second over
+#: the whole ledger: set aside, so that a test takes them only to test them.
+READINGS = dict(chronology_page.LIVE)
+
+
+def setUpModule() -> None:
+    chronology_page.LIVE.update(dict.fromkeys(READINGS, lambda tree: None))
+
+
+def tearDownModule() -> None:
+    chronology_page.LIVE.update(READINGS)
 
 
 class TheFile(unittest.TestCase):
@@ -246,6 +262,16 @@ class TheFacts(unittest.TestCase):
         even = one("Deity at even odds")
         self.assertIn("a hundred Deity games with the Diplomatic victory off, ends 21 to 79", even["detail"])
 
+    def test_the_millionth_self_play_game_is_general_s_count(self):
+        counted = general_page.record(None, self_play_page.reports(ROOT), dt.datetime.now(dt.timezone.utc))["self_play"]
+        milestone, total = one("One million self-play games"), counted["undated"]
+        for at, games in enumerate(counted["daily"]):
+            total += games
+            if total >= 1_000_000:
+                break
+        self.assertEqual(milestone["date"], (dt.date.fromisoformat(counted["from"]) + dt.timedelta(days=at)).isoformat())
+        self.assertAlmostEqual(sum(counted["daily"][at - 4:at + 1]) / total, 2 / 3, delta=0.05)
+
     def test_the_spans_of_days_it_states_add_up(self):
         day = chronology_page.day
         first_win = one("First win against Civilization VI's own AI")
@@ -278,9 +304,51 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(record["days"], (chronology_page.day(record["to"]) - chronology_page.day(record["from"])).days)
         self.assertEqual([(category["key"], category["name"]) for category in record["categories"]], CATEGORIES)
         self.assertEqual(sum(category["count"] for category in record["categories"]), len(MILESTONES))
-        self.assertEqual(record["progress"], [{field: figure[field] for field in chronology_page.PROGRESS} for figure in DATA["progress"]])
+        self.assertEqual([figure["label"] for figure in record["progress"]], [figure["label"] for figure in DATA["progress"]])
+        for shown, figure in zip(record["progress"], DATA["progress"]):
+            self.assertEqual(list(shown), list(chronology_page.PROGRESS))
+            for field in chronology_page.PROGRESS:
+                if not (figure.get("live") and field in ("now", "span")):
+                    self.assertEqual(shown[field], figure[field])
         self.assertEqual(record["checked"], DATA["checked"])
         self.assertNotIn("about", record)
+
+    def test_a_figure_that_moves_is_read_when_the_site_is_published(self):
+        # Written by hand, the median stood at 93 s for a month while the
+        # benchmark went to 5.0.
+        live = {figure["live"]: figure for figure in DATA["progress"] if figure.get("live")}
+        self.assertEqual(set(live), set(chronology_page.LIVE))
+        self.addCleanup(chronology_page.LIVE.update, dict(chronology_page.LIVE))
+        shown = lambda key: next(figure for figure in chronology_page.record(ROOT)["progress"] if figure["label"] == live[key]["label"])
+        chronology_page.LIVE.update(deity=lambda tree: ("31%", "50 of 160 in the 30 days to 01-05"), self_play=lambda tree: None)
+        self.assertEqual((shown("deity")["now"], shown("deity")["was"]), ("31%", "0.3%"))
+        self.assertEqual(shown("deity")["span"], "1 of 340 in the week of 2026-11-09, then 50 of 160 in the 30 days to 01-05")
+        # What cannot be read stands as the file has it, and costs no publish.
+        self.assertEqual({field: shown("self_play")[field] for field in ("now", "span")}, {field: live["self_play"][field] for field in ("now", "span")})
+
+        def broken(tree):
+            raise KeyError("tables")
+
+        chronology_page.LIVE.update(deity=broken)
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(shown("deity")["now"], live["deity"]["now"])
+        self.assertIn("not read again", said.getvalue())
+
+    def test_the_live_figures_are_home_s_and_performance_s_own(self):
+        import home_rankings
+        import performance_page
+
+        for module, name in ((home_rankings, "benchmark"), (performance_page, "newest_hour")):
+            self.addCleanup(setattr, module, name, getattr(module, name))
+        windows = [{"days": 7, "games": 38, "wins": 7}, {"days": 30, "games": 312, "wins": 84}, {"days": None, "games": 900, "wins": 90}]
+        home_rankings.benchmark = lambda tree: {"to": "2026-12-16 12:24Z", "tables": {"on": {"levels": [{"level": 7, "windows": []}, {"level": 8, "windows": windows}]}}}
+        performance_page.newest_hour = lambda tree: {"taken": "2026-12-22", "games": 11105, "p": [3.8, 5.0, 6.4]}
+        self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to 12-16"))
+        self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "an hour's 11,105 on 12-22"))
+        # A handful of games is no rate, and no hour is no reading.
+        windows[1].update(games=12, wins=6)
+        performance_page.newest_hour = lambda tree: None
+        self.assertEqual((chronology_page.deity(ROOT), chronology_page.self_play(ROOT)), (None, None))
 
     def test_only_a_major_milestone_carries_a_label(self):
         for row in self.record["milestones"]:
@@ -327,6 +395,8 @@ class TheRecord(unittest.TestCase):
         self.assertTrue(wrong(lambda data: data["milestones"].reverse()))
         self.assertTrue(wrong(lambda data: data["categories"].append(dict(data["categories"][0]))))
         self.assertTrue(wrong(lambda data: data["progress"][0].pop("span")))
+        self.assertTrue(wrong(lambda data: data["progress"][1].update(live="no such reading")))
+        self.assertTrue(wrong(lambda data: data["progress"][1].update(span="one stretch of days")))
         self.assertTrue(wrong(lambda data: data.pop("milestones")))
         self.assertEqual(wrong(lambda data: None), [])
 
