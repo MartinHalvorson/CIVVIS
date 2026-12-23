@@ -298,7 +298,7 @@ function finalStandingsMarkup(st, winnerIds) {
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
   const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Player</th>` +
     (rated ? `<th scope="col" title="The published Elo rating each player sat down with. A game watched here changes no rating.">Elo</th>` : ``) +
-    `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it">Closest victory</th>` +
+    `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr((PLAYER_HUD_HEAD_EXPLAIN[kind] || label) +
         (kind === "cities" ? " ✕ means it lost its capital." : ""))}">${label}</th>`).join("");
