@@ -35,6 +35,7 @@
 //! Off, nothing changes. Grep the journal for
 //! `every-lane-claims-its-first-campus:`.
 
+use super::first_campus_before_the_settler::FIRST_CAMPUS_BEFORE_THE_SETTLER_MIN_CITIES;
 use super::*;
 
 impl AdvancedAi {
