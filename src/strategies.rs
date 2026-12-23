@@ -252,6 +252,16 @@ pub const ROSTER: &[PlayerStrategy] = &[
         aliases: &[],
     },
     PlayerStrategy {
+        id: "foundry",
+        handle: "ProdMaxxer",
+        tilt: "Production",
+        blurb: "Mines, Workshops and Factories first, then all of it goes into one victory.",
+        chassis: Chassis::Deployment,
+        target: None,
+        genes: &["production-first"],
+        aliases: &[],
+    },
+    PlayerStrategy {
         id: "stock",
         handle: "ByTheBook",
         tilt: "Balanced · lighter",

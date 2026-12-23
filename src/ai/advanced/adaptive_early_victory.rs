@@ -27,7 +27,6 @@ impl AdvancedAi {
             || self.victory_target.is_some()
             || self.forced_target_player.is_some()
             || g.world_era > 1
-            || self.production_first_holds_the_lane(g)
             || g.is_arena()
         {
             return;
@@ -89,6 +88,7 @@ impl AdvancedAi {
             "Opening on {}", target.as_str();
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
+        self.chose_its_lane = true;
     }
 }
 

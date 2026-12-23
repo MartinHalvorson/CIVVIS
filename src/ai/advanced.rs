@@ -6662,10 +6662,14 @@ pub struct AdvancedAi {
     /// border tile of two or more Production beside a city working a poorer
     /// one. See `advanced/gold_buys_the_production_tile.rs`. Off by default.
     gold_buys_the_production_tile: bool,
-    /// `production-first`. See `advanced/production_first.rs`. Off by default.
+    /// `production-first`: until turn 120 of an Online game queues, Builders
+    /// and research go to whatever returns its Production soonest, then the
+    /// seat turns to Science. See `advanced/production_first.rs`. Off by
+    /// default.
     production_first: bool,
-    /// The opening ended and its victory was named.
-    production_first_named: bool,
+    /// The seat chose `victory_target` itself (`choose_early_victory`); no
+    /// one assigned it.
+    chose_its_lane: bool,
     /// `korea-mines-beside-the-seowon`: Korea's Builders price a Mine +1
     /// Science and a Farm +1 Food per adjacent own Seowon (Three Kingdoms).
     /// See `advanced/korea_mines_beside_the_seowon.rs`. Off by default.
@@ -10337,7 +10341,8 @@ mod gold_buys_the_opening_builder;
 /// beside a city working a poorer one. See
 /// `advanced/gold_buys_the_production_tile.rs`.
 mod gold_buys_the_production_tile;
-/// `production-first`: see `advanced/production_first.rs`.
+/// `production-first`: grow Production through the early and middle game, then
+/// turn it on a victory. See `advanced/production_first.rs`.
 mod production_first;
 /// `good-land-lifts-the-city-target`: the city target rises to at most twelve
 /// for good seats the empire can hold. See
@@ -23661,8 +23666,9 @@ impl AdvancedAi {
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.
         self.observe_fresh_wars(g, pid);
-        self.production_first_leans_the_citizens(g, pid);
-        self.production_first_deck(g);
+        // `production-first`: see `advanced/production_first.rs`. Exact no-op
+        // with the gene off.
+        self.production_first_citizens(g, pid);
         self.observe_prophet_offer(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See
@@ -23684,7 +23690,9 @@ impl AdvancedAi {
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);
-        self.production_first_names_its_victory(g, pid);
+        // `production-first`: the opening's industry turns to a victory. See
+        // `advanced/production_first.rs`.
+        self.production_first_names_its_victory(g);
         // `hopeless-duel-plays-for-score`: a duel whose offensive has read
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.
