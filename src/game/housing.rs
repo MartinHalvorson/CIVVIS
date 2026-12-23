@@ -131,7 +131,9 @@ impl Game {
         } else {
             self.observed_fresh_water.get(&pos).copied()
         };
-        let mut fresh = observed_fresh.unwrap_or_else(|| center.has_river() || mohenjo_daro);
+        // The host's answer is the plot's own. Mohenjo-Daro waters the city on
+        // top of it: `housing_from_water` 5 on plots that answer false.
+        let mut fresh = mohenjo_daro || observed_fresh.unwrap_or_else(|| center.has_river());
         let need_fresh_nbr = observed_fresh.is_none() && !fresh;
         let mut coastal = false;
         let names = HousingNames::get();
@@ -169,11 +171,7 @@ impl Game {
             .index_of(pos)
             .expect("tile position outside the world map");
         let (mut fresh, coastal) = self.city_site_water_indexed(pos, index, false);
-        if !fresh
-            && (self.observed_fresh_water.is_empty()
-                || !self.observed_fresh_water.contains_key(&pos))
-            && self.mohenjo_daro_waters_every_city(pid)
-        {
+        if !fresh && self.mohenjo_daro_waters_every_city(pid) {
             fresh = true;
         }
         (fresh, coastal)
@@ -557,6 +555,7 @@ impl Game {
         if count_walls {
             s.other += government.wall_level_housing * active_wall_levels;
         }
+        self.add_leader_housing(city, has_aqueduct, &mut s);
         s
     }
 
