@@ -2378,6 +2378,86 @@ these were tried or worked out, and left out:
 `beta/globe_patches_test.py` turns a globe of 900 tiles through 400 random turns
 and flicks, and asks each time that every tile on this side is as it is now.
 
+## "Watch as" waited for ground nobody had seen yet (2026-12-23)
+
+Of all the controls on the page, each clicked once at quarter speed, "Watch as"
+took longest to answer: up to half a second. The click painted everything the
+other view would need before it showed anything: the lines on all the ground on
+the stage (60 to 190 ms), the pictures of the terrain's marks (70 to 100), and,
+zoomed in, every city's name at a new size (160).
+
+- The ground there is now stands in while the other view's is painted beside
+  it, as it does in a zoom (`standsIn`, `planetGpuMapBakeLines`). Terrain, sight,
+  units, names of empires and the standings are the new view's in the first
+  picture; some border lines follow in the next few. Zoomed in, the faces stand
+  in for the squares.
+- The sheet of marks is no longer thrown away. What a mark is painted from does
+  not name the viewer, and 160 of a seat's 180 pictures were there already.
+- City names get the allowance they have in a zoom: a few in the first picture,
+  twice as many in each one after.
+- A turn that comes meanwhile has all of it finished for its own frame. And only
+  "Watch as" does this: two people who take turns at one screen are never shown
+  each other's lines.
+
+Matched pairs on pages served from disk, `fx=lean`, quarter speed, the game
+paused, seven clicks a visit; the longest task after a click:
+
+| | before | after | shorter in |
+|---|---|---|---|
+| 1366x768, world 8, middle of all | 265 ms | 182 ms | 33 of 35 |
+| 1920x1080, world 5150, middle of all | 315 ms | 155 ms | 35 of 35 |
+| 1920x1080, the slowest seat | 471 ms | 225 ms | 5 of 5 |
+
+The last line is there 0.2 to 0.7 s after the click, where all of it took 0.1 to
+0.5 s before. On a fast computer it is all in the first picture still. The
+finished stage was compared with one painted from nothing in 21 views: at most 54
+pixels of 1.2 million differ by more than 24 levels, where a border's path is
+smoothed as a whole or in parts.
+
+Painting only the quarters of a face that show, to do less of it, was tried
+first and was no faster: what a face costs goes by its tiles. A border's cost is
+its three strokes; round ends and joins are a tenth of it.
+
+## The swapped chart is drawn by the graphics processor (2026-12-23)
+
+"Swap maps" lays the world out as a sheet and puts the globe in the corner. The
+globe's ground has been on the graphics processor for weeks; the sheet's was
+painted by the canvas, every tile on every frame: about 50 ms of each at a
+quarter of an M5 Max, and the sheet slides a little every turn, so none could be
+kept. It is the same ground, so the same faces, squares and marks now serve
+both. The ground's program lays a corner down by its angle from the middle of
+the sheet, as `planetProject` does (`uSheet`), and whatever asks what is on the
+stage asks it of the sheet (`planetGpuSpread`, `web/assets/app_setup.js`).
+
+Measured on lean pages served from disk, six civilizations, the page's thread
+held to a quarter of an M5 Max, old and new alternating:
+
+| | before | after |
+|---|---|---|
+| pictures a second in a game played at full speed, 1366x768 (5 runs of each) | 9-12 | 23-33 |
+| dragging the sheet, 1366x768 | 25-30 | 60 |
+| dragging the sheet, 1920x1080 | 13 | 60 |
+| painting one picture of a drag, 1920x1080, the middle one | 63 ms | 3.5 ms |
+| longest task after the click, 1920x1080 | 78-159 ms | none over 50 ms |
+
+- A line is painted for the middle of the sheet. Towards the rim the sheet draws
+  it out sideways, by the angle over its sine: twice at the corners of the view
+  the button opens on. Where the corners lie more than 2.5 radians round the
+  world (`PLANET_GPU_SHEET_REACH`: the sheet drawn back as far as it goes)
+  borders there would smear, and the canvas draws the sheet as it did.
+- One empire's sheet lies on paper that shows between its tiles and is painted
+  under them by the canvas. That one is the canvas's still.
+- The pointer finds its tile by walking to it, as on the globe: 0.03 ms where a
+  look through every tile took 1.5.
+
+The two drawings were compared in one held world at four zooms and under every
+lens: 0.04-0.35% of a page's pixels differ by more than 64 levels, all in the soft
+edges of lines and in rivers, which bow as they do on the globe. After 120 turns
+under a moving camera the ground differs from one painted from nothing in at most
+28 pixels of half a million, on the sheet and back on the globe.
+
+`beta/globe_chart_test.py` holds each question to the canvas's own projection.
+
 ## A phone opens on the map (2026-12-22)
 
 Operator, on civvis.ai on a phone: "with limited screen real estate, maybe we

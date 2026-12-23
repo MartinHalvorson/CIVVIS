@@ -36,7 +36,7 @@ The question that actually matters is *is this content on GitHub*, and the check
 that answers it is reachability from a remote ref — including `refs/pull/N/head`,
 which persists forever even for a closed PR:
 
-    git for-each-ref --contains <sha> --count=1 refs/remotes
+    git rev-list <sha> --not --remotes      # nothing printed: it is
 
 `--rescue` closes the third hole by making detection almost beside the point: it
 pushes a snapshot commit of every dirty worktree to `refs/civvis/wip/<branch>`
@@ -69,6 +69,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Iterable
 
 # Directories whose contents are build output or git internals. Walking a target/
 # tree costs more than the whole rest of the audit and can never hold source.
@@ -226,6 +227,31 @@ def newest_edit(path: str) -> float:
     return newest
 
 
+def missing_from_github(repo: str, shas: Iterable[str]) -> set[str]:
+    """Which of these commits can no ref that GitHub holds reach?
+
+    One question for all of them. Asked one at a time over 13,059 refs, 246
+    commits took 218 seconds; asked together they take 0.75, with the same
+    answer.
+
+    ⚠ `--reap` deletes a worktree whose commit is on GitHub, so a git that
+    fails must never read as "all there". One bad commit fails the whole
+    question: each is then asked alone, and one that still fails is missing.
+    """
+    wanted = {sha for sha in shas if sha}
+    if not wanted:
+        return set()
+    asked = subprocess.run(
+        ["git", "-C", repo, "-c", "gc.auto=0", "rev-list", "--stdin"],
+        input="\n".join([*sorted(wanted), "--not", "--remotes", "--glob=refs/civvis"]) + "\n",
+        capture_output=True, text=True)
+    if asked.returncode == 0:
+        return wanted & set(asked.stdout.split())
+    if len(wanted) == 1:
+        return wanted
+    return {sha for sha in wanted if missing_from_github(repo, [sha])}
+
+
 def on_github(repo: str, sha: str) -> bool:
     """Is this commit reachable from any ref GitHub holds?
 
@@ -240,9 +266,7 @@ def on_github(repo: str, sha: str) -> bool:
     `push_wip` writes after a successful push is the only local evidence the
     remote has it, and searching `refs/remotes` alone misses it.
     """
-    return bool(git("for-each-ref", "--contains", sha, "--count=1",
-                    "--format=%(refname)", "refs/remotes", "refs/civvis",
-                    repo=repo))
+    return bool(sha) and not missing_from_github(repo, [sha])
 
 
 def branch_pr_is_merged(branch: str) -> bool:
@@ -745,6 +769,11 @@ def audit(repo: str, idle_minutes: int, rescue: bool, scan_root: str | None = No
     findings = []
     now = time.time()
     trees = worktrees(repo)
+    # Asked once for every tree. A commit that is not in here is asked about
+    # again at its turn: saving a dirty tree puts its HEAD on GitHub too, and an
+    # agent may have committed since.
+    heads = {git("rev-parse", "HEAD", repo=path) for path in trees if os.path.isdir(path)}
+    published = heads - missing_from_github(repo, heads)
     for path in trees:
         if not os.path.isdir(path):
             findings.append({"path": path, "kind": "MISSING",
@@ -769,7 +798,7 @@ def audit(repo: str, idle_minutes: int, rescue: bool, scan_root: str | None = No
                 "active": active, "saved": saved,
             })
 
-        if head and not on_github(repo, head):
+        if head and head not in published and not on_github(repo, head):
             # A clean worktree is rescued too. `snapshot` above only fires for a
             # dirty one, and for years that left the worse case unhandled: a
             # clean worktree carrying commits that exist on no remote at all.

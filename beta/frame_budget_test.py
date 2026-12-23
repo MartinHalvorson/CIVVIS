@@ -1765,7 +1765,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["measuresAfter4"], 1)
         self.assertEqual(out["boxes"], 4)
         planet = function("app.js", "drawPlanetMap")
-        self.assertIn("const cullScreen = !camera.chart && planetGroundProjection() >= .999999;", planet)
+        self.assertIn("const cullScreen = (!camera.chart || gpuMap) && planetGroundProjection() >= .999999;", planet)
         self.assertIn("if (cullScreen && (hit.center.x < -200 || hit.center.x > MAPW + 200 ||", planet)
         self.assertIn("if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;", planet)
 
@@ -2302,6 +2302,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const planetCellEntryOld = planetCellEntry;\n"
             "const planetCellEntryHit = t => ({tile: t, center: {z: 0.9}, points: [{id: t.pos[0]}]});\n"
             "let fullScans = 0; const planetCells = () => { fullScans++; return []; };\n"
+            "function planetEdge() { return -.03; }\n"
             + function("app.js", "planetHitCellAt").replace("planetCellEntry(", "planetCellEntryHit(") + "\n}\n"
             "const targetU = Math.sin(10 * 0.05);\n"
             "const hit1 = planetHitCellAt(200 + targetU * 100, 200);\n"
@@ -3400,7 +3401,10 @@ const picture = (size, names) => {
 const first = picture(11, 40);
 hand = true; const zooming = picture(14, 40), more = picture(14, 40), fresh = picture(14, 60);
 hand = false; const settled = picture(14, 60), rest = picture(14, 60);
-console.log(JSON.stringify({first, zooming, more, fresh, settled, rest}));
+// A cut to another view on turn 5: named over the next pictures, or with the next turn's.
+let state = {turn: 5}, viewChanging = true; cityTextSprites.cutTurn = 5;
+const cutTo = picture(17, 60); viewChanging = false; const after = picture(17, 60); state = {turn: 6}; const turned = picture(17, 60);
+console.log(JSON.stringify({first, zooming, more, fresh, settled, rest, cutTo, after, turned}));
 """)
         self.assertEqual((out["first"]["drawn"], out["first"]["made"]), (40, 40))
         # Every name is there at once, four of them new; the others stretched to the size asked.
@@ -3414,6 +3418,11 @@ console.log(JSON.stringify({first, zooming, more, fresh, settled, rest}));
         self.assertEqual(out["settled"]["drawn"], 60)
         self.assertFalse(out["settled"]["again"])
         self.assertEqual(out["rest"]["made"], 0)
+        # "Watch as" is answered with a few new names, twice as many follow, and a turn has them all.
+        self.assertEqual((out["cutTo"]["made"], out["cutTo"]["drawn"], out["cutTo"]["again"]), (9, 60, True))
+        self.assertEqual((out["after"]["made"], out["after"]["again"]), (17, True))
+        self.assertEqual((out["turned"]["made"], out["turned"]["drawn"], out["turned"]["again"]), (34, 60, False))
+        self.assertIn("cityTextSprites.cutTurn = seen.turn;\n    render(seen, false);", (ASSETS / "app_setup.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

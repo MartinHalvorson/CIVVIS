@@ -324,3 +324,187 @@ fn what_a_person_leaves_the_whole_empire() {
         );
     }
 }
+
+/// Two more cities, `gaps` tiles from the first: (near, far).
+fn more_cities(game: &mut Game, city: u32, gaps: [i32; 2]) -> [u32; 2] {
+    let from = game.cities[&city].pos;
+    gaps.map(|gap| {
+        let at = *game
+            .map
+            .tiles
+            .keys()
+            .find(|at| {
+                game.wdist(from, **at) == gap
+                    && game.city_at(**at).is_none()
+                    && game.rules.is_passable(&game.map.tiles[*at])
+                    && !game.rules.is_water(&game.map.tiles[*at])
+            })
+            .expect("land at that distance");
+        game.found_city_for(0, at, None)
+    })
+}
+
+/// civvis-t12-20261222T123730Z-cont1, turns 146 and 147: Tesla retired in
+/// Addis Ababa. Factories went from 6 to 8, cities in reach without a Coal
+/// Power Plant were paid 2 by his, his own city's plant went from 2 to 4 and
+/// Axum's stayed at 3.
+#[test]
+fn tesla_adds_to_every_regional_building_of_his_district_and_its_reach() {
+    let (mut game, city) = offer("nikola_tesla", &["industrial_zone"]);
+    for building in ["workshop", "factory", "coal_power_plant"] {
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .buildings
+            .push(Name::new(building));
+    }
+    let origin = game
+        .city_district_family_position(&game.cities[&city], crate::name!("industrial_zone"))
+        .unwrap();
+    let [near, far] = more_cities(&mut game, city, [5, 10]);
+    let reach = |game: &Game, id: u32| game.wdist(origin, game.cities[&id].pos);
+    assert!(
+        reach(&game, near) <= 6 && (7..=9).contains(&reach(&game, far)) || reach(&game, far) > 9
+    );
+    let regional = |game: &Game, id: u32| {
+        game.regional_building_effects_uncached(&game.cities[&id])
+            .0
+            .production
+    };
+    let had = [city, near].map(|id| regional(&game, id));
+    retire(&mut game, "nikola_tesla");
+    let has = [city, near].map(|id| regional(&game, id));
+    // 2 from the Factory and 2 from the plant.
+    assert_eq!([has[0] - had[0], has[1] - had[1]], [4.0, 4.0]);
+    let slots = game.regional_slots(0);
+    assert!(slots.iter().all(|slot| slot.range == 9), "{slots:?}");
+
+    // A city with a plant of its own takes the better of the two.
+    let plant = crate::name!("coal_power_plant");
+    install_test_district(&mut game, near, "industrial_zone");
+    game.cities.get_mut(&near).unwrap().buildings.push(plant);
+    let mut own = Yields::default();
+    game.add_building_adjacency(&game.cities[&near], &game.rules.buildings[&plant], &mut own);
+    let slot = slots.iter().find(|slot| slot.building == plant).unwrap();
+    assert_eq!(
+        game.regional_gift_reaching(&game.cities[&near], slot),
+        (2.0 - own.production).max(0.0)
+    );
+    assert_eq!(game.regional_gift_reaching(&game.cities[&city], slot), 2.0);
+}
+
+#[test]
+fn paxton_adds_an_amenity_to_the_zoo_and_the_stadium() {
+    let (mut game, city) = offer("joseph_paxton", &["entertainment_complex"]);
+    for building in ["arena", "zoo", "stadium"] {
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .buildings
+            .push(Name::new(building));
+    }
+    let [near, _] = more_cities(&mut game, city, [5, 10]);
+    let had = [city, near].map(|id| game.city_local_amenities(&game.cities[&id]));
+    retire(&mut game, "joseph_paxton");
+    let has = [city, near].map(|id| game.city_local_amenities(&game.cities[&id]));
+    assert_eq!([has[0] - had[0], has[1] - had[1]], [2, 2]);
+    // What a new city would be paid reads the same slots.
+    let at = game.cities[&near].pos;
+    let slots = game.regional_slots(0);
+    assert_eq!(
+        game.regional_amenity_at(at, &slots),
+        game.regional_building_effects_uncached(&game.cities[&near])
+            .1
+    );
+}
+
+#[test]
+fn housing_amenities_appeal_and_a_district_slot_stay_with_the_city() {
+    let (mut game, city) = offer("jane_drew", &[]);
+    let read = |game: &Game| {
+        let at = &game.cities[&city];
+        (game.city_housing(at), game.city_amenities(at))
+    };
+    let had = read(&game);
+    retire(&mut game, "jane_drew");
+    assert_eq!(read(&game), (had.0 + 4.0, had.1 + 3));
+    assert_eq!(
+        game.city_housing_sources(&game.cities[&city]).great_people,
+        4.0
+    );
+
+    // Two charges, and one city to use both in.
+    let (mut game, city) = offer("john_a_roebling", &[]);
+    retire(&mut game, "john_a_roebling");
+    let keeps = game.cities[&city].keepsakes;
+    assert_eq!((keeps.housing, keeps.amenities), (4, 2));
+
+    for (id, appeal) in [("alvar_aalto", 1), ("charles_correa", 2)] {
+        let (mut game, city) = offer(id, &[]);
+        let tiles = game.cities[&city].owned_tiles.clone();
+        let read = |game: &Game| {
+            tiles
+                .iter()
+                .map(|at| game.tile_appeal(*at))
+                .collect::<Vec<_>>()
+        };
+        let had = read(&game);
+        retire(&mut game, id);
+        let more = read(&game)
+            .iter()
+            .zip(&had)
+            .map(|(has, had)| has - had)
+            .collect::<Vec<_>>();
+        assert!(
+            !more.is_empty() && more.iter().all(|gain| *gain == appeal),
+            "{id}: {more:?}"
+        );
+    }
+
+    for id in ["bi_sheng", "ada_lovelace"] {
+        let (mut game, city) = offer(id, &[]);
+        assert_eq!(
+            game.city_specialty_district_capacity(&game.cities[&city]),
+            1
+        );
+        retire(&mut game, id);
+        assert_eq!(
+            game.city_specialty_district_capacity(&game.cities[&city]),
+            2,
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn a_general_who_steadies_a_city_goes_to_the_least_loyal() {
+    for (id, districts, amount) in [
+        ("aethelflaed", &[][..], 2.0),
+        ("simon_bolivar", &[], 4.0),
+        ("sudirman", &[], 6.0),
+        ("togo_heihachiro", &["harbor"], 6.0),
+    ] {
+        let (mut game, city) = offer(id, districts);
+        let [near, _] = more_cities(&mut game, city, [5, 10]);
+        let target = if districts.is_empty() { near } else { city };
+        game.cities.get_mut(&near).unwrap().loyalty = 40.0;
+        let had = game.city_loyalty_per_turn(&game.cities[&target]);
+        retire(&mut game, id);
+        let gained = game.city_loyalty_per_turn(&game.cities[&target]) - had;
+        assert!((gained - amount).abs() < 1e-9, "{id}: {gained}");
+    }
+    let harbor = blocker("togo_heihachiro", &[]).unwrap();
+    assert!(harbor.to_lowercase().contains("harbor"), "{harbor}");
+    assert_eq!(blocker("sudirman", &[]), None);
+}
+
+#[test]
+fn an_empty_keepsake_is_not_written_and_a_full_one_survives_a_save() {
+    let (mut game, city) = offer("jane_drew", &[]);
+    let text = |game: &Game| serde_json::to_string(&game.cities[&city]).unwrap();
+    assert!(!text(&game).contains("keepsakes"));
+    retire(&mut game, "jane_drew");
+    let back: City = serde_json::from_str(&text(&game)).unwrap();
+    assert_eq!(back.keepsakes, game.cities[&city].keepsakes);
+    assert_ne!(back.keepsakes.stamp(), 0);
+}
