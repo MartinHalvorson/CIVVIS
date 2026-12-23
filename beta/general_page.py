@@ -339,6 +339,11 @@ def firaxis_self_play_games(
     return [(ended_at, 1) for _, _, ended_at in _valid_hotseat_rows(hotseat_rows, self_play_only=True)]
 
 
+def _base_hotseat_tag(tag: str) -> str:
+    """Strip `-contN` continuation suffixes so resumed runs deduplicate."""
+    return re.sub(r"-cont\d+$", "", tag)
+
+
 def hotseat_testing_games(
     rows: list[dict] | None,
     hotseat_rows: list[dict] | None = None,
@@ -346,16 +351,18 @@ def hotseat_testing_games(
     """Every finished automated hotseat testing game (`Firaxis Hotseat
     Testing`), combining the `hotseat_testing.jsonl` rows that are not Firaxis
     self-play games with multi-seat automated hotseat tables on
-    `results.jsonl`, deduplicated by tag and start time."""
+    `results.jsonl`, deduplicated by tag (ignoring `-contN` suffixes) and start
+    time."""
     valid = _valid_hotseat_rows(hotseat_rows, self_play_only=False)
-    seen_tags = {tag for tag, _, _ in valid if tag}
+    seen_tags = {_base_hotseat_tag(tag) for tag, _, _ in valid if tag}
     games: list[tuple[datetime.datetime | None, int]] = [(ended_at, 1) for _, _, ended_at in valid]
     for key, ending in _finished_result_games(rows or []):
         if not is_hotseat_testing_result(key, ending):
             continue
-        if key in seen_tags:
+        base = _base_hotseat_tag(key)
+        if base in seen_tags:
             continue
-        seen_tags.add(key)
+        seen_tags.add(base)
         games.append((moment(ending.get("utc")), 1))
     return games
 

@@ -1258,6 +1258,9 @@ fn rival_seat_on(
     // where our seats plan on the nodes the host has shown them. See
     // `AdvancedAi::set_rival_knows_the_drawn_tree`.
     ai.set_rival_knows_the_drawn_tree();
+    // ...and leaves the Fertility Rites pantheon, with its free Builder, to
+    // us. See `AdvancedAi::set_rival_leaves_fertility_rites`.
+    ai.set_rival_leaves_fertility_rites();
     if pace {
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }
