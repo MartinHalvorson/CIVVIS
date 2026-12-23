@@ -66,6 +66,15 @@ def measure(corpus, clocks, samples=None, detail=None):
     all_miss = np.concatenate(all_miss) if all_miss else np.array([])
     if detail is not None:
         detail["winner"] = (np.concatenate(all_games), all_miss)
+    # 1b. where a winner needs more than one victory type, a road its seat finished short of
+    # winning: the road's clock against the turn it was finished
+    ahead = live[:, None] & (corpus.done >= 0) & (s["turn"][:, None] < corpus.done)
+    if ahead.any():
+        clock = clocks[ahead]
+        priced = np.isfinite(clock)
+        miss = np.abs(clock[priced] - (corpus.done - s["turn"][:, None])[ahead][priced])
+        out["banked"] = {"n": int(ahead.sum()), "unpriced": float(1 - priced.mean()),
+                         "mean": float(miss.mean()) if miss.size else float("nan")}
     out["winner_mean"] = float(all_miss.mean()) if all_miss.size else float("nan")
     out["winner_median"] = float(np.median(all_miss)) if all_miss.size else float("nan")
     out["winner_unpriced"] = float(1 - sum(v["n"] * (1 - v["unpriced"]) for v in out["roads"].values())
@@ -74,6 +83,8 @@ def measure(corpus, clocks, samples=None, detail=None):
     capped = np.where(np.isfinite(clocks), clocks, np.inf)
     capped = np.where(corpus.enabled, capped, np.inf)
     capped[~live] = np.inf
+    # A road finished short of winning did not end the game: its clock is not one for the end.
+    capped[corpus.done >= 0] = np.inf
     soonest_road = capped.argmin(axis=1)
     soonest = capped.min(axis=1)
     key = s["game"].astype(np.int64) * 100_000 + s["turn"]
@@ -100,7 +111,7 @@ def measure(corpus, clocks, samples=None, detail=None):
     # 3. everybody else: a clock that had already run out when the game really ended
     for road in ROADS:
         r = ROAD[road]
-        rows = live & ~(s["won"] & (victory == r)) & np.isfinite(clocks[:, r])
+        rows = live & ~(s["won"] & (victory == r)) & np.isfinite(clocks[:, r]) & (corpus.done[:, r] < 0)
         if not rows.any():
             continue
         short = left[rows] - clocks[rows, r]

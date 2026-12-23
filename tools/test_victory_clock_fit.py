@@ -30,7 +30,12 @@ FRESH = os.path.join(TOOLS, "victory_clock_fit", "fresh.json")
 TABLE = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "clock_model.rs")
 READINGS = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "learned_clock.rs")
 SPEED_LIMITS = {"online": 250, "quick": 330, "standard": 500, "epic": 750, "marathon": 1500}
-# How far the record carries the fit to a setup of the player's own.
+# The things of a player's own in a setup, as the record names them and as the engine's
+# `Setting` does.
+SETUP_KINDS = {"start_era": "StartEra", "map_size_smaller": "MapSmaller", "map_size_larger": "MapLarger",
+               "longer_turn_limit": "LongerTurnLimit", "shorter_turn_limit": "ShorterTurnLimit",
+               "required_victories": "VictoriesNeeded", "teams": "Teams"}
+# How far the record carries the fit of the engine's own games to a setup of the player's own.
 SETTINGS_TOGETHER = 3
 SETUPS_CARRIED = {"map_size_smaller": 1, "map_size_larger": 2, "start_era": 1,
                   "longer_turn_limit": True, "shorter_turn_limit": False,
@@ -73,6 +78,30 @@ def reach(kind, closer):
     while closer.get(far + 1):
         far += 1
     return far
+
+
+def alone(carried, kind, value):
+    """Whether one thing of the player's own is carried by itself, set as far as `value`
+    (`fit.alone`, written out again)."""
+    far = carried.get(kind, 0)
+    return bool(far) if kind.endswith("turn_limit") or kind == "teams" else value <= far
+
+
+def reads_closer(held, fewest):
+    """Whether a group of games read closer by the fit that reads the setup than by the
+    forecaster (`fit.closer`, written out again): enough games, no further on either measure
+    and closer on one, and no further on the roads finished short of winning."""
+    before, after = held["before"], held["after"]
+    pairs = [(before["winner_mean"], after["winner_mean"]),
+             (before["phases"]["all"]["mean"], after["phases"]["all"]["mean"])]
+    if "banked" in before:
+        pairs.append((before["banked"]["mean"], after["banked"]["mean"] - 1e-9))
+    return (held["games"] >= fewest and all(a <= b for b, a in pairs)
+            and any(a < b for b, a in pairs[:2]))
+
+
+def both_means(measured):
+    return measured["winner_mean"] + measured["phases"]["all"]["mean"]
 
 
 def together_reach(carried, closer):
@@ -135,8 +164,10 @@ class RecordTest(unittest.TestCase):
             self.assertEqual(len(model["hidden"]), len(model["out"]), regime)
             self.assertTrue(all(len(row) == width + 1 for row in model["hidden"]), regime)
             self.assertTrue(all(scale > 0 for scale in model["scale"]), regime)
-            # Every regime is told the table's shape, last.
-            self.assertEqual(rec["reading_names"][regime][-3:], rec["shape"], regime)
+            # Every regime is told the table's shape and then the game's setup, last.
+            names, setup = rec["reading_names"][regime], rec["setup_readings"]
+            self.assertEqual(names[-len(setup):], setup, regime)
+            self.assertEqual(names[-len(setup) - 3:-len(setup)], rec["shape"], regime)
 
     def test_the_fitted_clocks_beat_the_forecasters_at_the_stock_table(self):
         """What the write-up says of the table a first visit opens on, read off the record
@@ -383,14 +414,8 @@ class RecordTest(unittest.TestCase):
         rec = record()
         own = rec["setups"]
         self.assertEqual(own["fewest_games"], rec["tables"]["fewest_games"])
-        with open(TABLE) as handle:
-            table = squeezed(handle.read())
-        switches = {"map_size_smaller": "MAP_SIZES_SMALLER:usize", "map_size_larger": "MAP_SIZES_LARGER:usize",
-                    "start_era": "LATEST_START_ERA:usize", "longer_turn_limit": "LONGER_TURN_LIMIT:bool",
-                    "shorter_turn_limit": "SHORTER_TURN_LIMIT:bool",
-                    "required_victories": "MOST_VICTORIES_NEEDED:usize", "teams": "TEAMS:bool"}
-        self.assertEqual(sorted(own["carried"]), sorted(switches))
-        for kind, switch in switches.items():
+        self.assertEqual(sorted(own["carried"]), sorted(SETUP_KINDS))
+        for kind in SETUP_KINDS:
             closer = {}
             for name, held in own["held_out"].items():
                 if name.rsplit(" ", 1)[0] != kind:
@@ -400,10 +425,7 @@ class RecordTest(unittest.TestCase):
                     held["games"] >= own["fewest_games"] and after["winner_mean"] < before["winner_mean"]
                     and after["phases"]["all"]["mean"] < before["phases"]["all"]["mean"])
                 self.assertEqual(held["closer"], closer[int(name.rsplit(" ", 1)[1])], name)
-            carried = own["carried"][kind]
-            self.assertEqual(carried, reach(kind, closer), kind)
-            written = str(carried).lower() if isinstance(carried, bool) else str(carried)
-            self.assertIn(f"pub(super)static{switch}={written};", table)
+            self.assertEqual(own["carried"][kind], reach(kind, closer), kind)
         # What was played and what it showed.
         self.assertEqual(own["carried"], SETUPS_CARRIED)
         for name in ("map_size_smaller 1", "map_size_larger 1", "map_size_larger 2",
@@ -446,6 +468,74 @@ class RecordTest(unittest.TestCase):
         self.assertLess(two["interval"]["soonest_mean"]["gain"][1], 0)
         self.assertFalse(two["closer"])
         self.assertFalse(own["held_out"]["required_victories 3"]["closer"])
+
+    def test_a_setup_is_read_by_the_fit_that_reads_it_closest(self):
+        """The fit that reads the setup is made on the games of the engine's own fit and
+        every game of a setup of the player's own together, and each of those games is read
+        by a fit made without it. A setting is carried as far as its games then read closer
+        than by the forecaster; several at once, as many as games played so did; and one
+        thing set alone stays with the fit of the engine's own games where that reads it
+        no further. The engine's lists are the record's."""
+        rec = record()
+        made, own = rec["set_up"], rec["setups"]
+        readers = own["readers"]
+        fewest = made["fewest_games"]
+        self.assertEqual(fewest, own["fewest_games"])
+        self.assertEqual(made["readings"], rec["setup_readings"])
+        # Only this fit reads the setup: the other two were shown no game with one.
+        for part in (rec, rec["mirror"]):
+            for regime, model in part["models"].items():
+                self.assertFalse(set(model["readings"]) & set(rec["setup_readings"]), regime)
+        self.assertTrue(any(set(model["readings"]) & set(rec["setup_readings"])
+                            for model in made["models"].values()))
+        self.assertEqual(sorted(made["models"]), sorted(rec["models"]))
+        # One thing set, at the stock table.
+        reads = {kind: {} for kind in SETUP_KINDS}
+        for name, held in made["held_out"].items():
+            kind, value = name.rsplit(" ", 1)
+            self.assertEqual(held["closer"], reads_closer(held, fewest), name)
+            reads[kind][int(value)] = held["closer"]
+        for kind in SETUP_KINDS:
+            self.assertEqual(made["carried"][kind], reach(kind, reads[kind]), kind)
+        # Several at once: as many as every count up to it read closer.
+        at_once = 1
+        for count in sorted(made["together"]["held_out"], key=int):
+            held = made["together"]["held_out"][count]
+            self.assertEqual(held["closer"], reads_closer(held, fewest), count)
+            if not (held["closer"] and int(count) == at_once + 1):
+                break
+            at_once = int(count)
+        self.assertEqual(made["together"]["carried"], at_once)
+        self.assertEqual(readers["together"], at_once)
+        # Who reads one thing set alone.
+        by_played, by_this = [], []
+        for kind in SETUP_KINDS:
+            values = sorted(reads[kind])
+            whole = kind.endswith("turn_limit") or kind == "teams"
+            for listed, played in ([(1, values)] if whole else [(value, [value]) for value in values]):
+                if not played:
+                    continue
+                this = all(alone(made["carried"], kind, value) for value in played)
+                held = [made["held_out"][f"{kind} {value}"] for value in played]
+                if all(alone(own["carried"], kind, value) for value in played) and all(
+                        not this or both_means(one["played"]) <= both_means(one["after"]) for one in held):
+                    by_played.append([kind, listed])
+                if this:
+                    by_this.append([kind, listed])
+        self.assertEqual(sorted(readers["played"]), sorted(by_played))
+        self.assertEqual(sorted(readers["set_up"]), sorted(by_this))
+        # At another table: only once games played there with setups of their own read closer.
+        other = made["other_tables"]
+        self.assertEqual(other["closer"], bool(other["games"]) and reads_closer(other, fewest))
+        self.assertEqual(readers["every_table"], other["closer"])
+        # The engine's lists.
+        with open(TABLE) as handle:
+            table = squeezed(handle.read())
+        for name, listed in (("PLAYED_READS", readers["played"]), ("SET_UP_READS", readers["set_up"])):
+            written = "".join(f"(Setting::{SETUP_KINDS[kind]},{value})," for kind, value in listed)
+            self.assertIn(f"pub(super)static{name}:[(Setting,usize);{len(listed)}]=[{written.rstrip(',')}];", table)
+        self.assertIn(f"pub(super)staticSET_UP_TOGETHER:usize={at_once};", table)
+        self.assertIn(f"pub(super)staticOWN_SETUPS_AT_EVERY_TABLE:bool={str(readers['every_table']).lower()};", table)
 
     def test_a_game_under_the_mercy_rule_is_read_as_its_stock_twin_cut_short(self):
         """The Mercy Rule ends a game early and no agent reads it, so a game under it is the
@@ -508,8 +598,6 @@ class RecordTest(unittest.TestCase):
         at_once, asked = together_reach(own["carried"], closer)
         self.assertEqual(several["asked"], asked)
         self.assertEqual(several["carried"], at_once)
-        with open(TABLE) as handle:
-            self.assertIn(f"pub(super)staticOWN_SETTINGS_TOGETHER:usize={at_once};", squeezed(handle.read()))
         # What was played and what it showed.
         self.assertEqual(at_once, SETTINGS_TOGETHER)
         self.assertEqual(len(asked["2"]), 5)

@@ -210,6 +210,70 @@ def setups(record):
           f"too ({len(several['asked']['3'])}).")
 
 
+def set_up(record):
+    """The fit that reads the setup: every game of a setup of the player's own by the
+    forecaster, by the fit of the engine's own games and by this one, and who reads what."""
+    made = record.get("set_up")
+    if not made or not made.get("held_out"):
+        return
+    readers = record["setups"]["readers"]
+    whole = ("longer_turn_limit", "shorter_turn_limit", "teams")
+
+    def reader(name):
+        kind, value = name.rsplit(" ", 1)
+        listed = [kind, 1 if kind in whole else int(value)]
+        return ("the engine's own" if listed in readers["played"]
+                else "the setup's" if listed in readers["set_up"] else "the forecaster")
+
+    def row(name, held, read):
+        b, p, a = held["before"], held["played"], held["after"]
+        gain = held["interval"]
+        done = (f"{b['banked']['mean']:.1f} / {p['banked']['mean']:.1f} / {a['banked']['mean']:.1f}"
+                if "banked" in b else "-")
+        print(f"| {name.replace('_', ' ')} | {held['games']} | {b['winner_mean']:.1f} | {p['winner_mean']:.1f} | "
+              f"{a['winner_mean']:.1f} | {gain['winner_mean']['gain'][0]:+.1f} to {gain['winner_mean']['gain'][1]:+.1f} | "
+              f"{b['phases']['all']['mean']:.1f} | {p['phases']['all']['mean']:.1f} | {a['phases']['all']['mean']:.1f} | "
+              f"{gain['soonest_mean']['gain'][0]:+.1f} to {gain['soonest_mean']['gain'][1]:+.1f} | {done} | "
+              f"{'yes' if held['closer'] else 'no'} | {read} |")
+
+    head = ("| Games | Winner's own clock: forecaster | fit of the engine's own games | fit that reads the "
+            "setup | 95% it takes off the forecaster | Soonest clock: forecaster | engine's own | the setup's | "
+            "95% taken off | A road finished short of winning: the three | Closer | Read by |")
+    print("\n### The fit that reads the setup\n")
+    print(f"Made on {sum(made['corpus']['pools'].values())} games, {made['games_of_own_setups']} of them with a "
+          f"setup of the player's own, the setup among the readings ({', '.join(made['readings'])}). Every "
+          f"game is read by a fit made without its fifth of the games.\n")
+    print("| One thing set, at the stock table " + head)
+    print("|" + "---|" * 13)
+    for name, held in made["held_out"].items():
+        row(name, held, reader(name))
+    print(f"\nCarried: {json.dumps(made['carried'], sort_keys=True)}; a value is closer on "
+          f"{made['fewest_games']} games or more that read no further on either measure and closer on one.")
+    several = made["together"]
+    if several["held_out"]:
+        print("\n| Several at once, each carried alone " + head)
+        print("|" + "---|" * 13)
+        for count, held in several["held_out"].items():
+            row(f"{count} things", held, "the setup's" if int(count) <= several["carried"] else "the forecaster")
+        print(f"\nCarried: {several['carried']} at once.\n")
+        print("| Set together | Games | Winner's own clock: forecaster | the setup's fit | Soonest clock: forecaster | the setup's fit |")
+        print("|---|---|---|---|---|---|")
+        for name, scores in several["kinds"].items():
+            b, a = scores["before"], scores["after"]
+            print(f"| {name.replace('_', ' ')} | {scores['games']} | {b['winner']:.1f} | {a['winner']:.1f} | "
+                  f"{b['soonest']:.1f} | {a['soonest']:.1f} |")
+    other = made["other_tables"]
+    if other["games"]:
+        b, a, gain = other["before"], other["after"], other["interval"]
+        print(f"\nAt another table ({'; '.join(other['tables'])}): {other['games']} games with a setup of "
+              f"their own, each by the fit that reads it at the stock table. Winner's own clock "
+              f"{b['winner_mean']:.1f} by the forecaster and {a['winner_mean']:.1f} by the fits "
+              f"({gain['winner_mean']['gain'][0]:+.1f} to {gain['winner_mean']['gain'][1]:+.1f} taken off), soonest "
+              f"clock {b['phases']['all']['mean']:.1f} and {a['phases']['all']['mean']:.1f} "
+              f"({gain['soonest_mean']['gain'][0]:+.1f} to {gain['soonest_mean']['gain'][1]:+.1f}). "
+              f"{'Read at every table.' if other['closer'] else 'Read at the stock table only.'}")
+
+
 def borrowed(mirror, levels):
     """The mirrored tables asked whether the fit of the engine's own games reads them closer."""
     lent = mirror.get("borrowed")
@@ -262,6 +326,7 @@ def main():
     print("\n### The shipped models\n")
     models(record)
     setups(record)
+    set_up(record)
     mirror = record["mirror"]
     if not mirror["models"]:
         fresh()

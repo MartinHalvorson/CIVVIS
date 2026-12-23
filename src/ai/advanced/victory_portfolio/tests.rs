@@ -423,6 +423,31 @@ fn a_road_with_a_fitted_clock_publishes_it_and_the_planner_keeps_its_own() {
     );
 }
 
+/// Where a winner needs more than one victory type, a road its seat has
+/// finished has no clock left to fit: it keeps the forecaster's word, and
+/// the seat's other roads their fitted clocks.
+#[test]
+fn a_road_its_seat_has_finished_keeps_the_forecasters_clock() {
+    let mut g = late_board();
+    assert!(learned_clock::fitted_for(&g));
+    g.victories_won
+        .entry(0)
+        .or_default()
+        .insert(VictoryTarget::Culture.as_str().to_string());
+    assert_eq!(
+        published(&g, VictoryTarget::Culture),
+        growing(&g, VictoryTarget::Culture)
+    );
+    let yields = empire_yields(&g, 0);
+    let seat = learned_clock::Seat::read(&g, 0);
+    let now = f64::from(g.turn);
+    assert_eq!(
+        published(&g, VictoryTarget::Science).finish_turn,
+        learned_clock::turns_left(&g, 0, VictoryTarget::Science, yields, &seat)
+            .map(|turns| now + turns)
+    );
+}
+
 /// A game set up unlike any recorded one keeps the forecaster's clocks:
 /// here three majors on a map no number of majors is dealt by default.
 #[test]
