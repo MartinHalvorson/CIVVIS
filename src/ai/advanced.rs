@@ -5795,10 +5795,6 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
-    /// This controller first saw the game after its first turn: a decider
-    /// restarted on a resumed game. Set by [`Self::skip_opening_book`], read
-    /// by `choose_early_victory`.
-    joined_after_the_opening: bool,
     // ---- append: e-f ------------------------------------------------
     /// The Neutral seat the live bridge means to send Gold to this frame; its
     /// friendship ask waits for the gift. See `expect_friend_gift`.
@@ -6719,6 +6715,10 @@ pub struct AdvancedAi {
     /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
+    /// This controller first saw the game after its first turn: a decider
+    /// restarted on a resumed game. Set by [`Self::skip_opening_book`], read
+    /// by `choose_early_victory`.
+    joined_after_the_opening: bool,
     // ---- append: l-o ------------------------------------------------
     /// `friendship-asks-the-neutral`: the turn each Neutral rival was last
     /// asked, by seat. Empty with the gene off.
