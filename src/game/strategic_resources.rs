@@ -118,6 +118,15 @@ impl Game {
                 }))
     }
 
+    /// A strategic resource under a district accumulates as if it were
+    /// improved, from the turn the district is placed until it is pillaged.
+    /// Only one placed before the resource was revealed can stand on it. See
+    /// `docs/FIDELITY.md`, "a strategic resource under a district".
+    #[inline]
+    fn under_a_district(tile: &Tile) -> bool {
+        tile.district.is_some() || tile.district_foundation.is_some()
+    }
+
     pub fn strategic_resource_rate(&self, pid: usize, res: &str) -> f64 {
         let modeled = self.modeled_strategic_resource_rate(pid, res);
         if self.observed_strategic_income_adjustments.is_empty() {
@@ -154,6 +163,7 @@ impl Game {
         let check_spaceport = resource == names.aluminum;
         let mut has_spaceport = false;
         let mut improved = 0.0;
+        let mut any_improvement = false;
         let mut government_improved = 0.0;
         let mut governor_accumulation = 0.0;
         let mut building = 0.0;
@@ -193,7 +203,11 @@ impl Game {
                             None => &grid[&pos],
                         }
                     };
-                    if tile.resource != Some(resource) || tile.pillaged {
+                    if tile.resource != Some(resource) {
+                        continue;
+                    }
+                    any_improvement |= tile.improvement.is_some() || pos == c.pos;
+                    if tile.pillaged {
                         continue;
                     }
                     let imp_connects = tile.improvement.is_some_and(|improvement| {
@@ -206,7 +220,7 @@ impl Game {
                                 .get_interned(improvement)
                                 .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
                     });
-                    if imp_connects || pos == c.pos {
+                    if imp_connects || pos == c.pos || Self::under_a_district(tile) {
                         city_connected = true;
                         improved += 1.0;
                         if imp_connects {
@@ -314,7 +328,9 @@ impl Game {
         } else {
             0.0
         };
-        let hattusa = if improved == 0.0
+        // `PLAYER_HAS_NO_IMPROVED_*`: a source under a district leaves the
+        // bonus standing; a farm on the resource or a pillaged pasture ends it.
+        let hattusa = if !any_improvement
             && can_have_cs_bonus
             && (!player.alliances.is_empty()
                 || (!player.is_minor
@@ -436,6 +452,7 @@ impl Game {
         let spaceport_family = names.spaceport;
         let mut has_spaceport = false;
         let mut improved = [0.0f64; 8];
+        let mut any_improvement = [false; 8];
         let mut government_improved = [0.0f64; 8];
         let mut governor_accumulation = [0.0f64; 8];
         let mut building = [0.0f64; 8];
@@ -477,9 +494,6 @@ impl Game {
                     let Some(tres) = tile.resource else {
                         continue;
                     };
-                    if tile.pillaged {
-                        continue;
-                    }
                     let mut slot_idx = usize::MAX;
                     for (i, &res) in resources.iter().enumerate() {
                         if unlocked[i] && tres == res {
@@ -488,6 +502,10 @@ impl Game {
                         }
                     }
                     if slot_idx == usize::MAX {
+                        continue;
+                    }
+                    any_improvement[slot_idx] |= tile.improvement.is_some() || pos == c.pos;
+                    if tile.pillaged {
                         continue;
                     }
                     let resource = resources[slot_idx];
@@ -501,7 +519,7 @@ impl Game {
                                 .get_interned(improvement)
                                 .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
                     });
-                    if imp_connects || pos == c.pos {
+                    if imp_connects || pos == c.pos || Self::under_a_district(tile) {
                         city_connected[slot_idx] = true;
                         any_city_connected = true;
                         improved[slot_idx] += 1.0;
@@ -683,7 +701,7 @@ impl Game {
             };
             let suzerain_city_states = suzerain_rates[i];
             let amani = amani_counts[i] as f64 * base[i];
-            let hattusa = if improved[i] == 0.0
+            let hattusa = if !any_improvement[i]
                 && may_have_hattusa
                 && *hattusa_cached
                     .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Hattusa"))

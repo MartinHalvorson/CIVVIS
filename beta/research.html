@@ -564,6 +564,12 @@
      types' colours, and how many turns a column covers. */
   .res-key { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-bottom: 10px; }
   .res-key .res-legend { margin: 0; }
+  .res-allowed { margin-bottom: 10px; }
+  .res-allowed[hidden] { display: none; }
+  .res-allowed small { margin-left: 3px; color: var(--muted); font-weight: 400; }
+  .res-allowed [aria-pressed="true"] small { color: inherit; }
+  /* Four long names: two to a line where they do not fit on one. */
+  @media (max-width: 860px) { .res-allowed:not([hidden]), .res-allowed .res-seg { display: grid; } .res-allowed .res-seg { grid-template-columns: 1fr 1fr; } .res-allowed .res-seg button { height: auto; min-height: 30px; padding: 5px 8px; line-height: 1.25; white-space: normal; } .res-allowed .res-seg button:nth-child(odd) { border-left: 0; } .res-allowed .res-seg button:nth-child(n + 3) { border-top: 1px solid var(--border-strong); } }
   .res-block .rank-note { margin-top: 12px; }
 
   /* A table of figures: the benchmark's three, whose own rules follow. */
@@ -941,6 +947,18 @@
             </div>
           </header>
           <div class="res-section">
+            <!-- The three sets of victories self-play deals in turn, added
+                 together or one alone (`research_page.allowed_windows`). It
+                 is offered once each set holds enough games to draw. -->
+            <div class="res-control res-allowed" id="res-allowed-control" role="group" aria-label="Victories the self-play games allowed" hidden>
+              <span>Victories allowed</span>
+              <div class="res-seg" id="res-allowed-self_play">
+                <button type="button" data-allowed="any" aria-pressed="true">All games <small></small></button>
+                <button type="button" data-allowed="none" aria-pressed="false">Every victory <small></small></button>
+                <button type="button" data-allowed="diplomatic" aria-pressed="false">Diplomatic off <small></small></button>
+                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false">Diplomatic and Religious off <small></small></button>
+              </div>
+            </div>
             <div class="res-key">
               <ul class="res-legend" id="res-legend" aria-label="Victory types"></ul>
               <div class="res-control" role="group" aria-label="Turns per column">
@@ -1081,7 +1099,7 @@
     // days"), which a level with a few games a week needs to say anything.
     // The benchmark's two tables have no window to choose: each lists its
     // four side by side.
-    const state = { windows: { self_play: "7", ai: "30" }, span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };
+    const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };
     let onlyVictory = null;
     // A sentence for the level chosen: `{level}` is "Lv 4 Prince" and
     // `{rung}` is "Prince".
@@ -1125,8 +1143,11 @@
       return from.split(" ")[0] === to.split(" ")[0] ? from + "–" + to.split(" ")[1] : from + "–" + to;
     };
 
+    // Self-play's windows of one set of victories allowed: `{none: {"7": …}}`.
+    const SETS = (data.self_play && data.self_play.allowed) || {};
     const win = (kind) => {
       const games = kind === "ai" ? LEVELS[state.level] : data[kind];
+      if (kind === "self_play" && SETS[state.allowed]) return SETS[state.allowed][state.windows[kind]] || null;
       return games && games.windows ? games.windows[state.windows[kind]] : null;
     };
     // A victory's counts grouped into spans of the chosen width: span i is
@@ -1673,6 +1694,13 @@
       sayAi();
       saySelf();
       drawRules();
+      // Each set of victories says the median turn its games end on, so the
+      // four compare without a press.
+      for (const button of document.querySelectorAll("#res-allowed-self_play button")) {
+        const held = (button.dataset.allowed === "any" ? data.self_play && data.self_play.windows : SETS[button.dataset.allowed]) || {}, w = held[state.windows.self_play];
+        const med = w ? medianTurn(w, "all", VICTORIES) : null;
+        button.querySelector("small").textContent = med == null ? "" : "med t" + med;
+      }
       // The legend stands in self-play's panel: beside each name, its share there.
       const own = win("self_play");
       for (const [v, b] of Object.entries(legendButtons)) b.querySelector("small").textContent = own && own.games ? pct(plus(sided(own.victories[v], "all")) / own.games) : "";
@@ -1725,6 +1753,12 @@
       }
       choose(group.id, "data-window", (value) => { state.windows[kind] = value; });
     }
+    // A set the record does not hold is not offered.
+    document.getElementById("res-allowed-control").hidden = !Object.keys(SETS).length;
+    for (const button of document.querySelectorAll("#res-allowed-self_play button")) {
+      button.hidden = button.dataset.allowed !== "any" && !SETS[button.dataset.allowed];
+    }
+    choose("res-allowed-self_play", "data-allowed", (value) => { state.allowed = value; });
     choose("res-span", "data-span", (value) => { state.span = Number(value) || 5; });
     let queued = 0, lastWidth = document.documentElement.clientWidth;
     window.addEventListener("resize", () => {
