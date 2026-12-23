@@ -1522,8 +1522,8 @@ WebKit.
 downloads (1.7%), and about 4% more of the difference that a returning one
 does. Counting takes 9 s on an M5 Max, beside the pages while they are filled.
 
-What counts as rare, on an engine without a record (Node, six pairs each; -5.7%
-is what the same hints from two games to turn 165 gave):
+What counts as rare, on an engine without a record and with hints counted in two
+games to turn 170 (Node, six pairs each):
 
 | the rarer side, at most | 0.5% | 2% | 5% | 10% | 20% | 35% |
 |---|---|---|---|---|---|---|
