@@ -1293,7 +1293,7 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     rivals = rival_mods.parse_names(config.get("RivalMods"))
     if rivals and person_facing(config):
         raise SystemExit("RivalMods is for an unattended run's install, not a game a person plays")
-    trial = bool(config.get("AiFixTrial"))
+    trial = "levers" if config.get("AiFixLevers") else bool(config.get("AiFixTrial"))
     own = bool(config.get("AiFixSeats")) and not trial
     if (own or trial) and person_facing(config):
         raise SystemExit("AiFixSeats is for a strength test, not a game a person plays")
@@ -1360,7 +1360,7 @@ def sync_player_mods(target: Path, names: list[str]) -> bool:
 
 
 def sync_rival_mods(target: Path, names: list[str], own: bool = False,
-                    trial: bool = False) -> bool:
+                    trial: "bool | str" = False) -> bool:
     """The rival AI mods (`rival_mods.py`) beside `target`: exactly `names`.
 
     A copy sits beside CIVVIS Control with `EnabledByDefault`, so it is in every
@@ -1371,7 +1371,7 @@ def sync_rival_mods(target: Path, names: list[str], own: bool = False,
     reindex = False
     for place in _copies(target):
         changed = rival_mods.sync(place.parent, names if place == target else [],
-                                  own and place == target, trial and place == target)
+                                  own and place == target, trial if place == target else False)
         reindex = reindex or (changed and _indexed_by_mtime(place))
     return reindex
 

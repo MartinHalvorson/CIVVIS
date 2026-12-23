@@ -425,6 +425,19 @@ planetGpuMapMarks(gl, map, bigger); assert.equal(map.marks_, sheet); assert.equa
 assert.ok([...sheet.slotOf.values()].every(slot=>slot<sheet.capacity)); assert.equal(new Set(sheet.slotOf.values()).size, 60);
 """)
 
+    def test_a_landmarks_shadow_is_never_fetched_from_the_graphics_processor(self):
+        self.check_js("const SHADE_SPRITES = {};" + between(APP, "function shadeSprite(", "function wonderFace(") +
+                      between(APP, "function radialSprite(", "// Status marks keep their on-screen size") + """
+// Two kinds of canvas, as a browser has them; drawing the one onto the other waits for the graphics processor.
+let fetched=0, drawn=0;
+const surface=memory=>({memory, createRadialGradient:()=>({addColorStop(){}}), fillRect(){},
+  drawImage(source){ drawn++; if (memory && !source.context.memory) fetched++; }});
+globalThis.document={createElement:()=>{const c={getContext:(kind,options)=>c.context ||= surface(Boolean(options?.willReadFrequently))}; return c;}};
+let cx=surface(true);
+for (let i=0;i<40;i++) contactAO(i, 0, 9, 4);
+assert.equal(drawn, 40); assert.equal(fetched, 0);
+""")
+
     def test_lean_face_size_uses_half_octave_steps_and_idle_marks_shrink_to_1x1(self):
         face_fn = between(APP, "function planetGpuMapFaceSize(", "// A changed coast")
         marks_src = between(APP, "// --- marks", "// The stage as the camera has it now")

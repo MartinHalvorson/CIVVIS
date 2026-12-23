@@ -3,8 +3,11 @@
 //! Forecasts describe a feasible continuation of today's observed capacity;
 //! they are estimates, not win probabilities or permission to issue an order.
 //! The planner decides on today's pace. The clocks published to the standings
-//! also expect that pace to keep rising, and are calibrated against how
-//! recorded games really ended (`YieldGrowth::EXPECTED`).
+//! are fitted to how self-play games really ended from a board like the one
+//! read (`learned_clock`), in a game at the table those games were played
+//! at; a road with no fitted clock, and every road of any other game,
+//! publishes the forecaster's own, read with that pace still rising
+//! (`YieldGrowth::EXPECTED`).
 //! Missing capacity stays visible as a bottleneck. In particular, progress
 //! percentages from different victory conditions are never compared as clocks.
 
@@ -310,10 +313,15 @@ impl AdvancedAi {
     }
 
     /// The clocks the standings publish: the same roads as
-    /// [`Self::victory_forecasts`], read with the economy still growing.
-    /// Display only, so the planner's choices do not move with it.
+    /// [`Self::victory_forecasts`], each with the clock fitted to how
+    /// self-play games really ended from a board like this one, or, where
+    /// there is no fit, the forecaster's own read with the economy still
+    /// growing. Display only, so the planner's choices do not move with it.
     pub fn victory_clocks(g: &Game, pid: usize) -> Vec<VictoryEstimate> {
-        Self::forecast_portfolio(g, pid, YieldGrowth::EXPECTED)
+        let _memo = g.query_memo();
+        let mut clocks = Self::forecast_portfolio(g, pid, YieldGrowth::EXPECTED);
+        learned_clock::publish(g, pid, empire_yields(g, pid), &mut clocks);
+        clocks
     }
 
     /// Every lane's clock with income rising by the power `k`. For replay
@@ -996,6 +1004,10 @@ impl AdvancedAi {
         }
     }
 }
+
+mod clock_model;
+mod clock_probe;
+mod learned_clock;
 
 #[cfg(test)]
 mod tests;

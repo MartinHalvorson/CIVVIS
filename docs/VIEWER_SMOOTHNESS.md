@@ -594,6 +594,36 @@ all, because a gradient from a point to itself paints nothing.
 
 The rule, for the next batch: join what is close together, not what is alike.
 
+### Every landmark's shadow was read back from the graphics processor (2026-12-22)
+
+On a lean page the globe's landmarks are painted onto a canvas kept in memory
+(`willReadFrequently`), because they are handed to the graphics processor from
+there. A pasture, camp, mine or quarry stands on a soft shadow
+(`contactAO`), and the shadow is a sprite 64 pixels wide that was painted once
+on a canvas of the ordinary kind, which lives on the graphics processor. Drawn
+onto a canvas in memory, it is fetched back every time.
+
+One sheet of 474 landmarks (3,328 pixels square) made on the 4 GB Snapdragon
+laptop, on a bench page with the page's own painters: how long the graphics
+process was busy afterwards.
+
+| what is painted | before | after |
+|---|---|---|
+| pastures alone, the first time | 620 ms | 6 ms |
+| pastures alone, again | 55 ms | 6 ms |
+| farms alone (no shadow) | 7 ms | 13 ms |
+| the whole sheet, the first time | 427 to 1,450 ms | 11 ms |
+| the whole sheet, again | 176 to 187 ms | 12 ms |
+
+The sheet is made when a world opens and again at each size a zoom stops at.
+**The change:** the sprite is kept in memory too (`radialSprite`).
+
+A built wonder's sprite has the same trouble and was left: twelve of them cost
+50 ms a sheet, and painting them in memory instead takes the page itself 1.4 s
+the first time, for the outline is made of dozens of copies.
+
+The rule: what is drawn onto a canvas in memory must be in memory.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not

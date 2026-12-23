@@ -1887,10 +1887,14 @@
         + (live.length ? ". The agents are playing " + live.map((t) => "Tournament " + t.id).join(" and ") + " now" : "")
         + (data.through ? ". Last game finished " + data.through : "")
         + (!live.length && since ? "; " + plural(since.games, "game", "games") + " outside the tournaments since, through " + since.through : "") + ".";
+      // The numbered tournaments alone. The benchmark is not one of them, and
+      // the table at the foot of the page counts both: this line said "Every
+      // tournament so far: 736 games" over that table's 1,539. The last
+      // game's time is in the line above.
       reelBox.querySelector("[data-rank-note]").textContent = totals.games
-        ? "Every tournament so far: " + plural(totals.games, "game", "games") + ", "
-          + totals.wins + "–" + totals.losses + " (" + (100 * totals.wins / totals.games).toFixed(1) + "% won)"
-          + (totals.through ? ", through " + totals.through : "") + "."
+        ? (totals.tournaments > 1 ? "All " + totals.tournaments + " tournaments: " : "") + plural(totals.games, "game", "games") + ", "
+          + totals.wins + "–" + totals.losses + " (" + (100 * totals.wins / totals.games).toFixed(1) + "% won)."
+          + (data.benchmark ? " The benchmark’s games are counted apart." : "")
         : "";
       reelBox.hidden = false;
     }
@@ -2868,7 +2872,7 @@
       // The widest window is every game (`null`) since 2026-12-11 (operator:
       // "lets change last 30 days on our win rate tables to 'All'").
       const spans = Array.isArray(BENCH.days) ? BENCH.days : [], widest = spans[spans.length - 1];
-      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament game", "tournament games")
+      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament and benchmark game", "tournament and benchmark games")
         + " against Civilization VI\u2019s own AI" + (widest ? " in the last " + widest + " days" : "") + " · to " + day(date) + ", " + String(time).replace("Z", " UTC");
       for (const name of ["on", "off", "religion_off", "duel"]) {
         const table = BENCH.tables[name] || {};

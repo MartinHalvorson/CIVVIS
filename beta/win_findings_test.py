@@ -71,7 +71,7 @@ RECORD = {
 #: What the page says for each level and window of the games against the AI.
 SAID = {
     (8, "30"): "The Deity AI wins by Science (80%). CIVVIS wins by Diplomatic (60%) and Religious (30%), typically 14 turns sooner. "
-               "With both switched off, it won 3 of 229 tournament games.",
+               "With both switched off, it won 3 of 229 games.",
     (8, "7"): "The Deity AI wins by Science (100%). CIVVIS won only 9 games: too few to say how.",
     (8, "all"): "The Deity AI wins by Science (80%). CIVVIS wins by Science (33%), Diplomatic (33%) and Religious (33%).",
     (4, "30"): "CIVVIS wins by Science (100%). The Prince AI won only 1 game: too few to say how.",

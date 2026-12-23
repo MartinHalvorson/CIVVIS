@@ -37410,6 +37410,9 @@ CivvisSelfPlay.EVENTS = {
 if type(cfg.AiFixSeats) == "string" and ExposedMembers ~= nil then
 	ExposedMembers.CivvisAiFixOnly = "," .. (cfg.AiFixTrial and (cfg.AiFixRest or "") or cfg.AiFixSeats) .. ",";
 	ExposedMembers.CivvisAiFixTrialOnly = cfg.AiFixTrial and "," .. cfg.AiFixSeats .. "," or nil;
+	-- A lever screen (tools/civ6_ai_fix_screen.py, rivals/levers.py): which
+	-- levers of the game's own AI each computer seat holds, ";1=ac;2=;".
+	ExposedMembers.CivvisAiFixLevers = cfg.AiFixLevers;
 end
 function CivvisSelfPlay.flush(after)
 	emit("self_play_flush", { after = after,
@@ -37427,7 +37430,7 @@ function CivvisSelfPlay.majors()
 			leader = try(function() return PlayerConfigurations[id]:GetLeaderTypeName(); end, "?"),
 			score = try(function() return Players[id]:GetScore(); end, -1),
 		};
-		if (cfg.AiFixSeats or "") ~= "" then
+		if (cfg.AiFixSeats or "") ~= "" or cfg.AiFixLevers then
 			CivvisSelfPlay.measure(out[#out], Players[id]);
 		end
 	end
@@ -37444,6 +37447,9 @@ function CivvisSelfPlay.measure(row, player)
 	if cfg.AiFixTrial then
 		row.fix_rest = row.fix;
 		row.fix = try(function() return player:GetProperty("CivvisTrialRivalsMemory1"); end, nil);
+	end
+	if cfg.AiFixLevers then
+		row.levers = try(function() return player:GetProperty("CivvisTrialLevers"); end, nil);
 	end
 	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
 	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);
@@ -37504,6 +37510,10 @@ function CivvisSelfPlay.begin()
 			return ExposedMembers[cfg.AiFixTrial and "CivvisAiFixTrialBuild" or "CivvisAiFixBuild"];
 		end, nil),
 		ai_fix_trial = cfg.AiFixTrial or nil,
+		ai_fix_levers = cfg.AiFixLevers,
+		ai_fix_levers_build = cfg.AiFixLevers and try(function()
+			return ExposedMembers.CivvisAiFixLeversBuild;
+		end, nil) or nil,
 		ai_fix_rest = cfg.AiFixRest,
 		ai_fix_rest_build = cfg.AiFixRest and try(function() return ExposedMembers.CivvisAiFixBuild; end, nil) or nil,
 		ai_fix_lineup = cfg.AiFixSeats ~= "" and try(function()
