@@ -232,7 +232,9 @@ class TheFacts(unittest.TestCase):
         self.assertEqual(top["date"], best["taken"][:10])
         self.assertIn(f"{best['games_per_minute']:.1f} games a minute", top["detail"])
         self.assertEqual(round(best["games_per_minute"] * 60 * 24, -3), 45000)
-        quickest = min(run["fastest_seconds"] for run in load("data/performance/headless_benchmark.json")["runs"] if run["kind"] == "latency")
+        # Those runs and no later ones: the entry is of its day, and a duel
+        # took 0.32 s on 2026-12-23.
+        quickest = min(run["fastest_seconds"] for run in load("data/performance/headless_benchmark.json")["runs"] if run["kind"] == "latency" and run["taken"][:10] == top["date"])
         self.assertIn(f"{quickest:.2f} s from launch", top["detail"])
         # Against a game by hand, the speed timeline's own reading.
         hand = next(stop for stop in load("data/performance/speedup_timeline.json")["stops"] if stop["key"] == "hand")
