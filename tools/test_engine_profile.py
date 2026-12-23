@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""The record of a game the browser's engine is compiled from: how it is read
+out of the engine, when it is used, and the jobs that make it and take it."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+import engine_profile
+
+ROOT = Path(__file__).resolve().parent.parent
+PUBLISH = (ROOT / "beta" / "publish.sh").read_text(encoding="utf-8")
+WORKFLOWS = ROOT / ".github" / "workflows"
+RUSTC = "rustc 1.100.1 (20ddd0171 2026-11-25)\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 22.1.8\n"
+
+
+def leb(value: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte, value = value & 127, value >> 7
+        out.append(byte | (128 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def dump(functions: list[tuple[str, int, list[int]]], *, record: int = 48, names: bytes | None = None) -> bytes:
+    """An engine's memory after a game, as the player writes it."""
+    counts_at, data_at = 4096, 65536
+    counts, data = b"", b""
+    for name, shape, taken in functions:
+        ahead = counts_at + len(counts) - (data_at + len(data))
+        ref = int.from_bytes(hashlib.md5(name.encode()).digest()[:8], "little")
+        data += struct.pack("<QQiiII", ref, shape, ahead, 0, 7, 0) + struct.pack("<IHHHHI", len(taken), 0, 0, 0, 0, 0)
+        data += bytes(record - 48)
+        counts += struct.pack(f"<{len(taken)}Q", *taken)
+    if names is None:
+        plain = "\1".join(name for name, _, _ in functions).encode()
+        packed = zlib.compress(plain)
+        names = leb(len(plain)) + leb(len(packed)) + packed
+    at = [counts_at, counts_at + len(counts), data_at, data_at + len(data), 1 << 20, (1 << 20) + len(names)]
+    return json.dumps(at).encode() + b"\n" + counts + data + names
+
+
+class TheRecordIsRead(unittest.TestCase):
+    def test_every_functions_branches_are_found_by_its_name(self):
+        functions = [("turn", 11, [5, 0, 2]), ("civvis.1a2b-cgu.0;_RNvCs1_6civvis4draw", 12, [0]), ("walk", 2**63 + 5, [2**40])]
+        read = engine_profile.read_counts(dump(functions))
+        self.assertEqual(read, {(name, shape): tuple(taken) for name, shape, taken in functions})
+
+    def test_names_are_read_packed_and_not_and_past_the_zeros_between(self):
+        packed = zlib.compress(b"c\1d")
+        self.assertEqual(engine_profile.function_names(leb(3) + leb(0) + b"a\1b" + b"\0\0\0\0" + leb(3) + leb(len(packed)) + packed),
+                         ["a", "b", "c", "d"])
+
+    def test_an_engine_laid_out_another_way_is_refused_and_never_guessed_at(self):
+        functions = [("turn", 11, [5]), ("walk", 12, [6])]
+        for wrong in (dump(functions, record=56), dump(functions, names=leb(4) + leb(0) + b"turn"), dump([])):
+            with self.assertRaises(engine_profile.Refused):
+                engine_profile.read_counts(wrong)
+
+    def test_two_games_are_added_together(self):
+        text = engine_profile.as_text([{("turn", 11): (5, 0)}, {("turn", 11): (1, 2), ("walk", 12): (0,)}])
+        self.assertEqual(text, "# IR level Instrumentation Flag\n:ir\n"
+                               "turn\n# Func Hash:\n11\n# Num Counters:\n2\n# Counter Values:\n6\n2\n\n"
+                               "walk\n# Func Hash:\n12\n# Num Counters:\n1\n# Counter Values:\n0\n\n")
+
+
+class TheEngineThatCounts(unittest.TestCase):
+    def setUp(self):
+        self.tree = Path(tempfile.mkdtemp(prefix="civvis-engine-profile-"))
+        self.addCleanup(shutil.rmtree, self.tree, ignore_errors=True)
+        (self.tree / "src").mkdir()
+        self.source = self.tree / "src" / "wasm.rs"
+        self.source.write_text("pub fn turn() {}\n")
+
+    def count(self, build: Path) -> Path:
+        return engine_profile.count(self.tree, [str(build), "--", "-Cx=y"], self.tree / "out")
+
+    def test_the_hook_is_in_the_copy_only_while_it_is_compiled(self):
+        for status in (0, 9):
+            build = self.tree / "build"
+            build.write_text('#!/bin/sh\ncat src/wasm.rs > compiled\nprintf "%s\\n" "$RUSTC_BOOTSTRAP" "$CARGO_TARGET_DIR" "$@" > words\n'
+                             f"exit {status}\n")
+            build.chmod(0o755)
+            if status:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.count(build)
+            else:
+                self.assertEqual(self.count(build), self.tree / "out/wasm32-unknown-unknown/release/civvis.wasm")
+            self.assertEqual((self.tree / "compiled").read_text(), "pub fn turn() {}\n" + engine_profile.HOOK)
+            self.assertEqual(self.source.read_text(), "pub fn turn() {}\n")
+            # The unstable option is allowed to the engine's crate and to no other.
+            self.assertEqual((self.tree / "words").read_text().splitlines(),
+                             ["civvis", str(self.tree / "out"), "--", "-Cx=y", *engine_profile.COUNTING])
+
+    def test_the_player_asks_the_engine_for_what_it_has(self):
+        player = engine_profile.PLAYER.read_text(encoding="utf-8")
+        source = (ROOT / "src" / "wasm.rs").read_text(encoding="utf-8") + engine_profile.HOOK
+        asked = set(re.findall(r"wasm\.(civvis_\w+)\(", player))
+        self.assertIn("civvis_counts", asked)
+        for name in asked:
+            self.assertRegex(source, rf'extern "C" fn {name}\(')
+
+
+class WhenARecordIsUsed(unittest.TestCase):
+    def setUp(self):
+        self.where = Path(tempfile.mkdtemp(prefix="civvis-engine-profile-"))
+        self.addCleanup(shutil.rmtree, self.where, ignore_errors=True)
+        self.profile = self.where / "engine.profdata"
+        bin_ = self.where / "bin"
+        bin_.mkdir()
+        (bin_ / "rustc").write_text(f"#!/bin/sh\ncat <<'X'\n{RUSTC}X\n")
+        (bin_ / "rustc").chmod(0o755)
+        self.env = {**os.environ, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}
+        self.env.pop("RUSTC", None)
+
+    def keep(self, compiler=RUSTC):
+        self.profile.write_bytes(b"\xfflprofi\x81")
+        Path(f"{self.profile}.json").write_text(json.dumps({"compiler": compiler, "commit": "a" * 40, "seeds": [1, 2], "ran": 14092}))
+
+    def publish(self, inline='-C "llvm-args=-inline-threshold=3000"', profile=None):
+        """The lines of `beta/publish.sh` that ask, as they are written."""
+        start = PUBLISH.index("guide_args=()\n")
+        lines = PUBLISH[start:PUBLISH.index("\n\n", start)]
+        script = (f'set -euo pipefail\nrepo_root="{ROOT}"; engine_profile="{self.profile if profile is None else profile}"; '
+                  f'inline_args=({inline})\n{lines}\nprintf "[%s]" ${{guide_args[@]+"${{guide_args[@]}}"}}\n')
+        ran = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=self.env, timeout=60)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        return ran.stdout, ran.stderr
+
+    def test_one_this_compiler_made_is_handed_over_whole(self):
+        self.keep()
+        words, said = self.publish()
+        self.assertEqual(words, "".join(f"[{word}]" for word in (f"-Cprofile-use={self.profile.resolve()}", *engine_profile.GUIDED)))
+        self.assertIn("compiled from a record of 2 games of aaaaaaaaa (14,092 functions ran)", said)
+
+    def test_none_another_compilers_or_a_broken_one_leaves_the_build_as_it_was(self):
+        self.assertEqual(self.publish()[0], "[]")
+        self.keep(RUSTC.replace("1.100.1", "1.101.0"))
+        words, said = self.publish()
+        self.assertEqual(words, "[]")
+        self.assertIn("made by another compiler", said)
+        self.keep()
+        self.assertEqual(self.publish(inline="")[0], "[]")                     # LLVM's own inliner: not what was measured
+        self.assertEqual(self.publish(profile="")[0], "[]")
+        self.profile.write_bytes(b"")
+        self.assertEqual(self.publish()[0], "[]")
+        Path(f"{self.profile}.json").write_text("{")
+        self.assertEqual(self.publish()[0], "[]")
+
+
+class TheJobsAgree(unittest.TestCase):
+    KEY = "engine-profile-${{ steps.compiler.outputs.key }}-"
+    NAMED = 'echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"'
+
+    def read(self, name: str) -> str:
+        return (WORKFLOWS / name).read_text(encoding="utf-8")
+
+    def test_what_is_kept_daily_is_what_the_builds_look_for(self):
+        daily = self.read("engine-profile-auto-daily.yml")
+        self.assertRegex(daily, r'- cron: "\d+ \d+ \* \* \*"')
+        self.assertIn(self.NAMED, daily)
+        self.assertIn("components: llvm-tools\n", daily)
+        self.assertIn('--make-engine-profile "$PWD/engine-profile/engine.profdata"', daily)
+        # One made for a pull request is not kept: it would be of a source nobody merged.
+        self.assertIn("        if: github.event_name != 'pull_request'\n        uses: actions/cache/save@v4\n        with:\n"
+                      f"          path: engine-profile\n          key: {self.KEY}${{{{ github.run_id }}}}\n", daily)
+        for name, builds in (("to-test-auto-30.yml", 2), ("wasm-qualify.yml", 1)):
+            with self.subTest(workflow=name):
+                text = self.read(name)
+                self.assertIn(self.NAMED, text)
+                took = (f"          path: engine-profile\n          key: {self.KEY}\n          restore-keys: {self.KEY}\n")
+                self.assertEqual(text.count(took), 1)
+                self.assertEqual(text.count('--engine-profile "$PWD/engine-profile/engine.profdata"'), builds)
+                self.assertLess(text.index(took), text.index("./beta/publish.sh --commit"))
+
+    def test_the_publish_script_makes_one_only_from_a_revision(self):
+        for option, name in (("--engine-profile", "engine_profile"), ("--make-engine-profile", "profile_out")):
+            self.assertIn(f'    {option}) {name}="${{2:?{option} needs a file}}"; shift 2 ;;\n', PUBLISH)
+        making = PUBLISH[PUBLISH.index('if [ -n "$profile_out" ]; then\n'):]
+        making = making[:making.index("\nfi\n")]
+        self.assertIn('[ -n "$commit_ref" ] ||', making)
+        self.assertIn('engine_profile.py" make --tree "$engine_tree" --out "$profile_out" -- "${engine_build[@]}"\n  exit', making)
+        # Of the pruned tree, with the inline costs the lane is built with, and before anything of a lane is made.
+        self.assertLess(PUBLISH.index('wasm_gene_prune.py" "$engine_tree"'), PUBLISH.index(making))
+        self.assertLess(PUBLISH.index("inline_args+=("), PUBLISH.index(making))
+        self.assertLess(PUBLISH.index(making), PUBLISH.index('rm -rf "$out"\n'))
+
+
+if __name__ == "__main__":
+    unittest.main()

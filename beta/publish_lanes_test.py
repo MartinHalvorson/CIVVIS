@@ -862,6 +862,9 @@ class Script(unittest.TestCase):
                 # exactly that build; what it names was compiled from the
                 # lane's own revision (tools/test_engine_cache.py).
                 "tools/engine_cache.py",
+                # What that build is told of how often a game runs each part of
+                # the engine, never what it does (tools/test_engine_profile.py).
+                "tools/engine_profile.py",
                 "tools/site_wasm_symbols.py",
                 "tools/wasm_function_sizes.py",
                 "tools/wasm_gene_prune.py",
