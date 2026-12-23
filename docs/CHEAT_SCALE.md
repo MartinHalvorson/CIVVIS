@@ -350,7 +350,7 @@ Still off:
 
 ### `--rival-lanes` and `--rival-no-era-boosts`: rivals that also win on Culture
 
-**Use this field for anything about when or how a rival wins** (2026-12-23):
+**Use this field to test victory timing and rival openings** (2026-12-23).
 
 ```
 gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
@@ -363,7 +363,7 @@ gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
 Live RHAI v5 wins about as often on Culture as on Science. The fields above win
 on Science nine times in ten, for two reasons, and each has its switch:
 
-- **Few chairs try.** One chair in ten plays for Culture (`LIVE_IMMORTAL_LANES`,
+- **Few chairs try.** About one chair in ten draws Culture (`LIVE_IMMORTAL_LANES`,
   fitted before RHAI v5). `--rival-lanes` states the mix. It needs `--rivals
   firaxis-faithful` and refuses a victory the lobby has closed.
 - **The bar is too high.** The engine hands every AI above Prince free Eurekas and
@@ -375,6 +375,21 @@ on Science nine times in ten, for two reasons, and each has its switch:
   them:** they are the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`,
   and the expansions delete both attachments
   (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`). RHAI does not restore them.
+
+**Check the first turn.** The row's `rival_target` records the draw. Compare
+it with `victory_portfolio.trace[0].primary` to see what the chair actually
+played. A Culture draw from `--rival-lanes` now skips the automatic Deity
+switch to Science. The measured player, `own-choice` and fields without
+`--rival-lanes` keep their ordinary decisions. A rival can still change
+course in response to the board.
+
+**Earlier calibration (#8684).** In the 60 fresh games below, 39 Deity
+rivals drew Culture. All 39 opened on Science. On Emperor and Immortal all
+74 Culture draws opened on Culture. Those two difficulties accounted for
+all 20 Culture wins among the 35 Culture or Science finishes with our seat
+alive. On Deity all 20 games ended in Science, six with our seat alive.
+Use the earlier build to reproduce these historical comparisons. Check
+the finish mix by difficulty when using a newer build.
 
 On the same 48 maps the rivals won on Culture 5 times with neither switch, 8
 without the boosts, 13 with the lanes (45:45:10) and 18 with both.
