@@ -9,7 +9,11 @@ beside the forecaster's alone, which is how to tell that the checked-in table ha
     cargo run --release --features developer-tools --bin clock_export -- \
         --field site --games 100 --jobs 4 --start-seed 7000 > fresh.jsonl
     python3 tools/victory_clock_fit/score.py fresh.jsonl
+
+With `--write`, the scores are also kept in `fresh.json` beside the table, as the record of
+the last time the table was checked against games played after it was fitted.
 """
+import json
 import os
 import sys
 
@@ -142,15 +146,31 @@ def engine(corpus):
     return np.where(np.isfinite(corpus.fitted), corpus.fitted, corpus.published)
 
 
+FRESH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fresh.json")
+
+
 def main():
     import corpus as C
-    games = C.load(sys.argv[1:])
+    import emit
+    paths = [arg for arg in sys.argv[1:] if arg != "--write"]
+    games = C.load(paths)
     fields = sorted(set(games.field))
+    record = {}
     for field in fields:
-        rows = (games.field == field)[games.sample["game"]]
-        show(f"{field}: {int((games.field == field).sum())} games, the forecaster alone",
-             measure(games, games.published, rows))
-        show(f"{field}: the clocks the exporting build published", measure(games, engine(games), rows))
+        of_field = games.field == field
+        rows = of_field[games.sample["game"]]
+        before, after = measure(games, games.published, rows), measure(games, engine(games), rows)
+        show(f"{field}: {int(of_field.sum())} games, the forecaster alone", before)
+        show(f"{field}: the clocks the exporting build published", after)
+        seeds = [int(game["seed"]) for game, mine in zip(games.games, of_field) if mine]
+        record[field] = {"games": int(of_field.sum()), "seeds": [min(seeds), max(seeds)],
+                         "before": before, "after": after,
+                         "interval": intervals(games, games.published, engine(games), rows)}
+    if "--write" in sys.argv[1:]:
+        with open(FRESH, "w") as handle:
+            json.dump(emit.plain(record), handle, indent=1, sort_keys=True, allow_nan=False)
+            handle.write("\n")
+        print(f"wrote {FRESH}")
 
 
 if __name__ == "__main__":

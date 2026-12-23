@@ -25,8 +25,10 @@ Three questions:
 **Games.** `clock_export` (new, developer tools) plays whole games and, every
 five turns, writes for every seat the numbers its clocks are built from (the
 *readings*), the clocks the forecaster gives, and, every turn, 22 yields and
-counts. Each game's line ends with who won, how, and on which turn. Games are
-deterministic by seed, so the commands below are the data.
+counts. Each game's line ends with who won, how, and on which turn. A seed
+plays the same game on the same engine, so the commands below are the data
+when run where these games were played: main at `c3d6b9faec`, with this
+change's exporter.
 
 - `site`: the table a first visit to civvis.ai opens on. Six majors, Small
   world, Continents, Online speed, Prince, every victory on, the seats dealt by
@@ -112,6 +114,7 @@ python3 tools/victory_clock_fit/fit.py site.jsonl screen.jsonl standard.jsonl fo
     site-no-religious-diplomatic site-deity --write
 python3 tools/victory_clock_fit/acceleration.py site.jsonl --write
 python3 tools/victory_clock_fit/report.py        # the tables below, from the record
+python3 tools/victory_clock_fit/score.py fresh.jsonl --write   # fresh games against the table
 clock_export --field site --games 6 --time-clocks yes > /dev/null   # what publishing costs
 ```
 
@@ -239,6 +242,36 @@ The same clocks, fitted on `site` games alone, on games of other fields:
   seats are random draws of genes. Their winner's clock is still closer than
   the forecaster's, but the table's soonest clock runs 18.5 turns early: the
   fit expects a seat to finish the road the way a roster agent would.
+
+### Checked again on a later engine
+
+While this was being measured main moved 53 commits, 20 of the engine's files
+among them, and the seeds above no longer play the games they played. So
+before shipping, 200 `site` games were played on main at `4a4881c790` with
+this change merged (seeds 20261222120000 to 20261222120199, none of them
+fitted on) and scored with `score.py --write`, which keeps the scores in
+`tools/victory_clock_fit/fresh.json`:
+
+| 200 games on the later engine | Before | After |
+|---|---|---|
+| Winner's own clock, mean miss | 32.1 | 10.5 |
+| 95% over games | 28.6 to 35.8 | 9.6 to 11.4 |
+| Winner has no clock on its road | 57% | 0% |
+| Science | 10.8 | 4.8 |
+| Culture | 38.7 | 12.4 |
+| Religious | 51.9 | 12.3 |
+| Diplomatic | 38.3 | 9.2 |
+| Soonest clock on the table, mean miss | 18.2 | 10.9 |
+| 95% over games | 16.9 to 19.6 | 10.1 to 11.8 |
+| Median clock minus real | +12.8 | -2.7 |
+| Winner and road named | 16% | 48% |
+
+The table held. An afternoon of changes to the engine moved every game, and
+both headline means, before and after, sit inside the intervals the held-out
+games gave them; each road's winner's clock is within a turn and a half of its
+held-out figure. The engine's published clocks were also compared once more with the fit's own arithmetic on
+the readings it exported: 4,956 clocks of six of these games, and 956 of two
+four-seat games where the clock is not published, all within 0.005 of a turn.
 
 ### What publishing costs
 

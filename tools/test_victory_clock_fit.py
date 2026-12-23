@@ -25,6 +25,7 @@ except ImportError:  # the fit itself needs numpy; the record's checks do not
 
 RECORD = os.path.join(TOOLS, "victory_clock_fit", "clock_model.json")
 ACCELERATION = os.path.join(TOOLS, "victory_clock_fit", "acceleration.json")
+FRESH = os.path.join(TOOLS, "victory_clock_fit", "fresh.json")
 TABLE = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "clock_model.rs")
 READINGS = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "learned_clock.rs")
 # The site's table at another size, speed or difficulty: scored, never fitted on, and not
@@ -125,6 +126,29 @@ class RecordTest(unittest.TestCase):
         with open(TABLE) as handle:
             numbers = re.findall(r"-?\d+\.\d+(?:e-?\d+)?", handle.read())
         self.assertLess(8 * len(numbers), 10_000)
+
+    def test_the_table_held_on_games_played_on_a_later_engine(self):
+        """`score.py --write` on games played after the fit, when main had moved under it:
+        what the table took off the held-out games it took off these."""
+        with open(FRESH) as handle:
+            fresh = json.load(handle)["site"]
+        held = record()["held_out"]
+        self.assertGreaterEqual(fresh["games"], 200)
+        self.assertGreater(fresh["seeds"][0], 20261222101799)     # past every seed fitted on
+        before, after = fresh["before"], fresh["after"]
+        self.assertLess(after["winner_mean"], 0.4 * before["winner_mean"])
+        self.assertLess(abs(after["winner_mean"] - held["after"]["winner_mean"]), 1.0)
+        self.assertLess(after["winner_unpriced"], 0.02)
+        for road in ("science", "culture", "religious", "diplomatic"):
+            self.assertLess(after["roads"][road]["mean"], 0.55 * before["roads"][road]["mean"], road)
+        soonest, was = after["phases"]["all"], before["phases"]["all"]
+        self.assertLess(soonest["mean"], 0.65 * was["mean"])
+        self.assertLess(abs(soonest["mean"] - held["after"]["phases"]["all"]["mean"]), 1.0)
+        self.assertLess(abs(soonest["bias"]), 4.0)
+        self.assertGreater(was["bias"], 10.0)
+        self.assertGreater(soonest["right"], 2.5 * was["right"])
+        for key in ("winner_mean", "soonest_mean"):
+            self.assertGreater(fresh["interval"][key]["gain"][0], 5.0, key)
 
     def test_a_seats_own_acceleration_adds_nothing_to_its_clock(self):
         """The acceleration study's record, as the write-up reads it."""
