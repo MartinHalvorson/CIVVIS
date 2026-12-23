@@ -228,7 +228,8 @@ PRIORITIES = {
     # In a watched game a person's seat went from 14 points to 19 of 20 in one
     # session. This is the list Firaxis gives one leader personality (False: the
     # option that takes points away). The game picks the target, the leader.
-    "OPPOSE": {"Resolutions": {"DIPLOVICTORY": False}},
+    # Votes cost favor: DENY_VOTE saves it too, but gives way to other alarms.
+    "OPPOSE": {"Resolutions": {"DIPLOVICTORY": False}, "PseudoYields": {"DIPLOMATIC_FAVOR": 50}},
 }
 
 PREFIXES = {

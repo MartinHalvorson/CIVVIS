@@ -37513,10 +37513,12 @@ function CivvisSelfPlay.measure(row, player)
 	end
 	-- What it is working on for that plan, and what it put first ("CAMPUS/EXPAND",
 	-- "-" for nothing): the newest entry of the mod's saved history.
-	row.fix_job = try(function()
-		return player:GetProperty(cfg.AiFixTrial and "CivvisTrialRivalsHistory1"
-			or "CivvisRivalsHistory1"):match("^%d+:([^,]+)");
-	end, nil);
+	-- `fix_rest_job` is the published copy's, beside `fix_rest`.
+	local function job(key)
+		return try(function() return player:GetProperty(key):match("^%d+:([^,]+)"); end, nil);
+	end
+	row.fix_job = job(cfg.AiFixTrial and "CivvisTrialRivalsHistory1" or "CivvisRivalsHistory1");
+	row.fix_rest_job = cfg.AiFixRest and job("CivvisRivalsHistory1") or nil;
 	if cfg.AiFixLevers then
 		row.levers = try(function() return player:GetProperty("CivvisTrialLevers"); end, nil);
 		-- How many of the technologies on the way to Mars it has, and what became
