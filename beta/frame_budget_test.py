@@ -2279,17 +2279,14 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const baseSet = new Set(['7,0']);\n"
             "const PLANET_GPU = { map: {} };\n"
             "const planetGpuMapOverlayKeys = () => baseSet;\n"
-            "const cam = { scale: 1 };\n"
             "const TMAP = new Map(Array.from({length: 10}, (_, i) => [i + ',0', {pos: [i, 0]}]));\n"
             "const projected = [];\n"
             "const planetCellEntry = t => { projected.push(key(t.pos)); return {tile: t, center: {z: 0.5}}; };\n"
             + function("app.js", "planetGpuMapOverlayWalksCells") + "\n}\n"
             + function("app.js", "planetGpuMapOverlayCells") + "\n}\n"
             "const walksSparse = planetGpuMapOverlayWalksCells();\n"
-            "SHOW_YIELDS = true; const walksYields = planetGpuMapOverlayWalksCells();\n"
-            "cam.scale = .49; const walksFar = planetGpuMapOverlayWalksCells();\n"
-            "mapLens = 'settler'; const walksFarLens = planetGpuMapOverlayWalksCells(); mapLens = null; intel = [1];\n"
-            "const walksFarIntel = planetGpuMapOverlayWalksCells(); intel = []; cam.scale = 1; SHOW_YIELDS = false;\n"
+            "SHOW_YIELDS = cityY = true; const walksYields = planetGpuMapOverlayWalksCells(); SHOW_YIELDS = cityY = false;\n"
+            "intel = [1]; const walksIntel = planetGpuMapOverlayWalksCells(); intel = [];\n"
             "mapLens = 'political'; const walksTint = planetGpuMapOverlayWalksCells();\n"
             "mapLens = 'settler'; const walksSettler = planetGpuMapOverlayWalksCells(); mapLens = null;\n"
             "const overlayEntries = planetGpuMapOverlayCells({chart: true}, 1, 0, 0, 100, new Set(), true);\n"
@@ -2305,7 +2302,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "  TMAP.set(i+',0', {pos: [i,0]});\n"
             "}\n"
             "const PLANET = { cells: chainCells };\n"
-            "const planetCamera = () => ({radius: 100, chart: false, solid: false});\n"
+            "const cam = { scale: 1 }, planetCamera = () => ({radius: 100, chart: false, solid: false});\n"
             "const planetEarthCenter = () => [200, 200], planetGroundInputY = y => y, planetGroundPoint = p => p;\n"
             "const planetViewBasis = () => ({right: [1,0,0], up: [0,1,0], out: [0,0,1]});\n"
             "const pointInsidePlanetCell = (sx, sy, pts) => pts[0].id === 10;\n"
@@ -2335,7 +2332,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cellByKey = { centerOf: c => c.center };\n"
             "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
             "lean = false; drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
-            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksFar, walksFarLens, walksFarIntel, walksTint, walksSettler,\n"
+            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksIntel, walksTint, walksSettler,\n"
             "  projectedCount: projected.length, baseUnmutated, hit1, hit2, dots1, dots2, fullScans, leanStrokes, fullStrokes}));\n"
         )
         self.assertEqual(out["r1"], [[1, 0], [3, 0]])
@@ -2343,9 +2340,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["r2"], [[5, 5], [6, 5], [7, 5]])
         self.assertTrue(out["cacheSame"])
         self.assertFalse(out["walksSparse"])
-        self.assertTrue(out["walksYields"])
-        self.assertFalse(out["walksFar"])  # yields are not shown from there
-        self.assertTrue(out["walksFarLens"] and out["walksFarIntel"])
+        self.assertFalse(out["walksYields"])  # they find their own tiles (beta/tile_yield_sheet_test.py)
+        self.assertTrue(out["walksIntel"])
         self.assertEqual([out["walksTint"], out["walksSettler"]], [False, True])
         self.assertEqual(out["projectedCount"], 7)  # 1 base + 6 sparse overlay keys, NOT whole hemisphere
         self.assertTrue(out["baseUnmutated"])
