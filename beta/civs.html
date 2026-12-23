@@ -808,7 +808,7 @@
       <a class="site-link" href="../../home/">Home</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
@@ -1523,7 +1523,8 @@
       // The newest day on the page. A level's windows count back from its own
       // newest game, so "Last 7" of one not played of late is an older week:
       // Lv 4's was December 8 to 13 on the 23rd. Its dates then say so.
-      const isBehind = (iso) => Math.max(...(GAMES ? GAMES.rows.map((r) => isoDay(GAMES.first) + r[DAY]) : []), ...(SELF ? SELF.batches.map((b) => isoDay(b.to)) : [])) - isoDay(iso) >= 2;
+      const NEWEST = Math.max(GAMES ? isoDay(GAMES.first) + Math.max(...GAMES.rows.map((r) => r[DAY])) : 0, ...(SELF ? SELF.batches.map((b) => isoDay(b.to)) : []));
+      const isBehind = (iso) => NEWEST - isoDay(iso) >= 2;
 
       // A tally is {key: [games, wins, par]}, the last what those games would
       // have won at par; `add` counts one game into it.

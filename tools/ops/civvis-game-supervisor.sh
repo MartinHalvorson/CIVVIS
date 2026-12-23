@@ -641,6 +641,21 @@ verification_seat_owner() {
   python3 "$HEAD_REPO/tools/civ6_control/gamelock.py" --verification-owner 2>>"$SUP"
 }
 
+# >>> self-play reserved hold
+# Between-game hold handshake with `tools/self_play_hour.py run --reserved`.
+# Checked only between games (never interrupting a game in play). The fast
+# `[[ -e ... ]]` check costs zero subprocesses when no reserved hour is active;
+# `hold-status` verifies both PID liveness and TTL expiry so a crashed holder
+# can never wedge verification.
+SELF_PLAY_RESERVED_FILE=${CIVVIS_SELF_PLAY_RESERVED_FILE:-$HOME/.civvis-self-play-reserved.json}
+SELF_PLAY_HOLD_POLL_S=${CIVVIS_SELF_PLAY_HOLD_POLL_S:-30}
+reserved_self_play_hold() {
+  [[ -e "$SELF_PLAY_RESERVED_FILE" ]] || return 1
+  python3 "$HEAD_REPO/tools/self_play_hour.py" hold-status \
+    --hold-file "$SELF_PLAY_RESERVED_FILE" 2>/dev/null
+}
+# <<< self-play reserved hold
+
 # The live display is a shared machine-level resource, so its owner must be
 # identified by the log it has open rather than by every `tools/follow.py` on
 # the machine.  This keeps one supervisor from tearing down an unrelated
@@ -761,12 +776,19 @@ PREBUILD_PID=""
 PREBUILD_INTERRUPTED_REVISION=""
 
 # "<sha256 civvis_orders> <sha256 civvis>" for a release directory.
+# Hash both binaries in one `shasum` invocation to avoid a redundant fork on
+# every boundary verification.
 release_digests() {
-  local dir=$1 orders="" mirror=""
+  local dir=$1 out="" line="" orders="" mirror=""
   [[ -f "$dir/civvis_orders" && -f "$dir/civvis" ]] || return 1
-  orders=$(shasum -a 256 "$dir/civvis_orders" 2>/dev/null) || return 1
-  mirror=$(shasum -a 256 "$dir/civvis" 2>/dev/null) || return 1
-  print -r -- "${orders%% *} ${mirror%% *}"
+  out=$(shasum -a 256 "$dir/civvis_orders" "$dir/civvis" 2>/dev/null) || return 1
+  local -a lines
+  lines=("${(@f)out}")
+  (( ${#lines} >= 2 )) || return 1
+  orders=${lines[1]%% *}
+  mirror=${lines[2]%% *}
+  [[ -n "$orders" && -n "$mirror" ]] || return 1
+  print -r -- "$orders $mirror"
 }
 
 write_build_stamp() {
@@ -777,11 +799,13 @@ write_build_stamp() {
 }
 
 # True only when the stamp names this revision AND both binaries are still
-# the bytes it hashed.
+# the bytes it hashed. Compare the revision prefix before hashing ~74 MB of
+# release binaries so a mismatched stamp returns in <1 ms instead of ~290 ms.
 build_stamp_matches() {
   local dir=$1 revision=$2 stamp="" digests=""
   [[ -f "$dir/$BUILD_STAMP_NAME" ]] || return 1
   stamp=$(<"$dir/$BUILD_STAMP_NAME")
+  [[ "${stamp%% *}" == "$revision" ]] || return 1
   digests=$(release_digests "$dir") || return 1
   [[ "$stamp" == "$revision $digests" ]]
 }
@@ -1095,7 +1119,7 @@ adopt_prebuilt() {
 # the foreground Cargo in the same exact tree so its own fingerprints can
 # reuse what completed. No background wait cap is extended by this retry.
 finish_interrupted_prebuild() {
-  local revision=$1 dest=$2 dirty=""
+  local revision=$1 dest=$2 dirty="" started=$SECONDS
   [[ "$PREBUILD_INTERRUPTED_REVISION" == "$revision" && -z "$PREBUILD_PID" ]] || return 1
   PREBUILD_INTERRUPTED_REVISION=""
   [[ "$(git -C "$PREBUILD_TREE" rev-parse HEAD 2>/dev/null)" == "$revision" ]] || return 1
@@ -1107,6 +1131,11 @@ finish_interrupted_prebuild() {
   dirty=$(git -C "$PREBUILD_TREE" status --porcelain 2>/dev/null) || return 1
   [[ -z "$dirty" ]] || return 1
   write_build_stamp "$PREBUILD_TREE/target/release" "$revision" || return 1
+  # Record slow foreground completion time and preserve the kept pair so the
+  # very next boundary knows whether `host_builds_slowly` holds (avoids
+  # paying a second 10-12m idle boundary build immediately after).
+  note_build_seconds $(( SECONDS - started ))
+  keep_prebuilt "$revision" || true
   install_prebuilt "$revision" "$dest"
 }
 # <<< next-head prebuild
@@ -1199,6 +1228,15 @@ while true; do
     say "verification intent is not running; exiting before the next game ($(intent_reason))"
     exit 0
   fi
+  # >>> self-play reserved boundary
+  if RESERVED_HOLD=$(reserved_self_play_hold); then
+    prebuild_stop
+    say "self-play benchmark hour holds the lane ($RESERVED_HOLD); waiting ${SELF_PLAY_HOLD_POLL_S}s"
+    LAUNCH_REACHED=1
+    sleep "$SELF_PLAY_HOLD_POLL_S"
+    continue
+  fi
+  # <<< self-play reserved boundary
   # ⚠ NEVER kill a HEALTHY game here. A global `pkill -f civ6_play.py` used to
   # terminate unrelated live runs. Wait for this supervisor's lock holder to
   # go quiet for two minutes, then ask only that exact harness to stop cleanly.
@@ -1248,11 +1286,23 @@ while true; do
     continue
   fi
 
+  # >>> steam ready wait
   if ! pgrep -x steam_osx >/dev/null; then
     say "steam is down; starting it"
     open -a Steam
-    sleep 45
+    # Poll for `steam_osx` up to 40s then settle 5s (preserving the 45s worst-case
+    # bound while cutting ~30-35s of dead wait when Steam boots in a few seconds).
+    STEAM_WAIT_MAX=${CIVVIS_STEAM_START_WAIT_S:-40}
+    STEAM_SETTLE=${CIVVIS_STEAM_SETTLE_S:-5}
+    STEAM_WAITED=0
+    while (( STEAM_WAITED < STEAM_WAIT_MAX )); do
+      pgrep -x steam_osx >/dev/null && break
+      sleep 1
+      STEAM_WAITED=$(( STEAM_WAITED + 1 ))
+    done
+    sleep "$STEAM_SETTLE"
   fi
+  # <<< steam ready wait
 
   # >>> host fault hold
   # ★ A HOST THAT CANNOT SHOW THE HARNESS ITS GAME IS NOT A REASON TO LAUNCH
@@ -1613,6 +1663,13 @@ while true; do
     exit 0
   fi
   reserve_native_capture_headroom
+  if RESERVED_HOLD=$(reserved_self_play_hold); then
+    prebuild_stop
+    say "self-play benchmark hour claimed the lane during preflight ($RESERVED_HOLD); waiting ${SELF_PLAY_HOLD_POLL_S}s"
+    LAUNCH_REACHED=1
+    sleep "$SELF_PLAY_HOLD_POLL_S"
+    continue
+  fi
   LAUNCH_UNOWNED_PID=$(unowned_harness_pid || true)
   if [[ -n "$LAUNCH_UNOWNED_PID" ]]; then
     say "an unowned Civ VI harness appeared during preflight (pid $LAUNCH_UNOWNED_PID); leaving it alone and retrying in 60s"

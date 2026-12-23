@@ -658,8 +658,9 @@
      level day by day, on one Elo axis. The agents are the ones Civilization
      VI can test, as in the table above (operator 2026-12-12: "we should only
      have testable strategies in the elo rankings"; `elo_page.agents`). */
-  .elo-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
-  .elo-legend li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+  .elo-legend { display: flex; flex-wrap: wrap; gap: 0 6px; margin: 8px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
+  .elo-legend li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 0; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+  .elo-legend .rank-swatch { width: 14px; margin-right: 0; }
   .elo-legend li:hover { background: var(--panel-raised); }
   .elo-legend li[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
   .elo-legend li[data-dim] { opacity: 0.36; }
@@ -682,8 +683,8 @@
   .elo-afresh { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 2 3; shape-rendering: crispEdges; }
   .elo-dot { stroke: var(--panel); stroke-width: 2; }
   /* A rating that is a floor: an arrow up from it, in its line's colour. */
-  .elo-floor { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
-  .elo-floor[data-dim] { opacity: 0.25; }
+  .elo-floor, .elo-ceiling { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+  .elo-floor[data-dim], .elo-ceiling[data-dim] { opacity: 0.25; }
   .elo-tip {
     position: absolute; z-index: 10; min-width: 200px; max-width: 300px; padding: 8px 11px 7px;
     border: 1px solid var(--border-strong); border-radius: 8px; background: #0e141d;
@@ -735,7 +736,7 @@
       <a class="site-link" href="../../home/">Home</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
@@ -1025,10 +1026,13 @@
       // nothing to draw says so here, in the open, where the chart would be:
       // the note under it is closed until it is pressed.
       document.getElementById("elo-over-time-sub").textContent = lines.length
-        ? "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI" + (firaxis && firaxis.to ? ", the last on " + day(firaxis.to) : "") + "."
+        ? "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI" + (firaxis && firaxis.to ? ", the last on " + day(firaxis.to) : "") + ". Compare solid with solid, dashed with dashed."
         : "No fit or benchmark game to draw for " + BOARD_NAME[board] + " with the Diplomatic victory " + side + " yet.";
       // What the lines are read for: whether the best of ours has passed the
-      // hardest of theirs. Its line is its self-play rating. The same agent
+      // hardest of theirs. The gap between their lines does not say: a level
+      // is placed by its games at our agents' self-play ratings of the day,
+      // and on 2026-12-23 HolyRoller stood "at least 45 above" Deity by it,
+      // or 23 below with the same games read at that day's ratings. The agent
       // is rated in Civilization VI too, from its own games against the
       // levels (`firaxis.agents`), and that is the figure that answers: its
       // margin holds the levels' already, and a gap inside it settles nothing.
@@ -1039,29 +1043,30 @@
       say.textContent = "";
       say.hidden = !ours || !theirs || !!newest(theirs).bound;
       if (!say.hidden) {
-        const over = (rating) => Math.round(rating) - Math.round(newest(theirs).elo);
-        // A rating that is a floor is at least so far above, or at most so far below.
-        const stands = (gap, bound) => (bound === "lower" ? (gap < 0 ? "at most " : "at least ") : bound === "upper" ? (gap > 0 ? "at most " : "at least ") : "")
-          + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above" : " below") : "level with");
         const met = ((firaxis && firaxis.agents) || []).find((a) => a.id === ours.key), real = met && met.now && !met.now.bound ? met.now : null;
-        const claim = ours.name + " is " + stands(over(newest(ours).elo), newest(ours).bound) + " " + theirs.short + " by self-play";
+        const who = ours.name + ", our best by self-play, ";
         if (real) {
-          const gap = over(real.elo), margin = Math.round(Number(real.margin) || 0);
-          say.append(el("b", "", claim + " and " + stands(gap) + " it" + " in Civilization VI itself."),
+          const gap = Math.round(real.elo) - Math.round(newest(theirs).elo), margin = Math.round(Number(real.margin) || 0);
+          say.append(el("b", "", who + "is " + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above " : " below ") : "level with ") + theirs.short + " in Civilization VI itself."),
             Math.abs(gap) > margin ? " That is clear of its \u00b1" + count(margin) + " margin." : " Its margin there is \u00b1" + count(margin) + ", so either could be the stronger.");
         } else {
-          say.append(el("b", "", claim + "."), " It has too few games in Civilization VI to be placed there.");
+          say.append(el("b", "", who + "has too few games in Civilization VI to be set against " + theirs.short + "."));
         }
       }
       // Where Lv 4 Prince, which sets the scale, won no table of a fit, every
       // winner's rating in it is a floor: a step down to one is no fall.
-      const rated = lines.filter((l) => l.agent), floors = document.getElementById("elo-over-time-floor");
-      floors.hidden = !rated.length || rated.some((l) => newest(l).bound !== "lower");
-      if (!floors.hidden) {
+      // A level that has won none of its games is rated "at most": its line
+      // falls as those games add up, and that is no fall either.
+      const rated = lines.filter((l) => l.agent), floors = document.getElementById("elo-over-time-floor"), bounds = [];
+      if (rated.length && rated.every((l) => newest(l).bound === "lower")) {
         let since = Infinity;
         for (const p of rated[0].points.slice().reverse()) { if (p.bound !== "lower") break; since = p.t; }
-        floors.textContent = "↑ The solid lines are floors (“at least”) since " + day(new Date(since).toISOString()) + ": Lv 4 Prince, which sets the scale, has not won a table.";
+        bounds.push("↑ The solid lines are floors (“at least”) since " + day(new Date(since).toISOString()) + ": the simulator’s Lv 4 Prince, which sets the scale, won no table.");
       }
+      const beaten = lines.filter((l) => !l.agent && newest(l).bound === "upper").map((l) => l.short);
+      if (beaten.length) bounds.push("↓ " + beaten.join(" and ") + (beaten.length > 1 ? " are ceilings" : " is a ceiling") + " (“at most”): no win over us.");
+      floors.textContent = bounds.join(" ");
+      floors.hidden = !bounds.length;
       document.getElementById("elo-over-time-fine").hidden = !lines.length;
       for (const button of document.querySelectorAll("#elo-board button")) button.setAttribute("aria-pressed", String(button.dataset.board === board));
       for (const button of document.querySelectorAll("#elo-diplo button")) button.setAttribute("aria-pressed", String(button.dataset.diplo === side));
@@ -1219,6 +1224,9 @@
             const fx = x(t1) - 4, fy = y(tail.elo);
             line.floor = svg("path", { class: "elo-floor", d: "M" + fx + "," + fy + "v-9m-3,3l3,-3l3,3", stroke: line.colour });
             root.append(line.floor);
+          } else if (!line.step && tail.bound === "upper") {
+            line.floor = svg("path", { class: "elo-ceiling", d: "M" + (x(tail.t) - 4) + "," + y(tail.elo) + "v9m-3,-3l3,3l3,-3", stroke: line.colour });
+            root.append(line.floor);
           }
           if (line.points.length === 1 && !line.step) {
             root.append(svg("circle", { cx: x(tail.t), cy: y(tail.elo), r: 4, fill: line.colour, class: "elo-dot" }));
@@ -1321,7 +1329,7 @@
           + ". The step there is every change since those runs. ").join("")
         + "A Firaxis level\u2019s line is a point a day, each fitted over the benchmark games of the "
         + (firaxis ? firaxis.days : 30) + " days before it, drawn when they number at least three; the levels are rated from "
-        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all. A game against an AI mod is not one of them. Hover a name in the key to pick its line out.";
+        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all, each read at our agent\u2019s self-play rating of its day: a solid line over a dashed one is no win over it. A game against an AI mod is not one of them. Hover a name in the key to pick its line out.";
     };
     const drawn6p = SIDES.filter((side) => VIEWS_6P[side] && linesOf(VIEWS_6P[side]).length);
     const drawn4p = SIDES.filter((side) => VIEWS[side] && linesOf(VIEWS[side]).length);

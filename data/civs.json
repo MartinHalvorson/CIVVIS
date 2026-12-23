@@ -175,7 +175,7 @@
   "Russia": {
     "leader": "Peter",
     "ability": "mother_russia",
-    "note": "Mother Russia: its Tundra yields are not modelled yet; the Lavra is",
+    "note": "Mother Russia: +1 Faith and +1 Production on Tundra; new cities open with five more tiles",
     "agenda": "westernizer",
     "traits": [
       "expansionist"
