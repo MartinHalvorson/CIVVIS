@@ -10513,7 +10513,8 @@ pub struct GameOptions {
     pub ai_yield_rung: Option<String>,
     /// ⭐ The percentage every handicapped AI seat pays for the four space
     /// projects (Earth Satellite, Moon Landing, Mars Colony, Exoplanet
-    /// Expedition), over their ordinary cost. `None` — the default, and every
+    /// Expedition) and, since 2026-12-23, the laser stations, over their
+    /// ordinary cost. `None` — the default, and every
     /// live game — is 100. A calibration knob for `gene_screen
     /// --rival-victory-pace`: the native rival converts its science into a
     /// launch faster than the live Firaxis AI does. See
@@ -14272,12 +14273,12 @@ impl Game {
     }
 
     /// The factor on `project`'s cost for `pid`: `ai_space_project_cost_pct`
-    /// over 100 for one of the four space projects built by a handicapped AI
-    /// major, else 1. Always 1 when the option is unset, which every live game
+    /// over 100 for a space race project (the four launches and the laser
+    /// stations) built by a handicapped AI major, else 1. Always 1 when the option is unset, which every live game
     /// and every save written before it is.
     pub fn space_project_cost_scale(&self, pid: usize, project: &str) -> f64 {
         match self.ai_space_project_cost_pct {
-            Some(pct) if Self::is_space_project(project) && self.calibrated_rival_seat(pid) => {
+            Some(pct) if Self::is_space_race_project(project) && self.calibrated_rival_seat(pid) => {
                 f64::from(pct) / 100.0
             }
             _ => 1.0,
