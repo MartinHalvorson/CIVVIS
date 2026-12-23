@@ -1014,6 +1014,46 @@ impl Game {
             .clamp(0.0, 20.0)
     }
 
+    /// Favor a turn the grievances held against `pid` cost: nothing up to 200,
+    /// then 1 for each 50 more, at most 10 (`FAVOR_GRIEVANCES_START`,
+    /// `_DIVISOR` and `_MINIMUM` of `GlobalParameters`). The live host's
+    /// "Excess Grievances Penalty" reads 6 at 540, 10 at 781 and none at 217.
+    pub(in crate::game) fn grievance_favor_penalty(&self, pid: usize) -> f64 {
+        let held = self
+            .players
+            .iter()
+            .filter(|observer| observer.id != pid)
+            .map(|observer| observer.grievances.get(&pid).copied().unwrap_or(0.0))
+            .sum::<f64>();
+        ((held - 200.0) / 50.0).floor().clamp(0.0, 10.0)
+    }
+
+    /// Favor a turn `pid`'s Diplomatic Quarter earns: 1 for each foreign
+    /// Delegation or Embassy it hosts (`DIPLOMATIC_QUARTER_DELEGATION_FAVOR`,
+    /// `DIPLOMATIC_QUARTER_EMBASSY_FAVOR`). The live host lists the same
+    /// amounts as "from Embassies" and "from Delegations".
+    pub(in crate::game) fn foreign_mission_favor(&self, pid: usize) -> f64 {
+        let quarter = crate::name!("diplomatic_quarter");
+        let per_mission = self.rules.districts.get(&quarter).map_or(0.0, |spec| {
+            let effect = spec.effects.get("diplomatic_favor_per_foreign_mission");
+            effect.copied().unwrap_or(0.0)
+        });
+        if per_mission == 0.0
+            || !self.cities.values().any(|city| {
+                city.owner == pid && self.city_has_active_district_family(city, quarter)
+            })
+        {
+            return 0.0;
+        }
+        let missions = self
+            .players
+            .iter()
+            .filter(|sender| sender.id != pid && sender.alive)
+            .filter(|sender| sender.diplomatic_missions.contains_key(&pid))
+            .count();
+        per_mission * missions as f64
+    }
+
     pub(in crate::game) fn process_diplomacy(&mut self, pid: usize) {
         let turn = self.turn;
         self.decay_war_weariness(pid);
@@ -1234,18 +1274,12 @@ impl Game {
                 .copied()
                 .unwrap_or(0.0)
         });
-        let world_grievances = self
-            .players
-            .iter()
-            .filter(|observer| observer.id != pid)
-            .map(|observer| observer.grievances.get(&pid).copied().unwrap_or(0.0))
-            .sum::<f64>();
         let occupied_original_capitals = self
             .cities
             .values()
             .filter(|city| city.owner == pid && city.is_capital && city.original_owner != pid)
             .count() as f64;
-        let diplomatic_penalty = world_grievances / 100.0
+        let diplomatic_penalty = self.grievance_favor_penalty(pid)
             + 5.0 * occupied_original_capitals
             + self.carbon_favor_penalty(pid);
         // MONARCHY_STARFORT_FAVOR is a PLAYER_CITIES modifier gated on
@@ -1269,6 +1303,7 @@ impl Game {
             + suzerains * suzerain_multiplier
             + alliance_favor
             + buildings
+            + self.foreign_mission_favor(pid)
             + self.policy_effect(pid, crate::name!("diplomatic_favor_per_turn"))
             + self.policy_effect(pid, crate::name!("favor_per_broadcast_center"))
                 * self
