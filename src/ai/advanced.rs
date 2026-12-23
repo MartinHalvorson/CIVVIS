@@ -7297,6 +7297,10 @@ pub struct AdvancedAi {
     /// arm holds its depth. See `advanced/napoleon_campaign.rs`. Off by
     /// default.
     napoleon_arms_support_each_other: bool,
+    /// `sites-keep-their-distance`: a new city is worth less the nearer it
+    /// stands to a city of a major at least as strong as us. See
+    /// `advanced/sites_keep_their_distance.rs`. Off by default.
+    sites_keep_their_distance: bool,
     /// `napoleon-camps-away-from-the-enemy` (Napoleon's maxim XXIV): a city
     /// site within seven tiles of an unfriendly major's city, or four of a
     /// hostile soldier, is debited. See `advanced/napoleon_campaign.rs`. Off
@@ -9917,6 +9921,8 @@ mod score_wonders;
 /// experiment list. See `advanced/site_deployment.rs`.
 mod site_deployment;
 mod site_lookahead;
+/// `sites-keep-their-distance`: see `advanced/sites_keep_their_distance.rs`.
+mod sites_keep_their_distance;
 
 /// The standing city's district plan: which districts, on which reserved
 /// plots, and the tile a very valuable site needs bought. Opt-in gene

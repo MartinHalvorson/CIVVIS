@@ -652,6 +652,9 @@ impl AdvancedAi {
         /// gene `napoleon-arms-support-each-other`; see
         /// `advanced/napoleon_campaign.rs`.
         napoleon_arms_support_each_other => enable_napoleon_arms_support_each_other, disable_napoleon_arms_support_each_other;
+        /// Opt-in gene `sites-keep-their-distance`; see
+        /// `advanced/sites_keep_their_distance.rs`.
+        sites_keep_their_distance => enable_sites_keep_their_distance, disable_sites_keep_their_distance;
         /// Napoleon's maxim XXIV: a city site within seven tiles of an
         /// unfriendly major's city, or four of a hostile soldier, is debited.
         /// Opt-in gene `napoleon-camps-away-from-the-enemy`; see

@@ -5341,6 +5341,11 @@ pub const GENES: &[Gene] = &[
     // Rocketry runs in the 108 Science losses hit a rival that did not win.
     // See `advanced/spies_mass_on_the_leading_racer.rs`.
     Gene { tag: "spies-mass-on-the-leading-racer", field: "spies_mass_on_the_leading_racer", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_mass_on_the_leading_racer, disable: AdvancedAi::disable_spies_mass_on_the_leading_racer },
+    // A city 12-16 tiles from the nearest rival city was lost on 2.2 of 1,000
+    // live Emperor+ turns against RHAI, one under 5 tiles on 16.6; the site
+    // value read rivals within six tiles only, and we founded at a median 8.
+    // Opt-in; see `advanced/sites_keep_their_distance.rs`.
+    Gene { tag: "sites-keep-their-distance", field: "sites_keep_their_distance", kind: Kind::OptIn, enable: AdvancedAi::enable_sites_keep_their_distance, disable: AdvancedAi::disable_sites_keep_their_distance },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

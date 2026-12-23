@@ -536,6 +536,8 @@ pub(super) struct SiteThreats<'a> {
     border_queries: std::cell::Cell<u32>,
     foreign_border_counts: std::cell::OnceCell<Arc<Vec<u8>>>,
     napoleon_unfriendly_cities: Vec<(Pos, f64)>,
+    /// `sites-keep-their-distance`: empty with the gene off.
+    strong_rival_cities: Vec<Pos>,
 }
 
 enum SettlementRiskRead<'a> {
@@ -2038,7 +2040,12 @@ impl AdvancedAi {
     /// barbarian's, and known to this seat. A fog-honest seat
     /// (`battlefront_observation`; the frozen anchor reads every city) knows a
     /// city on ground it has explored, as the live board does.
-    fn settlement_reads_city(&self, g: &Game, pid: usize, city: &crate::game::City) -> bool {
+    pub(super) fn settlement_reads_city(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: &crate::game::City,
+    ) -> bool {
         city.owner != pid
             && !g.players[city.owner].is_barbarian
             && (!self.battlefront_observation || g.players[pid].explored.contains(&city.pos))
@@ -2292,6 +2299,7 @@ impl AdvancedAi {
             border_queries: std::cell::Cell::new(0),
             foreign_border_counts: std::cell::OnceCell::new(),
             napoleon_unfriendly_cities,
+            strong_rival_cities: self.strong_rival_cities(g, pid),
         }
     }
 
@@ -2447,6 +2455,12 @@ impl AdvancedAi {
                 &threats.napoleon_unfriendly_cities,
             ),
             None => self.napoleon_site_credit(g, pid, pos),
+        };
+        // `sites-keep-their-distance`: nothing with the gene off. See
+        // `advanced/sites_keep_their_distance.rs`.
+        value -= match scan {
+            Some((threats, _)) => Self::site_distance_price(g, pos, &threats.strong_rival_cities),
+            None => Self::site_distance_price(g, pos, &self.strong_rival_cities(g, pid)),
         };
         match scan {
             Some((threats, _)) if !threats.is_menelik => value,
