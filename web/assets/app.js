@@ -13818,9 +13818,13 @@ function drawCityNameplate(c, x, y, S) {
   const plateBlur = !minorPlate && !(typeof leanEffects === "function" && leanEffects());
   if (!(typeof stampCityNameplateShell === "function" && !plateBlur &&
         stampCityNameplateShell(cx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, c.pop, name, nameFont, toPage))) {
+    // The colour key: painted once and stamped, the fill's under it and the outline's over it (app_setup.js).
+    const glow = plateBlur && typeof cityPlateGlow === "function" ? cityPlateGlow(tw, bannerHeight, bannerColor, toPage) : null;
+    if (glow) stampCityPlateGlow(cx, glow, 0, bx, by, tw);
+    else if (plateBlur) { cx.shadowColor = bannerColor; cx.shadowBlur = 7; }
     cx.fillStyle = shade(bannerColor, minorPlate ? .43 : .31);
-    if (plateBlur) { cx.shadowColor = bannerColor; cx.shadowBlur = 7; }
     cx.beginPath(); cx.roundRect(bx, by, tw, bannerHeight, bannerHeight / 2); cx.fill();
+    if (glow) stampCityPlateGlow(cx, glow, 1, bx, by, tw);
     cx.strokeStyle = strokeColor; cx.lineWidth = minorPlate ? 1 : 2.5; cx.stroke();
     if (plateBlur) cx.shadowBlur = 0;
     if (!minorPlate) {
