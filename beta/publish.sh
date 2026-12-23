@@ -1139,17 +1139,18 @@ if [ "${CIVVIS_MINIFY:-1}" != "0" ]; then
   python3 "$repo_root/beta/minify_html.py" "$out"
 fi
 
-# Every compressible file of the game page but the page itself, at brotli's
-# slowest setting. `_worker.js` serves the `.br` beside a file when the
+# Every compressible file of the game page, and every page of the lane, at
+# brotli's slowest setting. `_worker.js` serves the `.br` beside a file when the
 # browser accepts it; Cloudflare's own on-the-fly compression favours speed
 # and comes out about 30% larger on the engine. They are alternate encodings
 # of files already counted, so the on-disk budget below does not count them.
 #
-# HTML is the exception: Cloudflare re-encodes every text/html response at
-# its edge, whatever the Worker sends. Measured on /test (2026-11-18): an
-# `index.html.br` of 85,864 bytes was served as 109,582 bytes of brotli, the
-# page byte-identical, and brotli quality 4 of that page is 109,317. So no
-# copy is written for it, and the count below prices it at quality 4.
+# The pages were left out until 2026-12-23, because Cloudflare packed each
+# again at its edge at quality 4, a quarter larger, whatever the Worker sent.
+# The Worker now sends a page's copy with `no-transform`, which stops that
+# (the note at `PAGE_COPY` in _worker.js), and only from a lane whose
+# build.json says it has them: `page_copies`, set here. All eleven take two
+# seconds of one core.
 #
 # The baked openings are a bank a visit takes one file of, so they are left
 # out here and the largest is added to the count below; bake_openings.mjs
@@ -1160,27 +1161,32 @@ viewer_files() {
       \( -path "$out/assets/openings" -o -path "$out/assets/engine-deltas" \) -prune \
       -o -type f ! -name '*.br' -print 2>/dev/null || true; } | sort
 }
+page_files() {
+  local page
+  printf '%s\n' "$out/index.html"
+  for page in ${pages[@]+"${pages[@]}"}; do
+    [ ! -f "$out/$page/index.html" ] || printf '%s\n' "$out/$page/index.html"
+  done
+}
+page_copies=false
 if command -v brotli >/dev/null; then
   jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
   [ "$jobs" -gt 8 ] && jobs=8
   br_pids=()
   while IFS= read -r file; do
     [ "$file" != "$out/civvis.wasm" ] || continue
-    case "$file" in *.wasm|*.js|*.json|*.css) ;; *) continue ;; esac
-    (
-      case "$file" in
-        *.wasm|*.js|*.json|*.css) brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" ;;
-      esac
-    ) &
+    case "$file" in *.wasm|*.js|*.json|*.css|*.html) ;; *) continue ;; esac
+    brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &
     br_pids+=($!)
     if [ "${#br_pids[@]}" -ge "$jobs" ]; then
       for pid in "${br_pids[@]}"; do wait "$pid"; done
       br_pids=()
     fi
-  done < <(viewer_files)
+  done < <({ viewer_files; page_files; } | sort -u)
   # The list is empty when the last batch was a full one, and the bash a Mac
   # comes with (3.2) then stopped the script here, with 0 for its status.
   for pid in ${br_pids[@]+"${br_pids[@]}"}; do wait "$pid"; done
+  page_copies=true
   wait "$engine_br_pid" || { cat "$scratch/engine-br.log" >&2; echo "the engine's brotli copy could not be written" >&2; exit 1; }
   mv "$scratch/civvis.wasm.br" "$out/civvis.wasm.br"
 fi
@@ -1224,16 +1230,13 @@ python3 "$repo_root/beta/held_versions.py" "$out" || {
 }
 
 # The Build size civvis.ai shows: what a browser downloads for the game page —
-# each file's brotli copy where there is one, the page at the quality the edge
-# re-encodes it with, the file itself otherwise (the images are already
-# compressed). It counts the whole viewer, the map art a played game fetches
+# each file's brotli copy where there is one, the file itself otherwise (the
+# images are already compressed). It counts the whole viewer, the map art a played game fetches
 # later included, and nothing the landing or download pages carry.
 download_bytes=0
 while read -r file; do
   if [ -f "$file.br" ]; then
     bytes=$(wc -c < "$file.br")
-  elif [[ "$file" == *.html ]] && command -v brotli >/dev/null; then
-    bytes=$(brotli -q 4 -c "$file" | wc -c)
   else
     bytes=$(wc -c < "$file")
   fi
@@ -1329,6 +1332,7 @@ cat > "$out/build.json" <<JSON
   "built_at": "$built_at",
 ${ledger_json}
   "pages": [$pages_json],
+  "page_copies": $page_copies,
 ${simulator_json}
   "wasm_bytes": $wasm_bytes,
   "download_bytes": $download_bytes,

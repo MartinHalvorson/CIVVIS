@@ -956,6 +956,15 @@ deployment before saying it has not got a file that is new, and a browser
 going four hours without it. The Worker now says `no-store` of a 404 at
 any address a build's file can have.
 
+The pages are packed ahead too. Cloudflare packs a page as it passes, at
+brotli's quality 4: 629 KB for the eleven pages of 2026-12-23, where the
+slowest setting makes 508 KB. `publish.sh` writes each page's copy at that
+setting and says so in `build.json` (`page_copies`), and the Worker sends the
+copy with `no-transform`, which Cloudflare documents as leaving the packing
+alone. A copy sent without that, on 2026-11-18, was packed again at quality 4.
+The check of the live site asks for every such page and warns of one that
+arrives larger than its copy, or that is not the page that was uploaded.
+
 `upload_tree.py` is what leaves the engine out. The publish runs it on the
 assembled site after the checks and before the upload. It takes the engine
 out of `/test` every time, so that serving from copies is how a lane is
