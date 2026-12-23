@@ -11,14 +11,15 @@ local world, constant, report = assert(loadstring(setup .. "\nreturn world, cons
 -- and Lasers do not. Satellites opens early, but only the Moon needs it.
 -- The static tree says nothing about the Future Era: in this game Smart Materials
 -- needs Lasers and Seasteads, Seasteads needs Stealth, and each shows once one of
--- its own is done. Robotics and Cybernetics lead nowhere.
+-- its own is done. By default, Robotics and Cybernetics lead nowhere.
 local names = {"MINING", "ASTROLOGY", "FLIGHT", "ROCKETRY", "LASERS", "NANOTECHNOLOGY", "SATELLITES",
-    "ROBOTICS", "STEALTH_TECHNOLOGY", "SEASTEADS", "SMART_MATERIALS", "CYBERNETICS", "OFFWORLD_MISSION"}
-local costs = {50, 50, 1200, 1480, 1850, 1900, 1850, 1875, 1900, 2300, 2200, 2200, 2500}
+    "ROBOTICS", "STEALTH_TECHNOLOGY", "NUCLEAR_FUSION", "SEASTEADS", "SMART_MATERIALS", "CYBERNETICS", "OFFWORLD_MISSION"}
+local costs = {50, 50, 1200, 1480, 1850, 1900, 1850, 1875, 1900, 1900, 2300, 2200, 2200, 2500}
 local MINING, ASTROLOGY, FLIGHT, ROCKETRY, LASERS, NANO, SATELLITES = 1, 2, 3, 4, 5, 6, 7
-local ROBOTICS, STEALTH, SEASTEADS, SMART, CYBER, OFFWORLD = 8, 9, 10, 11, 12, 13
+local ROBOTICS, STEALTH, FUSION, SEASTEADS, SMART, CYBER, OFFWORLD = 8, 9, 10, 11, 12, 13, 14
 local before = {[FLIGHT]={MINING}, [ROCKETRY]={FLIGHT}, [LASERS]={MINING}, [NANO]={ROCKETRY}, [SATELLITES]={MINING},
-    [ROBOTICS]={MINING}, [STEALTH]={MINING}, [SEASTEADS]={STEALTH}, [SMART]={SEASTEADS, LASERS}, [CYBER]={NANO}, [OFFWORLD]={SMART}}
+    [ROBOTICS]={MINING}, [STEALTH]={MINING}, [FUSION]={LASERS},
+    [SEASTEADS]={STEALTH}, [SMART]={SEASTEADS, LASERS}, [CYBER]={NANO}, [OFFWORLD]={SMART}}
 -- The live tree names a technology by hash (Civilopedia, TechTree.lua), so a
 -- hash taken for an index finds nothing here either.
 local function hash(index) return -1000003 * index end
@@ -62,6 +63,9 @@ local function turn(now, has, options)
             if key == "GAMEMODE_TREE_RANDOMIZER" then return options.shuffled end
             return get(key)
         end
+    end
+    for key, tech in pairs(options.modules or {}) do
+        h.info.Projects["PROJECT_LAUNCH_MARS_" .. key] = {PrereqTech="TECH_" .. tech}
     end
     local nodes = tree(h.info)
     local techs = {now=now, has=has, orders=0}
@@ -124,6 +128,22 @@ for _, on in ipairs({true, 1, "1", "true"}) do
     assert(turn(LASERS, {true}, {shuffled=on}).orders == 0, "a shuffled tree is left to the AI")
 end
 for _, off in ipairs({false, 0, "0"}) do assert(turn(LASERS, {true}, {shuffled=off}).orders == 1, "the ordinary tree") end
+
+-- In the base game and Rise and Fall, all three modules follow the Moon.
+local earlier = {modules={HABITATION="ROBOTICS", REACTOR="NUCLEAR_FUSION", HYDROPONICS="NANOTECHNOLOGY"}}
+local moon = upTo(ROCKETRY)
+moon[SATELLITES] = true
+assert(turn(ROBOTICS, moon).now == NANO, "Gathering Storm only needs Nanotechnology for Mars")
+assert(turn(ROBOTICS, moon, earlier).orders == 0, "keep researching the habitation module")
+assert(turn(LASERS, moon, earlier).orders == 0, "keep the prerequisite for the reactor")
+local modules = upTo(NANO)
+assert(turn(-1, modules, earlier).now == LASERS, "the reactor needs Lasers before Nuclear Fusion")
+modules[LASERS] = true
+assert(turn(-1, modules, earlier).now == ROBOTICS, "the cheaper module comes first")
+modules[ROBOTICS] = true
+assert(turn(-1, modules, earlier).now == FUSION, "finish the last missing module")
+modules[FUSION] = true
+assert(turn(-1, modules, earlier).orders == 0, "do not order research after all three modules")
 
 -- Past Mars.
 techs, h = turn(CYBER, upTo(NANO), {interface=true})
