@@ -17,6 +17,8 @@ FIELDS = {
     # The standard AI, refitted at Deity on 2026-12-23 (#8946); `stock-old` is
     # the field before it, still the one for other levels.
     "stock": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-live-yields", "--rival-space-floor", "57", "--rival-victory-pace", "700", "--rival-lanes", "science:85,culture:5,own-choice:10"],
+    # The same economy, but no rival can launch: how fast does OUR seat finish?
+    "clock": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-live-yields", "--rival-space-floor", "200", "--rival-lanes", "science:100"],
     "stock-old": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-late-science", "75", "--rival-space-floor", "62", "--rival-victory-pace", "175"],
     "rhai": ["--rival-war-pace", "1200", "--rival-mod", "rhai-5-live"],
     # Live RHAI v5: a rival built the Statue in 16 of 31 games, at a median
@@ -82,6 +84,11 @@ def play(job):
             x = next((x for x in tr if x["turn"] >= at), None)
             if x:
                 row.update({f"{k}_t{at}": round(x.get(k) or 0, 1) for k in ("science", "culture", "production", "cities", "population", "techs", "districts")})
+        if X.get("clock"):
+            row["projects"] = g.get("project_turns") or {}
+            for at in X.get("marks", ()):
+                for k in ("science", "production"):
+                    row[f"sum_{k}_t{at}"] = round(sum(x.get(k) or 0 for x in tr if x["turn"] <= at))
         say("ROW", json.dumps(row, separators=(",", ":")))
 
 
@@ -116,7 +123,8 @@ for tag in X.get("fires", []):
         say("FIRES-END", tag, len(b))
     else:
         say("analyze failed", (r.stdout + r.stderr)[-600:])
-jobs = [(cell, arm, X["cells"][cell]["seed"] + i * X["chunk"]) for i in range(400) for cell in X["cells"] for arm in X["arms"]]
+jobs = [(cell, arm, X["cells"][cell]["seed"] + i * X["chunk"]) for i in range(400) for cell in X["cells"]
+        for arm in (X["arms"] if not X.get("rotate") else X["rotate"][i % len(X["rotate"])])]
 with ThreadPoolExecutor(X.get("workers", 4)) as pool:
     list(pool.map(play, jobs))
 say(f"experiment over after {time.time() - T0:.0f} s")
