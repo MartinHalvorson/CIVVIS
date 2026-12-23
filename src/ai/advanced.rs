@@ -95,6 +95,9 @@ mod duel_settlement_age;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
+/// `production-first`: grow Production through the early and middle game, then
+/// turn it on a victory. See `advanced/production_first.rs`.
+mod production_first;
 /// Production values: the values `production_value` reads, defensive items,
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
@@ -5789,6 +5792,9 @@ pub struct AdvancedAi {
     /// Science on its first turn. See
     /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`. Opt-in.
     deity_culture_lane_takes_science: bool,
+    /// The seat chose `victory_target` itself (`choose_early_victory`); no
+    /// one assigned it. Read by `production-first`.
+    chose_its_lane: bool,
     // ---- append: e-f ------------------------------------------------
     /// The Neutral seat the live bridge means to send Gold to this frame; its
     /// friendship ask waits for the gift. See `expect_friend_gift`.
@@ -7929,6 +7935,11 @@ pub struct AdvancedAi {
     /// protection, and cross-lane counterweight defense. See
     /// `advanced/religious_veto_defence_2.rs`. Opt-in.
     religious_veto_defence_2: bool,
+    /// `production-first`: until turn 120 of an Online game queues and
+    /// Builders go to whatever returns its Production soonest and research to
+    /// the workshops, then the seat turns to Science. See
+    /// `advanced/production_first.rs`. Off by default.
+    production_first: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -23656,6 +23667,9 @@ impl AdvancedAi {
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.
         self.observe_fresh_wars(g, pid);
+        // `production-first`: see `advanced/production_first.rs`. Exact no-op
+        // with the gene off.
+        self.production_first_citizens(g, pid);
         self.observe_prophet_offer(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See
@@ -23677,6 +23691,9 @@ impl AdvancedAi {
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);
+        // `production-first`: the opening's industry turns to a victory. See
+        // `advanced/production_first.rs`.
+        self.production_first_names_its_victory(g);
         // `hopeless-duel-plays-for-score`: a duel whose offensive has read
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.
@@ -23717,7 +23734,7 @@ impl AdvancedAi {
         // `prophet_race_open_for` is false by then.
         // `found-against-a-rival-faith` keeps the prize once its race won a
         // religion. See `advanced/faith_veto.rs`.
-        let prophet_race_enabled = self.prophet_race_enabled_for(active_victory_target)
+        let prophet_race_enabled = self.prophet_race_enabled_for(g, active_victory_target)
             || (self.found_against_a_rival_faith
                 && active_victory_target == Some(VictoryTarget::Domination));
         let prophet_race_open = self.prophet_race_enterable_for(g, pid, active_victory_target);

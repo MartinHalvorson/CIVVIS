@@ -179,8 +179,11 @@ impl AdvancedAi {
         }
         // `faith-war-at-match-point-2`: never lock out a defensive faith war
         // behind a friendship or alliance with an imminent religious victor.
+        // Likewise, never accept a friendship or alliance with a rival an
+        // active `city_campaign` plan already targets.
         if (deal.friendship || deal.alliance.is_some())
-            && self.faith_war_v2_bars_pact(g, pid, partner)
+            && (self.faith_war_v2_bars_pact(g, pid, partner)
+                || self.campaign_bars_pact(g, pid, partner))
         {
             return -1_000.0;
         }

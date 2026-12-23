@@ -23,6 +23,18 @@ plain read-only SQLite database with the whole ruleset in it — `LoyaltyLevels`
 `Happinesses`, `GlobalParameters`, `Units`, and 400-odd more tables. Query it
 directly before changing any number.
 
+## Vietnam's Harbors
+
+Nine Dragon River Delta reads "All land specialty districts can only be built
+on Rainforest, Marsh, or Woods" (`LOC_TRAIT_CIVILIZATION_VIETNAM_DESCRIPTION`).
+CIVVIS applied the limit to every specialty district, and no coast tile carries
+one of those features, so Vietnam could never place a Harbor or a Water Park.
+In 40,000 screen games, 1% of its 1,626 seats with every victory open ever had a
+Harbor, against 89% of the other seats, and 0.2% built the Statue of Liberty,
+against 16%. Those seats won 9.8% of their games, against 16.8%.
+`DistrictSpec::is_land_specialty` now holds the rule for the site list, the
+production menu and the Settler's scan.
+
 ## Online Congress calendar
 
 Gathering Storm sets the first World Congress in the Medieval era. Its
@@ -154,6 +166,15 @@ in 49 of 50 cases and at the accelerated rate immediately in none. All
 who launched later within 25 turns started at four or more.
 These checks use public standings, which can still change before resolution.
 
+**International Space Station and project production.** Gold and Silver
+earn +40% towards Space Race projects. Bronze earns +20%. The two
+`ISS_*_TIER_SPACE_RACE_PRODUCTION` rewards apply to the four launches and
+both lasers. Train Astronauts earns points but has no Space Race flag.
+The bonus adds to other production modifiers in every city. It is
+separate from the first-place flight reward. For repeated awards the
+model retains the strongest bonus. The 16 recipients in the additional
+sample on ledger `1ea1114e` each received the award once.
+
 ⚠ **The Nobel prizes need Sweden.** `NOBEL_PRIZE_TARGET_REQUIREMENTS` tests
 `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT` for
 `TRAIT_CIVILIZATION_NOBEL_PRIZE`, and `CivilizationTraits` gives that trait to
@@ -228,7 +249,7 @@ awards are Gold, Silver, Bronze, Bronze and two places without a prize.
 
 `EmergencyRewards` and `ModifierArguments` supply the amounts. Gold earns
 the first-place points and the top-tier Favor. Silver earns the top-tier
-Favor alone. Bronze earns the bottom-tier Favor.
+Favor. Bronze earns the bottom-tier Favor.
 
 | Competition | Gold points | Gold or Silver Favor | Bronze Favor |
 |---|---:|---:|---:|
@@ -252,6 +273,25 @@ winner matched 1,453 and 1,363 respectively. I also compared public point
 totals for tied rivals. In 38 of 44 resolutions with at least two visible
 co-leaders, at least two received exactly the first-place point increment.
 Other income, resolutions and intervening turns can affect those balances.
+
+### World Games Tourism
+
+Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver
+earn 2 per Stadium and Aquatics Center. Bronze earns 1 per venue. The
+five World Games district modifiers in `EmergencyRewards` check the
+district type and, for a venue, the building in that city. The award
+follows the player's completed districts, including replacements, before
+empire percentages apply. A live host supplies its own Tourism total.
+
+At ledger `7d682d80dcabce28d395ad43c11832cada64c123`, a separate sample
+after 200 development games included 43 first-place transitions with
+eligible holdings and stable counts of cities, relevant districts and
+venues, Wonders, Great Works and known empire multipliers. The predicted
+change matched 35 times. Mean absolute error was 1.21 Tourism, compared
+with 9.63 for zero change. Other sources can change on the same turn.
+Only one qualifying lower-tier result had a venue. The venue rates come
+from the database. For repeated medals the simulation keeps the strongest
+award. These observations do not establish whether repeated prizes stack.
 
 ### Regular ballots in tournament games
 
@@ -526,7 +566,7 @@ values as Gathering Storm. #2050 retracted them the next day.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **148 of Gathering Storm's 212 individuals**
+`data/great_people.json` holds **150 of Gathering Storm's 212 individuals**
 (65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
@@ -553,7 +593,7 @@ stops offering Prophets once the map's religions are claimed.
 ### What decides whether an individual can be added
 
 ⚠ Class, era, cost and charges come from `GreatPersonIndividuals` and `Eras`
-and **are** audited — the audit reports 0 divergent fields over all 148.
+and **are** audited — the audit reports 0 divergent fields over all 150.
 Effects are **not** audited, and the rule that governs them is:
 
 > An individual is added when at least one of their shipped effects maps onto
@@ -601,6 +641,19 @@ requires an active district of the corresponding family. In a mirrored game
 the host supplies the offer and its requirements. Recruiting a physical unit
 there leaves the reward for the host to apply on activation.
 
+### Three Great People increase Space Race production
+
+Robert Goddard retires at an active Industrial Zone, grants the Rocketry
+Eureka and adds 20% production toward Space Race projects. Stephanie Kwolek
+and Wernher von Braun retire at an active Spaceport and add 100% each.
+They can retire before a city starts its first project. Each charge adds
+its percentage across the empire. A second Engineer charge can add the
+production modifier again. The Rocketry Eureka can be earned only once.
+
+`Projects.SpaceRace` covers the four launches and both laser stations.
+Train Astronauts shares their district and earns none of this bonus.
+In a mirrored game the host handles activation after physical recruitment.
+
 ### ⚠ Gathering Storm deletes two individuals and then re-adds them
 
 `Expansion2_RemoveData.xml` carries
@@ -626,7 +679,7 @@ block; Trung Trac, Tupac Amaru, Hanno the Navigator, Zhou Daguan, Dimitrie
 Cantemir and Scott Joplin are among the rest. Auditing against base +
 expansions alone would misclassify people supplied by the packs.
 
-### The 64 remaining individuals
+### The 62 remaining individuals
 
 Grouped by the one thing each would need. This is the follow-up work; the
 count in each row is how many individuals that one predicate would unlock.
@@ -642,7 +695,7 @@ count in each row is how many individuals that one predicate would unlock.
 | A one-off yield that is not Gold (Faith, Science, Culture) | 3 | Colaeus (mer), Hildegard of Bingen (sci), Margaret Mead (sci) |
 | An extra district slot, or extra regional-building range | 3 | Bi Sheng (eng), Ada Lovelace (eng), Joseph Paxton (eng) |
 | City Loyalty per turn | 3 | Aethelflaed (gen), Jose de San Martin (gen), Sudirman (gen) |
-| Space-race project production | 3 | Robert Goddard (eng), Stephanie Kwolek (sci), Sergei Korolev (eng) |
+| One-time Space Race production | 1 | Sergei Korolev (eng) |
 | A Corporation product granted to a city — `resources.json` already carries Toys, Cosmetics, Jeans and Perfume as virtual luxuries, so this is the grant, not the resource | 2 | John Spilsbury (mer), Helena Rubinstein (mer) |
 | An adjacent-terrain or adjacent-feature yield paid on activation | 2 | Galileo Galilei (sci), Janaki Ammal (sci) |
 | City Appeal | 2 | Alvar Aalto (eng), Charles Correa (eng) |
@@ -686,6 +739,27 @@ Every other class keeps its opening pick: `bhasa` (writer), `confucius`
 the change — and there is no tie-break available that would preserve them
 without inventing a rule Firaxis does not ship.
 
+### What a used one leaves behind, on a live board (2026-12-22)
+
+The host's state export names the people on offer and the ones still on the
+map, so one who has been activated is in neither, and a rebuilt board had
+forgotten what they gave. Nubia used Einstein on turn 109 of
+`civvis-t11-20261222T205532Z`; on turn 177 the model was 4 Science short in
+each city with a Research Lab, before that city's percentages. Of the 65
+longest games to that day, 23 had used somebody with a lasting bonus: Hypatia
+and Omar Khayyam (Libraries), Newton and Darwin (Universities), Einstein,
+Schrodinger and Sagan (Research Labs), Leonardo (Workshops), Rockefeller (Oil
+and Trade Routes).
+
+The control mod writes a `gp` row for every activation, so
+`mirror::great_people_used` reads them from the run's log, up to the frame
+being rebuilt, and `Game::set_used_great_people` sets the same counters native
+recruitment adds to (`LASTING_EFFECTS`). One-time gifts (Eurekas, buildings,
+Gold, envoys) are not repeated: the host's own readings already hold them.
+
+Still missing: people not in `data/great_people.json`. James Watt (+2
+Production on every Factory) was used in 4 of those 65 games.
+
 ### ⚠ The recruitment choosers, and the belief-chooser shape
 
 The trap `beliefs.json` hit — an AI chooser that enumerated exactly what
@@ -702,6 +776,37 @@ Nothing enumerates *individuals* anywhere, which is why adding 82 of them is a
 data change. Adding a **class** is not: `comandante_general` would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
 `GreatPersonClasses`-derived district for its points.
+
+## Nine leaders' own city yields (2026-12-23)
+
+Rows on a leader's or civilization's trait that adjust what a city yields. None
+was modelled. `src/game/city/leader_yields.rs` holds one row a leader; a seat
+whose leader the host named gets that leader's row, any other seat the row of
+the default leader in `data/civs.json`.
+
+| Leader | Pays | Seen in the live logs |
+|---|---|---|
+| Lady Six Sky | +10% of all six yields within 6 tiles of the capital, -15% from 7; the capital neither | yes |
+| Nzinga Mbande | +10% of all six on the capital's continent, -15% off it | yes |
+| Lautaro | +5% Production and Culture in a city with a Governor, +15% if another player founded it | yes |
+| Suleiman the Magnificent | +15% Science and Culture in a Golden Age | yes |
+| Jayavarman VII | Holy Site Food equal to its Faith adjacency, cards included; a Faith a citizen with an Aqueduct | yes |
+| Menelik II | each improved resource pays a Faith for every improved copy; on Hills, 15% of the city's Faith as Science and as Culture | yes |
+| Seondeok | +3% Science and Culture for each title of the city's Governor | no, database only |
+| Yongle | a Science, a Culture and 2 Gold a citizen from 10 citizens | no, database only |
+| Theodora | Holy Site Culture equal to its Faith adjacency | no, database only |
+
+`MODIFIER_PLAYER_CITIES_ADJUST_RESOURCE_YIELD_BY_COUNT` is the surprise: its
+Amount is 1, and three improved Stone paid 9. The square of the count fits 2,118
+of 2,234 logged city-turns of Menelik's; a Faith an improved resource fits 1,678.
+Of the 116 misses, 111 are one city a constant 1 higher, unexplained.
+
+Menelik's 15% reads the city's *finished* Faith: Harar's 8, at -10% Amenities,
+paid 1.08. It joins the base of Science and of Culture, under their own
+percentages.
+
+Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
+2 from the third era and 3 from the fifth.
 
 ## The "only in Civ VI" column, and what is actually left in it
 
@@ -3352,6 +3457,22 @@ active systems' positions (no shipped screen enumerates them), so the board's
 storm list stays its own. Nothing in `src/ai` reads `coastal_lowland` for
 siting; that is a gene to write, not a channel to open.
 
+**The Power each city has (2026-12-22).** Per own city, `power = {free,
+temporary, required, fully_powered, fully_powered_by_active_project}`. The
+engine burns fuel in its own turn (`Game::process_power` fills
+`Player::city_power`), and the board is rebuilt at a turn the host has already
+processed, so nothing filled it: `Game::city_is_powered` saw renewable Power
+alone and every city run on Coal, Oil or Uranium read as dark. Over the newest
+long game of 41 leaders the powered half of each Factory (3 Production),
+Electronics Factory (4 Production) and Research Lab (5 Science) was missing in
+every city the host called `fully_powered`. The host's totals covered it
+(`apply_observed_host_metrics` adds the difference), so it was felt where the
+model prices a change: what the next Lab or Factory is worth.
+`mirror::city_power` writes a supply that gives each city the host's verdict,
+before that correction is measured. Summed over those games, the distance
+between the model and the host fell from 464 to 307 Science a turn and from 479
+to 354 Production.
+
 **The city-state's request and every delegation (item 10).** Per minor,
 `quests = [{type, target, name}]` from
 `Game.GetQuestsManager():HasActiveQuestFromPlayer(pid, minor, questInfo.Index)`
@@ -3384,9 +3505,13 @@ alive major. Who reads it: `Game::city_state_quest` →
 `advanced/city_state_quests.rs`; `Game::envoys_at` / `suzerain_of` → the
 envoy chooser's `need` (one short of a suzerainty is now one, not "three"),
 `envoy_type_yields_for_count`, the city-state border gate, the levy gate.
-`levy_cost` / `can_levy` were not added: the mod's own levy actuator already
-asks `CanLevyMilitary` / `GetLevyMilitaryCost` on the Lua side, and the
-board's `LevyMilitary` needs a suzerainty it now counts correctly.
+`levy_cost` / `can_levy` were left out then and are exported since 2026-12-22:
+the mod's levy actuator asks `CanLevyMilitary` / `GetLevyMilitaryCost` too late
+for the plan, which had already set the Gold aside (52 refused levies beside 63
+bought in 72 games) and priced only the units in sight (4 of the 63 cost 82% to
+100% of the treasury, against a planned share of at most 80%). The engine now
+also keeps the host's rule: one levy of a city-state's army at a time, for its
+full term, even when the hired units have died (`Player::levy_contract`).
 
 **Plot appeal, National Parks and sight (item 10).** Per plot, after `cl`:
 `ap = plot:GetAppeal()` (`Base/Assets/UI/ToolTips/PlotToolTip.lua:641`),

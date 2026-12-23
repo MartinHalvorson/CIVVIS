@@ -2117,3 +2117,52 @@ fn the_danger_field_prices_only_hostiles_in_sight() {
     g.spawn_test_unit("scout", 0, (12, 11));
     assert!(danger(&g, 0, toward, ours) > 0.0, "seen");
 }
+
+/// When a mountain barrier prevents any reachable tile from strictly reducing
+/// straight-line `wdist` to an assigned slot, `apply_position_plan` must follow
+/// a safe route step around the barrier instead of fortifying in place forever.
+#[test]
+fn apply_position_plan_routes_around_mountain_barrier_instead_of_freezing() {
+    let mut g = open_field();
+    let start = at(6, 6);
+    let slot = at(10, 6);
+    let warrior = g.spawn_unit("warrior", 0, start);
+    // Wall off every reachable tile that is closer in hex distance to `slot`,
+    // leaving a clear route around the barrier to the north.
+    for tile_pos in g.reachable(warrior) {
+        if g.wdist(tile_pos, slot) < g.wdist(start, slot) {
+            if let Some(t) = g.map.tiles.get_mut(&tile_pos) {
+                t.terrain = crate::name!("mountain");
+            }
+        }
+    }
+    assert!(
+        g.route_step(warrior, slot, 0).is_some(),
+        "a route around the mountain barrier exists"
+    );
+    let mut ai = version_two();
+    let mut field = DangerField::new(&g, 0);
+    let plan = PositionPlan {
+        group: warrior,
+        target: slot,
+        contacts: 0,
+        slots: vec![Slot {
+            role: SlotRole::Front,
+            tile: slot,
+            depth: 1,
+        }],
+        placements: vec![Placement {
+            unit: warrior,
+            tile: slot,
+            role: Some(SlotRole::Front),
+            depth: 1,
+        }],
+        pace_floor: None,
+    };
+    let (placed, paced) = ai.apply_position_plan(&mut g, 0, &mut field, &plan);
+    assert_eq!((placed, paced), (1, 0));
+    assert_ne!(
+        g.units[&warrior].pos, start,
+        "unit should step around the mountain barrier rather than freezing at start"
+    );
+}

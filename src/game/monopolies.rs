@@ -152,7 +152,9 @@ impl Game {
         if points + f64::EPSILON < cost {
             return Err("not enough Great Merchant points".into());
         }
-        self.players[pid].gpp.insert("merchant".to_string(), 0.0);
+        self.players[pid]
+            .gpp
+            .insert("merchant".to_string(), (points - cost).max(0.0));
         self.retire_great_person(id.clone(), "merchant");
         self.players[pid].great_people.push(id);
         *self.players[pid]

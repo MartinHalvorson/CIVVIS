@@ -101,7 +101,14 @@ fn keep_the_reserve_and_require_a_clear_banner_through_next_turn() {
     let rows = Arc::make_mut(&mut g.observed_city_faiths)
         .get_mut(&cid)
         .unwrap();
+    // The spread puts us at 1,142 against 972.75. At +150 the rival
+    // ties us four citizens apiece and loses on pressure. At +170 it wins.
     rows[1].per_turn = 150.0;
+    assert!(ai.convert_before_scouting(&mut g.clone(), 0, uid, FAITH));
+    Arc::make_mut(&mut g.observed_city_faiths)
+        .get_mut(&cid)
+        .unwrap()[1]
+        .per_turn = 170.0;
     assert!(!ai.convert_before_scouting(&mut g, 0, uid, FAITH));
     pressure(&mut g, cid, 1297.0);
     g.units.get_mut(&uid).unwrap().charges = 1;
