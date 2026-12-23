@@ -2958,7 +2958,7 @@ impl Game {
                     acts.push(Action::Spread { unit: uid });
                 }
             }
-            if spec.class == "military" && u.moves_left > 0.0 {
+            if spec.class == "military" && !embarked && u.moves_left > 0.0 {
                 for target_unit in self.unit_ids_at(u.pos) {
                     let target = &self.units[target_unit];
                     if target.owner != pid

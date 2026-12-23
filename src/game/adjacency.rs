@@ -503,7 +503,7 @@ impl SettlementPlacement {
 #[derive(Clone, Copy)]
 struct PlannableDistrict {
     placement: SettlementPlacement,
-    specialty: bool,
+    land_specialty: bool,
     depends_on_center: bool,
     adj_start: u16,
     adj_len: u16,
@@ -579,7 +579,7 @@ impl CivPlannableTable {
                     });
             districts.push(PlannableDistrict {
                 placement: SettlementPlacement::of(spec),
-                specialty: spec.specialty,
+                land_specialty: spec.is_land_specialty(),
                 depends_on_center,
                 adj_start,
                 adj_len,
@@ -1718,7 +1718,7 @@ impl Game {
         plots.adj_yields_scratch.clear();
 
         for (index, entry) in districts.iter().copied().enumerate() {
-            if vietnam && entry.specialty && !vietnam_feature {
+            if vietnam && entry.land_specialty && !vietnam_feature {
                 continue;
             }
             let (fits_non_adj, fits_adj) = match entry.placement {
@@ -1904,7 +1904,7 @@ impl Game {
         let mut plot_data: Option<(NeighborDistricts, usize, NeighborAdjacencySummary, [u8; 18])> =
             None;
         for (index, entry) in districts.iter().copied().enumerate() {
-            if vietnam && entry.specialty && !vietnam_feature {
+            if vietnam && entry.land_specialty && !vietnam_feature {
                 continue;
             }
             let fits = match entry.placement {
@@ -2191,7 +2191,7 @@ impl Game {
         let tile = &self.map.tiles[&pos];
         let is_water = self.rules.is_water(tile);
         if self.players[pid].civ == "Vietnam"
-            && spec.specialty
+            && spec.is_land_specialty()
             && !matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh"))
         {
             return false;
