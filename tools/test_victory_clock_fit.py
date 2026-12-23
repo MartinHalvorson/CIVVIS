@@ -5,6 +5,7 @@ The first half needs no numpy and so runs wherever the tools tests run. It holds
 table to the checked-in record and the record to what the write-up says of it. The second half
 fits clocks to made-up games whose answer is known, and is skipped where numpy is missing.
 """
+import itertools
 import json
 import math
 import os
@@ -30,6 +31,7 @@ TABLE = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "clock_
 READINGS = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "learned_clock.rs")
 SPEED_LIMITS = {"online": 250, "quick": 330, "standard": 500, "epic": 750, "marathon": 1500}
 # How far the record carries the fit to a setup of the player's own.
+SETTINGS_TOGETHER = 3
 SETUPS_CARRIED = {"map_size_smaller": 1, "map_size_larger": 2, "start_era": 1,
                   "longer_turn_limit": True, "shorter_turn_limit": False}
 
@@ -69,6 +71,24 @@ def reach(kind, closer):
     while closer.get(far + 1):
         far += 1
     return far
+
+
+def together_reach(carried, closer):
+    """How many things of the player's own at once the fit is carried to (`fit.together_reach`
+    and `fit.together_asked`, written out again): two when every pair of carried kinds that
+    one game can have read closer, three when every three did as well."""
+    apart = ({"map_size_smaller", "map_size_larger"}, {"longer_turn_limit", "shorter_turn_limit"})
+    kinds = [kind for kind in ("map_size_smaller", "map_size_larger", "start_era",
+                               "longer_turn_limit", "shorter_turn_limit") if carried.get(kind)]
+    at_once, asked = 1, {}
+    for count in (2, 3):
+        asked[str(count)] = [list(combo) for combo in itertools.combinations(kinds, count)
+                             if not any(pair <= set(combo) for pair in apart)]
+    for count in (2, 3):
+        if not asked[str(count)] or not all(closer.get(" with ".join(combo)) for combo in asked[str(count)]):
+            break
+        at_once = count
+    return at_once, asked
 
 
 def squeezed(text):
@@ -407,6 +427,41 @@ class RecordTest(unittest.TestCase):
         short = own["held_out"]["shorter_turn_limit 150"]
         self.assertGreaterEqual(short["endings"]["score"], 0.9 * short["games"])
         self.assertFalse(short["closer"])
+
+    def test_settings_of_the_players_own_are_read_together_as_far_as_such_games_read_closer(self):
+        """Two or three things of the player's own in one game, each carried alone: games the
+        engine played so, never fitted on, scored by the shipped clocks. The fit speaks for
+        two at once when every pair of carried kinds one game can have read closer on enough
+        games, for three when every three did too, and the engine's switch is the record's."""
+        rec = record()
+        own, several = rec["setups"], rec["setups"]["together"]
+        closer = {}
+        for name, held in several["held_out"].items():
+            before, after = held["before"], held["after"]
+            closer[name] = (held["games"] >= own["fewest_games"]
+                            and after["winner_mean"] < before["winner_mean"]
+                            and after["phases"]["all"]["mean"] < before["phases"]["all"]["mean"])
+            self.assertEqual(held["closer"], closer[name], name)
+            # Every game counted had each of its settings within what is carried alone.
+            for value in held["values"]:
+                for part in value.split(" with "):
+                    kind, far = part.rsplit(" ", 1)
+                    carried = own["carried"][kind]
+                    self.assertTrue(carried if kind.endswith("turn_limit") else int(far) <= carried, value)
+        at_once, asked = together_reach(own["carried"], closer)
+        self.assertEqual(several["asked"], asked)
+        self.assertEqual(several["carried"], at_once)
+        with open(TABLE) as handle:
+            self.assertIn(f"pub(super)staticOWN_SETTINGS_TOGETHER:usize={at_once};", squeezed(handle.read()))
+        # What was played and what it showed.
+        self.assertEqual(at_once, SETTINGS_TOGETHER)
+        self.assertEqual(len(asked["2"]), 5)
+        self.assertEqual(len(asked["3"]), 2)
+        for combo in asked["2"] + asked["3"][:SETTINGS_TOGETHER - 1]:
+            held = several["held_out"][" with ".join(combo)]
+            self.assertGreaterEqual(held["games"], 40, combo)
+            self.assertLess(held["after"]["winner_mean"], 0.8 * held["before"]["winner_mean"], combo)
+            self.assertLess(held["after"]["winner_unpriced"], 0.02, combo)
 
     def test_the_fit_holds_on_another_map_and_with_victories_switched_off(self):
         """Which is why neither is something the engine asks about before it publishes."""

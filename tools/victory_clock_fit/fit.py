@@ -31,7 +31,9 @@ are read by the fit of the engine's own games, and the table borrows that fit wh
 closer beyond chance (`borrowed`, `MIRROR_BORROWED_TABLES`). Games of a setup of the player's
 own (`--setups`: another size of map, a later era, a turn limit of its own) are read by the
 shipped clocks, and the fit is published as far from the recorded setup as every value on
-the way read closer (`setups`, the switches in clock_model.rs).
+the way read closer (`setups`, the switches in clock_model.rs). Games with two or three of
+those at once are read the same way, and the fit speaks for as many at once as every
+combination played read closer (`together`).
 
 `--played-record RECORD` keeps the fit of the engine's own games as RECORD holds it and makes
 the rest again: the mirror's fit, the borrowed tables and the setups. It needs no game of the
@@ -39,6 +41,7 @@ engine's own, and is how the mirror's fit follows the games of Civilization VI a
 records (`host_runs.py`).
 """
 import argparse
+import itertools
 import json
 import multiprocessing
 import os
@@ -518,10 +521,10 @@ def study(corpus, mine, weight, hidden, log, jobs=1, pairs=False):
 SETUPS = ("map_size_smaller", "map_size_larger", "start_era", "longer_turn_limit", "shorter_turn_limit")
 
 
-def setup_of(game):
-    """The kind of setup of its own a game has and how far it is from the recorded one (a
-    turn limit's is the limit); None for a game set up as the fitted ones were, or with
-    more than one thing of its own."""
+def setups_of(game):
+    """Every thing of its own a game is set up with: its kind and how far it is from the
+    recorded one (a turn limit's is the limit). Empty for a game set up as the fitted ones
+    were."""
     kinds = []
     if game["size"] != 0:
         kinds.append(("map_size_smaller" if game["size"] < 0 else "map_size_larger", abs(game["size"])))
@@ -530,6 +533,13 @@ def setup_of(game):
     if game["limit"] != game["pace"]:
         kinds.append(("longer_turn_limit" if game["limit"] > game["pace"] else "shorter_turn_limit",
                       game["limit"]))
+    return kinds
+
+
+def setup_of(game):
+    """The one thing of its own a game is set up with (`setups_of`); None for a game set up
+    as the fitted ones were, or with more than one."""
+    kinds = setups_of(game)
     return kinds[0] if len(kinds) == 1 else None
 
 
@@ -570,6 +580,68 @@ def setups(corpus, models, log):
             out["held_out"][f"{kind} {value}"] = held
         out["carried"][kind] = reach(kind, closer)
         log(f"  {kind}: carried {out['carried'][kind]} (played {sorted(closer)})")
+    out["together"] = together(corpus, lent, out["carried"], log)
+    return out
+
+
+def alone(carried, kind, value):
+    """Whether one thing of the player's own is carried by itself, set as far as `value`."""
+    far = carried.get(kind, 0)
+    return bool(far) if kind.endswith("turn_limit") else value <= far
+
+
+def together_asked(carried, count):
+    """The combinations of `count` kinds that can be set in one game, each carried alone: a
+    map is not smaller and larger at once, nor a turn limit longer and shorter."""
+    apart = ({"map_size_smaller", "map_size_larger"}, {"longer_turn_limit", "shorter_turn_limit"})
+    kinds = [kind for kind in SETUPS if carried.get(kind)]
+    return [list(combo) for combo in itertools.combinations(kinds, count)
+            if not any(pair <= set(combo) for pair in apart)]
+
+
+def together_reach(carried, closer):
+    """How many things of the player's own at once the fit is carried to, from which
+    combinations of kinds read closer (" with "-joined kinds -> closer or not): two when
+    every pair that can be set together did, three when every three did as well."""
+    at_once = 1
+    for count in (2, 3):
+        asked = together_asked(carried, count)
+        if not asked or not all(closer.get(" with ".join(combo)) for combo in asked):
+            break
+        at_once = count
+    return at_once
+
+
+def together(corpus, lent, carried, log):
+    """Games with several things of the player's own at once, each of them carried alone,
+    by the shipped clocks: every combination of kinds played, and how many at once the fit
+    is carried to."""
+    found = [setups_of(game) for game in corpus.games]
+    kept = [len(kinds) > 1 and all(alone(carried, kind, value) for kind, value in kinds)
+            for kinds in found]
+    names = [" with ".join(kind for kind, _ in kinds) if at else None for kinds, at in zip(found, kept)]
+    out = {"held_out": {}, "asked": {str(count): together_asked(carried, count) for count in (2, 3)}}
+    closer = {}
+    for name in sorted({name for name in names if name}):
+        games = np.array([other == name for other in names])
+        held = scored(corpus, lent, games, f"{name}, by the shipped clocks", log)
+        held["same_readings"] = score.same_readings(corpus, corpus.published, lent,
+                                                    games[corpus.sample["game"]])
+        held["endings"] = {road: int((corpus.victory[games] == index).sum())
+                           for road, index in C.ROAD.items()
+                           if (corpus.victory[games] == index).any()}
+        held["tables"] = sorted({f"{game['players']} seats, {game['difficulty']}"
+                                 for game, at in zip(corpus.games, games) if at})
+        held["values"] = sorted({" with ".join(f"{kind} {value}" for kind, value in kinds)
+                                 for kinds, at in zip(found, games) if at})
+        before, after = held["before"], held["after"]
+        closer[name] = held["closer"] = bool(
+            held["games"] >= FEWEST_GAMES and after["winner_mean"] < before["winner_mean"]
+            and after["phases"]["all"]["mean"] < before["phases"]["all"]["mean"])
+        out["held_out"][name] = held
+    out["carried"] = together_reach(carried, closer)
+    log(f"  things of the player's own at once: carried {out['carried']} "
+        f"(played {sorted(closer)})")
     return out
 
 
@@ -668,7 +740,8 @@ def main():
         record["setups"] = setups(own, record["models"], log)
     elif "setups" not in record:
         record["setups"] = {"fewest_games": FEWEST_GAMES, "held_out": {},
-                            "carried": {kind: reach(kind, {}) for kind in SETUPS}}
+                            "carried": {kind: reach(kind, {}) for kind in SETUPS},
+                            "together": {"held_out": {}, "asked": {"2": [], "3": []}, "carried": 1}}
     record["mirror"] = {"models": {}, "checks": [], "tables": {"published": []}}
     if args.mirror:
         log("== the mirrored games of Civilization VI")
