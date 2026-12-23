@@ -5530,6 +5530,46 @@ MAINTAIN_LOOSE_THRESHOLD = 20_000
 MAINTAIN_LOOSE_FANOUT_TRIGGER = 80
 MAINTAIN_INTERVAL_SECONDS = 7 * 24 * 3600
 MAINTAIN_HEADROOM_BYTES = 10 * 1024 ** 3
+#: New packs that make a scheduled refresh rewrite the combined index.
+INDEX_AFTER_NEW_PACKS = 50
+INDEX_LOCK_GRACE_SECONDS = 3600
+
+
+def index_packs(common: Path) -> Dict[str, Any]:
+    """Keep one index over every pack, so git does not open each of them.
+
+    A blobless clone gains a pack for each blob it reads late, and the repack
+    runs once a week. On 2026-12-23 one Mac went from 826 packs to 10,933 in 22
+    hours, and `git status` took minutes in every worktree. With the combined
+    index it took 0.13 s. This adds one file and removes no pack.
+    """
+    directory = common / "objects" / "pack"
+    index, lock = directory / "multi-pack-index", directory / "multi-pack-index.lock"
+    try:
+        covered = index.stat().st_mtime if index.is_file() else 0.0
+        new = sum(1 for entry in os.scandir(directory)
+                  if entry.name.endswith(".idx") and entry.stat().st_mtime > covered)
+        if new < INDEX_AFTER_NEW_PACKS:
+            return {}
+        if lock.exists() and time.time() - lock.stat().st_mtime > INDEX_LOCK_GRACE_SECONDS:
+            lock.unlink()
+    except OSError as error:
+        return {"error": str(error)}
+    report: Dict[str, Any] = {"new_packs": new}
+    # A pack that lands while git lists the folder can abort the write. The
+    # second try has the files in cache and is over in about a second.
+    for _ in range(2):
+        try:
+            run(("git", "--git-dir", str(common), "multi-pack-index", "write", "--no-progress"))
+        except CommandError as error:
+            report["error"] = str(error)
+            if "File exists" in str(error):
+                break  # another writer holds the lock
+            lock.unlink(missing_ok=True)  # the aborted write left its own
+        else:
+            report.pop("error", None)
+            break
+    return report
 
 
 def maintenance_state_path(repo: Path) -> Path:
@@ -5797,6 +5837,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
     if scheduled and shutil.disk_usage(common).free < SYNC_RESERVE_BYTES:
         return {"fetch_error": "less than 2 GiB free after cleanup; scheduled fetch deferred",
                 "reclaimed_pack_bytes": reclaimed, "attempted_at": utc_now()}
+    indexed = index_packs(common) if scheduled else {}
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
         if not acquired:
             previous = read_freshness_state(root) or {}
@@ -5808,6 +5849,8 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
             "attempted_at": utc_now(),
             "reclaimed_pack_bytes": reclaimed,
         }
+        if indexed:
+            report["pack_index"] = indexed
         try:
             if fetch_ledger_without_logs(root):
                 exclude_ledger_from_default_fetch(root)
