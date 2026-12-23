@@ -33,6 +33,8 @@ deployment genome as it was before, without the gene.
 Builders, research and citizens go back to the shared controller on turn 120.
 Queues go back too in a seat assigned a lane other than Science.
 
+A seat assigned Diplomacy does not play any of this; see "At Deity" below.
+
 Turns are Online's; costs double at Standard and so do the paybacks.
 
 **Payback** is half the building time plus the cost over the gain. A Factory is
@@ -118,6 +120,24 @@ made, the share that went into a build was 99.8% by turn 50, 99.3% by turn 120
 
 **What it costs.** About 4% more processor time a game than without the
 Builders' rule.
+
+## At Deity, with a victory assigned (2026-12-23)
+
+The live Deity seat's exact rules with this one added, six players at Online
+speed against stock-calibrated Deity rivals, every victory open, 432 paired maps
+a row. The build predates the Builders' runs of jobs.
+
+| Seat | Wins without | Wins with | z | Statues of Liberty | Production at 125 |
+| --- | --- | --- | --- | --- | --- |
+| Diplomacy, any civilization | 247 | **203** | -4.1 | 231 to 184 | 136 to 167 |
+| Religion, Russia | 176 | 164 | -1.0 | 123 to 79 | |
+
+Every win of the Diplomacy seat is by points, and the Statue of Liberty is where
+it gets the last of them. Its Harbor came at a median of turn 97 without this
+rule and turn 123 with it. The queue claim is asked before the Statue's Harbor
+claim, and the research goal passes Celestial Navigation by; which of the two
+does it has not been tested. Until one is fixed and measured, a seat assigned
+Diplomacy stands aside (`production_first_stands_aside`).
 
 ## What the third pass changed
 

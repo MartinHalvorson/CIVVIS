@@ -413,3 +413,26 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     undecided.production_first_names_its_victory(&game);
     assert_eq!(undecided.victory_target, Some(VictoryTarget::Science));
 }
+
+/// A seat assigned Diplomacy plays as if the rule were off; one that chose
+/// Diplomacy for itself, or was assigned another lane, keeps the opening.
+#[test]
+fn a_seat_assigned_diplomacy_stands_aside() {
+    let (game, _) = producer_empire("PRODUCTIONFIRST", 6, 1);
+    let mut assigned = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    assigned.enable_production_first();
+    assert!(!assigned.production_first_open(&game));
+    assert_eq!(assigned.production_first_learning(&game), None);
+    let mut taught = game.clone();
+    taught.players[0].techs.insert(crate::name!("construction"));
+    assert_eq!(assigned.production_first_tech_goal(&taught, 0), None);
+    let mut leaned = game.clone();
+    assigned.production_first_citizens(&mut leaned, 0);
+    assert!(leaned.players[0].city_directives.is_empty());
+
+    assigned.chose_its_lane = true;
+    assert!(assigned.production_first_open(&game));
+    let mut religious = AdvancedAi::targeting(VictoryTarget::Religion);
+    religious.enable_production_first();
+    assert!(religious.production_first_open(&game));
+}
