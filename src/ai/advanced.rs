@@ -7170,10 +7170,6 @@ pub struct AdvancedAi {
     /// `outclassed-siege-stands-down`: by city tile, the first and the last
     /// turn of the field's current outclassed streak. Empty with the gene off.
     outclassed_sieges: BTreeMap<Pos, (u32, u32)>,
-    /// `nusantara-reads-the-coast`: an Indonesian seat's district site
-    /// pickers price Great Nusantara's Coast adjacency. See
-    /// `advanced/nusantara_reads_the_coast.rs`. Off by default.
-    nusantara_reads_the_coast: bool,
     /// `open-city-is-the-objective`: at war with a major for any reason, an
     /// open city our land melee in reach would take within a few turns is
     /// the campaign's objective and the war's front, no peace is offered or
@@ -10415,9 +10411,6 @@ mod launcher_war_every_lane;
 mod no_city_limit;
 /// `nuclear-goal-needs-a-launcher`: see `advanced/nuclear_launcher.rs`.
 mod nuclear_launcher;
-/// `nusantara-reads-the-coast`: Indonesia's district site pickers price the
-/// Coast. See `advanced/nusantara_reads_the_coast.rs`.
-mod nusantara_reads_the_coast;
 /// `nusantara-settles-the-shore`: Indonesia's site score prices the Coast.
 /// See `advanced/nusantara_settles_the_shore.rs`.
 mod nusantara_settles_the_shore;
@@ -15686,7 +15679,7 @@ impl AdvancedAi {
                     let adjacency_hint = unlocked_districts
                         .iter()
                         .map(|district| {
-                            self.yield_value(g.district_site_yields(district, pos), plan.strategy)
+                            self.yield_value(g.district_yields(district, pos), plan.strategy)
                         })
                         .fold(0.0, f64::max)
                         * 10.0;
@@ -17753,7 +17746,7 @@ impl AdvancedAi {
                 .max_by(|left, right| {
                     let site_yields = |item: &Item| match item {
                         Item::District { district, pos } => {
-                            g.district_site_yields(*district, *pos).total()
+                            g.district_yields(*district, *pos).total()
                         }
                         _ => 0.0,
                     };
@@ -18949,9 +18942,6 @@ impl AdvancedAi {
         // The danger veto saw the unmodified preview board in the old path.
         // Snapshot it before clearing the queue or reserving new district sites.
         let in_reach_of_war = self.hint_city_in_reach_of_war(&board, pid, city);
-        // `nusantara-reads-the-coast`: the hint plans on a fresh board, so it
-        // names its own planner, as `take_turn_inner` does.
-        preview.seat_nusantara_site_planner(&mut board, pid);
         let queue = &mut board.cities.get_mut(&city)?.queue;
         let incoming_settler =
             matches!(queue.first(), Some(Item::Unit { unit }) if unit == "settler");
@@ -23646,8 +23636,6 @@ impl AdvancedAi {
             // `player_decision_view` remain exact without calling
             // `g.board_written()`.
         }
-        // `nusantara-reads-the-coast`: see `Game::nusantara_site_planner`.
-        self.seat_nusantara_site_planner(g, pid);
         // See `defeated_majors` (`defeated-majors-leave-the-board`): before
         // any living-majors reading of this turn.
         self.retire_defeated_majors(g, pid);

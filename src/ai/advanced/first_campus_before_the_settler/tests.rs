@@ -190,9 +190,7 @@ fn the_exception_keeps_the_settler_without_its_conditions() {
                 quote(&mut g, other, &there, 6.0, 56.0);
                 assert!(ai.free_slot_campus_item(&g, 0, other, &plan).is_some());
                 let site = |item: &Item| match item {
-                    Item::District { district, pos } => {
-                        g.district_site_yields(*district, *pos).total()
-                    }
+                    Item::District { district, pos } => g.district_yields(*district, *pos).total(),
                     _ => unreachable!(),
                 };
                 assert!(site(&there) > site(&campus), "fixture: a better site");

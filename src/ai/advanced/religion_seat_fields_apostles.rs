@@ -579,7 +579,7 @@ impl AdvancedAi {
                     g.item_remaining_cost_for_city(pid, cid, &item)
                         / g.city_yields(cid).production.max(0.5)
                 });
-                let faith = g.district_site_yields(*district, *pos).faith;
+                let faith = g.district_yields(*district, *pos).faith;
                 let better =
                     best.as_ref()
                         .is_none_or(|(old_turns, old_faith, old_city, old_pos, _)| {
@@ -638,7 +638,7 @@ impl AdvancedAi {
                 if g.district_family(*district) != "holy_site" {
                     continue;
                 }
-                let faith = g.district_site_yields(*district, *pos).faith;
+                let faith = g.district_yields(*district, *pos).faith;
                 let better = best.as_ref().is_none_or(|(f, p, c, _)| {
                     faith
                         .total_cmp(f)

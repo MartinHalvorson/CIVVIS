@@ -428,6 +428,9 @@ class Pages(unittest.TestCase):
         )
         for _, _, _, name, desc, _, _ in tiles:
             self.assertGreater(len(desc.split()), 8, name)
+        # A kind of game is described once: Home says what General says.
+        said = dict(re.findall(r'<section class="[^"]*" id="([a-z-]+)".*?<p class="gen-sub">(.*?)</p>', PAGE, re.S))
+        self.assertEqual({tid[len("games-"):]: desc for _, tid, _, _, desc, _, _ in tiles}, said)
         # No "last 7 days" or trend numbers on Home, while keeping all 6 trend sparklines,
         # 6 time ranges, 6 YouTube video counts, and the 24 hr peak slots on self-play and
         # Firaxis Single Player Benchmarking alone, plus the final Thought exercises /
@@ -927,6 +930,17 @@ class Drawn(unittest.TestCase):
         self.assertLess(fr["box"]["right"], cv["box"]["left"])
         self.assertEqual(seen["page"][0], seen["page"][1])
         self.assertEqual(self.dev.console, [])
+
+    def test_home_s_totals_end_on_one_line_however_long(self):
+        self.opened("home", 1280, HOME_READ)
+        ends = self.dev.evaluate("""(() => {
+          const cells = [...document.querySelectorAll('.games-tile:not(.is-sub) .games-tile-value')].filter((cell) => cell.offsetWidth);
+          cells[1].textContent = '1,571,111';
+          const range = document.createRange();
+          return cells.map((cell) => { range.selectNodeContents(cell); return Math.round(range.getBoundingClientRect().right); });
+        })()""")
+        self.assertGreaterEqual(len(ends), 5)
+        self.assertLessEqual(max(ends) - min(ends), 1, ends)
 
     def test_home_thought_exercises_track_played_counts_and_doctor_strange_subsimulations(self):
         self.opened("home", 1280, HOME_READ)

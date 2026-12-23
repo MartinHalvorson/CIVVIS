@@ -243,6 +243,12 @@ def day(stamp: str) -> str:
     return stamp[5:10]
 
 
+def named_day(stamp: str) -> str:
+    """The same day inside a sentence, `Nov 22`, as the page's own dates read:
+    `met 12-15` stood beside a column that said Dec 22."""
+    return f"{'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(stamp[5:7]) - 1]} {int(stamp[8:10])}"
+
+
 def records(runs: list[dict], reading) -> list[dict]:
     """The runs of a followed ledger that set a record, oldest first, as
     readings (`reading` gives a run's seconds and its `from`): a run slower
@@ -1229,9 +1235,9 @@ def timeline(source: pathlib.Path) -> dict | None:
                 row["goal"] = f"goal {aim}, {times(base / stop['goal_seconds'])}"
                 met = passed(source, stop, taken)
                 if met:
-                    row["goal"] += f": met {day(met)}"
+                    row["goal"] += f": met {named_day(met)}"
             if times(base / first["seconds"]) != row["times"]:
-                row["was"] = f"{times(base / first['seconds'])} on {day(first['taken'])}"
+                row["was"] = f"{times(base / first['seconds'])} on {named_day(first['taken'])}"
             stops.append(row)
         goals = [
             {
@@ -1499,9 +1505,9 @@ def worked(source: pathlib.Path) -> dict | None:
                 row["goal"] = f"{clock(stop['goal_seconds'])}, {times(base / stop['goal_seconds'])}"
                 met = passed(source, stop, readings(source, stop))
                 if met:
-                    row["goal"] += f": met {day(met)}"
+                    row["goal"] += f": met {named_day(met)}"
             if times(base / first["seconds"]) != row["times"]:
-                row["was"] = f"{times(base / first['seconds'])} on {day(first['taken'])}"
+                row["was"] = f"{times(base / first['seconds'])} on {named_day(first['taken'])}"
             return row
 
         games = []
