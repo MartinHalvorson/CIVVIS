@@ -60,6 +60,8 @@ mod launch_spy_rescue;
 mod locked_art;
 #[path = "civvis_orders/luxury_market.rs"]
 mod luxury_market;
+#[path = "civvis_orders/luxury_second_round.rs"]
+mod luxury_second_round;
 #[path = "civvis_orders/spent_traders.rs"]
 mod spent_traders;
 #[path = "civvis_orders/trader_origin_coverage.rs"]
@@ -6362,6 +6364,14 @@ fn decide(
             {
                 note_bits.push(why.to_string());
             }
+        }
+    }
+    // `luxury-asks-twice-a-week`: a second Gold round three turns later.
+    if ai.luxury_asks_twice_a_week_enabled() {
+        match luxury_second_round::append(state, &mut orders) {
+            None => note_bits.push("luxury_second=1".to_string()),
+            Some("luxury_second_hold:cadence" | "luxury_second_hold:no_lift") => {}
+            Some(why) => note_bits.push(why.to_string()),
         }
     }
     // `great-works-never-wait`: the Culture seat sells no placed work. See

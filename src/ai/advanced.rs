@@ -6716,6 +6716,10 @@ pub struct AdvancedAi {
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
     // ---- append: l-o ------------------------------------------------
+    /// `luxury-asks-twice-a-week`: the live bridge sends a second Gold round
+    /// for a luxury three turns after the first. See
+    /// `bin/civvis_orders/luxury_second_round.rs`. Off by default.
+    luxury_asks_twice_a_week: bool,
     /// `friendship-asks-the-neutral`: the turn each Neutral rival was last
     /// asked, by seat. Empty with the gene off.
     neutral_friendships_asked: std::cell::RefCell<BTreeMap<usize, u32>>,
@@ -11677,6 +11681,11 @@ impl AdvancedAi {
     /// purchase (`append_favor_buy_order` in `civvis_orders`).
     pub fn favor_bought_before_congress_enabled(&self) -> bool {
         self.favor_bought_before_congress
+    }
+
+    /// Whether `luxury-asks-twice-a-week` is on; only the live bridge reads it.
+    pub fn luxury_asks_twice_a_week_enabled(&self) -> bool {
+        self.luxury_asks_twice_a_week
     }
 
     /// Whether `luxury-buy-asks` is on; the live bridge asks before it plans

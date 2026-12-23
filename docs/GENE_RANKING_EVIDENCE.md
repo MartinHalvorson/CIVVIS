@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `luxury-asks-twice-a-week` | off (unmeasured) | Opt-in gene `luxury-asks-twice-a-week`: a second Gold round for a luxury three turns after the first; see `bin/civvis_orders/luxury_second_round.rs`. | 1 \| 1 |
 | `statue-starts-the-day-it-can` | off (unmeasured) | Opt-in gene `statue-starts-the-day-it-can`: the Statue of Liberty is claimed the first turn a city can build it; see `advanced/statue_starts_the_day_it_can.rs`. | 1 \| 1 |
 
 ## Removed from the code

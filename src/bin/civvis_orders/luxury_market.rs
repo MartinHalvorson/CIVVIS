@@ -82,7 +82,7 @@ fn quiet(state: &StateSnapshot, orders: &[Order]) -> bool {
 }
 
 /// A rival that will hear an offer: at peace, with no fresh denouncement.
-fn listens(state: &StateSnapshot, rival: &StateRival) -> bool {
+pub(super) fn listens(state: &StateSnapshot, rival: &StateRival) -> bool {
     let recent = |turn: Option<i64>| {
         turn.is_some_and(|at| at >= 0 && i64::from(state.turn) - at < LUXURY_SWAP_DENOUNCE_TURNS)
     };

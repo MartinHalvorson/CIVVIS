@@ -22,5 +22,7 @@
     "    --json docs/gene_screens/fires/<tag>.json",
     "-- then DELETE the entry here, or the stale-waiver check fails."
   ],
-  "waivers": {}
+  "waivers": {
+    "luxury-asks-twice-a-week": "Live only: it adds a deal order inside the live bridge (`civvis_orders::luxury_second_round`), read from the host's Amenity and trade catalogue, which a native board never carries, so no simulator screen can make it diverge. Its unit tests show it firing."
+  }
 }

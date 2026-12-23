@@ -565,6 +565,10 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `luxury-asks-twice-a-week`: a second Gold round for a
+        /// luxury three turns after the first; see
+        /// `bin/civvis_orders/luxury_second_round.rs`.
+        luxury_asks_twice_a_week => enable_luxury_asks_twice_a_week, disable_luxury_asks_twice_a_week;
         /// Opt-in gene `medina-spares-the-lane-multipliers`; see
         /// `advanced/medina_quarter.rs`.
         medina_spares_the_lane_multipliers => enable_medina_spares_the_lane_multipliers, disable_medina_spares_the_lane_multipliers;

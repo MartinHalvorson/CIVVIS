@@ -4462,6 +4462,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // 203 six-player live games of 2026-12-11 to 12-23: a city an Amenity step
+    // short with a peaceful seller on 57 turns a game, 31 of them only waiting
+    // for the one ask turn in six; 3.0% of all yields lost to Amenities. Live
+    // only: the deal is the host's. Opt-in; see
+    // `bin/civvis_orders/luxury_second_round.rs`.
+    Gene { tag: "luxury-asks-twice-a-week", field: "luxury_asks_twice_a_week", kind: Kind::OptIn, enable: AdvancedAi::enable_luxury_asks_twice_a_week, disable: AdvancedAi::disable_luxury_asks_twice_a_week },
     // Native Deity Macedon 100029Z: model-priced horse/iron barter was
     // declined at51/55 and refused as barter_short at61. Ask the host for
     // its cash price for one quoted land upgrade, keeping the upgrade bill.
