@@ -680,6 +680,9 @@
   .elo-leader { stroke: var(--border-strong); stroke-width: 1; }
   .elo-cross { stroke: var(--muted); stroke-width: 1; shape-rendering: crispEdges; }
   .elo-dot { stroke: var(--panel); stroke-width: 2; }
+  /* A rating that is a floor: an arrow up from it, in its line's colour. */
+  .elo-floor { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+  .elo-floor[data-dim] { opacity: 0.25; }
   .elo-tip {
     position: absolute; z-index: 10; min-width: 200px; max-width: 300px; padding: 8px 11px 7px;
     border: 1px solid var(--border-strong); border-radius: 8px; background: #0e141d;
@@ -870,6 +873,7 @@
         <h2 class="rank-title" id="elo-over-time-title">Elo over time</h2>
         <p class="rank-sub" id="elo-over-time-sub" title="Hover to preview or click any name to pin its line.">CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI.</p>
         <p class="elo-say" id="elo-over-time-say" hidden></p>
+        <p class="rank-sub" id="elo-over-time-floor" hidden></p>
         <div class="elo-controls">
           <div class="res-seg" id="elo-board" role="group" aria-label="Board setup" hidden>
             <button type="button" data-board="6p" aria-pressed="true">6P Continents</button>
@@ -1035,9 +1039,11 @@
       say.hidden = !ours || !theirs || !!newest(theirs).bound;
       if (!say.hidden) {
         const over = (rating) => Math.round(rating) - Math.round(newest(theirs).elo);
-        const stands = (gap) => (gap ? count(Math.abs(gap)) + (gap > 0 ? " above" : " below") : "level with");
+        // A rating that is a floor is at least so far above, or at most so far below.
+        const stands = (gap, bound) => (bound === "lower" ? (gap < 0 ? "at most " : "at least ") : bound === "upper" ? (gap > 0 ? "at most " : "at least ") : "")
+          + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above" : " below") : "level with");
         const met = ((firaxis && firaxis.agents) || []).find((a) => a.id === ours.key), real = met && met.now && !met.now.bound ? met.now : null;
-        const claim = ours.name + " is " + stands(over(newest(ours).elo)) + " " + theirs.short + " by self-play";
+        const claim = ours.name + " is " + stands(over(newest(ours).elo), newest(ours).bound) + " " + theirs.short + " by self-play";
         if (real) {
           const gap = over(real.elo), margin = Math.round(Number(real.margin) || 0);
           say.append(el("b", "", claim + " and " + stands(gap) + " it" + " in Civilization VI itself."),
@@ -1045,6 +1051,15 @@
         } else {
           say.append(el("b", "", claim + "."), " It has too few games in Civilization VI to be placed there.");
         }
+      }
+      // Where Lv 4 Prince, which sets the scale, won no table of a fit, every
+      // winner's rating in it is a floor: a step down to one is no fall.
+      const rated = lines.filter((l) => l.agent), floors = document.getElementById("elo-over-time-floor");
+      floors.hidden = !rated.length || rated.some((l) => newest(l).bound !== "lower");
+      if (!floors.hidden) {
+        let since = Infinity;
+        for (const p of rated[0].points.slice().reverse()) { if (p.bound !== "lower") break; since = p.t; }
+        floors.textContent = "↑ The solid lines are floors (“at least”) since " + day(new Date(since).toISOString()) + ": Lv 4 Prince, which sets the scale, has not won a table.";
       }
       document.getElementById("elo-over-time-fine").hidden = !lines.length;
       for (const button of document.querySelectorAll("#elo-board button")) button.setAttribute("aria-pressed", String(button.dataset.board === board));
@@ -1056,7 +1071,10 @@
       }
       const all = lines.flatMap((l) => l.points);
       const t0 = Math.min(...all.map((p) => p.t));
-      const t1 = Math.max(...all.map((p) => p.t));
+      // The newest fit holds past its day, and has a twentieth of the plot to
+      // be seen on: ending at it, the six new ratings were one upright line.
+      const latest = Math.max(...all.map((p) => p.t));
+      const t1 = latest + (latest - t0) / 20;
       const times = [...new Set(all.map((p) => p.t))].sort((a, b) => a - b);
       // An agent's rating holds from its fit to the next one, and the
       // newest holds to the right edge.
@@ -1087,7 +1105,7 @@
         const active = focus || pinned;
         for (const line of lines) {
           const off = active && active !== line.key;
-          for (const node of [line.path, line.band, line.label, line.legend]) if (node) node.toggleAttribute("data-dim", !!off);
+          for (const node of [line.path, line.band, line.label, line.floor, line.legend]) if (node) node.toggleAttribute("data-dim", !!off);
           if (line.legend) line.legend.setAttribute("aria-pressed", String(pinned === line.key));
         }
       };
@@ -1133,7 +1151,7 @@
           const every = span <= 8 ? 1 : span <= 20 ? 2 : span <= 45 ? 7 : 14;
           const first = Math.ceil(t0 / dayMs) * dayMs;
           let last = -Infinity;
-          for (let t = first; t <= t1; t += every * dayMs) {
+          for (let t = first; t <= latest; t += every * dayMs) {
             if (x(t) - last < 46) continue;
             last = x(t);
             const tick = svg("text", { class: "elo-tick", x: x(t), y: m.top + h + 18, "text-anchor": "middle" });
@@ -1185,6 +1203,12 @@
           if (line.dash) path.setAttribute("stroke-dasharray", line.dash);
           root.append(path);
           line.path = path;
+          line.floor = null;
+          if (line.step && tail.bound === "lower") {
+            const fx = x(t1) - 4, fy = y(tail.elo);
+            line.floor = svg("path", { class: "elo-floor", d: "M" + fx + "," + fy + "v-9m-3,3l3,-3l3,3", stroke: line.colour });
+            root.append(line.floor);
+          }
           if (line.points.length === 1 && !line.step) {
             root.append(svg("circle", { cx: x(tail.t), cy: y(tail.elo), r: 4, fill: line.colour, class: "elo-dot" }));
           }
@@ -1237,7 +1261,7 @@
         const move = (event) => {
           const box = root.getBoundingClientRect();
           const px = Math.min(Math.max(event.clientX - box.left, m.left), m.left + w);
-          const t = t1 === t0 ? t0 : t0 + (px - m.left) / w * (t1 - t0);
+          const t = t1 === t0 ? t0 : Math.min(latest, t0 + (px - m.left) / w * (t1 - t0));
           inspectAt(t, px);
         };
         hit.addEventListener("pointermove", move);
@@ -1516,10 +1540,14 @@
       : r.kind !== "level" ? "plays with no bonus"
       : !r.cheating ? "Civilization VI hands its own AI no bonus at this level"
       : r.cheating + (r.cheating === 1 ? " step" : " steps") + " of the bonuses Civilization VI hands its own AI");
+    // Every winner's figure is a floor in a self-play fit where Prince, the
+    // scale's anchor, won no table (docs/ELO.md, "Bounds").
+    const floored = (side, x) => side === "self" && x.bound === "lower" && x.wins < x.games;
     const said = (r, side, column) => {
       const x = r.at[side][column[0]];
       if (!x) return "";
-      const interval = x.margin ? "; 95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) : "";
+      const interval = floored(side, x) ? "; Lv 4 Prince won none, so at least this"
+        : x.margin ? "; 95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) : "";
       const fourPlayer = controlStandsIn(column[0]) ? " (read against the four-player fit)" : "";
       const record = (levels) => (levels.length ? " (" + levels.map(([n, games, wins]) => "Lv " + n + ": " + wins + " of " + games).join(", ") + ")" : "");
       const what = x.stand
@@ -1759,6 +1787,8 @@
         + (unlisted.length ? " Left out: " + listed(unlisted) + ", in the simulator alone." : "")],
       ["Scale of Cheating", "A star is one step of the bonuses Civilization VI gives its own AI over Prince. " + UNAIDED],
       ["±", "The 95% margin of error, white where it is over " + UNSURE + ": a figure still uncertain."],
+      [...entries.values()].some((r) => Object.values(r.at.self).some((x) => floored("self", x)))
+        && ["≥ in self-play", "At least this: Lv 4 Prince, the scale’s anchor, won no table there. Two such figures can still be compared."],
     ].filter(Boolean)) how.append(el("dt", "", term), el("dd", "", said));
     table.hidden = false;
     const card = table.closest("section");
