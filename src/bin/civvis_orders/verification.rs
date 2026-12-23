@@ -836,9 +836,14 @@ pub(super) fn settle_pending_orders_with_moves(
         .iter()
         .flat_map(|frame| &frame.orders)
         .any(|order| order.kind == "levy");
-    let (evidence, states, arrivals) =
-        ledger_evidence_and_states(events, &turns, verifying_builder_repairs, verifying_levies);
+    let needs = ReceiptNeeds {
+        repairs: verifying_builder_repairs,
+        levies: verifying_levies,
+        detours: native_settler_detour::needs_quotes(&answered, after),
+    };
+    let (evidence, states, arrivals) = ledger_evidence_and_states(events, &turns, needs);
     let mut rows = Vec::new();
+    refusals.settler_detour.observe(&answered, after, &evidence);
     let mut move_readbacks = host_move_refusal::Readbacks::new();
     let mut same_turn_orders: std::collections::BTreeMap<u32, Vec<IssuedOrder>> =
         Default::default();
