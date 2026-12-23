@@ -10,6 +10,7 @@
 use crate::game::{City, Game, Item};
 use crate::name::Name;
 use crate::rules::{BuildingSpec, Yields};
+use crate::shared_sort::SharedSort;
 use crate::Pos;
 
 /// How far a Factory's Production and a plant's power carry.
@@ -156,7 +157,7 @@ pub(super) fn builder_jobs(g: &Game, pid: usize) -> Vec<f64> {
         })
         .filter(|gain| *gain > 0.0)
         .collect();
-    jobs.sort_by(|a, b| b.total_cmp(a));
+    jobs.sort_by_shared(|a, b| b.total_cmp(a));
     jobs
 }
 
