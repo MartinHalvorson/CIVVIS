@@ -2417,7 +2417,6 @@ smoothed as a whole or in parts.
 Painting only the quarters of a face that show, to do less of it, was tried
 first and was no faster: what a face costs goes by its tiles. A border's cost is
 its three strokes; round ends and joins are a tenth of it.
-||||||| b40e520a95
 
 ## The swapped chart is drawn by the graphics processor (2026-12-23)
 
