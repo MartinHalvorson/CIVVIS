@@ -361,6 +361,20 @@ relaunch_ladder() {
   fi
 }
 
+# Every game waits at a locked screen and only a person can open it. The games
+# were turned on at 2026-12-17 19:22Z with the screen locked and played nothing
+# for 42 hours, because nothing here said so.
+locked_report() {
+  ioreg -n Root -d1 2>/dev/null | grep -q 'CGSSessionScreenIsLocked"=Yes' || return 0
+  say "  ⛔ SCREEN LOCKED: no game starts until somebody unlocks this Mac"
+}
+
+# What the games compare (docs/LIVE_SCREEN.md), or loudly that they do not.
+screen_report() {
+  python3 "$REPO/tools/live_screen.py" check 2>/dev/null | sed 's/^/  live screen: /'
+  return 0
+}
+
 terminal_starter_configured() {
   [[ -n ${CIVVIS_TERMINAL_STARTER:-} || -e "$TERMINAL_STARTER" || -L "$TERMINAL_STARTER" ]]
 }
@@ -435,6 +449,8 @@ on)
     fi
     say "  spectator: KeepAlive brings it back within ~60s"
   fi
+  screen_report
+  locked_report
   say ""
   say "watch it:  tail -f ~/Library/Logs/civvis-ladder.log"
   say "retire one game: civvis-games retire"
@@ -544,6 +560,8 @@ status)
   else
     say "switch:    ON — no operator halt"
   fi
+  screen_report
+  locked_report
   # A host fault holds the ladder whatever the switch says (civ6_control/host_health.py).
   if host_fault=$(python3 "$REPO/tools/civ6_control/host_health.py" --show 2>/dev/null); then
     say "host:      NEEDS AN OPERATOR — ${host_fault}"

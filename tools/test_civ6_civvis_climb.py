@@ -3745,14 +3745,34 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         import genes
         production = next(row.tag for row in genes.genes() if row.production)
         host_only = next(row.tag for row in genes.genes() if row.host_only)
-        self.assertIsNone(climb.screen_refusal(self._play_args()))
-        self.assertIsNone(climb.screen_refusal(self._play_args(screen_gene=host_only)))
-        self.assertIn("cannot be screened", climb.screen_refusal(
-            self._play_args(screen_gene=production)))
-        self.assertIn("unknown tag", climb.screen_refusal(
-            self._play_args(screen_gene="no-such-gene")))
-        self.assertIn("batch's own arm", climb.screen_refusal(
-            self._play_args(screen_gene=host_only, without=[host_only])))
+        self.assertEqual(climb.screen_deal(self._play_args()), ([], {}))
+        self.assertEqual(climb.screen_deal(self._play_args(screen_gene=host_only)), ([host_only], {}))
+        for why, words in (("cannot be screened", {"screen_gene": production}),
+                           ("unknown tag", {"screen_gene": "no-such-gene"}),
+                           ("batch's own arm", {"screen_gene": host_only, "without": [host_only]}),
+                           ("batch's own arm", {"screen_gene": host_only, "with_": [host_only]})):
+            dealt, idle = climb.screen_deal(self._play_args(**words))
+            self.assertEqual(dealt, [], why)
+            self.assertIn(why, idle[words["screen_gene"]])
+
+    def test_every_rule_of_a_screen_has_its_own_coin_and_one_word_each(self):
+        """Several rules share a game: each arm is that rule's own hash of the
+        tag, so any two split their games into four about equal cells."""
+        import live_screen
+        rules = list(live_screen.menu())[:3]
+        args = self._play_args(screen_gene=",".join(rules), difficulty="DIFFICULTY_KING",
+                               screen_idle={"d-rule": "it is on this host's force list"})
+        cells = {}
+        for n in range(400):
+            tag = f"civvis-20260901T{n:06d}Z"
+            cmd = climb.play_command(args, tag, Path("db"), Path("bin"))
+            arms = live_screen.arms_of(cmd[cmd.index("--screen-gene") + 1], cmd[cmd.index("--screen-arm") + 1])
+            self.assertEqual(arms, {rule: climb.screen_arm(tag, rule, "DIFFICULTY_KING", args.victory)
+                                    for rule in rules}, "the arm one rule alone would be dealt")
+            self.assertEqual(cmd[cmd.index("--screen-idle") + 1], "d-rule=it is on this host's force list")
+            cells[tuple(arms.values())] = cells.get(tuple(arms.values()), 0) + 1
+        self.assertEqual(len(cells), 8)
+        self.assertGreater(min(cells.values()), 25, cells)
 
     def test_play_command_preserves_leader_in_new_and_resumed_games(self):
         for requested in (None, "LEADER_PERICLES", "LEADER_TRAJAN"):
