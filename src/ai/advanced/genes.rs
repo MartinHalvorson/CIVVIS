@@ -3491,7 +3491,8 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "tribute-buys-the-friendship", field: "tribute_buys_the_friendship", kind: Kind::OptIn, enable: AdvancedAi::enable_tribute_buys_the_friendship, disable: AdvancedAi::disable_tribute_buys_the_friendship },
     // `plaza-serves-the-scientist-3`: version 3 of `plaza-serves-the-scientist`
     // (carrying 1 and 2). The Science seat's Government Plaza district claims
-    // the capital's queue once its Campus stands. See
+    // the capital's queue once its Campus stands; a Diplomatic seat's too, with
+    // the Foreign Ministry as its second tier. See
     // `advanced/plaza_serves_the_scientist_2.rs`.
     Gene { tag: "plaza-serves-the-scientist-3", field: "plaza_serves_the_scientist_3", kind: Kind::OptIn, enable: AdvancedAi::enable_plaza_serves_the_scientist_3, disable: AdvancedAi::disable_plaza_serves_the_scientist_3 },
     // `sea-scout-claims-the-queue-2`: version 2 of `sea-scout-claims-the-queue`
