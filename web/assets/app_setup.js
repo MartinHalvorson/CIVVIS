@@ -4026,7 +4026,7 @@ const FLAT_SHEET_PAD = 64, FLAT_SHEET_STRETCH = 1.1, FLAT_SHEET_WORTH_MS = 5;
 // `moving` is null outside the animation loop, and inside it whether the camera is.
 const flatGround = {
   moving: null, picture: null, veil: null, drawn: null, state: null, view: "",
-  x: 0, y: 0, scale: 1, pad: 0, cost: 0, shown: false, last: null, now: null,
+  x: 0, y: 0, scale: 1, pad: 0, cost: 0, shown: false, served: 0, last: null, now: null,
 };
 function drawAnimationFrame(cameraMoving) {
   const began = performance.now();
@@ -4050,11 +4050,16 @@ function flatGroundFor(now0) {
   return drawn;
 }
 function heldFlatGround(now0) {
-  const {moving} = flatGround;
+  const {moving, served} = flatGround;
   const walking = anim.moves.size > 0 || anim.slotMoves.size > 0;
-  if (moving !== null && flatSheetServes()) { flatGround.shown = true; return showFlatSheet("picture"); }
-  flatGround.drawn = null;
-  if (moving === null && !walking) return null;
+  if (moving !== null && flatSheetServes()) {
+    flatGround.shown = true; flatGround.served++;
+    return showFlatSheet("picture");
+  }
+  flatGround.drawn = null; flatGround.served = 0;
+  // A turn is painted on a sheet for the walk that follows it. Where turns come
+  // so fast that nobody saw the last walk, the sheet would be thrown away.
+  if (moving === null && !(walking && served)) return null;
   if (flatGround.cost < FLAT_SHEET_WORTH_MS || (moving && !flatSheetWouldLast())) return null;
   // Fallout breathes, so ground that carries some is painted every time.
   if (state.map.tiles.some(tile => tile.fallout_until && falloutStrength(tile))) return null;

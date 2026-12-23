@@ -2996,8 +2996,11 @@ const count = (name, go) => { const was = {...paints}; shown.length = painted.le
 const frames = (n, step) => { for (let i = 0; i < n; i++) { clock += 16; if (step) step(); drawAnimationFrame(!!step); } };
 // A page with nothing walking makes no sheet.
 count("still", draw); out.sheetsWhenStill = made;
-// The turn's own paint is kept, so its walk paints no ground at all.
-anim.moves.set(1, {}); count("turn", draw); out.painted = painted.slice();
+// Turns that come too fast for a walk to be seen make no sheet either.
+anim.moves.set(1, {}); count("fast", () => { draw(); draw(); }); out.sheetsWhenFast = made;
+count("firstWalk", () => frames(10));
+// Once a walk has been seen the turn's own paint is kept, and its walk paints no ground at all.
+count("turn", draw); out.painted = painted.slice();
 count("walk", () => frames(10)); out.order = shown.slice(0, 2); out.settles = gpuNeedsSettledPaint; out.cost = drawCost;
 out.restored = [cx === cv.getContext("2d"), MAPW, MAPH];
 // What a caller asks for is painted from the state, and the walk goes on from it.
@@ -3020,6 +3023,8 @@ draw(); draw(); out.held = !!flatGround.picture; globe = true; frames(1); out.he
 console.log(JSON.stringify(out));
 """)
         self.assertEqual((out["still"], out["sheetsWhenStill"]), ([1, 1], 0))
+        self.assertEqual((out["fast"], out["sheetsWhenFast"]), ([2, 2], 0))
+        self.assertEqual(out["firstWalk"], [1, 10])
         self.assertEqual(out["turn"], [1, 1])
         # Both sheets are wider than the view on every side.
         self.assertEqual(out["painted"], [["ground", "sheet1", 1028, 528], ["veil", "sheet2", 1028, 528]])

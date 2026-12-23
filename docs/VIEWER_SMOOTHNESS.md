@@ -2001,6 +2001,8 @@ sheet, clear where there is no fog. A frame is then about 10 ms.
 - Only the animation loop is shown a sheet painted earlier. Every other `draw`
   paints from the state, so a new turn, a lens, a switch or art that has just
   arrived needs no list of what makes a sheet stale.
+- A turn is painted on a sheet for the walk that follows it only if the last
+  sheet was used: a watched game that plays faster than it paints has no walks.
 - The page is painted whole, as before, where the ground takes under 5 ms, where
   the camera is too quick for a sheet to be used three or four times, where a
   world that comes round has its seam in the view, and where fallout breathes.
