@@ -973,7 +973,7 @@ rivals short of Oil or Coal.
 ## A rival's Oligarchic Legacy (2026-12-23)
 
 "+4 Combat Strength from Oligarchy" was the commonest bonus missing on a rival
-defender in 60 logged games, and never on an Oligarchy's own unit. A government
+defender in 60 logged games, where the rival had another government. Each
 leaves a policy card behind (`POLICY_GOV_OLIGARCHY`), so a Communist, a Fascist
 or a Monarch can hold the +4. The host does not show a rival's cards.
 
