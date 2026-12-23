@@ -13,7 +13,6 @@ import xml.etree.ElementTree as ET
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -106,11 +105,9 @@ class TheReading(unittest.TestCase):
         self.assertGreater(outside, 0)
 
     def test_a_lever_added_later_reads_only_its_own_games(self) -> None:
-        # The older build's games hold no `m`; they still tell about the rest.
+        # `m` did nothing in an earlier build; its games still tell about the rest.
         def old(index):
-            deal = screen.deal
-            with patch.object(screen, "deal", lambda i: {s: h.replace("m", "") for s, h in deal(i).items()}):
-                return game(index, {"c": 1.5}, build=levers.FEWER[0])
+            return game(index, {"c": 1.5}, build=next(iter(levers.EARLIER)))
 
         early = [old(i) for i in range(8)]
         alone = screen.report(early)["marks"]["science t100"]["levers"]

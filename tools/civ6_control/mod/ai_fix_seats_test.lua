@@ -72,19 +72,27 @@ local script = template:gsub("{letters}", "abc"):gsub("{stamp}", "abc123"):gsub(
 local function event() local fns = {}
 	return { Add = function(f) fns[#fns + 1] = f end, call = function(...) return fns[1](...) end } end
 local function screen(dealt, info, techs, nodes)
-	local saved = {}
-	local env = setmetatable({ cfg = { AiFixSeats = "", AiFixLevers = dealt }, ExposedMembers = {},
-		GameEvents = { CivvisTrialLever = event(), PlayerTurnStartComplete = event() }, GameInfo = info,
-		Game = { GetTechs = function() return { GetActiveTechNodes = function() return nodes end } end },
-		Players = setmetatable({}, { __index = function(_, id) return {
-			IsMajor = function() return id < 20 end, GetTechs = function() return techs and techs[id] end,
-			GetProperty = function(_, key) return (saved[id] or {})[key] end,
-			SetProperty = function(_, key, value) saved[id] = saved[id] or {}; saved[id][key] = value end } end }) },
-		{ __index = _G })
-	for _, text in ipairs({ publish, script }) do
-		local run = assert(loadstring(text)); setfenv(run, env); run()
+	local saved, exposed = {}, {}
+	local events = { CivvisTrialLever = event(), PlayerTurnStartComplete = event() }
+	local function context(text, calls, extra)
+		local env = { cfg = { AiFixSeats = "", AiFixLevers = dealt }, ExposedMembers = exposed, GameEvents = events,
+			GameInfo = info, Players = setmetatable({}, { __index = function(_, id) return {
+				IsMajor = function() return id < 20 end,
+				-- Each context has only its own calls, as in the game.
+				GetTechs = function() local out = {}
+					for _, name in ipairs(calls) do
+						out[name] = function(_, ...) return techs[id][name](techs[id], ...) end
+					end
+					return techs and techs[id] and out end,
+				GetProperty = function(_, key) return (saved[id] or {})[key] end,
+				SetProperty = function(_, key, value) saved[id] = saved[id] or {}; saved[id][key] = value end } end }) }
+		for key, value in pairs(extra or {}) do env[key] = value end
+		local run = assert(loadstring(text)); setfenv(run, setmetatable(env, { __index = _G })); run()
+		return env
 	end
-	return env, saved
+	context(publish, { "IsTechRevealed", "CanResearch" },
+		{ Game = { GetTechs = function() return { GetActiveTechNodes = function() return nodes end } end } })
+	return context(script, { "HasTech", "GetResearchingTech", "SetResearchingTech" }), saved
 end
 local env, saved = screen(";1=ac;2=;11=b;")
 assert(env.ExposedMembers.CivvisAiFixOnly == ",,", "the published copy sits out a lever screen")
@@ -157,5 +165,7 @@ turn(7); assert(seats[7].now == -1, "a cheap next step is the AI's own")
 turn(8); assert(seats[8].now == CYBER, "what the game hides from the seat is not used")
 turn(9); assert(seats[9].now == LASERS, "past the last launch it is left alone")
 assert(turn(10):find("^error"), "a call the game does not have is said, not thrown")
+env.ExposedMembers.CivvisTech = nil
+assert(turn(4):find("^error") and seats[4].now == FLIGHT, "no answer from the game, no order")
 
 print("AI fix seat checks passed")

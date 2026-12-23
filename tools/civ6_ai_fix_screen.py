@@ -184,9 +184,11 @@ def wins(games: list[dict], letter: str) -> dict:
 
 def report(games: list[dict], build: str | None = None) -> dict:
     """Every lever of one build. Other builds had other doses: they are named, not pooled."""
-    builds = (build,) if build else (levers.stamp(), *levers.FEWER)
-    build = builds[0]
-    good = [g for g in games if not g["problem"] and g["build"] in builds]
+    idle = {} if build else levers.EARLIER
+    build = build or levers.stamp()
+    games = [{**g, "held": {seat: "".join(c for c in letters if c not in idle.get(g["build"], ""))
+                            for seat, letters in g["held"].items()}} for g in games]
+    good = [g for g in games if not g["problem"] and g["build"] in {build, *idle}]
     marks = {}
     for turn in MARKS:
         for metric in METRICS:

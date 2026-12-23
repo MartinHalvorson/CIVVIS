@@ -54,9 +54,9 @@ LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
         "Yields": {"YIELD_FAITH": -50}, "PseudoYields": {"PSEUDOYIELD_GPP_PROPHET": -100}}),
     "m": ("research what a launch needs", {}),
 }
-#: Builds with the same doses and fewer levers: their games are read with this
-#: build's, as games in which nobody held what they did not have yet.
-FEWER = ("58d739aacacb",)
+#: Earlier builds with the same doses, and the levers that did nothing in them:
+#: their games are read with this build's, as if nobody had held those.
+EARLIER = {"58d739aacacb": "m", "c38204766ee5": "m"}
 LETTERS = "".join(LEVERS)
 
 
@@ -122,13 +122,12 @@ local function launchPath()
     path = found
     return path
 end
-local function futurePath(techs)
-    local nodes, found = {{}}, {{}}
-    for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do nodes[node.TechType] = node end
+local function futurePath(id, techs)
+    local needs, found = ExposedMembers.CivvisTechNeeds(), {{}}
     local function need(index)
-        if found[index] or techs:HasTech(index) or not techs:IsTechRevealed(index) then return end
+        if found[index] or techs:HasTech(index) or not ExposedMembers.CivvisTech(id, index) then return end
         found[index] = GameInfo.Technologies[index]
-        for _, prereq in ipairs(nodes[index] and nodes[index].PrereqTechTypes or {{}}) do need(prereq) end
+        for _, prereq in ipairs(needs[index] or {{}}) do need(prereq) end
     end
     for _, name in ipairs({{"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}}) do
         local info = GameInfo.Technologies[name]
@@ -146,11 +145,11 @@ local function research(id, player)
     end
     player:SetProperty("CivvisTrialPath", have)
     if not held(id):find("m", 1, true) then return end
-    if not missing then needed = futurePath(techs) end
+    if not missing then needed = futurePath(id, techs) end
     -- Only what the game itself lets this seat research now.
     local best
     for index, info in pairs(needed) do
-        if not techs:HasTech(index) and techs:IsTechRevealed(index) and techs:CanResearch(index)
+        if not techs:HasTech(index) and select(2, ExposedMembers.CivvisTech(id, index))
             and (not best or info.Cost < best.Cost or info.Cost == best.Cost and index < best.Index) then
             best = info
         end
