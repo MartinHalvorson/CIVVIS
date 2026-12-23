@@ -67,15 +67,24 @@ rustup target list --installed | grep -qx wasm32-unknown-unknown \
   || rustup target add wasm32-unknown-unknown
 
 source_tree="$repo_root"
-scratch=""
+scratch="$(mktemp -d)"
+engine_pid=""
+clean_up() {
+  # The engine's process group (below), when the script stops before it: a
+  # compiler left behind runs on for minutes.
+  if [ -n "$engine_pid" ]; then
+    kill -- "-$engine_pid" 2>/dev/null || true
+    wait "$engine_pid" 2>/dev/null || true
+  fi
+  [ ! -e "$scratch/src" ] || git -C "$repo_root" worktree remove --force "$scratch/src" >/dev/null 2>&1 || true
+  rm -rf "$scratch"
+}
+trap clean_up EXIT
 if [ -n "$commit_ref" ]; then
   # A published build names one revision and is built from exactly it, not
   # from whatever happened to be in the tree at the time.
-  scratch="$(mktemp -d)"
-  trap 'rm -rf "$scratch"' EXIT
   git -C "$repo_root" worktree add --detach "$scratch/src" "$commit_ref" >/dev/null
   source_tree="$scratch/src"
-  trap 'git -C "$repo_root" worktree remove --force "$scratch/src" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
 fi
 
 commit="$(git -C "$source_tree" rev-parse HEAD)"
@@ -102,10 +111,6 @@ engine_tree="$source_tree"
 if [ "${CIVVIS_PRUNE_GENES:-1}" != 0 ] && ! command -v rsync >/dev/null; then
   echo "   rsync is not installed; building the engine with every gene"
 elif [ "${CIVVIS_PRUNE_GENES:-1}" != 0 ]; then
-  if [ -z "$scratch" ]; then
-    scratch="$(mktemp -d)"
-    trap 'rm -rf "$scratch"' EXIT
-  fi
   if [ "$source_tree" = "$repo_root" ]; then
     # A pinned revision is already a throwaway worktree; the working tree is
     # copied, uncommitted edits included, with the build cache kept shared.
@@ -157,6 +162,18 @@ if [ "$inline_scale" != 1 ]; then
   done
 fi
 
+rm -rf "$out"
+mkdir -p "$out"
+
+# The engine is made beside the pages. Compiling it is one core's work for
+# minutes and shrinking it half a minute more, and no page reads it, so until
+# 2026-12-23 filling the pages was half a minute added to each lane with the
+# machine idle before it. Everything from here to the `&` runs apart, its lines
+# mixed with the pages' in the log, and what comes after the pages waits for
+# it ("the engine is made" below). `set -m` gives it a process group of its
+# own, so that a publish that stops can stop the compiler too.
+set -m
+{
 echo "==> building the engine for wasm32 from $short (inline cost scale $inline_scale)"
 engine_build=(cargo rustc --lib
   --target wasm32-unknown-unknown --release --crate-type cdylib
@@ -181,9 +198,6 @@ else
   )
 fi
 [ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }
-
-rm -rf "$out"
-mkdir -p "$out"
 
 if command -v wasm-opt >/dev/null; then
   echo "==> shrinking the module"
@@ -239,22 +253,9 @@ if [ -f "$size_tool" ]; then
   fi
 fi
 
-# The engine's brotli copy, started now and taken up with the others below.
-# Nothing after this line changes the engine, and at the slowest setting it is
-# one core's work for 47 s of the publish (2026-12-22), where every other file
-# of the viewer together is a second or two. Started last, as it was until
-# then, that was a wait at the end of each lane with the other cores idle.
-# Now the pages are filled and the openings baked beside it. Written outside
-# the lane until it is whole.
-engine_br_pid=""
-if command -v brotli >/dev/null; then
-  if [ -z "$scratch" ]; then
-    scratch="$(mktemp -d)"
-    trap 'rm -rf "$scratch"' EXIT
-  fi
-  brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm" > "$scratch/engine-br.log" 2>&1 &
-  engine_br_pid=$!
-fi
+} &
+engine_pid=$!
+set +m
 
 echo "==> assembling the pages"
 # The viewer's two scripts of its own are the lane's like the rest of it: the
@@ -372,11 +373,6 @@ if [ "$commit" != "$(git -C "$repo_root" rev-parse HEAD)" ]; then pinned_elsewhe
 # after it: a failure there costs its page the figures (the slot stays
 # `null`, which every page reads as "no record"), never the deployment,
 # which would hold /test back too.
-fill_cache=""
-if [ -z "$scratch" ]; then
-  scratch="$(mktemp -d)"
-  trap 'rm -rf "$scratch"' EXIT
-fi
 fill_cache="$scratch/fill-cache"
 mkdir -p "$fill_cache"
 
@@ -630,6 +626,24 @@ fi
 if [ "${#without[@]}" -gt 0 ]; then
   echo "   $short does not have every page, and its lane is published without: ${without[*]}"
 fi
+# The pages are filled: the engine is made, or this waits until it is. What
+# comes after reads it.
+wait "$engine_pid" || { engine_pid=""; echo "the engine could not be made" >&2; exit 1; }
+engine_pid=""
+
+# The engine's brotli copy, started now and taken up with the others below.
+# Nothing after this line changes the engine, and at the slowest setting it is
+# one core's work for 47 s of the publish (2026-12-22), where every other file
+# of the viewer together is a second or two. Started last, as it was until
+# then, that was a wait at the end of each lane with the other cores idle.
+# Now the viewer is assembled and the openings baked beside it. Written
+# outside the lane until it is whole.
+engine_br_pid=""
+if command -v brotli >/dev/null; then
+  brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm" > "$scratch/engine-br.log" 2>&1 &
+  engine_br_pid=$!
+fi
+
 # The gate travels *inside* the deployed directory. See beta/_worker.js for
 # why this is not a `functions/` directory. These two are the serving shell
 # and the one part of a deployment that is not a lane's: a deployment has a

@@ -113,6 +113,21 @@ function fullTileIndex(tiles) {
   return index;
 }
 
+// The same tiles by row and column. A tile outside the world's own rows and
+// columns, or a sheet that folds, has no cell: those are looked up by key.
+function tilesByCell() {
+  const tiles = indexedTiles, map = state?.map, grid = {tiles, map, width: map?.width, height: map?.height, cells: null};
+  if (!tiles || !map || MOBIUS_H || !(grid.width > 0 && grid.height > 0)) return grid;
+  const cells = new Array(grid.width * grid.height).fill(undefined);
+  for (const tile of tiles) {
+    const row = tile.pos[1], col = tile.pos[0] + Math.floor(row / 2);
+    if (!(row >= 0 && row < grid.height && col >= 0 && col < grid.width)) return grid;
+    cells[row * grid.width + col] = tile;
+  }
+  grid.cells = cells;
+  return grid;
+}
+
 function territoryChanges(before, tiles, now) {
   const seized = [];
   const lined = tilesBefore(before, tiles);
@@ -1392,6 +1407,11 @@ layout(location=0) in vec2 aCorner;
 layout(location=1) in vec4 aRect;
 layout(location=2) in vec4 aUv;
 layout(location=3) in vec4 aColor;
+// The tile this is cut to, two corners each: all the same where it is not cut,
+// as they are for a batch that has none (quadVao leaves them unread).
+layout(location=4) in vec4 aCutA;
+layout(location=5) in vec4 aCutB;
+layout(location=6) in vec4 aCutC;
 uniform vec2 uViewport;
 uniform float uMapH;
 uniform float uDpr;
@@ -1400,7 +1420,13 @@ out vec4 vColor;
 out vec2 vAt;
 flat out vec4 vBox;
 flat out float vTextured;
+flat out float vCut;
+flat out vec4 vCutA;
+flat out vec4 vCutB;
+flat out vec4 vCutC;
 void main() {
+  vCut = aCutA != aCutB ? 1.0 : 0.0;
+  vCutA = aCutA * uDpr; vCutB = aCutB * uDpr; vCutC = aCutC * uDpr;
   vTextured = aUv.z >= 0.0 ? 1.0 : 0.0;
   // A solid rectangle reaches a pixel further, for the edges it covers in part.
   vec2 spare = vec2(vTextured > 0.5 ? 0.0 : 1.0 / uDpr);
@@ -1420,7 +1446,18 @@ in vec4 vColor;
 in vec2 vAt;
 flat in vec4 vBox;
 flat in float vTextured;
+flat in float vCut;
+flat in vec4 vCutA;
+flat in vec4 vCutB;
+flat in vec4 vCutC;
 out vec4 fragColor;
+// How far inside the side from a to b this pixel is. A side of no length is a
+// corner given twice, by a tile that has five.
+float inside(vec2 a, vec2 b) {
+  vec2 side = b - a, to = vAt - a;
+  float along = length(side);
+  return along > 0.001 ? (side.x * to.y - side.y * to.x) / along : 1e6;
+}
 void main() {
   if (vTextured > 0.5) {
     fragColor = texture(uSheet, vUv) * vColor.a;
@@ -1431,6 +1468,10 @@ void main() {
     float a = vColor.a * on.x * on.y;
     fragColor = vec4(vColor.rgb * a, a);
   }
+  if (vCut > 0.5)
+    fragColor *= clamp(0.5 + min(
+      min(min(inside(vCutA.xy, vCutA.zw), inside(vCutA.zw, vCutB.xy)), inside(vCutB.xy, vCutB.zw)),
+      min(min(inside(vCutB.zw, vCutC.xy), inside(vCutC.xy, vCutC.zw)), inside(vCutC.zw, vCutA.xy))), 0.0, 1.0);
 }`;
 // A trail runs from the first of these to the second (`trailRamp`'s own "66" and
 // "e6"), so which way the unit walked can be read off it. The line program is
@@ -1643,16 +1684,24 @@ function planetGpuOverlayResources(gpu) {
     const cornerBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    const quadBuf = gl.createBuffer();
-    const quadVao = gl.createVertexArray();
-    gl.bindVertexArray(quadVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 48, 0); gl.vertexAttribDivisor(1, 1);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 48, 16); gl.vertexAttribDivisor(2, 1);
-    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 48, 32); gl.vertexAttribDivisor(3, 1);
+    const quadBuf = gl.createBuffer(), cutBuf = gl.createBuffer();
+    const quadArray = cut => {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+      const fours = (buffer, first) => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        for (let i = 0; i < 3; i++) {
+          gl.enableVertexAttribArray(first + i); gl.vertexAttribPointer(first + i, 4, gl.FLOAT, false, 48, i * 16); gl.vertexAttribDivisor(first + i, 1);
+        }
+      };
+      fours(quadBuf, 1);
+      if (cut) fours(cutBuf, 4);
+      return vao;
+    };
+    const quadVao = quadArray(false), cutVao = quadArray(true);
     const tailBuf = gl.createBuffer();
     const tailVao = gl.createVertexArray();
     gl.bindVertexArray(tailVao);
@@ -1670,7 +1719,7 @@ function planetGpuOverlayResources(gpu) {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
     gl.bindVertexArray(null);
     Object.assign(ov, {
-      state: "drawing", undrawn: ["quad", "tail", "rim"], drawn: null, quad, tail, rim, cornerBuf, quadBuf, quadVao, tailBuf, tailVao, rimVao,
+      state: "drawing", undrawn: ["quad", "tail", "rim"], drawn: null, quad, tail, rim, cornerBuf, quadBuf, quadVao, cutBuf, cutVao, tailBuf, tailVao, rimVao,
       cityTex: planetGpuOverlayMakeTexture(gl),
       unitTex: planetGpuOverlayMakeTexture(gl),
       wonderTex: planetGpuOverlayMakeTexture(gl),

@@ -88,6 +88,10 @@ fn defenses_and_government_plaza_buildings_remain_production_only() {
         .unwrap()
         .districts
         .insert(crate::name!("government_plaza"), plaza);
+    // Its buildings wait for a government of their tier.
+    game.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     assert!(game.can_produce(
         0,
         city,

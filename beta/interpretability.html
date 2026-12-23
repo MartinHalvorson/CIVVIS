@@ -274,7 +274,7 @@
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     row like the others, by Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
@@ -537,6 +537,21 @@
   .int-subject-zero { top: 0; bottom: 0; border-left: 1px dashed var(--muted); }
   .int-subject-range { top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--v-civvis); opacity: 0.55; }
   .int-subject-dot { top: 50%; width: 11px; height: 11px; box-sizing: border-box; margin: -5.5px 0 0 -5.5px; border-radius: 50%; border: 2px solid var(--v-civvis); background: var(--v-civvis); }
+  /* A rule's worth in two kinds of game: two dots and the way between. */
+  .int-aparts { display: grid; gap: 1px; margin: 8px 0 0; }
+  .int-apart, .int-aparts .int-subject-scale { display: grid; grid-template-columns: 380px minmax(0, 1fr) 128px; gap: 0 14px; align-items: center; min-height: 40px; padding: 3px 8px; border-top: 1px solid var(--border); font: 13px/1.35 var(--sans); font-variant-numeric: tabular-nums; }
+  .int-aparts .int-subject-scale { min-height: 0; }
+  .int-apart code { color: #fff; font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  .int-apart small { display: block; color: var(--muted); font-size: 11.5px; }
+  .int-apart .int-subject-range { background: var(--muted); }
+  .int-apart .int-subject-dot { border-color: var(--v-diplomatic); background: var(--v-diplomatic); }
+  .int-apart .int-subject-dot.is-off { border-color: var(--text); background: var(--panel); }
+  .int-apart-key { flex: none; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid var(--v-diplomatic); border-radius: 50%; background: var(--v-diplomatic); }
+  .int-apart-key.is-off { border-color: var(--text); background: var(--panel); }
+  .int-apart-figures { text-align: right; white-space: nowrap; }
+  .int-apart-figures b { color: #46c598; font-weight: 700; }
+  .int-more { min-height: 28px; margin: 8px 0 0; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px/1 var(--sans); cursor: pointer; }
+  .int-more[hidden] { display: none; }
   .int-subject.is-unclear .int-subject-range { background: var(--muted); opacity: 0.4; }
   .int-subject.is-unclear .int-subject-dot { border-color: var(--muted); background: var(--panel); }
   .int-subject b { color: #fff; font-weight: 700; }
@@ -550,6 +565,7 @@
     .int-subject-track { grid-column: 1 / -1; grid-row: 2; height: 17px; align-self: auto; }
     .int-subject > small, .int-subject-scale > :nth-child(1), .int-subject-scale > :nth-child(n + 3) { display: none; }
     .int-subject-scale > span:nth-child(2) { grid-column: 1 / -1; }
+    .int-apart, .int-aparts .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
   }
   .int-margin { margin-left: 5px; color: var(--faint); font-size: 11.5px; }
   .int-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; shape-rendering: crispEdges; }
@@ -679,6 +695,10 @@
          the test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
+      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
@@ -693,10 +713,6 @@
           <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
         </div>
       </div>
-      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
-      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
@@ -948,6 +964,14 @@
               </table>
             </div>
           </div>
+        </div>
+        <div class="res-kind" id="int-apart-box" hidden>
+          <h3 class="res-kind-title">The rules that depend on the Diplomatic victory</h3>
+          <p class="int-genes-say" id="int-apart-say"></p>
+          <p class="int-kind-sub" id="int-apart-sub"></p>
+          <ul class="res-legend" id="int-apart-key" aria-label="Kinds of game"></ul>
+          <div class="int-aparts" id="int-apart"></div>
+          <button type="button" class="int-more" id="int-apart-more" hidden></button>
         </div>
         <details class="fine">
           <summary>How it is counted</summary>
@@ -1771,6 +1795,63 @@
         scale.setAttribute("aria-hidden", "true");
         box.append(scale);
         $("int-subjects-box").hidden = false;
+      }
+      // The rules worth something else where a Diplomatic victory is allowed,
+      // the widest apart first. A row has its two prices only when they stand
+      // further apart than any of this many would by luck (`depending`), the
+      // same bar as a rule clear of chance.
+      const split = genes.apart;
+      const sure = (worth, se) => Math.abs(worth) > BAR * se;
+      const depend = (split ? rows.filter((r) => Array.isArray(r[7])) : [])
+        .sort(([, , , , , , , p], [, , , , , , , q]) => Math.abs(q[0] - q[2]) - Math.abs(p[0] - p[2]));
+      if (depend.length) {
+        const both = depend.filter(([, , , , , , , [a, ae, b, be]]) => a * b < 0 && sure(a, ae) && sure(b, be)).length;
+        $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on whether a Diplomatic victory is allowed."),
+          both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " in one kind of game and " + (both === 1 ? "costs" : "cost") + " wins in the other." : "");
+        $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + split.from + " to " + split.to + ", each known to about " + margin(Math.max(...depend.map((r) => r[7][1]).sort((p, q) => p - q).slice(0, Math.ceil(depend.length / 2)))) + ". The charts above add both kinds of game together.";
+        for (const [cls, text] of [["", "Diplomatic allowed (" + fmt(split.games[0]) + " games)"], [" is-off", "Diplomatic off (" + fmt(split.games[1]) + " games)"]]) {
+          const item = el("li"), mark = el("i", "int-apart-key" + cls);
+          item.append(mark, text);
+          $("int-apart-key").append(item);
+        }
+        const worths = depend.flatMap((r) => [r[7][0], r[7][2]]), least = Math.min(0, ...worths), most = Math.max(0, ...worths);
+        const step = [0.5, 1, 2, 5].find((s) => (most - least) / s <= 7) || 10;
+        const from = Math.floor(least / step) * step, to = Math.ceil(most / step) * step;
+        const at = (v) => (100 * (v - from) / (to - from)).toFixed(2) + "%";
+        const box = $("int-apart"), more = $("int-apart-more"), FEW = 10;
+        const list = (all) => {
+          box.replaceChildren(...(all ? depend : depend.slice(0, FEW)).map((r) => {
+            const [a, ae, b, be] = r[7], row = el("div", "int-apart"), name = el("div"), track = el("span", "int-subject-track"), figures = el("span", "int-apart-figures");
+            name.append(el("code", "", r[0]));
+            if (r[4]) name.append(el("small", "", r[4]));
+            const zero = el("i", "int-subject-zero"), way = el("i", "int-subject-range"), off = el("i", "int-subject-dot is-off"), allowed = el("i", "int-subject-dot");
+            zero.style.left = at(0);
+            way.style.left = at(Math.min(a, b));
+            way.style.right = (100 - parseFloat(at(Math.max(a, b)))).toFixed(2) + "%";
+            off.style.left = at(b);
+            allowed.style.left = at(a);
+            track.append(zero, way, off, allowed);
+            figures.append(el("b", "", points(a)), " / " + points(b));
+            row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with a Diplomatic victory allowed, " + points(b) + " " + margin(be) + " with it off. " + (r[1] ? "On" : "Off") + " in the best genome.";
+            row.append(name, track, figures);
+            return row;
+          }));
+          const scale = el("div", "int-subject-scale"), marks = el("span");
+          for (let i = 0; i <= Math.round((to - from) / step); i++) {
+            const v = from + i * step, mark = el("i", "", Math.abs(v) < step / 2 ? "0" : points(v).replace(/\.?0+$/, ""));
+            mark.style.left = at(v);
+            marks.append(mark);
+          }
+          scale.append(el("span"), marks, el("span"));
+          scale.setAttribute("aria-hidden", "true");
+          box.append(scale);
+          more.textContent = all ? "Show the " + FEW + " widest" : "Show all " + fmt(depend.length);
+          more.setAttribute("aria-expanded", String(all));
+        };
+        more.hidden = depend.length <= FEW;
+        more.addEventListener("click", () => list(more.getAttribute("aria-expanded") !== "true"));
+        list(false);
+        $("int-apart-box").hidden = false;
       }
       drawGenes = () => {
         const plot = $("int-genes-plot");

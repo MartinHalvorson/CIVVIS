@@ -87,6 +87,9 @@ PLANS = pathlib.Path("data/interpretability/self_play_plans.json")
 #: victories its games allowed.
 REPORTS = pathlib.Path("docs/gene_screens")
 
+#: Where a report's prices within each set of victories open.
+PRICED = re.compile(r'"genes_by_mask":\s*')
+
 #: The gene ranking `tools/genes.py write` generates, in the source tree.
 RANKING = pathlib.Path("GENE_HEURISTIC_RANKING.md")
 
@@ -277,6 +280,72 @@ def genes(source: pathlib.Path) -> dict | None:
         return None
     bar = statistics.NormalDist().inv_cdf(1 - FALSE_ALARM / len(rows) / 2)
     return {"seats": seats, "on": sum(row[1] for row in rows), "bar": round(bar, 2), "subjects": list(sorted_), "rows": rows}
+
+
+def apart(source: pathlib.Path) -> dict | None:
+    """What each rule was worth where a Diplomatic victory was allowed and
+    where it was off, over the batches of the last `WEEK` days: `{"from",
+    "to", "games": [allowed, off], "rules": {tag: [worth, error, worth,
+    error]}}`, in percentage points of win rate.
+
+    A batch has dealt its games three sets of victories in turn since
+    2026-12-12, two of them with the Diplomatic victory off, and its report
+    prices every rule within each (`genes_by_mask`). A batch alone knows a
+    rule there to a point or so; a week of them to 0.13. They are weighed by
+    their errors. The ranking (`genes`) adds all three together: a rule worth
+    eight points in one kind of game and nothing in the other reads as five
+    there, and one that helps in one and hurts in the other as nought."""
+    found = {}
+    for path in (source / REPORTS).glob("*-standard-continuous-*.json"):
+        at = BATCH.search(path.stem)
+        if at:
+            found[path] = datetime.date(int(at[1]), int(at[2]), int(at[3]))
+    if not found:
+        return None
+    since = max(found.values()) - datetime.timedelta(days=WEEK - 1)
+    sums, games, days = {}, [0, 0], []
+    for path, day in found.items():
+        if day < since:
+            continue
+        # A report is 3.6 MB and this a seventh of it: only it is parsed, from
+        # where it opens to where it ends, however the file is laid out (it
+        # was indented until 2026-12-17 and is not since).
+        text = path.read_text(encoding="utf-8")
+        opens = PRICED.search(text)
+        sets = json.JSONDecoder().raw_decode(text, opens.end())[0] if opens else None
+        if not sets or "none" not in sets or not any("diplomatic" in off.split("+") for off in sets):
+            continue
+        days.append(day.isoformat())
+        for off, priced in sets.items():
+            side = 0 if off == "none" else 1 if "diplomatic" in off.split("+") else None
+            if side is None:
+                continue
+            games[side] += priced["games"]
+            for gene in priced["genes"]:
+                worth, error = gene.get("win_delta_pp"), gene.get("win_se_pp")
+                if worth is None or not error:
+                    continue
+                into = sums.setdefault(gene["tag"], [0.0, 0.0, 0.0, 0.0])
+                into[2 * side] += worth / error ** 2
+                into[2 * side + 1] += 1 / error ** 2
+    if not days:
+        return None
+    return {"from": min(days), "to": max(days), "games": games,
+            "rules": {tag: [round(a / aw, 3), round(aw ** -0.5, 3), round(b / bw, 3), round(bw ** -0.5, 3)]
+                      for tag, (a, aw, b, bw) in sums.items() if aw and bw}}
+
+
+def depending(rows: list, rules: dict, bar: float) -> tuple[list, int]:
+    """`rows` with a rule's two worths (`apart`) after its subject, where they
+    stand further apart than `bar` errors of their difference: further than
+    any of this many rules would by luck. The rest are sent without, and
+    counted: how many of the rows were priced in both kinds of game."""
+    out, priced = [], 0
+    for row in rows:
+        held = rules.get(row[0])
+        priced += held is not None
+        out.append([*row, held] if held and abs(held[0] - held[2]) > bar * math.hypot(held[1], held[3]) else row)
+    return out, priced
 
 
 def seat_spans(row: dict) -> list[tuple[int, int, str]] | None:
@@ -518,6 +587,15 @@ def plans(source: pathlib.Path) -> dict | None:
 def interpretability(source: pathlib.Path) -> dict | None:
     """The record, or `None` when no part of it can be read."""
     out = {"turn": turn(source), "genes": genes(source), "plans": plans(source)}
+    if out["genes"]:
+        try:
+            split = apart(source)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            print(f"interpretability_page: no rule priced by the victories allowed ({error})", file=sys.stderr)
+            split = None
+        if split:
+            out["genes"]["rows"], priced = depending(out["genes"]["rows"], split.pop("rules"), out["genes"]["bar"])
+            out["genes"]["apart"] = {**split, "priced": priced}
     return out if any(out.values()) else None
 
 
