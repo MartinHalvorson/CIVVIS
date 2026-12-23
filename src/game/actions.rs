@@ -6412,14 +6412,14 @@ impl Game {
             self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false),
             defender.hp,
         ) + self.tile_defense_bonus(target);
-        let naval = self.rules.units[defender.kind].domain.as_deref() == Some("sea");
         let emergency_bonus = self.players[pid]
             .counters
             .get(&format!("emergency_city_strike_vs:{}", defender.owner))
             .copied()
             .unwrap_or(0) as f64;
-        let attack =
-            self.city_ranged_strength(cid) + emergency_bonus - if naval { 17.0 } else { 0.0 };
+        // The Encampment strikes by its own wounds and not by the city's.
+        let wounds = super::city::district_wounds(district.hp, 100);
+        let attack = (self.city_printed_ranged_strength(cid) - wounds).max(0.0) + emergency_bonus;
         let dealt = damage(attack, defense, &mut self.rng);
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;

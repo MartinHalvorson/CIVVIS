@@ -26,7 +26,7 @@ local info = {
         {BuildingType = "BUILDING_RESEARCH_LAB"}, {BuildingType = "BUILDING_WORKSHOP"}, {BuildingType = "BUILDING_FACTORY"},
         {BuildingType = "BUILDING_SHRINE"}, {BuildingType = "BUILDING_TEMPLE"}, {BuildingType = "BUILDING_AMPHITHEATER"},
         {BuildingType = "BUILDING_WALLS", OuterDefenseHitPoints = 100}, {BuildingType = "BUILDING_ORACLE", IsWonder = true},
-        {BuildingType = "BUILDING_STATUE_LIBERTY", IsWonder = true},
+        {BuildingType = "BUILDING_STATUE_LIBERTY", IsWonder = true}, {BuildingType = "BUILDING_FLOOD_BARRIER"},
         {BuildingType = "BUILDING_BARRACKS", PrereqDistrict = "DISTRICT_ENCAMPMENT"}, {BuildingType = "BUILDING_GRANARY", OuterDefenseHitPoints = 0}}),
     BuildingReplaces = rows("CivUniqueBuildingType", {{CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY"}}),
     Districts = rows("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
@@ -91,7 +91,8 @@ local function city(id, spec)
     for _, name in ipairs(spec.can or {}) do can[find(name).Hash], ever[find(name).Hash] = true, true end
     for _, name in ipairs(spec.ever or {}) do ever[find(name).Hash] = true end
     for _, name in ipairs(spec.has or {}) do
-        districts[#districts+1] = {GetType = constant(find(name).Index), IsComplete = constant(not spec.open)}
+        districts[#districts+1] = {GetType = constant(find(name).Index), IsComplete = constant(not spec.open),
+            GetX = spec.site and constant(spec.site * 10), GetY = spec.site and constant(spec.site * 10 + 1)}
     end
     local function done(index, list) for name, amount in pairs(spec.done or {}) do if list[name] and list[name].Index == index then return amount end end return 0 end
     return {spec = spec, GetID = constant(id), GetDistricts = constant({Members = function() return ipairs(districts) end}),
@@ -135,7 +136,13 @@ local function direct(cities, options)
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
         PlayerManager = {GetAliveMajors = constant({{GetID = constant(0)}, {GetID = constant(1)}, {GetID = constant(2)}})},
         MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = "one unit"},
-        Map = {GetCityPlots = constant({GetPurchasedPlots = function(_, town)
+        TerrainManager = options.low and {
+            GetCoastalLowlandType = function(p) return options.low[p:GetIndex()] or -1 end,
+            IsProtected = function(p) return (options.protected or {})[p:GetIndex()] == true end},
+        Map = {GetPlot = function(x, y)
+            assert(y == x + 1)
+            return {GetIndex = constant(x / 10)}
+        end, GetCityPlots = constant({GetPurchasedPlots = function(_, town)
             local own = {}
             for i, tile in ipairs(town.spec.land or {}) do own[i] = plot(tile) end
             return own
@@ -269,6 +276,41 @@ gets({now = "BUILDING_TEMPLE", can = {GROUND, LIBRARY}}, {job = "LASER", support
 gets({can = {LIBRARY}}, {job = "LASER", support = "GUARD"}, nil)
 
 -- A Builder for every three tiles of bare land that citizens work.
+-- A Gathering Storm Spaceport can flood halfway through a launch. Prefer safe
+-- sites and use a gap between launches for a barrier at an existing low port.
+local BARRIER = "BUILDING_FLOOD_BARRIER"
+local coast = {job = "PORT", low = {[2] = 0, [3] = 0, [4] = 2}}
+gets({can = {PORT}, tiles = {2, 4, 1}}, coast, PORT .. " 1")
+gets({can = {PORT}, tiles = {2, 4}}, coast, PORT .. " 4")
+gets({can = {PORT}, tiles = {3, 2}}, coast, PORT .. " 2")
+gets({can = {PORT}, tiles = {2}}, coast, PORT .. " 2")
+gets({can = {PORT}, tiles = {2, 1}}, {job = "PORT", low = {[2] = 0}, protected = {[2] = true}}, PORT .. " 2")
+gets({can = {CAMPUS}, tiles = {1, 2}}, coast, CAMPUS .. " 2")
+local waiting = {has = {PORT}, site = 2, now = "UNIT_WARRIOR", can = {BARRIER, LIBRARY}}
+gets(waiting, {job = "RESEARCH", low = coast.low}, BARRIER)
+gets(waiting, {job = "LAUNCH", low = coast.low, war = 2}, nil)
+gets(waiting, {job = "LAUNCH", low = coast.low, support = "GUARD"}, nil)
+gets(waiting, {job = "LAUNCH"}, LIBRARY)
+gets(waiting, {job = "LAUNCH", low = {}}, LIBRARY)
+gets(waiting, {job = "LAUNCH", low = coast.low, protected = {[2] = true}}, LIBRARY)
+gets(waiting, {job = "CAMPUS", low = coast.low}, LIBRARY)
+gets({has = {PORT}, site = 2, ever = {BARRIER}, can = {LIBRARY}}, coast, LIBRARY)
+gets({has = {PORT}, site = 2, open = true, can = {BARRIER, LIBRARY}}, coast, LIBRARY)
+gets({has = {PORT}, can = {BARRIER, LIBRARY}}, coast, LIBRARY)
+for _, now in ipairs({BARRIER, EARTH, ORBITAL, "UNIT_SETTLER", "BUILDING_STATUE_LIBERTY"}) do
+    gets({has = {PORT}, site = 2, now = now, can = {BARRIER, LIBRARY}}, coast, nil)
+end
+gets(waiting, {job = "RESEARCH", low = coast.low, eligible = false}, nil)
+-- Older rulesets have no barrier, even if the UI supplies the terrain methods.
+local flood = info.Buildings[BARRIER]
+info.Buildings[BARRIER] = nil
+gets({can = {PORT}, tiles = {2, 1}}, coast, PORT .. " 2")
+gets({has = {PORT}, site = 2, can = {LIBRARY}}, coast, LIBRARY)
+info.Buildings[BARRIER] = flood
+gets({has = {PORT}, site = 2, can = {EARTH, BARRIER}}, coast, EARTH)
+gets({has = {PORT}, site = 2, can = {ORBITAL, BARRIER}}, {job = "LASER", low = coast.low}, ORBITAL)
+race({{has = {PORT}, site = 2, can = {BARRIER, EARTH}, pace = 6}, port}, coast, {BARRIER, EARTH})
+
 local BUILDER = "UNIT_BUILDER"
 local bare = {FIELD, WET, FIELD}
 gets({can = {BUILDER, LIBRARY}, land = bare}, nil, BUILDER)

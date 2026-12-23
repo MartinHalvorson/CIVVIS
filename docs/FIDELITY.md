@@ -35,6 +35,16 @@ against 16%. Those seats won 9.8% of their games, against 16.8%.
 `DistrictSpec::is_land_specialty` now holds the rule for the site list, the
 production menu and the Settler's scan.
 
+## An unmet empire's land introduces it
+
+CIVVIS met an empire only when a unit or a City Center of its came into sight.
+In 222 live games to turn 60, our own move brought an unmet empire's land into
+sight 96 times with none of its units there. We had met 73 of the owners in that
+same frame and the other 23 by the next frame in the log. A border that grows
+into ground already in sight is the exception: 7 of 8 waited, for up to five
+turns. Since 2026-12-23 `Game::record_contacts_in_sight_bounded` counts any
+owned tile in sight, and does not model that exception.
+
 ## Online Congress calendar
 
 Gathering Storm sets the first World Congress in the Medieval era. Its
@@ -1084,49 +1094,93 @@ after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
 
-## Fallout on the live board (2026-12-23)
+## The strength a city fights with (2026-12-23)
 
-The ground a nuclear strike hits stays contaminated for 10 turns, or 20 after a
-thermonuclear device (`WMDs.FalloutDuration`), and a unit that ends its turn
-there loses 50 (`PLOT_CONTAMINATION_DAMAGE_BASE`). The simulator and the
-planner's movement risk have both, but the live board never heard of any: the
-control mod exported nothing about it, and the import cleared the field.
+The district's `GetDefenseStrength` is what a city's banner prints, and what
+the mod exports as `defense`. It is not what a blow on the city meets. Over 60 logged
+games, 456 previews of a blow on a City Center or an Encampment list what the
+host adds, and the banner of the state before leaves out three of them:
 
-In the 17 logged games with strikes on our cities, 97 units of ours lost 50 in
-the zone and were gone the turn after: 39 Builders, 20 Traders, 38 others. In 51
-of them the last three readings are 100, 100, 50.
+| Part | On the banner | In the blow |
+|---|---|---|
+| Ten less than the strongest unit its owner built, or the garrison if more | yes | yes |
+| 3 a level of standing walls, 2 a district, 3 the Palace, 5 Victor, cards | yes | yes |
+| "Ideal Terrain" +3 on hills, "Unfavorable Terrain" −2 on floodplains | no | yes |
+| "Damaged district", up to −10 | no | yes |
+| "Combat Strength bonus due to difficulty", +0 at Prince to +4 at Deity | no | yes |
 
-The mod now sends `fo`, the turn a plot's fallout is gone, read from
-`GetFalloutTurnsRemaining` as `PlotToolTip.lua` does. That turn does not move
-from one export to the next, so a plot crosses once when it is hit and once when
-it is clean. It is read in sight only; fog keeps the last reading until its time
-is up. The board writes it to `Tile::fallout_until`.
+Of the first blows of a turn on a city whose banner the state carried, every
+unhurt city (61 of 61) met the blow at its banner, its ground and its
+difficulty bonus, to the point. A hurt one was off by its wounds alone.
 
-Knowing is not enough. The passes that price a route avoid contaminated ground,
-but a unit with no route to walk stayed on it: a Builder holding its decision
-because a raider might reach the next tile, a garrison at its post. The last
-step of the unit pass now walks whoever is left standing there to clean ground
-(`advanced/leave_the_fallout.rs`).
+A live board fought against the banner. A Deity city on hills defended with 7
+fewer than the host gave it, and a city down to its last health with up to 10
+more. The simulator had the ground and the wounds and never gave a rival's city
+the difficulty bonus, which its units had.
 
-The host applies no Production to anything on contaminated ground, so a ruined
-City Center cannot be repaired until its fallout is gone: in 80 logged strikes
-the repair was first on offer after nine turns, or 19 for the larger device, and
-32 cities fell before that. A Builder or Military Engineer cleans the tile it
-stands on for one build charge (`UNITOPERATION_CLEAR_CONTAMINATION`). The engine
-has the action, the mod sends it, and the nearest one goes to each contaminated
-City Center of ours (`advanced/clean_the_city_center.rs`). One that is trapped
-and would not survive the turn cleans the ground under it.
+**The garrison counts wounded.** It is the unit's own Combat, 10 more for a
+corps and 17 for an army, less a tenth of a point for each hit point lost: right
+to the point on 3,887 of 4,006 city-turns of ours with one unit inside. Where
+the unit was below 80 hit points and decided the figure, that is 222 of 276;
+its full strength, which we used, is 6 of 276. Promotions, governments and the
+difficulty bonus of the unit are not in it. A unit in an Encampment holds it the
+same way ("Garrisoned Carolean", +10), and ours did not count.
 
-Replayed on 47 logged turns with the fallout put on the board, units that end
-the turn in it with 50 health or less drop from 46 to 18, and Builders among them
-from 12 to none.
+Wounds are taken as the fraction and not as the whole number the preview
+prints, as for a unit ("The host's blow"). Where the two differ by enough to
+tell, 19 previews miss the fraction by 0.45 of a hit point and the whole number
+by 0.61, which leans that way and does not settle it.
 
-Not covered: the battle plan fortifies soldiers to hold a city without asking
-whether they survive the turn, which is most of those 18. The host walks Traders
-along their routes by itself. Contaminated
-districts and worked tiles are not cleaned, only City Centers. The Civilopedia
-also says units that can clean take less damage; how much is unknown, and the
-Builders in the logs lost the full 50.
+`Game::city_banner_strength` is the banner and `Game::city_strength` the blow's.
+`observed_city_strength` holds banners, from the host or from a player's own
+view of the board.
+
+## What a unit brings against a city (2026-12-23)
+
+`PreviewCombat` has 158 previews of our units attacking a rival's city in the
+60 games. Our figure for the attacker was wrong in every one that named a bonus
+decided by whose city it is:
+
+| What the host names | Previews | Wrong here | After |
+|---|---|---|---|
+| "Intel on opponent's movements", +3 a level of Diplomatic Visibility | 40 | 40 | 1, a battleship short of Coal |
+| Wars of Religion, +4 | 4 | 4 | 0 |
+
+`matchup_bonus` had both, and the rest of its kind (an Emergency's target loses
+2 or 3, Cyber Warfare's +10), but takes a unit as its opponent, so a city or an
+Encampment was fought without them. `matchup_bonus_against_player` is the part
+that asks only for the owner, and every attack on a city or an Encampment reads
+it: melee, ranged and from the air, the fight model's bases included. The
+attacker's figure is the host's own in 147 of the 158, from 104. No log has
+a preview of an aircraft over a city; its bonuses are the ones the same
+abilities give every other unit.
+
+Still missing from units everywhere, not only at a city: the Garde Impériale's
++10 on its capital's continent (`GARDE_CONTINENT_COMBAT`) and the Spear of
+Fionn's +5.
+
+## The strength a city strikes with (2026-12-23)
+
+The host gives no preview of a city's strike, but it often previews one of our
+units on the same target in the same turn, and that preview has the target's
+whole defence. The damage the city then did says what it struck with. That
+reads 1,193 of our own strikes in the 60 games, against the `ranged_strength`
+the mod exports for the city:
+
+| What | Read | Was here |
+|---|---|---|
+| Wounds of the city | 1.15 points fewer (95% of resamples 0.69 to 1.59) for each point "Damaged district" takes off its defence | nothing |
+| A ship as the target | +0.4 points on 142 strikes in 29 games, none missing | 17 fewer |
+| Bastions | +5.1 points with the card in 214 strikes, +0.7 without | counted in the simulator, missing on a live board |
+
+So a city strikes with its wounds, ten points at the most, strikes a ship as
+hard as a soldier, and has the 5 of Bastions on top of the figure the host
+prints. With those in, 745 strikes whose target could not have died sit 0.65
+points above the rule, half of which is the middle of the roll (30 against the
+mean of 29.5).
+
+An Encampment takes the same rule by its own wounds. That is by likeness: the
+logs hold too few of its strikes to read.
 
 ## Flanking and Support (2026-12-23)
 
@@ -1216,6 +1270,36 @@ percentages.
 Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
 2 from the third era and 3 from the fifth.
 
+## Housing and Amenities of a civilization's own (2026-12-23)
+
+`src/game/leader_comforts.rs` holds what seven civilizations add to a city's
+Housing or Amenities. None was modelled. The logs are 56 real games of December.
+
+| Civilization | Gives | Seen in the live logs |
+|---|---|---|
+| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center | yes |
+| Maori, Kupe | the Palace gives +3 Housing and +1 Amenity | yes |
+| Khmer, Jayavarman VII | +2 Housing from a Holy Site on a river, +1 Amenity from an Aqueduct | yes |
+| India | +1 Amenity for each religion with a follower in the city | yes |
+| Ottomans | +1 Amenity in a city they did not found | yes |
+| Indonesia | +1 Amenity from an Entertainment Complex on the coast | no, database only |
+| America, Abraham Lincoln | +2 Amenities from an Industrial Zone | no, database only |
+
+Two rules that belong to no civilization were wrong as well:
+
+- A Lighthouse gives a coastal city 2 Housing and not 1
+  (`LIGHTHOUSE_COASTAL_CITY_HOUSING`), on top of its own 1.
+- Mohenjo-Daro waters every city of its Suzerain. A mirrored board took the
+  host's `IsFreshWater()` for the last word, and that answers for the plot alone:
+  seven cities of two games had 5 Housing from water on plots that say false.
+
+What the comparison found right already: the Food a citizen costs, what Housing
+and happiness do to growth, the Amenities a city needs, and how luxuries are
+split (each to the four neediest cities, one luxury at a time; six for Montezuma).
+
+Still open: Housing of a city whose center is pillaged (61 of 5,509 city-turns),
+and a coast tile that gives the host's city no Housing (9).
+
 ## Leaders' own trade routes (2026-12-23)
 
 `src/game/trade_routes/leader_routes.rs` holds the `TraitModifiers` rows that
@@ -1274,6 +1358,50 @@ of 2026-12-23, Russia under Peter:
   a part of three counted as three explains 5,154; rounding down, 1,786.
 
 Not modelled: the Blizzard rows of Gathering Storm.
+
+## Fallout on the live board (2026-12-23)
+
+The ground a nuclear strike hits stays contaminated for 10 turns, or 20 after a
+thermonuclear device (`WMDs.FalloutDuration`), and a unit that ends its turn
+there loses 50 (`PLOT_CONTAMINATION_DAMAGE_BASE`). The simulator and the
+planner's movement risk have both, but the live board never heard of any: the
+control mod exported nothing about it, and the import cleared the field.
+
+In the 17 logged games with strikes on our cities, 97 units of ours lost 50 in
+the zone and were gone the turn after: 39 Builders, 20 Traders, 38 others. In 51
+of them the last three readings are 100, 100, 50.
+
+The mod now sends `fo`, the turn a plot's fallout is gone, read from
+`GetFalloutTurnsRemaining` as `PlotToolTip.lua` does. That turn does not move
+from one export to the next, so a plot crosses once when it is hit and once when
+it is clean. It is read in sight only; fog keeps the last reading until its time
+is up. The board writes it to `Tile::fallout_until`.
+
+Knowing is not enough. The passes that price a route avoid contaminated ground,
+but a unit with no route to walk stayed on it: a Builder holding its decision
+because a raider might reach the next tile, a garrison at its post. The last
+step of the unit pass now walks whoever is left standing there to clean ground
+(`advanced/leave_the_fallout.rs`).
+
+The host applies no Production to anything on contaminated ground, so a ruined
+City Center cannot be repaired until its fallout is gone: in 80 logged strikes
+the repair was first on offer after nine turns, or 19 for the larger device, and
+32 cities fell before that. A Builder or Military Engineer cleans the tile it
+stands on for one build charge (`UNITOPERATION_CLEAR_CONTAMINATION`). The engine
+has the action, the mod sends it, and the nearest one goes to each contaminated
+City Center of ours (`advanced/clean_the_city_center.rs`). One that is trapped
+and would not survive the turn cleans the ground under it.
+
+Replayed on 47 logged turns with the fallout put on the board, units that end
+the turn in it with 50 health or less drop from 46 to 18, and Builders among them
+from 12 to none.
+
+Not covered: the battle plan fortifies soldiers to hold a city without asking
+whether they survive the turn, which is most of those 18. The host walks Traders
+along their routes by itself. Contaminated
+districts and worked tiles are not cleaned, only City Centers. The Civilopedia
+also says units that can clean take less damage; how much is unknown, and the
+Builders in the logs lost the full 50.
 
 ## The "only in Civ VI" column, and what is actually left in it
 
