@@ -591,6 +591,16 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                  "OwnerRequirementSetId": "PLAYER_IS_LOW_DIFFICULTY_HUMAN"},
                 {"ModifierId": "BARBARIAN_CAMP_GOLD_SCALING",
                  "OwnerRequirementSetId": "PLAYER_IS_HUMAN"},
+                {"ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS",
+                 "OwnerRequirementSetId": "PLAYER_IS_HIGH_DIFFICULTY_AI"},
+            ],
+            # The free boosts keep their definition and lose this row, as the
+            # expansions ship them.
+            "TraitModifiers": [
+                {"TraitType": "TRAIT_LEADER_MAJOR_CIV", "ModifierId": modifier}
+                for modifier in ("HIGH_DIFFICULTY_SCIENCE_SCALING",
+                                 "LOW_DIFFICULTY_COMBAT_SCALING",
+                                 "BARBARIAN_CAMP_GOLD_SCALING")
             ],
             "ModifierArguments": [
                 {"ModifierId": "HIGH_DIFFICULTY_SCIENCE_SCALING", "Name": "Amount",
@@ -601,6 +611,8 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                 {"ModifierId": "BARBARIAN_CAMP_GOLD_SCALING", "Name": "Amount",
                  "Type": "LinearScaleFromDefaultHandicap", "Value": "0", "Extra": "-5",
                  "SecondExtra": "DIFFICULTY_PRINCE"},
+                {"ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS", "Name": "Amount",
+                 "Type": "LinearScaleFromDefaultHandicap", "Value": "0", "Extra": "1"},
             ],
             "Requirements": [
                 {"RequirementId": "REQUIRES_HIGH_DIFFICULTY",
@@ -666,6 +678,18 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
         self.assertEqual(projected["deity"]["ai_science_pct"], 32)
         # Below the requirement's floor the modifier is not attached at all.
         self.assertEqual(projected["warlord"]["ai_science_pct"], 0)
+
+    def test_a_modifier_no_trait_attaches_is_granted_to_nobody(self):
+        """`Expansion1_Leaders.xml` deletes the free boosts' `TraitModifiers`
+        rows and leaves their definitions in place."""
+        database = self.ladder_database()
+        projected = civ6_fidelity.project_difficulties(database)
+        self.assertEqual({entry["ai_era_tech_boosts"] for entry in projected.values()}, {0})
+        database.tables["TraitModifiers"][("base game",)] = {
+            "TraitType": "TRAIT_LEADER_MAJOR_CIV",
+            "ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS"}
+        projected = civ6_fidelity.project_difficulties(database)
+        self.assertEqual(projected["deity"]["ai_era_tech_boosts"], 4)
 
     def test_an_inverse_requirement_stops_below_its_rung(self):
         """`REQUIRES_LOW_DIFFICULTY` is the inverse of at-or-above Warlord, so

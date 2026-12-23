@@ -348,10 +348,10 @@ class Cheating(unittest.TestCase):
             self.assertEqual(gives["order"] - ladder["prince"]["order"], int(steps), rung)
             self.assertEqual((pct["science"], pct["production"]), (pct["culture"], pct["gold"]), rung)
             self.assertEqual(pct["science"], pct["faith"], rung)
+            self.assertNotIn("ai_era_boosts", gives, "Gathering Storm gives none")
             self.assertEqual(said[steps], (
                 f"{gives['name']} ({plural(int(steps), 'step')}): +{pct['science']}% Science/Culture/Faith, +{pct['production']}% Production/Gold, "
                 f"+{gives['ai_combat_strength']} Combat Strength, +{gives['ai_xp_pct']}% unit XP, "
-                + (f"{plural(gives['ai_era_boosts'], 'free era boost')}, " if gives.get("ai_era_boosts") else "")
                 + ", ".join(f"+{plural(units[unit], unit.title())}" for unit in ("warrior", "builder", "settler") if units.get(unit)) + "."), rung)
 
 
