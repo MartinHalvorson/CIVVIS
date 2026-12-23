@@ -3418,6 +3418,9 @@ impl Game {
             h.bytes(piece.kind.as_bytes());
             h.usize(piece.era);
             h.bytes(piece.creator.as_bytes());
+            h.usize(piece.object.map_or(0, |object| object.id() as usize + 1));
+            h.usize(piece.in_art_museum.map_or(0, |held| 1 + usize::from(held)));
+            h.bool(piece.doubles_tourism);
         }
         if player.counters.has_yield_rules() {
             if let Some(&until) = player.counters.get("warlords_throne_until") {

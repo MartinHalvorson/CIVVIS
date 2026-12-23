@@ -417,9 +417,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // modifier each has in `GovernorPromotionModifiers`; none adds Production.
     // 2026-12-23: England hurries Industrial Zone buildings and Military
     // Engineers (`TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION`), not every building.
+    // Babylon's cities make 50% less Science (`TRAIT_CIVILIZATION_BABYLON`)
+    // in place of an invented +1 a city.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:f853d74cfaafea6b"
+        "fnv1a64:2b8d281c58853679"
     );
 }
 

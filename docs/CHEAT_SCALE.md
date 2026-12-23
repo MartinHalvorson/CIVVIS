@@ -306,12 +306,30 @@ is the live games of 12-22 and of before 12-20: the targets were set on those of
 12-20..21, but the later ones had been looked at when the rung was picked, so the
 fresh maps are the stricter test.
 
-Still off: our seat dies less often than live, and the chairs hold about eight
-cities at turn 125 where live rivals hold thirteen. For survival use
-`rhai-5-live` above. Both switches work with it, without `--rival-rung`: 45 games
-gave Culture 38% of all rival wins against 9% without them, at 154 / 161 / 173.
-Like the other fields but `rhai-5-live`, this one plays the defaults of the day,
-so check the turns again after a publication moves many of them.
+**What it is not for.**
+
+- **Survival, armies and wars.** Our seat dies too late: 9% of seats are gone by
+  turn 125, live 37%. Use `rhai-5-live` with the same two switches and no
+  `--rival-rung`: 47% gone by turn 125, rivals winning at 155 / 164 / 174, on
+  Culture 30 times in 93. The war pace of 1500 also opens too many wars on a
+  Deity seat before turn 60 (1.35 a game, live 0.88); 500 leaves the rivals' win
+  turns where they are, but then only 22% of seats are eliminated.
+- **The Statue of Liberty, and Diplomatic win rates.** A faithful chair never
+  builds the Statue (`rivals_leave_the_statue`, fitted to the Firaxis AI). Live
+  RHAI finished it in 21 of 37 Immortal and Deity games.
+- **How rivals answer our diplomacy.** The chairs play our strategy, not RHAI's.
+- **Win rates on a Religion seat.** It won 0 of 120 here and 1 of 30 live, so a
+  win count cannot tell two rules apart.
+
+The other two lanes, 48 games each with every victory on: a Science seat won 11,
+all Diplomatic (live 2 of 17, both Diplomatic; 2 of 48 on `rhai-5-live` with the
+two switches), and a Diplomatic seat 8. To compare two rules, score our techs as a
+share of the leading rival's at turn 125, 0 for a seat already eliminated: 100
+paired maps show a 5-point difference four times in five. Wins need about 600.
+
+The chairs also hold about eight cities at turn 125 where live rivals hold
+thirteen. Like the other fields but `rhai-5-live`, this one plays the defaults of
+the day, so check the turns again after a publication moves many of them.
 
 Neither switch changes a game that does not name it: 6 games on a build of the
 base commit gave the same 36 rows. The standing tournament passes neither, and

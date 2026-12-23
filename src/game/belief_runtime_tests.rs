@@ -17,7 +17,7 @@ fn game_with_capitals(seed: u64) -> (Game, Vec<u32>) {
 }
 
 #[test]
-fn art_museum_theming_needs_one_era_and_three_artists() {
+fn art_museum_theming_needs_one_type_of_art_and_three_artists() {
     let (mut game, cities) = game_with_capitals(91_804);
     let city = cities[0];
     let square = game.cities[&city].owned_tiles[1];
@@ -31,7 +31,11 @@ fn art_museum_theming_needs_one_era_and_three_artists() {
         .unwrap()
         .buildings
         .extend([crate::name!("amphitheater"), crate::name!("art_museum")]);
-    for (creator, era) in [("Donatello", 3), ("Rembrandt", 3), ("Monet", 3)] {
+    for (creator, era) in [
+        ("Donatello", 3),
+        ("Edmonia Lewis", 6),
+        ("Boris Orlovsky", 7),
+    ] {
         game.grant_great_work(0, "art", era, creator);
     }
     let culture_themed = game.city_yields(city).culture;
@@ -45,18 +49,19 @@ fn art_museum_theming_needs_one_era_and_three_artists() {
                 percent: None,
             }
         ),
-        "same era, three artists: themed"
+        "three sculptures, three artists: themed"
     );
 
-    // Swap one artist for a second work by an existing one: the trio
-    // keeps its era but loses its third artist, and the bonus with it.
+    // Swap one artist for a second work by an existing one: the trio loses
+    // its bonus (9 Culture, 6 Tourism), and the repeat pays 1 of each where it
+    // paid 3 Culture and 2 Tourism.
     game.players[0].great_work_pieces[2].creator = "Donatello".to_string();
     let culture_plain = game.city_yields(city).culture;
     let tourism_plain = game.tourism_per_turn(0);
     let band = Game::amenity_yield_mult_for(game.city_amenity_surplus(&game.cities[&city]));
-    assert!((culture_themed - culture_plain - 9.0 * band).abs() < 1e-9);
+    assert!((culture_themed - culture_plain - 11.0 * band).abs() < 1e-9);
     // The trio earns its theming Tourism independently of the Culture bonus.
-    assert!((tourism_themed - tourism_plain - 6.0).abs() < 1e-9);
+    assert!((tourism_themed - tourism_plain - 7.0).abs() < 1e-9);
     assert!(!game.boost_met(
         0,
         &crate::rules::BoostSpec {
