@@ -127,7 +127,7 @@ fn a_mapuche_governor_pays_more_in_a_city_another_player_founded() {
     // On the way, a Governor pays nothing yet.
     g.players[0]
         .governor_roster
-        .get_mut(&crate::name!("pingala"))
+        .get_mut("pingala")
         .unwrap()
         .assigned_turn = g.turn;
     assert_eq!(percent(&g, LeaderYields::Mapuche, second), all_six(0.0));
