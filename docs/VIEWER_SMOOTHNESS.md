@@ -887,6 +887,40 @@ and compared: all 881 are the same to the last bit, at 64 and at 128 pixels.
 `PLANET_GPU_MARK_UNREAD` must not be read by one, or tiles will show each
 other's picture. `beta/globe_patches_test.py` looks for that.
 
+### Every page stamps its cities (2026-12-23)
+
+A city on the globe is a glow, a disc, a skyline, a gate, a pennant and a ring.
+A lean page has stamped them from a sheet since 2026-12-14; every other page
+painted them on every frame. 55 cities on a turning globe, by the page's own
+painter, 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a bench page,
+each arm twice in a run, four runs, two with the arms in each order (the first
+two from before a city-state's badge was painted through, below):
+
+| arm | graphics ms a frame over an empty page | script ms |
+|---|---|---|
+| painted each frame | +13.2, +12.2, +9.3, +8.4 | 2.2 to 2.6 |
+| **stamped** (`cityBadgeStamp`, app_setup.js) | -0.8, +1.2, +1.0, +0.7 | 1.1 to 1.5 |
+
+As with the flags, a lean page's pictures would not do, so these are 1.8 times
+finer. How far each way is from the same badges painted at three or four times
+the resolution and averaged down (mean difference of 255):
+
+| pixels to one, badge radius | painted | a lean page's | as shipped |
+|---|---|---|---|
+| 1, 5.5 / 8 / 10.5 px | 3.2 / 3.4 / 3.6 | 7.8 / 9.2 / 9.0 | 3.3 / 2.8 / 2.9 |
+| 1.25 | 3.4 / 3.6 / 3.0 | 8.1 / 8.1 / 7.3 | 3.7 / 3.2 / 2.7 |
+| 2 | 3.5 / 2.2 / 2.1 | 8.6 / 7.4 / 6.6 | 2.8 / 2.7 / 2.5 |
+
+A city-state's badge is drawn through (.64). The lean sheet held it solid and
+faded the stamp, and its skyline came out greyer than a painted one, whose
+shapes each let some of the last through. It is now painted through into its
+picture, on lean pages as well, and stamped as it is.
+
+The sheet is 1,024 pixels a side (4 MB); forty kinds of the largest badge, at two
+pixels to one, stand on it together. The minimap of a page that is not lean
+paints its own as before, and `?fx=full` paints all of them. Not measured: a
+whole game on the site.
+
 ### A nameplate's glow is blurred once (2026-12-22)
 
 On a page that is not lean each major city's plate has a soft glow of its
@@ -2542,6 +2576,63 @@ tenth of the time saved, some pixels wrong); signed instead of unsigned arrays.
 
 `beta/globe_soft_test.py` holds each pixel to the shader's arithmetic done one float
 at a time, and the squares to what was handed over.
+## A panel's edge restyled the page (2026-12-23)
+
+Every button of a playing game was pressed on a page held to quarter speed (172 of
+them). Hiding the deck took 260 ms to show, a player's cities 200, folding the turn
+box 150. Two things stood behind all of them.
+
+**The next turn cut in.** A press is answered in its own task, and the browser then
+draws. But a turn that was ready was drawn first in that same frame, 50 to 60 ms of
+it, so the answer waited for a turn nobody had asked for. `specFrame` now leaves the
+picture after a press, a click or a key to the answer, and the turn has the one after.
+Never two in a row, so a held key cannot keep the turns away.
+
+**A dragged edge waited for turns too.** A hand on the camera has had the thread
+since 2026-12-22, with turns taking a third of the time at most. A pressed pointer
+that moves anywhere on the page now has the same: a panel's edge, a column's divider,
+a slider. And a move of a panel's edge painted the map twice, once for its new box and
+once for its new middle; it is painted once.
+
+**One measurement restyled 700 elements.** The script writes where the map and the
+panels stand as custom properties on `#maparea`, which holds everything. Custom
+properties are inherited, so one write restyled every element in it, whether it read
+the property or not: 14 to 22 ms, and one press wrote, measured and wrote again up to
+eight times. They are now declared as not inherited (`@property`), and the children of
+the five elements whose children read them ask for them (`inherit`). 700 restyled
+elements are 36, and a write is 2 ms. The standings' own five are the same: 425 are 8
+to 30.
+
+| from the press to the picture that shows it, 1366×768, quarter speed, 6 presses each | before | after |
+|---|---|---|
+| hide the deck | 260 ms | 192 ms |
+| list a player's cities | 204 ms | 108 ms |
+| fold the turn box | 148 ms | 88 ms |
+| open a dossier | 140 ms | 72 ms |
+| swap the maps | 92 ms | 68 ms |
+| hide the victory tracker | 72 ms | 36 ms |
+| eight buttons, the mean | 127 ms | 79 ms |
+
+| pictures a second while dragging, 3 drags of 2 s each | before | after |
+|---|---|---|
+| the standings' bottom edge | 8.9 | 14.4 |
+| a divider between two columns | 30.7 | 46.4 |
+| the victory tracker's edge | 38.0 | 46.1 |
+| the command deck's edge | 6.9 | 8.2 |
+
+- In a trace a style pass forced by a measurement is counted inside "Layout", with
+  the few boxes that moved beside it: "6 objects, 25 ms" was 700 elements restyled.
+  Look at `UpdateLayoutTree`'s `elementCount`.
+- Declaring the properties again on the panels, to stop them there, works for some
+  and not for others, and not for the same ones each time.
+- Every element's box was compared, old page and new at one held turn, in 66
+  arrangements (six window sizes; panels hidden, folded and swapped; the map area
+  editor; each full screen; a player's own frame): none differs.
+- What is left of hiding the deck is fitting its type to the new width, 40 ms, and
+  laying the standings out. A dragged deck does that for every picture.
+
+`beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
+every such property up in the page: one the rule does not reach fails there.
 
 ## A phone opens on the map (2026-12-22)
 
