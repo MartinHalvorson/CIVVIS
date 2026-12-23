@@ -153,7 +153,9 @@ impl AdvancedAi {
         // The Statue's Harbor waits on Celestial Navigation, which the list
         // below passes by until turn 120.
         let navigation = crate::name!("celestial_navigation");
-        if self.statue_road_research_value(g, pid, navigation.as_str()) > 0.0 {
+        if std::env::var("CIVVIS_PF_STATUE").as_deref() != Ok("0")
+            && self.statue_road_research_value(g, pid, navigation.as_str()) > 0.0
+        {
             return Some(navigation);
         }
         RESEARCH
@@ -253,7 +255,9 @@ impl AdvancedAi {
         // The Statue of Liberty's Harbor pays in points, which no payback
         // counts, so it is asked for first. A no-op for a seat that does not
         // reach for the Statue.
-        if self.diplo_seat_statue_harbor_2 {
+        if std::env::var("CIVVIS_PF_STATUE").as_deref() != Ok("0")
+            && self.diplo_seat_statue_harbor_2
+        {
             self.claim_statue_harbor(g, pid, plan);
         }
         for city in g.player_city_ids(pid) {
