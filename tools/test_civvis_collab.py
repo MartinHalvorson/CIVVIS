@@ -309,7 +309,8 @@ class ShipResumeTests(unittest.TestCase):
                  rerun_ok=False, timeout_seconds=3600,
                  server_omits_local_gate=False, gate_name="cargo-test",
                  registry_turns=None, armed_auto_merge=False, disable_result=None,
-                 keepable=None, merge_main=False, changed=""):
+                 keepable=None, merge_main=False, changed="", poll_seconds=20,
+                 failed_before=False):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -347,8 +348,10 @@ class ShipResumeTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, code, stdout="", stderr="")
 
         clock = [0.0]
-        observed = ([ready] * 2 + [dict(ready, statusCheckRollup=rows)
-                    for rows in rollups for _ in range(2)] + [merged]
+        # A `CommandError` among the rollups is a look GitHub refused.
+        observed = ([ready] * 2 + [look for rows in rollups for look in (
+                        [rows] if isinstance(rows, Exception)
+                        else [dict(ready, statusCheckRollup=rows)] * 2)] + [merged]
                     if rollups is not None else None)
         patches = {
             "repo_root": mock.Mock(return_value=Path("/repo")),
@@ -365,6 +368,7 @@ class ShipResumeTests(unittest.TestCase):
                 side_effect=([ready] if gate_state or rollups is not None else
                              [ready, merged] if conflict or stale else [merged])),
             "ref_contains": mock.Mock(return_value=False),
+            "failed_on_older_main": mock.Mock(return_value=failed_before),
             "gh_api_write": mock.Mock(return_value=None),
             "rerun_required_check": mock.Mock(return_value=rerun_ok),
             "merge_pr_or_observe_auto_merge": mock.Mock(return_value="merged-head"),
@@ -382,7 +386,8 @@ class ShipResumeTests(unittest.TestCase):
         if keepable is not None:
             patches["keepable_gate"] = mock.Mock(return_value=keepable or None)
         args = collab.build_parser().parse_args(
-            ["ship", "--poll-seconds", "20", "--timeout-seconds", str(timeout_seconds)]
+            ["ship", "--poll-seconds", str(poll_seconds),
+             "--timeout-seconds", str(timeout_seconds)]
             + (["--merge-main"] if merge_main else []))
         if gate_state == "failed":
             expected_error = "required checks failed"
@@ -509,6 +514,25 @@ class ShipResumeTests(unittest.TestCase):
         calls["merge_current_main"].assert_not_called()
         calls["required_check_state"].assert_called_once()
 
+    def test_a_failure_on_an_older_main_is_run_again_on_the_new_one(self):
+        """#8682, 2026-12-23: the fix was on `main` and no retry ever took it."""
+        calls = self.run_ship(gate_state="pending", failed_before=True)
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+        self.assertEqual(self.marked_ready(calls), [])
+
+    def test_only_a_failure_that_main_has_moved_past_is_run_again(self):
+        def rows(conclusion):
+            return {"statusCheckRollup": self.policy_rows(conclusion)}
+        for contains, conclusion, expected in (
+                (False, "FAILURE", True), (True, "FAILURE", False),
+                (False, "SUCCESS", False), (False, "CANCELLED", False)):
+            with self.subTest(contains=contains, conclusion=conclusion), \
+                    mock.patch.object(collab, "ref_contains", return_value=contains) as asked:
+                self.assertIs(collab.failed_on_older_main(Path("/repo"), rows(conclusion)),
+                              expected)
+                asked.assert_called_once_with(Path("/repo"), "origin/main")
+
     def test_draft_still_integrates_main_before_shipping(self):
         calls = self.run_ship(draft=True)
         calls["merge_current_main"].assert_called_once()
@@ -546,6 +570,11 @@ class ShipResumeTests(unittest.TestCase):
         calls = self.run_ship(draft=True, gate_state="pending", keepable=self.KEPT,
                               merge_main=True)
         calls["keepable_gate"].assert_not_called()
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+
+    def test_merge_main_takes_main_into_a_ready_head_too(self):
+        calls = self.run_ship(gate_state="pending", merge_main=True)
         calls["merge_current_main"].assert_called_once()
         self.assertEqual(len(self.pushes(calls)), 1)
 
@@ -665,6 +694,37 @@ class ShipResumeTests(unittest.TestCase):
         self.assertFalse(any("--auto" in call.args[0]
                              for call in calls["run"].call_args_list))
 
+    def cancelled_beside(self, status, *, run=5):
+        """The gate with `cargo-test` cancelled and one of its jobs so."""
+        rows = self.gate_at_work("rust-target-tests", "", run=run)
+        next(row for row in rows if row["name"] == "cargo-test").update(
+            status="COMPLETED", conclusion="CANCELLED")
+        rows[-1].update(status=status, conclusion="SUCCESS" if status == "COMPLETED" else "")
+        return rows
+
+    def test_a_check_cancelled_beside_jobs_still_at_work_is_re_run_when_they_end(self):
+        """`cargo-test` ran out of its 45 minutes waiting for two jobs that
+        had waited for a runner (#8702, 2026-12-23)."""
+        for status in ("QUEUED", "IN_PROGRESS"):
+            with self.subTest(status=status):
+                calls = self.run_ship(
+                    rollups=[self.cancelled_beside(status)] * 9
+                    + [self.cancelled_beside("COMPLETED")] * 3
+                    + [self.policy_rows("SUCCESS")],
+                    rerun_ok=True, timeout_seconds=90)
+                calls["rerun_required_check"].assert_called_once()
+                calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_another_runs_jobs_do_not_put_off_a_re_run(self):
+        calls = self.run_ship(rollups=[self.cancelled_beside("IN_PROGRESS", run=6)] * 4
+                              + [self.policy_rows("SUCCESS")], rerun_ok=True)
+        calls["rerun_required_check"].assert_called_once()
+        # Nor is a run that never ends waited for longer than `ship` watches.
+        with mock.patch.object(collab, "SHIP_WATCH_LIMIT_SECONDS", 90):
+            calls = self.run_ship(rollups=[self.cancelled_beside("QUEUED")] * 9,
+                                  timeout_seconds=30, expected_error="timed out")
+        calls["rerun_required_check"].assert_not_called()
+
     def test_a_job_that_reached_no_verdict_or_is_another_runs_is_waited_through(self):
         done = self.policy_rows("SUCCESS")
         for rows in (self.gate_at_work("rust-warnings", "CANCELLED"),
@@ -700,6 +760,55 @@ class ShipResumeTests(unittest.TestCase):
                                       timeout_seconds=30)
                 self.assertEqual(calls["elapsed"], 100)
                 calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_the_longer_a_wait_the_less_often_ship_asks(self):
+        """Seven ships asking every ten seconds spent the account's hour."""
+        self.assertEqual([collab.next_look(10, waited) for waited in (0, 100, 300, 600, 9000)],
+                         [10, 10, 30, 60, 60])
+        # A slower pace asked for is kept, and none at all never spins.
+        self.assertEqual((collab.next_look(90, 9000), collab.next_look(0, 0)), (90, 0.1))
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        looks = 65
+        calls = self.run_ship(rollups=[waiting] * looks + [self.policy_rows("SUCCESS")],
+                              poll_seconds=10)
+        # 45 minutes in 65 looks: every ten seconds they were eleven minutes.
+        self.assertGreater(calls["elapsed"], 45 * 60)
+        calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_ship_asks_often_again_once_it_waits_for_something_else(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        other = [dict(row, status="QUEUED", conclusion="")
+                 if row["name"] == "collaboration-policy" else row
+                 for row in self.policy_rows("SUCCESS")]
+        slow = self.run_ship(rollups=[waiting] * 41 + [self.policy_rows("SUCCESS")],
+                             poll_seconds=10)["elapsed"]
+        same = self.run_ship(rollups=[waiting] * 42 + [self.policy_rows("SUCCESS")],
+                             poll_seconds=10)["elapsed"]
+        turned = self.run_ship(rollups=[waiting] * 41 + [other, self.policy_rows("SUCCESS")],
+                               poll_seconds=10)["elapsed"]
+        self.assertEqual((same - slow, turned - slow), (60, 10))
+
+    def test_a_used_up_limit_is_waited_out_and_not_charged_to_the_checks(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        refused = collab.CommandError(
+            "gh pr view failed (1): GraphQL: API rate limit already exceeded for user ID 1.")
+        calls = self.run_ship(
+            rollups=[waiting, refused, refused, waiting, self.policy_rows("SUCCESS")],
+            timeout_seconds=30)
+        self.assertEqual(calls["elapsed"], 2 * collab.LIMIT_WAIT_SECONDS + 40)
+        calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_any_other_refusal_still_stops_ship_at_once(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        calls = self.run_ship(rollups=[waiting, collab.CommandError("HTTP 404: Not Found")],
+                              expected_error="HTTP 404")
+        self.assertEqual(calls["elapsed"], 20)
+        # Nor is a limit waited for past the longest `ship` watches anything.
+        refused = collab.CommandError("You have exceeded a secondary rate limit")
+        with mock.patch.object(collab, "SHIP_WATCH_LIMIT_SECONDS", 700):
+            calls = self.run_ship(rollups=[waiting] + [refused] * 9, timeout_seconds=30,
+                                  expected_error="secondary rate limit")
+        self.assertEqual(calls["elapsed"], 20 + 2 * collab.LIMIT_WAIT_SECONDS)
 
     def test_a_check_nobody_started_still_uses_up_the_budget(self):
         absent = [row for row in self.policy_rows("SUCCESS") if row["name"] != "cargo-test"]
@@ -3608,9 +3717,17 @@ class ShipTests(unittest.TestCase):
             self.assertFalse(collab.rerun_required_check([], "cargo-test"))
         finally:
             collab.gh_api_write = original
+        # The jobs without a verdict, and no job that has one.
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "POST")
-        self.assertTrue(calls[0][1].endswith("/actions/runs/222/rerun"))
+        self.assertTrue(calls[0][1].endswith("/actions/runs/222/rerun-failed-jobs"))
+        # The whole run where GitHub will not start those alone.
+        with mock.patch.object(collab, "gh_api_write", side_effect=[None, {}]) as write:
+            self.assertTrue(collab.rerun_required_check(rows, "cargo-test"))
+        self.assertEqual([call.args[1].rsplit("/", 1)[1] for call in write.call_args_list],
+                         ["rerun-failed-jobs", "rerun"])
+        with mock.patch.object(collab, "gh_api_write", return_value=None):
+            self.assertFalse(collab.rerun_required_check(rows, "cargo-test"))
 
     def test_a_pin_only_edit_is_not_a_real_collision(self):
         """The source-contract pin collides by construction; see SOURCE_CONTRACT_PIN."""

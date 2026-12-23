@@ -1140,7 +1140,8 @@ impl Game {
             .iter()
             .rposition(|piece| piece.kind == kind)
         {
-            let piece = self.players[from].great_work_pieces.remove(index);
+            let mut piece = self.players[from].great_work_pieces.remove(index);
+            piece.in_art_museum = None;
             self.players[to].great_work_pieces.push(piece);
         }
     }

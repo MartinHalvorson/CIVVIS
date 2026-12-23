@@ -132,15 +132,37 @@ def fresh():
     print("\n## Games played after the fit\n")
     print(f"| Played after the fit | {GATHERED} | Median clock minus real, before | after |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|")
-    order = ["site", "other_tables"] + [f"other_tables_{speed}" for speed in SPEEDS]
+    order = (["site", "other_tables"] + [f"other_tables_{speed}" for speed in SPEEDS]
+             + ["other_tables_already", "tables_added"])
     for name in order + sorted(set(played) - set(order)):
         if name not in played:
             continue
         scores = played[name]
-        label = {"site": "The stock table", "other_tables": "Every other table"}.get(
-            name, name.replace("other_tables_", "Other tables, ").replace("site-", "At "))
+        label = {"site": "The stock table", "other_tables": "Every other table",
+                 "other_tables_already": "Other tables the table before was published at too",
+                 "tables_added": "Tables this one adds"}.get(
+            name, name.replace("other_tables_", "Other tables, ").replace("site-", "At ")
+            .replace("difficulty_", "Every table at "))
         print(f"| {label} | {gathered(scores)} | {scores['before']['phases']['all']['bias']:+.1f} | "
               f"{scores['after']['phases']['all']['bias']:+.1f} |")
+    if not any("replaced" in scores for scores in played.values()):
+        return
+    print("\n### The same games by the table this one replaced\n")
+    print("| Played after the fit | Games | Winner's clock, table before | this table | 95% taken off | "
+          "Soonest clock, table before | this table | 95% taken off | Winner and road named, table before | this table |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for name in ("site", "other_tables_already", "tables_added"):
+        scores = played.get(name)
+        if scores is None or "replaced" not in scores:
+            continue
+        label = {"site": "The stock table", "other_tables_already": "Other tables both were published at",
+                 "tables_added": "Tables this one adds (the forecaster before)"}[name]
+        was, now, gain = scores["replaced"]["scores"], scores["after"], scores["replaced"]["interval"]
+        print(f"| {label} | {scores['games']} | {was['winner_mean']:.2f} | {now['winner_mean']:.2f} | "
+              f"{gain['winner_mean']['gain'][0]:+.2f} to {gain['winner_mean']['gain'][1]:+.2f} | "
+              f"{was['phases']['all']['mean']:.2f} | {now['phases']['all']['mean']:.2f} | "
+              f"{gain['soonest_mean']['gain'][0]:+.2f} to {gain['soonest_mean']['gain'][1]:+.2f} | "
+              f"{was['phases']['all']['right']:.0%} | {now['phases']['all']['right']:.0%} |")
 
 
 def rule(part):

@@ -588,7 +588,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(seen["first"][1], "The genome that ships now")
         self.assertEqual(seen["first"][4], f"{now['on']:,}")
         newest = [row for row in self.record["tournaments"] if row["date"] and row["scope"] == "screen"][-1]
-        self.assertEqual(seen["second"][:5], [newest["date"], newest["title"], f"{newest['games']:,}", f"{newest['genes']:,}", f"{newest['genome']['on']:,}"])
+        self.assertEqual(seen["second"][:5], [newest["started"], newest["title"], f"{newest['games']:,}", f"{newest['genes']:,}", f"{newest['genome']['on']:,}"])
         self.assertEqual((seen["open"], seen["tip"]), (0, None))
         self.assertEqual(seen["page"][0], seen["page"][1])
 
@@ -751,6 +751,18 @@ class Drawn(unittest.TestCase):
         self.assertIn(f"Games {chain[-1]['games']:,}", said["before"])
         self.assertTrue(said["first"].startswith(chain[0]["date"]), said["first"])
         self.assertTrue(said["gone"])
+
+    def test_the_list_says_when_a_tournament_began_newest_first(self):
+        """The rows stand in the order they began. Until 2026-12-23 each said
+        the day its report was published: 94 of 206 said another day than
+        they were played on, and the days ran back and forth down the list."""
+        self.section(1440)
+        said = self.dev.evaluate("[...document.querySelectorAll('#self-play [data-tournaments] .sp-day')].map((td) => td.textContent)")
+        self.assertGreater(len(said), 100)
+        self.assertEqual([len(day) for day in said if len(day) not in (10, 16)], [])
+        self.assertEqual(said, sorted(said, reverse=True))
+        began = self.record["lanes"]["started"]
+        self.assertTrue(self.dev.evaluate("document.querySelector('#self-play [data-lanes-sub]').textContent").startswith(f"Batch of {began}, "))
 
     def test_no_window_hides_a_figure_of_a_tournament(self):
         # Until 2026-12-22 a phone's table was scrolled sideways for who won

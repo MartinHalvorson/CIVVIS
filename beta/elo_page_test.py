@@ -520,6 +520,41 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(elo_page.fit_tables([(seats, ("level", 8))] + tables[:6], prince)[1], tables[:6])
         self.assertIsNone(elo_page.fit_tables([([(holy, 1), (("level", 8), 5)], holy)], prince))
 
+    def test_how_far_apart_two_players_stand_has_an_error_of_its_own(self):
+        # Two of ours meet Deity often and Prince seldom: where they stand
+        # from Prince is known badly, and from each other well.
+        prince, deity = ("level", 4), ("level", 8)
+        holy, moon = ("agent", "holy", 0), ("agent", "moonshot", 0)
+        tables = [([(holy, 1), (deity, 5)], holy if k < 100 else deity) for k in range(300)]
+        tables += [([(moon, 1), (deity, 5)], moon if k < 60 else deity) for k in range(300)]
+        tables += [([(holy, 1), (prince, 5)], holy if k < 9 else prince) for k in range(10)]
+        apart: dict = {}
+        ratings, _ = elo_page.fit_tables(tables, prince, apart=apart)
+        between = elo_page.MARGIN_Z * apart[holy, moon]
+        self.assertLess(between, 80)
+        self.assertGreater(min(ratings[holy][1], ratings[moon][1]), 250)
+        # It is the margin of one were the other the baseline, and with the
+        # baseline it is the margin on the page.
+        from_moon, _ = elo_page.fit_tables(tables, moon)
+        self.assertAlmostEqual(between, from_moon[holy][1], places=6)
+        self.assertAlmostEqual(ratings[holy][0] - ratings[moon][0], from_moon[holy][0] - 1000, places=6)
+        self.assertAlmostEqual(elo_page.MARGIN_Z * apart[prince, holy], ratings[holy][1], places=6)
+        # The leader, and the gap each other strategy has to show: 95% over
+        # all of them, so with one other it is the plain margin.
+        self.assertEqual(elo_page.leading(ratings, apart), {"id": "holy", "gaps": {"moonshot": round(between)}})
+        third = ("agent", "swing", 0)
+        tables += [([(third, 1), (deity, 5)], third if k < 3 else deity) for k in range(10)]
+        # Neither a strategy given bonuses nor one the game cannot test leads.
+        tables += [([(player, 1), (deity, 5)], player) for player in (("agent", "holy", 2), ("agent", "ByTheBook", 0)) for _ in range(9)]
+        apart.clear()
+        ratings, _ = elo_page.fit_tables(tables, prince, apart=apart)
+        lead = elo_page.leading(ratings, apart)
+        self.assertEqual((lead["id"], sorted(lead["gaps"])), ("holy", ["moonshot", "swing"]))
+        self.assertAlmostEqual(lead["gaps"]["moonshot"], 2.2414 * apart[holy, moon], delta=0.51)
+        self.assertGreater(lead["gaps"]["swing"], 2 * lead["gaps"]["moonshot"])
+        self.assertIsNone(elo_page.leading({prince: (1000.0, 0.0), holy: (1500.0, 90.0)}, apart))
+        self.assertIsNone(elo_page.leading(ratings, {}))
+
     def test_one_seat_against_k_of_another_is_the_fit_the_benchmark_always_had(self):
         # 1 / (1 + k * 10^((them - us) / 400)): a seat that wins 2 in 7
         # against five Princes stands 400 log10(2) over them.
@@ -959,10 +994,13 @@ class Testable(unittest.TestCase):
     victory lane's twin, or the seat with no lane. The roster's others play
     in the simulator alone, and no Elo table lists one."""
 
-    #: The roster on 2026-12-12: the six a Civilization VI seat is rated as,
-    #: and the four of the simulator alone.
+    #: The roster on 2026-12-23: the six a Civilization VI seat is rated as,
+    #: and the five of the simulator alone. ProdMaxxer joined after the last
+    #: rating run, so the published fits do not have to know it yet.
     SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
-    SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels"}
+    SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
+                 "foundry": "ProdMaxxer"}
+    UNRATED = {"foundry"}
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):
         self.assertEqual(elo_page.TESTABLE, {*elo_page.TWINS.values(), elo_page.ADAPTIVE})
@@ -970,7 +1008,7 @@ class Testable(unittest.TestCase):
         # Every lane a game can be dealt, and a game dealt none, is rated as one of them.
         for lane in ("science", "culture", "religious", "diplomatic", "domination", None, "", "score"):
             self.assertIn(elo_page.twin(lane), elo_page.TESTABLE, lane)
-        # Each is a strategy of the roster, and the roster's others are the simulator's four.
+        # Each is a strategy of the roster, and the roster's others are the simulator's own.
         roster = ranks.roster(ROOT)
         self.assertLessEqual(set(elo_page.TESTABLE), set(roster))
         self.assertEqual({agent: roster[agent]["name"] for agent in roster if agent not in elo_page.TESTABLE}, self.SIMULATOR)
@@ -1023,11 +1061,13 @@ class Testable(unittest.TestCase):
         whole = ranks.strategies(ROOT)["rows"]
         self.assertEqual(record["strategies"]["rows"], [r for r in whole if r["kind"] == "rung" or r["id"] in self.SEATED])
         self.assertTrue(any(r["kind"] == "rung" for r in record["strategies"]["rows"]))
-        self.assertEqual({r["id"] for r in whole if r["kind"] == "agent"} - self.SEATED, set(self.SIMULATOR))
+        rated = {r["id"] for r in whole if r["kind"] == "agent"} - self.SEATED
+        self.assertLessEqual(rated, set(self.SIMULATOR))
+        self.assertLessEqual(set(self.SIMULATOR) - self.UNRATED, rated)
         self.assertEqual(sorted(record["unlisted"]), sorted(self.SIMULATOR.values()))
         # `strategy_elo` still rates all of them: only the site's rankings leave them out.
         published = json.loads((ROOT / elo_page.PUBLISHED).read_text(encoding="utf-8"))["ratings"]
-        self.assertLessEqual(set(self.SIMULATOR), set(published))
+        self.assertLessEqual(set(self.SIMULATOR) - self.UNRATED, set(published))
 
     def test_the_pages_say_which_strategies_are_listed(self):
         landing = (BETA / "landing.html").read_text(encoding="utf-8")
@@ -1075,6 +1115,18 @@ class Agents(unittest.TestCase):
                 {"tables": 10, "ratings": {"jack": {"elo": 1150.0, "sd": 10.0, "margin95": 20.0}}}), encoding="utf-8")
             points = elo_page.history(root)
         self.assertEqual([p["ratings"]["jack"][0] for p in points], [1100, 1150.0])
+        # Whose games that newest fit pooled is not known, so it claims nothing.
+        self.assertEqual(elo_page.afresh(points), [])
+
+    def test_a_fit_that_shares_no_run_with_the_one_before_is_from_new_games_only(self):
+        fits = lambda *pooled: [{"at": f"2026-12-{10 + n}T00:00:00Z", **({"runs": runs} if runs is not None else {})} for n, runs in enumerate(pooled)]
+        for pooled, new in (((["a"], ["a", "b"], ["b", "c"]), []),
+                            ((["a", "b"], ["c"], ["c", "d"]), [["2026-12-11T00:00:00Z", 2]]),
+                            ((None, ["a"], None, ["b"]), []), ((["a"], []), []), ((["a"],), [])):
+            self.assertEqual(elo_page.afresh(fits(*pooled)), new, pooled)
+        view = elo_page.reading(ROOT, elo_page.history(ROOT), elo_page.PUBLISHED, None)
+        self.assertEqual(view["afresh"], elo_page.afresh(elo_page.history(ROOT)))
+        self.assertNotIn("afresh", elo_page._slim_elo_view(view, keep_series=False))
 
 
 class Readings(unittest.TestCase):

@@ -7511,6 +7511,88 @@ fn a_wonder_under_construction_keeps_the_city_queue_busy() {
     );
 }
 
+/// The wonder a city is producing stands on the plot the tiles export names, on
+/// the first reconstruction and on a later sync, so the board can still finish it:
+/// live `civvis-t12-20261220T164154Z` held a Statue of Liberty at the city centre,
+/// where `can_produce` refuses every wonder, and lost it at 545 of 620.
+#[test]
+fn a_wonder_in_production_stands_on_its_own_foundation() {
+    let snapshot = |ours: i32, parent: i64, wonder: &str| {
+        let mut plots: Vec<Plot> = (0..20)
+            .flat_map(|x| (0..20).map(move |y| plot(x, y, "TERRAIN_DESERT")))
+            .collect();
+        for tile in &mut plots {
+            match (tile.x, tile.y) {
+                (5, 5) => {
+                    tile.o = 0;
+                    tile.oc = Some(1);
+                    tile.d = Some("DISTRICT_CITY_CENTER".to_string());
+                }
+                (6, 5) | (4, 5) => {
+                    tile.o = 0;
+                    tile.oc = Some(1);
+                }
+                (5, 6) => {
+                    tile.o = ours;
+                    tile.oc = Some(parent);
+                    tile.d = Some("DISTRICT_WONDER".to_string());
+                    tile.dc = Some(true);
+                    tile.wo = Some(wonder.to_string());
+                }
+                _ => {}
+            }
+        }
+        Snapshot::from_chunks(&[TilesChunk {
+            turn: 40,
+            width: 20,
+            height: 20,
+            chunk: 1,
+            plots,
+        }])
+    };
+    let mut state = StateSnapshot {
+        turn: 40,
+        techs: vec!["TECH_MASONRY".to_string()],
+        cities: vec![StateCity {
+            id: 1,
+            name: "Rome".to_string(),
+            x: 5,
+            y: 5,
+            pop: 6,
+            loyalty: 100.0,
+            producing: Some("BUILDING_PYRAMIDS".to_string()),
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let head = |mirror: &LiveMirror| {
+        let city = mirror.cid_of[&1];
+        let item = mirror.game.cities[&city].queue[0].clone();
+        let crate::game::Item::Wonder { pos, .. } = &item else {
+            panic!("not a wonder: {item:?}");
+        };
+        (*pos, mirror.game.can_produce(0, city, &item))
+    };
+    let foundation = crate::hex::offset_to_axial(5, 6);
+    let centre = crate::hex::offset_to_axial(5, 5);
+    let placed = snapshot(0, 1, "BUILDING_PYRAMIDS");
+    let mut mirror = LiveMirror::new(&placed, &state, 4, 1, 250, 0);
+    assert_eq!(head(&mirror), (foundation, true), "fresh reconstruction");
+    state.turn = 41;
+    mirror.sync(&placed, &state, 0);
+    assert_eq!(head(&mirror), (foundation, true), "later sync");
+    // Another player's city may carry the same id, and another wonder or another
+    // city of ours may stand beside us: none of those plots is this wonder's.
+    for other in [
+        snapshot(3, 1, "BUILDING_PYRAMIDS"),
+        snapshot(0, 2, "BUILDING_PYRAMIDS"),
+        snapshot(0, 1, "BUILDING_PETRA"),
+    ] {
+        let mirror = LiveMirror::new(&other, &state, 4, 1, 250, 0);
+        assert_eq!(head(&mirror), (centre, false));
+    }
+}
+
 #[test]
 fn live_mirror_permanently_blocks_host_granted_spy_production() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -13725,6 +13807,86 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
     assert!(recon.game.cities[&rome_id].districts.is_empty());
 }
 
+/// A rival's wonder plot is named from the turn its foundation is placed.
+/// While one of our cities has work in the same wonder and the host still
+/// offers it, nobody has built it: live `civvis-t12-20261220T164154Z` dropped a
+/// Statue of Liberty at 545 of 620 for fourteen turns.
+#[test]
+fn a_rivals_foundation_does_not_end_our_own_wonder() {
+    let board = |ours: Option<StateMenuItem>, producing: Option<&str>| {
+        let mut plots: Vec<Plot> = (0..16)
+            .flat_map(|x| (0..16).map(move |y| plot(x, y, "TERRAIN_GRASS")))
+            .collect();
+        for tile in &mut plots {
+            match (tile.x, tile.y) {
+                (2, 2) => {
+                    tile.o = 0;
+                    tile.d = Some("DISTRICT_CITY_CENTER".to_string());
+                }
+                (10, 10) => {
+                    tile.o = 3;
+                    tile.d = Some("DISTRICT_CITY_CENTER".to_string());
+                }
+                (10, 11) => {
+                    tile.o = 3;
+                    tile.d = Some("DISTRICT_WONDER".to_string());
+                    tile.dc = Some(true);
+                    tile.wo = Some("BUILDING_PYRAMIDS".to_string());
+                }
+                _ => {}
+            }
+        }
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 169,
+            width: 16,
+            height: 16,
+            chunk: 1,
+            plots,
+        }]);
+        let city = |id, name: &str, x, y| StateCity {
+            id,
+            name: name.to_string(),
+            x,
+            y,
+            pop: 5,
+            loyalty: 100.0,
+            ..StateCity::default()
+        };
+        let mut state = StateSnapshot {
+            turn: 169,
+            ..StateSnapshot::default()
+        };
+        let mut rome = city(1, "Rome", 2, 2);
+        rome.capital = true;
+        rome.buildable = Some(ours.into_iter().collect());
+        rome.producing = producing.map(str::to_string);
+        state.cities.push(rome);
+        state.rivals.push(StateRival {
+            player: 3,
+            civ: "CIVILIZATION_SCOTLAND".to_string(),
+            cities: vec![city(3, "Stirling", 10, 10)],
+            ..StateRival::default()
+        });
+        rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game
+    };
+    let offered = |work: Option<f64>| {
+        Some(StateMenuItem {
+            t: "BUILDING_PYRAMIDS".to_string(),
+            c: 220.0,
+            p: 3.0,
+            pr: work,
+            ..StateMenuItem::default()
+        })
+    };
+    // Ours in production, or paused with work in it: the race is open.
+    assert!(!board(offered(Some(0.0)), Some("BUILDING_PYRAMIDS")).wonder_built("pyramids"));
+    assert!(!board(offered(Some(190.0)), Some("UNIT_WARRIOR")).wonder_built("pyramids"));
+    // No work of ours in it, or withdrawn from the menu: read as before.
+    assert!(board(offered(Some(0.0)), None).wonder_built("pyramids"));
+    assert!(board(offered(None), None).wonder_built("pyramids"));
+    assert!(board(None, Some("BUILDING_PYRAMIDS")).wonder_built("pyramids"));
+}
+
 #[test]
 fn a_wonder_under_construction_takes_no_improvement() {
     let board = |wonder: Option<&str>| {
@@ -14255,10 +14417,12 @@ fn host_state_step_list_is_the_recorded_order() {
             "host_war_types",
             "rival_wars",
             "great_person_points",
+            "great_people_used",
             "strategic_stockpiles",
             "player_ages",
             "host_congress",
             "host_climate",
+            "city_power",
             "observed_host_metrics",
             "loyalty_doomed_sites",
         ]
@@ -14278,10 +14442,12 @@ fn host_state_step_list_is_the_recorded_order() {
             "host_war_types",
             "rival_wars",
             "great_person_points",
+            "great_people_used",
             "strategic_stockpiles",
             "player_ages",
             "host_congress",
             "host_climate",
+            "city_power",
             "observed_host_metrics",
             "loyalty_doomed_sites",
         ]
