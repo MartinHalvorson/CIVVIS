@@ -1,0 +1,25 @@
+# The rules that may share a live game (docs/LIVE_SCREEN.md): one a line,
+# `tag = the decisions it changes`. This is a menu, not a switch: nothing here
+# is played until the slot names it (~/.civvis-live-screen-gene on the host).
+#
+# Two rules share a game only when both are listed here and no decision is
+# named twice, because the reader takes their effects as separate. Read the
+# rule's code before adding it, and name every decision it can change. A rule
+# on deploy/live-force-on.txt or a lane list does not belong here: every game
+# plays it one way, and the slot goes idle (tools/test_live_screen.py).
+
+# Walls before the war at a border city. Live games that built fewer early
+# Walls won more, but those had weaker neighbours (#8412).
+border-cities-wall-against-the-stronger = city production
+
+# Every free shooter comes home when an enemy party is near the capital. Played
+# in every live game until #8425 took it off on simulated games alone.
+shooters-man-the-capital = army orders
+
+# The friendship ask goes without a delegation beside it (3 of 32 accepted with
+# one, 1,068 of 1,111 without), and a refusal does not hold the next ask.
+tribute-and-friendship-land = diplomacy
+
+# A luxury ask skips a partner that could not take the payment (82 of 145
+# unsent asks repeated one). Only the real game answers an ask.
+luxury-asks-pay-in-strategics-2 = trade deals
