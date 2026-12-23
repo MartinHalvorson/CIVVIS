@@ -2298,7 +2298,7 @@ class Page(unittest.TestCase):
         self.assertIn("const CHARTS = [", script)
         self.assertEqual(re.findall(r'"[^"\n]*Deity[^"\n]*"', script), [])
 
-    def test_every_page_lists_charts_after_home_with_tournaments_under_it(self):
+    def test_every_page_lists_charts_after_civ_6_with_tournaments_under_it(self):
         # Operator 2026-11-21: "between home and tournaments, we should add a
         # "Research"." This page lists the site's pages as the others do,
         # with itself marked. It was Musings later that day (operator:
@@ -2327,10 +2327,17 @@ class Page(unittest.TestCase):
         # "lets move tournaments under charts/. please reorder: general, elo
         # rankings, tournaments, win analytics, civ analytics, civvis ai
         # interpretability, civvis performance, project chronology, less
-        # refined gen ai charts").
+        # refined gen ai charts"). Since 2026-12-22 Charts/ stands after Civ
+        # 6 (operator: "lets reorder to: home, civvis, ai debugger, battle
+        # civvis..., civ 6, charts/, thought exercises/").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
             '      <a class="site-link" href="../../home/">Home</a>\n'
+            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',
+            PAGE,
+        )
+        self.assertIn(
+            'title="Buy Civilization VI on Steam">Civ 6</a>\n'
             '      <div class="site-folder">\n'
             '        <a class="site-link" href="../general/" '
             'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
@@ -2354,18 +2361,17 @@ class Page(unittest.TestCase):
             'title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>\n'
             '        </div>\n'
             '      </div>\n'
-            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',
+            '      <div class="site-folder game-folder">\n',
             PAGE,
         )
-        # CIVVIS stands right below Charts/ since 2026-11-28, when the three
-        # games that stood between them (CIVVIS: Moneyball right below
-        # Charts/ since earlier that day, Doctor Strange's after it) went
-        # into a folder that ends the list (operator: "move our minigames
+        # The three games are in a folder that ends the list, right after
+        # Charts/ (operator, 2026-11-28: "move our minigames
         # into a new folder: minigames/ that can sit below civ 6 in the
         # list. the order in the minigames should be edge ..., doc....,
         # moneyball...").
-        self.assertRegex(PAGE, r'>Civ 6</a>\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>\s*'
-                               r'<div class="site-folder game-folder">\s*'
+        self.assertRegex(PAGE, r'>AI Debugger</a>\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>\s*'
+                               r'<a class="site-link" [^>]*>Civ 6</a>\s*<div class="site-folder">')
+        self.assertRegex(PAGE, r'<div class="site-folder game-folder">\s*'
                                r'<a class="site-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>Thought exercises/</a>\s*<div class="site-menu">\s*'
                                r'<a class="site-link sub-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>\s*'
                                r'<a class="site-link sub-link" href="\.\./\.\./doctor-strange"[^>]*>Doctor Strange\'s CIVVIS</a>\s*'
@@ -2411,14 +2417,13 @@ class Page(unittest.TestCase):
             self.assertNotIn(">Musings</a>", page)
             self.assertNotIn(">Charts</a>", page)
         for page, pattern in (
-            # Charts/ second, after Home, since 2026-12-20, when Tournaments
-            # went under it (third, after Tournaments, from 2026-11-28:
-            # "move tournaments above charts in the ordering").
-            (LANDING, r'aria-current="page">Home</a>'
+            # Charts/ after Civ 6 since 2026-12-22 (second, after Home, from
+            # 2026-12-20).
+            (LANDING, r'>Civ 6</a>'
                       r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/general/"[^>]*>Charts/</a>'),
-            (TOURNAMENTS, r'href="\.\./\.\./home/">Home</a>'
+            (TOURNAMENTS, r'>Civ 6</a>'
                           r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./general/"[^>]*>Charts/</a>'),
-            (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
+            (VIEWER, r'id="civ6link" [^>]*>Civ 6</a>\s*'
                      r'<a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>'),
         ):
             self.assertRegex(page, pattern)
