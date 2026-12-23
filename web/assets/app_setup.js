@@ -4083,14 +4083,14 @@ function planetWorkedTileSet(cities) {
   return workedTileSetCache = worked;
 }
 
+// ---- The globe's painted ground, a square at a time ------------------------
+
 // Roads, cliffs and rivers are drawn in groups of one weight and one shade. A
 // patch meets the groups in another order than a whole face: a fixed one keeps
 // the same ink on top where two of them overlap.
 function planetGroupsInOrder(groups) {
   return [...groups.byWeight.values()].sort((a, b) => a.weight - b.weight || a.alpha - b.alpha);
 }
-
-// ---- The globe's painted ground, a square at a time ------------------------
 
 // Whether the ground of a known tile, `across`, changes when the tile next to
 // it is found. Until then its inks took that side for foreign, dry, roadless

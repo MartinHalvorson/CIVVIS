@@ -93,6 +93,7 @@ for (const ink of [{road:1}, {feature:"ice"}, {feature:"volcanic_soil"}, {fallou
 for (const old of [{feature:"forest"}, {river_edges:[false,false], cliff_edges:[]}, {terrain:"coast"}, {owner:1}])
   dirty(null, [], {fog:true, sight:["0,0", "9,9"], old});
 dirty(null, [1,3], {fog:true, sight:["1,0", "3,0"], old:{terrain:"coast"}});   // the coast is the land's ink
+base[1].cliff_edges = [false,true]; dirty(null, [1,2], {fog:true, sight:["1,0", "9,9"]}); delete base[1].cliff_edges;   // a cliff stands in the water beyond it
 // A tile found: itself, and of those round it what looks across to it.
 dirty(null, [0,1], {found:true});
 dirty(null, [0], {found:true, old:{owner:null}});
@@ -117,6 +118,17 @@ dirty(null, all, {tiles:base.slice().reverse()});
             "drawPlanetCoastlines", "drawPlanetFallout", "drawPlanetIceSheets", "drawPlanetStrategicCliffs",
             "drawPlanetStrategicRivers", "drawPlanetStrategicRoads", "drawPlanetStrategicVolcanicSoil"])
         self.assertEqual(ground.count("visible"), 8)
+
+    def test_a_patch_lays_overlapping_ink_in_the_order_a_whole_face_does(self):
+        self.check_js("""
+const groups = order => ({byWeight:new Map(order.map(([weight, alpha]) => [`${weight}:${alpha}`, {weight, alpha}]))});
+const some = [[1,.52],[.5,1],[1,1],[.5,.52]], want = JSON.stringify(planetGroupsInOrder(groups(some)));
+assert.equal(want, JSON.stringify([[.5,.52],[.5,1],[1,.52],[1,1]].map(([weight, alpha]) => ({weight, alpha}))));
+assert.equal(JSON.stringify(planetGroupsInOrder(groups(some.slice().reverse()))), want);
+""")
+        for name in ("drawPlanetStrategicRoads", "drawPlanetStrategicCliffs", "drawPlanetStrategicRivers"):
+            start = APP.index(f"function {name}(")
+            self.assertIn("planetGroupsInOrder(groups)", APP[start:APP.index("\n}\n", start)])
 
     def test_patches_cover_the_padded_cells_once_even_across_a_face_edge(self):
         self.check_js("""
