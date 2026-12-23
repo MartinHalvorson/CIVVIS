@@ -573,7 +573,7 @@ const setTimeout = (later, ms) => { asked = {later, ms}; return 1; }, clearTimeo
 let asked = null, gpuNeedsSettledPaint = false;
 const MAPW = 1000, MAPH = 700, DPR = 1, PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10,
       PLANET_GPU_MAP_SETTLE_MS = 600, PLANET_GPU_MAP_REBAKE_DRIFT = .02, PLANET_GPU_MAP_MOVING_DRIFT = .25,
-      PLANET_GPU_MAP_MOVING_REBAKE_MS = 300, PLANET_GPU_MAP_FACE_QUALITY = 1.2, PLANET_GPU_CLOSE_PITCH = 504;
+      PLANET_GPU_MAP_MOVING_REBAKE_MS = 300, PLANET_GPU_MAP_FACE_QUALITY = 1.2, PLANET_GPU_CLOSE_PITCH = 504, PLANET_GPU_CLOSE_SLOT = 512;
 let cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {};
 const main = cx, PLANET_GPU_MAP_STATS = {faceBakes: 0, fullBakes: 0, bakeMs: 0, lineMs: 0};
 const planetGpuMapFaceSize = radius => radius < 500 ? 512 : radius < 1500 ? 1024 : 4096;
@@ -583,7 +583,8 @@ const gl = {TEXTURE_CUBE_MAP_POSITIVE_X: 10, bindTexture(target, texture) { asse
   pixelStorei() {}, texImage2D() {}, deleteTexture(texture) { assert.ok(live.delete(texture)); }, generateMipmap() { mips++; },
   texSubImage2D(face, l, x, y, w, h) { uploads.push([bound, face - 10, x, y, w, h]); }};
 const context = {setTransform() {}, clearRect() {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}};
-const map = {maxCube: 2048, lines: 1, faceCanvas: {width: 1, height: 1}, patchCanvas: {width: 1, height: 1},
+// No room for squares of ground (`maxClose`): this is about the faces.
+const map = {maxCube: 2048, maxClose: 0, lines: 1, faceCanvas: {width: 1, height: 1}, patchCanvas: {width: 1, height: 1},
   faceContext: context, patchContext: context, cells: [{nbrs: []}], cellIndex: new Map([["0,0", 0]])};
 const planetGpuMapFaceGeometry = (m, bake, face) => ({byIndex: new Map(face === 0 ? [[0, {box: [-3, -3, -1, -1]}]] : []), reach: 1});
 const planetGpuMapFaceEntries = (m, g, box) => box || "all";
