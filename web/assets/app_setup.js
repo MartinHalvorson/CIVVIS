@@ -583,7 +583,7 @@ function setNewSimulationBusy(busy) {
   const controls = [
     ...document.querySelectorAll("#newgame-options select, #newgame-options input, #newgame-options button"),
     document.getElementById("restart-sim"), document.getElementById("specpause"),
-    document.getElementById("collapsepause"),
+    document.getElementById("collapsepause"), document.getElementById("phone-pause"),
     document.getElementById("setup-start"),
     ...document.querySelectorAll("#preset-games button"),
   ].filter(Boolean);

@@ -309,4 +309,26 @@ cEvents.PlayerTurnStartComplete.call(3)
 assert(cSeats[3].now == C_MYST and cSaved[3].CivvisTrialCivicOrders == "set 0 kept 0 lost 0",
 	"lever n leaves cheap Ancient Era civics alone")
 
+-- Read the actual turn reporter against the properties written by the lever script.
+do
+	local code = assert(agent:match("(function CivvisSelfPlay%.measure%(row, player%).-\nend\n)"))
+	local context = setmetatable({
+		try = function(fn, fallback) local ok, v = pcall(fn); if ok then return v end; return fallback end,
+		cfg = {}, CivvisSelfPlay = {},
+	}, { __index = _G })
+	local chunk = assert(loadstring(code)); setfenv(chunk, context); chunk()
+	local function measure(holding, properties)
+		context.cfg.AiFixLevers = holding
+		local result = {}
+		context.CivvisSelfPlay.measure(result, { GetProperty = function(_, key) return properties[key] end })
+		return result
+	end
+	assert(measure(true, cSaved[1]).civic_orders == "set 3 kept 2 lost 1", "the seat's last civic counters")
+	assert(measure(true, cSaved[2] or {}).civic_orders == nil, "no invented reading for the other seats")
+	assert(measure(true, cSaved[3]).civic_orders == "set 0 kept 0 lost 0", "a reported zero is still a reading")
+	assert(measure(false, cSaved[1]).civic_orders == nil, "no lever readings outside the screen")
+	local both = measure(true, { CivvisTrialCivicOrders = "error: civic", CivvisTrialOrders = "set 1 kept 5 lost 0" })
+	assert(both.civic_orders == "error: civic" and both.orders == "set 1 kept 5 lost 0", "keep errors apart")
+end
+
 print("AI fix seat checks passed")

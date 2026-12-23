@@ -222,7 +222,7 @@ roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotMaven, TouristTrap,
 HolyRoller, SwingVote, SiegeTheDay and JackOfAllTrades. Those are the
 strategies every Elo table lists (`TESTABLE`, `listed`): the scoreboard of
 Home and Tournaments, the one table of ELO Rankings, and the graph. The roster's
-others (ForwardSettle, ByTheBook, OldGuard, TrainingWheels) are genomes of
+others (ForwardSettle, ProdMaxxer, ByTheBook, OldGuard, TrainingWheels) are genomes of
 the simulator alone. No game in Civilization VI seats one, so nothing can
 rate it against the Firaxis AI, and it has no row and no line, in Firaxis
 play or in self-play; the record names them under `unlisted`, for the
@@ -241,6 +241,7 @@ import math
 import os
 import pathlib
 import re
+import statistics
 import subprocess
 import sys
 
@@ -976,7 +977,8 @@ def table_of(game: dict) -> tuple[list[tuple[tuple, int]], tuple]:
 
 
 def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tuple,
-               held: dict[tuple, float] | None = None) -> tuple[dict, list] | None:
+               held: dict[tuple, float] | None = None,
+               apart: dict[tuple, float] | None = None) -> tuple[dict, list] | None:
     """Every player whose tables lead to `anchor`'s, rated together with
     `anchor` placed at `BASELINE`: each player's `(elo, 95% margin)`, and the
     tables the fit read. `None` when no table seats `anchor`. A table is its
@@ -997,7 +999,12 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
     (the held ones are not in the answer, and margins are the placed player's
     alone, taking held figures as exact). Whatever a table carries after its
     winner (`fit_verified`'s mark of a standing's later choices) is kept on
-    the tables it returns."""
+    the tables it returns.
+
+    `apart`, when given and nobody is held, is filled with the standard error
+    of the gap between each two players, `(p, q)`. It is not to be had from
+    their margins, which are both measured from `anchor` and share its error:
+    on 2026-12-23 two strategies at ±354 and ±348 stood 140 apart, ±94."""
     merged = []
     for groups, winner, *more in tables:
         seated: dict[tuple, int] = {}
@@ -1066,11 +1073,31 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
             inv_p = solved(curve, [1.0 if i == p_idx else 0.0 for i in range(len(free))])
             var_diff = inv_p[p_idx] + inv_anchor[a_idx] - 2.0 * inv_p[a_idx]
             ratings[p_] = (elo[p_] + shift, MARGIN_Z * math.sqrt(max(var_diff, 0.0)))
+        if apart is not None:
+            spread = [solved(curve, [1.0 if i == j else 0.0 for i in range(len(free))]) for j in range(len(free))]
+            for p_, i in at.items():
+                for q_, j in at.items():
+                    apart[p_, q_] = math.sqrt(max(spread[i][i] + spread[j][j] - 2.0 * spread[i][j], 0.0))
     else:
         spread = [solved(curve, [1.0 if i == j else 0.0 for i in range(len(free))])[j] for j in range(len(free))]
         ratings = {p_: (elo[p_], MARGIN_Z * math.sqrt(max(spread[at[p_]], 0.0))) for p_ in free}
         ratings[anchor] = (BASELINE, 0.0)
     return ratings, kept
+
+
+def leading(ratings: dict[tuple, tuple[float, float]], apart: dict[tuple, float]) -> dict | None:
+    """The strategy rated first and how far behind it another has to be for
+    the games to say so: `{"id", "gaps": {id: Elo}}`, or `None` with fewer
+    than two of them rated. The strategies are the ones the scoreboard ranks,
+    playing with no bonus. A gap wider than its figure is real at 95% over
+    all of them together, not at 95% apiece: the leader is picked for being
+    first, and each of the others is one more chance of luck."""
+    ours = sorted((p_ for p_ in ratings if p_[0] == "agent" and p_[1] in TESTABLE and not p_[2]),
+                  key=lambda p_: (-ratings[p_][0], p_))
+    if len(ours) < 2 or any((ours[0], p_) not in apart for p_ in ours):
+        return None
+    wide = statistics.NormalDist().inv_cdf(1 - 0.05 / (2 * (len(ours) - 1)))
+    return {"id": ours[0][1], "gaps": {p_[1]: round(wide * apart[ours[0], p_]) for p_ in ours[1:]}}
 
 
 def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> dict | None:
@@ -1098,11 +1125,13 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
     each with its `cheat`), the AI on each mod at each level (`mods`), the
     people (`people`) and the centaurs (`centaurs`: a person, the Online turn
     they handed over at and the agent that closed out), each strongest first;
-    and how many tables the fit read (`tables`)."""
+    how many tables the fit read (`tables`); and which strategy leads, and how
+    far ahead of each other one it has to be (`lead`, `leading`)."""
     anchor = ("level", BASELINE_LEVEL)
     marked = [(*table_of(g), bool(g.get("stage"))) for g in games]
     people = lambda groups: any(p_[0] in PEOPLE for p_, _ in groups)  # noqa: E731
-    fitted = fit_tables([table for table in marked if not people(table[0])], anchor)
+    apart: dict[tuple, float] = {}
+    fitted = fit_tables([table for table in marked if not people(table[0])], anchor, apart=apart)
     ratings, read = fitted if fitted is not None else ({anchor: (BASELINE, 0.0)}, [])
     # A standing's later choices (`official_games`) are in the fit and in
     # nobody's games or wins: its first table is the game.
@@ -1236,6 +1265,7 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
         "centaurs": strongest([{"person": p_[1], "turn": p_[2], "id": p_[3], **rating(p_), "levels": met(p_)}
                                for p_ in of("centaur")], "person", "turn", "id"),
         "tables": len([only for _, _, only in shown if only != []]),
+        "lead": leading(ratings, apart),
     }
 
 
@@ -1641,7 +1671,7 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
         played = (setups or {}).get(near) or {} if near else {}
         tables = played.get("strategies") or {}
         columns.append({"key": key, "games": fit.get("games") or 0, "rated": fit.get("rated") or 0,
-                        "days": fit.get("days") or VERIFIED_DAYS, "to": fit.get("to"),
+                        "days": fit.get("days") or VERIFIED_DAYS, "to": fit.get("to"), "lead": fit.get("lead"),
                         "self": {"fit": near, "tables": tables.get("tables") or 0, "players": tables.get("players"),
                                  "turns": tables.get("turns")} if near else None})
         for agent in tables.get("rows") or []:
@@ -1716,6 +1746,16 @@ def simulator(points: list[dict]) -> list[dict]:
     return out
 
 
+def afresh(points: list[dict]) -> list[list]:
+    """The fits from new games alone: when each was published and how many
+    runs the fit before it pooled, none of them in it. A rating's step there
+    is every change to the agent since those runs, and a new draw of games.
+    On 2026-12-23 every fit was one: a run of one build, after nine days with
+    none, for up to ten runs before it."""
+    return [[now["at"], len(before["runs"])] for before, now in zip(points, points[1:])
+            if before.get("runs") and now.get("runs") and not set(before["runs"]) & set(now["runs"])]
+
+
 def reading(source: pathlib.Path, points: list[dict], published: pathlib.Path, games: list[dict] | None,
             played: list[dict] | None = None) -> dict:
     """One reading of every figure: the agents of one fit's history, its
@@ -1729,6 +1769,7 @@ def reading(source: pathlib.Path, points: list[dict], published: pathlib.Path, g
         "agents": agents(source, points),
         "simulator": simulator(points),
         "fits": len(points),
+        "afresh": afresh(points),
         "firaxis": firaxis(games, points, ranks.roster(source)) if games is not None else None,
     }
 
@@ -1828,7 +1869,7 @@ def _slim_levels_view(view: dict | None) -> dict | None:
 def _slim_elo_view(view: dict | None, *, keep_series: bool) -> dict | None:
     if not isinstance(view, dict):
         return view
-    out = {k: v for k, v in view.items() if keep_series or k != "agents"}
+    out = {k: v for k, v in view.items() if keep_series or k not in ("agents", "afresh")}
     fx = out.get("firaxis")
     if isinstance(fx, dict):
         slim_fx = {k: v for k, v in fx.items() if k != "twins"}

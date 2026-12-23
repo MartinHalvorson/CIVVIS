@@ -738,6 +738,15 @@ pub struct DistrictSpec {
     pub effects: BTreeMap<String, f64>,
 }
 
+impl DistrictSpec {
+    /// The districts Vietnam must place on Woods, Rainforest or Marsh. The
+    /// shipped text of Nine Dragon River Delta says "all land specialty
+    /// districts", so a Harbor or a Water Park goes on the open coast.
+    pub fn is_land_specialty(&self) -> bool {
+        self.specialty && !self.water
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct BuildingSpec {
     pub cost: f64,
@@ -1220,6 +1229,7 @@ pub struct CivSpec {
     /// `encampment_district_production_pct`, `holy_site_district_production_pct`,
     /// `theater_square_district_production_pct`, `dam_district_production_pct`
     /// and `wonder_production_pct` speed what a city is building;
+    /// `science_pct` is a percentage of every city's Science (Babylon's -50);
     /// `happy_science_pct`, `happy_production_pct`,
     /// `happy_campus_scientist_gpp`, and `happy_industrial_engineer_gpp` are
     /// Scotland's Happy-city effects, which double in Ecstatic cities;

@@ -2872,3 +2872,19 @@ The engine before this change measures **17,494 decisions /
 50117912081). The legacy planning configuration and the five anchor profiles
 are unchanged. This re-pin records a rules boundary and does not establish
 stronger play.
+
+## v59 (2026-12-23) — an Art Museum pays by artist and themes by type
+
+A rules correction in `Game::great_work_extras` (`src/game/art_museum.rs`),
+read from `Building_GreatWorks` and `GreatWorks` and measured on live games
+(`docs/FIDELITY.md`, "what an Art Museum pays"). A further work by an artist
+already in the museum pays 1 Culture and 1 Tourism, a museum is themed by three
+works of one type by three artists and not by three of one era, and seven
+people's works carry more than their kind. City yields are shared by every
+controller, the anchor's `AdvancedAi::legacy()` included.
+
+The engine before this change measures **17,734 decisions /
+`0x382d_336b_6636_b8be`**. The corrected engine measures **17,735 decisions /
+`0x79e8_1c79_2c4e_3c2a`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

@@ -179,10 +179,11 @@ class EveryPageDraws(unittest.TestCase):
             slots = dict(SLOT.findall(page.read_text(encoding="utf-8")))
             self.assertNotIn("null", slots.values(), f"{file}: the sample fills every slot; take it again (sample_ledger.py)")
             # The narrowest phone in use is read as one: its scrollbar takes no
-            # room, so that is 320 px on every machine that runs this.
-            for width in (1280, 390, 320):
+            # room, so that is 320 px on every machine that runs this. A window
+            # as narrow with a scrollbar that takes 15 of it leaves 305.
+            for width in (1280, 390, 320, 305):
                 with self.subTest(page=file, width=width):
-                    opened(dev, f"{page.as_uri()}?{width}", width, phone=width == 320)
+                    opened(dev, f"{page.as_uri()}?{width}", width, phone=width <= 320)
                     self.assertEqual(uncaught_problems(dev.console), [])
                     empty = dev.evaluate("[...document.querySelectorAll('[id$=\"-empty\"]')].filter((n) => n.offsetHeight)"
                                          ".map((n) => n.textContent.trim()).join()")
@@ -193,7 +194,7 @@ class EveryPageDraws(unittest.TestCase):
                         hidden = dev.evaluate(HIDDEN)
                         self.assertEqual([box for box in hidden if box[0] not in SIDEWAYS.get(file, ())], [],
                                          "a phone has these off the edge of their box: its class, the px, its first words")
-                    if width == 320:
+                    if width <= 320:
                         self.assertEqual(dev.evaluate(PAST_THE_EDGE), [], "the whole page scrolls sideways: what is past the edge, and the px")
 
     def test_with_no_ledger_no_script_stops(self):

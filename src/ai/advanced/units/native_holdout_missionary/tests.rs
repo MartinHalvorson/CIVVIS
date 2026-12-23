@@ -82,6 +82,19 @@ fn last_holdout_missionary_cashout_spends_only_one_of_two_kept_charges() {
 }
 
 #[test]
+fn a_wounded_missionary_spends_only_if_the_charge_still_flips_the_holdout() {
+    let (mut g, ai, _, [first, second]) = fixture();
+    g.units.get_mut(&second).unwrap().moves_left = 0.0;
+    // After eviction the leading rival has 759.19 pressure. We begin at 600.
+    g.units.get_mut(&first).unwrap().hp = 59;
+    assert!(!ai.spend_native_holdout_missionary_charge(&mut g, 0, true));
+    g.units.get_mut(&first).unwrap().hp = 60;
+    assert!(ai.spend_native_holdout_missionary_charge(&mut g, 0, true));
+    assert!(!g.units.contains_key(&first));
+    assert_eq!(g.units[&second].charges, 1);
+}
+
+#[test]
 fn last_holdout_missionary_cashout_requires_exact_pressure_and_living_majorities() {
     let (g, ai, city, [first, second]) = fixture();
     for case in 0..7 {

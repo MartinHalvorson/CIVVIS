@@ -26,7 +26,9 @@ on:
   # reports the conclusion `skipped`, which that same function reads as a
   # failure. The scope decision therefore happens in the first *step*, which
   # always reports success, and costs about forty seconds when there is
-  # nothing to measure.
+  # nothing to measure. The one exception is the empty claim commit that opens
+  # a task pull request: no head with an empty diff is ever shipped, and the
+  # next push starts its own run.
   #
   # ⚠ THE DEFAULT TYPES, AND NOT `ready_for_review`. Every task pull request
   # opens as a draft and is marked ready by `civvis_collab.py ship`, and for a
@@ -81,6 +83,9 @@ jobs:
   # reads the other job (`tools/ci_gate.py`) and fails unless that passed,
   # then downloads the baseline.
   paired-cost:
+    # Not on the empty claim commit that opens every task pull request: see
+    # `test_an_empty_claim_takes_no_runner` in `tools/test_ci_gate.py`.
+    if: github.event.action != 'opened' || github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -220,6 +225,9 @@ jobs:
   # candidate. Not a check anybody waits on by name: `paired-cost` fails
   # unless this passed (`FOLDED_CHECKS` in `tools/civvis_collab.py`).
   paired-cost-baseline:
+    # Not on the empty claim commit that opens every task pull request: see
+    # `test_an_empty_claim_takes_no_runner` in `tools/test_ci_gate.py`.
+    if: github.event.action != 'opened' || github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
