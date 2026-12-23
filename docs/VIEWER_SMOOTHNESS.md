@@ -647,7 +647,6 @@ This is a bench page with the real painters and made-up tiles, all of them land.
 A stage with sea on it has fewer landmarks and gains less. Not measured in a
 whole game yet. Next here are the borders; cutting their paths into
 neighbourhoods of 256 pixels did not make them cheaper.
-||||||| 244f5589a
 
 ### Every landmark's shadow was read back from the graphics processor (2026-12-22)
 
