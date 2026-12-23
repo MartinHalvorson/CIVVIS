@@ -1693,6 +1693,37 @@ panels and controls still show the same state in the same frame.
 The claim is the count. The laptop was paging, so one paint's length
 follows the laptop more than the code.
 
+## Folding the deck painted the map four times (2026-12-23)
+
+The button that hides the command deck took 420 ms to answer at a quarter of
+an M5 Max. The click fitted the map to its new width and painted it, moved its
+focus and painted it again. Then the standings' size observer found the table
+in a wider band, drew it again and fitted and painted the map twice more, all
+before the first frame. On the way the page was laid out seven times, about
+17 ms each, by reads that came just after a write.
+
+`paintMapOnceAfter` holds the map's paint for the last step of a layout. The
+click now gives the table its new band itself, so the observer finds nothing
+to do, and the table leaves the fit and the focus to the click, which does
+both anyway. The table's width is asked for before the first write, the map
+area's size once, and the bars between the columns are placed in the frame's
+own layout. And a globe that changes size because the panels moved is shown
+with the ground it has until they are still, as in a zoom: 40 ms of painting
+ground had been inside the click.
+
+| click to paint, matched pairs | before | after | middle of the pairs |
+|---|---|---|---|
+| hide, a quarter speed, lean page, 16 pairs | 420, 368 ms | 252, 232 ms | -180, -136 ms, better in 16 |
+| show, the same, 16 pairs | 260, 216 ms | 260, 200 ms | none |
+| hide, full speed, every effect, 10 pairs | 120, 80 ms | 104, 72 ms | -40, -24 ms, better in 8 |
+
+(Two figures: the first and the second time in one visit.) Showing the deck
+never had the extra paints. It did leave the map fitted to the taller table
+it had before, 24 px short of the new one's edge at 1366 by 768, until
+something else moved. It is fitted to the table on show now. Every other box
+of the panels, and the type in them, came to rest the same at four window
+sizes. A first visit is neither faster nor slower (8 pairs).
+
 ## A turn laid the page out eleven times (2026-12-08)
 
 Same 4 GB laptop and relay, 20 s of `/test/` play traced with

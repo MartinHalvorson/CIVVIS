@@ -478,6 +478,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "const playerHudColumnMinExpr = () => 'var(--a)', playerHudColumnFlex = () => 1;\n"
             "const scheduleResponsiveType = () => {};\n"
             "const syncPlayerHudColumnGrips = () => { gripCalls++; };\n"
+            "const mapPaintHold = null;\n"
             "const civ6Frame = () => false;\n"
             "const state = { quick_deals: [], me: {gold: 10} };\n"
             "let mapSearchQuery = '', mapSearchCivId = '', mapSearchExclude = '';\n"
