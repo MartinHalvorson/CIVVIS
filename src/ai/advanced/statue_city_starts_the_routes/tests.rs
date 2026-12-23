@@ -62,7 +62,10 @@ fn board() -> Board {
         tile.owner_city = Some(wonder);
     }
     g.map.tiles.get_mut(&peak).unwrap().terrain = crate::name!("mountain");
-    g.cities.get_mut(&wonder).unwrap().owned_tiles.insert(site);
+    let land = &mut g.cities.get_mut(&wonder).unwrap().owned_tiles;
+    if !land.contains(&site) {
+        land.push(site);
+    }
     g.players[0].techs.insert(crate::name!("astronomy"));
     let item = Item::Wonder {
         wonder: crate::name!("potala_palace"),
@@ -166,17 +169,21 @@ fn a_richer_route_from_here_keeps_the_trader() {
 #[test]
 fn a_trader_in_the_wonder_city_takes_the_production_route() {
     let mut board = board();
-    let friend = board.other;
-    Arc::make_mut(&mut board.g.observed_route_options).extend([
-        ((board.wonder, board.foreign), gold(9.0)),
-        ((board.wonder, friend), production(3.0)),
-    ]);
-    let best = |ai: &AdvancedAi| {
-        ai.best_trade_route_destination(&board.g, 0, board.wonder, GrandStrategy::Diplomacy)
+    let (home, friend, foreign) = (board.wonder, board.other, board.foreign);
+    let best = |ai: &AdvancedAi, g: &Game| {
+        ai.best_trade_route_destination(g, 0, home, GrandStrategy::Diplomacy)
             .map(|(_, city)| city)
     };
-    assert_eq!(best(&plain()), Some(board.foreign));
-    assert_eq!(best(&seat()), Some(friend));
+    Arc::make_mut(&mut board.g.observed_route_options).insert((home, friend), production(4.0));
+    // The least Gold abroad that beats four Production at home without the
+    // gene loses to it with the gene on.
+    let sold = (1..400).any(|amount| {
+        Arc::make_mut(&mut board.g.observed_route_options)
+            .insert((home, foreign), gold(f64::from(amount)));
+        best(&plain(), &board.g) == Some(foreign)
+    });
+    assert!(sold, "some amount of Gold wins without the gene");
+    assert_eq!(best(&seat(), &board.g), Some(friend));
 }
 
 #[test]
