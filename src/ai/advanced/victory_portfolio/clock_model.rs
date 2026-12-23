@@ -479,6 +479,11 @@ pub(super) static LONGER_TURN_LIMIT: bool = true;
 /// Whether it speaks for one with a turn limit short of its speed's own.
 pub(super) static SHORTER_TURN_LIMIT: bool = false;
 
+/// How many of those a game can have at once and the fit still speak for it:
+/// games played with two or three together, each carried alone, read closer by
+/// it that many at a time.
+pub(super) static OWN_SETTINGS_TOGETHER: usize = 3;
+
 pub(super) static MODELS: [Model; 8] = [
     // science_flight
     Model {

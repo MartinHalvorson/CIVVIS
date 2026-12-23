@@ -25,12 +25,10 @@ specialties, try Gathering Storm with five computer opponents and all
 victories enabled. If a leader cannot recruit a Great Prophet, an eligible
 opponent can take the religion opening instead. Play Now also uses the default mix.
 
-Version 5 restores the religious opening in new Mixed games when a Great
-Prophet is available. Diplomatic rivals also keep the Diplomatic Quarter
-and both of its buildings in their plans after the opening, if available
-in the active ruleset. The opening rankings and victory pace chart use
-the latest tournament results at build time. Saved games keep the
-openings already assigned.
+Version 6 lets rivals prioritize science buildings, choose policy cards
+and move space projects to cities that can finish them sooner. A rival can
+also turn against a civilization nearing victory. Existing saves keep their
+assigned openings. The new decisions can take effect when you resume.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -93,10 +91,23 @@ AI fix adapts the [CIVVIS roster](../src/strategies.rs) and decisions from
 [diplomatic wonders](../src/ai/advanced/diplo_wonder_claim.rs),
 [the first Spaceport](../src/ai/advanced/launch_pad_holds_its_queue.rs),
 [Spy training](../src/ai/advanced/science_denial_trains_spies.rs) and
-[victory defense](../src/ai/advanced/victory_heuristics.rs). These are native
-Civ VI preferences. They influence research, construction and force composition.
-Civ VI controls production, movement, targeting and votes. The simulator's
-ratings describe the source strategies. AI fix needs its own in-game benchmarks.
+[victory defense](../src/ai/advanced/victory_heuristics.rs). The opening
+rankings and victory pace chart use tournament results at build time.
+Those ratings describe the source strategies. AI fix needs its own in-game
+benchmarks.
+
+Alongside native AI priorities, CIVVIS can issue specific orders for its
+computer opponents. It can put a Library or University ahead of other
+construction, choose an available district site, or use a faster city for
+a space project. During a free policy change it can choose an unlocked
+card based on a rival’s districts, buildings and population. Cities pay
+the usual costs. Civ VI handles unit movement, combat and votes.
+
+When a civilization approaches victory, a rival can develop a negative
+opinion of its leader. Look for the fear of a winning civilization in
+diplomacy. A rival with a strong enough army can declare war if the game
+allows it. Friendships, alliances and peace treaties still apply. The
+opinion is skipped when two living players share the same leader.
 
 At build time the compiler reads ten [Elo tables](ELO.md) and their recorded
 pool games. Two-player games use the Pangaea duel reference. Other games use
@@ -134,13 +145,17 @@ usual checks on Spy capacity and current production still apply.
 Opponents check the recruitment list before chasing a Prophet and city
 production options before pursuing the Statue of Liberty. A science
 rival can favor research while the next project is locked, then work
-on launches or lasers as the technology becomes available. With Science Victory
-enabled, a rival can also select its next technology directly, starting
-with prerequisites for Rocketry, then Satellites and Nanotechnology.
+on launches or lasers as the technology becomes available.
+
+With Science Victory enabled, a rival can select technologies directly.
+It first pursues Shipbuilding, Education, Machinery and Chemistry, in that
+order. These let Settlers cross water and unlock Universities, Crossbowmen
+and Research Labs. Next come Rocketry, Satellites and Nanotechnology.
+At each step the rival can choose the cheapest available prerequisite.
 The base game and Rise and Fall also need Robotics for the Mars
 habitation module and Nuclear Fusion for its reactor. Rivals pursue
 those technologies when the corresponding projects are in the game.
-A rival can interrupt expensive research that the next launch does not need.
+A rival can interrupt expensive research that its current goal does not need.
 Research still costs science. Civ VI must offer the choice to that player.
 The rival leaves the randomized technology tree in Tech and Civic Shuffle
 alone. Rivals pursuing conquest keep their own research choices.

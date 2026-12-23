@@ -459,6 +459,88 @@ class ARescueNamesNobody(unittest.TestCase):
             self.assertEqual(audit.public_bytes("x.sh", b"as it is\n"), b"as it is\n")
 
 
+class ASnapshotHoldsWorkAndNotBuilds(unittest.TestCase):
+    """2026-12-23: a worktree's `target-dbg/` made its snapshot 1.23 GiB, two
+    files of it over GitHub's limit. It could never be pushed, the source beside
+    it was never saved, and every sweep spent ten minutes finding that out."""
+
+    def with_new_files(self, tmp: Path, branches: list[str | None]) -> Path:
+        repo = a_repo_with(tmp, {f"tree{i}": branch for i, branch in enumerate(branches)})
+        for i in range(len(branches)):
+            (tmp / f"tree{i}" / "new.py").write_text(f"print({i})\n")
+        return repo
+
+    def files(self, tmp: Path, sha: str) -> set[str]:
+        return set(run("git", "-C", str(tmp / "origin.git"), "ls-tree", "-r",
+                       "--name-only", sha).stdout.split("\n")) - {""}
+
+    def test_build_output_and_files_github_refuses_stay_behind_and_are_named(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, ["agent/m/a/task"])
+            tree = tmp / "tree0"
+            built = tree / "target-dbg" / "debug" / "deps"
+            built.mkdir(parents=True)
+            (tree / "target-dbg" / audit.BUILD_TAG).write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+            (built / "libcivvis.rlib").write_text("object code\n")
+            (tree / "a.txt").write_text("edited\n")
+            (tree / "notes with space").mkdir()
+            (tree / "notes with space" / "caf\u00e9.md").write_text("work\n")
+            (tree / "huge.bin").write_bytes(b"0" * 2000)
+            with mock.patch.object(audit, "SNAPSHOT_MAX_BYTES", 1000):
+                rows = audit.audit(str(repo), 30, True)
+            saved = rows[0]["saved"]
+            self.assertTrue(saved, rows)
+            shown = run("git", "-C", str(tmp / "origin.git"), "-c", "core.quotePath=false",
+                        "ls-tree", "-r", "--name-only", saved).stdout.splitlines()
+            self.assertEqual(sorted(shown), ["a.txt", "new.py", "notes with space/caf\u00e9.md"])
+            self.assertEqual(run("git", "-C", str(repo), "show", f"{saved}:a.txt").stdout, "edited\n")
+            message = run("git", "-C", str(repo), "log", "-1", "--format=%B", saved).stdout
+            self.assertIn("  target-dbg/\n", message)
+            self.assertIn("  huge.bin\n", message)
+            self.assertNotIn("libcivvis", message)
+            # The agent's own index is as it was.
+            self.assertIn("?? new.py", run("git", "-C", str(tree), "status", "--porcelain").stdout)
+
+    def test_a_deleted_file_is_deleted_in_the_snapshot(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, ["agent/m/a/task"])
+            (tmp / "tree0" / "a.txt").unlink()
+            rows = audit.audit(str(repo), 30, True)
+            self.assertEqual(self.files(tmp, rows[0]["saved"]), {"new.py"})
+
+    def test_two_detached_worktrees_do_not_replace_each_other(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, [None, None])
+            rows = [r for r in audit.audit(str(repo), 30, True) if r["kind"].startswith("DIRTY")]
+            self.assertEqual(len(rows), 2)
+            refs = dict(reversed(line.split()) for line in run(
+                "git", "-C", str(tmp / "origin.git"), "for-each-ref",
+                "--format=%(objectname) %(refname)", "refs/civvis/wip").stdout.splitlines())
+            self.assertEqual(set(refs.values()), {r["saved"] for r in rows})
+            for row in rows:
+                # The report names the ref that holds it.
+                name = row["detail"].split("-> ")[1]
+                self.assertEqual(refs[name], row["saved"], row["detail"])
+            self.assertNotIn("refs/civvis/wip/HEAD", refs)
+            # The next sweep writes the same two.
+            audit.audit(str(repo), 30, True)
+            again = run("git", "-C", str(tmp / "origin.git"), "for-each-ref",
+                        "--format=%(refname)", "refs/civvis/wip").stdout.split()
+            self.assertEqual(sorted(again), sorted(refs))
+
+    def test_a_listing_that_fails_is_no_rescue(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, ["agent/m/a/task"])
+            with mock.patch.object(audit, "untracked_work", return_value=None):
+                rows = audit.audit(str(repo), 30, True)
+            self.assertIsNone(rows[0]["saved"])
+            self.assertIn("NOT SNAPSHOTTED", rows[0]["detail"])
+
+
 class TheStrandedChainIsTheRemotes(unittest.TestCase):
     """Each rescue of loose files is a child of the one before it, and the ref
     is pushed with `--force`. The parent has to be what the remote holds: a

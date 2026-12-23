@@ -184,6 +184,18 @@ def setups(record):
               f"{same(scores)} | {'yes' if scores['closer'] else 'no'} |")
     print(f"\nCarried: {json.dumps(own['carried'], sort_keys=True)}; a value is closer on "
           f"{own['fewest_games']} games or more that read closer on both measures.")
+    several = own.get("together")
+    if not several or not several["held_out"]:
+        return
+    print("\n### Several of them in one game, each carried alone\n")
+    print(f"| Together | Values played | {GATHERED} | Readings both speak on | before | after | Closer |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for name, scores in several["held_out"].items():
+        print(f"| {name.replace('_', ' ')} | {'; '.join(scores['values']).replace('_', ' ')} | "
+              f"{gathered(scores)} | {same(scores)} | {'yes' if scores['closer'] else 'no'} |")
+    print(f"\nCarried: {several['carried']} at once. Two when every pair of carried kinds one game "
+          f"can have read closer ({len(several['asked']['2'])} pairs), three when every three did "
+          f"too ({len(several['asked']['3'])}).")
 
 
 def borrowed(mirror, levels):
