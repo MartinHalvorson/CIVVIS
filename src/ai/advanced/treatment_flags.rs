@@ -789,6 +789,11 @@ impl AdvancedAi {
         religion_seat_takes_the_debater => enable_religion_seat_takes_the_debater, disable_religion_seat_takes_the_debater;
         /// See `advanced/religion_seat_charts_the_rivals.rs`.
         religion_seat_charts_the_rivals => enable_religion_seat_charts_the_rivals, disable_religion_seat_charts_the_rivals;
+        /// Opt-in gene `religion-crossing-starts-early`: Cartography becomes a
+        /// goal at one ready spreader, for every rival with no city on our
+        /// map, and through a distant war; see
+        /// `advanced/religion_crossing_starts_early.rs`.
+        religion_crossing_starts_early => enable_religion_crossing_starts_early, disable_religion_crossing_starts_early;
         /// See `advanced/religion_seat_spends_the_bank.rs`.
         religion_seat_spends_the_bank => enable_religion_seat_spends_the_bank, disable_religion_seat_spends_the_bank;
         /// `peace-waits-for-the-host-minimum`: see

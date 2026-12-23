@@ -1024,7 +1024,7 @@ impl AdvancedAi {
                                     plain(goal)
                                 )
                             } else if religious_crossing && goal == "cartography" {
-                                format!("religion-seat-charts-the-rivals: the {step} step toward Cartography, with a major still unmet and spreaders ready to cross the ocean")
+                                format!("religion-seat-charts-the-rivals: the {step} step toward Cartography, with {} rival(s) not found yet and spreaders ready to cross the ocean", self.rivals_across_the_ocean(g, pid))
                             } else if wartime_modernization_goal.as_deref() == Some(goal) {
                                 format!(
                                     "the {step} step toward {}, needed to modernize the standing army at war",

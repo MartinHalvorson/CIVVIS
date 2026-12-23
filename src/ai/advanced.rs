@@ -7811,6 +7811,10 @@ pub struct AdvancedAi {
     /// Cartography sooner. See `advanced/religion_seat_charts_the_rivals.rs`.
     /// Off by default.
     religion_seat_charts_the_rivals: bool,
+    /// `religion-crossing-starts-early`: the Cartography goal opens at one
+    /// ready spreader, for every rival with no city on our map, and through a
+    /// distant war. See `advanced/religion_crossing_starts_early.rs`. Opt-in.
+    religion_crossing_starts_early: bool,
     /// `religion-seat-spends-the-bank`: a Religion-target founder's corps
     /// caps stop binding once the bank holds two Apostles. See
     /// `advanced/religion_seat_spends_the_bank.rs`. Off by default.
@@ -24923,6 +24927,9 @@ mod adopted_faith_balance;
 
 mod air_campaign;
 
+/// `religion-crossing-starts-early`: see
+/// `advanced/religion_crossing_starts_early.rs`.
+mod religion_crossing_starts_early;
 mod religion_prophet_queue;
 /// `religion-seat-charts-the-rivals`: see
 /// `advanced/religion_seat_charts_the_rivals.rs`.

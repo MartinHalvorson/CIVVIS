@@ -35,7 +35,7 @@ impl AdvancedAi {
             .is_some_and(|city| city.owner == pid && g.city_max_wall_hp(city) <= 0)
     }
 
-    fn war_front_enemy(g: &Game, pid: usize, other: usize) -> bool {
+    pub(super) fn war_front_enemy(g: &Game, pid: usize, other: usize) -> bool {
         g.players.get(other).is_some_and(|player| {
             other != pid
                 && player.alive
@@ -46,7 +46,7 @@ impl AdvancedAi {
         })
     }
 
-    fn war_front_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
+    pub(super) fn war_front_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
         let spec = &g.rules.units[unit.kind];
         spec.class == "military"
             && spec.domain.as_deref().is_none_or(|domain| domain == "land")

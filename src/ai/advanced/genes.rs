@@ -4776,6 +4776,11 @@ pub const GENES: &[Gene] = &[
     // every rival's cities, and takes Cartography sooner. See
     // `advanced/religion_seat_charts_the_rivals.rs`.
     Gene { tag: "religion-seat-charts-the-rivals", field: "religion_seat_charts_the_rivals", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_charts_the_rivals, disable: AdvancedAi::disable_religion_seat_charts_the_rivals },
+    // Live Religion, 2026-12-14..22: against RHAI the seat had seen 14 of 45
+    // rival cities at t100 and 16 of 36 games never learned Cartography; any
+    // war shut the goal that names it. Opt-in; see
+    // `advanced/religion_crossing_starts_early.rs`.
+    Gene { tag: "religion-crossing-starts-early", field: "religion_crossing_starts_early", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_crossing_starts_early, disable: AdvancedAi::disable_religion_crossing_starts_early },
     // A Religion-target founder's corps caps stop binding once the bank
     // holds two Apostles. See `advanced/religion_seat_spends_the_bank.rs`.
     Gene { tag: "religion-seat-spends-the-bank", field: "religion_seat_spends_the_bank", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_spends_the_bank, disable: AdvancedAi::disable_religion_seat_spends_the_bank },

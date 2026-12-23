@@ -383,12 +383,14 @@ impl AdvancedAi {
     /// the last of the five on turn 126, with a large corps already out.
     /// Only count our faith's units with a charge beyond the one they
     /// keep for scouting or religious combat.
+    /// `religion-crossing-starts-early` widens the gate; see
+    /// `advanced/religion_crossing_starts_early.rs`.
     pub(super) fn religion_corps_needs_ocean(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
         if !self.religion_seat_charts_the_rivals_active(g, pid)
             || player.techs.contains(&crate::name!("cartography"))
-            || Self::at_war_with_a_major(g, pid)
-            || BasicAi::contact_fleet_missing_majors(g, pid).0 == 0
+            || self.rivals_across_the_ocean(g, pid) == 0
+            || self.war_holds_the_crossing(g, pid)
         {
             return false;
         }
@@ -398,7 +400,8 @@ impl AdvancedAi {
                 && matches!(unit.kind.as_str(), "missionary" | "apostle")
                 && unit.religion == player.religion
         });
-        ready.take(2).count() == 2
+        let corps = self.crossing_corps();
+        ready.take(corps).count() == corps
             && player.explored.iter().any(|pos| {
                 g.map
                     .tiles
