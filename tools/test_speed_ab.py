@@ -751,7 +751,14 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
     `paths:` filter, or a job-level `if:`, turns promotion into a fleet-wide
     hang on every documentation-only pull request. The scope decision lives in
     the first step instead, which always succeeds.
+
+    One head is let off: the empty claim commit that opens a task's pull
+    request. It changes no file, so it is never shipped, and `cargo-test` has
+    long been skipped on it too. `CLAIM` is the only condition allowed.
     """
+
+    CLAIM = ("    if: github.event.action != 'opened' "
+             "|| github.event.pull_request.changed_files > 0\n")
 
     @classmethod
     def setUpClass(cls):
@@ -790,7 +797,8 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
 
     def test_the_job_is_never_skipped_wholesale(self):
         job = self.body.split("paired-cost:")[1].split("steps:")[0]
-        self.assertNotIn("if:", job,
+        self.assertEqual(job.count(self.CLAIM), 1)
+        self.assertNotIn("if:", job.replace(self.CLAIM, ""),
                          "a skipped job reports `skipped`, which "
                          "required_check_state reads as a failure")
 
@@ -830,7 +838,7 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         for name, job in (("paired-cost", candidate), ("paired-cost-baseline", baseline)):
             with self.subTest(job=name):
                 self.assertNotIn("\n    needs:", "\n" + job)
-                self.assertNotIn("\n    if:", "\n" + job)
+                self.assertNotIn("\n    if:", "\n" + job.replace(self.CLAIM, "", 1))
                 self.assertNotIn("\n    name:", "\n" + job)
                 self.assertIn("cargo build --profile ci --bin civvis --locked", job)
                 self.assertIn("ref: ${{ github.sha }}", job)
