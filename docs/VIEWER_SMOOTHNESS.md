@@ -2992,8 +2992,9 @@ empty page:
 | 341 | ordinary | +180, 4 to 8, 25 to 55 | +4.3, 60, 5 |
 | 341 | small computer | +37, 21 to 23, 21 to 29 | +3.7, 60, 7 |
 
-The last row's "after" is on the page's own canvas, as it is for somebody playing;
-the other three are in the overlay, which runs for anyone watching. On the page's
+The last row's "after" is on the page's own canvas, as it is where the overlay
+stands aside; the other three are in the overlay, which runs for anyone watching or
+playing. On the page's
 canvas the 341 tiles are +4.1 and 60 frames a second, and the 1,757 are +7.5 and
 33: there the page's own time, 20 ms, is what is left.
 
