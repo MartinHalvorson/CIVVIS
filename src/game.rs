@@ -9600,6 +9600,11 @@ pub struct Player {
     /// for, keyed by the city-state's seat. Per pair, not per city-state.
     #[serde(default)]
     pub quests: BTreeMap<usize, crate::game::quests::CityStateQuest>,
+    /// On a city-state: the Suzerain now paying for its army, and the turn
+    /// that contract ends. It runs its full term even when every hired unit
+    /// has died, and no second one starts before then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub levy_contract: Option<(usize, u32)>,
     #[serde(default)]
     pub boosted_techs: BTreeSet<Name>,
     /// Science already awarded on technologies still waiting to be
@@ -9725,6 +9730,7 @@ impl Player {
             counters: Counters::default(),
             great_work_pieces: Vec::new(),
             quests: BTreeMap::new(),
+            levy_contract: None,
             boosted_techs: BTreeSet::new(),
             banked_eurekas: CowMap::new(),
             boosted_civics: BTreeSet::new(),
@@ -11277,6 +11283,10 @@ pub struct HostMirror {
     /// their own rules. Contact, a living minor and an available envoy remain
     /// mandatory even when the host permits placement.
     pub host_envoy_permissions: Arc<BTreeMap<(usize, usize), (u32, bool)>>,
+    /// What the host answers for a levy by (actor, city-state), with the
+    /// observed turn: its price, or `None` when it refuses one. Only that turn
+    /// uses the answer.
+    pub host_levy_quotes: Arc<BTreeMap<(usize, usize), ObservedLevyQuote>>,
     /// ★★★ THE HOST'S OWN PRICE OF A STRIKE, asked for this turn and answered
     /// without fighting it. Keyed `(attacker, target, ranged)` in CIVVIS unit
     /// ids and axial tiles; the value is Civilization VI's
@@ -12008,6 +12018,9 @@ pub struct Storm {
     pub ends: u32,
 }
 
+/// The turn a host answered on, and its levy price: `None` is a refusal.
+pub type ObservedLevyQuote = (u32, Option<f64>);
+
 /// One target's current native declaration observations. Unknown types are not
 /// permissions; a snapshot without this record retains legacy model semantics.
 #[derive(Clone, Debug, Default)]
@@ -12591,6 +12604,7 @@ impl From<GameSer> for Game {
                 host_war_blocks: Arc::new(BTreeSet::new()),
                 host_war_type_permissions: Arc::new(BTreeMap::new()),
                 host_envoy_permissions: Arc::new(BTreeMap::new()),
+                host_levy_quotes: Arc::new(BTreeMap::new()),
                 host_previews: Arc::new(BTreeMap::new()),
                 blocked_trade_routes: Arc::new(BTreeSet::new()),
                 blocked_policies: Arc::new(BTreeSet::new()),
@@ -13421,6 +13435,7 @@ impl Game {
                 host_war_blocks: Arc::new(BTreeSet::new()),
                 host_war_type_permissions: Arc::new(BTreeMap::new()),
                 host_envoy_permissions: Arc::new(BTreeMap::new()),
+                host_levy_quotes: Arc::new(BTreeMap::new()),
                 host_previews: Arc::new(BTreeMap::new()),
                 blocked_trade_routes: Arc::new(BTreeSet::new()),
                 blocked_policies: Arc::new(BTreeSet::new()),
@@ -16937,11 +16952,18 @@ impl Game {
                 }
             }
             Some(Item::Project { project }) => {
+                // ISS_TOP_TIER_SPACE_RACE_PRODUCTION and its bottom tier
+                // check Projects.SpaceRace. Train Astronauts can earn a
+                // Station medal, but it never receives this bonus.
+                let race_project = Self::is_space_race_project(project.as_str());
+                if race_project {
+                    bonus += self.station_production_bonus(pid);
+                }
                 // Online already prices the project at its speed-scaled cost.
                 // A Spaceport alone grants no production multiplier. Retain
                 // the older late-game production estimate at other speeds.
                 let space_race = if self.game_speed == GameSpeed::Online {
-                    Self::is_space_race_project(project.as_str())
+                    race_project
                 } else {
                     let spaceport =
                         self.rules.projects[project].district == Some(crate::name!("spaceport"));
@@ -19597,6 +19619,8 @@ mod district_mechanics;
 
 #[cfg(test)]
 mod diplomatic_relations_tests;
+#[cfg(test)]
+mod favor_income_tests;
 
 #[cfg(test)]
 mod world_lap_tests;

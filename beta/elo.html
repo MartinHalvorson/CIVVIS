@@ -260,7 +260,7 @@
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     row like the others, by Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
@@ -729,6 +729,10 @@
          lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
+      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
@@ -743,10 +747,6 @@
           <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
         </div>
       </div>
-      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
-      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
@@ -1104,10 +1104,12 @@
         const hiVal = Math.max(...all.map((p) => p.elo + (showBands ? Math.min(Number(p.margin) || 0, 260) : 0)));
         const lo = Math.floor((loVal - 40) / 100) * 100;
         const hi = Math.ceil((hiVal + 40) / 100) * 100;
-        const width = Math.max(280, plot.clientWidth);
+        const width = Math.max(240, plot.clientWidth);
         const narrow = width < 560;
         const height = narrow ? 300 : 380;
-        const m = { top: 24, right: narrow ? 100 : 150, bottom: 28, left: 44 };
+        const named = (line) => narrow ? (line.short || line.name).replace(" AI Firaxis", "") : (line.short || line.name);
+        // Room at the right for the longest name, at 7 px a letter.
+        const m = { top: 24, right: narrow ? Math.max(100, 18 + 7 * Math.max(...lines.map((line) => named(line).length))) : 150, bottom: 28, left: 44 };
         const w = width - m.left - m.right, h = height - m.top - m.bottom;
         const x = (t) => m.left + (t1 === t0 ? w / 2 : (t - t0) / (t1 - t0) * w);
         const y = (v) => m.top + (hi - v) / (hi - lo) * h;
@@ -1204,7 +1206,7 @@
             root.append(svg("line", { class: "elo-leader", x1: e.x + 2, y1: e.at, x2: lx - 3, y2: e.y }));
           }
           const label = svg("text", { class: "elo-label" + (e.line.agent ? "" : " is-level"), x: lx, y: e.y + 4 });
-          label.textContent = narrow ? (e.line.short || e.line.name).replace(" AI Firaxis", "") : (e.line.short || e.line.name);
+          label.textContent = named(e.line);
           root.append(label);
           e.line.label = label;
         }

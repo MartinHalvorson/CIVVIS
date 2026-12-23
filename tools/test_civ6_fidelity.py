@@ -123,6 +123,26 @@ class TheReferenceIsChecked(unittest.TestCase):
             )
             self.assertEqual(allowed.tables, {})
 
+    def test_the_newest_database_wins_over_the_first_path(self):
+        """The old user directory outlives the move to the new one."""
+        import os
+        import tempfile
+        import unittest.mock as mock
+
+        with tempfile.TemporaryDirectory() as directory:
+            old, new = Path(directory) / "old.sqlite", Path(directory) / "new.sqlite"
+            for path, stamp in ((old, 1_678_600_000), (new, 1_797_900_000)):
+                path.touch()
+                os.utime(path, (stamp, stamp))
+            absent = str(Path(directory) / "absent.sqlite")
+            for paths in ((str(old), str(new)), (str(new), str(old)), (absent, str(new))):
+                with mock.patch.object(civ6_fidelity, "CACHE_DATABASE_PATHS", paths):
+                    self.assertEqual(civ6_fidelity.find_cache_database(), new)
+            with mock.patch.object(civ6_fidelity, "CACHE_DATABASE_PATHS", (absent,)):
+                self.assertIsNone(civ6_fidelity.find_cache_database())
+            self.assertEqual(civ6_fidelity.find_cache_database(str(old)), old)
+            self.assertIn("2023-03-", civ6_fidelity.written(old))
+
     def test_one_sentinel_is_not_enough_to_pass(self):
         """Sentinels are spread across three tables so a partial or corrupt
         reference cannot pass by carrying one of them."""
