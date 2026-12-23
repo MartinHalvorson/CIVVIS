@@ -447,7 +447,6 @@ fn a_diplomatic_seat_builds_the_plaza_the_hall_and_the_foreign_ministry() {
     let standing = g.cities.get_mut(&city).unwrap();
     standing.buildings.push(crate::name!("ancestral_hall"));
     standing.queue = vec![builder.clone()];
-    g.players[0].tier_two_legacy_unlocked = true;
     let science = scientist(VictoryTarget::Science);
     let mut control = g.clone();
     science.claim_queue_for_the_plaza_tier(&mut control, 0, &plan());

@@ -73,7 +73,6 @@
 //! Campus district at the head of a city that holds no Campus keeps its
 //! queue ([`AdvancedAi::plaza_city_owes_its_first_campus`]). Once the Campus
 //! stands, or with anything else at the head, nothing changes.
-
 //!
 //! ## A Diplomatic seat's Plaza
 //!
