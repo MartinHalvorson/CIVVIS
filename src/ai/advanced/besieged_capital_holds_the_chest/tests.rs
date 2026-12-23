@@ -180,3 +180,21 @@ fn a_held_baseline_buyer_buys_no_builder_and_keeps_the_gold() {
     assert_eq!(g.players[0].gold, 125.0);
     assert_eq!(builders(&g), 1);
 }
+
+/// A nuclear strike takes all of a capital's health at once, and it stays gone
+/// until the center is repaired. That is no army at the door.
+#[test]
+fn a_ruined_capital_holds_the_chest_only_with_an_army_at_its_door() {
+    let (mut game, capital) = board();
+    game.at_war.insert((0, 1));
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.hp = 1;
+    assert!(armed().besieged_capital_holds_the_chest(&game, 0));
+    game.cities.get_mut(&capital).unwrap().center_pillaged = true;
+    assert!(!armed().besieged_capital_holds_the_chest(&game, 0));
+    for skip in 0..2 {
+        let at = ground(&game, capital, 2, skip);
+        game.spawn_unit("warrior", 1, at);
+    }
+    assert!(armed().besieged_capital_holds_the_chest(&game, 0));
+}

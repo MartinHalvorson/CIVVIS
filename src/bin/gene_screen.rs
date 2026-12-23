@@ -74,7 +74,7 @@
 //!               [--rivals firaxis-mix|firaxis-faithful|oldguard]
 //!               [--handicap all|rivals] [--rival-chairs N] [--stock-civs] [--trace]
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
-//!               [--rival-late-science PCT] [--rival-space-floor TECHS]
+//!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
 //!               [--rival-statue PCT:FROM-TO]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
@@ -2769,6 +2769,11 @@ struct Header {
     /// which every earlier file played. Recorded like `rival_rung`.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     rival_late_science: u32,
+    /// ⭐ `--rival-live-yields` (2026-12-23): the rival chairs made the live
+    /// AI's Production, Science and Culture a citizen
+    /// (`GameOptions::ai_yield_curve`). Absent from every earlier file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rival_live_yields: bool,
     /// ⭐ `--rival-space-floor` (2026-10-31): the techs a rival chair needed
     /// before a space project, or 0 for none, which every earlier file played.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
@@ -3242,6 +3247,9 @@ struct Profile {
     /// ⭐ `--rival-late-science`: the share of their Science the rival chairs
     /// keep from Online turn 100 (`GameOptions::ai_late_science_pct`).
     rival_late_science: Option<u32>,
+    /// ⭐ `--rival-live-yields`: the rival chairs make the live AI's yields a
+    /// citizen (`GameOptions::ai_yield_curve`).
+    rival_live_yields: bool,
     /// ⭐ `--rival-space-floor`: the techs a rival chair needs before a space
     /// project (`GameOptions::ai_space_tech_floor`).
     rival_space_floor: Option<u32>,
@@ -3650,6 +3658,7 @@ fn play_game_with_target(
         ai_yield_rung,
         ai_space_project_cost_pct: profile.rival_victory_pace,
         ai_late_science_pct: profile.rival_late_science,
+        ai_yield_curve: profile.rival_live_yields.then(Default::default),
         ai_space_tech_floor: profile.rival_space_floor,
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
@@ -7100,6 +7109,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.seat_pace != found.seat_pace
                                 || first.rival_victory_pace != found.rival_victory_pace
                                 || first.rival_late_science != found.rival_late_science
+                                || first.rival_live_yields != found.rival_live_yields
                                 || first.rival_space_floor != found.rival_space_floor
                                 || first.rival_war_pace != found.rival_war_pace
                                 || first.rival_walls != found.rival_walls
@@ -8174,6 +8184,9 @@ fn calibration_read(header: &Header) -> String {
             ", {}% of their Science from turn 100",
             header.rival_late_science
         ));
+    }
+    if header.rival_live_yields {
+        line.push_str(", the live AI's yields a citizen");
     }
     if header.rival_space_floor > 0 {
         line.push_str(&format!(
@@ -9310,16 +9323,24 @@ fn main() {
     // Science from Online turn 100 (`GameOptions::ai_late_science_pct`).
     let rival_late_science = present(&args, "--rival-late-science")
         .then(|| number(&args, "--rival-late-science", 100).clamp(1, 1000) as u32);
+    // ⭐ `--rival-live-yields`: the rival chairs make the live AI's
+    // Production, Science and Culture a citizen, whatever genome they play
+    // (`GameOptions::ai_yield_curve`).
+    let rival_live_yields = present(&args, "--rival-live-yields");
     // ⭐ `--rival-space-floor TECHS`: no rival space project before TECHS techs
     // (`GameOptions::ai_space_tech_floor`).
     let rival_space_floor = present(&args, "--rival-space-floor")
         .then(|| number(&args, "--rival-space-floor", 0).clamp(0, 200) as u32)
         .filter(|floor| *floor > 0);
-    if (rival_victory_pace.is_some() || rival_late_science.is_some() || rival_space_floor.is_some())
+    if (rival_victory_pace.is_some()
+        || rival_late_science.is_some()
+        || rival_space_floor.is_some()
+        || rival_live_yields)
         && (!(faithful || oldguard) || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
     {
         eprintln!(
-            "--rival-victory-pace and --rival-late-science act on the handicapped rival chairs, \
+            "--rival-victory-pace, --rival-late-science, --rival-space-floor and \
+             --rival-live-yields act on the handicapped rival chairs, \
              so they need --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
         );
         std::process::exit(2);
@@ -9908,6 +9929,7 @@ fn main() {
         seat_pace,
         rival_victory_pace: rival_victory_pace.unwrap_or(0),
         rival_late_science: rival_late_science.unwrap_or(0),
+        rival_live_yields,
         rival_space_floor: rival_space_floor.unwrap_or(0),
         rival_war_pace: rival_war_pace.unwrap_or(0),
         rival_walls: rival_walls.unwrap_or(0),
@@ -9997,6 +10019,7 @@ fn main() {
         seat_pace,
         rival_victory_pace,
         rival_late_science,
+        rival_live_yields,
         rival_space_floor,
         rival_war_pace,
         rival_walls,
@@ -10332,6 +10355,7 @@ mod tests {
             seat_pace: false,
             rival_victory_pace: 0,
             rival_late_science: 0,
+            rival_live_yields: false,
             rival_space_floor: 0,
             rival_war_pace: 0,
             rival_walls: 0,
@@ -12861,6 +12885,9 @@ mod tests {
         let mut late = again.clone();
         late.rival_late_science = 85;
         assert!(rivals_line(&late).contains("85% of their Science from turn 100"));
+        assert!(!rivals_line(&late).contains("yields a citizen"));
+        late.rival_live_yields = true;
+        assert!(rivals_line(&late).contains("the live AI's yields a citizen"));
         late.rival_space_floor = 58;
         assert!(rivals_line(&late).contains("space projects from 58 techs"));
     }

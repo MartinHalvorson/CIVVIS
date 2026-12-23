@@ -34,6 +34,12 @@ end
 -- district already shows the yield a card doubles.
 local function cardWorth(player, held)
     cardTypes()
+    -- Rationalism and Grand Opera double building yields in the base game.
+    -- Each expansion awards half for population and half for adjacency
+    -- (Expansion1_Policies.xml in each expansion's Data folder).
+    local ruleset = GameConfiguration and GameConfiguration.GetRuleSet and GameConfiguration.GetRuleSet()
+    local population, adjacency = 15, 4
+    if ruleset == "RULESET_EXPANSION_1" then population, adjacency = 10, 3 end
     local science, culture, production = GameInfo.Yields.YIELD_SCIENCE.Index, GameInfo.Yields.YIELD_CULTURE.Index,
         GameInfo.Yields.YIELD_PRODUCTION.Index
     local own = {campus = science, theater = culture, industry = production}
@@ -54,8 +60,9 @@ local function cardWorth(player, held)
         local built = city:GetBuildings()
         for index, info in pairs(cardBuildings) do
             if here[info.kind] and built:HasBuilding(index) then
-                more[info.kind] = more[info.kind] + info.amount / 2
-                    * ((city:GetPopulation() >= 15 and 1 or 0) + (here[info.kind] >= 4 and 1 or 0))
+                local halves = ruleset == "RULESET_STANDARD" and 2
+                    or ((city:GetPopulation() >= population and 1 or 0) + (here[info.kind] >= adjacency and 1 or 0))
+                more[info.kind] = more[info.kind] + info.amount / 2 * halves
             end
         end
     end

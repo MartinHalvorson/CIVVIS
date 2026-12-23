@@ -147,6 +147,7 @@ fn profile(lane: &Lane, setting: &Setting) -> Profile {
         seat_pace: setting.seat_pace,
         rival_victory_pace: None,
         rival_late_science: None,
+        rival_live_yields: false,
         rival_space_floor: None,
         rival_war_pace: setting.rival_war_pace,
         rival_walls: None,

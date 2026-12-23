@@ -568,6 +568,9 @@ fn main() {
     // The climate last read on this turn and on the one before.
     let mut climates: Vec<(u32, mirror::StateClimate)> = Vec::new();
     let mut snapshot = Snapshot::default();
+    // Without them the board lacks what they left behind, Tesla's Production
+    // and reach or Einstein's Science, and the report blames the model for it.
+    let mut great_people = mirror::UsedGreatPeople::before(std::path::Path::new(&path), &raw);
     let mut pending: Option<(StateSnapshot, Snapshot)> = None;
     let mut pending_combats: Vec<LedgerCombat> = Vec::new();
     // `(turn, unit)` of every `strike` the mod emitted with the verb
@@ -629,6 +632,7 @@ fn main() {
                 }
             }
             Some("deal_closed") | Some("peace_response") => deal_events += 1,
+            Some("gp") => great_people.observe(line),
             Some("state") => {
                 let Ok(mut state) = mirror::state_from_json(line) else {
                     continue;
@@ -636,6 +640,7 @@ fn main() {
                 if let Some(seat) = seat.as_ref() {
                     state.seat = seat.clone();
                 }
+                great_people.record_on(&mut state);
                 // `state_from_events` reads this off the log for a live board.
                 climates.retain(|(turn, _)| *turn + 1 >= state.turn);
                 if let Some((turn, before)) = climates.iter().find(|(turn, _)| *turn < state.turn) {
