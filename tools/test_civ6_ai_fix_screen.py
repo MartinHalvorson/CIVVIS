@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -103,6 +104,25 @@ class TheReading(unittest.TestCase):
                 outside += abs(value["mean"]) > value["reach"]
         self.assertLess(outside / total, 0.12)
         self.assertGreater(outside, 0)
+
+    def test_a_lever_added_later_reads_only_its_own_games(self) -> None:
+        # The older build's games hold no `m`; they still tell about the rest.
+        def old(index):
+            deal = screen.deal
+            with patch.object(screen, "deal", lambda i: {s: h.replace("m", "") for s, h in deal(i).items()}):
+                return game(index, {"c": 1.5}, build=levers.FEWER[0])
+
+        early = [old(i) for i in range(8)]
+        alone = screen.report(early)["marks"]["science t100"]["levers"]
+        self.assertNotIn("m", alone)
+        self.assertAlmostEqual(screen.bench.percent(alone["c"]["mean"]), 0.5, places=6)
+        both = screen.report(early + [game(i, {"c": 1.5, "m": 1.2}) for i in range(8, 12)])
+        read = both["marks"]["science t100"]["levers"]
+        self.assertEqual(both["counted"], 12)
+        self.assertAlmostEqual(screen.bench.percent(read["m"]["mean"]), 0.2, places=6)
+        self.assertAlmostEqual(screen.bench.percent(read["c"]["mean"]), 0.5, places=6)
+        self.assertEqual((both["wins"]["m"]["games"], both["wins"]["c"]["games"]), (4, 12))
+        self.assertIn("research what a launch needs", screen.show(screen.report(early)))
 
     def test_too_few_games_say_so(self) -> None:
         result = screen.report([game(0), game(1)])

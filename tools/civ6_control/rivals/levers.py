@@ -6,6 +6,13 @@ carries no planner, shares the trial build's mod ID (`rivals.TRIAL_ID`, so the
 two are never installed together) and is never uploaded. What proves itself
 here goes into `priorities.py`.
 
+Lever `m` is not a list but an order. In 19 recorded science wins 16 winners
+held all 77 technologies, and a launch needs 56 (54% of the research cost). At
+their own science per turn they would have had the last of those at median turn
+147; they won at 181. So when a seat is on an expensive technology no launch
+needs, the script puts it on the cheapest one it can research that a launch
+does. A person makes the same choice on the same screen; nothing is given.
+
 A lever is on for a seat from its first turn to its last. Values use the units
 of each native system, as in `priorities.py`: a per cent change of what the AI
 thinks a yield is worth, not of the yield. The doses are two to four times what
@@ -42,7 +49,11 @@ LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
                          "PSEUDOYIELD_STANDING_ARMY_VALUE": -50}}),
     "l": ("no race for a religion", {
         "Yields": {"YIELD_FAITH": -50}, "PseudoYields": {"PSEUDOYIELD_GPP_PROPHET": -100}}),
+    "m": ("research what a launch needs", {}),
 }
+#: Builds with the same doses and fewer levers: their games are read with this
+#: build's, as games in which nobody held what they did not have yet.
+FEWER = ("58d739aacacb",)
 LETTERS = "".join(LEVERS)
 
 
@@ -67,8 +78,8 @@ def sql() -> str:
 
 
 def stamp() -> str:
-    """Twelve hex digits over the levers' own rows: another dose is another screen."""
-    return hashlib.sha256(sql().encode("utf-8")).hexdigest()[:12]
+    """Twelve hex digits over the levers' rows and script: another dose is another screen."""
+    return hashlib.sha256((sql() + SCRIPT).encode("utf-8")).hexdigest()[:12]
 
 
 SCRIPT = """-- Which levers a seat holds: `ExposedMembers.CivvisAiFixLevers`, ";1=ac;2=;3=b;",
@@ -86,9 +97,75 @@ GameEvents.CivvisTrialLever.Add(function(id, number)
     asked[id][letter] = true
     return true
 end)
+-- Lever m. The technologies every space project needs, with all they rest on.
+local path, before
+local function launchPath()
+    if path then return path end
+    local found = {{}}
+    before = {{}}
+    for row in GameInfo.TechnologyPrereqs() do
+        before[row.Technology] = before[row.Technology] or {{}}
+        table.insert(before[row.Technology], row.PrereqTech)
+    end
+    local function need(name)
+        local info = GameInfo.Technologies[name]
+        if not info or found[info.Index] then return end
+        found[info.Index] = info
+        for _, prereq in ipairs(before[name] or {{}}) do need(prereq) end
+    end
+    for _, name in ipairs({{"TECH_ROCKETRY", "TECH_SATELLITES", "TECH_NANOTECHNOLOGY",
+        "TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}}) do need(name) end
+    path = found
+    return path
+end
+local function open(techs, info)
+    for _, prereq in ipairs(before[info.TechnologyType] or {{}}) do
+        if not techs:HasTech(GameInfo.Technologies[prereq].Index) then return false end
+    end
+    return true
+end
+-- Early technologies are cheap and feed growth: those stay the AI's own choice.
+local EXPENSIVE = 1000
+local last, count = {{}}, {{}}
+local function research(id, player)
+    local techs, needed = player:GetTechs(), launchPath()
+    local have, best = 0, nil
+    for index, info in pairs(needed) do
+        if techs:HasTech(index) then have = have + 1
+        elseif open(techs, info) and (not best or info.Cost < best.Cost
+            or info.Cost == best.Cost and index < best.Index) then best = info end
+    end
+    player:SetProperty("CivvisTrialPath", have)
+    if not held(id):find("m", 1, true) then return end
+    local now, seen = techs:GetResearchingTech(), count[id] or {{set = 0, kept = 0, lost = 0}}
+    count[id] = seen
+    -- Does the game keep an order? One that is finished counts as kept.
+    if last[id] then
+        local kept = now == last[id] or techs:HasTech(last[id])
+        seen[kept and "kept" or "lost"] = seen[kept and "kept" or "lost"] + 1
+        if now ~= last[id] then last[id] = nil end
+    end
+    local current = now and now >= 0 and GameInfo.Technologies[now]
+    if best and best.Cost >= EXPENSIVE and not (current and (needed[now] or current.Cost < EXPENSIVE)) then
+        techs:SetResearchingTech(best.Index)
+        last[id], seen.set = best.Index, seen.set + 1
+        -- The shipped tutorial passes a hash and a scenario an index.
+        if techs:GetResearchingTech() ~= best.Index then
+            seen.hash = (seen.hash or 0) + 1
+            techs:SetResearchingTech(best.Hash)
+            if techs:GetResearchingTech() ~= best.Index then seen.refused = (seen.refused or 0) + 1 end
+        end
+    end
+    player:SetProperty("CivvisTrialOrders", ("set %d kept %d lost %d hash %d refused %d"):format(
+        seen.set, seen.kept, seen.lost, seen.hash or 0, seen.refused or 0))
+end
 -- What the game really asked for and was given, for the report to check. A
 -- condition may not write, so it is written as the seat's turn starts.
 GameEvents.PlayerTurnStartComplete.Add(function(id)
+    if Players[id] and Players[id]:IsMajor() then
+        local ok, why = pcall(research, id, Players[id])
+        if not ok then Players[id]:SetProperty("CivvisTrialOrders", "error: " .. tostring(why)) end
+    end
     if not asked[id] then return end
     local given = letters:gsub("%a", function(letter) return asked[id][letter] and letter or "" end)
     local player = Players[id]

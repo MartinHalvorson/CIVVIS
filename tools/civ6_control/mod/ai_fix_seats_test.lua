@@ -71,13 +71,15 @@ local template = assert(read(here .. "/../rivals/levers.py"):match('SCRIPT = """
 local script = template:gsub("{letters}", "abc"):gsub("{stamp}", "abc123"):gsub("{{", "{"):gsub("}}", "}")
 local function event() local fns = {}
 	return { Add = function(f) fns[#fns + 1] = f end, call = function(...) return fns[1](...) end } end
-local function screen(dealt)
+local function screen(dealt, info, techs)
 	local saved = {}
 	local env = setmetatable({ cfg = { AiFixSeats = "", AiFixLevers = dealt }, ExposedMembers = {},
-		GameEvents = { CivvisTrialLever = event(), PlayerTurnStartComplete = event() },
+		GameEvents = { CivvisTrialLever = event(), PlayerTurnStartComplete = event() }, GameInfo = info,
 		Players = setmetatable({}, { __index = function(_, id) return {
+			IsMajor = function() return id < 20 end, GetTechs = function() return techs and techs[id] end,
 			GetProperty = function(_, key) return (saved[id] or {})[key] end,
-			SetProperty = function(_, key, value) saved[id] = { [key] = value } end } end }) }, { __index = _G })
+			SetProperty = function(_, key, value) saved[id] = saved[id] or {}; saved[id][key] = value end } end }) },
+		{ __index = _G })
 	for _, text in ipairs({ publish, script }) do
 		local run = assert(loadstring(text)); setfenv(run, env); run()
 	end
@@ -97,5 +99,46 @@ for id, held in pairs({ [0] = "", [1] = "ac", [2] = "", [3] = "", [11] = "b" }) 
 end
 env = screen(nil)
 assert(env.GameEvents.CivvisTrialLever.call(1, 1) == false, "no lever outside a screen")
+
+-- Lever m orders research. A tree of two branches: Mining, Flight and Rocketry
+-- lead to a launch; Astrology and Lasers do not.
+script = script:gsub('letters = "abc"', 'letters = "m"')
+local tree = { { "TECH_MINING", 50 }, { "TECH_ASTROLOGY", 50 }, { "TECH_FLIGHT", 1200, "TECH_MINING" },
+	{ "TECH_ROCKETRY", 1480, "TECH_FLIGHT" }, { "TECH_LASERS", 1850, "TECH_MINING" } }
+local rows, prereqs = {}, {}
+for index, t in ipairs(tree) do
+	local row = { Index = index, Hash = -index, TechnologyType = t[1], Cost = t[2] }
+	rows[index], rows[t[1]] = row, row
+	if t[3] then prereqs[#prereqs + 1] = { Technology = t[1], PrereqTech = t[3] } end
+end
+local info = { Technologies = rows, TechnologyPrereqs = function() local i = 0
+	return function() i = i + 1; return prereqs[i] end end }
+local MINING, ASTROLOGY, FLIGHT, ROCKETRY, LASERS = 1, 2, 3, 4, 5
+local function player(now, has, hashes)
+	return { now = now, has = has, HasTech = function(p, i) return p.has[i] == true end,
+		GetResearchingTech = function(p) return p.now end,
+		SetResearchingTech = function(p, i)
+			if hashes then i = -i end
+			if rows[i] and type(i) == "number" then p.now = i end end }
+end
+local seats = { player(LASERS, { [MINING] = true }), player(LASERS, { [MINING] = true }),
+	player(ASTROLOGY, { [MINING] = true }), player(LASERS, { [MINING] = true }, true),
+	player(-1, { [MINING] = true, [FLIGHT] = true }), player(LASERS, { true, true, true, true }), player(-1, {}) }
+env, saved = screen(";1=m;2=;3=m;4=m;5=m;6=m;7=m;", info, seats)
+local function turn(id) env.GameEvents.PlayerTurnStartComplete.call(id); return saved[id].CivvisTrialOrders end
+assert(turn(1) == "set 1 kept 0 lost 0 hash 0 refused 0" and seats[1].now == FLIGHT, "off Lasers, onto what is open")
+assert(saved[1].CivvisTrialPath == 1, "one of the three a launch needs")
+assert(turn(1) == "set 1 kept 1 lost 0 hash 0 refused 0", "an order that stands is not given twice")
+seats[1].now = LASERS
+assert(turn(1) == "set 2 kept 1 lost 1 hash 0 refused 0" and seats[1].now == FLIGHT, "one the AI drops is counted and given again")
+seats[1].has[FLIGHT], seats[1].now = true, -1
+assert(turn(1) == "set 3 kept 2 lost 1 hash 0 refused 0" and seats[1].now == ROCKETRY, "a finished order was kept")
+assert(turn(2) == nil and seats[2].now == LASERS and saved[2].CivvisTrialPath == 1, "a seat without it is only counted")
+turn(3); assert(seats[3].now == ASTROLOGY, "a cheap technology stays the AI's own choice")
+assert(turn(4) == "set 1 kept 0 lost 0 hash 1 refused 0" and seats[4].now == FLIGHT, "a hash where an index is refused")
+turn(5); assert(seats[5].now == ROCKETRY, "an idle seat is put on the path")
+turn(6); assert(seats[6].now == LASERS, "past the last launch it is left alone")
+turn(7); assert(seats[7].now == -1, "a cheap next step is the AI's own")
+assert(turn(8):find("^error"), "a call the game does not have is said, not thrown")
 
 print("AI fix seat checks passed")
