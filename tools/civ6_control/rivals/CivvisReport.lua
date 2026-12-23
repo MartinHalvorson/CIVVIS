@@ -5,6 +5,7 @@ if not civvisGame then
         ExposedMembers.CivvisRivalsObserve = nil
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsBeyondCivics = nil
+        ExposedMembers.CivvisRivalsCivicChoices = nil
     end
     return
 end
@@ -69,8 +70,31 @@ local function beyondCivics(id)
     end
     return list
 end
+
+-- CivicsChooser.lua:68,325 and CivicsTree.lua:1278-1279 read eligibility
+-- and the progress of the current civic in the UI. Send plain values only.
+local function civicChoices(id)
+    local player = Players[id]
+    if not (player and player.IsHuman and not player:IsHuman() and player.GetCulture) then return end
+    local culture = player:GetCulture()
+    if not (culture and culture.HasCivic and culture.GetProgressingCivic and culture.CanProgress) then return end
+    local now = culture:GetProgressingCivic()
+    if type(now) ~= "number" or now < -1 then return end
+    local state = {now = now, turns = now >= 0 and culture.GetTurnsLeft and culture:GetTurnsLeft()}
+    for civic in GameInfo.Civics() do
+        local i = civic.Index
+        if culture:HasCivic(i) then
+            state[i] = "known"
+        elseif (not culture.IsCivicRevealed or culture:IsCivicRevealed(i)) and culture:CanProgress(i) == true then
+            state[i] = "available"
+        end
+    end
+    return state
+end
+
 if ExposedMembers then
     ExposedMembers.CivvisRivalsObserve = observe
+    ExposedMembers.CivvisRivalsCivicChoices = civicChoices
     ExposedMembers.CivvisRivalsBeyond = beyond
     ExposedMembers.CivvisRivalsBeyondCivics = beyondCivics
 end

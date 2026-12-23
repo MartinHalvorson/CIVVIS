@@ -146,6 +146,7 @@ local function turn(now, has, options)
     local own = {}
     for k, v in pairs(has or {}) do own[k] = v end
     local culture = {now = now, has = own, orders = 0}
+    if options.turns then culture.GetTurnsLeft = constant(options.turns) end
     function culture:HasCivic(i) return self.has[i] == true end
     function culture:GetProgressingCivic() return self.now end
     function culture:CanProgress(i)
@@ -153,10 +154,35 @@ local function turn(now, has, options)
         for _, pre in ipairs(BEFORE[i] or {}) do if not self.has[pre] then return false end end
         return not self.has[i]
     end
+    local legal = culture.CanProgress
     function culture:SetProgressingCivic(i)
-        assert(self:CanProgress(i), "illegal civic order: " .. tostring(NAME[i]))
-        assert(not self:HasCivic(i), "already completed civic: " .. tostring(NAME[i]))
+        assert(legal(self, i), "illegal civic order: " .. tostring(NAME[i]))
+        assert(not self.has[i], "already completed civic: " .. tostring(NAME[i]))
         self.now, self.orders = i, self.orders + 1
+    end
+    if options.founder then
+        h.faiths = {{Religion=1, Founder=3}, {Religion=2, Founder=1}}
+        if options.science then h.p.properties.CivvisRivalsMemory1 = "moonshot|moonshot|0|0" end
+        local city = h:addCity()
+        if options.converted then city.GetReligion = constant({GetMajorityReligion = constant(1)}) end
+        if options.temple then city.GetBuildings = constant({HasBuilding = function(_, i) return i == 4 end}) end
+        if not options.noSite then h.p.districts = {{GetType = constant(2)}} end
+        if options.attacked then
+            table.insert(h.p.districts, {GetType = constant(3), GetDamage = constant(10)})
+        end
+    end
+    if options.ui then
+        -- Only the UI has a full, read-only culture object in this case.
+        local shown = {HasCivic = culture.HasCivic, CanProgress = legal, has = own,
+            GetTurnsLeft = culture.GetTurnsLeft, GetProgressingCivic = constant(options.shown or now)}
+        if options.hidden then shown.IsCivicRevealed = constant(false) end
+        if options.invalid then shown.CanProgress = constant(1) end
+        if options.denied then culture.CanProgress = constant(false) end
+        local ui = {IsHuman = constant(options.human or false), GetCulture = constant(shown)}
+        local text = assert(report:match("(local function civicChoices%(id%).-\nend\n)"))
+        local get = assert(loadstring(text .. "return civicChoices"))
+        setfenv(get, setmetatable({Players = {[1] = ui}}, {__index = h.env}))
+        h.env.ExposedMembers.CivvisRivalsCivicChoices = get()
     end
     if options.missing then culture[options.missing] = nil end
     local seat = options.seat or 1
@@ -399,5 +425,58 @@ assert(turn(ID.NAVAL_TRADITION, hasAncient, {missingPrereqs = true}).orders == 0
     "without GameInfo.CivicPrereqs nothing is ordered")
 assert(turn(ID.NAVAL_TRADITION, hasAncient, {missingCulture = true}).orders == 0,
     "without player:GetCulture nothing is ordered")
+
+-- The first government still comes first. A founder waiting for a Temple
+-- can then set aside an unrelated cheap civic, even for a cheap prerequisite.
+local government = closure({ID.POLITICAL_PHILOSOPHY})
+local prepared = closure({ID.POLITICAL_PHILOSOPHY, ID.MYSTICISM, ID.DRAMA_POETRY})
+local function founder(extra, now, has)
+    local settings = {founder = true, mode = "holy", turns = 3}
+    for k, v in pairs(extra) do settings[k] = v end
+    return turn(now or ID.MILITARY_TRADITION, has or prepared, settings)
+end
+assert(founder({}, ID.NAVAL_TRADITION, hasAncient).now == ID.POLITICAL_PHILOSOPHY)
+assert(founder({}, -1, government).now == ID.MYSTICISM)
+assert(founder({}, nil, government).now == ID.MYSTICISM)
+assert(founder({}, nil, closure({ID.POLITICAL_PHILOSOPHY, ID.MYSTICISM})).now == ID.DRAMA_POETRY)
+assert(founder({}).now == ID.THEOLOGY)
+assert(founder({}, ID.DRAMA_POETRY, government).orders == 0, "already on the path")
+assert(founder({}, ID.THEOLOGY).orders == 0, "already progressing Theology")
+for _, keep in ipairs({{turns=1}, {noSite=true}, {temple=true}, {attacked=true}, {shuffled=1},
+        {founder=false}, {off={"VICTORY_RELIGIOUS"}}, {blocked={[ID.THEOLOGY]=true}}}) do
+    assert(founder(keep).orders == 0, "founding alone must not override the current civic")
+end
+assert(founder({turns=1}, ID.RECORDED_HISTORY).orders == 0, "finish next turn's civic")
+assert(founder({attacked=true}, ID.RECORDED_HISTORY).orders == 0, "leave an active defense alone")
+
+-- If a query is UI-only, the existing planner can still choose a legal
+-- civic. Only the gameplay culture object can apply it, at most once.
+for _, missing in ipairs({"HasCivic", "GetProgressingCivic", "CanProgress"}) do
+    local c = founder({ui=true, missing=missing})
+    assert(c.orders == 1 and c.now == ID.THEOLOGY, "UI supplies " .. missing)
+    assert(founder({ui=true, missing=missing, turns=1}).orders == 0, "one turn left in UI")
+    assert(founder({ui=true, missing=missing, blocked={[ID.THEOLOGY]=true}}).orders == 0, "UI says no")
+    assert(founder({ui=true, missing=missing, human=true}).orders == 0, "UI reports a human")
+end
+assert(founder({ui=true, missing="CanProgress", shown=ID.RECORDED_HISTORY}).orders == 0, "stale UI")
+assert(founder({ui=true, missing="CanProgress", hidden=true}).orders == 0, "hidden in the UI")
+assert(founder({ui=true, missing="CanProgress", invalid=true}).orders == 0, "missing a true permission")
+assert(founder({ui=true, missing="GetProgressingCivic", denied=true}).orders == 0, "gameplay veto")
+assert(founder({turns=false}, ID.RECORDED_HISTORY).orders == 0, "unknown finish time")
+assert(founder({ui=true, missing="SetProgressingCivic"}).orders == 0, "the UI cannot write")
+assert(turn(ID.NAVAL_TRADITION, hasAncient, {ui=true, missing="CanProgress"}).now == ID.POLITICAL_PHILOSOPHY,
+    "the same fallback can reach a first government on the science path")
+
+-- A founder may need to defend a religion while pursuing a different win.
+local other, defender = founder({mode="moonshot", science=true, converted=true})
+assert(defender:active(1, "DENY_FAITH") and defender:active(1, "CAMPUS"))
+assert(other.orders == 1 and other.now == ID.THEOLOGY, "protect a founder on the science path")
+assert(defender.p.properties.CivvisRivalsMemory1:match("^moonshot|moonshot|"), "keep the science plan")
+assert(founder({mode="moonshot", science=true}).orders == 0, "no defense request")
+assert(founder({mode="moonshot", science=true, converted=true, temple=true}).orders == 0, "replacement Temple")
+assert(founder({mode="moonshot", science=true, converted=true, noSite=true}).orders == 0, "no Holy Site")
+other.has[ID.THEOLOGY], other.now = true, ID.RECORDED_HISTORY
+defender:next()
+assert(other.orders == 2 and other.now == ID.GAMES_RECREATION, "return to the science plan after Theology")
 
 print("AI fix civic orders passed")

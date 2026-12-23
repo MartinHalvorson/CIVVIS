@@ -117,20 +117,32 @@ local function nextCivic(id, lane, culture)
     return pastCivics(id, lane)
 end
 
--- Ancient Era civics (costs 20-70 in all rulesets) stay the AI's own choice so
--- early inspirations, Mysticism and Military Tradition openings are respected.
--- Classical Era begins at 110 (Political Philosophy).
+-- Keep Ancient Era openings. Once the first government is available, a
+-- founder blocked on its first Temple can also pick a cheap prerequisite.
 local expensiveCivic = 110
-local function civicOrder(id, lane, culture)
-    local needed, now = nextCivic(id, lane, culture), culture:GetProgressingCivic()
-    local current = now and now >= 0 and GameInfo.Civics[now]
-    if current and (needed[now] or current.Cost < expensiveCivic) then return nil end
+local function civicOrder(id, lane, culture, temple)
+    local now = culture:GetProgressingCivic()
+    if type(now) ~= "number" or now < -1 then return end
+    local current = now >= 0 and GameInfo.Civics[now]
+    if now >= 0 and not current then return end
+    local pp, theology = GameInfo.Civics.CIVIC_POLITICAL_PHILOSOPHY, GameInfo.Civics.CIVIC_THEOLOGY
+    local waiting = temple and pp and theology and culture:HasCivic(pp.Index) and not culture:HasCivic(theology.Index)
+    -- Use the existing holy path just until Theology. The saved plan stays
+    -- intact, including when another lane is defending a founded religion.
+    local needed = nextCivic(id, waiting and "holy" or lane, culture)
+    if current and needed[now] then return end
+    if waiting and current then
+        local turns = culture.GetTurnsLeft and culture:GetTurnsLeft()
+        if type(turns) ~= "number" or turns <= 1 then return end
+    elseif current and current.Cost < expensiveCivic then
+        return
+    end
     local best
     for index, info in pairs(needed) do
-        if not culture:HasCivic(index) and culture:CanProgress(index) and (not best or info.Cost < best.Cost
+        if not culture:HasCivic(index) and culture:CanProgress(index) == true and (not best or info.Cost < best.Cost
             or info.Cost == best.Cost and index < best.Index) then best = info end
     end
-    return best and (current or best.Cost >= expensiveCivic) and best.Index or nil
+    return best and (waiting or current or best.Cost >= expensiveCivic) and best.Index or nil
 end
 
 local function civicLane(choice, enabled)
@@ -140,14 +152,35 @@ local function civicLane(choice, enabled)
     return civicGoals[lane] and lane or "score"
 end
 
-local function directCivics(player, choice, enabled)
+-- Some player reads are only available in the UI. Reject a stale view of
+-- the current civic. No game objects or commands cross this boundary.
+local function civicView(id, culture, choices, temple)
+    if culture.HasCivic and culture.CanProgress and culture.GetProgressingCivic
+        and (not temple or culture.GetTurnsLeft) then return culture end
+    local state = choices and choices(id)
+    if not state or (culture.GetProgressingCivic and culture:GetProgressingCivic() ~= state.now) then return end
+    return {
+        GetProgressingCivic = function() return state.now end,
+        GetTurnsLeft = function() return state.turns end,
+        HasCivic = function(_, i) return state[i] == "known" end,
+        CanProgress = function(_, i) return state[i] == "available" end,
+    }
+end
+
+local function directCivics(player, choice, enabled, choices)
     -- The Tech and Civic Shuffle mode draws a tree of its own, partly hidden.
     local shuffled = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER")
     if shuffled and tonumber(shuffled) ~= 0 then return end
     local culture = player and player.GetCulture and player:GetCulture()
-    if not (culture and culture.HasCivic and culture.CanProgress and culture.GetProgressingCivic
-        and culture.SetProgressingCivic and GameInfo.Civics and GameInfo.CivicPrereqs) then return end
+    if not (culture and culture.SetProgressingCivic and GameInfo.Civics and GameInfo.CivicPrereqs) then return end
+    local temple = choice and choice.needsTheology and enabled and enabled.holy
+    if temple and choice.support == "GUARD" then return end
+    local id = player:GetID()
+    local view = civicView(id, culture, choices, temple)
+    if not view then return end
     local lane = civicLane(choice, enabled)
-    local order = civicOrder(player:GetID(), lane, culture)
-    if order then culture:SetProgressingCivic(order) end
+    local order = civicOrder(id, lane, view, temple)
+    if order and (view == culture or not culture.CanProgress or culture:CanProgress(order) == true) then
+        culture:SetProgressingCivic(order)
+    end
 end

@@ -74,10 +74,16 @@ class RivalsBuild(unittest.TestCase):
                                    r"    if order then techs:SetResearchingTech\(order\) end")
         chosen = re.search(r"local function researchOrder\(.*?\nend\n", gameplay, re.S).group()
         self.assertIn("and techs:CanResearch(index) and", chosen)
-        self.assertRegex(gameplay, r"local order = civicOrder\(player:GetID\(\), lane, culture\)\n"
-                                   r"    if order then culture:SetProgressingCivic\(order\) end")
+        self.assertIn("local order = civicOrder(id, lane, view, temple)\n"
+                      "    if order and (view == culture or not culture.CanProgress or culture:CanProgress(order) == true) then\n"
+                      "        culture:SetProgressingCivic(order)\n    end", gameplay)
+        report = (self.content / "CivvisReport.lua").read_text(encoding="utf-8")
+        self.assertNotIn("SetProgressingCivic", report)
+        self.assertIn("ExposedMembers.CivvisRivalsCivicChoices = civicChoices", report)
+        self.assertIn('and culture:CanProgress(i) == true then\n            state[i] = "available"', report)
+        self.assertIn('CanProgress = function(_, i) return state[i] == "available" end', gameplay)
         chosen_civic = re.search(r"local function civicOrder\(.*?\nend\n", gameplay, re.S).group()
-        self.assertIn("and culture:CanProgress(index) and", chosen_civic)
+        self.assertIn("and culture:CanProgress(index) == true and", chosen_civic)
         civics_data = json.loads((rivals.DATA / "civics.json").read_text(encoding="utf-8"))
         known_civics = {"CIVIC_" + key.upper() for key in civics_data}
         referenced = set(re.findall(r'"(CIVIC_[A-Z0-9_]+)"', (rivals.SOURCE / "Civics.lua").read_text(encoding="utf-8")))

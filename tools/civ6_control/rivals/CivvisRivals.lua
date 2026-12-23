@@ -134,7 +134,12 @@ local function assess(player, turn)
     s.mode, s.enabled, s.goal = config.mode, config.enabled, config.goal
     s.dealt = raceOpen and config.openings[id]
     s.duel, s.seats, s.seat, s.seed = config.duel, config.seats, config.seat[id] or 0, config.seed
-    return plan(s, old)
+    local choice = plan(s, old)
+    -- A defensive Temple can matter to a founder on another victory path.
+    -- A Prophet or a wonder alone does not give us a Holy Site to build in.
+    choice.needsTheology = s.founded and s.sites > 0 and s.temples == 0
+        and (choice.job == "TEMPLE" or choice.support == "DENY_FAITH")
+    return choice
 end
 
 local function current(id)
@@ -183,7 +188,8 @@ if civvisGame then
         remember(Players[id], Game.GetCurrentGameTurn(), choice)
         local ok, why = pcall(directResearch, Players[id], choice, getSettings().enabled)
         if not ok then print("CIVVIS AI fix could not direct research", id, tostring(why)) end
-        local okC, whyC = pcall(directCivics, Players[id], choice, getSettings().enabled)
+        local okC, whyC = pcall(directCivics, Players[id], choice, getSettings().enabled,
+            ExposedMembers and ExposedMembers.CivvisRivalsCivicChoices)
         if not okC then print("CIVVIS AI fix could not direct civics", id, tostring(whyC)) end
     end)
     -- The completion of a world wonder is public. Its location and builder
