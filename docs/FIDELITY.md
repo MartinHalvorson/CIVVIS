@@ -3384,9 +3384,13 @@ alive major. Who reads it: `Game::city_state_quest` →
 `advanced/city_state_quests.rs`; `Game::envoys_at` / `suzerain_of` → the
 envoy chooser's `need` (one short of a suzerainty is now one, not "three"),
 `envoy_type_yields_for_count`, the city-state border gate, the levy gate.
-`levy_cost` / `can_levy` were not added: the mod's own levy actuator already
-asks `CanLevyMilitary` / `GetLevyMilitaryCost` on the Lua side, and the
-board's `LevyMilitary` needs a suzerainty it now counts correctly.
+`levy_cost` / `can_levy` were left out then and are exported since 2026-12-22:
+the mod's levy actuator asks `CanLevyMilitary` / `GetLevyMilitaryCost` too late
+for the plan, which had already set the Gold aside (52 refused levies beside 63
+bought in 72 games) and priced only the units in sight (4 of the 63 cost 82% to
+100% of the treasury, against a planned share of at most 80%). The engine now
+also keeps the host's rule: one levy of a city-state's army at a time, for its
+full term, even when the hired units have died (`Player::levy_contract`).
 
 **Plot appeal, National Parks and sight (item 10).** Per plot, after `cl`:
 `ap = plot:GetAppeal()` (`Base/Assets/UI/ToolTips/PlotToolTip.lua:641`),
