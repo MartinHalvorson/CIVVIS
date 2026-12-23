@@ -732,6 +732,48 @@ landmarks before the first frame: 1.2 s of the page here, most of it the
 landmarks. Memory dips while they are uploaded, to 150 MB free once on this
 laptop in a window of 1,536 by 864. Not measured in a whole game yet.
 
+### Landmarks that look alike share a picture (2026-12-22)
+
+The globe's landmarks (hills, woods, peaks, works, deposits, districts) are
+painted onto a sheet that the graphics processor stamps from. Each tile had a
+picture of its own. A new world of the site's own has 1,100 tiles with
+something on them, and only 72 of those pictures differ.
+
+**The change:** the sheet holds one picture for each mark key, and tiles with
+the same key are stamped from the same one (`planetGpuMapMarkDeal`). For that
+the key had to lose what no painter shows: where the tile lies, whose it is, its
+terrain other than a peak, the turn its fallout ends. A picture that no tile
+shows any more is kept until its place is wanted, since fog comes and goes over
+the same tiles.
+
+- A worked deposit's name is in its owner's colour, so there the owner is in the
+  key.
+- A field's size, tilt and crops came off its position without a step. They are
+  one of sixteen now.
+- When the sheet for the whole world would be over 2,048 pixels a side and only
+  the squares on the stage are kept, the sheet holds what is near the stage.
+
+One of the site's own opening worlds on the 4 GB Snapdragon laptop, the sheet
+made alone on a bench page with the page's own painters, two or three runs:
+
+| | before | after |
+|---|---|---|
+| pictures painted when the world opens | 1,100 | 72 |
+| the page, for that sheet | 316 to 436 ms | 150 to 371 ms |
+| the sheet, zoomed out | 1,248 pixels square | 352 |
+| the sheet, zoomed in on a made-up world (900 by 700) | 2,176 pixels square | 1,280 |
+
+Zoomed out much of what is left is the first use of each painter. A late world
+has more kinds than a new one: with works, twelve owners, pillage and fog dealt
+out at random over the same tiles, 430 pictures served 1,311.
+
+Of those 1,311 every landmark that shares a picture was also painted by itself
+and compared: all 881 are the same to the last bit, at 64 and at 128 pixels.
+
+**For whoever adds a painter:** a tile's field that is in
+`PLANET_GPU_MARK_UNREAD` must not be read by one, or tiles will show each
+other's picture. `beta/globe_patches_test.py` looks for that.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not
@@ -1193,6 +1235,57 @@ as little as before: edges, 2 of 255 on average.
 
 `beta/globe_patches_test.py` holds which cell each ink takes along, and fails
 when an ink that fades is added without telling `planetGpuMapSightShows`.
+
+## Every tile found sent the whole map again (2026-12-22)
+
+"Watch as" was still the slowest view. A turn is sent as the tiles that changed,
+but only between two lists of one length, and a civilization finds land on three
+turns in four. Each of those sent every tile it knew: 1,400 to 1,900 of them, a
+megabyte of the 1.3, for the hundred that had changed. Every tile object was new
+to the page then, so all it keeps by tile was worked out again.
+
+**The changes:**
+
+- The engine keeps where each tile of a seat's list stands. When the list before
+  is this one with some missing, it sends `tiles_added` (where the new ones go)
+  and `tiles_changed` (the new and the changed), and `tiles_known`, how many the
+  page must hold (`tiles_added` in `src/obs.rs`, `deliver_browser_tiles` in
+  `src/wasm.rs`). The native server still sends such a list whole.
+- `adoptTiles` puts the new tiles in their places and keeps the list before with
+  gaps there (`tilesBefore`), so whatever compares a tile with the one at its
+  index works for a grown list too: painted ground, marks, wonders, minimap,
+  the globe's colours, borders.
+- What came into sight or left it is worked out once a turn (`sightMoved`) and is
+  all the minimap and the globe's colours look at again.
+- A mark's fade out of sight is the graphics processor's now. It was painted into
+  the mark, so each tile that sight moved over had its mark painted and sent
+  again, and the whole sheet made smaller for the distance again. Where the
+  canvas stamps the marks (`planetMarkStamper`), it fades them as it stamps.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, four
+pairs alternating, after pressing "Watch as":
+
+| | before | after |
+|---|---|---|
+| tiles sent on a turn that finds land | 1,427 to 1,934 | 60 to 380 |
+| frames a second | 11.9 | 14.9 |
+| turns a second | 9.8 | 11.4 |
+| drawing a turn (profile) | 63 ms | 45 ms |
+
+The global view costs what it did.
+
+**Two things look different.** Marks out of sight are all equally faint: some
+(lumber camps, mines, stone) stayed bright, because the shadow under them
+(`contactAO`) set the canvas back to full strength. And a sheet of marks is of
+one zoom: it is kept while the camera moves, and a mark painted on it meanwhile
+took the words and plates of the camera's own zoom. A camera that follows an
+empire crosses such a step and comes back, and a few marks were left with the
+wrong ones (`marks.scale`).
+
+After 60 turns of patches the page's tiles are the whole list's, and the settled
+globe differs from a fresh painting as little as before (edges, 2 of 255 on
+average, some twenty comparisons). Compare at one ground radius. Ink is kept while the zoom drifts by 2%, so a fresh
+painting has lines of another width and looks like a fault.
 
 ## In a zoom the globe only moved when a turn did (2026-12-22)
 

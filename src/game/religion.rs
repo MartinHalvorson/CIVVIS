@@ -1065,6 +1065,20 @@ impl Game {
         Ok(())
     }
 
+    /// Whether `belief` may join a religion that already holds `held`: one
+    /// each of Founder, Enhancer and Worship, in any order. ReligionScreen.lua
+    /// :466 offers every class but Pantheon once the Follower belief is in,
+    /// both on founding day and to an Apostle; 55 of 92 rival religions in 35
+    /// live Deity games (2026-12-16..22) were founded with an Enhancer second.
+    pub(super) fn belief_class_open(&self, held: &[Name], belief: &str) -> bool {
+        let beliefs = &self.rules.beliefs;
+        [&beliefs.founder, &beliefs.enhancer, &beliefs.worship]
+            .into_iter()
+            .find(|class| class.contains_key(belief))
+            .is_some_and(|class| !held.iter().any(|chosen| class.contains_key(chosen)))
+    }
+
+    /// `founder` is the second belief, of any class but Follower and Pantheon.
     pub(super) fn do_found_religion(
         &mut self,
         pid: usize,
@@ -1078,7 +1092,7 @@ impl Game {
             return Err("this map has reached its religion limit".into());
         }
         if !self.rules.beliefs.follower.contains_key(follower)
-            || !self.rules.beliefs.founder.contains_key(founder)
+            || !self.belief_class_open(&[], founder)
         {
             return Err("no such belief".into());
         }
@@ -1604,21 +1618,8 @@ impl Game {
         {
             return Err("Apostle cannot evangelize another belief".into());
         }
-        if !self.rules.beliefs.enhancer.contains_key(belief)
-            && !self.rules.beliefs.worship.contains_key(belief)
-        {
-            return Err("belief is not an enhancer or worship belief".into());
-        }
-        let enhancer = self.rules.beliefs.enhancer.contains_key(belief);
-        let category_already_chosen = self.players[pid].religion_beliefs.iter().any(|chosen| {
-            if enhancer {
-                self.rules.beliefs.enhancer.contains_key(chosen)
-            } else {
-                self.rules.beliefs.worship.contains_key(chosen)
-            }
-        });
-        if category_already_chosen {
-            return Err("religion already has a belief in that category".into());
+        if !self.belief_class_open(&self.players[pid].religion_beliefs, belief) {
+            return Err("no open belief class for that belief".into());
         }
         if self
             .players

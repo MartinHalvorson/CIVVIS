@@ -326,7 +326,7 @@ class TheSpeedup(unittest.TestCase):
         # of the table above, and a figure worked out has its sum under it.
         self.assertIn('el("span", "perf-kind is-" + kind, KINDS[kind])', script)
         self.assertIn('figured(every.a_minute, every.kind === "theory" ? every.sum : "counted in a run")', script)
-        self.assertIn('tr.append(figured(game.time, game.kind === "theory" ? game.sum : "measured"));', script)
+        self.assertIn('game.kind === "theory" ? game.sum : game.kind === "worked" ? "worked out: " + text(game.sum) : "measured"', script)
         # The age is counted on the day the page is read, from the day of
         # the oldest reading the row rests on.
         self.assertIn("Math.floor((Date.now() - then) / DAY)", script)
@@ -607,6 +607,32 @@ class TheHeadlessGame(unittest.TestCase):
                   return {bars: [...document.querySelectorAll("#perf-headless-throughput-bars .perf-hbars-name")].map((n) => [
                     n.textContent, n.nextSibling.nextSibling.textContent, n.nextSibling.firstChild.classList[1]]), said: said.hidden ? null : said.textContent}; })()""")
                 self.assertEqual((seen["bars"], seen["said"]), (bars, said))
+
+    def test_the_tiles_and_the_tables_say_what_was_run_and_what_was_worked_out(self):
+        """The run of 16 games at once was said to be on all 18 cores, and a
+        game last timed in November stood beside one of December."""
+        read = {"taken": "2026-12-22T16:00:04Z", "games": 11105, "games_an_hour": 11046.5, "p": [3.8, 5.0, 6.4], "cpu_a_game": 4.9, "turns": 201,
+                "workers": 16, "cores": 16.2, "minutes": 60.3, "build": "60eb43fec", "machine": "Apple M5 Max", "machine_cores": 18, "full": True}
+        real = speedup_timeline.self_play_hours.self_play
+        self.addCleanup(setattr, speedup_timeline.self_play_hours, "self_play", real)
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [read]}
+        ratio = next(stop for stop in json.loads((ROOT / speedup_timeline.LEDGER).read_text(encoding="utf-8"))["stops"] if stop["key"] == "deity_sim")["beside"]["ratio"]
+        shown = speedup_timeline.worked(ROOT)
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)',
+                                   lambda m: m[1] + json.dumps({"speedup": shown}).replace("<", "\\u003c") + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            opened(dev, page.as_uri(), 1280)
+            tiles = dev.evaluate("[...document.querySelectorAll('#perf-speed-tiles .perf-tile')].map((n) => [...n.children].map((c) => c.textContent))")
+            games = dev.evaluate("[...document.querySelectorAll('#perf-games-table tbody tr')].map((n) => [...n.cells].map((c) => c.textContent))")
+            chip = dev.evaluate("[...document.querySelector('#perf-processors tbody tr').cells].map((c) => c.textContent)")
+        self.assertEqual(tiles[1], ["16 games at once, measured", "55,232x", "a game every 326 ms", "11,046 games an hour on one Apple M5 Max"])
+        self.assertEqual(tiles[2], ["Every core, in theory", "64,800x", "the measured run reaches 85%, with 16 games at once", "18 cores as fast as one core was measured"])
+        deity = next(row for row in games if row[0].startswith("CIVVIS against Deity rivals"))
+        self.assertIn("Worked out, not timed", deity[0])
+        self.assertEqual((deity[2], deity[-1]), (speedup_timeline.clock(5 * ratio), "Dec 22"))
+        self.assertIn(f"{speedup_timeline.clock(5 * ratio)}worked out: {ratio:g} × 5 s", chip)
 
     def test_no_page_calls_the_median_the_middle_game(self):
         # In Civilization the middle game is the middle of a match: "Where the

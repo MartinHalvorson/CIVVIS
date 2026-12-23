@@ -310,6 +310,18 @@ not timed itself. The line draws its stop as a broken ring and says
 "worked out, not yet timed", and the tables over it mark its row. A timed
 reading added after it takes its place, and the mark goes with it.
 
+### A game timed next to another
+
+A stop with `"beside": {"of", "ratio", "taken", "from"}` was timed next to
+another stop on one build, and has that ratio of the other's newest time
+(`speedup_timeline.beside`), marked as worked out. `deity_sim` is timed next to
+`self_play`: both play the one engine, so what makes one faster makes the other
+faster. Timed by hand alone, it stood at its 27 s of 2026-11-24 while self-play
+went from 34.5 s to 5 s, and the table had the quicker game as five times the
+slower. A timed reading of its own, later than the other's newest, takes the
+place of the ratio. To take the ratio again, play the two commands of "Adding a
+reading" at one time on one build and divide the median `secs`.
+
 Firaxis self-play began as such a reading on 2026-11-24, 549 s, worked out
 from the turns Firaxis's AI takes in our own computer control games. The same
 day the lane played one for real, and the timed reading took its place:
