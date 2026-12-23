@@ -9644,7 +9644,7 @@ mod adj_yield_mask_tests {
     }
 
     #[test]
-    fn city_yields_follow_a_mexico_city_regional_workshop() {
+    fn city_yields_follow_a_factory_mexico_city_stretches() {
         let mut game = Game::new_full(2, 28, 20, 780, 250, 2, false);
         let settler = *game
             .units
@@ -9662,9 +9662,9 @@ mod adj_yield_mask_tests {
                 !game.rules.is_water(t)
                     && t.terrain != crate::name!("mountain")
                     && t.owner_city.is_none()
-                    && game.wdist(p0, t.pos) == 4
+                    && game.wdist(p0, t.pos) == 9
             })
-            .expect("nearby second city site")
+            .expect("second city site past a Factory's own reach")
             .pos;
         game.found_city_for(0, p1, None);
         let c1 = *game
@@ -9678,9 +9678,11 @@ mod adj_yield_mask_tests {
             .iter()
             .copied()
             .find(|&pos| {
-                pos != p1 && !game.rules.is_water(&game.map.tiles[&pos]) && game.wdist(p0, pos) <= 3
+                pos != p1
+                    && !game.rules.is_water(&game.map.tiles[&pos])
+                    && (7..=9).contains(&game.wdist(p0, pos))
             })
-            .expect("IZ plot within 3 tiles of c0");
+            .expect("IZ plot 7 to 9 tiles from c0");
         game.map.tiles.get_mut(&iz_pos).unwrap().district = Some(crate::name!("industrial_zone"));
         game.cities
             .get_mut(&c1)
@@ -9702,13 +9704,13 @@ mod adj_yield_mask_tests {
             .get_mut(&c1)
             .unwrap()
             .buildings
-            .push(crate::name!("workshop"));
+            .push(crate::name!("factory"));
         let after = game.city_yields(c0);
         let fresh = game.city_yields_inner(c0, None, false);
         assert_eq!(after.production.to_bits(), fresh.production.to_bits());
         assert!(
             after.production > before.production,
-            "a Workshop in c1 reaches c0 under Mexico City: before={before:?} after={after:?}"
+            "a Factory in c1 reaches c0 under Mexico City: before={before:?} after={after:?}"
         );
     }
 }
