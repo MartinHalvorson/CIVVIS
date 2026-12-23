@@ -40,13 +40,24 @@ taken every five turns (more at slower speeds). "Named" is the share of
 readings where the soonest clock is the real winner's on the real road. An
 interval is 95% over games, resampled.
 
-**Mirrored games.** 271 finished games of Civilization VI replayed
+**Mirrored games.** 180 finished games of Civilization VI replayed
 through the engine's mirror, 21 of them left out for a turn
-limit of their own: the 157 of the studies before, and 114 kept from
+limit of their own: games of the studies before and games kept from
 today's run folders before those are cleared (`host_runs.py keep`), a resumed
-game joined from its parts. The tables of the mirrored sections below were
-made on the first 242; the mirror's own fit and its table are of all of them. 16 are at Prince with the mod's
+game joined from its parts. 16 are at Prince with the mod's
 rivals, the rest of the new ones at Deity with Firaxis's or the mod's.
+
+147 more finished games were kept and are no games of the corpus: the
+game played them on autoplay, every seat its own AI, and they are recorded
+without their boards, so the mirror replays them to no reading and the
+standings show nothing for them. The studies before, and this one as first
+written, counted the 91 of them kept by then as games: "176 games at Deity"
+was 85 with a board to read, "147" was 84. A game without a reading adds
+nothing to a fit, a mean or an interval, and none of those changed when they
+were left out (`corpus.py` now passes them over and the record counts them
+apart); only the counts were padded, and the counts below are of games with
+a board. The 56 games kept since the first version are all of that kind, so
+the day brought no new mirrored reading after it, and none at Prince.
 
 **Setups of the player's own.** `clock_export` gained `--map-size`,
 `--start-era` and `--turn-limit`. 612 games were played with one of
@@ -119,17 +130,16 @@ clock for conquest, so nothing changes.
 
 | Mirrored games at six majors, Online, Deity, each scored by clocks fitted without its part | Before | After |
 |---|---|---|
-| Games | 176 | |
+| Games | 85 | |
 | Winner's own clock, mean miss | 20.4 | 8.2 |
 | 95% taken off | 9.4 to 15.4 | |
 | Soonest clock on the table, mean miss | 16.7 | 11.6 |
 | 95% taken off | 3.9 to 6.3 | |
 | Winner and road named | 27% | 35% |
 
-The table before was fitted on 78 such games and read them 7.2 and 10.9 turns
-out; made again on 147 it read them 8.3 and 11.5. These are 176, the fit
-made once more on the 29 games kept later the same day, and the figures are
-of the same order.
+The table before read such games 7.2 and 10.9 turns out; made again on 84 it
+read them 8.3 and 11.5. These are 85: one more game with a board was kept
+later the same day, and the figures are of the same order.
 
 Still on the forecaster at Deity, with the counts that keep them there:
 
@@ -138,9 +148,10 @@ Still on the forecaster at Deity, with the counts that keep them there:
   mirrored Culture winner in any reading.
 - **Religion: 15 games**, nine of them the Prince games above.
 
-Six ways round the shortage were tried, each scored on games it had not seen:
+Six ways round the shortage were tried, each scored on games it had not seen
+(a seventh, one fit of both kinds of game, is under the table):
 
-| Tried at six majors, Deity (143 to 147 games) | Winner's own clock | Soonest clock |
+| Tried at six majors, Deity (80 to 84 games) | Winner's own clock | Soonest clock |
 |---|---|---|
 | The mirror's own fit, as it ships | 8.3 | 11.5 |
 | Religion fitted on its 15 games | 24.7 | 11.5 |
@@ -156,6 +167,31 @@ on a Deity board (the soonest clock on the table 19 and 14 turns early at the
 median). None ships. Both roads wait for games: `host_runs.py` keeps and
 replays them as they finish, and `fit.py --played-record` makes the mirror's
 fit again in five minutes without touching the other.
+
+**One fit of both kinds of game.** Tried last, on all 159 mirrored games: a
+fit made on the 3,922 games of the engine's own and the mirrored ones
+together, with a reading that says which a board is, so that the mirrored
+Culture, Religious and conquest roads could lean on thousands of games. Each
+mirrored game is read by a fit made without its fifth of the games (a lighter
+fit than ships: two seeds, sixty epochs). Winner's own clock / soonest clock:
+
+| Mirrored games | Games | The forecaster | The mirror's own fit | The fit of the engine's own games | The joint fit, Science and Diplomacy only | The joint fit, every road |
+|---|---|---|---|---|---|---|
+| Six majors, Deity | 85 | 20.4 / 16.7 | 8.2 / 11.6 | 18.6 / 32.4 | 8.7 / 11.3 | 15.8 / 13.9 |
+| Six majors, Prince | 16 | 23.7 / 26.5 | 53.2 / 24.4 | 17.9 / 15.6 | 13.0 / 19.5 | 23.6 / 16.3 |
+| Six majors, Emperor and Immortal | 12 | 12.6 / 16.0 | 11.3 / 13.7 | 32.7 / 28.9 | 12.0 / 13.5 | 45.1 / 15.2 |
+| Duels | 46 | 4.8 / 41.0 | 4.8 / 41.0 | 4.8 / 41.0 | 4.8 / 41.0 | 12.9 / 47.1 |
+
+At Deity the joint fit reads the seat that wins 1.8 to 15.5 turns further out
+than the mirror's own fit and the soonest clock 0.9 to 3.8 further (95%): its
+Culture clock misses a Culture winner by 63 turns on the three games won so.
+Kept to the roads the mirror's own fit has, it is that fit to half a turn.
+In duels it is further out than the forecaster on both measures: a conquest
+is read 31 turns closer on the soonest clock and a game that runs to its
+limit 37 further. At Prince it is further out than the borrowed table on both
+measures; kept to Science and Diplomacy it is closer for the seat that wins
+and further for the soonest clock, on sixteen games. None of it ships. The
+mirrored Culture and Religious roads and the duels wait for games.
 
 Also tried and left: a few hidden units in place of the straight lines (the
 winner's clock 8.6 with two, 9.0 with four, against 8.3), other censored
@@ -424,8 +460,8 @@ within what is carried alone, counted together by how many: 2 at once on 325 gam
 | start era with teams | 105 | 21.7 | 18.8 | 31.2 | 16.7 |
 
 The fit speaks for as many at once as every count up to it read closer on
-forty games or more: 3. Four and five at once (50 and 45 games) keep the
-forecaster. The fitted clocks read the end of those games some twenty turns
+forty games or more: 3. Four and five at once (50 and 45 games) do not read
+closer outright. The fitted clocks read the end of those games some twenty turns
 closer (40.8 to 17.8 and 42.0 to 20.2), but with four they read the seat that
 wins no closer (20.7 to 21.7, the interval -5.8 to 3.9 taken off), and with
 both the roads finished short of winning further out (23.9 to 27.2 and
@@ -434,6 +470,24 @@ of those readings and the fit has one in nearly all: on the readings both
 have a clock for, the fit is the closer (20.7 to 16.0 with four, 27.7 to
 17.0 with five). The rule holds a far-off clock, where the forecaster shows
 none, against the fit, and the rule is kept.
+
+So with more at once than read closer outright, the fit is shown only on the
+roads the forecaster has a clock of its own for, and a road it has none for
+keeps none (`SET_UP_TOGETHER_WHERE_PRICED`), as many at once as every count
+on the way reads closer so:
+
+| More at once, the fit only where the forecaster has a clock | Games | Winner's own clock: forecaster | fit | 95% taken off | Soonest clock: forecaster | fit | 95% taken off | A road finished short of winning: forecaster | fit | Closer |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 4 things | 50 | 20.7 | 16.0 | +0.7 to +9.1 | 40.8 | 39.8 | -1.4 to +3.5 | 23.9 | 19.8 | yes |
+| 5 things | 45 | 27.7 | 17.0 | +6.0 to +15.8 | 42.0 | 41.6 | -2.4 to +2.9 | 23.5 | 18.8 | yes |
+
+With four the seat that wins is read 4.7 turns closer (0.7 to 9.1 taken
+off) and with five 10.7 (6.0 to 15.8); the roads finished short of winning
+4.1 and 4.7 closer; the end of the game a turn closer at most, where the
+fit's clock on every road would have read it twenty closer and the seat that
+wins no closer. Five at once is every kind of thing there is to set. This is
+at the stock table, where those games were played: at another table more
+than three at once keep the forecaster.
 
 **At another table.** 287 games with a setup of their own at 28 other
 tables (four, six and eight majors, Online to Marathon, Settler to Deity),
@@ -461,6 +515,18 @@ needed, a shorter turn limit, four and five things at once) and the 325 of
 roads already finished are the forecaster's. None is wrong. A build of the
 table as first fitted, before the last 155 games, was checked the same way
 on 48 more games: 34,821 fitted clocks, none wrong.
+A build with four and five things at once read where the forecaster has a
+clock (main at `9889acce2f`) played 28 more games: sixteen with four or five
+things at once at the stock table, two of them under the Mercy Rule, and
+games of four at once with three victory types needed, of four at once at
+four majors on King, and of the kinds before. All 12,144 fitted clocks it
+shows are the record's arithmetic on the build's own readings to 0.005 of a
+turn. In the sixteen games 6,646 clocks are the fit's, on roads the
+forecaster has a clock for; on the 7,251 readings where the fit would have a
+clock and the forecaster has none, the build shows none; 624 finished roads
+keep the forecaster's. 2,609 clocks are the forecaster's where the record
+keeps it (three victory types needed, four at once at another table). None
+wrong.
 
 ### Domination and Score
 
@@ -549,7 +615,7 @@ whether it is refitted or not.
   (`MIRROR_BORROWED_TABLES`), by a rule the record carries and tests work
   again. Today's live games at Prince show fitted clocks where they showed
   the forecaster's.
-- **The mirror's own fit made again** on 147 Deity games.
+- **The mirror's own fit made again** on 85 Deity games with a board to read.
 - **The fit published for a map one size smaller or up to two larger, a
   start in the Classical Era, and a turn limit past the speed's own**, in the
   engine's own games, alone or together.
@@ -558,12 +624,13 @@ whether it is refitted or not.
   player's own:** a start in any era, teams, two victory types needed (each
   road behind a seat's soonest waiting 30 turns), a map one size smaller or
   up to two larger, a turn limit past the speed's own, up to 3 of them at
-  once, at every table the fit of the engine's own games is published at.
+  once, at every table the fit of the engine's own games is published at;
+  four and five at once on the roads the forecaster has a clock for, at the
+  stock table.
 - **Kept on the forecaster, measured:** mirrored Culture and Religion at
   Deity, mirrored duels, Immortal and Emperor mirrors (12 games), a shorter
   turn limit and three or more victory types needed (both end on the turn
-  limit, where the forecaster is a turn off), four and five things of the
-  player's own at once, Domination, Score.
+  limit, where the forecaster is a turn off), Domination, Score.
 - **The played table is not refitted.** Its level cannot be moved, the day of its games does not matter at equal size, and the day's own games added to it change the day's readings by less than a tenth of a turn. A scheduled refit, or readings exported from the continuous self-play batch, would buy nothing the table does not have; both are dropped as ways to mend its age.
 - **A build replaying today's live games shows what the record says:**
   28 games of Civilization VI played today, replayed through the mirror by a build of main at `d351e7f1e9` with this change, show 9,901 fitted clocks at Prince (the played record's arithmetic on the build's own readings to 0.005 of a turn) and 1,700 at Deity (the mirror's own), none wrong. Sixteen games that build played with a setup of the player's own show the fitted clock where the record carries the setup (a Classical start, a 400-turn limit, a map one size smaller, one and two larger) and the forecaster's where it does not (a Medieval start, a 150-turn limit, a map three sizes larger). Those runs had one setting each; several at once are held to the record by the engine's test.
@@ -573,9 +640,11 @@ whether it is refitted or not.
 Open, and why:
 
 - The borrowed rule's fifteen games is a judgement: sixteen were on record.
-  The interval of the winner's clock clears zero by a tenth of a turn. More
-  Prince games are recorded every hour the lane runs; a refit will hold the
-  table to the same rule and drop it if it stops passing.
+  The interval of the winner's clock clears zero by a tenth of a turn. No
+  Prince game was recorded after them on the day (the lane played autoplay
+  games at Deity, which have no board to read), so the margin stands as it
+  was; a refit will hold the table to the same rule and drop it if it stops
+  passing.
 - Mirrored Culture and Religion at Deity need about twenty recorded wins each.
 - A setup of the player's own on a mirrored game keeps the forecaster: none
   was recorded.
@@ -599,6 +668,6 @@ Open, and why:
   20261231100000 to 20261231101804; one thing at another table on
   20261230200000 to 20261230203104. The build's check: 20261231300000 to
   20261231301701, and 20261231000000 to 20261231001802 for the table as
-  first fitted.
+  first fitted; 20261231400000 to 20261231401101 for four and five at once.
 - Conquest: seeds 20261226000000 to 20261226011019.
 - The day's games: seeds 20261225900000 to 20261225900299 (stock) and 20261225950000 to 20261225951303 (fourteen other tables).
