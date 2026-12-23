@@ -152,6 +152,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `production-first` | off (unmeasured) | Until turn 120 of an Online game build whatever pays for itself soonest, counted in Production, and research the workshops first; then play for Science. | 1 \| 1 |
 | `statue-city-starts-the-routes` | off (unmeasured) | Opt-in gene `statue-city-starts-the-routes`: idle Traders start their routes from the city building the Statue of Liberty; see `advanced/statue_city_starts_the_routes.rs`. | 1 \| 1 |
+| `statue-starts-the-day-it-can` | off (unmeasured) | Opt-in gene `statue-starts-the-day-it-can`; see `advanced/statue_starts_the_day_it_can.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

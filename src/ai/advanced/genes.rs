@@ -5341,6 +5341,11 @@ pub const GENES: &[Gene] = &[
     // Rocketry runs in the 108 Science losses hit a rival that did not win.
     // See `advanced/spies_mass_on_the_leading_racer.rs`.
     Gene { tag: "spies-mass-on-the-leading-racer", field: "spies_mass_on_the_leading_racer", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_mass_on_the_leading_racer, disable: AdvancedAi::disable_spies_mass_on_the_leading_racer },
+    // 374 simulated Emperor games with every victory on: 67 of the 99 seats that
+    // lived and lost ended within three points of twenty, and 28 of 58 with the
+    // Statue's Harbor and civic waited ten turns or more on the claim's 30-turn
+    // bar. Opt-in; see `advanced/statue_starts_the_day_it_can.rs`.
+    Gene { tag: "statue-starts-the-day-it-can", field: "statue_starts_the_day_it_can", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_starts_the_day_it_can, disable: AdvancedAi::disable_statue_starts_the_day_it_can },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

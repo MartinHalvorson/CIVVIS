@@ -8735,6 +8735,10 @@ pub struct AdvancedAi {
     /// points, with the Congress's before it lands, make twenty. See
     /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
     statue_claim_counts_to_twenty: bool,
+    /// `statue-starts-the-day-it-can`: the Statue of Liberty is claimed the
+    /// first turn a city can build it, past the 30-turn bar. See
+    /// `advanced/statue_starts_the_day_it_can.rs`. Off by default.
+    statue_starts_the_day_it_can: bool,
     /// `safe-capital-yields-the-falling-city`: when our capital cannot fall
     /// within two enemy turns, the Defend row of another city of ours that
     /// can ranks ahead of the capital's. See
@@ -10501,6 +10505,9 @@ mod stacked_soldiers_step_apart;
 /// `statue-claim-counts-to-twenty`: see
 /// `advanced/statue_claim_counts_to_twenty.rs`.
 mod statue_claim_counts_to_twenty;
+/// `statue-starts-the-day-it-can`: see
+/// `advanced/statue_starts_the_day_it_can.rs`.
+mod statue_starts_the_day_it_can;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;
