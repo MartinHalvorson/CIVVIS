@@ -610,6 +610,8 @@
      sample size less than 5 from results"). */
   .res-rates { border-collapse: separate; border-spacing: 3px; }
   .res-rates th { padding-right: 8px; vertical-align: bottom; }
+  /* The second row of heads begins with a column of figures, not the levels. */
+  .res-rates tr + tr > th:first-child { text-align: right; }
   .res-rates th.is-group { padding: 0 2px 3px 0; border-bottom: 1px solid var(--border); font-size: 12px; text-align: center; }
   .res-rates td { padding: 7px 8px; border-top: 0; border-radius: 4px; font-size: 14.5px; }
   .res-rates td:first-child { padding-left: 0; }

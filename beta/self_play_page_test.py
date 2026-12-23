@@ -531,6 +531,31 @@ class Drawn(unittest.TestCase):
         self.assertEqual((seen["open"], seen["tip"]), (0, None))
         self.assertEqual(seen["page"][0], seen["page"][1])
 
+    def test_each_line_s_last_figure_stands_level_with_its_end(self):
+        # "828 in the pool" stood over the line's peak of 1,290, as if it
+        # were the peak's. Wide, a figure has its words; narrow, the key
+        # over the chart has them. Never past the chart's edge.
+        totals, now = self.record["totals"], self.record["now"]
+        for width, words in ((1440, (" in the pool", " on by default")), (390, ("", ""))):
+            self.section(width)
+            seen = self.dev.evaluate("""(() => {
+              const svg = document.querySelector("#self-play .sp-plot svg");
+              const edge = svg.getBoundingClientRect().right;
+              const labels = [...svg.querySelectorAll(".sp-value")].map((label) => {
+                const box = label.getBoundingClientRect();
+                return {text: label.textContent, y: (box.top + box.bottom) / 2, left: box.left, right: box.right}; });
+              const ends = ["pool", "on"].map((key) => {
+                const line = svg.querySelector(".sp-line.is-" + key), at = line.getPointAtLength(line.getTotalLength());
+                const point = at.matrixTransform(line.getScreenCTM());
+                return {x: point.x, y: point.y}; });
+              return {edge, labels, ends}; })()""")
+            self.assertEqual([label["text"] for label in seen["labels"]],
+                             [f"{totals['genes']:,}{words[0]}", f"{now['on']:,}{words[1]}"], width)
+            for label, end in zip(seen["labels"], seen["ends"]):
+                self.assertAlmostEqual(label["y"], end["y"], delta=4, msg=f"{width}: {label}, {end}")
+                self.assertGreater(label["left"], end["x"], width)
+                self.assertLessEqual(label["right"], seen["edge"] + 0.5, width)
+
     def test_the_separate_lane_table_shows_each_win_rate_by_victory_mask(self):
         self.section(1440)
         lanes = self.record["lanes"]

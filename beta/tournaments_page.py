@@ -311,13 +311,20 @@ def wilson(wins: int, games: int, z: float = 1.96) -> list[int] | None:
     return [round(100 * max(0.0, centre - half)), round(100 * min(1.0, centre + half))]
 
 
-def benchmark(played: list, days: int = 7) -> dict:
+def benchmark(played: list, days: int = 7, modded: frozenset | set = frozenset()) -> dict:
     """An indefinite series' win rate by level (operator 2026-11-22:
     "benchmark our win rates roughly for these games over time"): over every
     game, with its 95% range, and day by day (UTC, the day a game ended) over
-    the last `days` days that had games. A level's day is `[wins, games]`."""
+    the last `days` days that had games. A level's day is `[wins, games]`.
+    A game whose rivals played an AI mod (its run is in `modded`) says nothing
+    of how strong a level of Firaxis' AI is: it is left out, and `mods` says
+    how many are, where any is."""
     by_level: dict[int, list[tuple[str, bool]]] = {}
-    for _, result in played:
+    met = 0
+    for key, result in played:
+        if key in modded or result.get("tag") in modded:
+            met += 1
+            continue
         lv = ranks.level(result.get("difficulty"))
         if lv:
             by_level.setdefault(lv, []).append((str(result.get("utc") or "")[:10], result.get("outcome") == "win"))
@@ -330,7 +337,7 @@ def benchmark(played: list, days: int = 7) -> dict:
             "level": lv, "wins": wins, "games": len(games), "range": wilson(wins, len(games)),
             "days": [[sum(won for d, won in games if d == day), sum(1 for d, _ in games if d == day)] for day in recent],
         })
-    return {"days": [day[5:] for day in recent], "levels": levels}
+    return {"days": [day[5:] for day in recent], "levels": levels, **({"mods": met} if met else {})}
 
 
 def by_player(played: list, seated: dict) -> dict | None:
@@ -366,9 +373,10 @@ def by_player(played: list, seated: dict) -> dict | None:
 
 
 def series_view(row: dict, spec: dict, number: int | None, names: list[str], videos: dict, descriptions: dict,
-                listed: dict, seated: dict | None = None) -> dict:
+                listed: dict, seated: dict | None = None, modded: frozenset | set = frozenset()) -> dict:
     """A series as the page draws it: the table's row and its games.
-    `number` is the tournament's, or `None` for the benchmark."""
+    `number` is the tournament's, or `None` for the benchmark, and `modded`
+    the runs whose rivals played an AI mod (`benchmark`)."""
     games = [game(result, names) for _, result in row["played"]]
     levels = sorted({g["level"] for g in games if g["level"]})
     wall, run = durations(row["played"])
@@ -403,7 +411,7 @@ def series_view(row: dict, spec: dict, number: int | None, names: list[str], vid
             for lv in levels
         ] if len(levels) > 1 else [],
         "results": games,
-        **({"benchmark": benchmark(row["played"])} if spec.get("indefinite") else {}),
+        **({"benchmark": benchmark(row["played"], modded=modded)} if spec.get("indefinite") else {}),
         **({"players": by_player(row["played"], seated or {})} if spec.get("by_player") else {}),
     }
 
@@ -461,7 +469,7 @@ def passed_over(spec: dict, rows: list[dict]) -> bool:
 
 def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict | None = None,
            descriptions: dict | None = None, listed: dict | None = None, switches=lambda tags: {},
-           seating=lambda tags: {}) -> dict:
+           seating=lambda tags: {}, modding=lambda tags: {}) -> dict:
     """The page's three lists of tournaments, the benchmark and its
     categories, and the totals over every tournament's games. `videos`,
     `descriptions` and `listed` are the definitions file's own: a result
@@ -470,7 +478,9 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     switches (`research_page.victories_of`), which tell a category's games
     from the benchmark's (`home_rankings.tournament_series`), and `seating`
     each run's players and winner (`by_player`), for a definition that counts
-    its wins by player."""
+    its wins by player. `modding` answers the AI mods each run's rivals played
+    (`rival_mods`), asked of the series that rate Firaxis' AI by level: a
+    definition that counts by player tests the mods and keeps every game."""
     series = ranks.tournament_series(rows, specs, detail=True, switches=switches) or []
     started = {row["definition"] for row in series}
     videos = videos if isinstance(videos, dict) else {}
@@ -489,11 +499,15 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     asked = sorted({tag for row in series if not benched(row) and specs[row["definition"]].get("by_player")
                     for key, result in row["played"] for tag in (result.get("tag") or key, key)})
     seated = seating(asked) if asked else {}
+    rated = sorted({tag for row in series if defined(row).get("indefinite") and not defined(row).get("by_player")
+                    for key, result in row["played"] for tag in (result.get("tag") or key, key)})
+    modded = {tag for tag, mods in (modding(rated) if rated else {}).items() if mods}
+    met = lambda row: frozenset() if defined(row).get("by_player") else modded
     views = [series_view(row, specs[row["definition"]], numbers[row["id"]], names, videos, descriptions, listed,
-                         seated)
+                         seated, met(row))
              for row in series if not benched(row)]
     # The benchmark: its newest series (an indefinite definition has one).
-    bench = next((series_view(row, specs[row["definition"]], None, names, videos, descriptions, listed)
+    bench = next((series_view(row, specs[row["definition"]], None, names, videos, descriptions, listed, None, met(row))
                   for row in series if benched(row) and row["category"] is None), None)
     # Its categories, in the order its definition lists them, each its
     # newest series (`series` is newest first).
@@ -501,7 +515,7 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     for row in series:
         if row["category"] is not None:
             newest.setdefault((row["definition"], row["category"]), row)
-    categories = [series_view(row, defined(row), None, names, videos, descriptions, listed)
+    categories = [series_view(row, defined(row), None, names, videos, descriptions, listed, None, met(row))
                   for _, row in sorted(newest.items())]
     number = len(numbers)
     scheduled = []
@@ -566,7 +580,8 @@ def tournaments(source: pathlib.Path) -> dict | None:
         names = list(json.loads(civs.read_text(encoding="utf-8"))) if civs.is_file() else []
         return record(rows, specs, names, defined.get("videos"), defined.get("descriptions"),
                       defined.get("hyperparameters"), lambda tags: research_page.victories_of(source, tags),
-                      lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("by_player")))
+                      lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("by_player")),
+                      lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("rival_mods")))
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"tournaments_page: the tournaments could not be read ({error!r}); no record", file=sys.stderr)
         return None
