@@ -2681,8 +2681,8 @@ impl AdvancedAi {
             self.credit_orders(g, OrderStep::Hunts);
             BTreeSet::new()
         };
-        // `stacked-shooter-steps-out`: a City Center where a shooter shares
-        // the tile with another soldier of ours, an enemy soldier in sight
+        // `stacked-shooter-steps-out`: a City Center where stacking blocks
+        // a shooter, an enemy soldier in sight
         // nearby, keeps one shooter and steps the others beside it, before
         // the capital's shooters are called and the battle is planned.
         // Nothing with the gene off. See `advanced/stacked_shooter_steps_out.rs`.

@@ -184,6 +184,7 @@ fn verify_order_with_context(
                 fortified: context.later_fortified,
                 moved: context.later_moved,
                 move_reached: context.later_move_reached,
+                states: context.later_states,
                 same_turn_orders: context.same_turn_orders,
             },
         ),
