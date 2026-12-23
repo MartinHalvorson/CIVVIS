@@ -295,6 +295,12 @@ ADVISORY_CHECKS = {
         "self-test runs only when the comparator changes; record a passing "
         "full-game self-test before shipping those changes. A timing result "
         "alone never substitutes for source CI or exact-state parity.",
+    "engine-profile":
+        "Makes the record of a game the browser's engine is compiled from, "
+        "once a day, and on a PR only when what makes it changes. No engine "
+        "waits for one: when it fails, engines are built from the last "
+        "record, or without. A PR that changes it records its passing run "
+        "before shipping.",
 }
 # Terminal check conclusions that say nothing about the code. A run that was
 # superseded by its own concurrency group, killed by the runner clock, or
