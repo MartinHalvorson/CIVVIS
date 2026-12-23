@@ -732,6 +732,48 @@ landmarks before the first frame: 1.2 s of the page here, most of it the
 landmarks. Memory dips while they are uploaded, to 150 MB free once on this
 laptop in a window of 1,536 by 864. Not measured in a whole game yet.
 
+### Landmarks that look alike share a picture (2026-12-22)
+
+The globe's landmarks (hills, woods, peaks, works, deposits, districts) are
+painted onto a sheet that the graphics processor stamps from. Each tile had a
+picture of its own. A new world of the site's own has 1,100 tiles with
+something on them, and only 72 of those pictures differ.
+
+**The change:** the sheet holds one picture for each mark key, and tiles with
+the same key are stamped from the same one (`planetGpuMapMarkDeal`). For that
+the key had to lose what no painter shows: where the tile lies, whose it is, its
+terrain other than a peak, the turn its fallout ends. A picture that no tile
+shows any more is kept until its place is wanted, since fog comes and goes over
+the same tiles.
+
+- A worked deposit's name is in its owner's colour, so there the owner is in the
+  key.
+- A field's size, tilt and crops came off its position without a step. They are
+  one of sixteen now.
+- When the sheet for the whole world would be over 2,048 pixels a side and only
+  the squares on the stage are kept, the sheet holds what is near the stage.
+
+One of the site's own opening worlds on the 4 GB Snapdragon laptop, the sheet
+made alone on a bench page with the page's own painters, two or three runs:
+
+| | before | after |
+|---|---|---|
+| pictures painted when the world opens | 1,100 | 72 |
+| the page, for that sheet | 316 to 436 ms | 150 to 371 ms |
+| the sheet, zoomed out | 1,248 pixels square | 352 |
+| the sheet, zoomed in on a made-up world (900 by 700) | 2,176 pixels square | 1,280 |
+
+Zoomed out much of what is left is the first use of each painter. A late world
+has more kinds than a new one: with works, twelve owners, pillage and fog dealt
+out at random over the same tiles, 430 pictures served 1,311.
+
+Of those 1,311 every landmark that shares a picture was also painted by itself
+and compared: all 881 are the same to the last bit, at 64 and at 128 pixels.
+
+**For whoever adds a painter:** a tile's field that is in
+`PLANET_GPU_MARK_UNREAD` must not be read by one, or tiles will show each
+other's picture. `beta/globe_patches_test.py` looks for that.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not
