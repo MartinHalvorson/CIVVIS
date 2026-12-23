@@ -32,10 +32,18 @@ class InstalledScriptSizeTest(unittest.TestCase):
 
     def test_stripping_keeps_every_code_line_in_order(self) -> None:
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text()
-        code = [line for line in source.splitlines()
+        code = [line.lstrip(" \t") for line in source.splitlines()
                 if line.strip() and not line.lstrip().startswith("--")]
         self.assertEqual(install.installed_lua(source).splitlines(), code)
         self.assertLess(len(install.installed_lua(source)), len(source) * 3 // 4)
+
+    def test_only_indentation_is_removed_from_code_lines(self) -> None:
+        source = '\tif ok then\r\n  \tprint("  a\tb")  -- keep\r\n\t  -- drop\r\n  end'
+        self.assertEqual(install.installed_lua(source), 'if ok then\r\nprint("  a\tb")  -- keep\r\nend')
+
+    def test_a_separator_inside_a_string_does_not_start_a_lua_line(self) -> None:
+        source = '\tlocal label = "first\u2028  second\f-- third"\n'
+        self.assertEqual(install.installed_lua(source), source[1:])
 
     def test_a_trailing_comment_and_a_string_with_dashes_survive(self) -> None:
         source = 'local a = 1 -- kept\n-- dropped\n\nlocal b = "--not a comment"\n'
@@ -43,11 +51,15 @@ class InstalledScriptSizeTest(unittest.TestCase):
                          'local a = 1 -- kept\nlocal b = "--not a comment"\n')
 
     def test_a_file_with_a_long_bracket_is_left_whole(self) -> None:
-        source = "local s = [[\n-- inside a long string\n]]\n-- comment\n"
+        source = "\tlocal s = [[\n  -- inside a long string\n]]\n-- comment\n"
         self.assertEqual(install.installed_lua(source), source)
 
     def test_a_file_with_a_backslash_continued_string_is_left_whole(self) -> None:
-        source = 'local s = "first\\\n-- part of the string"\n-- comment\n'
+        source = '\tlocal s = "first\\\n  -- part of the string"\n-- comment\n'
+        self.assertEqual(install.installed_lua(source), source)
+
+    def test_a_whitespace_escape_can_continue_a_string(self) -> None:
+        source = '\tlocal s = "first\\z\n   -- still part of the string"\n'
         self.assertEqual(install.installed_lua(source), source)
 
     def test_the_installer_refuses_a_script_above_the_known_good_size(self) -> None:

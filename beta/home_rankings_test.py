@@ -310,6 +310,15 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual({row["name"]: (row["wins"], row["losses"], row["par"]) for row in ranking["rows"]},
                          {"Greece": (8, 12, round((4 * 0.05 + 16 * 0.5) / 20, 4)), "Rome": (3, 17, round((16 * 0.05 + 4 * 0.5) / 20, 4))})
         self.assertEqual((ranking["spread"]["tested"], ranking["spread"]["clear"]), (0, []))
+        # Every civ's games by cohort, for a reader who asks: Mali, which won
+        # none and is in no row of the table, is among them.
+        played(17, "off", "MALI", 0, 3)
+        by_cohort: dict = {}
+        ranking = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables, by_cohort=by_cohort)
+        self.assertNotIn("Mali", [row["name"] for row in ranking["rows"]])
+        week = "2026-11-16"
+        self.assertEqual(by_cohort, {"Rome": {("religion_off", week): [16, 1], ("off", week): [4, 2]},
+                                     "Greece": {("religion_off", week): [4, 0], ("off", week): [16, 8]}, "Mali": {("off", week): [3, 0]}})
         # Without the runs' victories there is no par, and nothing says so.
         bare = home_rankings.civ_ranking(rows, ["Rome", "Greece"])
         self.assertNotIn("spread", bare)
