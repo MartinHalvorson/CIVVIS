@@ -128,6 +128,11 @@ def rust(record):
         written = ("true" if value else "false") if kept == "bool" else str(int(value))
         lines += [f"/// {line}" for line in setup]
         lines += [f"pub(super) static {name}: {kept} = {written};", ""]
+    at_once = record.get("setups", {}).get("together", {}).get("carried", 1)
+    lines += ["/// How many of those a game can have at once and the fit still speak for it:",
+              "/// games played with two or three together, each carried alone, read closer by",
+              "/// it that many at a time.",
+              f"pub(super) static OWN_SETTINGS_TOGETHER: usize = {int(at_once)};", ""]
     lines += table("MODELS", record["models"]) + [""]
     lines += table("MIRROR_MODELS", mirror["models"])
     return "\n".join(lines) + "\n"

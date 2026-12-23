@@ -2996,6 +2996,66 @@ class PublicationOvertaken(unittest.TestCase):
             self.assertTrue((root / ".git/MERGE_HEAD").exists())
             self.assertIn("<<<<<<<", (root / self.LEDGER).read_text(encoding="utf-8"))
 
+    def test_a_publication_that_failed_its_tests_is_retried_on_the_latest_main(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.conflicted(Path(temporary))
+
+            def git(*args: str) -> str:
+                return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+
+            # The task as claimed: main's older commit, the batch's tables unsaved.
+            git("merge", "--abort")
+            git("remote", "add", "origin", str(root))
+            git("checkout", "-q", "-b", "task", "main~1")
+            for name in scheduler.PUBLICATION_WRITTEN_FILES:
+                (root / name).write_text("this batch\n", encoding="utf-8")
+            publication = {"computer": "c", "rust_tests_failed": True}
+            scheduler.retry_on_latest_main(root, publication)
+            self.assertEqual(publication, {"computer": "c"})
+            self.assertEqual(git("status", "--porcelain"), "")
+            self.assertEqual(git("rev-list", "--count", "HEAD..main"), "0")
+            self.assertEqual((root / self.LEDGER).read_text(encoding="utf-8"), "theirs\n")
+
+            # Main has not moved since: nothing to take, and the tables stay.
+            (root / self.LEDGER).write_text("this batch\n", encoding="utf-8")
+            publication["rust_tests_failed"] = True
+            scheduler.retry_on_latest_main(root, publication)
+            self.assertEqual((root / self.LEDGER).read_text(encoding="utf-8"), "this batch\n")
+
+    def test_only_failed_rust_tests_send_a_retry_to_the_latest_main(self):
+        for failed in (False, True):
+            with self.subTest(failed=failed), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state, batch, _worktree = PublicationRecovery.pushed_publication(self, root)
+                batch["publication"].update(stage="claimed", **({"rust_tests_failed": True} if failed else {}))
+                reached = scheduler.SchedulerError("tables reached")
+                with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                        mock.patch.object(scheduler, "validate_analysis"), \
+                        mock.patch.object(scheduler, "mark_published_if_already_merged",
+                                          return_value=False), \
+                        mock.patch.object(scheduler, "retry_on_latest_main") as again, \
+                        mock.patch.object(scheduler, "write_reporting_artifact", side_effect=reached):
+                    with self.assertRaisesRegex(scheduler.SchedulerError, "tables reached"):
+                        scheduler.publish_batch(root, root / "scheduler-state.json", state,
+                                                repo=root, machine="m", agent="a")
+                self.assertEqual(again.call_count, int(failed))
+
+    def test_failed_rust_tests_are_remembered_for_the_retry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            state, _batch, worktree = PublicationRecovery.pushed_publication(self, root)
+            broken = scheduler.SchedulerError("a test failed")
+            with mock.patch.object(scheduler, "publication_validation_fingerprint", return_value="f"), \
+                    mock.patch.object(scheduler, "run_checked"), \
+                    mock.patch.object(scheduler, "run_rust_tests", side_effect=broken):
+                with self.assertRaisesRegex(scheduler.SchedulerError, "a test failed"):
+                    scheduler.validate_publication(root, path, state, worktree, "r.json")
+            saved = json.loads(path.read_text(encoding="utf-8"))["current"]["publication"]
+            self.assertTrue(saved["rust_tests_failed"])
+            self.assertNotIn("rust-tests", saved["validation"])
+
     def test_an_overtaken_publication_says_so_pushes_and_ships_again(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

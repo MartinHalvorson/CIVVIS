@@ -1179,9 +1179,17 @@ def held_openings(snapshot: dict) -> dict[str, list[str]]:
     return {str(key): [items[at] for at in builds] for key, builds in snapshot.get("games") or []}
 
 
-def cohort(table: str | None, day: str) -> tuple[str | None, str]:
+def aimed(summary: dict) -> str | None:
+    """The victory a run was told to aim for, one of `VICTORIES`, or `None`
+    when its summary names none or left the choice to CIVVIS."""
+    target = summary.get("victory_target")
+    return target if target in VICTORIES else None
+
+
+def cohort(table: str | None, day: str, aim: str | None = None) -> tuple[str | None, str, str | None]:
     """The games one is fairly read against: those with the same victories on
-    (`rate_table`), begun the same week, by its Monday.
+    (`rate_table`), begun the same week, by its Monday, and told to aim for
+    the same victory (`aimed`).
 
     ⭐ WHY (2026-12-22). CIVVIS won 1 of the 322 Deity games it began in the
     week of 9 November and 60 of 422 a fortnight later, and with the
@@ -1189,9 +1197,15 @@ def cohort(table: str | None, day: str) -> tuple[str | None, str]:
     a card it slotted only in the early weeks read as a card that loses:
     Gunboat Diplomacy stood at -5.3 points, outside its margin, and is at
     -0.1 against its own weeks' games. So read, 20 of Deity's 88 cards and
-    15 of its 77 techs moved into their margin or out of it."""
+    15 of its 77 techs moved into their margin or out of it.
+
+    ⭐ And the aim (2026-12-23). In the week of 23 November, with the
+    Diplomatic victory off, 25 of the 132 Deity games aimed at the Religious
+    victory were won and none of the 76 aimed at Science, so whatever the
+    religious games are given looked good. Without it Cartography and Civil
+    Prestige were clear of every other tech and card, and with it are not."""
     began = datetime.date.fromisoformat(day)
-    return table, (began - datetime.timedelta(days=began.weekday())).isoformat()
+    return table, (began - datetime.timedelta(days=began.weekday())).isoformat(), aim
 
 
 def dealt_odds(own: dict, held: dict) -> float:
@@ -1288,11 +1302,12 @@ def node_par(root: dict, node: dict) -> int:
 
 def build_orders(
     games: list[tuple], known: dict[str, list[str]], depth: int = BUILD_DEPTH, branch: int = BUILD_BRANCH,
-    tables: dict[str, str | None] | None = None,
+    tables: dict[str, str | None] | None = None, aims: dict[str, str | None] | None = None,
 ) -> dict | None:
     """The tree of build orders over `games` (`build_games`), `known` being
     each opening on record under its run's tag or its game's key, and
-    `tables` each run's victories (`rate_table`) under its tag.
+    `tables` and `aims` each run's victories (`rate_table`) and the one it
+    aimed for (`aimed`) under its tag.
 
     A node is `[item, games, wins, par]`, `par` the win rate in thousandths of
     the games its own were played among (`cohort`), and `[item, games, wins,
@@ -1311,7 +1326,7 @@ def build_orders(
     more than luck (`standing`), its items places in `items` as well. `None`
     when no game's opening is on record."""
     fresh = lambda: {"games": 0, "wins": 0, "held": {}, "next": {}}
-    tables = tables or {}
+    tables, aims = tables or {}, aims or {}
 
     def count(node: dict, won: bool, among: tuple) -> None:
         node["games"] += 1
@@ -1328,7 +1343,8 @@ def build_orders(
         if not builds:
             continue
         days.append(day)
-        among = cohort(next((tables[tag] for tag in tags if tables.get(tag)), None), day)
+        table, aim = (next((held[tag] for tag in tags if held.get(tag)), None) for held in (tables, aims))
+        among = cohort(table, day, aim)
         node = root
         count(node, won, among)
         for item in builds[:depth]:
@@ -1549,7 +1565,7 @@ def research(source: pathlib.Path) -> dict | None:
                     file=sys.stderr,
                 )
             known.update(read_openings(source, unread[:BUILD_READ_AT_PUBLISH]))
-            out["build_orders"] = build_orders(games, known, tables=summaries(source, all_tags, rate_table))
+            out["build_orders"] = build_orders(games, known, tables=summaries(source, all_tags, rate_table), aims=summaries(source, all_tags, aimed))
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
     if not out["self_play"] and not out["levels"] and not out["tournament_rates"] and not out["build_orders"]:
