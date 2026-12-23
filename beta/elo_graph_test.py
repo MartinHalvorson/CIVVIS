@@ -89,7 +89,7 @@ class Graph(unittest.TestCase):
             sub, shown, line = self.picked(board, side, """[document.getElementById("elo-over-time-sub").textContent,
                 !document.getElementById("elo-over-time-say").hidden, document.getElementById("elo-over-time-say").textContent]""")
             self.assertEqual(sub, "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI, the last on Dec 16. "
-                                  "Compare solid with solid, dashed with dashed.", (board, side))
+                                  "Compare solid with solid, dashed with dashed; the table above has a scale of its own, Lv 4 Prince at 1000.", (board, side))
             self.assertEqual((shown, line), (said is not None, said or ""), (board, side))
 
     def test_a_rating_that_is_a_floor_is_said_and_drawn_as_one(self):
