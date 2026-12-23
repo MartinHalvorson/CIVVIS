@@ -780,6 +780,11 @@ pub struct BuildingSpec {
     /// choice.
     #[serde(default)]
     pub excludes: Vec<Name>,
+    /// The government tier its owner must have reached, 0 for none
+    /// (`Buildings.GovernmentTierRequirement`: the Government Plaza's
+    /// buildings are Tier1, Tier2 and Tier3).
+    #[serde(default)]
+    pub government_tier: u8,
     #[serde(default)]
     pub power: f64,
     #[serde(default)]

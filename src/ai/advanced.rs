@@ -7807,8 +7807,9 @@ pub struct AdvancedAi {
     retainers_garrison_the_short_cities: bool,
     /// `plaza-serves-the-scientist-3`: version 3, carrying 1 and 2. The
     /// Science seat's Government Plaza district claims the capital's queue
-    /// once its Campus stands. See `advanced/plaza_serves_the_scientist_2.rs`.
-    /// Off by default.
+    /// once its Campus stands; a Diplomatic seat's too, with the Foreign
+    /// Ministry as its second tier. See
+    /// `advanced/plaza_serves_the_scientist_2.rs`. Off by default.
     plaza_serves_the_scientist_3: bool,
     /// The turn each queue claim last took each city, by city and claim. Live
     /// across frames, so a claim can stand off from a city that took its item

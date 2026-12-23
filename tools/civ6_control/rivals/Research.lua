@@ -1,6 +1,6 @@
 -- What a space race needs. The game's own AI researches everything: 16 of 19
--- recorded science winners held all 77 technologies when they won, and the
--- launches up to Mars rest on 55 of them, half the total cost. So a rival on an
+-- recorded science winners held all 77 technologies when they won. In
+-- Gathering Storm the launches up to Mars need 55 of those, half the cost. A rival on an
 -- expensive technology that the next launch does not need is put on the cheapest
 -- one that it does. This is the choice a player makes on the research screen:
 -- only a technology the game lets this rival research now, and nothing is given.
@@ -24,6 +24,14 @@ local function toMars()
             for _, prereq in ipairs(before[name] or {}) do need(prereq) end
         end
         need(launch)
+        -- The base game and Rise and Fall send three modules to Mars.
+        -- Nanotechnology covers Hydroponics. The other two have their own branches.
+        if launch == "TECH_NANOTECHNOLOGY" and GameInfo.Projects then
+            for _, key in ipairs({"PROJECT_LAUNCH_MARS_REACTOR", "PROJECT_LAUNCH_MARS_HABITATION"}) do
+                local project = GameInfo.Projects[key]
+                if project and project.PrereqTech then need(project.PrereqTech) end
+            end
+        end
         table.insert(stages, found)
     end
     launches = stages

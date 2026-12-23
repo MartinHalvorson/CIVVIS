@@ -740,10 +740,94 @@ assert.equal(draw(800), ""); assert.equal(map.ahead, null); assert.equal(map.bak
 assert.deepEqual([...live], [map.lines]);
 """)
 
+    # A globe of 900 tiles, and a painter that keeps what each was last painted from.
+    WAITING = """
+let clock = 0, gpuNeedsSettledPaint = false, cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {};
+const performance = {now: () => clock}, setTimeout = () => 1, clearTimeout = () => {};
+const MAPW = 1000, MAPH = 700, DPR = 1, PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10,
+      PLANET_GPU_MAP_SETTLE_MS = 600, PLANET_GPU_MAP_REBAKE_DRIFT = .02, PLANET_GPU_MAP_MOVING_DRIFT = .25,
+      PLANET_GPU_MAP_MOVING_REBAKE_MS = 300, PLANET_GPU_MAP_FACE_QUALITY = 1.2, PLANET_GPU_CLOSE_PITCH = 504, PLANET_GPU_CLOSE_SLOT = 512;
+const PLANET_GPU_MAP_STATS = {faceBakes: 0, fullBakes: 0, bakeMs: 0, lineMs: 0};
+const planetGpuMapFaceSize = radius => radius < 220 ? 256 : radius < 450 ? 512 : 1024;
+const planetGpuMapTexture = () => 1;
+const gl = {bindTexture() {}, pixelStorei() {}, texImage2D() {}, texSubImage2D() {}, deleteTexture() {}, generateMipmap() {}};
+const context = {setTransform() {}, clearRect() {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}};
+const N = 900, places = Array.from({length: N}, (_, i) => {
+  const z = 1 - (2 * i + 1) / N, r = Math.sqrt(1 - z * z), a = i * 2.399963229728653;
+  return [r * Math.cos(a), r * Math.sin(a), z];
+});
+const map = {maxCube: 2048, maxClose: 0, lines: 1, faceCanvas: {width: 1, height: 1}, patchCanvas: {width: 1, height: 1},
+  faceContext: context, patchContext: context, cells: places.map(center => ({nbrs: [], center})),
+  cellIndex: new Map(places.map((_, i) => [i + ",0", i]))};
+const planetGpuMapFaceGeometry = (m, bake, face) => {
+  const byIndex = new Map(), R = bake.radius;
+  places.forEach((p, i) => {
+    const [major, x, y] = planetGpuMapFaceCoords(face, ...p); if (major <= 0) return;
+    const u = Math.atan2(x, major) * R, v = Math.atan2(y, major) * R, half = Math.PI / 4 * R;
+    if (Math.abs(u) <= half && Math.abs(v) <= half) byIndex.set(i, {index: i, box: [u - 3, v - 3, u + 3, v + 3]});
+  });
+  return {byIndex, reach: 1};
+};
+const planetGpuMapFaceEntries = (m, geometry, box) => [...geometry.byIndex.values()].filter(({box: b}) =>
+  !box || (b[2] >= box[0] && b[0] <= box[2] && b[3] >= box[1] && b[1] <= box[3]));
+const ground = new Map(); let paintings = 0;
+function planetGpuMapPaintGround(entries) { paintings++; for (const {index} of entries) ground.set(index, state.map.tiles[index].owner); }
+const tiles = () => places.map((_, i) => ({pos: [i, 0], owner: null}));
+const change = (...indices) => {
+  const next = state.map.tiles.slice();
+  for (const i of indices) next[i] = {...next[i], owner: state.turn + 1};
+  state = {...state, turn: state.turn + 1, map: {tiles: next}}; TMAP = new Map(next.map(t => [key(t.pos), t]));
+};
+state = {seed: 7, turn: 1, map: {tiles: tiles()}}; TMAP = new Map(state.map.tiles.map(t => [key(t.pos), t]));
+const look = (degrees, radius = 300) => {
+  const a = degrees * Math.PI / 180, out = [Math.cos(a), Math.sin(a), 0];
+  const answer = planetGpuMapBakeLines(gl, map, {radius, scale: radius / 500, spectator: true, centerX: 500, centerY: 350,
+    basis: {out, right: [-out[1], out[0], 0], up: [0, 0, 1]}});
+  assert.equal(answer, "");
+  return out;
+};
+const facing = (i, out) => places[i][0] * out[0] + places[i][1] * out[1] + places[i][2] * out[2];
+// Every tile on this side of the globe is painted as it is now.
+const trueToView = (out, why) => places.forEach((_, i) => {
+  if (facing(i, out) > -.06) assert.equal(ground.get(i), state.map.tiles[i].owner, `${why}: tile ${i}`);
+});
+const nearest = degrees => { const a = degrees * Math.PI / 180, to = [Math.cos(a), Math.sin(a), 0];
+  return places.reduce((best, _, i) => facing(i, to) > facing(best, to) ? i : best, 0); };
+"""
+
+    def test_ground_past_the_horizon_waits_until_the_globe_brings_it_round(self):
+        self.check_js(self.WAITING + """
+look(0); assert.equal(ground.size, N);
+// Three turns change the far side: nothing is painted, however long it is looked at.
+const far = nearest(180); paintings = 0;
+for (let turn = 0; turn < 3; turn++) { change(far); trueToView(look(0), "far"); }
+look(0); assert.equal(paintings, 0); assert.equal(ground.get(far), null); assert.deepEqual([...map.bake.owed], [far]);
+// A change in view is painted at once, and does not take the far one with it.
+const near = nearest(10); change(near); trueToView(look(0), "near");
+assert.ok(paintings > 0); assert.ok(map.bake.owed.has(far));
+// The globe turns: it is painted once, before it shows, with no turn played.
+paintings = 0; let at = null;
+for (let degrees = 0; degrees <= 180; degrees += 2) {
+  const out = look(degrees); trueToView(out, `turned ${degrees}`);
+  if (at === null && paintings) at = facing(far, out);
+}
+assert.equal(paintings, 1); assert.ok(at < -.1, `painted at ${at}`); assert.equal(map.bake.owed.size, 0);
+
+// Any turns and any turning of the globe, a slow one or a flick: what shows is true.
+let seed = 11; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+for (let step = 0, degrees = 180; step < 400; step++) {
+  if (random() < .7) change(...Array.from({length: 1 + Math.floor(random() * 12)}, () => Math.floor(random() * N)));
+  degrees += random() < .1 ? random() * 360 : random() * 12;
+  trueToView(look(degrees), `step ${step}`);
+}
+// Another world owes nothing of this one's.
+change(nearest(0)); state = {...state, seed: 8}; look(180); assert.equal(map.bake.owed, undefined);
+""")
+
     def test_zoomed_in_only_the_squares_on_the_stage_are_kept_and_the_shader_finds_them(self):
-        look = between(APP, "vec4 closeInk(vec3 n) {", "float texels = ")
+        look = between(PALETTE, "vec4 closeInk(vec3 n) {", "float texels = ")
         faces = re.sub(r"vec3\(([^()]*)\)", r"[\1]", look[look.index("  if (a.x"):])
-        self.check_js(between(APP, "const PLANET_GPU_CLOSE_SLOT =", "const PLANET_GPU_MAP_GROUND_FS") + """
+        self.check_js(between(PALETTE, "const PLANET_GPU_CLOSE_SLOT =", "const PLANET_GPU_MAP_GROUND_FS") + """
 let clock = 0, asked = null, gpuNeedsSettledPaint = false, cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {}, lean = false;
 const performance = {now: () => clock}, setTimeout = (later, ms) => { asked = {later, ms}; return 1; }, clearTimeout = () => { asked = null; };
 let MAPW = 1500, MAPH = 800, DPR = 1.25; const PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10, PLANET_GPU_MAP_SETTLE_MS = 600, PLANET_GPU_MAP_REBAKE_DRIFT = .02,
@@ -857,7 +941,7 @@ state = {...state, seed: 8}; clock += 1000; map.bake = null; map.maxClose = 256;
     def test_both_stages_of_every_program_give_a_shared_uniform_one_precision(self):
         # The rule of the language that kept the lean globe's overlay from ever
         # linking: the stand-in for WebGL below links whatever it is given.
-        source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_setup.js"))
+        source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app_palette.js", "app.js", "app_setup.js"))
         shaders = dict(re.findall(r"const (\w+_[VF]S) = `(.*?)`", source, re.S))
         kind = lambda type_: "int" if re.match(r"u?int|[iu]vec", type_) else "float"
 
@@ -880,6 +964,10 @@ state = {...state, seed: 8}; clock += 1000; map.bake = null; map.maxClose = 256;
     def test_webgl_globe_overlay_batching_and_incremental_sheet_sync(self):
         setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
         overlay_src = between(
+            (ASSETS / "app_palette.js").read_text(encoding="utf-8"),
+            "// The overlay's three programs:",
+            "// The early surface: null where",
+        ) + between(
             setup,
             "// ---- WebGL 2 batched globe overlays on lean pages",
             "// ---- A page that cannot hold its frame rate",
@@ -892,7 +980,7 @@ const routePreviewNow = () => null;
 const anim = { blasts: [] };
 state = { arena_flags: [] };
 const MAPW = 1000, MAPH = 700, DPR = 1.25;
-let khrDone = false, linkChecks = 0, depthMaskCalls = 0;
+let khrDone = false, linkChecks = 0, depthMaskCalls = 0, caughtUp = false, fences = 0;
 const draws = [], uploads = [], pixelStores = [], sent = [];
 const scratchCanvases = [];
 const document = {
@@ -936,6 +1024,9 @@ const gl = {
   texSubImage2D(t, l, x, y, fmt, type, src) { uploads.push(["sub", x, y, src.width, src.height]); },
   drawArraysInstanced(mode, first, count, instances) { draws.push(["inst", count, instances]); },
   drawArrays(mode, first, count) { draws.push(["arr", count]); },
+  SYNC_STATUS: 31, SIGNALED: 32, SYNC_GPU_COMMANDS_COMPLETE: 33, flush() {},
+  fenceSync() { return { fence: ++fences }; }, deleteSync() { fences--; },
+  getSyncParameter(fence, pname) { assert.equal(pname, 31); return caughtUp ? 32 : 0; },
 };
 const gpu = { gl, lost: false, width: 1250, height: 875 };
 
@@ -945,13 +1036,20 @@ assert.equal(linkChecks, 0);
 assert.equal(planetGpuOverlayBegin(gpu, true), false);
 assert.equal(linkChecks, 0);
 
-// 2. Frame 3: programs ready, 1x1 seed textures created, batch all 5 overlay layers into 4 draw calls.
+// 2. Programs linked: 1x1 seed textures created, batch all 5 overlay layers into 4 draw calls.
 khrDone = true;
 // Under a lens that writes on the page's canvas, the units have to be on it too.
 mapLens = "loyalty"; lensWrites = true; assert.equal(planetGpuOverlayBegin(gpu, true), false);
-mapLens = "political"; lensWrites = false; assert.equal(planetGpuOverlayBegin(gpu, true), true); mapLens = null;
+mapLens = null; lensWrites = false;
+// Each program draws once first, one a frame at most and none before the graphics process is done with the last.
+for (let i = 0; i < 4; i++) assert.equal(planetGpuOverlayBegin(gpu, true), false);
+assert.deepEqual(draws, [["inst", 4, 1]]);
+caughtUp = true;
+assert.equal(planetGpuOverlayBegin(gpu, true), false); assert.deepEqual(draws, [["inst", 4, 1], ["inst", 4, 1]]);
+assert.equal(planetGpuOverlayBegin(gpu, true), false); assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 1], ["arr", 4]]);
+mapLens = "political"; assert.equal(planetGpuOverlayBegin(gpu, true), true); mapLens = null;
 assert.equal(planetGpuOverlayBegin(gpu, true), true);
-assert.equal(linkChecks, 3);
+assert.equal(linkChecks, 3); assert.equal(fences, 0); assert.deepEqual(draws, []);
 assert.deepEqual(uploads.splice(0), [["seed", 1, 1], ["seed", 1, 1], ["seed", 1, 1]]);
 
 const citySheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 48, h: 48 }] };

@@ -37,11 +37,11 @@ import pathlib
 import re
 import unittest
 
-APP = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets" / "app.js"
+ASSETS = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets"
 
 
-def source() -> str:
-    return APP.read_text(encoding="utf-8").replace("\r\n", "\n")
+def source(name: str = "app.js") -> str:
+    return (ASSETS / name).read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
 def painter() -> str:
@@ -51,7 +51,7 @@ def painter() -> str:
 
 
 def shader(name: str) -> str:
-    text = source()
+    text = source("app_palette.js")
     start = text.index(f"const {name} = `")
     return text[start:text.index("`;", start)]
 

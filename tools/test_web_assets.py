@@ -2135,8 +2135,8 @@ check(cam.scale === 1, "a camera nobody has placed was moved");
         painted = re.search(r"cx\.arc\(centerX, centerY, radius \* ([\d.]+), 0, Math\.PI \* 2\);\n"
                             r"\s*cx\.moveTo\(centerX \+ rimInner, centerY\);", self.app)
         self.assertEqual(float(painted.group(1)), self.reach())
-        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
-        shader = self.cut(setup, "const PLANET_GPU_OVERLAY_RIM_FS", "`;")
+        palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        shader = self.cut(palette, "const PLANET_GPU_OVERLAY_RIM_FS", "`;")
         self.assertEqual(float(re.search(r"float rClip = uRadius \* ([\d.]+);", shader).group(1)), self.reach())
 
     def test_every_whole_world_shot_is_that_one(self):
@@ -2341,6 +2341,64 @@ class TheVictoryTrackerReadsAMeterOnlyNearTheEnd(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("victory road turns checks passed", done.stdout)
+
+
+CLOSEST_VICTORY_SCENARIOS = r"""
+let state = null;
+__GAME__
+__VERDICT__
+const turnCapLabel = () => "250";
+__BLOCK__
+const eq = (actual, wanted, note) => {
+  if (JSON.stringify(actual) !== JSON.stringify(wanted))
+    throw new Error(`${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
+};
+const rome = {id:0, victory_eta:[["science", 0]]};
+const korea = {id:1, victory_eta:[["science", 12], ["culture", 40]]};
+// While the game runs, both read as estimates.
+state = {turn:187, winner:null, winners:[], finished:false};
+eq(closestVictoryTitle(korea),
+  "Closest victory: Science in about 12 turns (turn 199) · then Culture 40 · estimated from this board and the pace of past games",
+  "a live estimate");
+// Won: the winner's reads as won, the loser's stays an estimate.
+state = {turn:187, victory_turn:187, winner:0, winners:[0], finished:true, victory_type:"science"};
+eq(playerClosestVictory(rome), {victory:"science", turns:0}, "the winner is at 0 turns");
+eq(closestVictoryTitle(rome), "Won: Science victory on turn 187", "the winner's title");
+eq(closestVictoryTitle(korea).startsWith("Closest victory: Science in about 12 turns"), true, "the loser's title");
+// A team wins together, and a server that names no list still names a winner.
+state.winners = [0, 1];
+eq(closestVictoryTitle(korea), "Won: Science victory on turn 187", "a winning teammate");
+delete state.winners;
+eq(closestVictoryTitle(rome), "Won: Science victory on turn 187", "the winner without a list");
+// An ending no road is named for reads in words.
+state = {turn:300, winner:0, winners:[0], finished:true, victory_type:"last_civ_standing"};
+eq(playerClosestVictory({id:0, victory_eta:[["last_civ_standing", 0]]}), {victory:"last civ standing", turns:0}, "words, not a key");
+eq(playerClosestVictory({id:0}), null, "no road, no reading");
+console.log("closest victory checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheWinnersClosestVictoryIsTheOneItWon(unittest.TestCase):
+    """Turns to victory for a civilization that has won are 0 (operator,
+    2026-12-22). The server sends that; the page says it was won."""
+
+    def test_the_reading_and_its_title(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def function(name):
+            block = source[source.index(f"function {name}("):]
+            return block[:block.index("\n}\n") + 3]
+
+        title_case = next(line for line in source.splitlines() if line.startswith("function titleCase("))
+        script = (CLOSEST_VICTORY_SCENARIOS
+                  .replace("__GAME__", function("gameFinished") + function("reportedTurn"))
+                  .replace("__VERDICT__", title_case + "\n" + function("victoryVerdict"))
+                  .replace("__BLOCK__", function("playerClosestVictory") +
+                           function("closestVictoryTurnsLabel") + function("closestVictoryTitle")))
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("closest victory checks passed", done.stdout)
 
 
 CULTURE_RANK_SCENARIOS = r"""

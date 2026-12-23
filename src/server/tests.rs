@@ -13720,6 +13720,79 @@ fn closest_victory_reaches_every_major_for_the_spectator_and_only_your_seat_in_p
     }
 }
 
+/// Turns to victory for a civilization that has won are 0, on the road it
+/// won by, whatever the clocks would still say about its board. Everybody
+/// else keeps an estimate, and a world played on past its result is a race
+/// again.
+#[test]
+fn the_winners_closest_victory_is_the_one_it_won_at_zero_turns() {
+    // A game played to its real end: the turn limit's Score victory.
+    let mut params = current();
+    params.spectate = true;
+    params.max_turns = 12;
+    let mut session = Session::new(params);
+    while !session.game.is_finished() {
+        session.step();
+    }
+    let winner = session.game.winner.expect("the turn limit names a winner");
+    let state = session.state();
+    assert_eq!(state["victory_type"], json!("score"));
+    assert_eq!(
+        state["players"][winner]["victory_eta"],
+        json!([["score", 0]])
+    );
+
+    // Every kind of ending, on a board its clocks put far from any of them.
+    for won in [
+        "science",
+        "culture",
+        "religious",
+        "diplomatic",
+        "domination",
+        "score",
+        crate::game::MERCY_VICTORY,
+        crate::game::LAST_CIV_VICTORY,
+    ] {
+        let mut params = current();
+        params.spectate = true;
+        let mut session = Session::new(params);
+        session.game.winner = Some(1);
+        session.game.victory_type = Some(won.to_string());
+        let state = session.state();
+        assert_eq!(state["players"][1]["victory_eta"], json!([[won, 0]]));
+        assert_ne!(
+            state["players"][0]["victory_eta"],
+            json!([[won, 0]]),
+            "the loser has not won"
+        );
+
+        assert!(session.play_on(PlayOnMode::UntilNextVictory));
+        assert_ne!(
+            session.state()["players"][1]["victory_eta"],
+            json!([[won, 0]]),
+            "playing on puts the estimate back"
+        );
+    }
+
+    // A team wins together, and a seated player is told of a rival's win.
+    let mut params = current();
+    params.num_players = 4;
+    params.width = 30;
+    params.height = 20;
+    params.teams = vec![Some(0), Some(1), Some(0), Some(1)];
+    let mut session = Session::new(params);
+    session.game.winner = Some(1);
+    session.game.victory_type = Some("culture".to_string());
+    let state = session.state();
+    for player in state["players"].as_array().unwrap() {
+        match player["id"].as_u64().unwrap() {
+            1 | 3 => assert_eq!(player["victory_eta"], json!([["culture", 0]])),
+            0 => assert_ne!(player["victory_eta"], json!([["culture", 0]])),
+            _ => assert!(player["victory_eta"].is_null(), "{}", player["civ"]),
+        }
+    }
+}
+
 #[test]
 fn spectator_state_reports_the_pause_liveness_signal() {
     let mut params = current();

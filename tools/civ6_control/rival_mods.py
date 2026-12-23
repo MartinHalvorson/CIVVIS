@@ -238,6 +238,27 @@ def parse_names(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
     return names
 
 
+def parse_opponents(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
+    """`parse_names`, which also takes our own mod: `civvis-ai-fix`.
+
+    Operator 2026-12-22, verbatim: "Let's run single player games using the new
+    mod. As in - use our typical computer control process to play as the "Human"
+    player. We can go up against 5 CIVVIS AIs (but really it will be 6 CIVVIS
+    AIs playing)." It plays alone: another AI mod beside it would leave no
+    telling which of the two steers a computer player.
+    """
+    if raw is None:
+        return []
+    parts = raw.split(",") if isinstance(raw, str) else list(raw)
+    names = {str(part).strip() for part in parts if str(part).strip()}
+    if OWN_NAME not in names:
+        return parse_names(sorted(names))
+    others = parse_names(sorted(names - {OWN_NAME}))
+    if others:
+        raise ValueError(f"{OWN_NAME} plays alone, not beside {', '.join(others)}")
+    return [OWN_NAME]
+
+
 def home() -> Path:
     named = os.environ.get(HOME_ENV)
     return Path(named).expanduser() if named else Path.home() / "civvis-civ6-rival-mods"
@@ -260,6 +281,8 @@ def content_digest(root: Path) -> str:
 
 def problem(name: str) -> str | None:
     """Why `name` cannot be installed from this host, or None when it can."""
+    if name == OWN_NAME:
+        return None  # Steam's copy, or this checkout's build (`sync`).
     mod = REGISTRY[name]
     root = source_dir(name)
     if not (root / mod.modinfo).is_file():
@@ -509,6 +532,14 @@ def installed_names(parent: Path) -> list[str]:
         return []
     return sorted(by_folder[folder.name] for folder in parent.iterdir()
                   if folder.name in by_folder)
+
+
+def label_for_ids(ids) -> str | None:
+    """What a page calls the AI of a game that reported these mod ids: the
+    mods' labels, or None for Firaxis' own AI. A trial build is our mod too."""
+    labels = {name: mod.label for name, mod in REGISTRY.items()}
+    labels[OWN_NAME] = labels[TRIAL_NAME] = "CIVVIS AI fix"
+    return " + ".join(sorted({labels[name] for name in names_for_ids(ids)})) or None
 
 
 def names_for_ids(ids) -> list[str]:
