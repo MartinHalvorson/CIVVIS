@@ -16179,7 +16179,7 @@ fn browser_seats_a_person_in_the_civ_six_arrangement() {
     // lives there; a phone keeps the map, and a player's own choice survives.
     // Applying the default does not persist a choice.
     assert!(EMBEDDED_INDEX.contains(
-        "togglePanel(chosen ? chosen === \"closed\" : window.matchMedia(\"(max-width: 720px)\").matches, false);"
+        "togglePanel(chosen ? chosen === \"closed\" : window.CIVVIS_PHONE || window.matchMedia(\"(max-width: 720px)\").matches, false);"
     ));
     // The debugger opens straight onto the game: no card stands in front of
     // it (operator, 2026-11-21: "remove the warning on the AI debugger").
@@ -17141,7 +17141,7 @@ fn the_world_turns_about_its_own_poles_until_a_hand_stops_it() {
         js.contains(r#"let WORLD_SPIN = localStorage.getItem(WORLD_SPIN_STORAGE_KEY) === "1";"#)
     );
     assert!(EMBEDDED_INDEX.contains(
-        r#"<button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn">"#
+        r#"<button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn" data-phone-label="Spin">"#
     ));
     // The poles, not the camera's up and not the screen's sideways.
     assert!(js.contains("const WORLD_POLE = [0, 0, 1];"));

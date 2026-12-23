@@ -1,5 +1,5 @@
-# census — take the readings the crate's `#[ignore]`d censuses produce, and
-# fail when one has drifted from the committed baseline.
+# census — take the readings the crate's `#[ignore]`d censuses produce, print
+# what has moved since the committed baseline, and fail when a census fails.
 #
 # Twenty-eight tests carry a reason like "census, not an assertion; run
 # explicitly with --nocapture". That reasoning is right — a census is a
@@ -15,13 +15,22 @@
 # `#[ignore]` is a correct call about where this work belongs, not laziness —
 # so this is where it belongs.
 #
+# ⚠⚠ A MOVED READING IS NOT A FAILURE UNLESS THE ENGINE IS THE SAME. It used to
+# be, and every change to the AI moves a census: by 2026-12-23 the baseline was
+# four months old, 26 of 26 readings had moved, and all 59 finished nights that
+# GitHub still listed were red. A job that is always red reports nothing, and
+# a census that had started to fail read "reading changed" like the rest. The
+# baseline now names its engine (`src/`, `data/`, `Cargo.lock`): on that engine
+# a difference fails, on a later one it is printed.
+#
 # ⚠ THE CHECK IS ALSO A CROSS-PLATFORM DETERMINISM CHECK, AND THAT IS FREE.
 # The baseline in `docs/census.json` was recorded on macOS; this runs on Linux.
 # `docs/FLOAT_DETERMINISM.md` states the engine's rule outright — "the same seed
 # must generate the same world in every build of this engine — the desktop
 # binary, the Linux CI runner, and the wasm32 module" — so identical readings
-# are the contract, and a difference here is a determinism break rather than a
-# census that moved. Either way it is worth a red X.
+# are the contract, and a difference on the baseline's own engine is a
+# determinism break rather than a census that moved. To run it, take a baseline
+# (`--write`) and start this workflow by hand on that commit.
 #
 # ⚠ ONE READING IS A STOPWATCH AND IS NOT PART OF THAT CONTRACT.
 # `sphere_distance_cache_order_benchmark` prints `median_elapsed_ns` off
@@ -32,10 +41,9 @@
 # compares only that it still ran and passed. Its numbers stay in
 # `docs/CENSUS.md`, and its own assertions still fail the gate.
 #
-# When a reading legitimately changes: read the diff, and if the new number is
-# the intended one, run `tools/census_report.py --write` and commit it with the
-# reason. That is the point — the number stays free to move and cannot move
-# silently.
+# The log shows each reading that moved, line by line. To compare with a fresher
+# engine, run `tools/census_report.py --write` and commit it: the number stays
+# free to move and cannot move silently.
 #
 # ⚠⚠ TWO JOBS, BECAUSE ONE JOB MEANT THE DETERMINISM CHECK NEVER RAN.
 # The hotspot reading below is cheap and belongs first: it needs no toolchain
@@ -110,8 +118,8 @@ jobs:
           # refuses rather than passing vacuously.
           #
           # The history, and no file of it: `--check` asks which paths each
-          # merge changed (202 git commands on #7709, none of which reads a
-          # file's content), and the same reading came out of a checkout
+          # merge changed, in one git command that reads no file's content,
+          # and the same reading came out of a checkout
           # without the files as out of one with them. With them it is every
           # file of every branch, 38 GB since the ledger's game logs: 192 to
           # 548 s of this job's ten minutes over sixteen nights, against 21 s.

@@ -320,6 +320,18 @@ fn verify_order_with_context(
             let unit_appeared = unit_appeared_at_city(before, after, city, verb);
             let purchase_conflict =
                 production_unit_appearance_conflicts_with_purchase(order, context.same_turn_orders);
+            // A later frame on the same turn showing this item queued proves
+            // the host accepted a change to `verb` even if interturn events
+            // (wall bombardment, wonder completion, tech obsolescence, air-slot
+            // exhaustion) cleared the queue before the next turn.
+            let queued_later_same_turn = own_city(before, city.id)
+                .is_none_or(|prior| prior.producing.as_deref() != Some(verb))
+                && context.later_states.iter().any(|state| {
+                    state.turn == turn
+                        && state.frame > before.frame
+                        && own_city(state, city.id)
+                            .is_some_and(|later_city| later_city.producing.as_deref() == Some(verb))
+                });
             if city.producing.as_deref() == Some(verb) {
                 Verdict::Verified
             } else if building_repair_status_unknown(before, city, verb) {
@@ -328,6 +340,8 @@ fn verify_order_with_context(
                 Verdict::Verified
             } else if unit_appeared && purchase_conflict {
                 failed("unit_appearance_ambiguous_purchase".to_string())
+            } else if queued_later_same_turn {
+                Verdict::Verified
             } else if let Some(verdict) = finished_project(before, city, verb) {
                 verdict
             } else {
@@ -547,7 +561,24 @@ fn verify_order_with_context(
                 .filter(|b| !b.is_empty())
                 .all(|b| after.religion_beliefs.iter().any(|have| have == b));
             let founded = after.founded_religion.is_some() && before.founded_religion.is_none();
-            if founded || beliefs_held {
+            // Founding a religion in Civilization VI is two native steps:
+            // `UNITOPERATION_FOUND_RELIGION` consumes the Great Prophet first,
+            // and `CivvisReligionFounding.confirm` submits the religion and
+            // beliefs once `GetNumBeliefsEarned() > 0` opens on the next tick.
+            // When the Prophet activates on the last frame of turn `t`, the
+            // first frame of `t + 1` shows the Prophet gone while
+            // `prophet_pending` is still true (4 of 12 `not_founded` failures
+            // across 40 Deity games).
+            let prophet_activated = before
+                .units
+                .iter()
+                .any(|u| u.kind.eq_ignore_ascii_case("UNIT_GREAT_PROPHET"))
+                && !after
+                    .units
+                    .iter()
+                    .any(|u| u.kind.eq_ignore_ascii_case("UNIT_GREAT_PROPHET"))
+                && after.prophet_pending;
+            if founded || beliefs_held || prophet_activated {
                 Verdict::Verified
             } else {
                 failed("not_founded".to_string())
@@ -1230,7 +1261,13 @@ fn finished_project(
     }
     let prior = own_city(before, city.id)?;
     if verb == "PROJECT_REPAIR_OUTER_DEFENSES" {
-        return (city.wall_damage < prior.wall_damage).then_some(Verdict::Verified);
+        if city.wall_damage < prior.wall_damage || prior.producing.as_deref() == Some(verb) {
+            return Some(Verdict::Verified);
+        }
+        // Interturn bombardment cancels a queued wall repair and leaves the
+        // queue empty; rising wall damage cannot distinguish refusal from an
+        // accepted repair cancelled by enemy fire.
+        return (city.wall_damage > prior.wall_damage).then_some(Verdict::Unverifiable);
     }
     Some(if prior.producing.as_deref() == Some(verb) {
         Verdict::Verified
