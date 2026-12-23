@@ -422,7 +422,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-23: 31 Great People join the roster, and eleven Merchants,
     // Generals, Admirals and Scientists give what they ship instead of a
     // substitute.
-    assert_eq!(Rules::shipped().source_fingerprint(), "fnv1a64:065660cd2d81c410");
+    assert_eq!(
+        Rules::shipped().source_fingerprint(),
+        "fnv1a64:065660cd2d81c410"
+    );
 }
 
 #[test]
