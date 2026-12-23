@@ -36,11 +36,9 @@
 //     camera that follows it cuts to the far end rather than flying the
 //     width of the world (`mobiusCameraCut`), and so does a camera panned
 //     over the seam (`mobiusPanCut`).
-//   - the minimap is the strip itself, in three dimensions: a band standing
-//     upright across the front, with its half twist taken up behind, and the
-//     ground gliding round it. "Swap maps" puts the strip on the main map and
-//     the flat sheet in the minimap. "Flip" rolls the band over about its own
-//     middle until the side that was facing away faces the viewer.
+//   - the main map opens on the 3D band. The spectator's Spin carries
+//     the map through its upright front, with the twist behind. Swap maps
+//     puts the unrolled sheet on the main map and the band in the minimap.
 
 // How many columns of the far end are drawn past each side of the sheet.
 const MOBIUS_GHOST_COLS = 4;
@@ -53,7 +51,7 @@ let MOBIUS_H = 0, MOBIUS_W = 0;
 const MOBIUS_EDGE_MIRROR = [0, 5, 4, 3, 2, 1];
 const MOBIUS_MAIN_STORAGE_KEY = "civvis.mobius.main-strip";
 let MOBIUS_MAIN_STRIP = (() => {
-  try { return localStorage.getItem(MOBIUS_MAIN_STORAGE_KEY) === "1"; } catch (_) { return false; }
+  try { return localStorage.getItem(MOBIUS_MAIN_STORAGE_KEY) !== "0"; } catch (_) { return true; }
 })();
 let MOBIUS_WORLD = null;
 
@@ -69,9 +67,14 @@ function mobiusSync(st) {
   if (world !== MOBIUS_WORLD) {
     // A new world starts the right way up.
     MOBIUS_WORLD = world;
-    mobiusStripRoll = mobiusRollTarget = mobiusRollSpeed = 0;
+    mobiusRollStop();
+    mobiusZoom = 1;
+    mobiusStripPitch = MOBIUS_STRIP_ELEVATION;
+    mobiusStripRoll = mobiusRollTarget = 0;
+    mobiusStripHits.mini = mobiusStripHits.main = null;
+    mobiusMiniAnchor = mobiusMiniLastTick = null;
+    mobiusMiniElapsed = 0;
     if (!strip) {
-      mobiusStripHits.mini = mobiusStripHits.main = null;
       mobiusStripPools.mini.length = mobiusStripPools.main.length = 0;
       mobiusStripGeometry = {tiles:null, w:0, h:0, s:0, cells:null};
       mobiusGhostCache = {tiles:null, sheet:null};
@@ -285,6 +288,10 @@ function mobiusCameraLaps(turns) {
   if (mobiusMainIsStrip()) {
     const roll = Math.sign(turns) * Math.PI;
     mobiusStripRoll += roll; mobiusRollTarget += roll;
+    if (!mobiusRollFrame) {
+      const whole = Math.trunc(mobiusStripRoll / (2 * Math.PI)) * 2 * Math.PI;
+      mobiusStripRoll -= whole; mobiusRollTarget -= whole;
+    }
     mobiusSyncFlipControl();
   }
 }
@@ -347,7 +354,7 @@ function mobiusUnwrapPoints(points) {
 }
 
 // ------------------------------------------------------------- the 3D strip
-// The band is an oval ring seen from in front and a little above. Across the
+// The band is a circular ring seen from in front and a little above. Across the
 // front and round both sides it stands upright, a wall facing the viewer with
 // north at the top and east to the right, so the ground nearest the viewer
 // reads as the flat map does. The whole half twist is taken up behind. The map
@@ -359,9 +366,11 @@ function mobiusUnwrapPoints(points) {
 // of the band rolled half a turn about the band's own middle line, which puts
 // the band back where it was with its other face to the viewer. The ground at
 // the front is then upside down and seen from behind, as it is after a lap.
-const MOBIUS_STRIP_HALF_WIDTH = 0.58;       // of the ring's depth
-const MOBIUS_STRIP_STRETCH = 1.5;           // the ring's width over its depth
-const MOBIUS_STRIP_ELEVATION = 30 * Math.PI / 180;
+// Keep the half-width smaller than the bend radius. Even when Flip lays the
+// front flat, its inner edge stays clear of the axis.
+const MOBIUS_STRIP_HALF_WIDTH = 0.9;
+const MOBIUS_STRIP_ELEVATION = 36 * Math.PI / 180;
+let mobiusZoom = 1;  // Relative to the fitted band, independent of flat-map scale.
 // The share of each half of the ring, from the front, that stands upright
 // before the twist begins.
 const MOBIUS_STRIP_UPRIGHT = 0.36;
@@ -382,13 +391,14 @@ const MOBIUS_ROLL_DRAG_PX = 260;
 let mobiusStripPitch = MOBIUS_STRIP_ELEVATION;
 let mobiusStripRoll = 0, mobiusRollTarget = 0, mobiusRollSpeed = 0;
 let mobiusRollFrame = 0, mobiusRollLast = null, mobiusRollHeld = false;
-const MOBIUS_HEX_COS = Float64Array.from({length: 6}, (_, i) => Math.cos(Math.PI / 180 * (60 * i - 30)));
-const MOBIUS_HEX_SIN = Float64Array.from({length: 6}, (_, i) => Math.sin(Math.PI / 180 * (60 * i - 30)));
+// A pointy hex uses only the half-columns to its left, centre and right.
+const MOBIUS_CORNER_COL = [1, 1, 0, -1, -1, 0];
+const MOBIUS_CORNER_ROW = [-.5, .5, 1, .5, -.5, -1];
 let mobiusStripHits = {mini:null, main:null};
 const mobiusStripPools = {mini:[], main:[]};
 let mobiusStripGeometry = {tiles:null, w:0, h:0, s:0, cells:null};
 let mobiusShadeCache = new Map();
-let mobiusExtentCache = new Map();
+const mobiusExtentCache = new Map();
 let mobiusMiniFrame = 0, mobiusMiniLastTick = null, mobiusMiniElapsed = 0;
 let mobiusMiniAnchor = null, mobiusMiniLastPaint = 0, mobiusMiniPaintCost = 0;
 
@@ -407,7 +417,7 @@ function mobiusShade(color, light) {
   }
   return shaded;
 }
-// Each tile's centre and corners in map space, kept across turns while the
+// Each tile's half-column and row height, kept across turns while the
 // strip's tile layout stays the same (refreshes tile references in place).
 function mobiusStripCells(tiles) {
   const g = mobiusStripGeometry;
@@ -424,16 +434,10 @@ function mobiusStripCells(tiles) {
       return g.cells;
     }
   }
-  const cells = new Array(tiles.length), rad = S * 1.04;
+  const cells = new Array(tiles.length);
   for (let idx = 0; idx < tiles.length; idx++) {
-    const tile = tiles[idx], p0 = tile.pos[0], p1 = tile.pos[1];
-    const x = S * SQ3 * (p0 + p1 / 2), y = S * 1.5 * p1;
-    const corners = new Float64Array(12);
-    for (let i = 0; i < 6; i++) {
-      corners[i * 2] = x + rad * MOBIUS_HEX_COS[i];
-      corners[i * 2 + 1] = y + rad * MOBIUS_HEX_SIN[i];
-    }
-    cells[idx] = {tile, p0, p1, k:key(tile.pos), x, y, corners};
+    const tile = tiles[idx], [p0, p1] = tile.pos;
+    cells[idx] = {tile, p0, p1, k:key(tile.pos), col:2 * p0 + p1, y:1.5 * S * p1};
   }
   mobiusStripGeometry = {tiles, w:MOBIUS_W, h:MOBIUS_H, s:S, cells};
   return cells;
@@ -459,54 +463,55 @@ function mobiusStripHalfSpan() {
 }
 // A point of the band in ring units: across is +1 on the north edge.
 function mobiusStripModel(round, across, roll, out) {
-  const bearing = round - Math.PI / 2;
   const twist = mobiusStripTwist(round, roll);
   const lean = MOBIUS_STRIP_HALF_WIDTH * across;
   const reach = 1 + lean * Math.cos(twist);
-  out[0] = MOBIUS_STRIP_STRETCH * reach * Math.cos(bearing);
-  out[1] = reach * Math.sin(bearing);   // toward the back is positive
-  out[2] = lean * Math.sin(twist);      // up is positive
+  out[0] = reach * Math.sin(round);
+  out[1] = -reach * Math.cos(round);
+  out[2] = lean * Math.sin(twist);
   return out;
 }
-// How far the band reaches on the screen, in ring units, at this pitch and
-// rolled any way at all, so a flip turns over inside the frame it began in.
+// Extrema lie on the boundary because each transverse line is straight.
+// Fit the actual pose, including the twist, instead of leaving the room
+// needed for every possible roll empty while the world is turning.
 function mobiusStripExtent(pitch) {
-  const keyed = Math.round(pitch * 200);
+  const roll = mobiusStripRoll % Math.PI;
+  const keyed = pitch + "|" + roll;
   let extent = mobiusExtentCache.get(keyed);
   if (extent) return extent;
   const sin = Math.sin(pitch), cos = Math.cos(pitch), point = [0, 0, 0];
   let wide = 0, top = -Infinity, bottom = Infinity;
-  for (let roll = 0; roll < Math.PI - 1e-9; roll += Math.PI / 6)
-    for (let step = 0; step < 96; step++) {
-      const round = 2 * Math.PI * step / 96 - Math.PI;
-      for (const across of [-1, 1]) {
-        mobiusStripModel(round, across, roll, point);
-        const up = point[1] * sin + point[2] * cos;
-        wide = Math.max(wide, Math.abs(point[0]));
-        top = Math.max(top, up); bottom = Math.min(bottom, up);
-      }
-    }
+  for (let step = 0; step < 192; step++) {
+    mobiusStripModel(2 * Math.PI * step / 96, 1, roll, point);
+    const up = point[1] * sin + point[2] * cos;
+    wide = Math.max(wide, Math.abs(point[0]));
+    top = Math.max(top, up); bottom = Math.min(bottom, up);
+  }
   extent = {wide, top, bottom};
-  if (mobiusExtentCache.size > 400) mobiusExtentCache = new Map();
+  if (mobiusExtentCache.size > 400) mobiusExtentCache.clear();
   mobiusExtentCache.set(keyed, extent);
   return extent;
 }
-// The picture's frame for a canvas of this size: where the ring's centre goes
-// and how many pixels its depth radius is.
 function mobiusStripFrame(width, height, zoom, pitch) {
   const extent = mobiusStripExtent(pitch);
   const sin = Math.sin(pitch), cos = Math.cos(pitch);
-  const fit = Math.min((width - 8) / (2 * extent.wide), (height - 8) / (extent.top - extent.bottom));
+  const pad = Math.min(32, .05 * Math.min(width, height));
+  const fit = Math.min((width - 2 * pad) / (2 * extent.wide),
+                       (height - 2 * pad) / (extent.top - extent.bottom));
   const scale = Math.max(1, fit * zoom);
-  let cy = height / 2 + scale * (extent.top + extent.bottom) / 2;
-  // Zoomed in, the picture is held on the front of the ring, which is where
-  // the camera's own ground is.
-  if (zoom > 1) {
-    const front = cy + scale * sin - height / 2;
-    cy -= front * Math.min(1, (1 - 1 / zoom) * 1.15);
-  }
-  return {cx:width / 2, cy, scale, pitch, sin, cos,
-          period:mobiusPeriod(), mirrorHalf:mobiusMirrorY() / 2, halfSpan:mobiusStripHalfSpan()};
+  const period = mobiusPeriod(), mirrorHalf = mobiusMirrorY() / 2, halfSpan = mobiusStripHalfSpan();
+  // Equal distances on the sheet have equal scale at the upright front.
+  // Ease the extra circumference into the return curve. This is periodic
+  // and strictly monotone, so no column can reverse or skip the seam.
+  const rate = Math.min(1, MOBIUS_STRIP_HALF_WIDTH * period / (2 * Math.PI * halfSpan));
+  const frame = {cx:width / 2, cy:height / 2, scale, pitch, sin, cos, period, mirrorHalf, halfSpan, rate};
+  const center = (extent.top + extent.bottom) / 2;
+  const focus = Math.min(1, (zoom - 1) / .8);
+  const row = Math.max(0, Math.min(2 * mirrorHalf, cam.y));
+  const up = -sin + (mirrorHalf - row) / halfSpan * MOBIUS_STRIP_HALF_WIDTH *
+    Math.cos(pitch - mobiusStripRoll);
+  frame.cy += scale * (center + (up - center) * focus);
+  return frame;
 }
 // A map-space point on the band. `turns` is how many times round the point's
 // own tile was brought to get it into the half-lap either side of the front.
@@ -517,7 +522,7 @@ function mobiusStripPoint(frame, phase, x, y, turns, out) {
   let across = (mirrorHalf - y) / halfSpan;
   if (turns & 1) across = -across;
   const round = 2 * Math.PI * x / period - phase - 2 * Math.PI * turns;
-  mobiusStripModel(round, across, mobiusStripRoll, out);
+  mobiusStripModel(round + (frame.rate - 1) * Math.sin(round), across, mobiusStripRoll, out);
   const px = out[0], py = out[1], pz = out[2];
   out[0] = frame.cx + frame.scale * px;
   out[1] = frame.cy - frame.scale * (py * frame.sin + pz * frame.cos);
@@ -527,17 +532,43 @@ function mobiusStripPoint(frame, phase, x, y, turns, out) {
 function mobiusStripTurns(phase, x) {
   return Math.round((2 * Math.PI * x / mobiusPeriod() - phase) / (2 * Math.PI));
 }
-// How squarely the band faces the viewer where the map is `round` radians on
-// from the front, whichever of its faces that is.
-function mobiusStripLight(frame, round) {
-  const bearing = round - Math.PI / 2, twist = mobiusStripTwist(round);
-  // Along the band, and across it, in ring units.
-  const tx = -MOBIUS_STRIP_STRETCH * Math.sin(bearing), ty = Math.cos(bearing);
-  const ax = MOBIUS_STRIP_STRETCH * Math.cos(twist) * Math.cos(bearing);
-  const ay = Math.cos(twist) * Math.sin(bearing), az = Math.sin(twist);
-  const nx = ty * az, ny = -tx * az, nz = tx * ay - ty * ax;
-  const facing = Math.abs(-ny * frame.cos + nz * frame.sin) / Math.max(1e-9, Math.hypot(nx, ny, nz));
-  return 0.56 + 0.44 * facing;
+// Each half-column is a straight ruling. Project two points on it once,
+// then interpolate every tile and shared corner on that line. Include the
+// half-columns beyond the join, where the twist reverses the row direction.
+const mobiusColumns = [];
+function mobiusProjectColumns(frame, phase) {
+  const a = [0, 0, 0], b = [0, 0, 0];
+  for (let i = 0; i <= 2 * MOBIUS_W + 1; i++) {
+    const x = (i - 1) * S * SQ3 / 2;
+    mobiusStripPoint(frame, phase, x, 0, 0, a);
+    mobiusStripPoint(frame, phase, x, frame.halfSpan, 0, b);
+    const c = mobiusColumns[i] ||= {};
+    c.x = a[0]; c.y = a[1]; c.z = a[2];
+    c.dx = (b[0] - a[0]) / frame.halfSpan;
+    c.dy = (b[1] - a[1]) / frame.halfSpan;
+    c.dz = (b[2] - a[2]) / frame.halfSpan;
+  }
+}
+// Normal from the projected along/across tangents. Depth is in ring units,
+// so put it on the same scale as x and y before taking their cross product.
+// The absolute cosine lights both faces continuously through the half twist.
+function mobiusProjectCell(cell, entry, scale) {
+  const mid = cell.col + 1, c = mobiusColumns[mid], y = cell.y;
+  entry.cell = cell;
+  entry.x = c.x + c.dx * y; entry.y = c.y + c.dy * y; entry.depth = c.z + c.dz * y;
+  const points = entry.points;
+  for (let i = 0; i < 6; i++) {
+    const col = mobiusColumns[mid + MOBIUS_CORNER_COL[i]], row = y + S * MOBIUS_CORNER_ROW[i];
+    points[2 * i] = col.x + col.dx * row;
+    points[2 * i + 1] = col.y + col.dy * row;
+  }
+  const left = mobiusColumns[mid - 1], right = mobiusColumns[mid + 1];
+  const tx = right.x - left.x + (right.dx - left.dx) * y;
+  const ty = right.y - left.y + (right.dy - left.dy) * y;
+  const tz = (right.z - left.z + (right.dz - left.dz) * y) * scale;
+  const nx = ty * c.dz * scale - tz * c.dy, ny = tz * c.dx - tx * c.dz * scale;
+  const nz = tx * c.dy - ty * c.dx;
+  entry.facing = Math.abs(nz) / Math.max(1e-9, Math.hypot(nx, ny, nz));
 }
 function mobiusStripPhase() {
   return 2 * Math.PI * cam.x / mobiusPeriod();
@@ -546,6 +577,54 @@ function mobiusStripPhase() {
 // map is read from, 1 the other, seen through from behind.
 function mobiusStripFace(roll = mobiusRollTarget) {
   return Math.round(roll / Math.PI) & 1;
+}
+// An upright symbol must fit inside the projected tile even at a fold.
+// Measure the distance to the nearest of the six edge lines.
+function mobiusMarkRadius(entry) {
+  let radius = Infinity;
+  const pts = entry.points;
+  for (let i = 0, j = 10; i < 12; j = i, i += 2) {
+    const dx = pts[i] - pts[j], dy = pts[i + 1] - pts[j + 1];
+    const area = (entry.x - pts[j]) * dy - (entry.y - pts[j + 1]) * dx;
+    radius = Math.min(radius, area * area / Math.max(1e-9, dx * dx + dy * dy));
+  }
+  return Math.sqrt(radius);
+}
+function mobiusHexPath(context, pts) {
+  context.beginPath();
+  context.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < 12; i += 2) context.lineTo(pts[i], pts[i + 1]);
+  context.closePath();
+}
+// The game's edge indices belong to the original tile. Its projected
+// corners already reverse on the next lap, so never mirror the mask again.
+function mobiusDrawEdges(context, tile, pts, size) {
+  if (isWater(tile)) return;
+  for (let i = 0; i < 6; i++) {
+    if (!tile.river_edges?.[i] && !tile.cliff_edges?.[i]) continue;
+    const neighbor = nbrTile(tile.pos, DIRS[i]);
+    if (!neighbor) continue;
+    const cliff = isCoastalCliffEdge(tile, neighbor);
+    if (!(cliff ? tile.cliff_edges?.[i] : tile.river_edges?.[i])) continue;
+    const [a, b] = EDGE_CORNERS[i];
+    context.beginPath();
+    context.moveTo(pts[2 * a], pts[2 * a + 1]);
+    context.lineTo(pts[2 * b], pts[2 * b + 1]);
+    context.lineWidth = Math.max(1, size * .11);
+    context.strokeStyle = cliff ? "#dac59b" : "#64c2db";
+    context.stroke();
+  }
+}
+function mobiusDrawMark(entry, radius, detail) {
+  const {tile, k} = entry.cell;
+  cx.save();
+  cx.translate(entry.x, entry.y);
+  const scale = radius / (S * SQ3 / 2);
+  cx.scale(scale, scale);
+  if (detail && radius >= 12)
+    drawPlanetStrategicMark(tile, k, detail.cities, detail.camps, detail.buildings);
+  else drawStrategicTerrainMark(tile, 0, 0);
+  cx.restore();
 }
 // Paint the strip. `into` is "mini" or "main": the cells are kept for a click
 // or the pointer to be read against.
@@ -573,62 +652,126 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
     ? tileSight().turnVisible
     : new Set((state.turn_visible || state.visible || []).map(key));
   const units = new Map(), cities = new Map();
-  if (typeof mapLens === "undefined" || mapLens !== "empire")
-    for (const unit of state.units || []) units.set(key(unit.pos), unit);
+  if (mapLens !== "empire") for (const unit of state.units || []) {
+    const k = key(unit.pos);
+    if (!units.has(k)) units.set(k, []);
+    units.get(k).push(unit);
+  }
   for (const city of state.cities || []) cities.set(key(city.pos), city);
   const cells = mobiusStripCells(state.map.tiles), count = cells.length;
   const drawn = mobiusStripPools[into] || [];
   while (drawn.length < count)
-    drawn.push({cell:null, points:new Float64Array(12), x:0, y:0, depth:0, round:0});
+    drawn.push({cell:null, points:new Float64Array(12), x:0, y:0, depth:0, facing:0});
   if (drawn.length > count) drawn.length = count;
-  const invPeriod = 2 * Math.PI / period;
-  for (let idx = 0; idx < count; idx++) {
-    const cell = cells[idx], entry = drawn[idx], points = entry.points;
-    const turns = Math.round((cell.x * invPeriod - phase) / (2 * Math.PI));
-    for (let i = 0; i < 6; i++) {
-      mobiusStripPoint(frame, phase, cell.corners[i * 2], cell.corners[i * 2 + 1], turns, point);
-      points[i * 2] = point[0]; points[i * 2 + 1] = point[1];
-    }
-    mobiusStripPoint(frame, phase, cell.x, cell.y, turns, point);
-    entry.cell = cell; entry.x = point[0]; entry.y = point[1]; entry.depth = point[2];
-    entry.round = cell.x * invPeriod - phase - 2 * Math.PI * turns;
-  }
+  mobiusProjectColumns(frame, phase);
+  for (let idx = 0; idx < count; idx++) mobiusProjectCell(cells[idx], drawn[idx], frame.scale);
   drawn.sort((a, b) => b.depth - a.depth);
   const tint = TERRITORY_TINT_SCALE;
-  const dot = Math.max(1.1, frame.scale * MOBIUS_STRIP_HALF_WIDTH / Math.max(1, MOBIUS_H) * 0.9);
+  const main = into === "main", size = frame.scale * MOBIUS_STRIP_HALF_WIDTH * S / frame.halfSpan;
+  const lens = main && mapLens, empire = lens === "empire";
+  const sites = lens === "settler" ? settlerLensSites() : null;
+  const thematic = lens && !empire && !sites ? mapLensContext(state.map.tiles) : null;
+  const matches = main && mapSearchMatches();
+  const pins = main && !empire && tacks.length ? new Set(tacks.map(key)) : null;
+  const worked = main && SHOW_YIELDS ? planetWorkedTileSet(state.cities) : null;
+  const labels = [];
+  const detail = main && size >= 12 && !lens ? {
+    cities, camps:new Set(state.camps.map(key)), buildings:districtBuildingsByTile(),
+  } : null;
+  context.save();
+  context.lineJoin = "round";
   for (const entry of drawn) {
-    const tile = entry.cell.tile, k = entry.cell.k;
-    const light = mobiusStripLight(frame, entry.round) * (visible.has(k) ? 1 : 0.5);
-    context.beginPath();
-    context.moveTo(entry.points[0], entry.points[1]);
-    for (let i = 1; i < 6; i++) context.lineTo(entry.points[i * 2], entry.points[i * 2 + 1]);
-    context.closePath();
-    context.fillStyle = mobiusShade(tileGroundColor(tile), light);
+    const {tile, k} = entry.cell;
+    const {x, y, points, facing} = entry;
+    if (x < -4 * size || x > width + 4 * size || y < -4 * size || y > height + 4 * size) continue;
+    const near = Math.max(0, Math.min(1, (1 - entry.depth) / 2));
+    const seen = visible.has(k);
+    const light = (.4 + .36 * facing + .42 * near) * (seen ? 1 : .5);
+    mobiusHexPath(context, points);
+    const ground = empire ? (isWater(tile) ? "#173846" : "#687068") : tileGroundColor(tile);
+    context.fillStyle = mobiusShade(ground, light);
     context.fill();
-    if (tile.owner !== null && tile.owner !== undefined) {
-      context.globalAlpha = tint * (ownerIsCityState(tile.owner)
-        ? MAP_CIV_HIERARCHY.minimapCityState : MAP_CIV_HIERARCHY.minimapMajor);
-      context.fillStyle = cityBannerColor(tile.owner);
+    if (tile.owner != null) {
+      const minor = ownerIsCityState(tile.owner);
+      context.globalAlpha = tint * (empire ? (minor ? .055 : .45)
+        : minor ? MAP_CIV_HIERARCHY.minimapCityState : MAP_CIV_HIERARCHY.minimapMajor);
+      context.fillStyle = mobiusShade(cityBannerColor(tile.owner), light);
       context.fill();
       context.globalAlpha = 1;
     }
-    const city = cities.get(k), unit = units.get(k);
+    if (main && size >= 5) {
+      const style = thematic && lensTileStyle(tile, thematic);
+      if (style) {
+        context.fillStyle = style.fill; context.globalAlpha = style.alpha;
+        context.fill(); context.globalAlpha = 1;
+      }
+      const highlight = matches.has(k);
+      context.strokeStyle = highlight ? "#ffe296" : SHOW_GRID ? "rgba(255,246,222,.35)" : "rgba(3,12,16,.18)";
+      context.lineWidth = highlight ? 2 : SHOW_GRID ? 1 : .55;
+      context.stroke();
+      if (!empire && (tile.river || tile.cliff_edges?.some(Boolean)))
+        mobiusDrawEdges(context, tile, points, size);
+    }
+    const city = cities.get(k), stack = units.get(k), pin = pins?.has(k);
+    if (facing < .12) continue;
+    const mark = main && !lens && size >= 7 && (detail || tile.feature || tile.hills || tile.terrain === "mountain");
+    if (!city && !stack && !mark && !sites && !pin && !worked) continue;
+    const radius = mobiusMarkRadius(entry);
+    if (main && radius < 1.5) continue;
+    if (sites) {
+      const site = sites.sites.get(k), scale = Math.max(.62, Math.min(1.15, radius / 12));
+      const trace = () => mobiusHexPath(context, points);
+      if (site) drawSettlerLensSite(trace, site, sites, scale, [x, y, Math.min(5.2, radius * .4)]);
+      else if (!isWater(tile)) outlineSettlerLensTile(trace, SETTLER_LENS_STYLES.blocked, scale);
+    }
+    if (mark && radius >= 4 && !city && !stack) {
+      context.globalAlpha = Math.min(1, (radius - 4) / 2) * (seen ? 1 : .5);
+      mobiusDrawMark(entry, radius, detail);
+      context.globalAlpha = 1;
+    }
     if (city) {
-      const size = dot * (ownerIsCityState(city.owner) ? 1.25 : 1.9);
-      context.fillStyle = cityBannerColor(city.owner);
-      context.strokeStyle = ownerIsCityState(city.owner) ? "#0b0e13" : "#f8edca";
-      context.lineWidth = Math.max(0.6, size * 0.28);
-      context.beginPath(); context.rect(entry.x - size, entry.y - size, size * 2, size * 2);
-      context.fill(); context.stroke();
-    } else if (unit) {
-      context.fillStyle = pcol(unit.owner);
-      context.strokeStyle = "rgba(8,12,18,.85)";
-      context.lineWidth = Math.max(0.5, dot * 0.3);
-      context.beginPath(); context.arc(entry.x, entry.y, dot, 0, 7);
-      context.fill(); context.stroke();
+      const minor = ownerIsCityState(city.owner);
+      const r = Math.max(1.2, radius * (minor ? .65 : .9));
+      const fill = cityBannerColor(city.owner), ink = minor ? pcol2(city.owner) : "#f8edca";
+      if (!drawPlanetMiniCityStamp(context, x, y, r, fill, ink, minor, city.is_capital))
+        drawCityIcon(context, x, y, r, fill, ink, minor, city.is_capital);
+      if (main && radius >= 22 && entry.depth < 0) labels.push({city, x, y, radius});
+    }
+    if (stack && seen && (!city || (main && radius >= 12))) {
+      if (main && radius >= 5) {
+        const slots = unitStackSlots(stack.length);
+        for (let i = 0; i < stack.length; i++) {
+          const slot = slots[i], r = radius * (city ? .48 : .75);
+          drawPlanetUnitFlag(stack[i], x + r * slot.x, y + r * slot.y + (city ? radius * .36 : 0),
+                             r * slot.r, .8);
+        }
+      } else {
+        context.fillStyle = pcol(stack[0].owner);
+        context.strokeStyle = "rgba(8,12,18,.85)";
+        context.lineWidth = .65;
+        context.beginPath(); context.arc(x, y, Math.max(.8, radius * .56), 0, 7);
+        context.fill(); context.stroke();
+      }
+    }
+    if (pin) {
+      context.fillStyle = "#ffd86b"; context.font = "bold 13px serif";
+      context.textAlign = "center"; context.fillText("◆", x, y);
+    }
+    if (worked && radius >= 16 && !tile.district && !tile.wonder) {
+      const scale = radius / (S * SQ3 / 2);
+      context.save();
+      context.translate(x, y); context.scale(scale, scale);
+      if (!seen) context.globalAlpha = .5;
+      drawTileYields(tile, 0, 0, worked.has(k), scale);
+      context.restore();
     }
   }
+  context.restore();
   mobiusStripHits[into] = {drawn, width, height};
+  for (const {city, x, y, radius} of labels) {
+    const pos = mobiusStripHit(into, x, y);
+    if (pos && key(pos) === key(city.pos)) drawCityNameplate(city, x, y, radius + 11);
+  }
   return frame;
 }
 // The tile of the strip under a point of the canvas it was last painted on,
@@ -718,8 +861,17 @@ function mobiusDrawMini() {
   if (!mobiusMiniFrame) mobiusMiniFrame = requestAnimationFrame(mobiusMiniTick);
   return true;
 }
-function mobiusMainZoom() {
-  return Math.max(0.6, Math.min(3.2, cam.scale)) / 0.9;
+// The flat thumbnail tracks the meridian now passing through the front.
+function mobiusMiniMeridian(layout) {
+  const u = cam.x / (S * SQ3);
+  const x = layout.originX + SQ3 * layout.size * chartUnrolledU(u - Math.floor((u + .5) / MOBIUS_W) * MOBIUS_W);
+  const top = layout.originY - layout.size;
+  const bottom = layout.originY + (1.5 * (MOBIUS_H - 1) + 1) * layout.size;
+  mx2.save();
+  mx2.beginPath(); mx2.moveTo(x, top); mx2.lineTo(x, bottom);
+  mx2.lineWidth = 3; mx2.strokeStyle = "#070f19cc"; mx2.stroke();
+  mx2.lineWidth = 1.4; mx2.strokeStyle = "#ffe4a2"; mx2.stroke();
+  mx2.restore();
 }
 // The strip as the main map. The camera's place on the sheet is still what
 // says where it is looking; going round the strip any number of times is the
@@ -729,22 +881,16 @@ function mobiusDrawMain() {
   // A flight that was cut to the short way over the seam starts past the
   // edge of the sheet and ends on it; settling it first would send it back
   // the long way round.
-  if (!cameraFlight) mobiusSettleCamera();
+  if (!cameraFlight && !cameraZoom) mobiusSettleCamera();
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.fillStyle = "#0a0e14";
   cx.fillRect(0, 0, cv.width, cv.height);
   cx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  mobiusStripPaint(cx, MAPW, MAPH, "main", mobiusMainZoom());
-  // Which side of the band is toward the viewer, while it is not turning.
-  if (!mobiusRollFrame && !mobiusRollHeld) {
-    const words = mobiusStripFace() ? "OTHER SIDE · seen through from behind" : "FIRST SIDE";
-    cx.font = "700 11px system-ui, sans-serif";
-    cx.textAlign = "center"; cx.textBaseline = "alphabetic";
-    cx.lineWidth = 3; cx.strokeStyle = "rgba(6,10,16,.85)";
-    cx.strokeText(words, MAPW / 2, MAPH - 14);
-    cx.fillStyle = "rgba(255,232,170,.78)";
-    cx.fillText(words, MAPW / 2, MAPH - 14);
-  }
+  const now = performance.now();
+  retirePlanetEffects(now);
+  for (let i = anim.blasts.length - 1; i >= 0; i--)
+    if (now - anim.blasts[i].t0 >= anim.blasts[i].dur) anim.blasts.splice(i, 1);
+  mobiusStripPaint(cx, MAPW, MAPH, "main", mobiusZoom);
   cx.globalAlpha = 1;
   return true;
 }
@@ -761,7 +907,7 @@ function mobiusSettleCamera(drag = null) {
   }
 }
 // A drag across the strip turns it: sideways sends the map round, and up or
-// down rolls the band over, the way Flip does, by hand. With Option/Alt held
+// down rolls the band over at fit or pans the rows when zoomed. With Option/Alt held
 // up or down tips the ring instead. True when the drag was the strip's to
 // take.
 function mobiusStripDrag(drag, dx, dy) {
@@ -769,15 +915,19 @@ function mobiusStripDrag(drag, dx, dy) {
   if (drag.mobiusRoll === undefined) {
     drag.mobiusRoll = mobiusStripRoll;
     drag.mobiusPitch = mobiusStripPitch;
-    mobiusRollStop();
+    if (!drag.rotate && mobiusZoom === 1) mobiusRollStop();
   }
-  const frame = mobiusStripFrame(MAPW, MAPH, mobiusMainZoom(), mobiusStripPitch);
+  const frame = mobiusStripFrame(MAPW, MAPH, mobiusZoom, mobiusStripPitch);
   // A pixel of drag at the front of the ring is a pixel of the map there.
-  cam.x = drag.cx - dx / Math.max(1, frame.scale * MOBIUS_STRIP_STRETCH) * mobiusPeriod() / (2 * Math.PI);
+  cam.x = drag.cx - dx * frame.period / (2 * Math.PI * frame.scale * frame.rate);
   cam.y = drag.cy;
   mobiusSettleCamera(drag);
   if (drag.rotate) {
-    mobiusStripPitch = Math.max(0.3, Math.min(1.45, drag.mobiusPitch + dy * 0.006));
+    mobiusTilt(drag.mobiusPitch + dy * .006);
+  } else if (mobiusZoom > 1) {
+    const direction = mobiusStripFace() ? -1 : 1;
+    const pixels = frame.scale * MOBIUS_STRIP_HALF_WIDTH * frame.cos / frame.halfSpan;
+    cam.y = Math.max(0, Math.min(mobiusMirrorY(), drag.cy - direction * dy / pixels));
   } else {
     // Down brings the top of the band toward the viewer.
     mobiusStripRoll = mobiusRollTarget = drag.mobiusRoll - dy * Math.PI / MOBIUS_ROLL_DRAG_PX;
@@ -787,8 +937,51 @@ function mobiusStripDrag(drag, dx, dy) {
 }
 // Let go of a roll by hand and it settles on whichever side it was nearer.
 function mobiusStripDragEnd(drag) {
-  if (!drag || drag.mobiusRoll === undefined || drag.rotate) return;
+  if (!drag || drag.mobiusRoll === undefined || drag.rotate || mobiusZoom > 1) return;
   mobiusRollTo(Math.round(mobiusStripRoll / Math.PI) * Math.PI);
+}
+
+// Zoom is measured from a fitted ring. Wheel and double-click approach
+// the selected hex via the nearer copy, including just across the seam.
+function mobiusClampZoom(zoom) { return Math.max(1, Math.min(8, zoom)); }
+function mobiusTilt(pitch) { mobiusStripPitch = Math.max(.1, Math.min(1.35, pitch)); }
+function mobiusResetView() {
+  takeCameraControl();
+  mobiusRollStop();
+  mobiusStripRoll = mobiusRollTarget = 0;
+  mobiusStripPitch = MOBIUS_STRIP_ELEVATION;
+  mobiusZoom = 1;
+  cam.y = mobiusMirrorY() / 2;
+  mobiusSyncFlipControl();
+  draw(); drawMini();
+}
+function mobiusZoomAt(f, sx, sy) {
+  const pending = cameraZoom?.kind === "mobius" ? cameraZoom : null;
+  const base = pending?.scale ?? mobiusZoom;
+  const scale = mobiusClampZoom(base * f);
+  const pos = sx !== undefined && scale > base && mobiusStripHit("main", sx, sy);
+  let x = pending?.x ?? cam.x, y = pending?.y ?? cam.y;
+  if (pos) {
+    const target = mobiusUnitMapPoint(pos, x, y, 0);
+    // One trackpad tick should nudge the focus, never fly a whole tile.
+    const fraction = 1 - base / scale;
+    x += (target.x - x) * fraction;
+    y += (target.y - y) * fraction;
+  }
+  cameraFlight = null;
+  cameraZoom = {kind:"mobius", scale, x, y};
+  if (REDUCED_MOTION_QUERY.matches) {
+    mobiusZoomStep(1);
+    draw(); drawMini();
+  }
+}
+function mobiusZoomStep(ease) {
+  const {scale, x, y} = cameraZoom;
+  if (Math.abs(scale - mobiusZoom) < .001 && Math.abs(x - cam.x) + Math.abs(y - cam.y) < .35)
+    ease = 1;
+  mobiusZoom += (scale - mobiusZoom) * ease;
+  cam.x += (x - cam.x) * ease; cam.y += (y - cam.y) * ease;
+  if (ease === 1) cameraZoom = null;
 }
 
 // ------------------------------------------------------------------- the flip
@@ -912,10 +1105,11 @@ function mobiusSwap() {
   if (!MOBIUS_H) return false;
   MOBIUS_MAIN_STRIP = !MOBIUS_MAIN_STRIP;
   try { localStorage.setItem(MOBIUS_MAIN_STORAGE_KEY, MOBIUS_MAIN_STRIP ? "1" : "0"); } catch (_) {}
-  takeCameraControl(true);
+  takeCameraControl();
   mobiusSettleCamera();
   if (!MOBIUS_MAIN_STRIP) cam.y = clampCameraY(cam.y);
   syncMapProjectionSwapControl();
+  updateSpinButton(); updateCompass(); updateZoomOut();
   draw(); drawMini();
   return true;
 }
