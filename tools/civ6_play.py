@@ -6591,6 +6591,22 @@ def host_load() -> list[float] | None:
         return None
 
 
+def game_nice(pid: int | None = None) -> int | None:
+    """The nice level Civilization VI runs at, or None where unknown.
+
+    The game lowers itself: when its window is deactivated `Civ6_Exe_Child`
+    calls `setpriority` with 6 (its "below normal"), and the 0 it asks for on
+    the way back is refused to an ordinary process. One loss of focus lasts the
+    game, and on a loaded host everything at nice 0 to 5 then runs before it.
+    """
+    try:
+        if pid is None:
+            pid = next(iter(env.game_pids()), None)
+        return None if pid is None else os.getpriority(os.PRIO_PROCESS, pid)
+    except (AttributeError, OSError):
+        return None
+
+
 def host_load_row(events_path: Path, since_last_s: float, wall: float | None = None,
                   every_s: float = HOST_LOAD_EVERY_S,
                   beside_s: float = HOST_LOAD_BESIDE_S) -> dict | None:
@@ -9501,6 +9517,7 @@ def _play(args: argparse.Namespace) -> int:
     # talking, in the game's own stream: a game that crashes or hangs can
     # then be set against the games that did not (see `native_crash_row`).
     load_noted = [0.0]
+    nice_said: list[int] = []
     watch_began_wall = time.time()
 
     def note_host_load() -> None:
@@ -9509,6 +9526,13 @@ def _play(args: argparse.Namespace) -> int:
         if row is not None:
             load_noted[0] = now
             RUN_CLOCK["loads"].append(row["load"][0])
+            nice = game_nice()
+            if nice is not None:
+                row["game_nice"] = nice
+                if nice > 0 and not nice_said:
+                    nice_said.append(nice)
+                    print(f"[priority] Civ VI runs at nice {nice} from here on: its window "
+                          "lost the focus, so on a busy Mac other work goes first", flush=True)
             record(row)
 
     def keep_foreground() -> None:
