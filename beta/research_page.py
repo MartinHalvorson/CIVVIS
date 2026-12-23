@@ -422,25 +422,37 @@ def run_trees(source: pathlib.Path) -> dict[str, str]:
     return trees
 
 
-#: Giant per-run keys in `runs/*/summary.json` that no site chart script reads.
-#: Dropped when building the lane-scoped `CIVVIS_FILL_CACHE/summary_extracts`
-#: cache so 349 MB of ledger summaries shrink to ~20 MB and are read from git
-#: once per lane instead of 15-20 times.
-_SUMMARY_DROP_KEYS = frozenset((
-    "genome_treatments",
-    "orders",
-    "air_supply",
-    "mod_arms",
-    "combat",
-    "decider_binaries",
-    "deals",
-    "seat_autonomy",
-    "operator_retire",
-    "decider_revisions",
-    "timing",
-    "genome",
-    "conquest_marks",
-    "culture_marks",
+#: Exact keys in `runs/*/summary.json` read by any site chart script.
+#: Kept as an allowlist when building `CIVVIS_FILL_CACHE/summary_extracts`
+#: so 349 MB of ledger summaries (and future large debug keys) stay ~18 MB
+#: and are read from git once per lane instead of 15-20 times.
+_SUMMARY_KEEP_KEYS = frozenset((
+    "speed",
+    "max_turns",
+    "seat",
+    "victories_off",
+    "victory_target",
+    "outcome",
+    "rival_mods",
+    "by_player",
+    "build_order",
+    "build_order_reading",
+    "founding_marks",
+    "first_invasion",
+    "policy_tech_marks",
+    "economy_marks",
+    "diplo_wonder_marks",
+    "clock_margin",
+    "religion_marks",
+    "screen_gene",
+    "screen_arm",
+    "launch_marks",
+    "space_person_marks",
+    "tech_marks",
+    "boosts",
+    "reach_marks",
+    "raid_marks",
+    "forced",
 ))
 _SUMMARY_EXTRACTS: dict[tuple[str, str, str], dict[str, dict | None]] = {}
 
@@ -520,7 +532,7 @@ def _load_summary_extracts(
                 dirty = True
                 continue
             extracts[tag] = (
-                {k: v for k, v in summary.items() if k not in _SUMMARY_DROP_KEYS}
+                {k: v for k, v in summary.items() if k in _SUMMARY_KEEP_KEYS}
                 if isinstance(summary, dict)
                 else None
             )
@@ -1233,6 +1245,43 @@ def dealt_odds(own: dict, held: dict) -> float:
     return min(1.0, 2 * min(sum(ways[won:]), sum(ways[:won + 1])) / deals)
 
 
+def _chi2_sf(q: float, df: int) -> float:
+    """Exact upper-tail probability P(Chi^2_df >= q) via regularized upper
+    incomplete gamma Q(df/2, q/2)."""
+    if df <= 0 or q <= 0.0:
+        return 1.0
+    a, z = df / 2.0, q / 2.0
+    log_pref = -z + a * math.log(z) - math.lgamma(a)
+    if z < a + 1.0:
+        term = 1.0 / a
+        total = term
+        for k in range(1, 500):
+            term *= z / (a + k)
+            total += term
+            if abs(term) < 1e-15 * abs(total):
+                break
+        return max(0.0, min(1.0, 1.0 - total * math.exp(log_pref)))
+    b = z + 1.0 - a
+    c_cf = 1e30
+    d_cf = 1.0 / b
+    h = d_cf
+    for i in range(1, 500):
+        an = -i * (i - a)
+        b += 2.0
+        d_cf = an * d_cf + b
+        if abs(d_cf) < 1e-30:
+            d_cf = 1e-30
+        c_cf = b + an / c_cf
+        if abs(c_cf) < 1e-30:
+            c_cf = 1e-30
+        d_cf = 1.0 / d_cf
+        delta = d_cf * c_cf
+        h *= delta
+        if abs(delta - 1.0) < 1e-15:
+            break
+    return max(0.0, min(1.0, math.exp(log_pref) * h))
+
+
 def spread(owns: dict[str, dict], held: dict, least: int = BUILD_STANDS) -> dict:
     """Whether the choices of `owns`, each its games and wins in every
     cohort, won unlike one another: `tested`, how many had `least` games;
@@ -1240,30 +1289,63 @@ def spread(owns: dict[str, dict], held: dict, least: int = BUILD_STANDS) -> dict
     from their pars; and `clear`, those past what luck gives any of so many
     (`dealt_odds`, a 5% chance shared over them), the unlikeliest first.
 
-    The first question has an answer sooner than the second: on 2026-12-23
-    the 17 civs with 30 Deity games spread wider than luck does but once in
-    150, and none of the 17 was past the bar on its own. `odds` is a
-    chi-square's: each choice's wins less those at par, squared, over what
-    dealing its cohorts' wins at random gives that (hypergeometric), which
-    comes to 1 a choice. Shuffling the wins 3,000 times read 0.007 where
-    this read 0.0065."""
+    Uses the exact generalized Cochran-Mantel-Haenszel statistic Q = d^T V^-1 d
+    over the K tested choices with each stratum restricted to those K choices,
+    accounting for the full (K-1)x(K-1) hypergeometric covariance across groups
+    and exact chi-square upper-tail probability on df = rank(V) <= K - 1."""
     tested = {name: own for name, own in owns.items() if sum(n for n, _ in own.values()) >= least}
-    total = counted = 0.0
-    for own in tested.values():
-        gap = luck = 0.0
-        for key, (n, wins) in own.items():
-            games, won = held[key]
-            gap += wins - n * won / games
-            luck += n * (won / games) * (1 - won / games) * (games - n) / max(1, games - 1)
-        if luck > 0:
-            total += gap * gap / luck
-            counted += 1
+    names = sorted(tested)
+    k = len(names)
     odds = None
-    if counted > 1:
-        # Wilson and Hilferty's: the cube root of a chi-square over its
-        # degrees of freedom is close to normal.
-        small = 2 / (9 * counted)
-        odds = float(f"{math.erfc(((total / counted) ** (1 / 3) - 1 + small) / math.sqrt(2 * small)) / 2:.2g}")
+    if k > 1:
+        strata: dict[object, list[tuple[int, int, int]]] = {}
+        for idx, name in enumerate(names):
+            for key, (n, wins) in tested[name].items():
+                if n > 0:
+                    strata.setdefault(key, []).append((idx, n, wins))
+        m = k - 1
+        d = [0.0] * m
+        v = [[0.0] * m for _ in range(m)]
+        for items in strata.values():
+            total_n = sum(n for _, n, _ in items)
+            total_w = sum(w for _, _, w in items)
+            if total_n <= 1 or total_w == 0 or total_w == total_n:
+                continue
+            rate = total_w / total_n
+            factor = total_w * (total_n - total_w) / (total_n * total_n * (total_n - 1))
+            for i, ni, wi in items:
+                if i < m:
+                    d[i] += wi - ni * rate
+                    v[i][i] += ni * (total_n - ni) * factor
+                for j, nj, _ in items:
+                    if i < m and j < m and i != j:
+                        v[i][j] -= ni * nj * factor
+        # Solve V x = d with partial pivoting; drop near-singular rows so
+        # disconnected strata still yield exact rank and chi-square df.
+        aug = [row[:] + [d[i]] for i, row in enumerate(v)]
+        pivot_cols: list[int] = []
+        row_at = 0
+        for col in range(m):
+            piv = max(range(row_at, m), key=lambda r: abs(aug[r][col]))
+            if abs(aug[piv][col]) < 1e-12:
+                continue
+            aug[row_at], aug[piv] = aug[piv], aug[row_at]
+            scale = aug[row_at][col]
+            for r in range(row_at + 1, m):
+                f = aug[r][col] / scale
+                if f:
+                    for c in range(col, m + 1):
+                        aug[r][c] -= f * aug[row_at][c]
+            pivot_cols.append(col)
+            row_at += 1
+        rank = len(pivot_cols)
+        if rank > 0:
+            x = [0.0] * m
+            for r in range(rank - 1, -1, -1):
+                col = pivot_cols[r]
+                x[col] = (aug[r][m] - sum(aug[r][c] * x[c] for c in range(col + 1, m))) / aug[r][col]
+            q = max(0.0, sum(d[i] * x[i] for i in range(m)))
+            odds = float(f"{_chi2_sf(q, rank):.2g}")
     found = sorted((dealt_odds(own, held), name) for name, own in tested.items())
     return {"least": least, "tested": len(tested), "odds": odds, "clear": [name for chance, name in found if chance * len(found) < 0.05]}
 
@@ -1424,7 +1506,7 @@ def seated_games(source: pathlib.Path, rows: list[dict]) -> list[tuple]:
         return stands, SEATED.get(aimed(summary) or ""), by == "VICTORY_DIPLOMATIC", launched
 
     games = tournament_games(rows, rated_specs(specs, rows), lambda tags: summaries(source, tags, said))
-    return [(at, level, won, *stands) for at, level, won, stands in games]
+    return [(at, level, won, *stands) for at, level, won, stands in games if isinstance(stands, tuple)]
 
 
 def middle(turns: list[int]) -> list[int]:
@@ -1635,6 +1717,37 @@ def tournament_rates(source: pathlib.Path, rows: list[dict] | None) -> dict | No
         return None
 
 
+def build_orders_record(source: pathlib.Path, rows: list[dict] | None = None) -> dict | None:
+    """Build only the Deity opening build-order tree, avoiding full `research()`
+    self-play/level/rate work when `civs_page.record()` only needs `build_orders`."""
+    rows = ranks.results(source) if rows is None else rows
+    if not rows:
+        return None
+    try:
+        held = held_openings(json.loads((source / BUILD_ORDERS).read_text(encoding="utf-8")))
+    except OSError as error:
+        print(f"research_page: no snapshot of the openings ({error})", file=sys.stderr)
+        held = {}
+    raw_games = build_games(rows)
+    all_tags = sorted({tag for _, tags, _, _ in raw_games for tag in tags})
+    modded_tags = frozenset(
+        tag for tag, modded in summaries(source, all_tags, lambda s: bool(s.get("rival_mods"))).items()
+        if modded
+    )
+    games = build_games(rows, modded_tags=modded_tags)
+    asked = sorted({tag for key, tags, _, _ in games if key not in held for tag in tags})
+    known = {**openings(source, asked), **held}
+    unread = [game for game in games if not any(known.get(tag) for tag in game[1])]
+    if len(unread) > BUILD_READ_AT_PUBLISH:
+        print(
+            f"research_page: {len(unread)} openings neither in the snapshot nor in a summary; "
+            f"reading {BUILD_READ_AT_PUBLISH} off their logs (refresh with --build-orders)",
+            file=sys.stderr,
+        )
+    known.update(read_openings(source, unread[:BUILD_READ_AT_PUBLISH]))
+    return build_orders(games, known, tables=summaries(source, all_tags, rate_table), aims=summaries(source, all_tags, aimed))
+
+
 def _research_cache_path(source: pathlib.Path) -> pathlib.Path | None:
     cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
     if not cache_dir:
@@ -1711,30 +1824,7 @@ def research(source: pathlib.Path) -> dict | None:
     # holds.
     out["build_orders"] = None
     try:
-        if rows:
-            try:
-                held = held_openings(json.loads((source / BUILD_ORDERS).read_text(encoding="utf-8")))
-            except OSError as error:
-                print(f"research_page: no snapshot of the openings ({error})", file=sys.stderr)
-                held = {}
-            raw_games = build_games(rows)
-            all_tags = sorted({tag for _, tags, _, _ in raw_games for tag in tags})
-            modded_tags = frozenset(
-                tag for tag, modded in summaries(source, all_tags, lambda s: bool(s.get("rival_mods"))).items()
-                if modded
-            )
-            games = build_games(rows, modded_tags=modded_tags)
-            asked = sorted({tag for key, tags, _, _ in games if key not in held for tag in tags})
-            known = {**openings(source, asked), **held}
-            unread = [game for game in games if not any(known.get(tag) for tag in game[1])]
-            if len(unread) > BUILD_READ_AT_PUBLISH:
-                print(
-                    f"research_page: {len(unread)} openings neither in the snapshot nor in a summary; "
-                    f"reading {BUILD_READ_AT_PUBLISH} off their logs (refresh with --build-orders)",
-                    file=sys.stderr,
-                )
-            known.update(read_openings(source, unread[:BUILD_READ_AT_PUBLISH]))
-            out["build_orders"] = build_orders(games, known, tables=summaries(source, all_tags, rate_table), aims=summaries(source, all_tags, aimed))
+        out["build_orders"] = build_orders_record(source, rows)
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
     if not out["self_play"] and not out["levels"] and not out["tournament_rates"] and not out["build_orders"]:

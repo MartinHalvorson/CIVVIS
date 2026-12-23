@@ -39,7 +39,7 @@ def share(tallies: dict) -> tuple[float, float] | None:
     fitted with the share, so a week won often is not read as a choice that
     wins; one with no win, or nothing else, says nothing and is left out."""
     cohorts = [rows for rows in tallies.values()
-               if 0 < sum(wins for _, _, wins in rows) < sum(games for _, games, _ in rows)]
+               if len(rows) > 1 and 0 < sum(wins for _, _, wins in rows) < sum(games for _, games, _ in rows)]
     if not cohorts:
         return None
     found = 0.0
@@ -65,16 +65,33 @@ def share(tallies: dict) -> tuple[float, float] | None:
 
 def _level(rows: list, found: float) -> float:
     """The log odds at which a cohort's games would win as often as they did,
-    each choice's edge counted at `found`. Halved to: the wins expected only
-    grow with it."""
+    each choice's edge counted at `found`. Safeguarded Newton-Raphson."""
     won, low, high = sum(wins for _, _, wins in rows), -40.0, 40.0
+    total_games = sum(games for _, games, _ in rows)
+    avg_edge = sum(games * edge for edge, games, _ in rows) / total_games
+    x = max(low, min(high, math.log(won / (total_games - won)) - found * avg_edge))
     for _ in range(60):
-        middle = (low + high) / 2
-        if sum(games / (1 + math.exp(-(middle + found * edge))) for edge, games, _ in rows) < won:
-            low = middle
+        pred = deriv = 0.0
+        for edge, games, _ in rows:
+            z = x + found * edge
+            rate = 1.0 / (1.0 + math.exp(-z)) if z >= 0.0 else (ez := math.exp(z)) / (1.0 + ez)
+            pred += games * rate
+            deriv += games * rate * (1.0 - rate)
+        diff = pred - won
+        if abs(diff) < 1e-11:
+            return x
+        if diff < 0.0:
+            low = x
         else:
-            high = middle
-    return (low + high) / 2
+            high = x
+        cand = x - diff / deriv if deriv > 1e-15 else (low + high) * 0.5
+        if low < cand < high:
+            x = cand
+        else:
+            x = (low + high) * 0.5
+        if high - low < 1e-11:
+            return x
+    return (low + high) * 0.5
 
 
 def log_odds(wins: int, seats: int) -> float | None:

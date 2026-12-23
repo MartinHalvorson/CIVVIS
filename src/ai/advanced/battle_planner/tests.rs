@@ -1203,7 +1203,7 @@ fn reply_damage_uses_remaining_hp_without_poisoning_the_field_cache() {
     g.spawn_unit("warrior", 1, at(11, 4));
     let mut field = DangerField::new(&g, 0);
     let healthy = field.danger(at(10, 4), ours);
-    let wounded = field.danger_without(at(10, 4), ours, 40, &BTreeSet::new());
+    let wounded = field.danger_without(at(10, 4), ours, 40, &[]);
     assert!(wounded > healthy, "wounds reduce the defender's strength");
     assert_eq!(field.probe.units[&ours].hp, 100);
     assert_eq!(field.danger(at(10, 4), ours), healthy);
@@ -1288,7 +1288,7 @@ fn doomed_veto_prices_a_melee_finisher_outside_its_original_garrison() {
     let (shooters, targets, candidates) = previewed_finisher(&g, ours, victim, false);
     let mut field = DangerField::new(&g, 0);
     assert_eq!(field.danger(at(10, 4), ours), 0.0);
-    assert!(field.danger_without(at(11, 4), ours, 30, &BTreeSet::from([victim])) > 30.0);
+    assert!(field.danger_without(at(11, 4), ours, 30, &[victim]) > 30.0);
     assert!(doomed_shooters(&shooters, &targets, &candidates, &mut field).contains(&ours));
 }
 

@@ -7,6 +7,7 @@ import contextlib
 import datetime
 import io
 import json
+import math
 import os
 import pathlib
 import re
@@ -2442,8 +2443,8 @@ class Page(unittest.TestCase):
         self.assertNotIn("build_orders", research_page.for_page(globals()["PAGE"], {"levels": {}, "build_orders": {"tree": []}}))
         self.assertIn("build_orders", research_page.for_page(
             research_page.LEVEL_PICKER + research_page.BUILD_TREE, {"levels": {}, "build_orders": {"tree": []}}))
-        # The page's filler takes it from the record Win Analytics' script builds.
-        self.assertIn('(research_page.research(source) or {}).get("build_orders")', (BETA / "civs_page.py").read_text(encoding="utf-8"))
+        # The page's filler reads the build-order tree directly from Win Analytics' helper without recomputing every other chart.
+        self.assertIn("research_page.build_orders_record(source, rows)", (BETA / "civs_page.py").read_text(encoding="utf-8"))
         self.assertIn('fill civs_page.py "$out/$civs_at/index.html"', PUBLISH)
 
     def test_a_level_picks_the_games_against_the_ai(self):
@@ -2674,6 +2675,38 @@ class Page(unittest.TestCase):
                      r'<a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>'),
         ):
             self.assertRegex(page, pattern)
+
+    def test_spread_uses_generalized_cmh_without_inflating_correlated_strata(self):
+        # 2-group exact Mantel-Haenszel check: one stratum with 20 games each,
+        # 12 wins vs 4 wins -> Mantel-Haenszel chi2 = (N-1)*(a*d - b*c)^2 / (n1*n2*m1*m2).
+        a, b, c, d = 12, 8, 4, 16
+        n1, n2, m1, m2, N = a + b, c + d, a + c, b + d, a + b + c + d
+        expected_q = (N - 1) * (a * d - b * c) ** 2 / (n1 * n2 * m1 * m2)
+        expected_p = float(f"{math.erfc(math.sqrt(expected_q / 2.0)):.2g}")
+        res = research_page.spread(
+            {"A": {("s1",): (n1, a)}, "B": {("s1",): (n2, c)}},
+            {("s1",): (N, m1)},
+            least=10,
+        )
+        self.assertEqual(res["tested"], 2)
+        self.assertEqual(res["odds"], expected_p)
+        # Multi-group correlated strata: summing per-group diagonal z^2 would
+        # double-count the shared stratum constraint; CMH keeps df = G - 1 and
+        # matches exact chi2 survival function.
+        owns = {
+            f"C{i}": {("s1",): (12, 6 if i == 0 else 2), ("s2",): (12, 6 if i == 0 else 2)}
+            for i in range(4)
+        }
+        held = {("s1",): (48, 12), ("s2",): (48, 12)}
+        multi = research_page.spread(owns, held, least=10)
+        self.assertEqual(multi["tested"], 4)
+        self.assertEqual(multi["odds"], 0.015)
+        # Untested groups (< least) do not alter the tested-only CMH p-value.
+        with_small = {**owns, "Tiny": {("s1",): (2, 2)}}
+        held_small = {("s1",): (50, 14), ("s2",): (48, 12)}
+        same = research_page.spread(with_small, held_small, least=10)
+        self.assertEqual(same["tested"], 4)
+        self.assertEqual(same["odds"], multi["odds"])
 
 
 if __name__ == "__main__":

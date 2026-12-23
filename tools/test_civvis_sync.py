@@ -88,6 +88,27 @@ class SyncFollowsMain(unittest.TestCase):
         time.sleep(1)
         self.assertNotIn(fourth, self.heads())
 
+    def test_only_a_running_game_holds_its_checkout(self):
+        self.stub("gh", "exit 0\n")
+        first = git(self.root, "rev-parse", "HEAD")
+        second = self.push("two")
+        root = self.root
+        for line, held in (
+                (f"/usr/bin/python3 {root}/tools/civ6_play.py --tag civvis-1", True),
+                (f"python3 -u tools/civ6_brain.py --bin {root}/target/ci/civvis_orders", True),
+                (f"{root}/target/ci/civvis_orders --mirror /runs/x", True),
+                (f"/bin/zsh -c cd {root} && cargo build --bin civvis_orders", False),
+                (f"-zsh -l -c python3 {root}/tools/civ6_play.py --help", False),
+                (f"bash -lc grep civvis_orders {root}/AGENTS.md", False),
+                (f"python3 {root}/tools/civvis_collab.py start x --path src/bin/civvis_orders.rs",
+                 False)):
+            with self.subTest(line):
+                git(self.root, "reset", "-q", "--hard", first)
+                self.stub("ps", f"cat <<'LINES'\n/sbin/launchd\n{line}\nLINES\n")
+                said = self.start().communicate(timeout=60)[0]
+                self.assertEqual(git(self.root, "rev-parse", "HEAD"), first if held else second, said)
+                self.assertEqual("CIVVIS is 1 behind but a live Civ 6 run" in said, held, said)
+
     def test_main_moving_on_during_a_checkout_is_not_a_failure(self):
         # Another process fetches a newer main just before the checkout.
         self.stub("gh", "exit 0\n")
