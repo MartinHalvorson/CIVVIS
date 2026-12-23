@@ -14514,6 +14514,16 @@ CivvisTrade.paysStrategics = function(barter)
 	return false;
 end;
 
+-- Whether the retry wait on a rival comes from a luxury ask of an earlier
+-- turn. That ask goes out on turn 4 of the deal week and the sale of our own
+-- spares on turn 5, so it kept the sale from 497 of the 2,135 rivals who could
+-- take one in 203 six-player live games (2026-12-11 to 12-23), and 164 of 742
+-- sales priced nobody. A spare luxury sold for a median 251 Gold-equivalent.
+CivvisTrade.heldByLuxury = function(other, turn)
+	local at = CivvisTrade.asked[other];
+	return at ~= nil and at ~= turn and at == CivvisTrade.asked["luxury:" .. tostring(other)];
+end;
+
 CivvisTrade.allLuxuriesUnpriced = function(seller, names, turn)
 	if names == nil or #names == 0 then return nil; end
 	for _, name in ipairs(names) do
@@ -15055,7 +15065,8 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 			or DealManager.HasPendingDeal(pid, other)
 			or DiplomacyManager.FindOpenSessionID(pid, other) ~= nil
 			or (trade.quarantinedUntil(other) or -1) >= turn
-			or turn - (trade.asked[other] or -9999) < retry
+			or (turn - (trade.asked[other] or -9999) < retry
+				and not (market.luxury and trade.heldByLuxury(other, turn)))
 			or (not commit and turn - (probeAsked[other] or -9999) < retry) then
 		return false;
 	end
