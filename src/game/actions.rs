@@ -3412,22 +3412,11 @@ impl Game {
                     return None;
                 }
                 let family = self.district_family(district);
-                let building_tourism = city
-                    .buildings
-                    .iter()
-                    .filter(|building| !city.pillaged_buildings.contains(*building))
-                    .filter(|building| {
-                        self.rules.buildings[building]
-                            .district
-                            .is_some_and(|family| self.district_is_family(district, family))
-                    })
-                    .filter_map(|building| {
-                        self.rules.buildings[building]
-                            .effects
-                            .get("rock_concert_tourism")
-                            .copied()
-                    })
-                    .fold(0.0_f64, f64::max);
+                // A decision view holds no rival buildings, but the seat can read
+                // them off any district it has revealed.
+                let building_tourism = self
+                    .concert_building_tourism(city, district)
+                    .max(self.concert_halls.get(&position).copied().unwrap_or(0.0));
                 // SelectedUnit_Expansion2.lua:65-70 uses the RockBand component's
                 // activation highlights. An affirmative native venue remains usable
                 // when public foreign-city data omits its buildings. Estimate its

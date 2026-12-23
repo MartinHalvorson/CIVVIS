@@ -1317,6 +1317,7 @@ impl Game {
                 }
             }
         }
+        view.concert_halls = self.revealed_concert_halls(pid, &view);
         view
     }
 
@@ -1360,6 +1361,7 @@ impl Game {
             track_war_ledger: self.track_war_ledger,
             planning_role: self.planning_role,
             observed_by: Some(pid),
+            concert_halls: BTreeMap::new(),
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
             rng: Rng::new(seed),
@@ -8098,6 +8100,8 @@ fn public_city(c: &RememberedCity) -> City {
         keepsakes: Default::default(),
     }
 }
+
+mod concert_halls;
 
 #[cfg(test)]
 mod tests;
