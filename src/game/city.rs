@@ -28,6 +28,7 @@ mod district_sites;
 mod districts;
 pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
+pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 mod mining_civilizations;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
@@ -7174,6 +7175,7 @@ impl Game {
             if route.owner != city.owner {
                 iys.gold += city.great_person_foreign_route_gold;
             }
+            iys.add(self.leader_route_gift(route.owner, city));
         }
         (
             has_outgoing_route,
@@ -7906,6 +7908,9 @@ impl Game {
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
+            let arrival = self.leader_foreign_arrival(city.owner);
+            iys.gold += incoming_foreign_routes * arrival.gold;
+            iys.culture += incoming_foreign_routes * arrival.culture;
             if let Some(gov) = est_gov {
                 iys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
             }

@@ -2146,6 +2146,46 @@ of the standings, the victory tracker, the map and the minimap matched on turns
 
 `beta/standings_rows_test.py` holds the order: no reading follows a write.
 
+## Sizes the standings had already held were measured again (2026-12-23)
+
+The type fitter sets a stale cell to its largest type, lays the page out, sizes
+it, lays it out again and looks once more. It did that to about 16 cells a turn,
+and hardly any of them needed it:
+
+- The turn counter was fitted on every turn. Its words are "Turn 41/ 250", and
+  only a bare number passed for a figure as wide as the last one.
+- Two rows that change places hand each other their names, and a figure that
+  gains a digit is as wide as its neighbour's. Over a game, 253 fits of 302
+  asked only for sizes their columns had already had.
+- The victory tracker measured its names again whenever two of them changed
+  places on a path: 169 turns of 244.
+
+A cell's size is now kept by what it stands on (`recallHudFit`): its words with
+every digit alike, the marks beside them, the classes of its row, and for a
+column that is one size, all the cells of that column. It is forgotten when the
+panel's size or its tracks move, a floor under one of the columns included, for
+that shifts every other column by parts of a pixel.
+
+| a turn in mid-game, quarter speed, lean page, matched pairs | main | now | middle of the pairs |
+|---|---|---|---|
+| page's work, world 5150 | 83 ms | 78 ms | -7 ms, less in 5 of 6 |
+| page's work, world 8 | 109 ms | 94 ms | -4 ms, less in 5 of 6 |
+| layouts, both worlds | 5.8 | 4.2 | less in 12 of 12 |
+| cells measured | 16 | 4 | |
+
+Checked by fitting the standings from nothing after every seventh fit, at four
+window sizes and in six worlds, with rows opened, sorted, locked and watched on
+the way: about 33,000 sizes. The one difference is main's too: a watched
+civilization's name turns bolder, and its column hears of it on its next change.
+Two shortcuts failed that check first. Without the marks and the row's classes
+in the key, a name kept the size of another row's room; and the turn plate's
+lines share one track, so they are measured together or not at all.
+
+Tried and left out: measuring the first table's floors on a sample, so the
+table is not built twice. The longest task of a first visit was 20 ms shorter,
+and the first world no sooner (32 pairs). Leaving the unseen stage out of the
+fit before the first world saved nothing either: that fit is the side panel's.
+
 ## The sky was clipped to the stage every frame (2026-12-22)
 
 A shape on a 2D canvas is cheap when the graphics processor can draw it
@@ -2337,6 +2377,141 @@ these were tried or worked out, and left out:
 
 `beta/globe_patches_test.py` turns a globe of 900 tiles through 400 random turns
 and flicks, and asks each time that every tile on this side is as it is now.
+
+## "Watch as" waited for ground nobody had seen yet (2026-12-23)
+
+Of all the controls on the page, each clicked once at quarter speed, "Watch as"
+took longest to answer: up to half a second. The click painted everything the
+other view would need before it showed anything: the lines on all the ground on
+the stage (60 to 190 ms), the pictures of the terrain's marks (70 to 100), and,
+zoomed in, every city's name at a new size (160).
+
+- The ground there is now stands in while the other view's is painted beside
+  it, as it does in a zoom (`standsIn`, `planetGpuMapBakeLines`). Terrain, sight,
+  units, names of empires and the standings are the new view's in the first
+  picture; some border lines follow in the next few. Zoomed in, the faces stand
+  in for the squares.
+- The sheet of marks is no longer thrown away. What a mark is painted from does
+  not name the viewer, and 160 of a seat's 180 pictures were there already.
+- City names get the allowance they have in a zoom: a few in the first picture,
+  twice as many in each one after.
+- A turn that comes meanwhile has all of it finished for its own frame. And only
+  "Watch as" does this: two people who take turns at one screen are never shown
+  each other's lines.
+
+Matched pairs on pages served from disk, `fx=lean`, quarter speed, the game
+paused, seven clicks a visit; the longest task after a click:
+
+| | before | after | shorter in |
+|---|---|---|---|
+| 1366x768, world 8, middle of all | 265 ms | 182 ms | 33 of 35 |
+| 1920x1080, world 5150, middle of all | 315 ms | 155 ms | 35 of 35 |
+| 1920x1080, the slowest seat | 471 ms | 225 ms | 5 of 5 |
+
+The last line is there 0.2 to 0.7 s after the click, where all of it took 0.1 to
+0.5 s before. On a fast computer it is all in the first picture still. The
+finished stage was compared with one painted from nothing in 21 views: at most 54
+pixels of 1.2 million differ by more than 24 levels, where a border's path is
+smoothed as a whole or in parts.
+
+Painting only the quarters of a face that show, to do less of it, was tried
+first and was no faster: what a face costs goes by its tiles. A border's cost is
+its three strokes; round ends and joins are a tenth of it.
+
+## The swapped chart is drawn by the graphics processor (2026-12-23)
+
+"Swap maps" lays the world out as a sheet and puts the globe in the corner. The
+globe's ground has been on the graphics processor for weeks; the sheet's was
+painted by the canvas, every tile on every frame: about 50 ms of each at a
+quarter of an M5 Max, and the sheet slides a little every turn, so none could be
+kept. It is the same ground, so the same faces, squares and marks now serve
+both. The ground's program lays a corner down by its angle from the middle of
+the sheet, as `planetProject` does (`uSheet`), and whatever asks what is on the
+stage asks it of the sheet (`planetGpuSpread`, `web/assets/app_setup.js`).
+
+Measured on lean pages served from disk, six civilizations, the page's thread
+held to a quarter of an M5 Max, old and new alternating:
+
+| | before | after |
+|---|---|---|
+| pictures a second in a game played at full speed, 1366x768 (5 runs of each) | 9-12 | 23-33 |
+| dragging the sheet, 1366x768 | 25-30 | 60 |
+| dragging the sheet, 1920x1080 | 13 | 60 |
+| painting one picture of a drag, 1920x1080, the middle one | 63 ms | 3.5 ms |
+| longest task after the click, 1920x1080 | 78-159 ms | none over 50 ms |
+
+- A line is painted for the middle of the sheet. Towards the rim the sheet draws
+  it out sideways, by the angle over its sine: twice at the corners of the view
+  the button opens on. Where the corners lie more than 2.5 radians round the
+  world (`PLANET_GPU_SHEET_REACH`: the sheet drawn back as far as it goes)
+  borders there would smear, and the canvas draws the sheet as it did.
+- One empire's sheet lies on paper that shows between its tiles and is painted
+  under them by the canvas. That one is the canvas's still.
+- The pointer finds its tile by walking to it, as on the globe: 0.03 ms where a
+  look through every tile took 1.5.
+
+The two drawings were compared in one held world at four zooms and under every
+lens: 0.04-0.35% of a page's pixels differ by more than 64 levels, all in the soft
+edges of lines and in rivers, which bow as they do on the globe. After 120 turns
+under a moving camera the ground differs from one painted from nothing in at most
+28 pixels of half a million, on the sheet and back on the globe.
+
+`beta/globe_chart_test.py` holds each question to the canvas's own projection.
+
+## Without a graphics processor (2026-12-23)
+
+A browser without graphics acceleration (a virtual machine, a remote desktop, a
+driver Chrome refuses) is given no WebGL, or one the processor plays. The page
+refuses that one, rightly: it took 850 ms of processor time a frame. Such a page
+drew the globe on its canvas, some 1,700 tiles filled, washed and stroked again on
+every frame, and the globe turns on every frame.
+
+The graphics processor's path needs little of a graphics processor: the ground is
+painted once, on the six squares of a cube, and each pixel looks up which tile it is
+on, that tile's colour, and the ink over it. So `planetSoftGl` keeps the squares in
+memory, handed over by the same calls from the same painting, and `planetSoftFill`
+does for each pixel what the ground's shaders do, in whole numbers, two channels at
+a time. The minimap's ground is looked up the same way.
+
+- Toward the globe's edge a pixel covers several texels, and one of them made
+  borders a row of dots. There it reads a copy at half or a quarter of the size.
+- What the canvas costs goes by tiles, and this by pixels. The home globe always
+  shows about 1,670 tiles. "Watch as" shows 200 to 900 on bare parchment, and
+  looked up it took 187 ms a turn where the canvas took 158. So a view of fewer
+  than 1,000 known tiles is the canvas's still, and so is one closer than the
+  largest square (1,536 texels a side) serves.
+- On a large screen the looking up is most of what is left: 45 ms a picture at
+  2560×1440 on this machine, before any slowing.
+- Each unit's flag is kept on a small canvas of its own, since one large sheet is
+  slow to copy from without a graphics processor.
+- A huge world keeps its own path, and `?map=canvas` still draws everything on the
+  canvas, to compare with.
+
+Chrome with `--disable-gpu` on a busy M5 Max, one game from turn 40 to 110 at top
+speed, old and new page by turns, the middle of 2 to 4 rounds. "Quarter speed"
+slows the page's own thread and not the engine's:
+
+| pictures a second, and page work a turn | before | after |
+|---|---|---|
+| home globe, 1366×768, quarter speed | 8.9, 113 ms | 13.6, 74 ms |
+| home globe, 1920×1080, quarter speed | 3.2, 309 ms | 5.7, 174 ms |
+| home globe, 2560×1440, quarter speed | 2.2, 446 ms | 2.9, 350 ms |
+| a closer globe, 1366×768, quarter speed | 3.4, 288 ms | 5.6, 177 ms |
+| "Swap maps", 1366×768, quarter speed | 7.1, 142 ms | 10.6, 94 ms |
+| "Watch as", 1366×768, quarter speed | 9.2, 110 ms | 10.0, 98 ms |
+| home globe, 1920×1080, full speed | 20.5, 84 ms | 40.9, 56 ms |
+| home globe, 1440×900 at two pixels a point, full effects, full speed | 7.3, 134 ms | 11.9, 88 ms |
+
+The home globe, the swapped chart, a lens, a closer globe and the minimap were
+compared by eye in one held world, drawn by the canvas, by this and by a graphics
+processor: this one and the graphics processor's look the same.
+
+Tried and left: software WebGL (above); one path for all tiles of a colour; marking
+which texels have no ink; working out every eighth pixel and stepping between (a
+tenth of the time saved, some pixels wrong); signed instead of unsigned arrays.
+
+`beta/globe_soft_test.py` holds each pixel to the shader's arithmetic done one float
+at a time, and the squares to what was handed over.
 
 ## A phone opens on the map (2026-12-22)
 

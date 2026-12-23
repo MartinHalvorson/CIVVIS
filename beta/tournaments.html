@@ -2300,13 +2300,17 @@
       const by = rated(first, key).elo - x.elo;
       return { first: first.name, name: r.name, by, needs: lead.gaps[r.id], clear: by > lead.gaps[r.id] };
     };
+    // The order can turn round from column to column, so the line opens with
+    // the one it speaks of.
+    const WITHIN = { continents6: "With every victory on", continents6_no_diplo: "With Diplomatic off",
+      continents6_no_diplo_religion: "With Diplomatic and Religious off", pangaea2_domination: "In the 2P duel" };
     const NUMBER = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
     const listOf = (names) => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
     const leads = () => {
       const column = columnOf(state.sort), gaps = column.lead ? Object.keys(column.lead.gaps).map((id) => behind(strategy(id), state.sort)).filter(Boolean) : [];
       if (!gaps.length || !state.fair) return "";
       const clear = gaps.filter((g) => g.clear).map((g) => g.name), open = gaps.filter((g) => !g.clear).map((g) => g.name);
-      const first = gaps[0].first + (clear.length ? " is clearly ahead of " : " leads the CIVVIS strategies, but ");
+      const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " leads the CIVVIS strategies, but ");
       if (!open.length) return first + (clear.length > 2 ? "every other CIVVIS strategy" : listOf(clear)) + ".";
       if (!clear.length) return first + (open.length > 2 ? "all " + (NUMBER[open.length] || open.length) + " others are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
       return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " CIVVIS strategies are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";

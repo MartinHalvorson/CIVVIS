@@ -128,9 +128,11 @@ async function spectatePlayer(player) {
   syncViewPlayer();
   clearTimeout(specTimer);
   try {
-    render(await fetchJSON("/view", { method: "POST",
+    const seen = await fetchJSON("/view", { method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({player}) }), false);
+      body: JSON.stringify({player}) });
+    cityTextSprites.cutTurn = seen.turn;
+    render(seen, false);
   } catch (e) {
     const errEl = document.getElementById("err");
     errEl.textContent = `Could not change view: ${e.message}`;
@@ -2386,7 +2388,7 @@ function planetGpuOverlayBegin(gpu, spectator) {
   s.city.count = 0; s.unit.count = 0; s.tail.count = 0; s.cuts = false; s.cutTo = null;
   s.wonder.count = 0; s.wonderEdge.count = 0; s.wonderOnPage = false;
   s.citySheet = null; s.unitSheet = null; s.wonderSheet = null; s.rim = null;
-  if (!leanEffects() || !spectator || !gpu || gpu.lost || !(gpu.width > 0 && gpu.height > 0)) return false;
+  if (!leanEffects() || !spectator || !gpu || gpu.lost || gpu.soft || !(gpu.width > 0 && gpu.height > 0)) return false;
   if (mapLens && (mapLens === "settler" || planetLensWrites(gpu.map))) return false;
   if (sel || mapSearchQuery || mapSearchCivId || state?.arena_flags?.length ||
       unitIntelLayers().length || sitePick || routePreviewNow() || anim.blasts.length)
@@ -2872,7 +2874,10 @@ function wipeUnitFlagSheet() {
           sheet.canvas.width = sheet.canvas.height = sheet.side;
           sheet.context = sheet.canvas.getContext("2d");
         }
-        let place = unitFlagSheetPlace(box);
+        // Where the processor stamps, a sheet is copied whole after each new flag on it: there each has its own.
+        const own = typeof PLANET_GPU !== "undefined" && PLANET_GPU?.soft ? document.createElement("canvas") : null;
+        if (own) { own.width = own.height = box; if (sheet.places.size > 2000) { sheet.places.clear(); sheet.wiped++; } }
+        let place = own ? {x: 0, y: 0} : unitFlagSheetPlace(box);
         if (!place) {
           if (sheet.side < UNIT_FLAG_SHEET_SIDE) {
             let next = sheet.side;
@@ -2885,14 +2890,14 @@ function wipeUnitFlagSheet() {
           place = unitFlagSheetPlace(box);
         }
         if (!place) return paint(unit, x, y, r, outline);
-        const g = sheet.context, page = cx;
+        const g = own ? own.getContext("2d") : sheet.context, page = cx;
         g.save();
         g.setTransform(1, 0, 0, 1, 0, 0);
         g.beginPath(); g.rect(place.x, place.y, half * 2, half * 2); g.clip();
         g.setTransform(scale, 0, 0, scale, place.x + half, place.y + half);
         cx = g;
         try { paint(unit, 0, 0, made, line); } finally { cx = page; g.restore(); }
-        picture = {x: place.x, y: place.y, side: half * 2, half: half / scale, made};
+        picture = {x: place.x, y: place.y, side: half * 2, half: half / scale, made, own};
         sheet.places.set(key, picture);
         sheet.serial++;
         if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: half * 2, h: half * 2});
@@ -2904,7 +2909,7 @@ function wipeUnitFlagSheet() {
     if (typeof planetGpuOverlayQueueUnitFlag === "function" &&
         planetGpuOverlayQueueUnitFlag(sheet, picture, x - half, y - half, half * 2, half * 2))
       return style;
-    cx.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
+    cx.drawImage(picture.own || sheet.canvas, picture.x, picture.y, picture.side, picture.side,
                  x - half, y - half, half * 2, half * 2);
     return style;
   };
@@ -3205,12 +3210,14 @@ function planetLensTints(map, data, tiles, lens, changed) {
 function planetLensCenters(visit = null) {
   const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME, map = PLANET_GPU.map;
   const {right, up, out} = planetViewBasis(camera), radius = camera.radius * scale, found = [];
+  const behind = planetEdge(camera, scale, centerX, centerY);
   for (let index = 0; index < map.cells.length; index++) {
     const cell = map.cells[index], z = dot3(cell.center, out);
-    if (z <= -.03) continue;
+    if (z <= behind) continue;
     const tile = TMAP.get(map.cellKeys[index]);
     if (!tile) continue;
-    const center = {x: centerX + dot3(cell.center, right) * radius, y: centerY - dot3(cell.center, up) * radius, z};
+    const x = dot3(cell.center, right), y = dot3(cell.center, up), length = radius * planetGpuSpread(camera.chart, x, y, z);
+    const center = {x: centerX + x * length, y: centerY - y * length, z};
     if (visit) visit(tile, center, cell); else found.push({tile, center});
   }
   return found;
@@ -3263,12 +3270,12 @@ function settleTooNearCity(pos) {
 function planetLensCellAt(cells, gpuMode) {
   const held = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
   if (!gpuMode) return pos => held.get(key(pos));
-  const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME;
+  const {camera, scale, centerX, centerY} = PLANET_HIT_FRAME, behind = planetEdge(camera, scale, centerX, centerY);
   return pos => {
     const tileKey = key(pos);
     if (!held.has(tileKey)) {
       const tile = TMAP.get(tileKey);
-      held.set(tileKey, tile ? planetCellEntry(tile, camera, scale, centerX, centerY) : null);
+      held.set(tileKey, tile ? planetCellEntry(tile, camera, scale, centerX, centerY, behind) : null);
     }
     return held.get(tileKey);
   };
@@ -4147,9 +4154,11 @@ const CITY_TEXT_SPRITE_FONT = "system-ui, -apple-system, BlinkMacSystemFont, san
 // A zoom passes through every size, and making fifty names again is a tenth of
 // a second on a slow computer: while a hand is on the camera a picture spends
 // CITY_TEXT_HAND_MS on them, the rest wear the size they have, and a name that
-// has none yet comes a picture or two later.
-const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0 };
-const CITY_TEXT_HAND_MS = 6;
+// has none yet comes a picture or two later. So it is after a cut to another
+// view ("Watch as"), which is answered first and named in the next pictures:
+// `cutTurn` is its turn, and the next turn's picture has every name.
+const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0, cutTurn: null };
+const CITY_TEXT_HAND_MS = 6, CITY_TEXT_CUT_MS = 16;
 function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle",
                              family = CITY_TEXT_SPRITE_FONT) {
   if (!text) return;
@@ -4170,7 +4179,8 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
   const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${family}|${text}`;
   const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${family}|${text}`;
   let sprite = map.get(id), shown = id, started = 0;
-  if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && typeof handOnCamera === "function" && handOnCamera(performance.now())) {
+  if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && (typeof handOnCamera === "function" && handOnCamera(performance.now()) ||
+      cityTextSprites.cutTurn !== null && cityTextSprites.cutTurn === state?.turn && cityTextSprites.spent > (viewChanging ? 1 : 2) * CITY_TEXT_CUT_MS)) {
     gpuNeedsSettledPaint = true;
     sprite = map.get(shown = cityTextSprites.latest.get(kin));
     if (!sprite) return;
@@ -4373,7 +4383,7 @@ function planetGpuMapSquareShows(square, frame) {
   const w = typeof MAPW === "number" ? MAPW : 0, h = typeof MAPH === "number" ? MAPH : 0;
   const half = w && h && frame.centerX !== undefined && frame.centerY !== undefined
     ? Math.hypot(Math.max(frame.centerX, w - frame.centerX), Math.max(frame.centerY, h - frame.centerY)) : Infinity;
-  const reach = square.reach + .085 + (half < frame.radius ? Math.asin(half / frame.radius) : Math.PI / 2);
+  const reach = square.reach + .085 + (frame.sheet != null ? half / frame.radius : half < frame.radius ? Math.asin(half / frame.radius) : Math.PI / 2);
   return square.out[0] * out[0] + square.out[1] * out[1] + square.out[2] * out[2] >= Math.cos(Math.min(Math.PI, reach));
 }
 function planetGpuMapPaintSquare(gl, map, bake, square, bakeFrame) {
@@ -4413,16 +4423,16 @@ function planetGpuMapFacing(map, index, out) {
   const [x, y, z] = map.cells[index].center;
   return x * out[0] + y * out[1] + z * out[2];
 }
-function planetGpuMapDueAt(map) { return -6 / Math.sqrt(map.cells.length); }
+function planetGpuMapDueAt(map, frame) { return frame.sheet ?? -6 / Math.sqrt(map.cells.length); }
 function planetGpuMapOwedDue(map, bake, frame) {
   if (!bake.owed?.size) return false;
-  const out = frame.basis.out, due = planetGpuMapDueAt(map);
+  const out = frame.basis.out, due = planetGpuMapDueAt(map, frame);
   for (const index of bake.owed) if (planetGpuMapFacing(map, index, out) > due) return true;
   return false;
 }
 // Leave out of `dirty` the tiles that can wait, and add the ones that no longer can.
 function planetGpuMapOwe(map, bake, frame, dirty) {
-  const out = frame.basis?.out, away = planetGpuMapDueAt(map) - PLANET_GPU_MAP_NEARLY_DUE;
+  const out = frame.basis?.out, away = planetGpuMapDueAt(map, frame) - PLANET_GPU_MAP_NEARLY_DUE;
   if (!out || away <= -1) return;
   const owed = bake.owed ||= new Set();
   for (const index of owed) dirty.add(index);
@@ -4472,10 +4482,13 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
   }
   gl.bindTexture(gl.TEXTURE_CUBE_MAP, ahead.texture);
   const painter = planetGpuMapPainterFrame(ahead, frame);
+  // A turn's frame shows all of that turn: the ground of another view is
+  // finished for it, and only the frames before it may go without.
+  const cut = ahead.ground !== map.bake.ground, budget = cut && ahead.turn !== state.turn ? Infinity : PLANET_GPU_MAP_AHEAD_MS * (settling ? 1 : cut && !viewChanging ? 6 : 3);
   let painted = 0;
   for (const square of [...ahead.pending]) {
     if (!planetGpuMapSquareShows(square, frame)) continue;
-    if (painted && performance.now() - started > PLANET_GPU_MAP_AHEAD_MS * (settling ? 1 : 3)) return false;
+    if (painted && performance.now() - started > budget) return false;
     planetGpuMapPaintSquare(gl, map, ahead, square, painter); painted++;
   }
   if (!planetGpuMapIsCurrent(ahead, frame))
@@ -4491,33 +4504,49 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
 // the painted ground cannot serve the frame, or "" when it can.
 function planetGpuMapBakeLines(gl, map, frame) {
   // Another world, another seat's view, another screen: not this ground at all.
-  const ground = [state.seed, frame.spectator, state.view_player ?? "", DPR].join("|");
+  const world = [state.seed, DPR].join("|"), ground = [world, frame.spectator, state.view_player ?? ""].join("|");
   const signature = [ground, frame.scale > PLANET_STRATEGIC_DETAIL_SCALE, frame.radius >= SKY_MARKERS].join("|");
   let bake = map.bake;
-  const whole = !bake || bake.ground !== ground, settling = !whole && planetGpuMapSettling(map), started = performance.now();
   // Half as sharp while the camera moves: a quarter of the painting, so it is
   // ready while it is still of use. The sharp one follows when it stops.
   // Six faces of 2048 are 134 MB with their smaller copies: a lean page, which
   // is short of memory as a rule, goes over to the squares at half of that size.
-  const most = typeof leanEffects === "function" && leanEffects() ? Math.min(map.maxCube, 1024) : map.maxCube;
-  const sharp = planetGpuMapFaceSize(frame.radius), faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
+  const most = !map.soft && typeof leanEffects === "function" && leanEffects() ? Math.min(map.maxCube, 1024) : map.maxCube;
+  const sharp = map.soft ? planetSoftFaceSize(frame.radius) : planetGpuMapFaceSize(frame.radius), far = sharp > most, started = performance.now();
+  // "Watch as": the ground there is stands in while the other view's is painted
+  // beside it, so that the click is answered at once. The fills are the new
+  // view's from the first frame; the lines on them follow in the next few. Not
+  // between two people at one screen, who may not see each other's lines.
+  const drawn = bake ? frame.radius / bake.radius : 0, begun = far ? map.closeAhead : map.ahead;
+  const standsIn = Boolean(bake) && bake.ground !== ground && bake.world === world && drawn <= PLANET_GPU_MAP_MOVING_STRETCH &&
+    drawn * PLANET_GPU_MAP_MOVING_SHRINK >= 1 && (viewChanging || begun?.ground === ground);
+  // A cut to another view is no zoom: its ground is made once, and sharp.
+  const whole = !bake || bake.ground !== ground && !standsIn;
+  const settling = !whole && planetGpuMapSettling(map) && !(standsIn && map.cameraMovedAt < started), faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
   // Sharper than six faces can be: the squares on the stage, by themselves.
   // Until they are painted the faces there are serve, stretched.
-  const far = sharp > most;
-  map.closeOn = far && planetGpuClose(gl, map, frame, {ground, signature}, whole || frame.radius / bake.radius > PLANET_GPU_MAP_MOVING_STRETCH);
+  // Those of a view just cut to are finished for the next turn's frame.
+  const bare = whole || drawn > PLANET_GPU_MAP_MOVING_STRETCH || standsIn && begun?.ground === ground && begun.turn !== state.turn;
+  if (map.soft && far && !settling) return "zoomed past the bake";
+  map.closeOn = far && !map.soft && (planetGpuClose(gl, map, frame, {ground, signature, cut:standsIn}, bare) ||
+    standsIn && !map.closeAhead && planetGpuClose(gl, map, frame, {ground, signature}, true));
   if (map.closeOn) { planetGpuMapDropAhead(gl, map); return ""; }
+  if (far && standsIn && map.closeAhead) return "";
   if (!far) planetGpuCloseIdle(gl, map);
-  if (far && whole) return "zoomed past the bake";
+  if (far && (whole || standsIn)) return "zoomed past the bake";
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   const canvasContext = cx; let painted = 0;
   try {
-    if (!whole) {
+    if (standsIn) {
+      if (!planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, settling)) { gpuNeedsSettledPaint = true; return ""; }
+      bake = map.bake;
+    } else if (!whole) {
       const drift = frame.radius / bake.radius;
       const renew = far && !settling ? false : bake.signature !== signature || (settling
         ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1) && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
         : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
       if (renew) {
-        if (planetGpuMapBakeAhead(gl, map, frame, {ground, signature, radius:frame.radius, faceSize}, settling)) bake = map.bake;
+        if (planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, settling)) bake = map.bake;
         else gpuNeedsSettledPaint = true;
       } else if (!settling) planetGpuMapDropAhead(gl, map);
       // A still globe gets no more frames by itself: ask for the sharp one.
@@ -4528,7 +4557,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
       if (stretch > PLANET_GPU_MAP_MOVING_STRETCH || stretch * PLANET_GPU_MAP_MOVING_SHRINK < 1) return "zooming";
     } else {
       planetGpuMapDropAhead(gl, map);
-      bake = map.bake = {ground, signature, radius:frame.radius, faceSize, madeAt:started, pending:new Set()};
+      bake = map.bake = {world, ground, signature, radius:frame.radius, faceSize, madeAt:started, pending:new Set()};
     }
     const waiting = whole ? [] : [...bake.pending].filter(square => planetGpuMapSquareShows(square, frame));
     const sameState = !whole && planetGpuMapIsCurrent(bake, frame) && !planetGpuMapOwedDue(map, bake, frame);
@@ -4549,6 +4578,347 @@ function planetGpuMapBakeLines(gl, map, frame) {
     const spent = performance.now() - started; PLANET_GPU_MAP_STATS.bakeMs += spent; PLANET_GPU_MAP_STATS.lineMs += spent;
   }
   return "";
+}
+// ---- Without a graphics processor the globe's ground is looked up ---------
+//
+// A browser with no graphics acceleration (a virtual machine, a remote
+// desktop, a driver it refuses) drew the globe on the canvas, some 1,700 tiles
+// filled, washed and stroked again on every frame that turned them, all of it
+// on the page's own thread. Nothing of that is new from one frame to the next
+// but where it stands, which is what the graphics path above is made of, and
+// all it asks of a graphics processor is to keep squares of painted ground and
+// to look them up. So here is one that does: `planetSoftGl` keeps the squares
+// in memory, handed over by the same calls, and `planetSoftDraw` does for each
+// pixel of the globe what the ground's shaders do
+// (docs/VIEWER_SMOOTHNESS.md, "Without a graphics processor").
+//
+// What the canvas costs goes by tiles, and this by pixels. So a view with fewer
+// than PLANET_SOFT_TILES known tiles on it is the canvas's still (one people's
+// view, most of it bare parchment), and so is one closer than the largest face
+// serves, PLANET_SOFT_STRETCH times what that is sharpest for.
+const PLANET_SOFT_TILES = 1000;
+const PLANET_SOFT_FACE_MAX = 1536, PLANET_SOFT_STRETCH = 1.4, PLANET_SOFT_MINI_FACE = 256, PLANET_SOFT_NOBODY = 65535, PLANET_SOFT_STEPS = 4096;
+function planetSoftFaceSize(radius) {
+  const size = planetGpuMapFaceSize(radius);
+  return size > PLANET_SOFT_FACE_MAX && radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY <= PLANET_SOFT_FACE_MAX * PLANET_SOFT_STRETCH ? PLANET_SOFT_FACE_MAX : size;
+}
+// Whether so few known tiles face the viewer that the canvas is the quicker. A
+// tenth more than that hands them to the pixels, which then keep them until
+// they are fewer: a globe that turns on the line does not change hands.
+function planetSoftFewTiles(map, {basis:{out}, sheet}) {
+  const behind = sheet ?? -.03, enough = PLANET_SOFT_TILES * (map.soft.drawn ? 1 : 1.1); let known = 0;
+  for (let cell = 0; cell < map.cells.length && known < enough; cell++) if (dot3(map.cells[cell].center, out) > behind && TMAP.get(map.cellKeys[cell])) known++;
+  return !(map.soft.drawn = known >= enough);
+}
+function planetSoftGl() {
+  const bound = {}, skip = {x:0, y:0}, none = () => {};
+  const made = (width, height) => ({width, height, inks:[0, 1, 2].map(level => new Uint32Array((width >> level) * (height >> level)))});
+  // A canvas's pixels, their colour multiplied by how opaque they are.
+  const put = (to, x, y, width, height, canvas) => {
+    const from = new Uint32Array(canvas.getContext("2d").getImageData(skip.x, skip.y, width, height).data.buffer), [ink] = to.inks;
+    for (let row = 0, at = 0; row < height; row++) {
+      let into = (y + row) * to.width + x;
+      for (const end = at + width; at < end; at++, into++) {
+        const c = from[at], a = c >>> 24;
+        ink[into] = a === 255 ? c : !a ? 0
+          : (a << 24 | Math.round((c >>> 16 & 255) * a / 255) << 16 | Math.round((c >>> 8 & 255) * a / 255) << 8 | Math.round((c & 255) * a / 255)) >>> 0;
+      }
+    }
+    // And the same at half and at a quarter of the size, for the globe's edge.
+    for (let level = 1; level < 3; level++) {
+      const fine = to.inks[level - 1], small = to.inks[level], wide = to.width >> level - 1, less = to.width >> level;
+      const right = Math.min(less, x + width - 1 + (1 << level) >> level), bottom = Math.min(to.height >> level, y + height - 1 + (1 << level) >> level);
+      for (let row = y >> level; row < bottom; row++)
+        for (let column = x >> level; column < right; column++) {
+          const at = 2 * (row * wide + column), a = fine[at], b = fine[at + 1], c = fine[at + wide], d = fine[at + wide + 1];
+          small[row * less + column] = (((a >>> 8 & 0xff00ff) + (b >>> 8 & 0xff00ff) + (c >>> 8 & 0xff00ff) + (d >>> 8 & 0xff00ff) >>> 2 & 0xff00ff) << 8 |
+            (a & 0xff00ff) + (b & 0xff00ff) + (c & 0xff00ff) + (d & 0xff00ff) >>> 2 & 0xff00ff) >>> 0;
+        }
+    }
+  };
+  const gl = {
+    TEXTURE_2D:1, TEXTURE_CUBE_MAP:2, ARRAY_BUFFER:3, UNPACK_SKIP_PIXELS:4, UNPACK_SKIP_ROWS:5, TEXTURE_CUBE_MAP_POSITIVE_X:16,
+    createTexture:() => ({faces:[]}), deleteTexture:texture => { if (texture) texture.faces = []; },
+    bindTexture(target, texture) { bound[target] = texture; },
+    pixelStorei(name, value) { if (name === gl.UNPACK_SKIP_PIXELS) skip.x = value; else if (name === gl.UNPACK_SKIP_ROWS) skip.y = value; },
+    texImage2D(target, level, format, ...rest) {
+      const canvas = rest.length === 3 ? rest[2] : null, width = canvas ? canvas.width : rest[0], height = canvas ? canvas.height : rest[1];
+      const face = made(width, height);
+      if (canvas) put(face, 0, 0, width, height, canvas);
+      if (target < 16) bound[target].faces[0] = face; else bound[gl.TEXTURE_CUBE_MAP].faces[target - 16] = face;
+    },
+    texSubImage2D(target, level, x, y, ...rest) {
+      const canvas = rest.at(-1), sized = rest.length === 5, face = target < 16 ? bound[target].faces[0] : bound[gl.TEXTURE_CUBE_MAP].faces[target - 16];
+      put(face, x, y, sized ? rest[0] : canvas.width, sized ? rest[1] : canvas.height, canvas);
+    },
+    createBuffer:() => ({data:null}), bindBuffer(target, buffer) { bound[target] = buffer; }, bufferData(target, data) { bound[target].data = data; },
+    bufferSubData:none, texParameteri:none, texParameterf:none, generateMipmap:none, getExtension:() => null,
+  };
+  return gl;
+}
+function planetSoftGpu() {
+  const gl = planetSoftGl(), lines = planetGpuMapTexture(gl, gl.TEXTURE_CUBE_MAP), marks = planetGpuMapTexture(gl, gl.TEXTURE_2D);
+  for (let face = 0; face < 6; face++) gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  return {soft:true, canvas:null, gl, width:0, height:0, maxWidth:Infinity, maxHeight:Infinity, lost:false, overlay:null,
+          map:planetGpuMapHolds({soft:{ids:[], size:0, planet:null, stage:null}, lines, marks, staticBuffer:gl.createBuffer(), dynamicBuffer:gl.createBuffer(),
+                                 maxTexture:2048, maxCube:PLANET_SOFT_FACE_MAX, maxClose:0})};
+}
+const PLANET_SOFT_NO_IDS = new Uint16Array(0);
+// Which tile each texel of a face is, filled a row at a time from the outlines
+// the ink is painted along.
+function planetSoftFaceIds(map, bake, face) {
+  const size = bake.faceSize, ids = new Uint16Array(size * size).fill(PLANET_SOFT_NOBODY), k = 2 * size / (Math.PI * bake.radius);
+  for (const {index, points, box} of planetGpuMapFaceGeometry(map, bake, face).entries) {
+    const first = Math.max(0, Math.ceil(box[1] * k + size / 2 - .5)), last = Math.min(size - 1, Math.ceil(box[3] * k + size / 2 - .5) - 1);
+    for (let row = first; row <= last; row++) {
+      const y = (row + .5 - size / 2) / k;
+      let from = Infinity, to = -Infinity;
+      for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        const a = points[j], b = points[i];
+        if ((a.y <= y) === (b.y <= y)) continue;
+        const x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+        if (x < from) from = x; if (x > to) to = x;
+      }
+      if (!(from <= to)) continue;
+      const x0 = Math.max(0, Math.ceil(from * k + size / 2 - .5)), x1 = Math.min(size, Math.ceil(to * k + size / 2 - .5));
+      if (x1 > x0) ids.fill(index, row * size + x0, row * size + x1);
+    }
+  }
+  return ids;
+}
+// The texel a coordinate of a face is in, in sixteenths: 4/pi of its arctangent,
+// looked up.
+function planetSoftColumn(size) {
+  return Uint16Array.from({length:2 * PLANET_SOFT_STEPS + 2}, (_, step) =>
+    16 * Math.max(0, Math.min(size - 1.05, (Math.atan((step + .5) / PLANET_SOFT_STEPS - 1) * 4 / Math.PI + 1) * size / 2 - .5)));
+}
+// Where the globe's pixels are, and how far each stands toward the viewer: the
+// same for as long as the globe turns in one place. On a chart a pixel's
+// distance from the middle is an angle.
+function planetSoftStage(gpu, frame) {
+  const held = gpu.map.soft.stage, {width, height} = gpu, chart = frame.sheet != null;
+  if (held && held.width === width && held.height === height && held.dpr === DPR && held.radius === frame.radius &&
+      held.centerX === frame.centerX && held.centerY === frame.centerY && held.sheet === frame.sheet) return held;
+  const R = frame.radius * DPR, X = frame.centerX * DPR, Y = frame.centerY * DPR;
+  const reach = chart ? Math.acos(Math.max(-1, frame.sheet)) * R : R + .5;
+  const top = Math.max(0, Math.floor(Y - reach)), bottom = Math.min(height, Math.ceil(Y + reach)), rows = Math.max(0, bottom - top);
+  const from = new Int32Array(rows), to = new Int32Array(rows), start = new Int32Array(rows + 1);
+  for (let row = 0; row < rows; row++) {
+    const v = top + row + .5 - Y, half = Math.sqrt(Math.max(0, reach * reach - v * v));
+    from[row] = Math.min(width, Math.max(0, Math.ceil(X - half - .5))); to[row] = Math.max(from[row], Math.min(width, Math.ceil(X + half - .5)));
+    start[row + 1] = start[row] + to[row] - from[row];
+  }
+  const count = start[rows], toward = new Float32Array(count), spread = chart ? new Float32Array(count) : null, rim = [];
+  for (let row = 0, at = 0; row < rows; row++) {
+    const v = (top + row + .5 - Y) / R;
+    for (let x = from[row]; x < to[row]; x++, at++) {
+      const h = (x + .5 - X) / R, away = h * h + v * v;
+      if (chart) { const angle = Math.sqrt(away); toward[at] = Math.cos(angle); spread[at] = angle > 1e-5 ? Math.sin(angle) / angle : 1; continue; }
+      toward[at] = away < 1 ? Math.sqrt(1 - away) : 0;
+      if (away > (1 - .5 / R) ** 2) rim.push((top + row) * width + x, Math.round(256 * Math.max(0, Math.min(1, R - Math.sqrt(away) * R + .5))));
+    }
+  }
+  let left = width, right = 0;
+  for (let row = 0; row < rows; row++) if (to[row] > from[row]) { left = Math.min(left, from[row]); right = Math.max(right, to[row]); }
+  const image = held && held.width === width && held.height === height ? held.image : new ImageData(width, height);
+  return gpu.map.soft.stage = {width, height, dpr:DPR, radius:frame.radius, centerX:frame.centerX, centerY:frame.centerY, sheet:frame.sheet, R, X, Y,
+    top, rows, from, to, start, toward, spread, rim, left, right, image, out:new Uint32Array(image.data.buffer), ocean:null, fresh:true};
+}
+// The bare sphere under tiles nobody has seen: the canvas's own gradient, one
+// look for every four pixels each way.
+function planetSoftOcean(stage, frame) {
+  if (stage.ocean?.spectator === frame.spectator) return stage.ocean.ink;
+  const canvas = document.createElement("canvas"), g = canvas.getContext("2d", {willReadFrequently:true});
+  const wide = Math.max(1, stage.right - stage.left + 3 >> 2), tall = Math.max(1, stage.rows + 3 >> 2);
+  const r = frame.sheet != null ? planetStageReach(frame.centerX, frame.centerY) * DPR : stage.R, x = stage.X - stage.left, y = stage.Y - stage.top;
+  canvas.width = wide; canvas.height = tall; g.scale(.25, .25);
+  const wash = g.createRadialGradient(x - r * .32, y - r * .36, r * .05, x, y, r);
+  (frame.spectator ? ["#46679f", "#14315e", "#091a3a", "#020714"] : PARCH_SPHERE).forEach((stop, index) => wash.addColorStop([0, .52, .88, 1][index], stop));
+  g.fillStyle = wash; g.fillRect(0, 0, 4 * wide, 4 * tall);
+  return (stage.ocean = {spectator:frame.spectator, ink:new Uint32Array(g.getImageData(0, 0, wide, tall).data.buffer)}).ink;
+}
+// What the vertex shader works out for a tile: its colour as it is lit, the
+// tint a lens lays over it, and where in the sheet its mark is from.
+function planetSoftCells(map, frame, marks) {
+  const count = map.cells.length, soft = map.soft;
+  if (soft.colour?.length !== count) Object.assign(soft, {colour:new Uint32Array(count), kind:new Uint8Array(count), tint:new Uint32Array(count), tinted:new Int32Array(count),
+    markX:new Float32Array(count), markY:new Float32Array(count), markStep:new Float32Array(count), slotX:new Int32Array(count), slotY:new Int32Array(count)});
+  const {colour, kind, tint, tinted, markX, markY, markStep, slotX, slotY} = soft, at = map.staticBuffer.data, ground = map.instances.data;
+  const {basis:{out, right, up}, radius, centerX, centerY} = frame, chart = frame.sheet != null, behind = frame.sheet ?? -.03;
+  const slot = marks ? marks.slot : 0, texels = marks ? slot / (2 * PLANET_GPU_MAP_MARK_HALF) : 0, ringX = new Float64Array(6), ringY = new Float64Array(6);
+  const reachX = MAPW + 80, reachY = MAPH + 80, byte = value => value >= 1 ? 255 : value * 255 + .5 | 0;
+  for (let cell = 0; cell < count; cell++) {
+    const s = cell * 21, d = cell * 8, x = at[s], y = at[s + 1], z = at[s + 2], facing = x * out[0] + y * out[1] + z * out[2];
+    kind[cell] = 0;
+    if (ground[d + 3] < -.5 || facing <= behind) { colour[cell] = 0; continue; }
+    const light = ground[d + 3] > .5 ? chart ? 1 : .70 + .34 * Math.max(0, facing) : .30;
+    colour[cell] = (255 << 24 | byte(ground[d + 2] * light) << 16 | byte(ground[d + 1] * light) << 8 | byte(ground[d] * light)) >>> 0;
+    const lens = ground[d + 7];
+    if (lens > 0) {
+      const rgb = ground[d + 6];
+      tint[cell] = (255 << 24 | (rgb & 255) << 16 | (rgb >>> 8 & 255) << 8 | rgb >>> 16 & 255) >>> 0; tinted[cell] = Math.round(lens * 256); kind[cell] = 2;
+    }
+    if (!slot || ground[d + 4] < 0) continue;
+    const across = x * right[0] + y * right[1] + z * right[2], along = -(x * up[0] + y * up[1] + z * up[2]), stretch = planetGpuSpread(chart, across, along, facing);
+    const px = across * stretch, py = along * stretch, screenX = centerX + px * radius, screenY = centerY + py * radius;
+    if (screenX < -80 || screenY < -80 || screenX > reachX || screenY > reachY) continue;
+    for (let k = 0; k < 6; k++) {
+      const c = s + 3 + 3 * k, a = at[c], b = at[c + 1], e = at[c + 2], f = a * out[0] + b * out[1] + e * out[2];
+      let qx = a * right[0] + b * right[1] + e * right[2], qy = -(a * up[0] + b * up[1] + e * up[2]);
+      const grow = chart ? planetGpuSpread(true, qx, qy, f) : f < 0 ? 1 / Math.max(1e-9, Math.hypot(qx, qy)) : 1;
+      ringX[k] = qx * grow; ringY[k] = qy * grow;
+    }
+    let inradius = Infinity;
+    for (let k = 0; k < 6; k++) {
+      const next = (k + 1) % 6, ex = ringX[next] - ringX[k], ey = ringY[next] - ringY[k], span = Math.sqrt(ex * ex + ey * ey);
+      if (span * radius >= 1e-6) inradius = Math.min(inradius, Math.abs((ringX[k] - px) * ey - (ringY[k] - py) * ex) / span);
+    }
+    inradius *= radius;
+    if (!(inradius >= 2 && inradius < 1e8)) continue;
+    const step = texels * PLANET_STRATEGIC_INRADIUS / inradius;
+    slotX[cell] = ground[d + 4]; slotY[cell] = ground[d + 5]; markStep[cell] = step / DPR;
+    markX[cell] = .5 * slot + (.5 / DPR - screenX) * step - .5; markY[cell] = .5 * slot + (.5 / DPR - screenY) * step - .5;
+    kind[cell] |= ground[d + 3] > .5 ? 1 : 5;
+  }
+}
+// The fragment shader, a pixel at a time. Colours are multiplied two channels
+// at a time, in 256ths.
+function planetSoftFill(stage, ocean, basis, size, faces, ids, soft, slot, sheet) {
+  const {width, top, rows, from, to, toward, spread, out, R, X, Y, left, right} = stage, oceans = right - left + 3 >> 2, {colour, kind, tint, tinted, markX, markY, markStep, slotX, slotY} = soft;
+  const [ox, oy, oz] = basis.out, [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, steps = PLANET_SOFT_STEPS;
+  const column = soft.column, inks = [0, 1, 2].map(level => faces.map(face => face.inks[level])), slots = [0, 1, 2].map(level => (slot >> level) - 2);
+  let at = 0;
+  for (let row = 0; row < rows; row++) {
+    const y = top + row, v = (Y - y - .5) / R;
+    for (let x = from[row], end = to[row], pixel = y * width + x; x < end; x++, at++, pixel++) {
+      const k = spread === null ? 1 : spread[at], h = (x + .5 - X) / R * k, w = v * k, z = toward[at];
+      const dx = ox * z + rx * h + ux * w, dy = oy * z + ry * h + uy * w, dz = oz * z + rz * h + uz * w;
+      const ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, az = dz < 0 ? -dz : dz;
+      let face = 0, s = 0, t = 0, major = 0;                // planetGpuMapFaceCoords
+      if (ax >= ay && ax >= az) { major = ax; t = -dy; if (dx > 0) s = -dz; else { face = 1; s = dz; } }
+      else if (ay >= az) { major = ay; s = dx; if (dy > 0) { face = 2; t = dz; } else { face = 3; t = -dz; } }
+      else { major = az; t = -dy; if (dz > 0) { face = 4; s = dx; } else { face = 5; s = -dx; } }
+      const scale = steps / major, a = column[s * scale + steps | 0], b = column[t * scale + steps | 0];
+      const cell = ids[face][(b + 8 >> 4) * size + (a + 8 >> 4)];
+      let c = colour[cell] | 0;                             // 0 for no tile, too
+      if (c === 0) { out[pixel] = ocean[(row >> 2) * oceans + (x - left >> 2)]; continue; }
+      // Toward the edge a pixel covers several texels: there it looks at fewer, larger ones.
+      let level = 0, line = size, p = a, q = b;
+      if (spread === null && z < .55) {
+        level = z < .27 ? 2 : 1; line = size >> level;
+        const last = (line << 4) - 17;
+        p = (a + 8 >> level) - 8; q = (b + 8 >> level) - 8;
+        p = p < 0 ? 0 : p > last ? last : p; q = q < 0 ? 0 : q > last ? last : q;
+      }
+      const ink = inks[level][face], first = (q >> 4) * line + (p >> 4), c0 = ink[first], c1 = ink[first + 1], c2 = ink[first + line], c3 = ink[first + line + 1];
+      if ((c0 | c1 | c2 | c3) !== 0) {
+        const fa = p & 15, fb = q & 15, w3 = fa * fb, w1 = (fa << 4) - w3, w2 = (fb << 4) - w3, w0 = 256 - w1 - w2 - w3;
+        const rb = (Math.imul(c0 & 0xff00ff, w0) + Math.imul(c1 & 0xff00ff, w1) + Math.imul(c2 & 0xff00ff, w2) + Math.imul(c3 & 0xff00ff, w3) | 0) >>> 8 & 0xff00ff;
+        const ga = (Math.imul(c0 >>> 8 & 0xff00ff, w0) + Math.imul(c1 >>> 8 & 0xff00ff, w1) + Math.imul(c2 >>> 8 & 0xff00ff, w2) + Math.imul(c3 >>> 8 & 0xff00ff, w3) | 0) >>> 8 & 0xff00ff;
+        const alpha = ga >>> 16, rest = 256 - alpha - (alpha >>> 7);
+        c = -16777216 | (Math.imul(c & 0xff00ff, rest) >>> 8 & 0xff00ff) + rb | (Math.imul(c >>> 8 & 255, rest) >>> 8) + (ga & 255) << 8;
+      }
+      const what = kind[cell];
+      if (what !== 0) {
+        if ((what & 1) !== 0) {
+          const step = markStep[cell], size = step < 1.8 ? 0 : step < 3.6 ? 1 : 2, small = 1 / (1 << size), most = slots[size], marks = sheet.inks[size], wide = sheet.width >> size;
+          const u = (x * step + markX[cell] + .5) * small - .5, q = (y * step + markY[cell] + .5) * small - .5;
+          if (u >= .5 && q >= .5 && u <= most && q <= most) {
+            const iu = u | 0, iq = q | 0, place = ((slotY[cell] >> size) + iq) * wide + (slotX[cell] >> size) + iu, m0 = marks[place], m1 = marks[place + 1], m2 = marks[place + wide], m3 = marks[place + wide + 1];
+            if ((m0 | m1 | m2 | m3) !== 0) {
+              const fa = (u - iu) * 16 | 0, fb = (q - iq) * 16 | 0, w3 = fa * fb, w1 = (fa << 4) - w3, w2 = (fb << 4) - w3, w0 = 256 - w1 - w2 - w3;
+              let rb = (Math.imul(m0 & 0xff00ff, w0) + Math.imul(m1 & 0xff00ff, w1) + Math.imul(m2 & 0xff00ff, w2) + Math.imul(m3 & 0xff00ff, w3) | 0) >>> 8 & 0xff00ff;
+              let ga = (Math.imul(m0 >>> 8 & 0xff00ff, w0) + Math.imul(m1 >>> 8 & 0xff00ff, w1) + Math.imul(m2 >>> 8 & 0xff00ff, w2) + Math.imul(m3 >>> 8 & 0xff00ff, w3) | 0) >>> 8 & 0xff00ff;
+              if ((what & 4) !== 0) { rb = Math.imul(rb, 133) >>> 8 & 0xff00ff; ga = Math.imul(ga, 133) >>> 8 & 0xff00ff; }   // .52: out of sight
+              const alpha = ga >>> 16, rest = 256 - alpha - (alpha >>> 7);
+              c = -16777216 | (Math.imul(c & 0xff00ff, rest) >>> 8 & 0xff00ff) + rb | (Math.imul(c >>> 8 & 255, rest) >>> 8) + (ga & 255) << 8;
+            }
+          }
+        }
+        if ((what & 2) !== 0) {
+          const over = tint[cell], more = tinted[cell], rest = 256 - more;
+          c = -16777216 | (Math.imul(c & 0xff00ff, rest) + Math.imul(over & 0xff00ff, more) | 0) >>> 8 & 0xff00ff | (Math.imul(c >>> 8 & 255, rest) + Math.imul(over >>> 8 & 255, more) >>> 8) << 8;
+        }
+      }
+      out[pixel] = c;
+    }
+  }
+}
+function planetSoftDraw(gpu, frame) {
+  const {map} = gpu, {soft, bake} = map, size = bake.faceSize, stage = planetSoftStage(gpu, frame);
+  if (soft.size !== size || soft.planet !== map.planet) {
+    Object.assign(soft, {size, planet:map.planet, ids:[], column:planetSoftColumn(size)});
+  }
+  for (const square of planetGpuMapSquares(size))
+    if (!soft.ids[square.face] && planetGpuMapSquareShows(square, frame)) soft.ids[square.face] = planetSoftFaceIds(map, bake, square.face);
+  const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null, ids = [0, 1, 2, 3, 4, 5].map(face => soft.ids[face] || PLANET_SOFT_NO_IDS);
+  planetSoftCells(map, frame, marks);
+  if (stage.fresh) stage.out.fill(0xff000000);
+  planetSoftFill(stage, planetSoftOcean(stage, frame), frame.basis, size, map.lines.faces, ids, soft, marks ? marks.slot : 0, map.marks.faces[0]);
+  // The globe's edge fades into the black behind it over a pixel.
+  const {out, rim} = stage;
+  for (let at = 0; at < rim.length; at += 2) {
+    const c = out[rim[at]], part = rim[at + 1];
+    out[rim[at]] = -16777216 | Math.imul(c & 0xff00ff, part) >>> 8 & 0xff00ff | (Math.imul(c >>> 8 & 255, part) >>> 8) << 8;
+  }
+  soft.image = stage.image;
+  stage.fresh = false;
+}
+function planetSoftInk(hex) { const [red, green, blue] = rgbOf(hex); return (255 << 24 | blue << 16 | green << 8 | red) >>> 0; }
+// The minimap's ground, from the same squares: every tile of the world is on
+// it, a few pixels each, so a pixel is the middle of two looks, a quarter in
+// from two of its corners.
+function planetSoftMini(projection, index, spectator) {
+  const map = PLANET_GPU?.soft && PLANET_GPU.map, soft = map?.soft;
+  if (!soft || map.planet !== PLANET) return null;
+  const width = Math.round(projection.width * DPR), height = Math.round(projection.height * DPR), globe = projection.kind === "globe", looks = DPR > 1.5 ? 1 : 2, aside = looks > 1 ? [.25, .75] : [.5];
+  const bare = globe ? planetSoftInk(spectator ? "#12305c" : PARCH) : planetSoftInk("#07110f");
+  let held = soft.mini;
+  if (held?.kind !== projection.kind || held.width !== width || held.height !== height || held.dpr !== DPR) {
+    const count = width * height * looks, across = new Float32Array(count), along = new Float32Array(count), toward = new Float32Array(count).fill(-2);
+    for (let y = 0, at = 0; y < height; y++) for (let x = 0; x < width; x++) for (let look = 0; look < looks; look++, at++) {
+      const h = ((x + aside[look]) / DPR - projection.centerX) / projection.half, v = (projection.centerY - (y + aside[looks - 1 - look]) / DPR) / projection.half;
+      const away = Math.hypot(h, v), angle = away * AZIMUTHAL_MINI_SQUARE_HALF;
+      if (globe ? away >= 1 : Math.abs(h) > 1 || Math.abs(v) > 1 || angle >= Math.PI) continue;
+      const k = globe ? 1 : angle > 1e-6 ? Math.sin(angle) / away : AZIMUTHAL_MINI_SQUARE_HALF;
+      across[at] = h * k; along[at] = v * k; toward[at] = globe ? Math.sqrt(1 - away * away) : Math.cos(angle);
+    }
+    const image = new ImageData(width, height);
+    held = soft.mini = {kind:projection.kind, width, height, dpr:DPR, across, along, toward, image, out:new Uint32Array(image.data.buffer), colour:null, looks};
+  }
+  if (held.colour?.length !== index.entries.length) held.colour = new Uint32Array(index.entries.length);
+  index.entries.forEach(({color}, cell) => {
+    held.colour[cell] = color ? (255 << 24 | (color[2] + .5 | 0) << 16 | (color[1] + .5 | 0) << 8 | color[0] + .5 | 0) >>> 0 : bare;
+  });
+  if (held.planet !== PLANET) {
+    const rough = {radius:1, faceSize:PLANET_SOFT_MINI_FACE};
+    Object.assign(held, {planet:PLANET, ids:[0, 1, 2, 3, 4, 5].map(face => planetSoftFaceIds(map, rough, face)), column:planetSoftColumn(rough.faceSize)});
+  }
+  planetSoftMiniFill(held, projection.basis, PLANET_SOFT_MINI_FACE, bare);
+  return held.image;
+}
+function planetSoftMiniFill({across, along, toward, out, colour, looks, ids, column}, basis, size, bare) {
+  const [ox, oy, oz] = basis.out, [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, steps = PLANET_SOFT_STEPS, ground = 0xff0f1107;
+  for (let pixel = 0, at = 0; pixel < out.length; pixel++) {
+    let red = 0, green = 0, blue = 0;
+    for (let look = 0; look < looks; look++, at++) {
+      const z = toward[at], h = across[at], w = along[at];
+      let c = ground;
+      if (z >= -1) {
+        const dx = ox * z + rx * h + ux * w, dy = oy * z + ry * h + uy * w, dz = oz * z + rz * h + uz * w;
+        const ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, az = dz < 0 ? -dz : dz;
+        let face = 0, s = 0, t = 0, major = 0;
+        if (ax >= ay && ax >= az) { major = ax; t = -dy; if (dx > 0) s = -dz; else { face = 1; s = dz; } }
+        else if (ay >= az) { major = ay; s = dx; if (dy > 0) { face = 2; t = dz; } else { face = 3; t = -dz; } }
+        else { major = az; t = -dy; if (dz > 0) { face = 4; s = dx; } else { face = 5; s = -dx; } }
+        const scale = steps / major, cell = ids[face][(column[t * scale + steps | 0] + 8 >> 4) * size + (column[s * scale + steps | 0] + 8 >> 4)];
+        c = cell === 65535 ? bare : colour[cell];
+      }
+      red += c & 255; green += c >>> 8 & 255; blue += c >>> 16 & 255;
+    }
+    out[pixel] = -16777216 | (blue / looks | 0) << 16 | (green / looks | 0) << 8 | (red / looks | 0);
+  }
 }
 // ---- Zoomed in, only the squares on the stage are kept --------------------
 //
@@ -4577,16 +4947,47 @@ function planetGpuClosePoints(square) {
   }
   return points;
 }
+// ---- The chart -------------------------------------------------------------
+//
+// "Swap maps" lays the same ground out as a sheet: the angle from its middle
+// becomes a length (`planetProject`). The graphics processor does that a corner
+// at a time, and here it is for the squares and marks that are looked for on
+// the stage. `frame.sheet` is null on a globe, and on a chart the cosine past
+// which nothing is laid. A line painted for the middle of the sheet is drawn
+// out sideways towards its rim, by an angle over its sine: where the stage goes
+// far enough round for that to show, the canvas inks the chart as it did.
+const PLANET_GPU_SHEET_REACH = 2.5;
+// The cosine past which nothing is drawn: the horizon, or a chart's far corner.
+function planetEdge(camera, scale, centerX, centerY) {
+  return camera.chart ? planetChartHorizon(camera, scale, planetStageReach(centerX, centerY)) : -.03;
+}
+function planetGpuSpread(chart, x, y, out) {
+  if (!chart) return 1;
+  const away = Math.hypot(x, y);
+  return away > 1e-9 ? Math.atan2(away, out) / away : 1;
+}
+// The furthest anything on the stage is drawn out.
+function planetGpuSheetStretch(frame) {
+  return frame.sheet == null ? 1 : Math.acos(frame.sheet) / Math.max(.1, Math.sqrt(1 - frame.sheet * frame.sheet));
+}
+// The paper of a chart seen by one empire shows between its tiles and is the
+// canvas's own, so that one stays there too.
+function planetGpuSheetDeclines(camera) {
+  return Number.isInteger(state.view_player) || !mapProjectionsSwapped() ||
+    planetStageReach(...planetStageCenter()) > camera.radius * cam.scale * PLANET_GPU_SHEET_REACH;
+}
 // Whether a square is on the stage, or within `margin` pixels of it.
 function planetGpuCloseShows(square, frame, margin = 0) {
   const {right, up, out} = frame.basis;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, front = -1;
   for (const p of planetGpuClosePoints(square)) {
-    const x = p[0] * right[0] + p[1] * right[1] + p[2] * right[2], y = p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
-    front = Math.max(front, p[0] * out[0] + p[1] * out[1] + p[2] * out[2]);
+    let x = p[0] * right[0] + p[1] * right[1] + p[2] * right[2], y = p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
+    const toward = p[0] * out[0] + p[1] * out[1] + p[2] * out[2];
+    front = Math.max(front, toward);
+    const spread = planetGpuSpread(frame.sheet != null, x, y, toward); x *= spread; y *= spread;
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
   }
-  if (front < -.02) return false;
+  if (front < (frame.sheet ?? -.02)) return false;
   // How far the sphere can bulge past the nine points, and a tile's own bleed.
   const pad = margin + 8 + frame.radius * .32 / (square.n * square.n), {centerX:cX, centerY:cY, radius:R} = frame;
   return cX + x1 * R > -pad && cX + x0 * R < MAPW + pad && cY - y0 * R > -pad && cY - y1 * R < MAPH + pad;
@@ -4696,14 +5097,14 @@ function planetGpuClose(gl, map, frame, want, bare, again = false) {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   try {
     if (fits(close, PLANET_GPU_MAP_REBAKE_DRIFT)) map.closeAhead = planetGpuCloseFree(gl, map.closeAhead);
-    else if (!settling || bare && !serves() || serves() && frame.radius / close.radius > PLANET_GPU_CLOSE_STRETCH) {
+    else if (!settling || want.cut || bare && !serves() || serves() && frame.radius / close.radius > PLANET_GPU_CLOSE_STRETCH) {
       // Another zoom: a sheet of its own, a few squares a frame beside this one.
       // With the camera drawing back and nothing else to show, one for a wider
       // view than this: it will do for the rest of the way, or most of it.
       if (map.closeAhead && !fits(map.closeAhead, settling ? .6 : PLANET_GPU_MAP_REBAKE_DRIFT)) map.closeAhead = planetGpuCloseFree(gl, map.closeAhead);
       const ahead = map.closeAhead ||= planetGpuCloseMake(gl, map, frame, want, settling && bare && !serves() ? frame.radius / 1.5 : frame.radius);
       if (!ahead) return false;
-      const left = planetGpuCloseFill(gl, map, ahead, planetGpuMapSquares(ahead.side * PLANET_GPU_MAP_SQUARE).filter(square => planetGpuCloseShows(square, frame)), frame, serves() ? PLANET_GPU_MAP_AHEAD_MS : bare ? Infinity : 3 * PLANET_GPU_MAP_AHEAD_MS);
+      const left = planetGpuCloseFill(gl, map, ahead, planetGpuMapSquares(ahead.side * PLANET_GPU_MAP_SQUARE).filter(square => planetGpuCloseShows(square, frame)), frame, serves() ? PLANET_GPU_MAP_AHEAD_MS : bare ? Infinity : (want.cut && !viewChanging ? 6 : 3) * PLANET_GPU_MAP_AHEAD_MS);
       if (left) gpuNeedsSettledPaint = true;
       else { planetGpuCloseFree(gl, close); close = map.close = ahead; map.closeAhead = null; PLANET_GPU_MAP_STATS.fullBakes++; }
     }
@@ -4822,12 +5223,12 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
   let ahead = map.marksAhead;
   if (ahead && (ahead.signature !== want.signature || ahead.asked !== want.asked)) { planetGpuMapDropMarksAhead(gl, map); ahead = null; }
   if (!ahead) {
-    ahead = map.marksAhead = {...want, slot:plan.size, atlas:plan.atlas, capacity:plan.capacity, context:map.markContext, stage,
+    ahead = map.marksAhead = {...want, turn:state.turn, slot:plan.size, atlas:plan.atlas, capacity:plan.capacity, context:map.markContext, stage,
       slotOf:new Map(), keyOf:new Map(), looks:new Map(), next:0, serial:(map.marks_?.serial || 0) + 1, fresh:false, texture:planetGpuMapTexture(gl, gl.TEXTURE_2D)};
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ahead.atlas, ahead.atlas, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   }
   // The first marks of a zoom from afar are missed until they are there.
-  const budget = PLANET_GPU_MAP_AHEAD_MS * (map.marks_ && planetGpuMapSettling(map) ? 1 : 3);
+  const settling = planetGpuMapSettling(map), budget = !map.marks_ && !settling && ahead.turn !== state.turn ? Infinity : PLANET_GPU_MAP_AHEAD_MS * (map.marks_ && settling ? 1 : 3);
   const size = ahead.slot, columns = ahead.atlas / size, asked = new Map(wanted.map(item => [item.markKey, item]));
   const left = [...asked.values()].filter(item => !ahead.looks.has(item.markKey));
   gl.bindTexture(gl.TEXTURE_2D, ahead.texture);

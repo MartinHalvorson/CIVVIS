@@ -350,7 +350,7 @@ Still off:
 
 ### `--rival-lanes` and `--rival-no-era-boosts`: rivals that also win on Culture
 
-**Use this field for anything about when or how a rival wins** (2026-12-23):
+**Use this field to test victory timing and rival openings** (2026-12-23).
 
 ```
 gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
@@ -363,7 +363,7 @@ gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
 Live RHAI v5 wins about as often on Culture as on Science. The fields above win
 on Science nine times in ten, for two reasons, and each has its switch:
 
-- **Few chairs try.** One chair in ten plays for Culture (`LIVE_IMMORTAL_LANES`,
+- **Few chairs try.** About one chair in ten draws Culture (`LIVE_IMMORTAL_LANES`,
   fitted before RHAI v5). `--rival-lanes` states the mix. It needs `--rivals
   firaxis-faithful` and refuses a victory the lobby has closed.
 - **The bar is too high.** The engine hands every AI above Prince free Eurekas and
@@ -375,6 +375,21 @@ on Science nine times in ten, for two reasons, and each has its switch:
   them:** they are the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`,
   and the expansions delete both attachments
   (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`). RHAI does not restore them.
+
+**Check the first turn.** The row's `rival_target` records the draw. Compare
+it with `victory_portfolio.trace[0].primary` to see what the chair actually
+played. A Culture draw from `--rival-lanes` now skips the automatic Deity
+switch to Science. The measured player, `own-choice` and fields without
+`--rival-lanes` keep their ordinary decisions. A rival can still change
+course in response to the board.
+
+**Earlier calibration (#8684).** In the 60 fresh games below, 39 Deity
+rivals drew Culture. All 39 opened on Science. On Emperor and Immortal all
+74 Culture draws opened on Culture. Those two difficulties accounted for
+all 20 Culture wins among the 35 Culture or Science finishes with our seat
+alive. On Deity all 20 games ended in Science, six with our seat alive.
+Use the earlier build to reproduce these historical comparisons. Check
+the finish mix by difficulty when using a newer build.
 
 On the same 48 maps the rivals won on Culture 5 times with neither switch, 8
 without the boosts, 13 with the lanes (45:45:10) and 18 with both.
@@ -429,3 +444,54 @@ the day, so check the turns again after a publication moves many of them.
 Neither switch changes a game that does not name it: 6 games on a build of the
 base commit gave the same 36 rows. The standing tournament passes neither, and
 its Prince games grant no era boosts in any case.
+
+#### A second check for the size of Deity rival economies
+
+The field above still gives rivals too few cities after #8813. To check
+whether a conclusion about the economy holds against larger empires, run
+the same maps again with these rival options. Omit `--rival-pace`, lower
+the yield bonus one more level and draw one Culture rival on average.
+
+```
+gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
+  --rival-host-tactics --rival-mod rhai-5 --rival-war-pace 1500 \
+  --rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175 \
+  --rival-rung -2 --rival-no-era-boosts \
+  --rival-lanes culture:20,science:70,own-choice:10
+```
+
+At `601bb87877` I checked the combination on 120 initial maps, then kept
+it fixed for 120 separate maps. Each row below uses 60 of the separate maps
+and compares the field above with this second check. The reference is 35
+Online Deity games against RHAI v5 from December 20–22, 2026.
+
+| Target | Mean rival cities at 100 | Economy error | Rival finish turn | Culture finishes | CPU time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Live, known rivals | 12.46 | — | 158 | 4/11 | — |
+| Science | 6.79 → 9.51 | 23.77% → 7.62% | 146.5 → 154 | 26/38 → 20/38 | +9.9% |
+| Religion | 6.73 → 9.61 | 24.61% → 7.82% | 152 → 151 | 23/39 → 20/36 | +8.9% |
+
+For cities, population, Production, Science and Culture, average living
+rivals within each game, then average games. Economy error is the mean of
+the ten absolute percentage differences from the live means at turns 50 and
+100. The live side had known rivals in 33 and 24 games respectively. The
+simulation sees every living opponent. CPU deltas are geometric means of
+paired ratios on a shared machine.
+
+Finish dates are medians for rival wins while CIVVIS was alive. The
+aggregate date hides early Culture wins. Their medians in the second field
+were 130 and 135.5, versus 148.5 in just four live games. CIVVIS won no
+games in either field here. Use this comparison for economy sensitivity.
+Keep `rhai-5-live` for survival.
+
+To reproduce the separate maps, use 30 games per block, the Continents
+script on a Small map (74 × 46), six players, nine city-states, Online,
+Deity, a 250-turn limit and `--deployment-genome --trace`. Read each
+`--live-genome` from the named run's `summary.json`. Set `--target-mix`
+to the indicated target. Use the `trace` snapshots on the `rival` rows for
+the economy and the single measured `game` row for each result.
+
+| Target | Run | Start seeds | Victories |
+| --- | --- | --- | --- |
+| `science` | `civvis-t12-20261220T151253Z` | 88545000, 88547000 | `domination,science,culture,score` |
+| `religion` | `civvis-t12-20261222T154244Z` | 88546000, 88548000 | `domination,science,culture,religious,score` |

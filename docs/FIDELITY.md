@@ -585,11 +585,36 @@ Government Plaza and every other kind bring an Envoy.
 Two readings are the shipped text's and not yet seen on the host: that spent
 Science carries over, and that a Eureka from a hut, a spy or a Great Scientist
 is worth the whole technology like any other.
+## Six leaders' own district adjacency (2026-12-23)
+
+`MODIFIER_PLAYER_CITIES_*_ADJACENCY` rows on six civilizations' traits, with the
+ordinary rules `ExcludedAdjacencies` takes away from them. We modelled Gaul's
+only, so the other six were sited and paid by the ordinary rules.
+
+| Civilization | Districts | Pays | In place of |
+|---|---|---|---|
+| Japan | Campus, Holy Site, Commercial Hub, Harbor, Theater Square, Industrial Zone | 1 a district beside it | the ordinary 1/2 |
+| Poland | Holy Site | 1 a district beside it | the ordinary 1/2 |
+| Brazil | Campus, Holy Site, Commercial Hub, Theater Square | 1 a rainforest | the Campus's 1/2 |
+| Netherlands | Campus, Theater Square, Industrial Zone | 2 on a river | |
+| Khmer | Holy Site | 2 on a river | |
+| Indonesia | Campus, Holy Site, Theater Square, Industrial Zone | 1 for two coast tiles | |
+
+Fitted on the live logs, district by district, as what the host paid less what
+the model expected. All 26 of Tokugawa's districts in
+`civvis-t12-20261222T202908Z` fit a whole point in place of the half, and none
+fits a whole point beside it. Every Khmer Holy Site on a river was paid exactly
+2 more (doubled under a card), and no dry one was.
+
+One table, `src/game/city/districts/leader_adjacency.rs`, serves the yields, the
+site calculator and the settling scan. Not modelled: Theodora's Farms and
+Ludwig's Wonders, because a player here is a civilization and not a leader, and
+the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **181 of Gathering Storm's 212 individuals**
-(150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **188 of Gathering Storm's 212 individuals**
+(181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -688,6 +713,45 @@ production modifier again. The Rocketry Eureka can be earned only once.
 `Projects.SpaceRace` covers the four launches and both laser stations.
 Train Astronauts shares their district and earns none of this bonus.
 In a mirrored game the host handles activation after physical recruitment.
+
+### What stays with one city
+
+Some people change the city, or the district, they retire in for good. The
+`keeps` of their `gifts` say what, `City::keepsakes` holds the sum, and each
+reading below adds it.
+
+| Person | Leaves | Where |
+| --- | --- | --- |
+| Nikola Tesla | +2 Production and 3 tiles more reach for each regional building | an Industrial Zone |
+| Joseph Paxton | +1 Amenity and 3 tiles more reach for each regional building | an Entertainment Complex |
+| Jane Drew | 4 Housing, 3 Amenities | a city |
+| John A. Roebling | 2 Housing, 1 Amenity, twice | a city each time |
+| Alvar Aalto, Charles Correa | 1 and 2 Appeal on every tile the city owns | a city |
+| Bi Sheng, Ada Lovelace | one specialty district beyond the population limit | a city |
+| Æthelflæd, Simón Bolívar, Sudirman | 2, 4 and 6 Loyalty a turn | a city |
+| Togo Heihachiro | 6 Loyalty a turn | a city with a Harbor |
+
+Tesla and Roebling had paid 750 and 1,000 Production toward a Wonder, and Togo
+had made an Armada. No shipped row does either.
+
+**Tesla on the host.** He retired in Addis Ababa on turn 146 of
+`civvis-t12-20261222T123730Z-cont1`. On turn 147 every Factory line read 8, not
+6, and three more cities had one. The Coal Power Plant, which has no regional
+yield of its own, paid his 2 to each city in reach that had none. Addis Ababa's
+own went from 2 to 4. Axum's stayed at 3 and Mekele's at 4: a city with a plant
+takes the better of the two, not both. Two other games show the same.
+
+**Paxton and Lovelace on the host.** The turn after Paxton retired on turn 165
+of `civvis-t12-20261222T101856Z`, the five cities his Zoo and Stadium already
+reached had exactly 2 more Amenities from entertainment, and five farther ones
+had 5 or 6 more. Lovelace took Nagara Jayasri's `district_capacity` from 5 to 6
+on turn 146 of `civvis-t12-20261222T183345Z`.
+
+A simulated empire sends them to the city shortest of the gift: the least loyal,
+the one with the least Housing to spare, the one whose district slots are full,
+or the district with the most cities in reach. On a live board the `gp` row's
+tile says which city it was. A resumed game writes a new log, so the board also
+reads the logs of the runs it goes on from, up to the turn it took them up.
 
 ### ⚠ Gathering Storm deletes two individuals and then re-adds them
 
@@ -868,6 +932,47 @@ percentages.
 
 Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
 2 from the third era and 3 from the fifth.
+
+## Leaders' own trade routes (2026-12-23)
+
+`src/game/trade_routes/leader_routes.rs` holds the `TraitModifiers` rows that
+change what a route pays. The city that sends it, the city it reaches and the
+AI choosing a destination read the same rule.
+
+| Who | At home | Abroad |
+| --- | --- | --- |
+| Spain | 3 Gold, 2 Faith, 1 Production; three times that between continents | the same |
+| Persia | 2 Gold, 1 Culture; Nader Shah's captured cities 3 Gold and 2 Faith more | |
+| Ethiopia | | half a Faith for each resource of the origin |
+| Portugal | | half as much again of all six |
+| Cleopatra | | 4 Gold; a foreign route to her pays her 2 Gold and its sender 2 Food |
+| Poundmaker | a Food, and a Gold for the destination, for each Camp and Pasture there | the same |
+| Wilhelmina | | 2 Culture, and 2 for each foreign route to her |
+| Pachacuti | a Food for each Mountain of the origin | |
+| Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
+| Elizabeth | | from a city-state, 3 Gold for each specialty district of the origin |
+
+Checked on the routes of seven logged games of 2026-12-22, by taking the plain
+rule from what the host paid:
+
+- Philip II: Madrid on turn 78, 3 Gold, 2 Faith and 1 Production; Valencia and
+  Toledo overseas, 9, 6 and 3.
+- Nader Shah: Pasargadae to Mashhad, 2 Gold and 1 Culture.
+- Pachacuti: Qusqu 2 Food with two Mountains, 3 with three.
+- Tokugawa: every home route to a city of 3, 4 or 5 districts, one Culture, one
+  Science and two Gold for each.
+- Menelik: Harar 4 Faith from 8 resources, Addis Ababa 2.5 from 5. Axum, Dessie
+  and Adigrat were paid for one or two more than the log shows them. We count
+  every resource the city owns, one under a district too, and have not shown
+  that those are the ones.
+- Wilhelmina and Poundmaker: both ends.
+
+Cleopatra, Elizabeth, Portugal, Tokugawa abroad and Nader Shah's captured
+cities are in none of these logs, so they rest on the shipped rows. Not
+modelled: Wilhelmina's Loyalty from her routes at home.
+
+Gitarja's row is with the city yields above: a City Center beside the Coast pays
+2 Faith. All 53 of her logged city readings match.
 
 ## The "only in Civ VI" column, and what is actually left in it
 

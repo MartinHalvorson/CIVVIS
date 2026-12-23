@@ -20,7 +20,10 @@ use crate::game::adjacency::{
     AdjacencyNames, CompactAdjacencyRule, NeighborAdjacencySummary, NeighborDistricts,
 };
 use crate::rules::AdjacencyCount;
+pub(in crate::game) use leader_adjacency::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 use std::sync::{Arc, OnceLock};
+
+mod leader_adjacency;
 
 #[inline(always)]
 fn is_gaul_civ(civ: &str) -> bool {
@@ -1605,7 +1608,7 @@ impl Game {
         dname: Name,
         dpos: Pos,
         assume: Option<&crate::game::adjacency::PlanAssumption>,
-        detail: Option<&mut Vec<AdjacencySource>>,
+        mut detail: Option<&mut Vec<AdjacencySource>>,
         planner: Option<usize>,
     ) -> Yields {
         let spec = &self.rules.districts[dname];
@@ -1617,9 +1620,48 @@ impl Game {
         };
         let family = self.district_family_from_spec(dname, spec);
         let nearby = planner.map(|pid| self.neighbor_districts(Some(pid), &neighbors, assume));
-        self.district_adjacency_with_neighbors_inner(
-            dname, spec, tile, assume, detail, family, &neighbors, nearby, true,
-        )
+        let mut paid = self.district_adjacency_with_neighbors_inner(
+            dname,
+            spec,
+            tile,
+            assume,
+            detail.as_deref_mut(),
+            family,
+            &neighbors,
+            nearby,
+            true,
+        );
+        // A standing city's rule is already in. A plot nobody owns yet is
+        // judged for the player who would found there.
+        if let Some(pid) = planner.filter(|_| tile.owner_city.is_none()) {
+            let names = AdjacencyNames::get();
+            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+                let summary = with_district_adj_cache(&self.rules, |cache| {
+                    NeighborAdjacencySummary::from_neighbors_cached(
+                        &neighbors,
+                        names,
+                        cache,
+                        assume.is_some_and(|plan| plan.foundations),
+                    )
+                });
+                self.add_leader_adjacency(
+                    rule,
+                    tile,
+                    &neighbors,
+                    &summary,
+                    Some(pid),
+                    assume,
+                    nearby,
+                    None,
+                    family,
+                    names,
+                    None,
+                    detail,
+                    &mut paid,
+                );
+            }
+        }
+        paid
     }
 
     /// Base adjacency of a placed district, excluding the final percentage
@@ -1893,6 +1935,14 @@ impl Game {
                         .count()
                 }
             }
+            AdjacencyCount::Coast => {
+                let names = AdjacencyNames::get();
+                neighbors
+                    .iter()
+                    .flatten()
+                    .filter(|t| t.terrain == names.coast || t.terrain == names.lake)
+                    .count()
+            }
             AdjacencyCount::Nothing => 0,
         }
     }
@@ -1909,7 +1959,7 @@ impl Game {
         rules: &[CompactAdjacencyRule],
         multi_yields: &[Yields],
         summary: &NeighborAdjacencySummary,
-        counts: &[u8; 17],
+        counts: &[u8; 18],
         neighbors: &[Option<&crate::world::Tile>; 6],
         nearby: NeighborDistricts,
         city_centers: Option<usize>,
@@ -2141,7 +2191,7 @@ impl Game {
         else {
             return Yields::default();
         };
-        let counts: [u8; 17] = [
+        let counts: [u8; 18] = [
             1,
             u8::from(tile.has_river()),
             summary.mountains,
@@ -2159,6 +2209,8 @@ impl Game {
             summary.sea_resources,
             summary.strategic_resources,
             summary.luxury_resources,
+            // No district's own rules count coast.
+            0,
         ];
         let mut ys = [0.0f64; 6];
         for rule in compact_rules {
@@ -2245,6 +2297,26 @@ impl Game {
                     Some(pid),
                     None,
                     Some(nearby),
+                    Some(usize::from(meta.city_centers)),
+                    family,
+                    names,
+                    Some(cache),
+                    None,
+                    &mut adj,
+                );
+            }
+            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+                self.add_leader_adjacency(
+                    rule,
+                    tile,
+                    neighbors,
+                    summary,
+                    Some(pid),
+                    None,
+                    Some(NeighborDistricts {
+                        general: usize::from(meta.nearby_general),
+                        has_named: (meta.flags & CachedAdjMeta::FLAG_HAS_NAMED) != 0,
+                    }),
                     Some(usize::from(meta.city_centers)),
                     family,
                     names,
@@ -2465,6 +2537,23 @@ impl Game {
                 })
             {
                 self.add_gaul_mine_adjacency(
+                    tile,
+                    neighbors,
+                    summary,
+                    owner,
+                    assume,
+                    nearby,
+                    city_centers,
+                    family,
+                    names,
+                    cache,
+                    detail.as_deref_mut(),
+                    &mut adj,
+                );
+            }
+            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+                self.add_leader_adjacency(
+                    rule,
                     tile,
                     neighbors,
                     summary,

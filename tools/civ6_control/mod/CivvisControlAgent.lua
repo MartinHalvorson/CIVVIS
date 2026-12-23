@@ -2395,7 +2395,9 @@ CivvisRivalAi = function(turn)
 		for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
 			local history = try(function() return Players[id]:GetProperty(own .. "History1"); end, nil);
 			local stage = type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
-			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered }; end
+			-- The last order of the mod's that failed ("74: could not go to war: ...").
+			local fault = try(function() return Players[id]:GetProperty(own .. "Fault1"); end, nil);
+			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered, Fault = fault }; end
 		end
 	end
 	if type(data) ~= "table" then return nil; end
@@ -2407,6 +2409,7 @@ CivvisRivalAi = function(turn)
 			out[tostring(id)] = {
 				strategy = type(strategy) == "string" and strategy or nil,
 				refreshed = type(refreshed) == "number" and refreshed or nil,
+				fault = type(row.Fault) == "string" and row.Fault or nil,
 			};
 			any = true;
 		end
@@ -27772,7 +27775,8 @@ CivvisQueue.markReserveStrikes = function(player, pid, rows)
 	for _, row in ipairs(rows) do
 		local subject = row.kind == "unit" and tonumber(row.subject) or nil;
 		if subject ~= nil then
-			if not seen[subject] and (row.verb == "ATTACK" or row.verb == "RANGE_ATTACK") then
+			if not seen[subject] and (row.verb == "ATTACK" or row.verb == "RANGE_ATTACK")
+					and not CivvisBoard.civilianHoldReason(row) then
 				local x, y = tonumber(row.x), tonumber(row.y);
 				if x ~= nil and y ~= nil then
 					local key = tostring(x) .. "," .. tostring(y);
@@ -28087,7 +28091,8 @@ CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, sub
 		for later = index + 1, #rows do
 			local next = rows[later];
 			if ordered[later] or next.kind ~= "unit" or tonumber(next.subject) ~= subject
-					or next.verb ~= "MOVE_TO" or next._civvis_escort_shadow == true then break; end
+					or next.verb ~= "MOVE_TO" or next._civvis_escort_shadow == true
+					or CivvisBoard.civilianHoldReason(next) then break; end
 			local dx, dy = tonumber(next.x), tonumber(next.y);
 			if dx ~= nil and dy ~= nil and (dx ~= ux or dy ~= uy) and (dx ~= x or dy ~= y)
 					and CivvisQueue.holdersAt(player, dx, dy) == nil
@@ -28300,7 +28305,8 @@ CivvisQueue.tryReciprocal = function(player, pid, rows, first, index, subject, t
 		local otherIndex = other ~= nil and first[other] or nil;
 		if otherIndex == nil or otherIndex <= index or q.pending[other] ~= nil then return nil; end
 		local peer = rows[otherIndex];
-		if peer.verb ~= "MOVE_TO" or peer._civvis_escort_shadow == true then return nil; end
+		if peer.verb ~= "MOVE_TO" or peer._civvis_escort_shadow == true
+				or CivvisBoard.civilianHoldReason(peer) then return nil; end
 		local a, b = liveUnit(pid, subject), liveUnit(pid, other);
 		if a == nil or b == nil or a:IsEmbarked() ~= false or b:IsEmbarked() ~= false
 				or a:GetMovesRemaining() <= 0 or b:GetMovesRemaining() <= 0 then return nil; end
@@ -30791,22 +30797,27 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 						or guardY ~= exposed.y or not CivvisBoard.isCombatEscort(candidate) then
 					return;
 				end
+				-- With OrderQueue off, each waypoint can be sent on its own.
+				-- Hold every move but count the guard once.
+				local heldMove = false;
 				for _, row in ipairs(rows) do
 					if tostring(row.kind or "") == "unit" and tostring(row.verb or "") == "MOVE_TO"
 							and tonumber(row.subject) == guardId
 							and row._civvis_settler_barbarian_combat_hold ~= true then
 						row._civvis_settler_barbarian_combat_hold = true;
-						CivvisBoard.escortHolds[guardId] = true;
-						CivvisBoard.stats.settler_barbarian_combat_guard_held =
-							CivvisBoard.stats.settler_barbarian_combat_guard_held + 1;
-						emit("settler_barbarian_combat_guard_hold", {
-							turn = turn, settler = settlerId, guard = guardId,
-							at = { exposed.x, exposed.y }, hostile = exposed.threat.id,
-							hostile_type = exposed.threat.name,
-							hostile_pos = { exposed.threat.x, exposed.threat.y },
-						});
-						break;
+						heldMove = true;
 					end
+				end
+				if heldMove then
+					CivvisBoard.escortHolds[guardId] = true;
+					CivvisBoard.stats.settler_barbarian_combat_guard_held =
+						CivvisBoard.stats.settler_barbarian_combat_guard_held + 1;
+					emit("settler_barbarian_combat_guard_hold", {
+						turn = turn, settler = settlerId, guard = guardId,
+						at = { exposed.x, exposed.y }, hostile = exposed.threat.id,
+						hostile_type = exposed.threat.name,
+						hostile_pos = { exposed.threat.x, exposed.threat.y },
+					});
 				end
 			end);
 		end
@@ -31376,6 +31387,18 @@ CivvisBoard.holdActiveFireCivilianLegs = function(pid, turn, rows)
 			sent = { heldLeg.sentX, heldLeg.sentY }, feature = heldLeg.feature,
 		});
 	end
+end;
+
+-- A held order can follow an accepted step, or be considered for a swap
+-- before its own turn in the list. Check the same flags on every route.
+CivvisBoard.civilianHoldReason = function(row)
+	if row._civvis_builder_barbarian_guard_hold == true then return "builder_barbarian_guard_hold"; end
+	if row._civvis_builder_barbarian_capture_hold == true then return "builder_barbarian_capture_hold"; end
+	if row._civvis_active_fire_civilian_hold == true then return "active_fire_civilian_hold"; end
+	if row._civvis_settler_barbarian_combat_hold == true then return "settler_barbarian_combat_capture_hold"; end
+	if row._civvis_settler_scout_hold == true then return "settler_scout_capture_hold"; end
+	if row._civvis_settler_scout_guard_hold == true then return "settler_scout_guard_hold"; end
+	return nil;
 end;
 
 -- Cancel stale host movement on combat units before the board owns them.
@@ -32204,49 +32227,12 @@ local function applyOrders(player, pid, turn, rows)
 		local subject = tonumber(row.subject);
 		local shadow = row._civvis_escort_shadow == true;
 		local wantX, wantY = tonumber(row.x), tonumber(row.y);
-		if row._civvis_builder_barbarian_guard_hold == true then
-			countRefusal(kind, "builder_barbarian_guard_hold");
-			ordered[index] = true;
-			return false, "builder_barbarian_guard_hold";
-		end
-		if row._civvis_builder_barbarian_capture_hold == true then
-			countRefusal(kind, "builder_barbarian_capture_hold");
-			ordered[index] = true;
-			return false, "builder_barbarian_capture_hold";
-		end
-		if row._civvis_active_fire_civilian_hold == true then
-			countRefusal(kind, "active_fire_civilian_hold");
-			ordered[index] = true;
-			return false, "active_fire_civilian_hold";
-		end
-		-- This move is still a CIVVIS decision and must remain in the order
-		-- accounting.  The bridge declined only its exposed host hand-off; emit
-		-- the named refusal instead of silently deleting a planned expansion leg.
-		if row._civvis_settler_barbarian_combat_hold == true then
-			if shadow then
-				CivvisBoard.stats.escort_shadow_refused = CivvisBoard.stats.escort_shadow_refused + 1;
-			else
-				countRefusal(kind, "settler_barbarian_combat_capture_hold");
-			end
-			ordered[index] = true;
-			return false, "settler_barbarian_combat_capture_hold";
-		end
-		if row._civvis_settler_scout_hold == true then
-			countRefusal(kind, "settler_scout_capture_hold");
-			ordered[index] = true;
-			return false, "settler_scout_capture_hold";
-		end
 		-- See `CivvisTrade.concertWaits`: no concert behind a leader screen.
 		-- With the queue on, the dispatch below queues it instead.
 		if kind == "unit" and verb == "TOURISM_BOMB" and CivvisTrade.concertWaits(turn) then
 			countRefusal(kind, "concert_waits_for_the_deal_session");
 			ordered[index] = true;
 			return false, "concert_waits_for_the_deal_session";
-		end
-		if row._civvis_settler_scout_guard_hold == true then
-			countRefusal(kind, "settler_scout_guard_hold");
-			ordered[index] = true;
-			return false, "settler_scout_guard_hold";
 		end
 		local fromX, fromY;
 		local watched = (kind == "unit" and verb == "MOVE_TO"
@@ -32384,7 +32370,8 @@ local function applyOrders(player, pid, turn, rows)
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
 			local departureWait, sentryWake, exchange;
-			if queueOn and isUnit and firstRun[subject] == nil then
+			local hold = isUnit and CivvisBoard.civilianHoldReason(row);
+			if queueOn and isUnit and firstRun[subject] == nil and not hold then
 				if reciprocalFirsts ~= nil then
 					exchange = CivvisQueue.tryReciprocal(player, pid, rows, reciprocalFirsts, index, subject, turn);
 				end
@@ -32396,7 +32383,19 @@ local function applyOrders(player, pid, turn, rows)
 					end
 				end
 			end
-			if exchange ~= nil then
+			if hold and not (queueOn and firstRefused[subject]) then
+				-- CivvisQueue.drain calls applyOrder directly. Refuse before any
+				-- wait or enqueue, and invalidate only the dependent tail.
+				ordered[index] = true;
+				if row._civvis_escort_shadow == true and hold == "settler_barbarian_combat_capture_hold" then
+					CivvisBoard.stats.escort_shadow_refused = CivvisBoard.stats.escort_shadow_refused + 1;
+				else
+					countRefusal("unit", hold);
+				end
+				CivvisQueue.noteRefused(pid, row, turn, hold);
+				firstRun[subject] = firstRun[subject] or {};
+				firstRefused[subject] = true;
+			elseif exchange ~= nil then
 				for _, side in ipairs(exchange) do
 					ordered[side.index] = true;
 					firstRun[side.id] = { expect = side.to };
@@ -37533,16 +37532,29 @@ function CivvisSelfPlay.majors()
 end
 -- What a strength test compares, and whether the seat really played with the
 -- mod: `fix` is the plan the mod saved for it, absent for a stock seat, and
--- `fix_rest` the published copy's plan in a game that tests a trial build. The
--- readings are the World Rankings' and the diplomacy ribbon's own
--- (WorldRankings.lua, DiplomacyRibbon.lua:159). A reading the host refuses is
--- left out, never written as a zero.
+-- `fix_rest` the published copy's plan in a game that tests a trial build.
+-- `fix_job` is what the seat is doing for the plan in `fix`. The readings are
+-- the World Rankings' and the diplomacy ribbon's own (WorldRankings.lua,
+-- DiplomacyRibbon.lua:159). A reading the host refuses is left out, never
+-- written as a zero.
 function CivvisSelfPlay.measure(row, player)
 	row.fix = try(function() return player:GetProperty("CivvisRivalsMemory1"); end, nil);
 	if cfg.AiFixTrial then
 		row.fix_rest = row.fix;
 		row.fix = try(function() return player:GetProperty("CivvisTrialRivalsMemory1"); end, nil);
 	end
+	-- What it is working on for that plan, and what it put first ("CAMPUS/EXPAND",
+	-- "-" for nothing): the newest entry of the mod's saved history.
+	-- `fix_rest_job` is the published copy's, beside `fix_rest`.
+	local function job(key)
+		local history = try(function() return player:GetProperty(key); end, nil);
+		return type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
+	end
+	row.fix_job = job(cfg.AiFixTrial and "CivvisTrialRivalsHistory1" or "CivvisRivalsHistory1");
+	row.fix_rest_job = cfg.AiFixRest and job("CivvisRivalsHistory1") or nil;
+	-- The last order of the mod's that failed, and why ("74: could not go to war: ...").
+	row.fix_fault = try(function()
+		return player:GetProperty(cfg.AiFixTrial and "CivvisTrialRivalsFault1" or "CivvisRivalsFault1"); end, nil);
 	if cfg.AiFixLevers then
 		row.levers = try(function() return player:GetProperty("CivvisTrialLevers"); end, nil);
 		-- How many of the technologies on the way to Mars it has, and what became

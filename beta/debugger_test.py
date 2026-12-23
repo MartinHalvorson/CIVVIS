@@ -5946,6 +5946,28 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     assert narrow["track"] > narrow["name"] and narrow["track"] > narrow["acts"], narrow
     assert narrow["fits"] is True and narrow["jump"] <= narrow["right"] == narrow["wide"], narrow
     assert narrow["area"] == narrow["top"] and narrow["bottom"] == narrow["tall"], narrow
+    # On a phone they stand one under the other. Until 2026-12-23 the buttons
+    # took more than the window: the name lay over Jump back, and the CIVVIS
+    # AI picker, Checkpoint here and the sentence ran off the edge. (The left
+    # panel floats over a phone's map; this stand-in's stands beside it.)
+    bar.ev("document.getElementById('side').style.display = 'none', true")
+    for width in (390, 320):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === {width}", "the window is a phone's")
+        bar.ev("""document.getElementById('autoplaybtn').textContent = '▶▶ Auto-play 250 turns',
+          tomorrowSay('Jump back returns the world to turn 1, as it stood. What you saw of it stays with you.'), window.dispatchEvent(new Event('resize')), true""")
+        phone = bar.ev("""(() => {
+          const box = pick => { const r = document.querySelector(pick).getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; };
+          const cut = pick => { const one = document.querySelector(pick); return Math.max(one.scrollWidth - one.clientWidth, one.scrollHeight - one.clientHeight - 2); };
+          const rows = ['#tomorrowbar .tmr-name', '#tomorrowbar .tmr-rail', '#tomorrowbar .tmr-said', '#tomorrowbar .tmr-acts'].map(box);
+          const parts = ['#autoplayturns', '#autoplaystrategy', '#tmr-jump', '#autoplaybtn', '#tmr-wake', '#tmr-said'];
+          return {apart: rows.every((row, i) => !i || row.top >= rows[i - 1].bottom), inside: parts.map(box).every(r => r.left >= 0 && r.right <= innerWidth),
+            cut: parts.map(pick => [pick, cut(pick)]).filter(([, over]) => over > 1), foot: Math.round(box('#tomorrowbar').bottom), tall: innerHeight,
+            map: Math.round(box('#maparea').bottom - box('#tomorrowbar').top), height: box('#tomorrowbar').bottom - box('#tomorrowbar').top};
+        })()""")
+        assert phone["apart"] and phone["inside"] and phone["cut"] == [], (width, phone)
+        assert phone["foot"] == phone["tall"] and phone["map"] == 0 and phone["height"] < 220, (width, phone)
+    bar.ev("document.getElementById('side').style.display = '', tomorrowSay(''), tomorrowDraw(false), true")
     bar.dev.call("Emulation.clearDeviceMetricsOverride")
     bar.until("innerWidth > 760", "the window is wide again")
     bar.ev("window.dispatchEvent(new Event('resize')), true")
@@ -6157,6 +6179,26 @@ def check_at_worlds_end(bar: Bar, address: str) -> None:
       panel.querySelector('.we-fold').click(); const folded = panel.classList.contains('is-folded'); panel.querySelector('.we-fold').click();
       return [centred, before, swapped, folded, panel.classList.contains('is-folded')]; })()""") == [
           [[-15, 31]], "3D strip", [True, "Flat map"], True, False]
+    # It stands under the standings and the Victory Tracker under them, not on
+    # them; a tracker dragged down the map is not in its way, and on a short
+    # window its head stays in view. It ends above a minimap in its column.
+    stands = bar.ev("""(() => { const panel = document.getElementById('worldsend'), area = document.getElementById('maparea').getBoundingClientRect();
+      // The stand-in page has not both cards: one it lacks is put up for this.
+      const lent = [], cards = ['playerhud', 'victoryhud'].map(id => document.getElementById(id) || (() => {
+        const card = document.createElement('div'); card.id = id; document.body.appendChild(card); lent.push(card); return card; })());
+      const were = cards.map(card => card.style.cssText);
+      const stand = (card, top, height) => { card.style.cssText = `display: block !important; position: fixed !important; box-sizing: border-box; margin: 0; ` +
+        `left: ${area.left}px !important; top: ${top}px !important; width: 400px !important; height: ${height}px !important; min-height: 0; max-height: none; transform: none;`; };
+      const place = (tracker, tall = 60) => { stand(cards[0], area.top, tall); stand(cards[1], tracker, 60); worldsendDraw();
+        return Math.round(panel.getBoundingClientRect().top - area.top); };
+      const room = top => { const chart = document.createElement('div'); chart.className = 'minimap-frame';
+        document.querySelectorAll('.minimap-frame').forEach(old => { old.style.display = 'none'; });
+        chart.style.cssText = `display: block !important; position: fixed !important; left: ${area.left}px !important; top: ${top}px !important; bottom: auto; width: 150px; height: 60px; margin: 0;`;
+        document.getElementById('maparea').prepend(chart); worldsendDraw(); const got = panel.style.getPropertyValue('--we-room');
+        chart.remove(); document.querySelectorAll('.minimap-frame').forEach(old => { old.style.display = ''; }); return got; };
+      const out = [place(area.top + 66), room(area.top + 300), room(area.top + 150), place(area.top + 300), innerHeight - area.top - place(innerHeight - 20, innerHeight - area.top - 20)];
+      cards.forEach((card, i) => { card.style.cssText = were[i]; }); lent.forEach(card => card.remove()); worldsendDraw(); return out; })()""")
+    assert stands == [136, "154px", "90px", 70, 80], stands
     # A new world starts the log again.
     assert bar.ev(f"{read}({{...window.__worldsendFrames[0], seed: 'another', turn: 1}})")["none"] is True
     bar.ev("delete window.__worldsendFrames, MOBIUS_H = 0, MOBIUS_W = 0, true")

@@ -218,6 +218,17 @@ fn three_improved_stone_pay_ethiopia_nine_faith() {
 fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     let (mut g, capital, _) = two_cities("Ethiopia", 6);
     let center = g.cities[&capital].pos;
+    // Two improved Stone, which pay Ethiopia four Faith.
+    for pos in g.nbrs(center).into_iter().take(2) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.owner_city = Some(capital);
+        tile.resource = Some(crate::name!("stone"));
+        tile.improvement = Some(crate::name!("quarry"));
+        let owned = &mut g.cities.get_mut(&capital).unwrap().owned_tiles;
+        if !owned.contains(&pos) {
+            owned.push(pos);
+        }
+    }
     let flat_ground = g.city_yields(capital);
     let row = LeaderYields::Ethiopia;
     assert_eq!(
@@ -232,6 +243,19 @@ fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     let on_hills = g.city_yields(capital);
     assert!(on_hills.faith > 0.0);
     assert!(on_hills.science > flat_ground.science && on_hills.culture > flat_ground.culture);
+}
+
+/// civvis-t12-20261222T200205Z: "+2 from City Center" in Majapahit, Tuban and
+/// Jambi, and nothing in the cities off the shore.
+#[test]
+fn gitarjas_city_centers_beside_the_coast_pay_two_faith() {
+    let (mut g, capital, _) = two_cities("Indonesia", 6);
+    assert_eq!(flat(&g, LeaderYields::Gitarja, capital), all_six(0.0));
+    let before = g.city_yields(capital).faith;
+    let shore = g.nbrs(g.cities[&capital].pos)[0];
+    g.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+    assert_eq!(flat(&g, LeaderYields::Gitarja, capital).faith, 2.0);
+    assert_eq!(g.city_yields(capital).faith, before + 2.0);
 }
 
 #[test]
