@@ -1135,12 +1135,12 @@
           </section>
           <section class="res-section" id="civ-founders" aria-labelledby="civ-founders-title">
             <h3 class="rank-title" id="civ-founders-title">Founder belief</h3>
-            <p class="rank-sub">Win rate (games). Tick: par.</p>
+            <p class="rank-sub">Win rate (games). Tick: par among religion-founding games.</p>
             <div data-list></div>
           </section>
           <section class="res-section" id="civ-followers" aria-labelledby="civ-followers-title">
             <h3 class="rank-title" id="civ-followers-title">Follower belief</h3>
-            <p class="rank-sub">Win rate (games). Tick: par.</p>
+            <p class="rank-sub">Win rate (games). Tick: par among religion-founding games.</p>
             <div data-list></div>
           </section>
         </div>
@@ -1401,10 +1401,13 @@
         const box = el("span", "res-build-range"), wide = (rate) => (rate / scale).toFixed(4) + " * (100% - 3px)", at = (rate) => "calc(3px + " + wide(rate) + ")";
         box.setAttribute("aria-hidden", "true");
         const mean = el("i"), bar = el("u"), dot = el("b"), [lo, hi] = wilson(w, n) || [0, 0];
+        const clampedLo = Math.min(scale, lo), clampedHi = Math.min(scale, hi), rate = n ? w / n : 0;
         mean.style.left = at(Math.min(scale, par));
-        bar.style.left = at(lo);
-        bar.style.width = "calc(" + wide(hi - lo) + ")";
-        dot.style.left = at(w / n);
+        bar.style.left = at(clampedLo);
+        bar.style.width = "calc(" + wide(Math.max(0, clampedHi - clampedLo)) + ")";
+        if (hi > scale) bar.className = "is-open";
+        dot.style.left = at(Math.min(scale, rate));
+        if (rate > scale) dot.className = "is-clipped";
         box.append(mean, ...(n ? [bar, dot] : []));
         return box;
       };
@@ -1547,8 +1550,8 @@
         for (const r of kept) add(weeks, week(r), r[WON]);
         return (r) => { const [g, w] = weeks[week(r)]; return w / g; };
       };
-      const tallied = (kept, key) => {
-        const par = parIn(kept), tally = {};
+      const tallied = (kept, key, par = parIn(kept)) => {
+        const tally = {};
         for (const r of kept) add(tally, key(r), r[WON], 1, par(r));
         return tally;
       };
@@ -1608,13 +1611,21 @@
             out.stand.half += r[SCIENCE100] >= 50 ? 1 : 0;
           }
         }
-        for (const [key, place] of [["city2", CITY2], ["city3", CITY3], ["pantheon", PANTHEON], ["founder", FOUNDER], ["follower", FOLLOWER]]) {
-          out[key] = tallied(rows, (r) => r[place]);
+        const rowPar = parIn(rows);
+        for (const [key, place] of [["city2", CITY2], ["city3", CITY3], ["pantheon", PANTHEON]]) {
+          out[key] = tallied(rows, (r) => r[place], rowPar);
         }
-        // No belief is no row of the belief lists, though its games are in the par of those that are.
+        // Condition Founder and Follower beliefs on games that founded a
+        // religion so their par compares beliefs against one another rather
+        // than taking credit for the ~2 pp boost of founding a religion.
+        const religRows = rows.filter((r) => r[FOUNDER] > 0 || r[FOLLOWER] > 0);
+        const religPar = parIn(religRows);
+        for (const [key, place] of [["founder", FOUNDER], ["follower", FOLLOWER]]) {
+          out[key] = tallied(religRows, (r) => r[place], religPar);
+        }
         delete out.founder[0];
         delete out.follower[0];
-        out.religion = tallied(rows, (r) => (r[FOUNDER] > 0 || r[FOLLOWER] > 0 ? "yes" : "no"));
+        out.religion = tallied(rows, (r) => (r[FOUNDER] > 0 || r[FOLLOWER] > 0 ? "yes" : "no"), rowPar);
         // -1: no log or summary says it. Such a game is in no par either.
         for (const [key, place] of [["invaded", INVADED], ["cities50", CITIES50], ["cities100", CITIES100], ["science100", SCIENCE100]]) {
           if (place >= 0) out[key] = tallied(rows.filter((r) => r[place] >= 0), (r) => r[place]);
@@ -1665,11 +1676,14 @@
           .reduce((t, [n, [g, w, e]]) => (holds(Number(n)) ? [t[0] + g, t[1] + w, t[2] + e] : t), [0, 0, 0]));
         if (g1 < FEW || g2 < FEW) return "";
         // The gap that counts is the one over par, the way the rates lie, and
-        // its margin as `earlyEdge` takes it.
+        // its margin as `earlyEdge` takes it; catch Simpson's-paradox reversals.
         const gap = Math.sign(w1 / g1 - w2 / g2) * ((w1 - e1) / g1 - (w2 - e2) / g2);
         const [p1, p2] = [(w1 + 1) / (g1 + 2), (w2 + 1) / (g2 + 2)];
+        const se = Math.sqrt((p1 * (1 - p1)) / (g1 + 2) + (p2 * (1 - p2)) / (g2 + 2));
         const luck = gap <= 1.96 * Math.sqrt((p1 * (1 - p1)) / (g1 + 2) + (p2 * (1 - p2)) / (g2 + 2));
-        return ENDS[city][0][0] + ", " + pct(w1 / g1) + " won; " + ENDS[city][1][0] + ", " + pct(w2 / g2) + ending(!luck, [g1, w1], [g2, w2]);
+        const base = ENDS[city][0][0] + ", " + pct(w1 / g1) + " won; " + ENDS[city][1][0] + ", " + pct(w2 / g2);
+        if (gap < -1.96 * se) return base + ", though against their pars the edge reverses.";
+        return base + ending(!luck, [g1, w1], [g2, w2]);
       };
       const WORDS = {
         city2: cityWords("second"),

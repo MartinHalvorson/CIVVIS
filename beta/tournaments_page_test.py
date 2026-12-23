@@ -211,6 +211,28 @@ class TournamentsPage(unittest.TestCase):
         # A start that is not a date is shown as it is, and no end stays none.
         self.assertEqual(tournaments_page.plain("settler-old"), "settler-old")
         self.assertIsNone(tournaments_page.plain(None))
+        # A game with explicit clocked seconds (e.g. a reloaded -cont run) uses
+        # its clocked play time instead of full wall span across the reload gap.
+        reloaded = [("civvis-20261120T230000Z", {"utc": "2026-11-21T09:00:00Z", "seconds": 900})]
+        self.assertEqual(tournaments_page.durations(reloaded), ("10h 00m", "15m"))
+        # Indefinite (series_size=None) series trim results to the latest 100
+        # and emit results_offset so the UI preserves accurate game numbering.
+        many = [
+            run(f"civvis-t99-20261120T{i // 60:02d}{i % 60:02d}00Z", "win" if i % 2 == 0 else "defeat",
+                "CIVILIZATION_ROME", i % 60,
+                victory="VICTORY_SCIENCE" if i % 2 == 0 else None,
+                utc=f"2026-11-20T{1 + i // 60:02d}:{i % 60:02d}:00Z")
+            for i in range(115)
+        ]
+        indef = tournaments_page.record(
+            many,
+            [{"name": "Ongoing", "conditions": "Lv 8 6P Continents Online",
+              "start": "civvis-t99-", "indefinite": True, "match": MATCH}],
+            ["Rome"],
+        )["running"][0]
+        self.assertEqual(indef["games"], 115)
+        self.assertEqual(len(indef["results"]), 100)
+        self.assertEqual(indef["results_offset"], 15)
 
     def test_a_series_carries_its_games_in_the_order_played(self):
         first, second = self.record()["finished"][0], self.record()["running"][0]
