@@ -88,7 +88,9 @@
 //! `--games` is the tables to reach at each level (`--rungs`, Prince
 //! included; every level without it). `--rules` names the files of rules the
 //! live seat plays on top of the strategy: without them it is another player
-//! that sits down. It wants its own `--log`, which no fit reads and
+//! that sits down. The seat votes in the World Congress as the live seat does,
+//! and the table plays its scored competitions (`OneSeat::join_as_live`). It
+//! wants its own `--log`, which no fit reads and
 //! `beta/research_page.py --simulated-levels` counts:
 //!
 //! ```text
@@ -292,9 +294,22 @@ impl OneSeat {
             name.push('+');
             name.push_str(tag);
         }
-        strategies::build_named(&name)
-            .expect("a roster id and registered rules")
-            .0
+        let (mut seat, _) =
+            strategies::planner_named(&name).expect("a planner of the roster and registered rules");
+        // With a victory of its own to win, an agent sits out the World
+        // Congress unless told otherwise. The live seat votes in all of it.
+        seat.enable_tournament_ballots();
+        Box::new(seat)
+    }
+
+    /// What Civilization VI gives the live seat's game and the simulator
+    /// leaves off: the host's own moves with its ballots, once the rivals
+    /// have cast theirs (`Game::congress_host_joiners`), and the World
+    /// Congress's scored competitions.
+    fn join_as_live(game: &mut Game, plan: &Plan) {
+        game.congress_host_joiners
+            .extend(plan.challengers.iter().copied());
+        game.native_competitions = true;
     }
 }
 
@@ -357,6 +372,10 @@ const RETIRED_RUNG_KIND: &str = "rung";
 /// What `--one-seat` logs a table as: one agent, and the level's rival in
 /// every other seat. No fit reads it.
 const ONE_SEAT_KIND: &str = "one-seat";
+/// How the one seat's World Congress was played: as the live seat's
+/// (`OneSeat::join_as_live`). A table logged before 2026-12-23 19:00Z does not
+/// say so: its seat never voted, and won nothing by Diplomacy.
+const LIVE_CONGRESS: &str = "live";
 /// What keeps a rung's deals and world seeds clear of the retired series at
 /// the same rung. Far past any index a series reaches.
 const LONE_SERIES: u64 = 500_000;
@@ -518,6 +537,9 @@ fn seated(options: &Options, plan: &Plan, game: &Game) -> Vec<Box<dyn Ai + Send>
 
 fn play(options: &Options, plan: &Plan) -> Value {
     let mut game = Game::new_with(table_setup(options, plan));
+    if options.one_seat.is_some() {
+        OneSeat::join_as_live(&mut game, plan);
+    }
     let majors: Vec<usize> = game
         .players
         .iter()
@@ -1002,6 +1024,7 @@ fn play_one_seat(options: &Options, seat: &OneSeat) {
                             && line["index"] == plan.index
                             && line["seats"] == json!(plan.seats)
                             && line["rules"] == seat.rules.len()
+                            && line["congress"] == LIVE_CONGRESS
                     })
                 })
                 .collect()
@@ -1041,6 +1064,7 @@ fn play_series(options: &Options, series: &[Vec<Plan>], logged: usize) {
             }
             if let Some(seat) = &options.one_seat {
                 line["rules"] = json!(seat.rules.len());
+                line["congress"] = json!(LIVE_CONGRESS);
             }
             writeln!(log, "{line}").expect("the game log is writable");
         }
@@ -1207,6 +1231,44 @@ mod tests {
                 assert_eq!(other.seed, plan.seed);
                 assert!(![RUNG_KIND, RETIRED_RUNG_KIND, "pool"].contains(&plan.kind));
             }
+        }
+    }
+
+    /// Until 2026-12-23 19:00Z the seat sat out every session: an agent with a
+    /// victory of its own votes only when told to, and nothing told it.
+    #[test]
+    fn the_one_seat_votes_in_the_world_congress_as_the_live_seat_does() {
+        let mut options = options(Some(&SETUPS[0]));
+        options.one_seat = Some(OneSeat {
+            id: "moonshot".to_string(),
+            rules: Vec::new(),
+        });
+        let plan = one_seat_plan(&options, 0, "king", "moonshot", 2);
+        let mut game = Game::new_with(table_setup(&options, &plan));
+        assert!(game.congress_host_joiners.is_empty() && !game.native_competitions);
+        OneSeat::join_as_live(&mut game, &plan);
+        assert!(game.congress_host_joiners.iter().copied().eq([2]));
+        assert!(game.native_competitions);
+        game.congress = Some(civvis::game::CongressSession {
+            convened: game.turn,
+            closes: game.turn + 5,
+            resolutions: vec![civvis::game::CongressResolution {
+                id: "world_leader".into(),
+                title: "World Leader".into(),
+                choices: vec!["A:2".into(), "B:2".into()],
+                ballots: Default::default(),
+            }],
+        });
+        // The agent as the roster builds it says nothing; the one seat votes.
+        for (mut seat, votes) in [
+            (strategies::find("moonshot").unwrap().build(), false),
+            (options.one_seat.as_ref().unwrap().build(), true),
+        ] {
+            let mut board = game.clone();
+            board.current = 2;
+            seat.take_turn(&mut board, 2);
+            let session = board.congress.as_ref().unwrap();
+            assert_eq!(session.resolutions[0].ballots.contains_key(&2), votes);
         }
     }
 
