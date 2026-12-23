@@ -100,6 +100,13 @@ jobs:
       # explicitly makes it available even when it is outside this shallow tip.
       - uses: actions/checkout@v4
         with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           ref: ${{ github.sha }}
           fetch-depth: 1
 
@@ -237,6 +244,13 @@ jobs:
       # `paired-cost` does: the scope action is read from the candidate.
       - uses: actions/checkout@v4
         with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           ref: ${{ github.sha }}
           fetch-depth: 1
 
