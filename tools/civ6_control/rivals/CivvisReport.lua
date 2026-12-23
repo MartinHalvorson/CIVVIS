@@ -14,13 +14,16 @@ end
 -- what uncovers it. Plain indexes only.
 local function beyond(id)
     local techs, needs, list, seen, hidden = Players[id]:GetTechs(), {}, {}, {}, false
-    for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do needs[node.TechType] = node.PrereqTechTypes end
+    -- The live tree names a technology by its hash, the player's calls by its index.
+    for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do
+        needs[GameInfo.Technologies[node.TechType].Index] = node.PrereqTechTypes
+    end
     local function need(index)
         if seen[index] or techs:HasTech(index) then return end
         seen[index] = true
         if not techs:IsTechRevealed(index) then hidden = true return end
         list[#list+1] = index
-        for _, prereq in ipairs(needs[index] or {}) do need(prereq) end
+        for _, prereq in ipairs(needs[index] or {}) do need(GameInfo.Technologies[prereq].Index) end
     end
     for _, name in ipairs({"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}) do
         local info = GameInfo.Technologies[name]

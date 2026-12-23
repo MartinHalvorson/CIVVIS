@@ -19,13 +19,21 @@ local MINING, ASTROLOGY, FLIGHT, ROCKETRY, LASERS, NANO, SATELLITES = 1, 2, 3, 4
 local ROBOTICS, STEALTH, SEASTEADS, SMART, CYBER, OFFWORLD = 8, 9, 10, 11, 12, 13
 local before = {[FLIGHT]={MINING}, [ROCKETRY]={FLIGHT}, [LASERS]={MINING}, [NANO]={ROCKETRY}, [SATELLITES]={MINING},
     [ROBOTICS]={MINING}, [STEALTH]={MINING}, [SEASTEADS]={STEALTH}, [SMART]={SEASTEADS, LASERS}, [CYBER]={NANO}, [OFFWORLD]={SMART}}
+-- The live tree names a technology by hash (Civilopedia, TechTree.lua), so a
+-- hash taken for an index finds nothing here either.
+local function hash(index) return -1000003 * index end
+local function hashes(list)
+    local out = {}
+    for i, index in ipairs(list or {}) do out[i] = hash(index) end
+    return out
+end
 local function tree(info)
     local rows, prereqs, nodes = {}, {}, {}
     for index, name in ipairs(names) do
         local row = {Index=index, TechnologyType="TECH_" .. name, Cost=costs[index],
             EraType=index >= SEASTEADS and "ERA_FUTURE" or index >= LASERS and "ERA_INFORMATION" or "ERA_ATOMIC"}
-        rows[index], rows[row.TechnologyType] = row, row
-        nodes[index] = {TechType=index, PrereqTechTypes=before[index] or {}}
+        rows[index], rows[row.TechnologyType], rows[hash(index)] = row, row, row
+        nodes[index] = {TechType=hash(index), PrereqTechTypes=hashes(before[index])}
         for _, prereq in ipairs(index < SEASTEADS and before[index] or {}) do
             prereqs[#prereqs+1] = {Technology=row.TechnologyType, PrereqTech="TECH_" .. names[prereq]}
         end
