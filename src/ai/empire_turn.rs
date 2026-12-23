@@ -415,8 +415,10 @@ impl BasicAi {
                 }
             }
             if self.fertility_rites_last {
-                // A stable sort: every other pantheon keeps its place.
-                pantheons.sort_by_key(|belief| belief == "fertility_rites");
+                if let Some(at) = pantheons.iter().position(|b| b == "fertility_rites") {
+                    let last = pantheons.remove(at);
+                    pantheons.push(last);
+                }
             }
             // The shipped order is a prior, not an answer: it still decides
             // between candidates the land is silent about, so an empire with
