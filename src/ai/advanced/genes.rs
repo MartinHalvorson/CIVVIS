@@ -5339,6 +5339,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/statue_road_starts_sooner.rs`.
     Gene { tag: "statue-civic-comes-first", field: "statue_civic_comes_first", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_comes_first, disable: AdvancedAi::disable_statue_civic_comes_first },
     Gene { tag: "statue-harbor-from-sixty", field: "statue_harbor_from_sixty", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_harbor_from_sixty, disable: AdvancedAi::disable_statue_harbor_from_sixty },
+    // 374 simulated Emperor games with every victory on: 67 of the 99 seats that
+    // lived and lost ended within three points of twenty, and 28 of 58 with the
+    // Statue's Harbor and civic waited ten turns or more on the claim's 30-turn
+    // bar. Opt-in; see `advanced/statue_starts_the_day_it_can.rs`.
+    Gene { tag: "statue-starts-the-day-it-can", field: "statue_starts_the_day_it_can", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_starts_the_day_it_can, disable: AdvancedAi::disable_statue_starts_the_day_it_can },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

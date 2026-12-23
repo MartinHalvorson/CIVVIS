@@ -51,7 +51,7 @@ def play(job):
         tr = g["trace"] or []
         f, m = [x.get("cities_following") or 0 for x in tr], [x.get("majors_following") or 0 for x in tr]
         row = {k: g.get(k) for k in ("seed", "win", "victory", "alive", "founded_religion", "turn", "score_share", "cities",
-                                     "cities_lost", "religious_lost", "statue_civic_turn", "statue_harbor_turn", "statue_started_turn", "statue_built_turn", "statue_build_turns", "statue_city_production", "statue_progress", "rivals_on_our_faith", "techs", "civ", "faith", "capital_held", "dvp", "dvp_sources")}
+                                     "cities_lost", "religious_lost", "statue_civic_turn", "statue_harbor_turn", "statue_started_turn", "statue_built_turn", "statue_build_turns", "statue_city_production", "statue_progress", "rival_dvp", "rival_dvp_sources", "rivals_on_our_faith", "techs", "civ", "faith", "capital_held", "dvp", "dvp_sources")}
         row.update(cell=cell, arm=arm, following_t120=next((x.get("cities_following") or 0 for x in tr if x["turn"] >= 120), f[-1] if f else 0),
                    peak_following=max(f or [0]), end_following=f[-1] if f else 0, mean_following=round(sum(f) / max(1, len(f)), 2), peak_majors=max(m or [0]))
         for at in X.get("marks", (50, 75, 100, 125)):
