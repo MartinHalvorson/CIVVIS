@@ -1657,7 +1657,7 @@ impl Game {
                         });
                     }
                 }
-                if !dc.wonders.is_empty() && dc.wonders.contains_key(&names.university_of_sankore) {
+                if !dc.wonders.is_empty() && dc.wonder_works(&names.university_of_sankore) {
                     let effects = &self.rules.wonders[names.university_of_sankore].effects;
                     if domestic {
                         rys.faith += effects
@@ -1674,7 +1674,7 @@ impl Game {
                 }
                 if has_city_wonders {
                     let gz_gold = *great_zimbabwe_gold.get_or_insert_with(|| {
-                        if !city.wonders.contains_key(&names.great_zimbabwe) {
+                        if !city.wonder_works(&names.great_zimbabwe) {
                             return 0.0;
                         }
                         let spec = &self.rules.wonders[names.great_zimbabwe];
@@ -1711,7 +1711,7 @@ impl Game {
                     }
                     if !domestic {
                         let per_resource = *torre_per_luxury.get_or_insert_with(|| {
-                            if !city.wonders.contains_key(&names.torre_de_belem) {
+                            if !city.wonder_works(&names.torre_de_belem) {
                                 return 0.0;
                             }
                             self.rules.wonders[names.torre_de_belem]
