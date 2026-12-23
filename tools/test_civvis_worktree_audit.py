@@ -19,6 +19,8 @@ go quiet while work is lost.
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -457,6 +459,88 @@ class ARescueNamesNobody(unittest.TestCase):
             self.assertEqual(audit.public_bytes("x.sh", b"as it is\n"), b"as it is\n")
 
 
+class ASnapshotHoldsWorkAndNotBuilds(unittest.TestCase):
+    """2026-12-23: a worktree's `target-dbg/` made its snapshot 1.23 GiB, two
+    files of it over GitHub's limit. It could never be pushed, the source beside
+    it was never saved, and every sweep spent ten minutes finding that out."""
+
+    def with_new_files(self, tmp: Path, branches: list[str | None]) -> Path:
+        repo = a_repo_with(tmp, {f"tree{i}": branch for i, branch in enumerate(branches)})
+        for i in range(len(branches)):
+            (tmp / f"tree{i}" / "new.py").write_text(f"print({i})\n")
+        return repo
+
+    def files(self, tmp: Path, sha: str) -> set[str]:
+        return set(run("git", "-C", str(tmp / "origin.git"), "ls-tree", "-r",
+                       "--name-only", sha).stdout.split("\n")) - {""}
+
+    def test_build_output_and_files_github_refuses_stay_behind_and_are_named(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, ["agent/m/a/task"])
+            tree = tmp / "tree0"
+            built = tree / "target-dbg" / "debug" / "deps"
+            built.mkdir(parents=True)
+            (tree / "target-dbg" / audit.BUILD_TAG).write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+            (built / "libcivvis.rlib").write_text("object code\n")
+            (tree / "a.txt").write_text("edited\n")
+            (tree / "notes with space").mkdir()
+            (tree / "notes with space" / "caf\u00e9.md").write_text("work\n")
+            (tree / "huge.bin").write_bytes(b"0" * 2000)
+            with mock.patch.object(audit, "SNAPSHOT_MAX_BYTES", 1000):
+                rows = audit.audit(str(repo), 30, True)
+            saved = rows[0]["saved"]
+            self.assertTrue(saved, rows)
+            shown = run("git", "-C", str(tmp / "origin.git"), "-c", "core.quotePath=false",
+                        "ls-tree", "-r", "--name-only", saved).stdout.splitlines()
+            self.assertEqual(sorted(shown), ["a.txt", "new.py", "notes with space/caf\u00e9.md"])
+            self.assertEqual(run("git", "-C", str(repo), "show", f"{saved}:a.txt").stdout, "edited\n")
+            message = run("git", "-C", str(repo), "log", "-1", "--format=%B", saved).stdout
+            self.assertIn("  target-dbg/\n", message)
+            self.assertIn("  huge.bin\n", message)
+            self.assertNotIn("libcivvis", message)
+            # The agent's own index is as it was.
+            self.assertIn("?? new.py", run("git", "-C", str(tree), "status", "--porcelain").stdout)
+
+    def test_a_deleted_file_is_deleted_in_the_snapshot(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, ["agent/m/a/task"])
+            (tmp / "tree0" / "a.txt").unlink()
+            rows = audit.audit(str(repo), 30, True)
+            self.assertEqual(self.files(tmp, rows[0]["saved"]), {"new.py"})
+
+    def test_two_detached_worktrees_do_not_replace_each_other(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, [None, None])
+            rows = [r for r in audit.audit(str(repo), 30, True) if r["kind"].startswith("DIRTY")]
+            self.assertEqual(len(rows), 2)
+            refs = dict(reversed(line.split()) for line in run(
+                "git", "-C", str(tmp / "origin.git"), "for-each-ref",
+                "--format=%(objectname) %(refname)", "refs/civvis/wip").stdout.splitlines())
+            self.assertEqual(set(refs.values()), {r["saved"] for r in rows})
+            for row in rows:
+                # The report names the ref that holds it.
+                name = row["detail"].split("-> ")[1]
+                self.assertEqual(refs[name], row["saved"], row["detail"])
+            self.assertNotIn("refs/civvis/wip/HEAD", refs)
+            # The next sweep writes the same two.
+            audit.audit(str(repo), 30, True)
+            again = run("git", "-C", str(tmp / "origin.git"), "for-each-ref",
+                        "--format=%(refname)", "refs/civvis/wip").stdout.split()
+            self.assertEqual(sorted(again), sorted(refs))
+
+    def test_a_listing_that_fails_is_no_rescue(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = self.with_new_files(tmp, ["agent/m/a/task"])
+            with mock.patch.object(audit, "untracked_work", return_value=None):
+                rows = audit.audit(str(repo), 30, True)
+            self.assertIsNone(rows[0]["saved"])
+            self.assertIn("NOT SNAPSHOTTED", rows[0]["detail"])
+
+
 class TheStrandedChainIsTheRemotes(unittest.TestCase):
     """Each rescue of loose files is a child of the one before it, and the ref
     is pushed with `--force`. The parent has to be what the remote holds: a
@@ -670,6 +754,92 @@ class SettledHeadsAreEstablishedConservatively(unittest.TestCase):
     def test_main_and_detached_are_never_settled(self):
         for branch in ("", "HEAD", "main"):
             self.assertIsNone(audit.branch_pr_settled_heads("/repo", branch))
+
+
+class GitHubIsAskedOnce(unittest.TestCase):
+    """246 commits asked about one at a time took 218 seconds, and the sync that
+    does it did not pull again until it had finished."""
+
+    def commit(self, tree: Path, name: str) -> str:
+        (tree / name).write_text(name)
+        run("git", "-C", str(tree), "add", name)
+        run("git", "-C", str(tree), "commit", "-qm", name)
+        return run("git", "-C", str(tree), "rev-parse", "HEAD").stdout.strip()
+
+    def test_one_question_tells_the_published_from_the_missing(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = a_repo_with(tmp, {"a": "agent/m/a/a", "b": "agent/m/a/b", "c": "agent/m/a/c"})
+            main = run("git", "-C", str(repo), "rev-parse", "HEAD").stdout.strip()
+            lost, pushed, saved = (self.commit(tmp / name, name) for name in "abc")
+            run("git", "-C", str(tmp / "b"), "push", "-q", "origin", "HEAD:refs/heads/b")
+            run("git", "-C", str(repo), "update-ref", "refs/civvis/wip/c", saved)
+            everything = [main, lost, pushed, saved]
+            real, calls = subprocess.run, []
+
+            def counted(command, *args, **kwargs):
+                calls.append(command)
+                return real(command, *args, **kwargs)
+
+            with mock.patch.object(audit.subprocess, "run", counted):
+                self.assertEqual(audit.missing_from_github(str(repo), everything), {lost})
+            self.assertEqual(len(calls), 1)
+            self.assertEqual([audit.on_github(str(repo), sha) for sha in everything],
+                             [True, False, True, True])
+            found = audit.audit(str(repo), 0, rescue=False)
+            self.assertEqual([row["path"] for row in found], [str((tmp / "a").resolve())])
+
+    def test_a_git_that_fails_never_says_a_commit_is_safe(self):
+        """The reaper deletes the tree of a commit this calls safe."""
+        with TemporaryDirectory() as raw:
+            repo = a_repo_with(Path(raw), {})
+            main = run("git", "-C", str(repo), "rev-parse", "HEAD").stdout.strip()
+            unknown = "1" * 40
+            self.assertEqual(audit.missing_from_github(str(repo), [main, unknown]), {unknown})
+            self.assertFalse(audit.on_github(str(repo), unknown))
+            self.assertFalse(audit.on_github(str(repo), ""))
+            self.assertFalse(audit.on_github(str(Path(raw) / "gone"), main))
+
+
+@unittest.skipUnless(shutil.which("zsh"), "the sync is a zsh script")
+class TheSyncFetchesPullRequestsOnce(unittest.TestCase):
+    """It fetched every pull request's ref once for each local branch: 192 times
+    a sweep, in which it pulled nothing."""
+
+    def test_a_sweep_over_several_finished_branches(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw).resolve()
+            names = {name: f"agent/m/a/{name}" for name in ("closed", "merged", "lost")}
+            repo = a_repo_with(tmp, names)
+            for name in names:
+                (tmp / name / name).write_text(name)
+                run("git", "-C", str(tmp / name), "add", name)
+                run("git", "-C", str(tmp / name), "commit", "-qm", name)
+            for number, name in enumerate(("closed", "merged"), 1):
+                run("git", "-C", str(tmp / name), "push", "-q", "origin",
+                    f"HEAD:refs/pull/{number}/head")
+            home, tools = tmp / "home", tmp / "bin"
+            home.mkdir()
+            tools.mkdir()
+            repo.rename(home / "CIVVIS")
+            run("git", "-C", str(home / "CIVVIS"), "worktree", "repair",
+                *(str(tmp / name) for name in names))
+            log = tmp / "git.log"
+            (tools / "git").write_text(
+                f'#!/bin/sh\necho "$*" >> "{log}"\nexec "{shutil.which("git")}" "$@"\n')
+            (tools / "gh").write_text("#!/bin/sh\nexit 0\n")
+            for stub in tools.iterdir():
+                stub.chmod(0o755)
+            sync = Path(audit.__file__).with_name("civvis_sync.sh")
+            swept = subprocess.run(
+                ["zsh", str(sync)], capture_output=True, text=True,
+                env={**os.environ, "HOME": str(home),
+                     "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"})
+            flagged = [line.split("NO PR: ")[1].split()[0]
+                       for line in swept.stdout.splitlines() if "NO PR: " in line]
+            self.assertEqual(flagged, [names["lost"]], swept.stdout + swept.stderr)
+            fetches = [line for line in log.read_text().splitlines() if "refs/pull/*/head" in line]
+            self.assertEqual(len(fetches), 1, fetches)
 
 
 if __name__ == "__main__":

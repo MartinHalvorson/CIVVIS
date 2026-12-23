@@ -457,9 +457,9 @@ fn the_tourism_multipliers_are_the_ones_the_parameters_name() {
 
 #[test]
 fn the_damage_curve_is_the_one_the_parameters_describe() {
-    // COMBAT_BASE_DAMAGE 24 with COMBAT_MAX_EXTRA_DAMAGE 12 is a roll of
-    // 24 to 36, which is what 30 * U(0.8, 1.2) gives. COMBAT_POWER_SCALING
-    // 0.04 is the 1/25 the strength difference is divided by, and
+    // COMBAT_BASE_DAMAGE 24 with COMBAT_MAX_EXTRA_DAMAGE 12 is a whole number
+    // from 24 to 35: twelve faces, and the live host never rolls a 36.
+    // COMBAT_POWER_SCALING 0.04 is 4% more damage a point, compounding, and
     // COMBAT_MINIMUM_DAMAGE 1 and COMBAT_MAX_HIT_POINTS 100 are the clamp.
     let mut rng = crate::rng::Rng::new(4_165);
     let mut lowest = i32::MAX;
@@ -470,10 +470,10 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
         highest = highest.max(rolled);
     }
     // An even fight rolls the base band itself.
-    assert_eq!((lowest, highest), (24, 36));
+    assert_eq!((lowest, highest), (24, 35));
 
-    // Every 25 points of advantage multiplies the roll by e, so a
-    // twenty-five point edge is worth about 2.718 times the damage.
+    // Twenty-five points of advantage are 1.04 to the twenty-fifth, 2.67
+    // times the damage.
     let mut even = 0.0;
     let mut ahead = 0.0;
     for _ in 0..20_000 {
@@ -481,8 +481,8 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
         ahead += f64::from(damage(75.0, 50.0, &mut rng));
     }
     assert!(
-        (ahead / even - std::f64::consts::E).abs() < 0.05,
-        "25 strength should be worth e times the damage, got {}",
+        (ahead / even - 1.04_f64.powi(25)).abs() < 0.02,
+        "25 strength should be worth 2.67 times the damage, got {}",
         ahead / even
     );
 
@@ -1205,9 +1205,9 @@ fn military_tradition_flanking_and_support_follow_provider_rules() {
     );
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
 
-    // Rivers block flanking but not support.
+    // A river blocks neither: the host counts the flanker beyond it.
     assert!(g.map.set_river_edge(ring[1], target, true));
-    assert_eq!(g.flanking_bonus(attacker, target), 0.0);
+    assert_eq!(g.flanking_bonus(attacker, target), 2.0);
     assert!(g.map.set_river_edge(ring[2], target, true));
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
 
@@ -1219,6 +1219,33 @@ fn military_tradition_flanking_and_support_follow_provider_rules() {
     g.map.tiles.get_mut(&ring[2]).unwrap().terrain = crate::name!("coast");
     assert!(g.is_embarked(&g.units[&support_archer]));
     assert_eq!(g.support_bonus(&g.units[&defender]), 2.0);
+}
+
+#[test]
+fn barbarians_and_city_states_have_support_with_half_the_known_civilizations() {
+    let (mut g, target, ring) = controlled_game_of(5, 303);
+    let defender = g.spawn_unit("warrior", 4, target);
+    g.spawn_unit("archer", 4, ring[2]);
+    let civic = |name: &str| BTreeSet::from([crate::name::Name::new(name)]);
+    // Seat 3 has not been met: a live board knows none of its civics.
+    for (barbarian, minor) in [(true, false), (false, true)] {
+        g.players[4].is_barbarian = barbarian;
+        g.players[4].is_minor = minor;
+        for (with, bonus) in [(0, 0.0), (1, 0.0), (2, 2.0), (3, 2.0)] {
+            for seat in 0..3 {
+                g.players[seat].civics = civic(if seat < with {
+                    "military_tradition"
+                } else {
+                    "code_of_laws"
+                });
+            }
+            assert_eq!(g.support_bonus(&g.units[&defender]), bonus, "{with} of 3");
+        }
+    }
+    for seat in 0..3 {
+        g.players[seat].civics.clear();
+    }
+    assert_eq!(g.support_bonus(&g.units[&defender]), 0.0, "none known");
 }
 
 #[test]

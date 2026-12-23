@@ -175,7 +175,7 @@
   "Russia": {
     "leader": "Peter",
     "ability": "mother_russia",
-    "note": "Mother Russia: its Tundra yields are not modelled yet; the Lavra is",
+    "note": "Mother Russia: +1 Faith and +1 Production on Tundra; new cities open with five more tiles",
     "agenda": "westernizer",
     "traits": [
       "expansionist"
@@ -444,10 +444,7 @@
     "leader": "Harald Hardrada",
     "ability": "knarr",
     "agenda": "last_viking_king",
-    "effects": {
-      "combat_strength": 2
-    },
-    "note": "Knarr: naval melee units can raid the coast, and +2 combat strength",
+    "note": "Knarr: naval melee units can raid the coast",
     "traits": [
       "aggressive_military"
     ]
@@ -716,10 +713,7 @@
     "leader": "Cyrus",
     "ability": "royal_road",
     "agenda": "king_of_kings",
-    "effects": {
-      "combat_strength": 2
-    },
-    "note": "Royal Road: +2 combat strength",
+    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture",
     "traits": [
       "expansionist"
     ]
@@ -791,10 +785,9 @@
     "ability": "great_bombard",
     "agenda": "lawgiver",
     "effects": {
-      "unit_production_pct": 15,
-      "combat_strength": 2
+      "unit_production_pct": 15
     },
-    "note": "Great Bombard: +15% production toward units and +2 combat strength",
+    "note": "Great Turkish Bombard: Siege units +5 combat strength against districts. Legacy unit production proxy: +15%",
     "traits": [
       "aggressive_military"
     ]
@@ -838,11 +831,10 @@
     "ability": "strength_is_in_unity",
     "agenda": "golden_age_georgia",
     "effects": {
-      "combat_strength": 2,
       "golden_dedication_era_score": 1,
       "same_religion_envoy_bonus": 1
     },
-    "note": "Strength is in Unity: +2 combat strength, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
+    "note": "Strength is in Unity: Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
     "traits": [
       "religious_major_civ"
     ]
@@ -889,10 +881,7 @@
     "leader": "Menelik II",
     "ability": "ark_of_the_covenant",
     "agenda": "lion_of_judah",
-    "effects": {
-      "combat_strength": 2
-    },
-    "note": "Ark of the Covenant: +2 combat strength",
+    "note": "Aksumite Legacy, and Council of Ministers: +4 combat strength on Hills",
     "traits": [
       "religious_major_civ"
     ]
@@ -1077,10 +1066,9 @@
     "effects": {
       "encampment_district_production_pct": 100,
       "holy_site_district_production_pct": 100,
-      "theater_square_district_production_pct": 100,
-      "combat_strength": 2
+      "theater_square_district_production_pct": 100
     },
-    "note": "Divine Wind: +100% production toward Encampment, Holy Site, and Theater Square districts; +2 combat strength",
+    "note": "Divine Wind: +100% production toward Encampment, Holy Site, and Theater Square districts; +5 combat strength on the coast and in shallow water",
     "traits": [
       "aggressive_military"
     ]
@@ -1317,10 +1305,7 @@
     "leader": "Lautaro",
     "ability": "malon",
     "agenda": "never_conquered",
-    "effects": {
-      "combat_strength": 3
-    },
-    "note": "Malon: +3 combat strength",
+    "note": "Swift Hawk: +10 combat strength against Free Cities and civilizations in a Golden Age",
     "traits": [
       "aggressive_military"
     ]

@@ -607,7 +607,10 @@ impl Game {
         self.host_district_capacity
             .get(&city.id)
             .copied()
-            .unwrap_or_else(|| 1 + (city.pop.max(1) - 1) as usize / 3)
+            .unwrap_or_else(|| {
+                1 + (city.pop.max(1) - 1) as usize / 3
+                    + usize::try_from(city.keepsakes.district_slots).unwrap_or(0)
+            })
     }
 
     /// The city-level gates a new district site must pass before any tile

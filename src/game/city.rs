@@ -30,6 +30,7 @@ pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
 pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 mod mining_civilizations;
+mod mother_russia;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
@@ -2212,6 +2213,7 @@ pub(super) struct CityTileYieldContext {
     has_empire_marsh_or_lake_wonder: bool,
     has_any_city_tile_bonus: bool,
     plain_land_has_bonus: bool,
+    mother_russia: bool,
     empire_marsh_science: f64,
     empire_marsh_production: f64,
     empire_lake_food: f64,
@@ -2380,7 +2382,7 @@ impl Game {
             .filter_map(|id| {
                 let u = &self.units[id];
                 (u.owner == owner && self.rules.units[u.kind].class == "military")
-                    .then(|| self.unit_unembarked_strength(u) - city_state_bonus)
+                    .then(|| self.unit_unembarked_strength(u))
             })
             .fold(0.0, f64::max);
         let mut s = (strongest_built - 10.0).max(garrison).max(10.0);
@@ -2421,7 +2423,8 @@ impl Game {
             && self.district_under_siege(city.owner, city.pos)
     }
 
-    pub(super) fn home_continent(&self, pid: usize) -> Option<usize> {
+    /// The city that holds `pid`'s Palace.
+    pub(super) fn home_capital(&self, pid: usize) -> Option<&City> {
         self.observed_city_palaces
             .iter()
             .filter(|(_, current)| **current)
@@ -2434,6 +2437,10 @@ impl Game {
                         && city.original_owner == pid
                 })
             })
+    }
+
+    pub(super) fn home_continent(&self, pid: usize) -> Option<usize> {
+        self.home_capital(pid)
             .and_then(|city| self.map.get(city.pos))
             .and_then(|tile| tile.continent)
     }
@@ -3128,7 +3135,9 @@ impl Game {
                 ctx.city_mine_quarry_production += e.city_mine_quarry_production;
             }
         }
+        ctx.mother_russia = self.has_mother_russia(pid);
         ctx.has_any_city_tile_bonus = ctx.reeds_production != 0.0
+            || ctx.mother_russia
             || ctx.pantheon_plots.is_some()
             || ctx.volcanic_geothermal_faith != 0.0
             || ctx.breathtaking_faith.to_bits() != 0
@@ -3138,6 +3147,7 @@ impl Game {
             || ctx.has_empire_marsh_or_lake_wonder
             || ctx.has_wonder_tile_effects;
         ctx.plain_land_has_bonus = ctx.breathtaking_faith.to_bits() != 0
+            || ctx.mother_russia
             || ctx.fresh_water_tile_food != 0.0
             || ctx.has_active_preserve
             || ctx.has_wonder_tile_effects;
@@ -4038,6 +4048,9 @@ impl Game {
                     yields.production += ctx.city_mine_quarry_production;
                 }
             }
+            if ctx.mother_russia {
+                Self::add_mother_russia_plot(city, pos, tile, &mut yields);
+            }
             return yields;
         }
 
@@ -4063,6 +4076,9 @@ impl Game {
             adjacent_preserve,
             &mut yields,
         );
+        if self.has_mother_russia(pid) {
+            Self::add_mother_russia_plot(city, pos, tile, &mut yields);
+        }
         yields
     }
 
@@ -7175,6 +7191,7 @@ impl Game {
             if route.owner != city.owner {
                 iys.gold += city.great_person_foreign_route_gold;
             }
+            iys.add(self.leader_route_gift(route.owner, city));
         }
         (
             has_outgoing_route,
@@ -7907,6 +7924,9 @@ impl Game {
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
+            let arrival = self.leader_foreign_arrival(city.owner);
+            iys.gold += incoming_foreign_routes * arrival.gold;
+            iys.culture += incoming_foreign_routes * arrival.culture;
             if let Some(gov) = est_gov {
                 iys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
             }
@@ -9409,6 +9429,13 @@ impl Game {
     ) {
         if !self.native_competitions || self.competition.is_some() || !self.victory_eligible(target)
         {
+            return;
+        }
+        // A request is a special session of the World Congress, which first
+        // sits in the Medieval era (`process_congress`). The earliest of 126
+        // live requests opened on turn 55 (189 games on Online, 2026-12-12 to
+        // 12-23); without this gate over a third of ours opened before that.
+        if self.world_era < 2 {
             return;
         }
         let Some(competition) = Self::NATIVE_COMPETITIONS.iter().find(|competition| {

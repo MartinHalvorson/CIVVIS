@@ -5580,3 +5580,35 @@ The host was at load 22 to 28, so the times are ranges:
 "The same" is the whole answer, byte for byte, at all thirteen stops, and
 the games reached the same scores. Where the time did not move, every card
 was one the bare empire asks about.
+
+## 2026-12-23 — a turn's document is written by its own writer, and tiles are marked by what can differ
+
+In the browser every turn ends as a document of about 350 KB, and writing it
+was about 3% of the engine's time. `serde_json` looks each byte of each
+string up in a table of what needs escaping and works each float's shortest
+text out from its bits. Here nearly every string needs no escaping and nearly
+every float has one decimal or none.
+
+- `obs::frame_text` writes the same text. It asks whether a string is plain
+  eight bytes at a time, writes a float of one decimal from its digits, and
+  hands whatever is not so plain to `serde_json`. Its tests compare 400,000
+  numbers and every character that needs escaping, at each place of a word.
+- `obs::tile_mark` tells which tiles changed by a hash of each. It hashed the
+  names of the tile's fields too, 3,242 times a turn, though marks are only
+  compared between documents of one type. It now hashes the values, and that
+  a value is null or skipped.
+
+### Evidence
+
+Production modules from `wasm-qualify` for `f8915d9b73` (run 51350813901) and
+the change (`d34839b421`, run 51350807820), a game of 165 turns in node, both
+engines at once so that the machine's load falls on both. Seeds 5150, 8 and
+11, five games each:
+
+| | time | the last turns | cycles | instructions |
+| --- | ---: | ---: | ---: | ---: |
+| the change, 15 pairs | -1.2% to -2.0% | -0.4% to -2.5% | -0.4% to -1.5% | -0.2% to -0.4% |
+| the old engine against itself, 6 pairs | -0.1% to +0.3% | -0.1% to +0.5% | -0.2% to +0.5% | -0.1% to +0.1% |
+
+Faster in 15 pairs of 15, and every pair played the same game. A native build
+does not use the writer: only the browser writes this document every turn.

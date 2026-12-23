@@ -46,7 +46,7 @@ fn weak_guns_against_heavy_walls_ask_more_than_three() {
     let matched = ai
         .breakers_matched_to_walls(&g, 0, target)
         .expect("a buildable catapult and standing walls");
-    assert!((matched.hit - 30.0 * (-15.0_f64 / 25.0).exp()).abs() < 1e-9);
+    assert!((matched.hit - crate::game::blow_centre(35.0, 50.0)).abs() < 1e-9);
     assert_eq!(matched.target_turns, BREAKER_MATCH_DEFAULT_TURNS);
     let (guns, breach, take) = matched.ask.expect("four guns finish in time");
     assert_eq!(guns, 4);

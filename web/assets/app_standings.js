@@ -229,18 +229,22 @@ addEventListener("scroll", hideHudExplain, true);
 // cul, tour, fpt, gpt, mil, suz, wonders, score. we can box the leading cols
 // like we do in the player hud").
 //
-// The line: the turn, who won it and as which civilization, and how, with the
-// star in the winner's colour between them. A table that names no players
-// says the civilization alone.
+// The headline is two lines since 2026-12-23 (operator: "top line is player
+// (civ) - victory type. second line is Turn N (dot symbol) 9.86s"): who won it
+// and as which civilization, and how, with the star in the winner's colour
+// between them; under it the turn and the live time the game took. A table that
+// names no players says the civilization alone, and a game this page did not
+// time whole says its turn alone.
 function watchedResultHeadline(st, winnerIds, verdict) {
   const star = `<span class="winner-mark" aria-hidden="true">✦</span>`;
   const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
     const name = player.player_username || player.ai_username;
     return name ? `${escapeAttr(name)} (${escapeAttr(player.civ)})` : escapeAttr(player.civ);
   }).join(" + ");
-  return `<strong class="winner-title"><span class="winner-turn">Turn ${reportedTurn(st)}</span> ${star} ` +
-    `<span class="winner-who">${who}</span> ${star} ` +
-    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span></strong>`;
+  const took = liveClockResult();
+  return `<strong class="winner-title"><span class="winner-who">${who}</span> ${star} ` +
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span> ` +
+    `<span class="winner-turn">Turn ${reportedTurn(st)}${took ? ` · ${took}` : ""}</span></strong>`;
 }
 
 // The figures of the standings the table carries, in its order, each under
@@ -326,7 +330,9 @@ function finalStandingsMarkup(st, winnerIds) {
     return `<tr class="${won ? "final-winner" : ""}${player.alive === false ? " final-dead" : ""}"` +
       `${won ? ` aria-label="${escapeAttr(player.civ)}, the winner"` : ``}>` +
       `<th scope="row" class="final-civ"><span class="final-jersey" style="background:${pcol(player.id)};color:${hudJerseyInk(player.id)}" ` +
-      `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span></th>` +
+      `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
+      // Under its civilization on a phone, where the Player column is not shown.
+      `<span class="final-name">${escapeAttr(name)}</span></th>` +
       `<td class="final-player">${escapeAttr(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +

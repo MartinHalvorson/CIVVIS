@@ -3833,6 +3833,7 @@ impl Game {
         );
         let pop_bucket = u64::from(city.pop >= 2) | ((1 + (city.pop.max(1) - 1) as u64 / 3) << 1);
         mix(&mut sig, pop_bucket);
+        mix(&mut sig, city.keepsakes.stamp());
         mix(&mut sig, city.wall_hp as i64 as u64);
         mix(&mut sig, city.encampment_hp as i64 as u64);
         mix(&mut sig, city.encampment_wall_hp as i64 as u64);

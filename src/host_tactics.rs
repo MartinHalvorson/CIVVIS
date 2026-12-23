@@ -548,14 +548,14 @@ fn draw(seed: u64, turn: u32, uid: u32, salt: u64) -> f64 {
     (z >> 11) as f64 / (1u64 << 53) as f64
 }
 
-/// `dice::effective_strength`: one point of strength per ten hit points lost.
+/// `dice::effective_strength`: a tenth of a point of strength per hit point lost.
 fn effective(base: f64, hp: i32) -> f64 {
-    (base - (10.0 - hp.clamp(0, 100) as f64 / 10.0).round()).max(0.0)
+    crate::game::effective_strength(base, hp)
 }
 
 /// `dice::mean_damage`.
 fn mean_damage(att: f64, def: f64) -> f64 {
-    (30.0 * ((att - def) / 25.0).exp()).clamp(1.0, 100.0)
+    crate::game::expected_damage(att, def)
 }
 
 /// A land unit that can strike, on land.

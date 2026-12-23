@@ -214,6 +214,8 @@ mod attack_target_tests;
 #[cfg(test)]
 mod gaesatae_tests;
 #[cfg(test)]
+mod host_preview_tests;
+#[cfg(test)]
 mod strike_boundary_tests;
 
 /// A step that spends the remaining movement on terrain can neither
@@ -299,8 +301,14 @@ impl Game {
     /// Before wounds or a landing penalty. City Centers and freestanding
     /// defending districts share the opponent-is-district rule. Never also
     /// add the stronger-unit bonus for the unit stationed inside.
-    pub(super) fn melee_strength_against_district(&self, unit: &Unit, owner: usize) -> f64 {
+    pub(super) fn melee_strength_against_district(
+        &self,
+        unit: &Unit,
+        owner: usize,
+        ground: Pos,
+    ) -> f64 {
         self.unit_unembarked_strength(unit)
+            + self.ground_strength(unit, ground)
             + self.vs_bonus(unit.owner, owner)
             + if unit.kind == "gaesatae" { 5.0 } else { 0.0 }
     }
@@ -442,42 +450,42 @@ impl Game {
         }
     }
 
-    fn oligarchy_applies(spec: &crate::rules::UnitSpec) -> bool {
+    pub(super) fn oligarchy_applies(spec: &crate::rules::UnitSpec) -> bool {
         matches!(
             spec.promotion_class.as_str(),
-            "melee" | "anti_cavalry" | "naval_melee"
+            "melee" | "anti_cavalry" | "naval_melee" | "warrior_monk"
         )
     }
 
     /// The government's Combat Strength, with the two conditions the shipped
-    /// abilities carry. Oligarchy's +4 reaches melee, anti-cavalry and naval
-    /// melee only. Fascism's is `FASCISM_ATTACK_BUFF`, whose
+    /// abilities carry. Oligarchy's +4 reaches melee, anti-cavalry, naval
+    /// melee and Warrior Monks. Fascism's is `FASCISM_ATTACK_BUFF`, whose
     /// `FASCISM_REQUIREMENTS` is a single `REQUIREMENT_PLAYER_IS_ATTACKING` —
     /// it is an attacking bonus, and paying it on defence made the domination
     /// government strictly stronger than the one Civ VI ships.
     pub(super) fn government_combat_bonus(&self, u: &Unit, attacking: bool) -> f64 {
         let bonus = self.gov_effects(u.owner).combat_strength;
-        match self.players[u.owner].government.as_deref() {
+        let government = match self.players[u.owner].government.as_deref() {
             Some("oligarchy") if !Self::oligarchy_applies(&self.rules.units[u.kind]) => 0.0,
             Some("fascism") if !attacking => 0.0,
             _ => bonus,
-        }
+        };
+        government + self.oligarchic_legacy_strength(u)
     }
 
-    pub(super) fn governor_unit_defense_bonus(&self, unit: &Unit) -> f64 {
-        if self.players[unit.owner].governor_roster.is_empty() {
+    /// Garrison Commander: +5 for the owner's units in a fight inside the
+    /// city's borders, whichever side they are on.
+    pub(super) fn governor_unit_bonus(&self, owner: usize, ground: Pos) -> f64 {
+        if self.players[owner].governor_roster.is_empty() {
             return 0.0;
         }
-        let Some(idx) = self.map.tiles.index_of(unit.pos) else {
-            return 0.0;
-        };
-        let Some(city_id) = self.map.tiles.values().as_slice()[idx].owner_city else {
-            return 0.0;
-        };
-        if self.cities.owner_of(city_id) != Some(unit.owner) {
-            return 0.0;
-        }
-        self.governor_effect(unit.owner, city_id, crate::name!("city_unit_defense"))
+        self.map
+            .get(ground)
+            .and_then(|tile| tile.owner_city)
+            .filter(|city| self.cities.owner_of(*city) == Some(owner))
+            .map_or(0.0, |city| {
+                self.governor_effect(owner, city, crate::name!("city_unit_defense"))
+            })
     }
 
     pub(super) fn ranged_defense_bonus(&self, unit: &Unit, city_attack: bool) -> f64 {
@@ -499,6 +507,26 @@ impl Game {
         }
     }
 
+    /// What a shooter has of itself: its leader's trait, a general or admiral
+    /// beside it, and the Garrison
+    /// promotion while it stands in a district that is not pillaged. (Ten logged
+    /// shots from a pillaged one went without it, 1,014 from others had it.)
+    fn shooter_position_strength(&self, u: &Unit) -> f64 {
+        self.leader_unit_strength(u)
+            + self.commander_strength(u)
+            + if !u.promotions.is_empty()
+                && (self.city_at(u.pos).is_some()
+                    || self
+                        .map
+                        .get(u.pos)
+                        .is_some_and(|tile| tile.district.is_some() && !tile.pillaged))
+            {
+                self.promotion_effect(u, crate::name!("district_defense"))
+            } else {
+                0.0
+            }
+    }
+
     pub fn unit_ranged_strength(&self, u: &Unit) -> f64 {
         let rs = self.rules.units[u.kind].ranged_strength;
         if rs <= 0.0 {
@@ -510,11 +538,12 @@ impl Game {
             // restriction. The same difficulty bonus already reaches melee.
             + self.handicap_combat_strength(u.owner)
             + self.mongolian_cavalry_strength(u)
+            + self.shooter_position_strength(u)
             + self.levied_unit_combat_strength(u)
             + self.unit_formation_bonus(u)
             + self.congress_military_strength_bonus(u)
             + self.religious_combat_belief_bonus(u)
-            + (10.0 - u.hp.clamp(0, 100) as f64 / 10.0).round()
+            + wounded_penalty(u.hp)
                 * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
                 / 100.0
             + if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
@@ -539,11 +568,12 @@ impl Game {
             // Bombarding a city is an attack.
             + self.government_combat_bonus(u, true)
             + self.handicap_combat_strength(u.owner)
+            + self.shooter_position_strength(u)
             + self.levied_unit_combat_strength(u)
             + self.unit_formation_bonus(u)
             + self.congress_military_strength_bonus(u)
             + self.religious_combat_belief_bonus(u)
-            + (10.0 - u.hp.clamp(0, 100) as f64 / 10.0).round()
+            + wounded_penalty(u.hp)
                 * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
                 / 100.0
             + if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
@@ -1963,8 +1993,14 @@ impl Game {
         }
     }
 
-    /// Discipline: +5 combat strength when fighting barbarians.
+    /// What a player's units have against another player: Discipline's +5
+    /// against barbarians, a Military Alliance's +5 against a common enemy, and
+    /// a leader's own trait.
     pub(super) fn vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
+        self.leader_strength_against(owner, opponent) + self.common_vs_bonus(owner, opponent)
+    }
+
+    fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
         if self.players[opponent].is_barbarian {
             self.policy_effect(owner, crate::name!("barbarian_combat"))
         } else if self.players[owner]

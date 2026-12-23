@@ -798,13 +798,13 @@ class BuildOrders(unittest.TestCase):
 
     def test_an_opening_is_read_against_the_games_it_was_played_among(self):
         def tree(*groups):
-            games, known, tables = [], {}, {}
-            for at, (day, table, builds, played, won) in enumerate(groups):
+            games, known, tables, aims = [], {}, {}, {}
+            for at, (day, table, builds, played, won, *aim) in enumerate(groups):
                 for n in range(played):
                     key = f"{at}-{n}"
                     games.append((key, [key], n < won, day))
-                    known[key], tables[key] = builds, table
-            found = research_page.build_orders(games, known, tables=tables)
+                    known[key], tables[key], aims[key] = builds, table, aim[0] if aim else None
+            found = research_page.build_orders(games, known, tables=tables, aims=aims)
             return ({found["items"][node[0]]: tuple(node[1:4]) for node in found["tree"]},
                     {key: found["stands"][key] for key in ("tested", "apart")}, found["stands"]["clear"])
         scout, slinger = [self.SCOUT], [self.SLINGER]
@@ -820,6 +820,11 @@ class BuildOrders(unittest.TestCase):
         # So with two sets of victories in one week: with the Religious
         # victory off as well, games are won one time in sixty.
         self.assertEqual(tree(*weeks(("2026-11-16", "religion_off"), ("2026-11-16", "off"))), (first, stands, clear))
+        # And with the victory the games were told to aim for.
+        kinds = weeks(("2026-11-16", "off"), ("2026-11-16", "off"))
+        self.assertEqual(tree(*[(*group, aim) for group, aim in zip(kinds, ("science", "science", "religious", "religious"))]), (first, stands, clear))
+        self.assertNotEqual(tree(*kinds)[1], stands)
+        self.assertEqual([research_page.aimed({"victory_target": aim}) for aim in ("religious", "civvis", None)], ["religious", None, None])
         # Better than its own weeks' games in both, and it is named, with par.
         first, stands, clear = tree(("2026-11-15", "on", scout, 200, 40), ("2026-11-15", "on", slinger, 200, 4),
                                     ("2026-11-16", "on", scout, 100, 60), ("2026-11-16", "on", slinger, 100, 30))

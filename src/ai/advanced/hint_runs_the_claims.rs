@@ -58,6 +58,10 @@ impl AdvancedAi {
         // city that can hold one. Exact no-op while the gene is off. See
         // `advanced/score_builds_the_bath.rs`.
         self.claim_score_bath(g, pid, plan);
+        // `production-first`: the Builder the bare worked tiles pay back,
+        // ahead of every Settler claim. Exact no-op while the gene is off.
+        // See `advanced/production_first.rs`.
+        self.claim_production_first_builder(g, pid, plan);
         self.claim_early_settler_floor(g, pid, plan);
         // `banked-settler-resumes`: an idle queue with Settler work banked
         // takes the Settler back before the growth claims below. Exact no-op
@@ -105,10 +109,6 @@ impl AdvancedAi {
         // race and the routine claims. Exact no-op while the gene is off.
         // See `advanced/near_rival_deterrence.rs`.
         self.claim_deterrence_unit(g, pid, plan);
-        // `production-first`: the Builder the bare worked tiles pay back,
-        // after every Settler claim. Exact no-op while the gene is off. See
-        // `advanced/production_first.rs`.
-        self.claim_production_first_builder(g, pid, plan);
         // `trader-fills-the-idle-route`: an empty trade route slot's
         // Trader, after the floor's Settler, the Granary and the deterrent
         // and ahead of the Prophet race and the routine claims. Exact

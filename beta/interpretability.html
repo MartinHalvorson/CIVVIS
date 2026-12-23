@@ -483,6 +483,7 @@
   /* The control, one row above everything it scopes: which seats. */
   .res-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 10px 0 4px; }
   .res-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .res-control[hidden] { display: none; }
   .res-control > span { color: var(--faint); font-size: 12px; }
   .res-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: rgba(16, 22, 31, 0.55); }
   .res-seg button {
@@ -697,7 +698,7 @@
       <a class="site-link" href="../../home/">Home</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
@@ -855,6 +856,10 @@
             <span>The seat aims for</span>
             <div class="res-seg" id="int-target"></div>
           </div>
+          <div class="res-control" id="int-rules-control" role="group" aria-label="Victories allowed" hidden>
+            <span>Victories allowed</span>
+            <div class="res-seg" id="int-rules"></div>
+          </div>
         </div>
         <p class="res-counted" id="int-counted"></p>
         <div class="int-pair">
@@ -876,12 +881,6 @@
           <h3 class="res-kind-title">What it aims for, and what it wins by</h3>
           <p class="int-genes-say" id="int-aims-say"></p>
           <p class="int-kind-sub">The share of each row&#8217;s seats that won, by the victory they won with. Press a row to count only its seats.</p>
-          <div class="res-controls" id="int-rules-control" hidden>
-            <div class="res-control" role="group" aria-label="Victories allowed">
-              <span>Victories allowed</span>
-              <div class="res-seg" id="int-rules"></div>
-            </div>
-          </div>
           <ul class="res-legend" id="int-aims-key" aria-label="Victories"></ul>
           <div class="int-aims" id="int-aims"></div>
           <details class="res-details">
@@ -1179,7 +1178,18 @@
     if (plans) {
       const T = plans.targets, SPAN = Number(plans.span) || 5, MARKS = Array.isArray(plans.marks) ? plans.marks : [];
       const aims = AIMS.filter((a) => T[a] && T[a].seats > 0);
-      const target = () => T[state.target] || T.all;
+      // Which victories a game allows decides what a seat plays for, and how
+      // the game ends, more than what the seat was told: with the Diplomatic
+      // victory off a Diplomatic seat plays for Science. So the sets a batch is
+      // dealt are never counted together, nor one batch's set against
+      // another's. A snapshot from before 2026-12-23 has only its wins apart.
+      const rules = Object.keys(RULES).filter((r) => (plans.rules || {})[r]);
+      const split = rules.length > 0 && rules.every((r) => (plans.sets || {})[r]);
+      state.rule = rules[0] || "";
+      const ruled = (r) => (r === "none" ? "every victory" : RULES[r]);
+      const counted = () => (split ? plans.sets[state.rule] : { games: plans.games, targets: T });
+      const kinds = () => counted().targets;
+      const target = () => kinds()[state.target] || kinds().all;
       const rate = (t) => t.wins / t.seats;
       // An answer over a chart: what it shows in bold, then the rest.
       const answer = (id, first, rest = "") => $(id).replaceChildren(...(first ? [el("b", "", first), rest && " " + rest] : []));
@@ -1223,9 +1233,9 @@
       const drawCounted = () => {
         const t = target(), line = $("int-counted");
         line.replaceChildren(el("b", "", fmt(t.seats) + " seats"));
-        if (state.target === "all") line.append(" in " + fmt(plans.games) + " Prince self-play games");
+        if (state.target === "all") line.append(" in " + fmt(counted().games) + " Prince self-play games");
         else if (state.target === "civvis") line.append(" told no victory: each chooses its own");
-        else line.append(" told to aim for the " + AIM[state.target] + " victory");
+        else line.append(" told to aim for the " + AIM[state.target] + " victory" + (split && state.rule.split("+").includes(state.target) ? ", which these games do not allow" : ""));
         if (state.target !== "all") line.append(" · ", el("b", "", pct(rate(t))), " won (" + fmt(t.wins) + "), par " + pct(1 / 6));
         if (plans.began) line.append(" · snapshot " + plans.began);
       };
@@ -1240,7 +1250,7 @@
       const THROUGH = Number(plans.through) || 0, STEP = THROUGH ? 100 / THROUGH : 0;
       const AXES = {
         turn: {
-          plot: "int-posture-plot", say: "int-posture-say", when: (at) => "turn " + at, counts: (t) => t,
+          plot: "int-posture-plot", say: "int-posture-say", when: (at) => "turn " + at, between: (a, b) => "turn " + a + " to " + b, end: (at) => "By turn " + at, counts: (t) => t,
           from: (i) => i * SPAN + 1, to: (i, spans) => Math.min(spans, i) * SPAN,
           name: (c) => "Turns " + c.from + " to " + c.to, seats: (c) => c.playing / (c.to - c.from + 1),
           last: (spans) => spans * SPAN, ticks: (inner) => (inner >= 420 ? 25 : 50), tick: (at) => (at === 0 ? "1" : String(at)),
@@ -1248,7 +1258,7 @@
           mid: (drawn, group) => drawn[Math.min(drawn.length - 1, Math.floor(150 / (SPAN * group)))],
         },
         through: {
-          plot: "int-through-plot", say: "int-through-say", when: (at) => at + "% through", counts: (t) => t.through,
+          plot: "int-through-plot", say: "int-through-say", when: (at) => at + "% through", between: (a, b) => a + "% to " + b + "% through", end: () => "At the end", counts: (t) => t.through,
           from: (i) => +(i * STEP).toFixed(1), to: (i, spans) => +(Math.min(spans, i) * STEP).toFixed(1),
           name: (c) => c.from + "% to " + c.to + "% through the game", seats: (c, group) => c.playing / group,
           last: () => 100, ticks: () => 25, tick: (at) => at + "%",
@@ -1256,24 +1266,47 @@
           mid: (drawn) => drawn[Math.floor(drawn.length / 2)],
         },
       };
-      // What the chart shows, in a sentence, of the seats picked: what most of
-      // them open on, and from when fewer than half still are.
-      const opening = (counted, axis) => {
-        const most = Math.max(...counted.playing), shares = counted.playing.map((n) => (n > 0 && n >= 0.03 * most ? n : 0));
-        const share = (p, i) => (Number((counted.posture[p] || [])[i]) || 0) / shares[i];
-        const first = POSTURES.reduce((best, p) => (share(p, 0) > share(best, 0) ? p : best), POSTURES[0]);
-        let held = 0;
-        shares.forEach((n, i) => { if (n && share(first, i) >= 0.5) held = i; });
-        const after = held + 1 < shares.length && shares[held + 1] ? axis.when(axis.from(held + 1)) : "";
-        return pct(share(first, 0), 0) + " of these seats open on " + POSTURE[first][0] + (after ? "; from " + after + ", fewer than half are on it." : ", and most stay on it.");
+      // What the chart shows, in a sentence, of the seats picked: the postures
+      // most of them hold, from when to when, and what leads at the end where
+      // none has half. It was the posture most open on and when they leave it,
+      // and said of the Religious seats, who turn to Expansion for half the
+      // game and back, that most stay on Religion.
+      const phases = (counts, axis) => {
+        const most = Math.max(...counts.playing), spans = counts.playing.length;
+        const drawn = counts.playing.map((_, i) => i).filter((i) => counts.playing[i] > 0 && counts.playing[i] >= 0.03 * most);
+        const share = (p, i) => (Number((counts.posture[p] || [])[i]) || 0) / counts.playing[i];
+        const held = drawn.map((i) => POSTURES.find((p) => share(p, i) >= 0.5) || "");
+        // One column out of its neighbours' line is no phase of the game, nor
+        // is a dip to two seats in five between two runs of one posture.
+        for (let k = 1; k + 1 < held.length; k++) if (held[k - 1] === held[k + 1]) held[k] = held[k - 1];
+        for (let k = 1; k < held.length; k++) {
+          const p = held[k - 1], back = held.indexOf(p, k), dip = held.slice(k, back);
+          if (p && back > k && dip.every((other, n) => !other && share(p, drawn[k + n]) >= 0.4)) held.fill(p, k, back);
+        }
+        const runs = [], last = drawn[drawn.length - 1];
+        drawn.forEach((i, k) => {
+          if (runs.length && runs[runs.length - 1].p === held[k]) runs[runs.length - 1].to = i;
+          else runs.push({ p: held[k], from: i, to: i });
+        });
+        const led = runs.filter((r) => r.p), top = POSTURES.reduce((best, p) => (share(p, last) > share(best, last) ? p : best), POSTURES[0]);
+        const until = (r) => (r.to === last ? "" : " to " + axis.when(axis.to(r.to + 1, spans)));
+        const told = led.map((r, k) => {
+          const name = POSTURE[r.p][0];
+          if (r.from === drawn[0]) return name + (until(r) || " throughout");
+          if (k && led[k - 1].to + 1 === r.from) return ", then " + name + until(r);
+          const since = axis.from(r.from);
+          return (k ? (led[k - 1].p === r.p ? " and again" : " and on " + name) : name) + " from " + (r.to === last ? axis.when(since) : axis.between(since, axis.to(r.to + 1, spans)));
+        });
+        return [led.length && "Most of these seats are on " + told.join("") + ".",
+          !held[held.length - 1] && axis.end(axis.to(last + 1, spans)) + " no posture has half: " + POSTURE[top][0] + " leads, with " + pct(share(top, last), 0) + "."].filter(Boolean).join(" ");
       };
       const drawPosture = (kind = "turn") => {
-        const axis = AXES[kind], plot = $(axis.plot), counted = axis.counts(target());
+        const axis = AXES[kind], plot = $(axis.plot), counts = axis.counts(target());
         if (!plot) return;
         plot.replaceChildren();
-        if (!counted || !Array.isArray(counted.playing)) return;
-        answer(axis.say, opening(counted, axis));
-        const spans = counted.playing.length;
+        if (!counts || !Array.isArray(counts.playing)) return;
+        answer(axis.say, phases(counts, axis));
+        const spans = counts.playing.length;
         const width = Math.max(260, plot.clientWidth), height = 252, m = { l: 38, r: 6, t: 8, b: 36 };
         const inner = width - m.l - m.r;
         // A span is a column; where a column would be a hairline (a phone),
@@ -1284,8 +1317,8 @@
           const col = { from: axis.from(i), to: axis.to(i + group, spans), playing: 0, by: {} };
           for (const p of POSTURES) col.by[p] = 0;
           for (let k = i; k < Math.min(spans, i + group); k++) {
-            col.playing += Number(counted.playing[k]) || 0;
-            for (const p of POSTURES) col.by[p] += Number((counted.posture[p] || [])[k]) || 0;
+            col.playing += Number(counts.playing[k]) || 0;
+            for (const p of POSTURES) col.by[p] += Number((counts.posture[p] || [])[k]) || 0;
           }
           cols.push(col);
         }
@@ -1355,18 +1388,13 @@
       };
       // The chart by how far through the game is there when the snapshot
       // counted it.
-      const throughShown = THROUGH > 0 && !!(T.all.through && Array.isArray(T.all.through.playing));
+      const throughShown = THROUGH > 0 && !!(kinds().all.through && Array.isArray(kinds().all.through.playing));
       $("int-through").hidden = !throughShown;
       const drawPostures = () => { drawPosture("turn"); if (throughShown) drawPosture("through"); };
 
       // What it aims for and what it wins by: a row a kind of seat, of the
-      // games that allowed one set of victories. Which are allowed decides
-      // how a game ends more than what a seat aims for, so the sets are never
-      // counted together, nor one batch's set against another's.
-      const rules = Object.keys(RULES).filter((r) => (plans.rules || {})[r]);
+      // games that allowed one set of victories.
       const past = plans.before && plans.before.rules ? plans.before : null;
-      const ruled = (r) => (r === "none" ? "every victory" : RULES[r]);
-      state.rule = rules[0] || "";
       const setOf = (r) => (r ? plans.rules[r] : { ends: T.all.won_by, targets: T });
       const pastOf = (r) => (r && past && past.rules[r] && aims.every((a) => past.rules[r].targets[a].seats > 0) ? past.rules[r] : null);
       // Wilson's 95% range of a share, as Unreviewed Gen AI Charts draws one.
@@ -1395,6 +1423,12 @@
         $("int-rules").append(button);
       }
       $("int-rules-control").hidden = rules.length < 2;
+      // Of a snapshot with only its wins apart, the pick stands over them alone.
+      if (!split) {
+        const own = el("div", "res-controls");
+        own.append($("int-rules-control"));
+        $("int-aims-key").before(own);
+      }
       const headRow = $("int-aims-table").querySelector("thead tr");
       for (const v of VICTORIES) {
         const th = el("th", "", VICTORY[v] + " wins");
@@ -1486,6 +1520,7 @@
         state.rule = button.dataset.rule;
         hideTip();
         drawAims();
+        if (split) { drawCounted(); drawPostures(); drawSmalls(); }
       });
       drawAims();
 
@@ -1493,23 +1528,25 @@
       const measures = (Array.isArray(plans.measures) ? plans.measures : []).filter((k) => MEASURE[k]);
       // A mark is drawn while one seat in twenty of the batch is still
       // playing, and a seat kind's line while thirty of its seats are.
-      const kept = MARKS.map((_, i) => i).filter((i) => (T.all.at_marks || [])[i] >= 0.05 * T.all.seats);
-      const value = (a, k, i) => ((T[a].at_marks || [])[i] >= 30 ? (T[a].marks[k] || [])[i] : null);
+      const keptMarks = () => MARKS.map((_, i) => i).filter((i) => (kinds().all.at_marks || [])[i] >= 0.05 * kinds().all.seats);
+      const value = (a, k, i) => ((kinds()[a].at_marks || [])[i] >= 30 ? (kinds()[a].marks[k] || [])[i] : null);
       // Whether half of a kind's seats still play at a mark. Past that its
       // middle seat is one of the longer games, not of the kind.
-      const half = (a, i) => (T[a].at_marks || [])[i] >= 0.5 * T[a].seats;
+      const half = (a, i) => (kinds()[a].at_marks || [])[i] >= 0.5 * kinds()[a].seats;
       // The measure the kinds of seat differ most in and the one they differ
       // least in, at the last mark half the seats of every kind still play.
-      const at = kept.filter((i) => aims.every((a) => half(a, i))).pop();
-      const spreads = at == null || aims.length < 2 ? [] : measures.map((k) => {
-        const by = aims.map((a) => [a, Number(value(a, k, at))]).sort((a, b) => b[1] - a[1]);
-        return { k, high: by[0], low: by[by.length - 1], ratio: by[0][1] / by[by.length - 1][1] };
-      }).filter((s) => Number.isFinite(s.ratio)).sort((a, b) => b.ratio - a.ratio);
-      if (spreads.length > 1) {
+      const saySmalls = (kept) => {
+        const at = kept.filter((i) => aims.every((a) => half(a, i))).pop();
+        const spreads = at == null || aims.length < 2 ? [] : measures.map((k) => {
+          const by = aims.map((a) => [a, Number(value(a, k, at))]).sort((a, b) => b[1] - a[1]);
+          return { k, high: by[0], low: by[by.length - 1], ratio: by[0][1] / by[by.length - 1][1] };
+        }).filter((s) => Number.isFinite(s.ratio)).sort((a, b) => b.ratio - a.ratio);
+        if (spreads.length < 2) return answer("int-smalls-say", "");
         const [most, least] = [spreads[0], spreads[spreads.length - 1]], named = (k) => (k === "cities" || k === "military" ? inside(MEASURE[k]) : MEASURE[k]);
+        const [low, high] = [least.low, least.high].map(([, v]) => fmt(Math.round(v)));
         answer("int-smalls-say", "At turn " + MARKS[at] + " they differ most in " + named(most.k) + ": " + fmt(Math.round(most.high[1])) + " for " + seatOf(most.high[0]) + ", "
-          + fmt(Math.round(most.low[1])) + " for " + seatOf(most.low[0]) + ".", "They differ least in " + named(least.k) + ", " + fmt(Math.round(least.low[1])) + " to " + fmt(Math.round(least.high[1])) + ".");
-      }
+          + fmt(Math.round(most.low[1])) + " for " + seatOf(most.low[0]) + ".", "They differ least in " + named(least.k) + ", " + (low === high ? low + " for every kind" : low + " to " + high) + ".");
+      };
       const smalls = $("int-smalls"), boxes = {};
       for (const k of measures) {
         const box = el("div", "int-small"), plot = el("div", "res-plot");
@@ -1518,6 +1555,9 @@
         boxes[k] = plot;
       }
       const drawSmalls = () => {
+        const kept = keptMarks();
+        saySmalls(kept);
+        for (const k of measures) boxes[k].replaceChildren();
         if (kept.length < 2) return;
         for (const k of measures) {
           const plot = boxes[k];
@@ -1579,7 +1619,7 @@
             cross.setAttribute("x1", Math.round(x(n)) + 0.5); cross.setAttribute("x2", Math.round(x(n)) + 0.5); cross.setAttribute("visibility", "visible");
             const rows = aims.map((a) => [a, value(a, k, kept[n])]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1])
               .map(([a, v]) => ({ colour: vcol(a), shape: "linekey", value: fmt(v), name: AIM[a] }));
-            const left = 100 * T.all.at_marks[kept[n]] / T.all.seats;
+            const left = 100 * kinds().all.at_marks[kept[n]] / kinds().all.seats;
             showTip(event, MEASURE[k] + " · turn " + MARKS[kept[n]], rows, left < 99.5 ? left.toFixed(0) + "% of the seats still playing" : "");
           });
           hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
@@ -1613,7 +1653,7 @@
       note.append(". A seat holds a posture from the turn it writes it down until it writes the next, and is counted until its game ends or it is out of it."
         + " By how far through the game, a game that ended on turn 110 and one that ended on turn 250 are both cut into 50 parts, and a seat counts once in each part it played through."
         + " In a tournament each seat also plays its own draw of genes, so these are the plans of many slightly different agents, not of one."
-        + (rules.length > 1 ? " The batch's games are dealt their victories in turn: " + listed(rules.map(ruled)) + ". The other charts count them together." : "")
+        + (rules.length > 1 ? " The batch's games are dealt their victories in turn: " + listed(rules.map(ruled)) + ". " + (split ? "Each chart counts one set at a time." : "The other charts count them together.") : "")
         + (past ? " The batch of " + past.began + " is " + fmt(past.games) + " games of build " + past.commit
           + "; it is compared only with games that allowed the same victories, and a change is told when it is clear of chance among all " + aims.length + " kinds of seat." : ""));
       $("int-plans").hidden = false;

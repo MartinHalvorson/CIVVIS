@@ -137,6 +137,8 @@ mod native_settler_detour;
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
+#[path = "civvis_orders/preview_audit.rs"]
+mod preview_audit;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
 /// shows the last one paid; a Settler's FOUND at a site goes once a turn.
 #[path = "civvis_orders/purchases_and_founds_once_a_turn.rs"]
@@ -10628,7 +10630,7 @@ fn main() {
     let Some(dir) = arg_text(&args, "--mirror") else {
         eprintln!(
             "usage: civvis-orders --mirror <run-dir> [--turn N] [--serve] \\
-             [--audit-orders <orders.jsonl>] [--audit-host-moves] \\
+             [--audit-orders <orders.jsonl>] [--audit-host-moves] [--audit-previews] \\
              [--capture-inputs <new-directory>]"
         );
         std::process::exit(2);
@@ -10812,6 +10814,11 @@ fn main() {
     // see on its own.
     if args.iter().any(|arg| arg == "--audit-host-moves") {
         audit_host_moves(&events, players, max_turns, frontier);
+        return;
+    }
+    // The same for a blow: the host's strengths for both sides beside ours.
+    if args.iter().any(|arg| arg == "--audit-previews") {
+        preview_audit::audit_previews(&events, players, max_turns, frontier);
         return;
     }
     let serve = args.iter().any(|a| a == "--serve");
