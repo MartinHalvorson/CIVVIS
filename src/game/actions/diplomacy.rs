@@ -1059,7 +1059,7 @@ impl Game {
     /// amounts as "from Embassies" and "from Delegations".
     pub(in crate::game) fn foreign_mission_favor(&self, pid: usize) -> f64 {
         let quarter = crate::name!("diplomatic_quarter");
-        let per_mission = self.rules.districts.get(&quarter).map_or(0.0, |spec| {
+        let per_mission = self.rules.districts.get(quarter).map_or(0.0, |spec| {
             let effect = spec.effects.get("diplomatic_favor_per_foreign_mission");
             effect.copied().unwrap_or(0.0)
         });
