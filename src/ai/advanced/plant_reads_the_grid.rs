@@ -78,16 +78,17 @@ fn power_short(g: &Game, city: &City) -> f64 {
 }
 
 /// The `powered_*` yields declared by `building`.
-fn building_powered_yields(building: &BuildingSpec) -> Yields {
+fn building_powered_yields(g: &Game, owner: usize, building: &BuildingSpec) -> Yields {
     let of = |key: &str| building.effects.get(key).copied().unwrap_or(0.0);
-    Yields {
+    let powered = Yields {
         food: of("powered_food"),
         production: of("powered_production"),
         gold: of("powered_gold"),
         science: of("powered_science"),
         culture: of("powered_culture"),
         faith: of("powered_faith"),
-    }
+    };
+    g.with_england_power(owner, Yields::default(), powered)
 }
 
 /// The `powered_*` yields of the non-regional buildings `city` already holds.
@@ -100,7 +101,7 @@ fn powered_yields_held(g: &Game, city: &City) -> Yields {
         if building.regional_range > 0 || city.pillaged_buildings.contains(name) {
             continue;
         }
-        held.add(building_powered_yields(building));
+        held.add(building_powered_yields(g, city.owner, building));
     }
     held
 }
@@ -119,7 +120,7 @@ fn regional_powered_sources(g: &Game, city: &City) -> Vec<(Name, Pos, i32, Yield
         if building.regional_range <= 0 {
             continue;
         }
-        let powered = building_powered_yields(building);
+        let powered = building_powered_yields(g, city.owner, building);
         if powered.total() <= 0.0 {
             continue;
         }

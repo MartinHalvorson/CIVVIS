@@ -36,6 +36,9 @@ pub(super) enum LeaderYields {
     Yongle,
     /// Theodora: a Holy Site's Faith adjacency is paid again as Culture.
     Theodora,
+    /// Victoria, Age of Steam: +10% Production in a city for each of its
+    /// Workshop, Factory and Power Plant.
+    AgeOfSteam,
 }
 
 const MAYA_NEAR: i32 = 6;
@@ -54,6 +57,7 @@ impl LeaderYields {
             "Ottomans" => Self::Suleiman,
             "China" => Self::Yongle,
             "Byzantium" => Self::Theodora,
+            "England" => Self::AgeOfSteam,
             _ => return None,
         })
     }
@@ -67,6 +71,7 @@ impl LeaderYields {
             Self::Suleiman => Some(("LEADER_SULEIMAN_ALT", false)),
             Self::Yongle => Some(("LEADER_YONGLE", false)),
             Self::Theodora => Some(("LEADER_THEODORA", false)),
+            Self::AgeOfSteam => Some(("LEADER_VICTORIA_ALT", false)),
             Self::Maya | Self::Mapuche | Self::Khmer | Self::Ethiopia => None,
         }
     }
@@ -156,6 +161,23 @@ impl Game {
             {
                 pct.science += 15.0;
                 pct.culture += 15.0;
+            }
+            LeaderYields::AgeOfSteam => {
+                let built = |names: &[Name]| {
+                    names
+                        .iter()
+                        .any(|&name| self.city_has_active_building_family(city, name))
+                };
+                let steps = [
+                    built(&[crate::name!("workshop")]),
+                    built(&[crate::name!("factory")]),
+                    built(&[
+                        crate::name!("coal_power_plant"),
+                        crate::name!("oil_power_plant"),
+                        crate::name!("nuclear_power_plant"),
+                    ]),
+                ];
+                pct.production += 10.0 * steps.iter().filter(|built| **built).count() as f64;
             }
             _ => {}
         }

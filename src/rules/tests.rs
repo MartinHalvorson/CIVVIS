@@ -415,9 +415,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Race production where he had carried a Wonder's.
     // 2026-12-23: Provision, Divine Architect and Connoisseur keep the one
     // modifier each has in `GovernorPromotionModifiers`; none adds Production.
+    // 2026-12-23: England hurries Industrial Zone buildings and Military
+    // Engineers (`TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION`), not every building.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:248aa66842d563b8"
+        "fnv1a64:f853d74cfaafea6b"
     );
 }
 
