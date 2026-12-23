@@ -1172,6 +1172,36 @@ percentages.
 Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
 2 from the third era and 3 from the fifth.
 
+## Housing and Amenities of a civilization's own (2026-12-23)
+
+`src/game/leader_comforts.rs` holds what seven civilizations add to a city's
+Housing or Amenities. None was modelled. The logs are 56 real games of December.
+
+| Civilization | Gives | Seen in the live logs |
+|---|---|---|
+| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center | yes |
+| Maori, Kupe | the Palace gives +3 Housing and +1 Amenity | yes |
+| Khmer, Jayavarman VII | +2 Housing from a Holy Site on a river, +1 Amenity from an Aqueduct | yes |
+| India | +1 Amenity for each religion with a follower in the city | yes |
+| Ottomans | +1 Amenity in a city they did not found | yes |
+| Indonesia | +1 Amenity from an Entertainment Complex on the coast | no, database only |
+| America, Abraham Lincoln | +2 Amenities from an Industrial Zone | no, database only |
+
+Two rules that belong to no civilization were wrong as well:
+
+- A Lighthouse gives a coastal city 2 Housing and not 1
+  (`LIGHTHOUSE_COASTAL_CITY_HOUSING`), on top of its own 1.
+- Mohenjo-Daro waters every city of its Suzerain. A mirrored board took the
+  host's `IsFreshWater()` for the last word, and that answers for the plot alone:
+  seven cities of two games had 5 Housing from water on plots that say false.
+
+What the comparison found right already: the Food a citizen costs, what Housing
+and happiness do to growth, the Amenities a city needs, and how luxuries are
+split (each to the four neediest cities, one luxury at a time; six for Montezuma).
+
+Still open: Housing of a city whose center is pillaged (61 of 5,509 city-turns),
+and a coast tile that gives the host's city no Housing (9).
+
 ## Leaders' own trade routes (2026-12-23)
 
 `src/game/trade_routes/leader_routes.rs` holds the `TraitModifiers` rows that
@@ -4365,6 +4395,11 @@ a shot routes through the ranged pair by distance, by ledger positions and by
 verb. The `combat_damage` scoreboard row will move on the next
 `tools/live_divergence.py` run — the historical figure (MAE 11.8 hp on
 `civvis-20260826T184456Z`) was measured against the bare formula.
+
+Corrected 2026-12-23: a ranged unit beside its target with no verb joined was
+priced as a melee blow, which it does not have, and two religious units as two
+equal strengths of 0. The first is a shot now, and the second
+`theological_exchange_with_host_edge`, or no row where a faith is not known.
 
 ### Shipped: the air verbs cross (2026-09-02)
 

@@ -160,11 +160,20 @@ function anchored(a, i, b, j) {
   return true;
 }
 
+// Reused across sequential `make()` calls so publishing multiple engine deltas
+// does not re-allocate 128 MB of zeroed Int32Arrays per delta.
+let hashFirst = null;
+let hashLast = null;
+
 /// What turns `old` into `neu`. The same two files always give the same bytes.
 export function make(old, neu) {
   // Where each eight bytes of the old file first and last begin.
-  const first = new Int32Array(1 << HASH_BITS).fill(-1);
-  const last = new Int32Array(1 << HASH_BITS).fill(-1);
+  if (!hashFirst) {
+    hashFirst = new Int32Array(1 << HASH_BITS);
+    hashLast = new Int32Array(1 << HASH_BITS);
+  }
+  const first = hashFirst.fill(-1);
+  const last = hashLast.fill(-1);
   for (let at = old.length - ANCHOR; at >= 0; at--) {
     const hash = hashAt(old, at);
     first[hash] = at;

@@ -3043,6 +3043,7 @@ impl Game {
             0.0
         };
         supply += f64::from(city.keepsakes.amenities);
+        supply += self.leader_amenities(city);
         let has_governor_roster = !self.players[pid].governor_roster.is_empty();
         let tiles = self.map.tiles.values().as_slice();
         let dense_cyl = self.map.sphere().is_none()
@@ -3614,8 +3615,13 @@ impl Game {
         }
         other_sig ^= other_sig >> 29;
 
+        let leader_amenities = self.has_leader_amenities(pid);
         let mut oc = cities.len() as u64;
         for &c in cities {
+            if leader_amenities {
+                // India's follow the followers, which nothing else here does.
+                oc = (oc ^ self.leader_amenities(c).to_bits()).key_mix();
+            }
             oc = (oc
                 ^ ((u64::from(c.id) << 32)
                     | (u64::from(c.pop as u32) << 16)
