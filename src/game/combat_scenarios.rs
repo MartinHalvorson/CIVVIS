@@ -5035,6 +5035,36 @@ fn proselytizer_evicts_the_half_its_row_ships() {
 }
 
 #[test]
+fn spread_loses_one_pressure_per_damage_before_the_translator_bonus() {
+    for (kind, hp, translator, owner, added, rival) in [
+        ("missionary", 43, false, 1, 143.0, 360.0),
+        ("apostle", 9, false, 1, 129.0, 300.0),
+        ("apostle", 72, true, 1, 576.0, 300.0),
+        ("apostle", 72, true, 0, 192.0, 300.0),
+    ] {
+        let (mut g, center, ring) = controlled_game(318);
+        let cid = g.found_city_for(owner, center, None);
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pressure.insert("Rival".into(), 400.0);
+        city.pressure.insert("Our".into(), 50.0);
+        let uid = g.spawn_unit(kind, 0, ring[0]);
+        let unit = g.units.get_mut(&uid).unwrap();
+        unit.religion = Some("Our".into());
+        unit.hp = hp;
+        if translator {
+            unit.promotions.insert(crate::name!("translator"));
+        }
+        g.apply(0, &Action::Spread { unit: uid }).unwrap();
+        assert_eq!(
+            g.cities[&cid].pressure["Our"],
+            50.0 + added,
+            "{kind} at {hp} HP"
+        );
+        assert_eq!(g.cities[&cid].pressure["Rival"], rival);
+    }
+}
+
+#[test]
 fn religious_spreads_combat_and_guru_healing_follow_gathering_storm() {
     let (mut g, city_pos, ring) = controlled_game(318);
     let cid = g.found_city_for(1, city_pos, None);
