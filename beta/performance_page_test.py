@@ -428,7 +428,13 @@ class EachWayOverTime(unittest.TestCase):
         # Two lines on a chart are told apart by a key as well as colour,
         # and the second colour is the page's own second, not a new one.
         self.assertIn('const COLOURS = { readings: "var(--series)", days: "var(--series)", tournament: "var(--series-2)", hours: "var(--series-3)", production: "var(--series-3)" };', self.SCRIPT)
-        self.assertIn("if (row.lines.length > 1) {", self.SCRIPT)
+        # The key opens the line's own pace, so its name is said once.
+        self.assertIn('if (row.lines.length > 1) pace.append(el("i", MARKS[line.kind] || ""), (LINES[line.kind] || text(line.kind)) + ": ");', self.SCRIPT)
+        self.assertNotIn("perf-keys", self.SCRIPT)
+        for mark in ("second", "third"):
+            self.assertIn(f".perf-trend-pace i.is-{mark} {{ background: var(--series-{2 if mark == 'second' else 3}); }}", PAGE)
+        # The days' line is not drawn over a stretch with no games.
+        self.assertIn('line.kind === "days" && placed(points[i][2]) - placed(points[i - 1][2]) > 3 * DAY_MS', self.SCRIPT)
         self.assertIn("--series-2: #d95926;", PAGE)
         self.assertIn("--series-3: #199e70;", PAGE)
         # Every kind of line the record can carry has its name.

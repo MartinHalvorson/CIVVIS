@@ -1309,7 +1309,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn('faceCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('patchCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('markCanvas.getContext("2d", bakeOpts)', res)
-        lines = function("app.js", "planetGpuMapBakeLines")
+        lines = function("app_setup.js", "planetGpuMapBakeLines")
         self.assertIn("if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;", lines)
         self.assertIn("if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;", lines)
         # The sheet a turn's patches share is the most that is kept: 512 square, 1 MB.
