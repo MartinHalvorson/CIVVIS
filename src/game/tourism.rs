@@ -44,8 +44,6 @@ struct TourismNames {
     hydroelectric_dam: Name,
     modern_civ_tourism_pct: Name,
     tourism_pct: Name,
-    art_museum: Name,
-    archaeological_museum: Name,
 }
 
 impl TourismNames {
@@ -75,8 +73,6 @@ impl TourismNames {
             hydroelectric_dam: crate::name!("hydroelectric_dam"),
             modern_civ_tourism_pct: crate::name!("modern_civ_tourism_pct"),
             tourism_pct: crate::name!("tourism_pct"),
-            art_museum: crate::name!("art_museum"),
-            archaeological_museum: crate::name!("archaeological_museum"),
         })
     }
 }
