@@ -337,6 +337,70 @@ most of it before the first world. WebAssembly's hint for it
 (`metadata.code.compilation_priority`) is still behind an experiment flag in
 Chrome 157.
 
+### The globe's programs are ready before its first world (2026-12-22)
+
+The globe is drawn by two programs. A browser compiles one when it is linked,
+and the graphics driver makes the rest of it at the first draw that uses it. On
+the 4 GB laptop below, a world opened in a page that had already drawn one
+waited 20 to 68 ms for the graphics process after its first frame, and a page's
+very first world 180 to 320, once 728: that difference is the driver's part, and the link
+is another 180 to 300. The deck already linked both ahead of the globe
+("compile while the first world's panels are drawn", `app_setup.js`), but the
+panels take less time than they did, and nothing had drawn with them.
+
+The page's first script does both now (`PLANET_GPU_EARLY`, `app_palette.js`),
+while `app.js` is still on its way: it makes the globe's own surface, one pixel
+large, links the two programs there, asks every 25 ms whether they are done
+(`COMPLETION_STATUS_KHR`, which does not wait) and draws once with each.
+`createPlanetGpu` takes the surface over. A page with no such surface (opened
+in the background, or `?map=canvas`) links from the deck as before, and makes
+the first draw as the globe's resources are made, so that the driver works
+while the page paints the ground.
+
+The site's own opening world at 1511 x 772, whole globe, with the page's own
+surface, hand-over and painters on a bench page, and 130 ms of nothing for the
+panels; a new browser each time, old and new in turn:
+
+| the first world's frame, without the panels | before (8 runs) | after (7 runs) |
+|---|---|---|
+| median | 1,100 ms | 624 ms |
+| all | 826 to 1,747 | 591 to 960 |
+
+The early start holds the page for 50 to 157 ms, nearly all of it the making of
+the surface, which the first render paid for before; the draw holds it for 5 to
+8, and came 350 to 560 after the start. An old boot profile of this laptop has
+1.8 s between that script and the globe's first frame. The picture is the same
+to the last bit. A whole visit was not measured.
+
+Tried on the way: compiling them in a worker on a surface of its own. The link
+was then found in the browser's cache in some runs and not in others (it lets
+go of that cache when memory is short), and the driver's part was only kept
+while the worker's own programs lived.
+
+## The overlay's programs are ready too (2026-12-22)
+
+A lean page draws flags, badges, trails and the globe's rim with three more
+programs, and each held the graphics process at its own first draw, all three
+in the one frame that first used them. `PLANET_GPU_EARLY` now makes them as
+well, on a lean page only, once the globe's two are done: linked, then drawn
+with once each (`planetGpuOverlayFirstDraws`), one at a time, the next only when
+a fence says the last is finished. A globe that takes the surface meanwhile goes
+on from there, one a frame; until all three are done its canvas paints that ink,
+as it did while they compiled.
+
+The wait at the first real use, on the 4 GB laptop, 1511 x 772, a bench page, a
+new browser each time:
+
+| | before (5 runs) | after (8 runs) |
+|---|---|---|
+| flags and badges | 66 to 240 ms | 1 to 5 ms, once 118 |
+| trails | 62 to 81 ms | 6 to 15 ms |
+| rim | 37 to 57 ms | 11 to 18 ms |
+
+The three draws are done 226 to 410 ms after the programs have linked. The
+rectangles have no size, but the viewport they are divided by has to be set:
+0 / 0 is a place of the driver's choosing.
+
 ## A slow computer (2026-12-05)
 
 Operator, 2026-12-05, from a 4 GB Windows on ARM laptop: "help optimize
@@ -1976,3 +2040,59 @@ a star's edge, and an orbit cut square where it meets the disc.
 The natural wonders' outlines and art are the same kind of ink, on the default
 view: about 3.8 ms a frame in the same page with the art approximated. They are
 not changed here.
+
+## The flat map's ground was painted again on every frame (2026-12-22)
+
+A civilization that has not been round its world sees a flat chart, and so does
+every game opened in the debugger. The globe's ground has been a picture since
+the graphics processor took it over; the chart's was still painted whole on
+every frame: the parchment, the terrain, the borders, the rivers, every mark on
+the land and the fog, about 40 ms a frame with the units at a quarter of an M5
+Max. A unit's walk is ten frames or more, the camera glides for a second after
+most turns to keep the empire in view, and a drag is nothing but frames. A slow
+computer showed all three at 12 to 25 frames a second.
+
+**The change.** `drawScene` is in two parts: `drawFlatGround`, which answers
+only to the state and the camera, and `drawFlatOverGround`, which paints what
+moves. In an animation the ground is painted once, on a sheet 64 points wider
+than the view on every side, and the frames that follow show the sheet where
+the camera has got to (`flatGroundFor`, `web/assets/app_setup.js`). The fog and
+the edge of the known world lie over the marks that move, so they are a second
+sheet, clear where there is no fog. A frame is then about 10 ms.
+
+- A sheet serves until the camera runs past its edge or has zoomed by a tenth.
+  A frame shown through a moved camera is painted again, sharp, once it rests.
+- Only the animation loop is shown a sheet painted earlier. Every other `draw`
+  paints from the state, so a new turn, a lens, a switch or art that has just
+  arrived needs no list of what makes a sheet stale.
+- A turn is painted on a sheet for the walk that follows it only if the last
+  sheet was used: a watched game that plays faster than it paints has no walks.
+- The page is painted whole, as before, where the ground takes under 5 ms, where
+  the camera is too quick for a sheet to be used three or four times, where a
+  world that comes round has its seam in the view, and where fallout breathes.
+
+The debugger also painted its map twice in every turn: a turn that opens with no
+unit to order cleared a selection nobody had made and painted the same map
+again. It does not now.
+
+Measured on `/test/?mode=play&game=132624161&fx=lean` served from disk, about
+turn 100, with the page's thread held to a quarter of an M5 Max, old and new
+alternating (2 pairs):
+
+| | before | after |
+|---|---|---|
+| dragging the map | 26-27 frames a second | 57-58 |
+| zooming with the wheel | 24-25 | 37-40 |
+| the second after "1 turn" | 47-49 | 57 |
+| its longest frame | 100-117 ms | 67-83 ms |
+| "10 turns" | 5.5-5.8 turns a second | 7.3-7.6 |
+
+The pictures were compared with whole paints on turns 31 and 91: at five zooms
+with no lens, at one under Settler, Political and Appeal, and at three zooms
+with the camera moved or zoomed up to the sheet's limits. A sheet in place
+differs from a whole paint by what two whole paints differ by, in the soft edges
+of shapes. A moved one lies where it should, to less than a pixel, and a
+stretched one is a little soft until the camera rests.
+
+`beta/frame_budget_test.py` counts the paints: none of the ground in ten frames
+of a walk or four of a drag, and one for everything else that asks.

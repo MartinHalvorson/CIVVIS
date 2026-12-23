@@ -1050,6 +1050,696 @@ function drawFlatIceSheets(tiles) {
   paintIceSheets(sheets);
 }
 
+// ── The globe's programs, ready before its first world ─────────────────────
+//
+// The whole globe is drawn by two programs (`drawPlanetGpuMap`, app.js). The
+// browser compiles a program when it is linked, and the graphics driver makes
+// the rest of it at the first draw that uses it. On a 4 GB laptop that was
+// 180 to 300 ms and then 160 to 270 more, and the first world's frame waited
+// for both (docs/VIEWER_SMOOTHNESS.md, "The globe's programs are ready before
+// its first world"). This is the first script the page runs and app.js, two
+// megabytes of it, is still on its way: so the globe's own graphics surface is
+// made here, both programs are linked on it and each draws one pixel nobody
+// sees. `createPlanetGpu` takes the surface over with all of that done.
+// The whole known globe's ground is drawn on the GPU (`drawPlanetGpuMap`)
+// wherever a real graphics processor answers. `?map=canvas` keeps the Canvas
+// painter, for a comparison or for a machine that draws the other one wrong.
+const PLANET_GPU_MAP = (() => {
+  try { return new URLSearchParams(location.search).get("map") !== "canvas"; }
+  catch (_) { return true; }
+})();
+function planetGpuContextOptions(antialias) {
+  return {
+    alpha: false, antialias, depth: true, stencil: false,
+    preserveDrawingBuffer: false, desynchronized: false,
+    powerPreference: "high-performance", failIfMajorPerformanceCaveat: true,
+  };
+}
+
+const PLANET_GPU_MAP_GROUND_VS = `#version 300 es
+precision highp float;
+in vec2 aTemplate;
+in vec3 iCenter;
+in vec3 iC0;
+in vec3 iC1;
+in vec3 iC2;
+in vec3 iC3;
+in vec3 iC4;
+in vec3 iC5;
+in vec4 iGround;
+in vec4 iMark;
+uniform vec3 uOut;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec2 uCenter;
+uniform vec2 uViewport;
+uniform float uRadius;
+uniform float uRadiusCss;
+uniform float uBleed;
+uniform float uMarksOn;
+uniform float uMarkTexels;
+uniform float uMarkSlot;
+uniform float uMarkInradius;
+out vec3 vPosition;
+flat out vec3 vGround;
+out vec2 vMarkUv;
+flat out vec3 vMarkSlot;
+flat out vec4 vLens;
+// Canvas screen axes in sphere units: x right, y down.
+vec2 screenOf(vec3 p) { return vec2(dot(p, uRight), -dot(p, uUp)); }
+void main() {
+  vec3 corners[6] = vec3[6](iC0, iC1, iC2, iC3, iC4, iC5);
+  int side = int(aTemplate.x + .5);
+  int which = int(aTemplate.y + .5);
+  vec3 p = which == 0 ? iCenter : corners[which == 1 ? side : (side + 1) % 6];
+  vGround = vec3(0.);
+  vMarkUv = vec2(0.);
+  vMarkSlot = vec3(0.);
+  // A lens tints the finished tile: its colour in one number, then how strongly.
+  vLens = vec4(floor(vec3(iMark.z / 65536., mod(iMark.z, 65536.) / 256., mod(iMark.z, 256.))) / 255., iMark.w);
+  float facing = dot(iCenter, uOut);
+  // planetCells drops a cell whose centre has turned this far away.
+  if (iGround.a < -.5 || facing <= -.03) {
+    vPosition = p;
+    gl_Position = vec4(0., 0., 2., 1.);
+    return;
+  }
+  vec2 here = screenOf(p);
+  vec2 centre = screenOf(iCenter);
+  // A corner behind the horizon is pushed out to the limb, as
+  // planetCellGeometry pushes it, and sampled there.
+  if (which != 0 && dot(p, uOut) < 0.) {
+    here /= max(length(here), 1e-9);
+    p = uRight * here.x - uUp * here.y;
+  }
+  vec2 pixel = uCenter + vec2(here.x, -here.y) * uRadius;
+  // The Canvas fills each cell .8px proud of its outline, far cells first, so
+  // a nearer cell overlaps its neighbour: grow the corners the same way and
+  // let depth be the cell centre's, not the facet's. The projection is
+  // linear, so the sampled point grows about the centre by the same factor.
+  vec2 centrePixel = uCenter + vec2(centre.x, -centre.y) * uRadius;
+  if (which != 0) {
+    vec2 out2 = pixel - centrePixel;
+    float span = max(length(out2), 1e-6);
+    float grow = (span + uBleed) / span;
+    pixel = centrePixel + out2 * grow;
+    p = iCenter + (p - iCenter) * grow;
+  }
+  vPosition = p;
+  // This vertex's offset from the cell centre in Canvas pixels, y down.
+  vec2 offset = (pixel - centrePixel) * vec2(1., -1.) * (uRadiusCss / uRadius);
+  gl_Position = vec4(pixel / uViewport * 2. - 1., -facing * .999, 1.);
+  vGround = iGround.rgb * (iGround.a > .5 ? .70 + .34 * max(0., facing) : .30);
+  if (uMarksOn < .5 || iMark.x < 0.) return;
+  // planetCellInradius over the projected face, corners behind the horizon
+  // pushed out to the limb as planetCellGeometry pushes them.
+  vec2 ring[6];
+  for (int k = 0; k < 6; k++) {
+    vec2 q = screenOf(corners[k]);
+    if (dot(corners[k], uOut) < 0.) q /= max(length(q), 1e-9);
+    ring[k] = q;
+  }
+  float inradius = 1e9;
+  for (int k = 0; k < 6; k++) {
+    vec2 a = ring[k];
+    vec2 e = ring[(k + 1) % 6] - a;
+    float span = length(e);
+    if (span * uRadiusCss < 1e-6) continue;
+    inradius = min(inradius, abs((a.x - centre.x) * e.y - (a.y - centre.y) * e.x) / span);
+  }
+  inradius *= uRadiusCss;
+  if (inradius < 2. || inradius > 1e8) return;
+  float scale = inradius / uMarkInradius;
+  vMarkUv = iMark.xy + .5 * uMarkSlot + offset / scale * uMarkTexels;
+  // Out of sight a mark is as faint as planetStrategicAlpha makes one there.
+  vMarkSlot = vec3(iMark.xy, iGround.a > .5 ? 1. : .52);
+}`;
+
+// The squares of a zoomed-in ground: so many texels a side on their sheet, of
+// which so many round the edge repeat what lies past it, for the filter.
+const PLANET_GPU_CLOSE_SLOT = 512, PLANET_GPU_CLOSE_GUTTER = 4, PLANET_GPU_CLOSE_PITCH = PLANET_GPU_CLOSE_SLOT - 2 * PLANET_GPU_CLOSE_GUTTER;
+const PLANET_GPU_MAP_GROUND_FS = `#version 300 es
+precision highp float;
+const float CLOSE_SLOT = ${PLANET_GPU_CLOSE_SLOT}., CLOSE_GUTTER = ${PLANET_GPU_CLOSE_GUTTER}., CLOSE_PITCH = ${PLANET_GPU_CLOSE_PITCH}.;
+in vec3 vPosition;
+flat in vec3 vGround;
+in vec2 vMarkUv;
+flat in vec3 vMarkSlot;
+flat in vec4 vLens;
+uniform vec3 uOut;
+uniform samplerCube uLines;
+uniform sampler2D uMarks;
+uniform float uMarkSlot;
+uniform float uMarkAtlas;
+uniform float uInk;
+uniform float uClose;
+uniform float uCloseSide;
+uniform vec2 uCloseSheet;
+uniform sampler2D uClosePlaces;
+uniform sampler2D uCloseInk;
+out vec4 fragColor;
+// The bake stores each face equi-angularly: its texel for a direction sits at
+// 4/pi * atan of that direction's ordinary cube-map coordinate.
+vec3 equiangular(vec3 d) {
+  vec3 a = abs(d);
+  const float k = 1.2732395447351628;
+  if (a.x >= a.y && a.x >= a.z)
+    return vec3(d.x, a.x * k * atan(d.y / a.x), a.x * k * atan(d.z / a.x));
+  if (a.y >= a.z)
+    return vec3(a.y * k * atan(d.x / a.y), d.y, a.y * k * atan(d.z / a.y));
+  return vec3(a.z * k * atan(d.x / a.z), a.z * k * atan(d.y / a.z), d.z);
+}
+// Zoomed in, only the squares on the stage are kept, on one sheet, and
+// uClosePlaces says where on it each is ("Zoomed in, only the squares on the
+// stage are kept", app_setup.js). The faces are planetGpuMapFaceCoords's.
+vec4 closeInk(vec3 n) {
+  vec3 a = abs(n), m;
+  float face;
+  if (a.x >= a.y && a.x >= a.z) { face = n.x > 0. ? 0. : 1.; m = n.x > 0. ? vec3(n.x, -n.z, -n.y) : vec3(-n.x, n.z, -n.y); }
+  else if (a.y >= a.z) { face = n.y > 0. ? 2. : 3.; m = n.y > 0. ? vec3(n.y, n.x, n.z) : vec3(-n.y, n.x, -n.z); }
+  else { face = n.z > 0. ? 4. : 5.; m = n.z > 0. ? vec3(n.z, n.x, -n.y) : vec3(-n.z, -n.x, -n.y); }
+  float texels = max(length(dFdx(n)), length(dFdy(n))) * uCloseSide * CLOSE_PITCH * .6366197723675814;
+  vec2 at = (atan(m.yz / m.x) * .6366197723675814 + .5) * uCloseSide;
+  vec2 square = clamp(floor(at), vec2(0.), vec2(uCloseSide - 1.));
+  vec4 place = texelFetch(uClosePlaces, ivec2(int(square.x + face * uCloseSide), int(square.y)), 0);
+  if (place.a < .5) return vec4(0.);
+  vec2 texel = floor(place.xy * 255. + .5) * CLOSE_SLOT + CLOSE_GUTTER + (at - square) * CLOSE_PITCH;
+  return textureLod(uCloseInk, texel / uCloseSheet, clamp(log2(max(texels, 1e-6)) - 1., 0., 2.));
+}
+void main() {
+  vec3 n = normalize(vPosition);
+  if (dot(n, uOut) < -.002) discard;
+  vec3 colour = vGround;
+  if (uInk > .5) {
+    vec4 ink = uClose > .5 ? closeInk(n) : texture(uLines, equiangular(n), -1.);
+    colour = colour * (1. - ink.a) + ink.rgb;
+  }
+  vec2 markUv = vMarkUv / uMarkAtlas;
+  vec2 markDx = dFdx(markUv) * .5, markDy = dFdy(markUv) * .5;
+  if (vMarkSlot.z > 0.) {
+    vec2 inside = vMarkUv - vMarkSlot.xy;
+    if (inside.x >= 1. && inside.y >= 1. && inside.x <= uMarkSlot - 1. && inside.y <= uMarkSlot - 1.) {
+      vec4 mark = textureGrad(uMarks, markUv, markDx, markDy) * vMarkSlot.z;
+      colour = colour * (1. - mark.a) + mark.rgb;
+    }
+  }
+  fragColor = vec4(mix(colour, vLens.rgb, vLens.a), 1.);
+}`;
+
+const PLANET_GPU_MAP_OCEAN_VS = `#version 300 es
+precision highp float;
+in vec2 aCorner;
+uniform vec2 uCenter;
+uniform vec2 uViewport;
+uniform float uRadius;
+void main() {
+  vec2 pixel = uCenter + aCorner * (uRadius + 2.);
+  gl_Position = vec4(pixel / uViewport * 2. - 1., .999, 1.);
+}`;
+
+// The Canvas ocean is createRadialGradient(centre - (.32r, .36r), .05r,
+// centre, r): this is that two-circle gradient, solved per pixel.
+const PLANET_GPU_MAP_OCEAN_FS = `#version 300 es
+precision highp float;
+uniform vec2 uCenter;
+uniform float uRadius;
+uniform vec3 uStops[4];
+out vec4 fragColor;
+void main() {
+  vec2 v = vec2(gl_FragCoord.x - uCenter.x, uCenter.y - gl_FragCoord.y);
+  float r = uRadius;
+  // Not discarded outside the disc: there it is the black the canvas was
+  // cleared to, and its depth is the floor under the ground's bled edge too.
+  float coverage = clamp(r - length(v) + .5, 0., 1.);
+  vec2 c0 = vec2(-.32, -.36) * r;
+  float r0 = .05 * r;
+  vec2 d = -c0;
+  float dr = r - r0;
+  vec2 q = v - c0;
+  float a = dot(d, d) - dr * dr;
+  float b = dot(q, d) + r0 * dr;
+  float c = dot(q, q) - r0 * r0;
+  float t = clamp((b - sqrt(max(0., b * b - a * c))) / a, 0., 1.);
+  vec3 colour = t < .52 ? mix(uStops[0], uStops[1], t / .52)
+    : t < .88 ? mix(uStops[1], uStops[2], (t - .52) / .36)
+    : mix(uStops[2], uStops[3], (t - .88) / .12);
+  fragColor = vec4(colour * coverage, 1.);
+}`;
+
+const PLANET_GPU_MAP_GROUND_ATTRIBUTES = ["aTemplate", "iCenter", "iC0", "iC1", "iC2", "iC3",
+  "iC4", "iC5", "iGround", "iMark"];
+
+function planetGpuMapCompile(gl, type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  return shader;
+}
+
+// Both programs are compiled and linked before either is asked about: each
+// question waits for the graphics process (`planetGpuWhenDone`), and asked
+// after every shader the page waited six times in a row. A shader's own
+// status is asked only to say why a link failed.
+function planetGpuMapLink(gl, vertexSource, fragmentSource, attributes) {
+  const vertex = planetGpuMapCompile(gl, gl.VERTEX_SHADER, vertexSource);
+  const fragment = planetGpuMapCompile(gl, gl.FRAGMENT_SHADER, fragmentSource);
+  const program = gl.createProgram();
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, fragment);
+  attributes.forEach((name, index) => gl.bindAttribLocation(program, index, name));
+  gl.linkProgram(program);
+  return {program, vertex, fragment};
+}
+
+// How the buffers feed the two programs. A driver can make a program again for
+// another layout, so the early draw and the globe's own share these.
+function planetGpuMapGroundArray(gl, template, cells, changing) {
+  const array = gl.createVertexArray();
+  gl.bindVertexArray(array);
+  gl.bindBuffer(gl.ARRAY_BUFFER, template);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, cells);
+  for (let index = 0; index < 7; index++) {
+    gl.enableVertexAttribArray(1 + index);
+    gl.vertexAttribPointer(1 + index, 3, gl.FLOAT, false, 84, 12 * index);
+    gl.vertexAttribDivisor(1 + index, 1);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, changing);
+  for (let index = 0; index < 2; index++) {
+    gl.enableVertexAttribArray(8 + index);
+    gl.vertexAttribPointer(8 + index, 4, gl.FLOAT, false, 32, 16 * index);
+    gl.vertexAttribDivisor(8 + index, 1);
+  }
+  gl.bindVertexArray(null);
+  return array;
+}
+function planetGpuMapOceanArray(gl, corners) {
+  const array = gl.createVertexArray();
+  gl.bindVertexArray(array);
+  gl.bindBuffer(gl.ARRAY_BUFFER, corners);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+  gl.bindVertexArray(null);
+  return array;
+}
+
+// Both programs drawn with once, as the globe draws with them, from a buffer
+// of zeros into one pixel. Whatever is drawn next clears it.
+function planetGpuMapDrawOnce(gl, ground, ocean) {
+  const zeros = gl.createBuffer(), cube = gl.createTexture(), flat = gl.createTexture(), texel = new Uint8Array(4);
+  gl.bindBuffer(gl.ARRAY_BUFFER, zeros);
+  gl.bufferData(gl.ARRAY_BUFFER, 256, gl.STATIC_DRAW);
+  const groundArray = planetGpuMapGroundArray(gl, zeros, zeros, zeros), oceanArray = planetGpuMapOceanArray(gl, zeros);
+  for (const unit of [3, 2, 1]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, flat); }
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, texel);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, cube);
+  for (let face = 0; face < 6; face++)
+    gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, texel);
+  gl.viewport(0, 0, 1, 1);
+  gl.disable(gl.SCISSOR_TEST);
+  gl.disable(gl.BLEND);
+  gl.depthMask(true);
+  gl.enable(gl.DEPTH_TEST);
+  gl.useProgram(ocean);
+  gl.bindVertexArray(oceanArray);
+  gl.depthFunc(gl.ALWAYS);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.useProgram(ground);
+  gl.bindVertexArray(groundArray);
+  gl.depthFunc(gl.LEQUAL);
+  ["uLines", "uMarks", "uClosePlaces", "uCloseInk"].forEach((name, unit) => gl.uniform1i(gl.getUniformLocation(ground, name), unit));
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, 1);
+  gl.bindVertexArray(null);
+  gl.deleteVertexArray(groundArray); gl.deleteVertexArray(oceanArray); gl.deleteBuffer(zeros); gl.deleteTexture(cube); gl.deleteTexture(flat);
+  gl.flush();                                               // now, not when the page next has more to say
+}
+
+// The overlay's three programs: pictures and bars, trails, and the rim (what is
+// drawn with them is in app_setup.js, "WebGL 2 batched globe overlays"). They
+// are linked and drawn with once like the two above, and have what a frame
+// needs only then: until it has, the page's own canvas paints that ink.
+//
+// A uniform both stages of a program declare has to have one precision in both
+// or the program does not link, and a vertex shader's floats are `highp` unless
+// it says otherwise. These fragment shaders asked for `mediump` until
+// 2026-12-22, so from the day they were written no browser linked them and
+// every lean page painted all of this on its canvas. `highp` is also what they
+// need: at 16 bits a distance across the globe is good to a pixel.
+const PLANET_GPU_OVERLAY_QUAD_VS = `#version 300 es
+layout(location=0) in vec2 aCorner;
+layout(location=1) in vec4 aRect;
+layout(location=2) in vec4 aUv;
+layout(location=3) in vec4 aColor;
+uniform vec2 uViewport;
+uniform float uMapH;
+uniform float uDpr;
+out vec2 vUv;
+out vec4 vColor;
+out vec2 vAt;
+flat out vec4 vBox;
+flat out float vTextured;
+void main() {
+  vTextured = aUv.z >= 0.0 ? 1.0 : 0.0;
+  // A solid rectangle reaches a pixel further, for the edges it covers in part.
+  vec2 spare = vec2(vTextured > 0.5 ? 0.0 : 1.0 / uDpr);
+  vec2 css = mix(aRect.xy - spare, aRect.xy + aRect.zw + spare, aCorner);
+  vec2 px = vec2(css.x * uDpr, (uMapH - css.y) * uDpr);
+  gl_Position = vec4((px / uViewport) * 2.0 - 1.0, 0.0, 1.0);
+  vAt = css * uDpr;
+  vBox = vec4(aRect.xy, aRect.xy + aRect.zw) * uDpr;
+  vUv = mix(aUv.xy, aUv.zw, aCorner);
+  vColor = aColor;
+}`;
+const PLANET_GPU_OVERLAY_QUAD_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uSheet;
+in vec2 vUv;
+in vec4 vColor;
+in vec2 vAt;
+flat in vec4 vBox;
+flat in float vTextured;
+out vec4 fragColor;
+void main() {
+  if (vTextured > 0.5) {
+    fragColor = texture(uSheet, vUv) * vColor.a;
+  } else {
+    // How much of this pixel the rectangle is on: a health bar's frame is
+    // half a pixel wide.
+    vec2 on = clamp(min(vAt + 0.5, vBox.zw) - max(vAt - 0.5, vBox.xy), 0.0, 1.0);
+    float a = vColor.a * on.x * on.y;
+    fragColor = vec4(vColor.rgb * a, a);
+  }
+}`;
+// A trail runs from the first of these to the second (`trailRamp`'s own "66" and
+// "e6"), so which way the unit walked can be read off it. The line program is
+// told the second as the line's alpha and the ramp as parts of it.
+const TRAIL_FADE_FULL = 0xe6 / 255, TRAIL_FADE_FROM = 0x66 / 0xe6;
+const PLANET_GPU_OVERLAY_TAIL_VS = `#version 300 es
+layout(location=0) in vec2 aCorner;
+layout(location=1) in vec4 aSeg;
+layout(location=2) in vec4 aColor;
+layout(location=3) in vec3 aLine;
+uniform vec2 uViewport;
+uniform float uMapH;
+uniform float uDpr;
+out vec2 vLocal;
+out vec4 vColor;
+flat out float vLen;
+flat out float vHalfW;
+flat out float vJoined;
+flat out vec2 vFade;
+void main() {
+  float aWidth = aLine.x;
+  vFade = aLine.yz;
+  vec2 a = aSeg.xy;
+  vec2 b = aSeg.zw;
+  vec2 d = b - a;
+  float len = length(d);
+  vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0);
+  vec2 perp = vec2(-dir.y, dir.x);
+  // Less than nothing for a step that goes on from the one before it.
+  vJoined = aWidth < 0.0 ? 1.0 : 0.0;
+  float halfW = abs(aWidth) * 0.5;
+  float pad = halfW + 1.5 / max(1.0, uDpr);
+  float along = mix(-pad, len + pad, aCorner.x);
+  float across = mix(-pad, pad, aCorner.y);
+  vec2 css = a + dir * along + perp * across;
+  vec2 px = vec2(css.x * uDpr, (uMapH - css.y) * uDpr);
+  gl_Position = vec4((px / uViewport) * 2.0 - 1.0, 0.0, 1.0);
+  vLocal = vec2(along, across);
+  vColor = aColor;
+  vLen = len;
+  vHalfW = halfW;
+}`;
+const PLANET_GPU_OVERLAY_TAIL_FS = `#version 300 es
+precision highp float;
+uniform float uDpr;
+in vec2 vLocal;
+in vec4 vColor;
+flat in float vLen;
+flat in float vHalfW;
+flat in float vJoined;
+flat in vec2 vFade;
+out vec4 fragColor;
+void main() {
+  float dx = vLocal.x - clamp(vLocal.x, 0.0, vLen);
+  float dist = length(vec2(dx, vLocal.y)) - vHalfW;
+  float aa = 0.75 / max(1.0, uDpr);
+  float cov = 1.0 - smoothstep(-aa, aa, dist);
+  // The step before this one has inked the round end they share. A trail is
+  // drawn through, so inked twice it is a bead at every turn.
+  if (vJoined > 0.5) cov *= smoothstep(-aa, aa, length(vLocal) - vHalfW);
+  if (cov <= 0.001) discard;
+  // As a canvas gradient does it: a straight ramp, held past its two ends.
+  float fade = clamp(mix(vFade.x, vFade.y, vLocal.x / max(vLen, 1e-4)), ${TRAIL_FADE_FROM.toFixed(4)}, 1.0);
+  float a = vColor.a * fade * cov;
+  fragColor = vec4(vColor.rgb * a, a);
+}`;
+const PLANET_GPU_OVERLAY_RIM_VS = `#version 300 es
+layout(location=0) in vec2 aCorner;
+uniform vec4 uBounds;
+uniform vec2 uViewport;
+uniform float uMapH;
+uniform float uDpr;
+out vec2 vCss;
+void main() {
+  vec2 css = mix(uBounds.xy, uBounds.zw, aCorner);
+  vec2 px = vec2(css.x * uDpr, (uMapH - css.y) * uDpr);
+  gl_Position = vec4((px / uViewport) * 2.0 - 1.0, 0.0, 1.0);
+  vCss = css;
+}`;
+const PLANET_GPU_OVERLAY_RIM_FS = `#version 300 es
+precision highp float;
+uniform vec2 uCenter;
+uniform float uRadius;
+uniform float uDpr;
+in vec2 vCss;
+out vec4 fragColor;
+void main() {
+  float dist = length(vCss - uCenter);
+  float rInner = uRadius * 0.91;
+  float rClip = uRadius * 1.05;
+  float aa = 0.75 / max(1.0, uDpr);
+  if (dist < rInner - aa || dist > rClip + aa) discard;
+  float rGrad = uRadius * 1.04;
+  float t = clamp((dist - rInner) / max(1e-4, rGrad - rInner), 0.0, 1.0);
+  vec4 rim = vec4(0.0);
+  if (dist >= rInner - aa && dist <= rClip + aa) {
+    vec4 c0 = vec4(110.0/255.0, 201.0/255.0, 1.0, 0.0);
+    vec4 c1 = vec4(110.0/255.0, 201.0/255.0, 1.0, 0.06);
+    vec4 c2 = vec4(133.0/255.0, 216.0/255.0, 1.0, 0.42);
+    vec4 c3 = vec4(133.0/255.0, 216.0/255.0, 1.0, 0.0);
+    if (t < 0.70) rim = mix(c0, c1, t / 0.70);
+    else if (t < 0.92) rim = mix(c1, c2, (t - 0.70) / 0.22);
+    else rim = mix(c2, c3, (t - 0.92) / 0.08);
+    float innerEdge = smoothstep(rInner - aa, rInner + aa, dist);
+    float outerEdge = 1.0 - smoothstep(rClip - aa, rClip + aa, dist);
+    rim.a *= innerEdge * outerEdge;
+  }
+  vec4 rimPre = vec4(rim.rgb * rim.a, rim.a);
+  float lw = clamp(uRadius * 0.06, 0.5, 1.4);
+  float sCov = 1.0 - smoothstep(lw * 0.5 - aa, lw * 0.5 + aa, abs(dist - uRadius));
+  float sA = 0.48 * sCov;
+  vec4 strokePre = vec4(vec3(196.0/255.0, 235.0/255.0, 1.0) * sA, sA);
+  vec4 outColor = strokePre + rimPre * (1.0 - strokePre.a);
+  if (outColor.a <= 0.0005) discard;
+  fragColor = outColor;
+}`;
+
+function planetGpuOverlayLinkProgram(gl, vsSrc, fsSrc) {
+  const vs = gl.createShader(gl.VERTEX_SHADER);
+  const fs = gl.createShader(gl.FRAGMENT_SHADER);
+  const program = gl.createProgram();
+  gl.shaderSource(vs, vsSrc); gl.compileShader(vs);
+  gl.shaderSource(fs, fsSrc); gl.compileShader(fs);
+  gl.attachShader(program, vs); gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  return {program, vs, fs};
+}
+function planetGpuOverlayFinishProgram(gl, linked, uniforms) {
+  const ok = gl.getProgramParameter(linked.program, gl.LINK_STATUS);
+  gl.deleteShader(linked.vs);
+  gl.deleteShader(linked.fs);
+  if (!ok) { gl.deleteProgram(linked.program); return null; }
+  const at = {};
+  for (const name of uniforms) at[name] = gl.getUniformLocation(linked.program, name);
+  return {program: linked.program, at};
+}
+function planetGpuOverlayMakeTexture(gl) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  return {tex, serial: -1, wiped: -1, side: 0, ready: false};
+}
+// Each program's first draw, on which the graphics process waits for the driver
+// (above): 66 to 240 ms, 62 to 81 and 37 to 57 on a 4 GB laptop. One is asked
+// for at a time and none before the last is done, so that what waits behind
+// them waits for one at most. They draw rectangles of no size: it may be on a
+// finished frame. Answers with the overlay once all three have drawn.
+function planetGpuOverlayFirstDraws(gl, ov) {
+  if (ov.drawn) {
+    if (gl.getSyncParameter(ov.drawn, gl.SYNC_STATUS) !== gl.SIGNALED) return null;
+    gl.deleteSync(ov.drawn); ov.drawn = null;
+  }
+  const name = ov.undrawn.shift();
+  if (!name) { ov.state = "ready"; return ov; }
+  gl.disable(gl.SCISSOR_TEST);
+  gl.disable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(ov[name].program);
+  gl.uniform2f(ov[name].at.uViewport, 1, 1);                // it is divided by; every other size is still nothing
+  gl.bindVertexArray(ov[name + "Vao"]);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, ov.unitTex.tex);
+  if (name === "rim") gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  else {
+    gl.bindBuffer(gl.ARRAY_BUFFER, ov[name + "Buf"]);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(12), gl.STREAM_DRAW);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1);
+  }
+  gl.bindVertexArray(null);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.disable(gl.BLEND);
+  ov.drawn = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  return null;
+}
+function planetGpuOverlayResources(gpu) {
+  if (!gpu || gpu.lost || !gpu.gl) return null;
+  const gl = gpu.gl;
+  if (typeof WebGL2RenderingContext !== "undefined" && !(gl instanceof WebGL2RenderingContext)) return null;
+  if (typeof gl.drawArraysInstanced !== "function" || typeof gl.createVertexArray !== "function") return null;
+  let ov = gpu.overlay;
+  if (ov) {
+    if (ov.state === "ready") return ov;
+    if (ov.state === "failed") return null;
+    if (ov.state === "drawing") return planetGpuOverlayFirstDraws(gl, ov);
+    if (ov.khr) {
+      const done = ov.khr.COMPLETION_STATUS_KHR;
+      if (!gl.getProgramParameter(ov.pending.quad.program, done) ||
+          !gl.getProgramParameter(ov.pending.tail.program, done) ||
+          !gl.getProgramParameter(ov.pending.rim.program, done))
+        return null;
+    }
+    const quad = planetGpuOverlayFinishProgram(gl, ov.pending.quad, ["uViewport", "uMapH", "uDpr", "uSheet"]);
+    const tail = planetGpuOverlayFinishProgram(gl, ov.pending.tail, ["uViewport", "uMapH", "uDpr"]);
+    const rim = planetGpuOverlayFinishProgram(gl, ov.pending.rim, ["uBounds", "uViewport", "uMapH", "uDpr", "uCenter", "uRadius"]);
+    ov.pending = null;
+    if (!quad || !tail || !rim) {
+      if (quad) gl.deleteProgram(quad.program);
+      if (tail) gl.deleteProgram(tail.program);
+      if (rim) gl.deleteProgram(rim.program);
+      ov.state = "failed";
+      return null;
+    }
+    const cornerBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    const quadBuf = gl.createBuffer();
+    const quadVao = gl.createVertexArray();
+    gl.bindVertexArray(quadVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 48, 0); gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 48, 16); gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 48, 32); gl.vertexAttribDivisor(3, 1);
+    const tailBuf = gl.createBuffer();
+    const tailVao = gl.createVertexArray();
+    gl.bindVertexArray(tailVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, tailBuf);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 44, 0); gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 44, 16); gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 44, 32); gl.vertexAttribDivisor(3, 1);
+    const rimVao = gl.createVertexArray();
+    gl.bindVertexArray(rimVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindVertexArray(null);
+    Object.assign(ov, {
+      state: "drawing", undrawn: ["quad", "tail", "rim"], drawn: null, quad, tail, rim, cornerBuf, quadBuf, quadVao, tailBuf, tailVao, rimVao,
+      cityTex: planetGpuOverlayMakeTexture(gl),
+      unitTex: planetGpuOverlayMakeTexture(gl),
+      wonderTex: planetGpuOverlayMakeTexture(gl),
+      scratch: null, scratchCtx: null,
+    });
+    return planetGpuOverlayFirstDraws(gl, ov);
+  }
+  let khr = null;
+  try { khr = gl.getExtension("KHR_parallel_shader_compile"); } catch (_) {}
+  gpu.overlay = {
+    state: "linking", khr,
+    pending: {
+      quad: planetGpuOverlayLinkProgram(gl, PLANET_GPU_OVERLAY_QUAD_VS, PLANET_GPU_OVERLAY_QUAD_FS),
+      tail: planetGpuOverlayLinkProgram(gl, PLANET_GPU_OVERLAY_TAIL_VS, PLANET_GPU_OVERLAY_TAIL_FS),
+      rim: planetGpuOverlayLinkProgram(gl, PLANET_GPU_OVERLAY_RIM_VS, PLANET_GPU_OVERLAY_RIM_FS),
+    },
+  };
+  return null;
+}
+// The early surface: null where there is to be none, and then the globe makes
+// its own as it always did. `ask` draws once both programs have linked, which
+// it finds out without waiting, and on a lean page then sees to the overlay's
+// three, a step each time it is called. A page that never shows a globe gives
+// the surface back after `PLANET_GPU_EARLY_KEPT_MS`.
+const PLANET_GPU_EARLY_KEPT_MS = 120000;
+const PLANET_GPU_EARLY = (() => {
+  try {
+    if (!PLANET_GPU_MAP || typeof document === "undefined" || document.hidden || typeof WebGL2RenderingContext === "undefined") return null;
+    const lean = window.CIVVIS_LEAN_FX, antialias = !(lean && lean !== "full"); // `leanEffects`, before app.js
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const gl = canvas.getContext("webgl2", planetGpuContextOptions(antialias));
+    if (!gl) return null;
+    const parallel = gl.getExtension("KHR_parallel_shader_compile"), early = {canvas, gl, antialias, links:new Map(), drawn:false, overlay:null};
+    for (const [vertex, fragment, attributes] of [
+      [PLANET_GPU_MAP_GROUND_VS, PLANET_GPU_MAP_GROUND_FS, PLANET_GPU_MAP_GROUND_ATTRIBUTES],
+      [PLANET_GPU_MAP_OCEAN_VS, PLANET_GPU_MAP_OCEAN_FS, ["aCorner"]]])
+      early.links.set(vertex, {fragment, attributes:attributes.join(), linked:planetGpuMapLink(gl, vertex, fragment, attributes)});
+    const [ground, ocean] = [...early.links.values()].map(held => held.linked.program);
+    // Until the globe takes the surface: it sees to the rest by itself.
+    const waiting = () => early.links.size === 2 && !gl.isContextLost() &&
+      (!early.drawn || (!antialias && !/ready|failed/.test(early.overlay?.state)));
+    early.ask = () => {
+      if (!parallel || !waiting()) return;
+      if (early.drawn) { planetGpuOverlayResources(early); return; }
+      if (![ground, ocean].every(program => gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR))) return;
+      early.drawn = true;
+      if ([ground, ocean].every(program => gl.getProgramParameter(program, gl.LINK_STATUS))) planetGpuMapDrawOnce(gl, ground, ocean);
+    };
+    const poll = () => { if (!early.canvas) return; early.ask(); if (waiting()) setTimeout(poll, 25); };
+    if (parallel) setTimeout(poll, 25);
+    setTimeout(() => { if (early.canvas) planetGpuEarlyDrop(early); }, PLANET_GPU_EARLY_KEPT_MS);
+    return early;
+  } catch (_) { return null; }
+})();
+function planetGpuEarlyDrop(early) {
+  early.canvas = null;
+  early.links.clear();
+  early.gl.getExtension("WEBGL_lose_context")?.loseContext();
+}
+// The early surface's canvas, once, if it is of the kind the globe asks for.
+function planetGpuEarlyCanvas(antialias) {
+  const early = PLANET_GPU_EARLY, canvas = early?.canvas;
+  if (!canvas) return null;
+  if (early.antialias !== antialias || early.gl.isContextLost()) { planetGpuEarlyDrop(early); return null; }
+  early.canvas = null;
+  return canvas;
+}
+
 // Frame-stamped shared corner projection cache for `planetCellGeometry` and
 // `planetCellInradiusFromCache`. Every corner on the globe is shared by three
 // cells; caching projected (x, y, z) per corner ID in flat typed arrays cuts

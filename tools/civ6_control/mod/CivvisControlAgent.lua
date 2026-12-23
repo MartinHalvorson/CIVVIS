@@ -2361,12 +2361,27 @@ end;
 -- string, like `major_production`; nil on other turns and in a game without
 -- Real Strategy. Reporting only: CIVVIS never reads the `turn` record, so a
 -- rival's strategy cannot leak into play.
+-- CIVVIS AI fix (`AiFixSeats`) keeps each seat's plan in a property of the
+-- player (`CivvisRivalsHistory1`, newest first, "61:MOON/-,1:OPEN/-",
+-- rivals/CivvisRivals.lua) and says the last turn the game asked it for one.
 -- A bare global: the main chunk is at its local ceiling.
 CivvisRivalAi = function(turn)
 	if type(turn) ~= "number" or turn % 5 ~= 0 then return nil; end
 	local data = try(function()
 		return ExposedMembers and ExposedMembers.RST and ExposedMembers.RST.Data or nil;
 	end, nil);
+	if type(data) ~= "table" and type(cfg.AiFixSeats) == "string" and cfg.AiFixSeats ~= "" then
+		local answered = try(function()
+			local _, turnAsked = ExposedMembers.CivvisRivalsStatus();
+			return turnAsked;
+		end, nil);
+		data = {};
+		for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+			local history = try(function() return Players[id]:GetProperty("CivvisRivalsHistory1"); end, nil);
+			local stage = type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
+			if stage then data[id] = { ActiveStrategy = stage, TurnRefreshStrategy = answered }; end
+		end
+	end
 	if type(data) ~= "table" then return nil; end
 	local out, any = {}, false;
 	for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do

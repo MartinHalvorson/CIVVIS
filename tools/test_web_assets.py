@@ -2135,8 +2135,8 @@ check(cam.scale === 1, "a camera nobody has placed was moved");
         painted = re.search(r"cx\.arc\(centerX, centerY, radius \* ([\d.]+), 0, Math\.PI \* 2\);\n"
                             r"\s*cx\.moveTo\(centerX \+ rimInner, centerY\);", self.app)
         self.assertEqual(float(painted.group(1)), self.reach())
-        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
-        shader = self.cut(setup, "const PLANET_GPU_OVERLAY_RIM_FS", "`;")
+        palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        shader = self.cut(palette, "const PLANET_GPU_OVERLAY_RIM_FS", "`;")
         self.assertEqual(float(re.search(r"float rClip = uRadius \* ([\d.]+);", shader).group(1)), self.reach())
 
     def test_every_whole_world_shot_is_that_one(self):
