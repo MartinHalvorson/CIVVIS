@@ -1750,6 +1750,7 @@ function planetGpuOverlayResources(gpu) {
       cityTex: planetGpuOverlayMakeTexture(gl),
       unitTex: planetGpuOverlayMakeTexture(gl),
       wonderTex: planetGpuOverlayMakeTexture(gl),
+      yieldTex: planetGpuOverlayMakeTexture(gl),
       scratch: null, scratchCtx: null,
     });
     return planetGpuOverlayFirstDraws(gl, ov);
