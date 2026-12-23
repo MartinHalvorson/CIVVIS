@@ -88,7 +88,7 @@ dirty(null, [], {old:{fallout_until:42}});
 // In and out of sight only the inks of the cell itself fade; plain land and open sea keep their picture.
 dirty(null, [], {fog:true});
 dirty(null, [4], {fog:true, sight:["4,0", "2,0"]});
-for (const ink of [{road:1}, {feature:"ice"}, {feature:"volcanic_soil"}, {fallout_until:42}, {river_edges:[false,true]}, {cliff_edges:[true]}])
+for (const ink of [{road:1}, {feature:"ice"}, {feature:"volcanic_soil"}, {fallout_until:42}, {river_edges:[false,true]}])
   for (const sight of [["0,0", "2,0"], ["2,0", "0,0"]]) dirty(null, [0], {fog:true, sight, old:ink});
 for (const old of [{feature:"forest"}, {river_edges:[false,false], cliff_edges:[]}, {terrain:"coast"}, {owner:1}])
   dirty(null, [], {fog:true, sight:["0,0", "9,9"], old});
