@@ -93,7 +93,7 @@ fn native_field_cannon_sighting_survives_fresh_board_fog_without_exact_reading()
     let remembered_damage = civvis::game::expected_damage(fire(&fogged), 30.0);
     assert!(old_damage < 12.0);
     assert!(
-        remembered_damage > 99.0,
+        remembered_damage > 95.0,
         "price the observed weapon against a Crossbow"
     );
 }

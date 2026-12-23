@@ -457,9 +457,9 @@ fn the_tourism_multipliers_are_the_ones_the_parameters_name() {
 
 #[test]
 fn the_damage_curve_is_the_one_the_parameters_describe() {
-    // COMBAT_BASE_DAMAGE 24 with COMBAT_MAX_EXTRA_DAMAGE 12 is a roll of
-    // 24 to 36, which is what 30 * U(0.8, 1.2) gives. COMBAT_POWER_SCALING
-    // 0.04 is the 1/25 the strength difference is divided by, and
+    // COMBAT_BASE_DAMAGE 24 with COMBAT_MAX_EXTRA_DAMAGE 12 is a whole number
+    // from 24 to 35: twelve faces, and the live host never rolls a 36.
+    // COMBAT_POWER_SCALING 0.04 is 4% more damage a point, compounding, and
     // COMBAT_MINIMUM_DAMAGE 1 and COMBAT_MAX_HIT_POINTS 100 are the clamp.
     let mut rng = crate::rng::Rng::new(4_165);
     let mut lowest = i32::MAX;
@@ -470,10 +470,10 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
         highest = highest.max(rolled);
     }
     // An even fight rolls the base band itself.
-    assert_eq!((lowest, highest), (24, 36));
+    assert_eq!((lowest, highest), (24, 35));
 
-    // Every 25 points of advantage multiplies the roll by e, so a
-    // twenty-five point edge is worth about 2.718 times the damage.
+    // Twenty-five points of advantage are 1.04 to the twenty-fifth, 2.67
+    // times the damage.
     let mut even = 0.0;
     let mut ahead = 0.0;
     for _ in 0..20_000 {
@@ -481,8 +481,8 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
         ahead += f64::from(damage(75.0, 50.0, &mut rng));
     }
     assert!(
-        (ahead / even - std::f64::consts::E).abs() < 0.05,
-        "25 strength should be worth e times the damage, got {}",
+        (ahead / even - 1.04_f64.powi(25)).abs() < 0.02,
+        "25 strength should be worth 2.67 times the damage, got {}",
         ahead / even
     );
 

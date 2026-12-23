@@ -4158,6 +4158,61 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
   return true;
 }
 
+// ── a nameplate's glow ───────────────────────────────────────────────────────
+// A page that is not lean has a soft glow of the owner's colour round each
+// major city's plate: a blurred shadow under its fill, and another under its
+// outline. Blurred on every frame, sixteen plates took the graphics process of
+// a 4 GB laptop 15 ms (docs/VIEWER_SMOOTHNESS.md, "A nameplate's glow is
+// blurred once"). Each is blurred once now, on a small canvas that holds the
+// two and nothing else, and stamped where it was; the plate, its lines and its
+// letters are drawn on the page as they were.
+//
+// `shadowBlur` is in device pixels whatever the transform, so a glow is made at
+// the page's own scale, to the nearest of steps 6% apart: a zoom would want a
+// new one on every frame, and a blur stretched by 3% is the same blur.
+const CITY_PLATE_GLOW_BLUR = 7, CITY_PLATE_GLOW_STEP = 1.06, CITY_PLATE_GLOWS_KEPT = 192;
+const cityPlateGlows = new Map();
+// The glow of a plate `width` by `height`, or null where the page has to blur
+// it itself: on a map turned under its camera.
+function cityPlateGlow(width, height, color, toPage) {
+  if (!(toPage.a > 0) || !(toPage.d > 0) || Math.abs(toPage.b) > 1e-4 || Math.abs(toPage.c) > 1e-4) return null;
+  const near = scale => CITY_PLATE_GLOW_STEP ** Math.round(Math.log(scale) / Math.log(CITY_PLATE_GLOW_STEP));
+  const sx = near(toPage.a), sy = near(toPage.d);
+  const key = `${Math.round(width)}|${height}|${color}|${sx}|${sy}`;
+  let glow = cityPlateGlows.get(key);
+  if (glow) {
+    cityPlateGlows.delete(key);                // most recently used goes last
+  } else {
+    // Half the outline's width, and the blur, gone by three and a half sigmas.
+    const room = Math.ceil(1.25 * Math.max(sx, sy)) + 13;
+    const w = Math.ceil(width * sx) + room * 2, h = Math.ceil(height * sy) + room * 2;
+    if (w > CITY_PLATE_SIDE || h > CITY_PLATE_SIDE) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h * 2;
+    const g = canvas.getContext("2d"), away = w * 2;
+    g.shadowColor = color; g.shadowBlur = CITY_PLATE_GLOW_BLUR;
+    g.shadowOffsetX = away;                    // the shape itself stays off the canvas
+    g.lineWidth = 2.5;
+    for (const part of [0, 1]) {
+      g.save();
+      g.beginPath(); g.rect(0, part * h, w, h); g.clip();
+      g.setTransform(sx, 0, 0, sy, room - away, room + part * h);
+      g.beginPath(); g.roundRect(0, 0, width, height, height / 2);
+      if (part) g.stroke(); else g.fill();
+      g.restore();
+    }
+    glow = {canvas, w, h, room, width, sx, sy};
+    if (cityPlateGlows.size >= CITY_PLATE_GLOWS_KEPT) cityPlateGlows.delete(cityPlateGlows.keys().next().value);
+  }
+  cityPlateGlows.set(key, glow);
+  return glow;
+}
+// `part` 0 is the fill's, 1 the outline's.
+function stampCityPlateGlow(ctx, glow, part, x, y, width) {
+  const {canvas, w, h, room} = glow, kx = width / (glow.width * glow.sx), ky = 1 / glow.sy;
+  ctx.drawImage(canvas, 0, part * h, w, h, x - room * kx, y - room * ky, w * kx, h * ky);
+}
+
 // ── cached stroked city text sprites, worked-tile set, and affine orbit rings ─
 // Skia does not glyph-cache `strokeText`, so stroking every city name,
 // governor posting and turn counter on every spinning frame costs measurable

@@ -6997,7 +6997,7 @@ fn wounded_units_withdraw_and_finish_recovering_before_rejoining() {
 ///
 /// The Archer is the whole point. Its shot at a Warrior on 50 hit points
 /// is worth about 45 on the average — survivable, and so not a lethal
-/// pool — while `game::damage` rolls it at `uniform(0.8, 1.2)`, which
+/// pool — while the top of `game::damage`'s roll, a fifth above it,
 /// kills outright. Returns `(game, our Warrior, its tile, the city)`.
 fn a_warrior_under_one_archer() -> (Game, u32, Pos, Pos) {
     let mut game = Game::new_full(2, 20, 14, 91_484, 80, 0, false);

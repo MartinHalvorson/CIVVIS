@@ -2095,6 +2095,13 @@ struct Row {
     statue_build_turns: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     statue_city_production: Option<f64>,
+    /// The Aid Requests of the game, two Diplomatic points each to first
+    /// place, with this seat's score and the best rival's at the last reading
+    /// (one round before the close). In 94 finished live requests
+    /// (2026-12-12 to 12-23) our seat led 64 and a rival had scored in 29.
+    /// Empty in older batches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aid_requests: Vec<AidRequest>,
     /// Techs at RAW game turn `LIVE_PACE_GAME_TURN`, the mark the live ladder
     /// reads. Only `civ6_trajectory_fidelity.py` consumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3496,6 +3503,48 @@ fn note_statue_marks(roads: &mut [StatueRoad], game: &Game, seats: &[usize]) {
     }
 }
 
+/// One Aid Request of a game, as the measured seat saw it; see
+/// `Row::aid_requests`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+struct AidRequest {
+    /// The turn it was first seen running, and the turn it ends.
+    opened: u32,
+    ends: u32,
+    /// The player it helps, who cannot score.
+    target: Option<usize>,
+    /// This seat's score and the best other major's at the last reading.
+    ours: f64,
+    best_rival: f64,
+}
+
+/// Follow the Aid Request that is running, for one seat: a new entry the turn
+/// it opens, and its scores every turn after.
+fn note_aid_request(requests: &mut Vec<AidRequest>, game: &Game, seat: usize) {
+    let Some(running) = game
+        .competition
+        .as_ref()
+        .filter(|running| running.target.is_some())
+    else {
+        return;
+    };
+    if requests.last().is_none_or(|last| last.ends != running.ends) {
+        requests.push(AidRequest {
+            opened: game.turn,
+            ends: running.ends,
+            target: running.target,
+            ..AidRequest::default()
+        });
+    }
+    let request = requests.last_mut().expect("just pushed");
+    request.ours = running.scores.get(&seat).copied().unwrap_or(0.0);
+    request.best_rival = running
+        .scores
+        .iter()
+        .filter(|(pid, _)| **pid != seat)
+        .map(|(_, score)| *score)
+        .fold(0.0, f64::max);
+}
+
 fn note_city_milestones(
     milestones: &mut [[Option<u32>; 2]],
     counts: impl Iterator<Item = usize>,
@@ -3815,6 +3864,8 @@ fn play_game_with_target(
     // Every major's road to the Statue, the pinned live seat's included. See
     // `note_statue_marks`.
     let mut statue_marks: Vec<StatueRoad> = vec![StatueRoad::default(); world.players.len()];
+    // Each seat's `AidRequest`s; see `note_aid_request`.
+    let mut aid_requests: Vec<Vec<AidRequest>> = vec![Vec::new(); world.players.len()];
     let mut trajectories = vec![Vec::new(); world.players.len()];
     let mut traces: Vec<Vec<TraceSample>> = vec![Vec::new(); world.players.len()];
     // ⭐ The edge ledger's marks (`edge_ledger::MARKS`), on this game's clock.
@@ -3945,6 +3996,9 @@ fn play_game_with_target(
             g.turn,
         );
         note_statue_marks(&mut statue_marks, g, &majors);
+        for &seat in &majors {
+            note_aid_request(&mut aid_requests[seat], g, seat);
+        }
     };
     let mut rival_war_turns: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
     let mut rival_friend_census: Vec<Vec<[u32; 2]>> = vec![Vec::new(); world.players.len()];
@@ -4116,6 +4170,7 @@ fn play_game_with_target(
                 row.statue_started_turn,
                 row.statue_built_turn,
             ] = statue_marks[seat].marks;
+            row.aid_requests = std::mem::take(&mut aid_requests[seat]);
             let road = statue_marks[seat];
             if road.building_turns > 0 {
                 row.statue_build_turns = Some(road.building_turns);
@@ -4421,6 +4476,7 @@ fn row_for_seat(
         statue_built_turn: None,
         statue_build_turns: None,
         statue_city_production: None,
+        aid_requests: Vec::new(),
         techs_at_game_turn_150: None,
         districts: None,
         specialty_districts: None,
@@ -10468,6 +10524,7 @@ mod tests {
             statue_built_turn: None,
             statue_build_turns: None,
             statue_city_production: None,
+            aid_requests: Vec::new(),
             techs_at_game_turn_150: None,
             districts: None,
             specialty_districts: None,
