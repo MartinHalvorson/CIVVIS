@@ -1740,6 +1740,10 @@ fn unit_states_are_read_back_from_the_unit() {
     ];
     after.trade_routes = vec![StateTradeRoute {
         trader: 5,
+        origin_x: 6,
+        origin_y: 6,
+        destination_x: 9,
+        destination_y: 9,
         ..StateTradeRoute::default()
     }];
 
