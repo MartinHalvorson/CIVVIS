@@ -1041,7 +1041,8 @@ impl AdvancedAi {
         /// Opt-in gene `statue-claim-counts-to-twenty`; see
         /// `advanced/statue_claim_counts_to_twenty.rs`.
         statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
-        /// Opt-in gene `statue-starts-the-day-it-can`; see
+        /// Opt-in gene `statue-starts-the-day-it-can`: the Statue of Liberty is
+        /// claimed the first turn a city can build it; see
         /// `advanced/statue_starts_the_day_it_can.rs`.
         statue_starts_the_day_it_can => enable_statue_starts_the_day_it_can, disable_statue_starts_the_day_it_can;
         /// `settler-claims-ask-the-site-gate`: the early floor and banked-Settler

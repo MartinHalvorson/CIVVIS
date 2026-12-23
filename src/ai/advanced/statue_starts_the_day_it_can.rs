@@ -32,6 +32,13 @@
 //! threatened or freshly struck city, never ahead of a defender or a head that
 //! may not wait, and past the bar only in the city that finishes it soonest or
 //! nearly so. Off, nothing changes.
+//!
+//! **Measured (825 paired Deity maps, every victory on, against the
+//! `firaxis-faithful` chairs, Science and Diplomatic seats, 2026-12-23).** On
+//! top of the live strategies of the day, wins went from 401 to 421: 30 maps
+//! gained, 10 lost, z 3.2. The Statue started a median 7 turns sooner and wins
+//! came 2.7 turns sooner. Against RHAI-strength rivals (54 Emperor maps) it
+//! changed nothing: those seats lose cities faster than they build it.
 
 use super::diplo_wonder_claim::DIPLO_FINISHER_POINTS;
 use super::*;
