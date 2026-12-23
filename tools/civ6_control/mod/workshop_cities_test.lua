@@ -35,6 +35,7 @@ local info = {
     DistrictReplaces = rows("CivUniqueDistrictType", {{CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS"}}),
     Projects = rows("ProjectType", {{ProjectType = "PROJECT_ORBITAL_LASER", SpaceRace = true},
         {ProjectType = "PROJECT_TERRESTRIAL_LASER", SpaceRace = true}, {ProjectType = "PROJECT_ENHANCE_DISTRICT_CAMPUS", SpaceRace = false},
+        {ProjectType = "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
         {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}}),
@@ -49,8 +50,16 @@ local info = {
     Features = rows("FeatureType", {{FeatureType = "FEATURE_FLOODPLAINS"}, {FeatureType = "FEATURE_FOREST"}}),
     Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"}}),
     Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}}),
+    Eras = {ERA_MODERN = {ChronologyIndex = 6}, ERA_ATOMIC = {ChronologyIndex = 7}, ERA_INFORMATION = {ChronologyIndex = 8}},
+    GreatPersonIndividuals = {},
     Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}},
 }
+for name, row in pairs({TURING = {"SCIENTIST", "MODERN"}, AMMAL = {"SCIENTIST", "ATOMIC"}, STEPHANIE_KWOLEK = {"SCIENTIST", "INFORMATION"},
+    JANE_DREW = {"ENGINEER", "ATOMIC"}, ROBERT_GODDARD = {"ENGINEER", "MODERN"}, SERGEI_KOROLEV = {"ENGINEER", "ATOMIC"},
+    WERNHER_VON_BRAUN = {"ENGINEER", "INFORMATION"}}) do
+    info.GreatPersonIndividuals[name] = {GreatPersonIndividualType = "GREAT_PERSON_INDIVIDUAL_" .. name,
+        GreatPersonClassType = "GREAT_PERSON_CLASS_" .. row[1], EraType = "ERA_" .. row[2]}
+end
 local function find(name)
     for kind, list in pairs({BUILDING = info.Buildings, DISTRICT = info.Districts, PROJECT = info.Projects, UNIT = info.Units}) do
         if list[name] then return list[name], kind end
@@ -111,7 +120,7 @@ local function direct(cities, options)
     for i, charges in ipairs(options.crew or {}) do
         crew[i] = {GetType = constant(info.Units.UNIT_BUILDER.Index), GetBuildCharges = constant(charges)}
     end
-    crew[#crew+1] = {GetType = constant(info.Units.UNIT_WARRIOR.Index)}
+    for _ = 1, options.army or 1 do crew[#crew+1] = {GetType = constant(info.Units.UNIT_WARRIOR.Index)} end
     local player = {GetID = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
         GetUnits = constant({Members = function() return ipairs(crew) end}),
         GetTechs = constant({HasTech = function(_, index) return (options.knows or {})[info.Technologies[index].TechnologyType] == true end}),
@@ -121,7 +130,8 @@ local function direct(cities, options)
     local speeds = options.speed == false and {} or {[-27] = {CostMultiplier = options.speed or 50}}
     local env = setmetatable({GameInfo = setmetatable({GameSpeeds = speeds}, {__index = info}),
         GameConfiguration = {GetStartTurn = constant(options.start or 1), GetGameSpeedType = constant(-27)},
-        Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(options.turn or 60)},
+        Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(options.turn or 60),
+            GetGreatPeople = options.people and constant({GetTimeline = constant(options.people)})},
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
         PlayerManager = {GetAliveMajors = constant({{GetID = constant(0)}, {GetID = constant(1)}, {GetID = constant(2)}})},
         MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = "one unit"},
@@ -305,6 +315,48 @@ race({{now = BUILDER, land = bare}, {can = {BUILDER, LIBRARY}, land = {FIELD}}},
 race({{can = {BUILDER, LIBRARY}, land = {FIELD, FIELD}}, {can = {BUILDER, LIBRARY}, land = {FIELD}}}, {}, {BUILDER, LIBRARY})
 -- The city that races for space is not sent for one.
 race({{has = {PORT}, can = {EARTH, BUILDER}, land = bare}, {can = {BUILDER, LIBRARY}, land = {FIELD}}}, {job = "LAUNCH"}, {EARTH, BUILDER})
+
+-- In the space race a city with nothing better to do earns Great People: Scientists
+-- where it has a Campus, and otherwise Engineers, but only those who help a launch.
+local GRANTS, WORKS = "PROJECT_ENHANCE_DISTRICT_CAMPUS", "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE"
+local function offer(name, owner) return {Individual = name, Claimant = owner} end
+local late, koro = {offer("AMMAL")}, {offer("SERGEI_KOROLEV", -1)}
+gets({can = {GRANTS, WORKS}}, {people = late}, GRANTS)
+gets({can = {WORKS}}, {people = late}, nil)
+gets({can = {WORKS}}, {people = koro}, WORKS)
+gets({can = {GRANTS}}, {people = koro}, nil)
+gets({can = {GRANTS, WORKS}}, {people = {offer("SERGEI_KOROLEV"), offer("STEPHANIE_KWOLEK")}}, GRANTS)
+for _, name in ipairs({"ROBERT_GODDARD", "WERNHER_VON_BRAUN"}) do gets({can = {WORKS}}, {people = {offer(name)}}, WORKS) end
+for _, list in ipairs({{}, {offer("TURING")}, {offer("JANE_DREW")}, {offer("STEPHANIE_KWOLEK", 3)}, {offer("SERGEI_KOROLEV", 0)}, {{}}}) do
+    gets({can = {GRANTS, WORKS}}, {people = list}, nil)
+end
+gets({can = {GRANTS, WORKS}}, {}, nil)
+-- With a Spaceport to build or a launch ahead the Science alone is worth it.
+for _, job in ipairs({"PORT", "LAUNCH", "RESEARCH"}) do gets({can = {GRANTS, WORKS}}, {job = job}, GRANTS) end
+gets({can = {GRANTS}}, {job = "INDUSTRY"}, nil)
+gets({can = {GRANTS}}, {job = "INDUSTRY", people = late}, GRANTS)
+-- Not for another plan, not while it must defend itself, not once laser stations count.
+gets({can = {GRANTS}}, {people = late, lane = "tourist"}, nil)
+gets({can = {GRANTS}}, {people = late, support = "GUARD"}, nil)
+gets({can = {GRANTS}}, {people = late, job = "LASER"}, nil)
+-- After schools and Builders, instead of what can wait, and only when it can start.
+gets({can = {GRANTS, LIBRARY}}, {people = late}, LIBRARY)
+gets({can = {GRANTS, BUILDER}, land = bare}, {people = late}, BUILDER)
+gets({ever = {GRANTS}}, {people = late}, nil)
+for _, now in ipairs({WALLS, "BUILDING_ORACLE", "DISTRICT_ENCAMPMENT"}) do gets({now = now, can = {GRANTS}}, {people = late}, GRANTS) end
+for _, now in ipairs({"BUILDING_GRANARY", "UNIT_SETTLER", "DISTRICT_HARBOR", "BUILDING_STATUE_LIBERTY", EARTH}) do
+    gets({now = now, can = {GRANTS}}, {people = late}, nil)
+end
+-- A project under way is finished, also the other one.
+gets({now = GRANTS, can = {GRANTS}}, {people = late}, nil)
+gets({now = WORKS, can = {GRANTS, WORKS}}, {people = late}, nil)
+-- Soldiers wait in peace when there is one for every city.
+gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 5}, GRANTS)
+gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 4}, nil)
+gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 5, war = 2}, nil)
+gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 4, crew = {3, 3}}, nil)
+-- The city that launches goes on with it, the others help.
+race({port, {can = {GRANTS}}, {can = {WORKS}}}, {job = "LAUNCH", people = koro}, {EARTH, GRANTS, WORKS})
 
 -- Every city gets its own order.
 local all = direct({{can = {LIBRARY}}, {now = "UNIT_SETTLER", can = {LIBRARY}}, {can = {CAMPUS}, tiles = {3}}}, {turn = 50})
