@@ -313,22 +313,35 @@ fn unit_fuel_upkeep_emits_half_the_plant_rate_and_advanced_cells_halves_it() {
 }
 
 #[test]
-fn excess_lifetime_pollution_reduces_favor_and_is_capped_at_twenty() {
+fn a_turns_pollution_above_the_average_reduces_favor_and_is_capped_at_twenty() {
     let (mut game, _) = power_game();
-    let rival = game.players.len();
-    game.players.push(Player::new(rival, "Rival", false));
-    game.players[0].co2_emissions = 60_000.0;
-    game.players[rival].co2_emissions = 0.0;
-    assert_eq!(game.carbon_favor_penalty(0), 10.0);
-    assert_eq!(game.carbon_favor_penalty(rival), 0.0);
+    for id in 1..6 {
+        game.players
+            .push(Player::new(id, &format!("Rival {id}"), false));
+    }
+    let penalty = |game: &mut Game, ours: f64, theirs: f64| {
+        game.players[0].co2_this_turn = ours * Game::CO2_PER_POINT;
+        game.players[1].co2_this_turn = theirs * Game::CO2_PER_POINT;
+        game.carbon_favor_penalty(0)
+    };
+    // Rows of six-player logs where nobody else emitted yet.
+    for (ours, favor) in [(6.0, 1.0), (13.0, 3.0), (19.0, 5.0), (27.0, 7.0)] {
+        assert_eq!(penalty(&mut game, ours, 0.0), favor, "{ours} points");
+    }
+    assert_eq!(
+        penalty(&mut game, 39.0, 6.0),
+        10.0,
+        "a rival's share counts"
+    );
+    assert_eq!(game.carbon_favor_penalty(1), 0.0, "below the average");
+    assert_eq!(penalty(&mut game, 200.0, 0.0), 20.0, "at most 20");
 
-    game.players[0].co2_emissions = -50_000.0;
-    game.players[rival].co2_emissions = 10_000.0;
-    assert_eq!(game.carbon_favor_penalty(rival), 10.0);
-
-    game.players[0].co2_emissions = 200_000.0;
-    game.players[rival].co2_emissions = 0.0;
-    assert_eq!(game.carbon_favor_penalty(0), 20.0);
+    // The lifetime total is not what is charged.
+    game.players[0].co2_emissions = 900_000.0;
+    assert_eq!(penalty(&mut game, 0.0, 0.0), 0.0);
+    // A fallen civilization still divides, and no longer emits.
+    game.players[1].alive = false;
+    assert_eq!(penalty(&mut game, 26.0, 60.0), 7.0);
 }
 
 #[test]

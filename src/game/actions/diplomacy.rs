@@ -1022,18 +1022,31 @@ impl Game {
             && !deal.demand
     }
 
+    /// Favor a turn `pid`'s emissions cost: 1 for each 3 points it emitted on
+    /// its last turn above the average civilization, at most 20
+    /// (`FAVOR_CO2_DIVISOR`, `FAVOR_CO2_MINIMUM`). Last turn's and not the
+    /// lifetime total, and the average counts the civilizations that have
+    /// fallen as emitting nothing. Of 69 logged turns where ours were the
+    /// world's only emissions the live host charged exactly this on 54, and 1
+    /// more on 15 where the log rounds what we emitted.
     pub(in crate::game) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
-        let contributors: Vec<f64> = self
+        let majors = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
-            .map(|player| player.co2_emissions)
-            .collect();
-        if contributors.is_empty() {
+            .filter(|player| !player.is_minor && !player.is_barbarian && !player.is_free_city);
+        let (mut civilizations, mut emitted) = (0, 0.0);
+        for player in majors {
+            civilizations += 1;
+            if player.alive {
+                emitted += player.co2_this_turn;
+            }
+        }
+        if civilizations == 0 {
             return 0.0;
         }
-        let average = contributors.iter().sum::<f64>() / contributors.len() as f64;
-        let pollution_points_above_average = (self.players[pid].co2_emissions - average) / 1_000.0;
+        let average = emitted / civilizations as f64;
+        let pollution_points_above_average =
+            (self.players[pid].co2_this_turn - average) / Self::CO2_PER_POINT;
         (pollution_points_above_average / 3.0)
             .floor()
             .clamp(0.0, 20.0)
@@ -1299,10 +1312,14 @@ impl Game {
                 .copied()
                 .unwrap_or(0.0)
         });
+        // `FAVOR_PER_OWNED_ORIGINAL_CAPITAL` is about civilizations: on 149
+        // logged turns holding a city-state's capital and no other, the live
+        // host charged nothing.
         let occupied_original_capitals = self
             .cities
             .values()
             .filter(|city| city.owner == pid && city.is_capital && city.original_owner != pid)
+            .filter(|city| !self.players[city.original_owner].is_minor)
             .count() as f64;
         let diplomatic_penalty = self.grievance_favor_penalty(pid)
             + 5.0 * occupied_original_capitals
