@@ -1242,16 +1242,20 @@ function syncTeams() {
   if (select.selectedOptions[0]?.disabled) select.value = "ffa";
 }
 
-// Fixed geography chooses the coastline, not the projection. Keep the shape
-// control available for Earth just as it is for every generated map type.
+// Earth supports both projections. Portals needs the flat sheet that
+// holds its separate boards. Re-enable the choice when leaving Portals.
 function syncEarthShape() {
   const type = document.getElementById("maptype");
   const shape = document.getElementById("mapshape");
   if (!type || !shape) return;
-  const portals = type.value === "portals";
-  if (portals) shape.value = "flat";
-  shape.disabled = portals;
-  shape.title = portals ? "Each zone is a flat board linked to every other zone." : "";
+  if (type.value === "portals") {
+    shape.value = "flat";
+    shape.disabled = true;
+    shape.title = "Each zone is a flat board linked to every other zone.";
+  } else {
+    shape.disabled = false;
+    shape.title = "";
+  }
 }
 
 // The saves this server is holding. A build without the save endpoints simply

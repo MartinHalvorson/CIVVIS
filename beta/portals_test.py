@@ -28,12 +28,17 @@ class Portals(unittest.TestCase):
 const assert = require("node:assert/strict");
 const fields = {maptype:{value:"portals"}, mapshape:{value:"planet"}};
 const document = {getElementById:id => fields[id]};
-syncEarthShape();
-assert.equal(fields.mapshape.value, "flat");
-assert.equal(fields.mapshape.disabled, true);
-fields.maptype.value = "continents";
-syncEarthShape();
-assert.equal(fields.mapshape.disabled, false);
+for (const type of ["earth", "continents"]) {
+  fields.maptype.value = "portals";
+  fields.mapshape.value = "planet";
+  syncEarthShape();
+  assert.equal(fields.mapshape.value, "flat");
+  assert.equal(fields.mapshape.disabled, true);
+  fields.maptype.value = type;
+  syncEarthShape();
+  assert.equal(fields.mapshape.disabled, false);
+  assert.equal(fields.mapshape.title, "");
+}
 
 const zones = Array.from({length:6}, (_, i) => {
   const x = i%3*32-32, y = i<3 ? -16 : 16;
