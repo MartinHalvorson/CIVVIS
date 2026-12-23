@@ -756,6 +756,37 @@ data change. Adding a **class** is not: `comandante_general` would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
 `GreatPersonClasses`-derived district for its points.
 
+## Nine leaders' own city yields (2026-12-23)
+
+Rows on a leader's or civilization's trait that adjust what a city yields. None
+was modelled. `src/game/city/leader_yields.rs` holds one row a leader; a seat
+whose leader the host named gets that leader's row, any other seat the row of
+the default leader in `data/civs.json`.
+
+| Leader | Pays | Seen in the live logs |
+|---|---|---|
+| Lady Six Sky | +10% of all six yields within 6 tiles of the capital, -15% from 7; the capital neither | yes |
+| Nzinga Mbande | +10% of all six on the capital's continent, -15% off it | yes |
+| Lautaro | +5% Production and Culture in a city with a Governor, +15% if another player founded it | yes |
+| Suleiman the Magnificent | +15% Science and Culture in a Golden Age | yes |
+| Jayavarman VII | Holy Site Food equal to its Faith adjacency, cards included; a Faith a citizen with an Aqueduct | yes |
+| Menelik II | each improved resource pays a Faith for every improved copy; on Hills, 15% of the city's Faith as Science and as Culture | yes |
+| Seondeok | +3% Science and Culture for each title of the city's Governor | no, database only |
+| Yongle | a Science, a Culture and 2 Gold a citizen from 10 citizens | no, database only |
+| Theodora | Holy Site Culture equal to its Faith adjacency | no, database only |
+
+`MODIFIER_PLAYER_CITIES_ADJUST_RESOURCE_YIELD_BY_COUNT` is the surprise: its
+Amount is 1, and three improved Stone paid 9. The square of the count fits 2,118
+of 2,234 logged city-turns of Menelik's; a Faith an improved resource fits 1,678.
+Of the 116 misses, 111 are one city a constant 1 higher, unexplained.
+
+Menelik's 15% reads the city's *finished* Faith: Harar's 8, at -10% Amenities,
+paid 1.08. It joins the base of Science and of Culture, under their own
+percentages.
+
+Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
+2 from the third era and 3 from the fifth.
+
 ## The "only in Civ VI" column, and what is actually left in it
 
 The audit's divergence count answers "is every number CIVVIS carries right?".
