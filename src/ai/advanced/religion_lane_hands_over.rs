@@ -15,8 +15,8 @@
 //!
 //! With the gene on, once no religion is ours, no Prophet of ours is pending,
 //! and every slot is claimed (founded religions plus pending Prophets), the
-//! seat retargets to Science, the lane that came nearest at Immortal (census
-//! of 965 seats, 10-31). If Science is off it takes Culture, then
+//! seat chooses a new race. A large table with an open Congress can still
+//! play the diplomatic opening. Otherwise prefer Science, Culture, then
 //! Domination. A table offering only Religion and Score can still win
 //! at the turn limit. The retarget is permanent. Off, nothing changes.
 //!
@@ -78,10 +78,11 @@ impl AdvancedAi {
     /// A no-op with the gene off, on any other target, or while the race is
     /// open.
     pub(super) fn hand_over_a_lost_religion_lane(&mut self, g: &Game, pid: usize) {
-        if !self.religion_lane_hands_over || self.victory_target != Some(VictoryTarget::Religion) {
-            return;
-        }
-        if !Self::religion_race_lost(g, pid) {
+        if !self.religion_lane_hands_over
+            || self.victory_target != Some(VictoryTarget::Religion)
+            || self.forced_target_player.is_some()
+            || !Self::religion_race_lost(g, pid)
+        {
             self.religion_race_lost_since = None;
             return;
         }
@@ -90,13 +91,33 @@ impl AdvancedAi {
         if g.turn <= first_read {
             return;
         }
-        let Some(lane) = Self::religion_handover_lane(g) else {
+        // A missed Prophet is normally known after the opening window.
+        // Apply the same large-table preference as choose_early_victory
+        // without reopening a race on an explicit counter-campaign or team.
+        let preferred = Self::religion_handover_lane(g);
+        let prefer_congress = self.adaptive_early_victory
+            && !g.is_arena()
+            && !g.players.iter().any(|p| g.same_team(pid, p.id))
+            && g.players
+                .iter()
+                .filter(|p| !p.is_minor && !p.is_barbarian && !p.is_free_city)
+                .nth(3)
+                .is_some();
+        // In a Religion + Diplomacy lobby, losing the Prophet leaves
+        // Congress as the only race. This does not change who enters the
+        // Prophet race in the first place.
+        let Some(lane) = (g.victory_conditions.diplomatic
+            && (preferred.is_none() || prefer_congress))
+            .then_some(VictoryTarget::Diplomacy)
+            .or(preferred)
+        else {
             return;
         };
         think!(self.journal(), Strategy, Strategy,
                "Handing the Religion lane to {}", lane.as_str();
                "religion-lane-hands-over: {} of {} religions founded, host Prophet class exhausted={}; none is ours and no Prophet is pending",
                g.religions_founded(), g.max_religions(), Self::prophet_class_exhausted(g, pid));
+        self.religion_race_lost_since = None;
         self.retarget(lane);
     }
 }

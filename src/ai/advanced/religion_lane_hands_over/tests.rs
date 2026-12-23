@@ -57,6 +57,7 @@ fn score_is_a_last_resort_when_the_prophet_was_the_only_other_way_to_win() {
         ("religious", None),
         ("score", None),
         ("religious,diplomatic,score", None),
+        ("religious,diplomatic", None),
         ("religious,culture,score", Some(VictoryTarget::Culture)),
         (
             "religious,domination,score",
@@ -192,4 +193,67 @@ fn a_reading_gone_by_the_next_turn_keeps_the_lane() {
     g.turn += 1;
     ai.hand_over_a_lost_religion_lane(&g, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
+}
+
+#[test]
+fn a_lost_prophet_can_still_win_through_congress_after_the_opening() {
+    let (mut g, mut ai) = open_race();
+    ai.enable_religion_lane_hands_over();
+    ai.enable_adaptive_early_victory();
+    g.turn = g.game_speed.turn_limit() / 10 + 1;
+    close_the_race(&mut g);
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    g.turn += 1;
+    let mut off = g.clone();
+    off.victory_conditions.diplomatic = false;
+    let mut without_congress = ai.clone();
+    without_congress.hand_over_a_lost_religion_lane(&off, 0);
+    assert_eq!(
+        without_congress.victory_target(),
+        Some(VictoryTarget::Science)
+    );
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
+    assert_eq!(ai.religion_race_lost_since, None);
+}
+
+#[test]
+fn a_counter_campaign_preserves_its_rival_and_resets_the_wait() {
+    let (mut g, mut ai) = open_race();
+    ai.enable_religion_lane_hands_over();
+    close_the_race(&mut g);
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    ai.retarget_against(VictoryTarget::Religion, 1);
+    g.turn += 1;
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.forced_target_player(), Some(1));
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    ai.retarget(VictoryTarget::Religion);
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    g.turn += 1;
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+}
+
+#[test]
+fn a_team_keeps_its_science_exit_and_diplomacy_can_be_the_only_exit() {
+    let (mut g, mut ai) = open_race();
+    ai.enable_religion_lane_hands_over();
+    ai.enable_adaptive_early_victory();
+    g.players[0].team = Some(3);
+    g.players[1].team = Some(3);
+    close_the_race(&mut g);
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    g.turn += 1;
+    let mut team = ai.clone();
+    team.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(team.victory_target(), Some(VictoryTarget::Science));
+
+    ai.disable_adaptive_early_victory();
+    g.victory_conditions = crate::game::VictoryConditions::parse("religious,diplomatic").unwrap();
+    ai.plan_observed_turn(&mut g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
 }
