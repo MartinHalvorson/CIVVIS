@@ -2287,7 +2287,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             + function("app.js", "planetGpuMapOverlayCells") + "\n}\n"
             "const walksSparse = planetGpuMapOverlayWalksCells();\n"
             "SHOW_YIELDS = true; const walksYields = planetGpuMapOverlayWalksCells();\n"
-            "cam.scale = .49; const walksFar = planetGpuMapOverlayWalksCells(); cam.scale = 1; SHOW_YIELDS = false;\n"
+            "cam.scale = .49; const walksFar = planetGpuMapOverlayWalksCells();\n"
+            "mapLens = 'settler'; const walksFarLens = planetGpuMapOverlayWalksCells(); mapLens = null; intel = [1];\n"
+            "const walksFarIntel = planetGpuMapOverlayWalksCells(); intel = []; cam.scale = 1; SHOW_YIELDS = false;\n"
             "mapLens = 'political'; const walksTint = planetGpuMapOverlayWalksCells();\n"
             "mapLens = 'settler'; const walksSettler = planetGpuMapOverlayWalksCells(); mapLens = null;\n"
             "const overlayEntries = planetGpuMapOverlayCells({chart: true}, 1, 0, 0, 100, new Set(), true);\n"
@@ -2333,7 +2335,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cellByKey = { centerOf: c => c.center };\n"
             "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
             "lean = false; drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
-            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksFar, walksTint, walksSettler,\n"
+            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields, walksFar, walksFarLens, walksFarIntel, walksTint, walksSettler,\n"
             "  projectedCount: projected.length, baseUnmutated, hit1, hit2, dots1, dots2, fullScans, leanStrokes, fullStrokes}));\n"
         )
         self.assertEqual(out["r1"], [[1, 0], [3, 0]])
@@ -2343,6 +2345,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertFalse(out["walksSparse"])
         self.assertTrue(out["walksYields"])
         self.assertFalse(out["walksFar"])  # yields are not shown from there
+        self.assertTrue(out["walksFarLens"] and out["walksFarIntel"])
         self.assertEqual([out["walksTint"], out["walksSettler"]], [False, True])
         self.assertEqual(out["projectedCount"], 7)  # 1 base + 6 sparse overlay keys, NOT whole hemisphere
         self.assertTrue(out["baseUnmutated"])

@@ -16844,8 +16844,8 @@ function planetGpuMapDeclines(camera) {
 // Dense overlays that walk every visible cell; sparse overlays ride planetGpuMapOverlayCells.
 function planetGpuMapOverlayWalksCells() {
   // Yields are not shown from further out than this (`drawTileYields`).
-  const yields = cam.scale >= .5 && (SHOW_YIELDS || cityYieldsShowing());
-  return !!(yields || state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
+  if (cam.scale < .5) return !!(state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
+  return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
 }
 
 const PLANET_GPU_OCEAN_STOPS = {spectator: null, parch: null};
