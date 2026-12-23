@@ -332,8 +332,11 @@ before and after are not comparable.
 `firaxis-faithful` and the RHAI fields). RHAI weighs that pantheon at 1 to 3 in
 every strategy, and in 72 live games at Emperor and above a rival held it in 3.
 Our seat took it, with its free Builder, in 57. The chairs asked for it second
-or third, which left our seat with God of the Sea. Rows from before and after
-are not comparable.
+or third, which left our seat with God of the Sea. On 120 fresh paired Deity maps
+a field, our seat now holds it at t30 in 91% (`oldguard`) and 93% (RHAI lanes),
+from 1%, and has 0.32 and 0.43 Builders at t20, from 0.15 and 0.17 (live 0.74).
+It wins 58% on `oldguard`, from 42% (z 3.1). Rows from before and after are not
+comparable.
 
 **War is what costs the seat its games here.** On Science seats with Diplomatic
 closed it wins 26% with no war pace (77 of 300), 14% at pace 100 (28 of 200), 11% at 200,
