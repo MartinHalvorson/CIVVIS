@@ -14278,6 +14278,7 @@ fn host_state_step_list_is_the_recorded_order() {
             "player_ages",
             "host_congress",
             "host_climate",
+            "city_power",
             "observed_host_metrics",
             "loyalty_doomed_sites",
         ]
@@ -14301,6 +14302,7 @@ fn host_state_step_list_is_the_recorded_order() {
             "player_ages",
             "host_congress",
             "host_climate",
+            "city_power",
             "observed_host_metrics",
             "loyalty_doomed_sites",
         ]

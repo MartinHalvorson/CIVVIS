@@ -3393,6 +3393,22 @@ active systems' positions (no shipped screen enumerates them), so the board's
 storm list stays its own. Nothing in `src/ai` reads `coastal_lowland` for
 siting; that is a gene to write, not a channel to open.
 
+**The Power each city has (2026-12-22).** Per own city, `power = {free,
+temporary, required, fully_powered, fully_powered_by_active_project}`. The
+engine burns fuel in its own turn (`Game::process_power` fills
+`Player::city_power`), and the board is rebuilt at a turn the host has already
+processed, so nothing filled it: `Game::city_is_powered` saw renewable Power
+alone and every city run on Coal, Oil or Uranium read as dark. Over the newest
+long game of 41 leaders the powered half of each Factory (3 Production),
+Electronics Factory (4 Production) and Research Lab (5 Science) was missing in
+every city the host called `fully_powered`. The host's totals covered it
+(`apply_observed_host_metrics` adds the difference), so it was felt where the
+model prices a change: what the next Lab or Factory is worth.
+`mirror::city_power` writes a supply that gives each city the host's verdict,
+before that correction is measured. Summed over those games, the distance
+between the model and the host fell from 464 to 307 Science a turn and from 479
+to 354 Production.
+
 **The city-state's request and every delegation (item 10).** Per minor,
 `quests = [{type, target, name}]` from
 `Game.GetQuestsManager():HasActiveQuestFromPlayer(pid, minor, questInfo.Index)`
