@@ -3400,7 +3400,7 @@ const first = picture(11, 40);
 hand = true; const zooming = picture(14, 40), more = picture(14, 40), fresh = picture(14, 60);
 hand = false; const settled = picture(14, 60), rest = picture(14, 60);
 // A cut to another view on turn 5: named over the next pictures, or with the next turn's.
-let state = {turn: 5}, viewChanging = true; cityTextSprites.cut = 5;
+let state = {turn: 5}, viewChanging = true; cityTextSprites.cutTurn = 5;
 const cutTo = picture(17, 60); viewChanging = false; const after = picture(17, 60); state = {turn: 6}; const turned = picture(17, 60);
 console.log(JSON.stringify({first, zooming, more, fresh, settled, rest, cutTo, after, turned}));
 """)
@@ -3420,7 +3420,7 @@ console.log(JSON.stringify({first, zooming, more, fresh, settled, rest, cutTo, a
         self.assertEqual((out["cutTo"]["made"], out["cutTo"]["drawn"], out["cutTo"]["again"]), (9, 60, True))
         self.assertEqual((out["after"]["made"], out["after"]["again"]), (17, True))
         self.assertEqual((out["turned"]["made"], out["turned"]["drawn"], out["turned"]["again"]), (34, 60, False))
-        self.assertIn("cityTextSprites.cut = seen.turn;\n    render(seen, false);", (ASSETS / "app_setup.js").read_text(encoding="utf-8"))
+        self.assertIn("cityTextSprites.cutTurn = seen.turn;\n    render(seen, false);", (ASSETS / "app_setup.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -131,7 +131,7 @@ async function spectatePlayer(player) {
     const seen = await fetchJSON("/view", { method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({player}) });
-    cityTextSprites.cut = seen.turn;
+    cityTextSprites.cutTurn = seen.turn;
     render(seen, false);
   } catch (e) {
     const errEl = document.getElementById("err");
@@ -4151,8 +4151,8 @@ const CITY_TEXT_SPRITE_FONT = "system-ui, -apple-system, BlinkMacSystemFont, san
 // CITY_TEXT_HAND_MS on them, the rest wear the size they have, and a name that
 // has none yet comes a picture or two later. So it is after a cut to another
 // view ("Watch as"), which is answered first and named in the next pictures:
-// `cut` is its turn, and the next turn's picture has every name.
-const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0, cut: null };
+// `cutTurn` is its turn, and the next turn's picture has every name.
+const cityTextSprites = { map: new Map(), measure: null, latest: new Map(), spent: 0, cutTurn: null };
 const CITY_TEXT_HAND_MS = 6, CITY_TEXT_CUT_MS = 16;
 function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle",
                              family = CITY_TEXT_SPRITE_FONT) {
@@ -4175,7 +4175,7 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
   const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${family}|${text}`;
   let sprite = map.get(id), shown = id, started = 0;
   if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && (typeof handOnCamera === "function" && handOnCamera(performance.now()) ||
-      cityTextSprites.cut !== null && cityTextSprites.cut === state?.turn && cityTextSprites.spent > (viewChanging ? 1 : 2) * CITY_TEXT_CUT_MS)) {
+      cityTextSprites.cutTurn !== null && cityTextSprites.cutTurn === state?.turn && cityTextSprites.spent > (viewChanging ? 1 : 2) * CITY_TEXT_CUT_MS)) {
     gpuNeedsSettledPaint = true;
     sprite = map.get(shown = cityTextSprites.latest.get(kin));
     if (!sprite) return;
