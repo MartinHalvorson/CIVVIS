@@ -45,6 +45,12 @@ class RivalAiReadingTest(unittest.TestCase):
         self.assertTrue(summary["thinking"])
         self.assertEqual((summary["readings"], summary["turn"], summary["stale"]), (4, 20, []))
 
+    def test_each_failed_order_is_kept_once(self) -> None:
+        record = {}
+        for n, why in ((70, None), (75, "74: could not go to war"), (80, "74: could not go to war"), (85, "82: x")):
+            civ6_play.rival_ai_reading(record, turn(n, {"1": {"strategy": "MOON/-", "refreshed": n, "fault": why}}))
+        self.assertEqual(record["players"]["1"]["faults"], ["74: could not go to war", "82: x"])
+
     def test_a_major_never_choosing_or_left_stale_is_named(self) -> None:
         record = {}
         civ6_play.rival_ai_reading(record, turn(100, {

@@ -6,6 +6,8 @@ if not civvisGame then
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsBeyondCivics = nil
         ExposedMembers.CivvisRivalsCivicChoices = nil
+        ExposedMembers.CivvisRivalsWars = nil
+        ExposedMembers.CivvisRivalsCards = nil
     end
     return
 end
@@ -96,11 +98,24 @@ local function civicChoices(id)
     return state
 end
 
+-- The war one rival may declare on another player now, by the check behind the
+-- buttons of the diplomacy screen (DiplomacyStatementSupport.lua:167). The ones
+-- that cost least in the eyes of the world come first.
+local function wars(id, target)
+    local diplo = Players[id]:GetDiplomacy()
+    for _, kind in ipairs({"GOLDEN_AGE_WAR", "HOLY_WAR", "WAR_OF_RETRIBUTION", "IDEOLOGICAL_WAR", "TERRITORIAL_WAR",
+        "FORMAL_WAR", "SURPRISE_WAR"}) do
+        local ok, can = pcall(diplo.IsDiplomaticActionValid, diplo, "DIPLOACTION_DECLARE_" .. kind, target, true)
+        if ok and can == true then return kind end
+    end
+end
 if ExposedMembers then
+    ExposedMembers.CivvisRivalsWars = wars
     ExposedMembers.CivvisRivalsObserve = observe
     ExposedMembers.CivvisRivalsCivicChoices = civicChoices
     ExposedMembers.CivvisRivalsBeyond = beyond
     ExposedMembers.CivvisRivalsBeyondCivics = beyondCivics
+    ExposedMembers.CivvisRivalsCards = chooseCards
 end
 
 local books = {
@@ -156,7 +171,7 @@ local reasons = {
     TRADE = "An unused trade route can fund the main plan.",
     FLEET = "The empire is at war and at least half its cities are on the coast.",
     DENY_SPACE = "A rival has reached the Moon or gone farther. Spies can slow the space race.",
-    DENY_FAITH = "Another religion holds at least a third of this empire's cities.",
+    DENY_FAITH = "Another religion holds at least one in six of this empire's cities.",
     DENY_VOTE = "A known rival is within four points of a diplomatic victory.",
     DENY_TOUR = "A rival is drawing visitors close to the known tourism target. Culture raises the bar.",
 }

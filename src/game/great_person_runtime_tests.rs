@@ -185,6 +185,114 @@ fn recruit_current_military_person(game: &mut Game, kind: &str) -> String {
 }
 
 #[test]
+fn scientist_eurekas_use_their_named_technology_and_era_limits() {
+    for (id, named, lo, hi, draws) in [
+        ("aryabhata", None, 1, 2, 3),
+        ("euclid", Some("mathematics"), 2, 2, 1),
+        ("abu_al_qasim_al_zahrawi", None, 2, 3, 1),
+        ("emilie_du_chatelet", None, 3, 4, 3),
+        ("dmitri_mendeleev", Some("chemistry"), 4, 4, 1),
+        ("james_young", None, 4, 5, 2),
+        ("alan_turing", Some("computers"), 5, 5, 1),
+        ("erwin_schrodinger", None, 6, 7, 3),
+    ] {
+        let (mut game, _, _) = scientist_game(95_023);
+        skip_to_great_person(&mut game, id);
+        let before = game.players[0].boosted_techs.clone();
+        assert_eq!(recruit_current_scientist(&mut game), id);
+        let player = &game.players[0];
+        let mut earned = player
+            .boosted_techs
+            .difference(&before)
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        if let Some(target) = named {
+            assert!(
+                earned.remove(&Name::new(target)),
+                "{id} should boost {target}"
+            );
+        }
+        assert_eq!(earned.len(), draws, "{id}");
+        for tech in earned {
+            assert!(
+                (lo..=hi).contains(&game.rules.techs[tech].era),
+                "{id} boosted {tech}"
+            );
+            assert!(game.eureka_progress(0, tech) > 0.0);
+        }
+        assert!(!player
+            .counters
+            .contains_key("great_person:research_lab_science"));
+    }
+}
+
+#[test]
+fn known_named_tech_and_an_exhausted_era_cannot_turn_into_extra_eurekas() {
+    let (mut game, _, _) = scientist_game(95_024);
+    skip_to_great_person(&mut game, "alan_turing");
+    let computers = crate::name!("computers");
+    game.grant_eureka(0, computers);
+    for (name, tech) in game.rules.techs.iter() {
+        if tech.era == 5 {
+            game.players[0].techs.insert(*name);
+        }
+    }
+    let before = game.players[0].boosted_techs.clone();
+    assert_eq!(recruit_current_scientist(&mut game), "alan_turing");
+    assert_eq!(game.players[0].boosted_techs, before);
+    assert!(!game.players[0].techs.contains(&computers));
+}
+
+#[test]
+fn zhang_heng_finishes_only_the_boosted_technology_and_clears_its_research() {
+    let (mut game, _, _) = scientist_game(95_025);
+    skip_to_great_person(&mut game, "zhang_heng");
+    let engineering = crate::name!("engineering");
+    let mathematics = crate::name!("mathematics");
+    let navigation = crate::name!("celestial_navigation");
+    game.players[0].techs.insert(navigation);
+    game.grant_eureka(0, engineering);
+    game.players[0].research = Some("engineering".to_owned());
+    game.players[0].research_progress = 12.0;
+    let before = game.players[0].boosted_techs.len();
+    assert_eq!(recruit_current_scientist(&mut game), "zhang_heng");
+    let p = &game.players[0];
+    assert_eq!(p.boosted_techs.len(), before);
+    assert!(p.boosted_techs.contains(&mathematics));
+    assert!(!p.techs.contains(&mathematics));
+    assert!(p.techs.contains(&engineering));
+    assert!(!p.boosted_techs.contains(&engineering));
+    assert!(!p.banked_eurekas.contains_key(&engineering));
+    assert!(p.research.is_none());
+    assert_eq!(p.research_progress, 0.0);
+    assert_eq!(p.counters["tree_completions:engineering"], 1);
+    assert!(!p
+        .counters
+        .contains_key("tree_completions:celestial_navigation"));
+}
+
+#[test]
+fn several_unrestricted_boosts_keep_the_same_draw_order_as_single_awards() {
+    let (mut batch, _, _) = scientist_game(95_026);
+    let mut singles = batch.clone();
+    for techs in [true, false] {
+        batch.grant_random_boosts(0, 5, techs);
+        for _ in 0..5 {
+            singles.grant_random_boosts(0, 1, techs);
+        }
+    }
+    assert_eq!(
+        batch.players[0].boosted_techs,
+        singles.players[0].boosted_techs
+    );
+    assert_eq!(
+        batch.players[0].boosted_civics,
+        singles.players[0].boosted_civics
+    );
+    assert_eq!(batch.rng.below(1000), singles.rng.below(1000));
+}
+
+#[test]
 fn named_scientists_grant_exact_buildings_science_and_era_boosts() {
     let (mut game, city, _) = scientist_game(95_001);
     let initial_science = game.city_yields(city).science;
@@ -204,14 +312,18 @@ fn named_scientists_grant_exact_buildings_science_and_era_boosts() {
             < 1e-9
     );
 
-    // Omar Khayyam is the Medieval Scientist the roster had no entry for. His
-    // free Library is a no-op in a city that already has one -- exactly
-    // Hypatia's case above -- while his +1 Science to Libraries still pays.
     let before_khayyam = game.city_yields(city).science;
+    let before_civics = game.players[0].boosted_civics.clone();
     skip_to_great_person(&mut game, "omar_khayyam");
     assert_eq!(recruit_current_scientist(&mut game), "omar_khayyam");
-    assert_eq!(game.players[0].boosted_techs, initial_boosts);
-    assert!((game.city_yields(city).science - before_khayyam - 1.0).abs() < 1e-9);
+    let after_khayyam = game.players[0].boosted_techs.clone();
+    let mut techs = after_khayyam.difference(&initial_boosts);
+    let mut civics = game.players[0].boosted_civics.difference(&before_civics);
+    assert_eq!(techs.clone().count(), 2);
+    assert_eq!(civics.clone().count(), 1);
+    assert!(techs.all(|t| (2..=3).contains(&game.rules.techs[t].era)));
+    assert!(civics.all(|c| (2..=3).contains(&game.rules.civics[c].era)));
+    assert_close(game.city_yields(city).science, before_khayyam);
 
     let before_newton = game.city_yields(city).science;
     skip_to_great_person(&mut game, "isaac_newton");
@@ -219,7 +331,7 @@ fn named_scientists_grant_exact_buildings_science_and_era_boosts() {
     assert!(game.cities[&city]
         .buildings
         .contains(&crate::name!("university")));
-    assert_eq!(game.players[0].boosted_techs, initial_boosts);
+    assert_eq!(game.players[0].boosted_techs, after_khayyam);
     assert!(
         (game.city_yields(city).science
             - before_newton
@@ -667,12 +779,12 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
     let gold_before_fugger = game.players[0].gold;
     skip_to_great_person(&mut game, "jakob_fugger");
     assert_eq!(recruit_current_merchant(&mut game), "jakob_fugger");
-    assert_eq!(game.players[0].gold - gold_before_fugger, 240.0);
+    assert_eq!(game.players[0].gold - gold_before_fugger, 200.0);
 
     let gold_before_smith = game.players[0].gold;
     skip_to_great_person(&mut game, "adam_smith");
     assert_eq!(recruit_current_merchant(&mut game), "adam_smith");
-    assert_eq!(game.players[0].gold - gold_before_smith, 420.0);
+    assert_eq!(game.players[0].gold - gold_before_smith, 500.0);
 
     let rockefeller_route_gold = game.city_yields(merchant_city).gold;
     let capacity_before_rockefeller = game.trade_capacity(0);
@@ -1057,16 +1169,23 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "annex_tile",
         "campus_tourism",
         "city_production",
+        "coal_per_turn",
+        "culture",
         "destination_foreign_trade_gold",
+        "diplomatic_visibility",
         "envoys",
+        "factories_production",
+        "faith",
         "found_religion",
         "free_library",
         "free_lighthouse",
         "free_quadrireme",
         "free_shipyard",
+        "free_technologies",
         "free_trader",
         "free_university",
         "gold",
+        "governor_titles",
         "great_work_art",
         "great_work_music",
         "great_work_writing",
@@ -1075,27 +1194,38 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "land_unit_promotion_level",
         "libraries_science",
         "military_promotion",
+        "military_unit_production_pct",
         "modern_atomic_tech_boosts",
         "modern_tech_boosts",
         "naval_flanking_bonus_pct",
         "naval_promotion",
+        "naval_raider_production_pct",
         "naval_ranged_production_pct",
         "naval_unit_formation",
+        "naval_unit_promotion_level",
         "oil_per_turn",
+        "relics",
         "research_labs_science",
         "rocketry_boost",
+        "science",
+        "science_per_adjacent_mountain",
+        "science_per_artifact",
+        "science_per_rainforest",
+        "space_race_production",
         "space_race_production_pct",
         "strategic_destination_trade_gold",
         "tech_boosts",
         "trade_capacity",
+        "trade_partner_tourism_pct",
         "universities_science",
+        "war_weariness_reduction_pct",
         "wonder_production",
         "workshops_culture",
     ];
     let rules = crate::rules::Rules::shipped();
     for (id, spec) in rules.great_people.iter() {
         assert!(
-            !spec.effects.is_empty(),
+            !spec.effects.is_empty() || spec.gifts.is_some(),
             "{id} would consume a recruitment slot and grant nothing"
         );
         // `ancient_classical_wonder_multiplier` only scales `wonder_production`.
@@ -1369,18 +1499,19 @@ fn added_merchants_generals_and_admirals_fire_their_exact_effects() {
 /// which means a roster addition can take the opening pick. #2377 moved exactly
 /// two of the nine: Aryabhata now opens the Scientist queue ahead of Hypatia
 /// (all four Classical Scientists start with a letter below hers except Zhang
-/// Heng), and Andrei Rublev opens the Artist queue ahead of Donatello. This
-/// test exists so the next roster change reports the same thing rather than
-/// discovering it in a recorded game.
+/// Heng), and Andrei Rublev opens the Artist queue ahead of Donatello. #8788
+/// moved three more: Artemisia ahead of Gaius Duilius, Bi Sheng of Imhotep and
+/// Colaeus of Crassus. This test exists so the next roster change reports the
+/// same thing rather than discovering it in a recorded game.
 #[test]
 fn the_opening_offer_of_every_class_is_pinned() {
     let game = Game::new_full(1, 24, 16, 95_014, 300, 0, false);
     for (kind, id) in [
-        ("admiral", "gaius_duilius"),
+        ("admiral", "artemisia"),
         ("artist", "andrey_rublev"),
-        ("engineer", "imhotep"),
+        ("engineer", "bi_sheng"),
         ("general", "hannibal_barca"),
-        ("merchant", "marcus_licinius_crassus"),
+        ("merchant", "colaeus"),
         ("musician", "antonio_vivaldi"),
         ("prophet", "confucius"),
         ("scientist", "aryabhata"),

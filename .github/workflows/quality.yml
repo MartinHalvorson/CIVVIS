@@ -40,6 +40,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           # Keep ancestry for the merge-parent discriminator without eagerly
           # downloading historical native captures. Git fetches any old Rust
           # blobs needed by the unchanged quality diff on demand.

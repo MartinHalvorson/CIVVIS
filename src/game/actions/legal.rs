@@ -3255,6 +3255,17 @@ impl Game {
                 });
             }
         }
+        // An idle Trader may change its origin city with no route slot free.
+        for uid in self.player_unit_ids(pid) {
+            if self.units[&uid].kind != "trader" {
+                continue;
+            }
+            for city in self.player_city_ids(pid) {
+                if self.can_transfer_trader(pid, uid, city) {
+                    acts.push(Action::TransferTrader { unit: uid, city });
+                }
+            }
+        }
         if self.active_routes(pid) < self.trade_capacity(pid) {
             for uid in self.player_unit_ids(pid) {
                 if self.units[&uid].kind != "trader" {

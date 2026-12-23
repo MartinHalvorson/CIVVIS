@@ -867,7 +867,9 @@ impl Game {
         if tile.improvement.as_deref() == Some("barbarian_camp") {
             tile.improvement = None;
         }
-        self.players[owner].gold += 50.0 + self.human_camp_gold(owner);
+        // `Improvements.DispersalGold` 50, moved by difficulty, then scaled: a
+        // logged Online camp paid 25 at Prince, 22 at King, 17 at Immortal.
+        self.players[owner].gold += self.one_time_yield(50.0 + self.human_camp_gold(owner));
         // Initiation Rites pays for the camp twice, and Gathering Storm's
         // second half is the one a base-game reading misses:
         // `INITIATION_RITES_FAITH_DISPERSAL_MODIFIER`
