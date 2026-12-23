@@ -1873,17 +1873,26 @@
         }
       }
     };
-    const fit = (box) => {
-      box.classList.remove("is-stacked");
-      if (!box.clientWidth || box.scrollWidth <= box.clientWidth + 1) return;
-      for (const table of box.querySelectorAll("table")) if (table.tHead) label(table);
-      box.classList.add("is-stacked");
+    // The boxes are measured together, and one in a closed "How it is counted"
+    // when that opens. Each measured by itself laid the page out again for
+    // each, sixteen of eighteen of them out of sight: 60% of a change of level.
+    const waiting = new Set(), widths = new Map();
+    const shut = (box) => box.closest("details:not([open])");
+    const fit = (boxes) => {
+      const seen = [...new Set(boxes)].filter((box) => box && (shut(box) ? (waiting.add(box), false) : (waiting.delete(box), true)));
+      for (const box of seen) box.classList.remove("is-stacked");
+      for (const box of seen.filter((one) => one.clientWidth && one.scrollWidth > one.clientWidth + 1)) {
+        for (const table of box.querySelectorAll("table")) if (table.tHead) label(table);
+        box.classList.add("is-stacked");
+      }
     };
+    const resized = new ResizeObserver((entries) => fit(entries.filter(({ target, contentRect }) => widths.get(target) !== contentRect.width && widths.set(target, contentRect.width)).map((one) => one.target)));
+    const refilled = new MutationObserver((records) => fit(records.map((one) => one.target.closest(".rnd-fit"))));
+    document.addEventListener("toggle", () => fit([...waiting].filter((box) => !shut(box))), true);
     for (const box of document.querySelectorAll(".civ-gap-wide, .res-scroll, .elo-scroll")) {
       box.classList.add("rnd-fit");
-      let wide = 0;
-      new ResizeObserver(() => { if (box.clientWidth !== wide) { wide = box.clientWidth; fit(box); } }).observe(box);
-      new MutationObserver(() => fit(box)).observe(box, { childList: true, subtree: true });
+      resized.observe(box);
+      refilled.observe(box, { childList: true, subtree: true });
     }
   })();
   </script>
@@ -2370,6 +2379,16 @@
       gamesBox.append(b);
     }
     const isoDay = (iso) => Date.UTC(...String(iso).split("-").map((v, i) => Number(v) - (i === 1 ? 1 : 0))) / 864e5;
+    // The newest day on the page. A level's windows count back from its own
+    // newest game, so "Last 7" of one not played of late is an older week:
+    // Lv 4's was December 8 to 13 on the 23rd. Its dates then say so.
+    const FIRST = GAMES ? isoDay(GAMES.first) : 0;
+    const NEWEST = Math.max(GAMES ? FIRST + Math.max(...GAMES.rows.map((r) => r[DAY])) : 0, ...(SELF ? SELF.batches.map((b) => isoDay(b.to)) : []));
+    const isBehind = (iso) => NEWEST - isoDay(iso) >= 2;
+    const backFrom = (n, unit, newest) => {
+      const iso = new Date((isoDay(GAMES.first) + newest) * 864e5).toISOString().slice(0, 10);
+      return isBehind(iso) ? "the " + n + " " + unit + " to " + day(iso) : "the last " + n + " " + unit;
+    };
     // A tally is {key: [games, wins]}; `add` counts one game into it.
     const add = (tally, key, won, games = 1) => {
       const t = tally[key] || (tally[key] = [0, 0]);
@@ -2381,18 +2400,19 @@
     // for, as Civ Analytics' cards are (`research_page.cohort`). The chart of
     // the victories aimed for sets those beside the week's games of any aim.
     const sameWeek = (r) => {
-      const d = isoDay(GAMES.first) + r[DAY];
+      const d = FIRST + r[DAY];
       return r[LEVEL] + "/" + r[DIPLO] + "/" + r[RULES] + "/" + (d - ((d + 3) % 7));
     };
+    // Each row's is worked out once: a change of level asks for thousands.
     const parAmong = (keyOf) => {
-      let cohorts = null;
+      let pars = null;
       return (r) => {
-        if (!cohorts) {
-          cohorts = {};
-          for (const row of GAMES.rows) add(cohorts, keyOf(row), row[WON]);
+        if (!pars) {
+          const cohorts = {}, keys = GAMES.rows.map(keyOf);
+          GAMES.rows.forEach((row, i) => add(cohorts, keys[i], row[WON]));
+          pars = new Map(GAMES.rows.map((row, i) => [row, cohorts[keys[i]][1] / cohorts[keys[i]][0]]));
         }
-        const [games, wins] = cohorts[keyOf(r)];
-        return wins / games;
+        return pars.get(r);
       };
     };
     const parOf = parAmong((r) => sameWeek(r) + "/" + r[VICTORY]), parOfAnyAim = parAmong(sameWeek);
@@ -3842,7 +3862,7 @@
       const dealt = seats.map(([name, lane]) => [name, rows.filter((r) => r[VICTORY] === lane && r[DAY] > newest - 14).length]).sort((a, b) => b[1] - a[1]);
       const named = (some, unit = "") => some.map(([name, n], i) => (!i ? "" : i < some.length - 1 ? ", " : " and ") + name + " (" + fmt(n) + (i ? "" : unit) + ")").join("");
       const [plenty, scarce] = [dealt.filter(([, n]) => n >= 2 * FEW), dealt.filter(([, n]) => n < 2 * FEW)];
-      const twoWeeks = " in the last two weeks";
+      const twoWeeks = " in " + backFrom("two", "weeks", newest);
       answer("civ-volume-says", plenty.length ? "Enough games to read, ten a week: " + named(plenty, twoWeeks) + "." + (scarce.length ? " Too few: " + named(scarce) + "." : "")
         : "No seat plays enough to read, ten games a week: " + named(scarce, twoWeeks) + ".");
       const games = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v))) + " games a day";
@@ -3936,7 +3956,7 @@
           return [who, 100 * rs.length / late.length, how && how + kind + " victory"];
         });
       if (late.length >= FEW) {
-        answer("civ-ends-says", winners.map(([who, won, how], i) => (i && who === "Rivals" ? "rivals" : who) + (i ? " " : " won ") + pct(won) + (i ? "" : " of the last 28 days’ " + fmt(late.length) + " games")
+        answer("civ-ends-says", winners.map(([who, won, how], i) => (i && who === "Rivals" ? "rivals" : who) + (i ? " " : " won ") + pct(won) + (i ? "" : " of " + fmt(late.length) + " games in " + backFrom(28, "days", newest))
           + how).join("; ") + ".");
       }
       const panels = [];
@@ -4497,7 +4517,7 @@
         b.title = b.disabled ? "The self-play figures here are not split by the victories allowed." : "";
       }
       const c = counted();
-      const span = c.from && c.to ? " · " + days(c) : "";
+      const span = c.from && c.to ? " · " + days(c) + (isBehind(c.to) ? ", none since" : "") : "";
       document.getElementById("rnd-civ-counted").textContent = pick.games === "self"
         ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " · par 16.7%, one seat in six"
         : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span

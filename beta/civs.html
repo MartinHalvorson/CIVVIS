@@ -1520,6 +1520,11 @@
         gamesBox.append(b);
       }
       const isoDay = (iso) => Date.UTC(...String(iso).split("-").map((v, i) => Number(v) - (i === 1 ? 1 : 0))) / 864e5;
+      // The newest day on the page. A level's windows count back from its own
+      // newest game, so "Last 7" of one not played of late is an older week:
+      // Lv 4's was December 8 to 13 on the 23rd. Its dates then say so.
+      const NEWEST = Math.max(GAMES ? isoDay(GAMES.first) + Math.max(...GAMES.rows.map((r) => r[DAY])) : 0, ...(SELF ? SELF.batches.map((b) => isoDay(b.to)) : []));
+      const isBehind = (iso) => NEWEST - isoDay(iso) >= 2;
 
       // A tally is {key: [games, wins, par]}, the last what those games would
       // have won at par; `add` counts one game into it.
@@ -2307,7 +2312,7 @@
         }
         const c = counted();
         const [one, many] = what();
-        const span = c.from && c.to ? " \u00b7 " + days(c) : "";
+        const span = c.from && c.to ? " \u00b7 " + days(c) + (isBehind(c.to) ? ", none since" : "") : "";
         document.getElementById("civ-counted").textContent = pick.games === "self"
           ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " \u00b7 par 16.7%, one seat in six"
           : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span

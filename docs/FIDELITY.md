@@ -1010,6 +1010,37 @@ after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
 
+## Generals and Admirals (2026-12-23)
+
+In the host a Great General is a unit that gives +5 Combat Strength to its
+owner's land units within two tiles, a Great Admiral the same to ships, and a
+Comandante General (Gran Colombia) to land units of every era. The engine uses
+a Great Person the turn it is recruited, so the mirror left them off the board
+and nothing gave the +5. In the previews of 60 logged games it was named on our
+attacker 100 times and on a rival defender 252 times.
+
+What those previews say about the rule, which is also the database's:
+
+- A General helps units of its own era and the next (`AOE_CLASSICAL_REQUIREMENTS`
+  names Classical and Medieval), by the era of the tech or civic that unlocks
+  the unit. Of 232 previews with one rival General in range, 224 fit one such
+  pair of eras for each of the 24 Generals.
+- Two Generals are one +5. A Comandante's is another ability, so it is added to
+  a General's here; no preview had both.
+
+`src/mirror/great_commanders.rs` puts every one in sight on
+`Game::great_commanders`, and `src/game/great_commanders.rs` gives the +5. It is
+empty in a simulated game. Replayed on the logs, 185 strengths that were wrong
+are the host's and none that was right is wrong: 99 of the 100 attackers beside
+a Comandante, and 86 of the 94 defenders.
+
+The other 158 defenders named had a Great General or Admiral beside them. No log
+says which person a rival's is, and without that not whom it helps, so they
+stay 5 short. The control mod names them from now on (`rivals[].units[].great_person`),
+as the unit's flag does in the game.
+
+Not modelled: the +1 Movement.
+
 ## Nine leaders' own city yields (2026-12-23)
 
 Rows on a leader's or civilization's trait that adjust what a city yields. None

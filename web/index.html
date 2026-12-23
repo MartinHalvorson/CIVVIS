@@ -334,6 +334,56 @@
        before that pass first runs. */
     --player-hud-max-height: calc(100% - 8px);
   }
+  /* The measurements the script writes on #maparea and on the panels while a
+     panel opens, folds or is dragged. A custom property is inherited unless it
+     is declared not to be, so one write restyled all 700 elements in there, 14
+     to 22 ms on a slow computer, and one press of a button made up to eight.
+     Now an element that reads one asks for it: the children of the elements
+     named below, which are all that do (beta/press_shows_first_test.py). A
+     browser without @property inherits them as before, and asking then changes
+     nothing (docs/VIEWER_SMOOTHNESS.md, "A panel's edge restyled the page"). */
+  @property --map-area-left { syntax: "*"; inherits: false; }
+  @property --map-area-top { syntax: "*"; inherits: false; }
+  @property --map-area-right { syntax: "*"; inherits: false; }
+  @property --map-area-bottom { syntax: "*"; inherits: false; }
+  @property --map-area-width { syntax: "*"; inherits: false; }
+  @property --map-area-height { syntax: "*"; inherits: false; }
+  @property --player-hud-left { syntax: "*"; inherits: false; }
+  @property --player-hud-top { syntax: "*"; inherits: false; }
+  @property --player-hud-height { syntax: "*"; inherits: false; }
+  @property --player-hud-max-height { syntax: "*"; inherits: false; }
+  @property --victory-hud-width { syntax: "*"; inherits: false; }
+  @property --compact-victory-hud-height { syntax: "*"; inherits: false; }
+  @property --minimap-height { syntax: "*"; inherits: false; }
+  @property --world-minimap-width { syntax: "*"; inherits: false; }
+  @property --compact-minimap-width { syntax: "*"; inherits: false; }
+  @property --compact-minimap-height { syntax: "*"; inherits: false; }
+  @property --panel-controls-clearance { syntax: "*"; inherits: false; }
+  @property --buildmark-clearance { syntax: "*"; inherits: false; }
+  @property --modal-padding { syntax: "*"; inherits: false; }
+  @property --workspace-inline-inset { syntax: "*"; inherits: false; }
+  @property --workspace-block-inset { syntax: "*"; inherits: false; }
+  @property --workspace-wide-inline-inset { syntax: "*"; inherits: false; }
+  @property --workspace-wide-block-inset { syntax: "*"; inherits: false; }
+  @property --turn-plate-width { syntax: "*"; inherits: false; }
+  @property --hud-ident-num-min { syntax: "*"; inherits: false; }
+  @property --sim-stats-height { syntax: "*"; inherits: false; }
+  @property --hud-tracks { syntax: "*"; inherits: false; }
+  @property --hud-table-min { syntax: "*"; inherits: false; }
+  :where(#maparea, #map-area-editor, #cityscreen, #map-controls-dock, #zoomctl) > *,
+  #maparea::before, #maparea::after {
+    --map-area-left: inherit; --map-area-top: inherit; --map-area-right: inherit;
+    --map-area-bottom: inherit; --map-area-width: inherit; --map-area-height: inherit;
+    --player-hud-left: inherit; --player-hud-top: inherit; --player-hud-height: inherit;
+    --player-hud-max-height: inherit; --victory-hud-width: inherit;
+    --compact-victory-hud-height: inherit; --minimap-height: inherit;
+    --world-minimap-width: inherit; --compact-minimap-width: inherit;
+    --compact-minimap-height: inherit; --panel-controls-clearance: inherit;
+    --buildmark-clearance: inherit; --modal-padding: inherit; --workspace-inline-inset: inherit;
+    --workspace-block-inset: inherit; --workspace-wide-inline-inset: inherit;
+    --workspace-wide-block-inset: inherit;
+  }
+  :where(#playerhud, .player-standings, .diplomacy-ribbon) > * { --hud-tracks: inherit; --hud-table-min: inherit; }
   /* The map area: the rectangle of #maparea the world is drawn into. It is the
      whole of it until the panels crowd it or a viewer sets it by hand, and
      everything that belongs to the world rather than to the chrome floating

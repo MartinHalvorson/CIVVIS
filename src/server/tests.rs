@@ -8266,7 +8266,8 @@ fn browser_orders_controls_interface_setup_and_logs() {
         "elo_delta:[\"Δ\", \"Live Elo position against the living field\", \"numeric\"],"
     ));
     assert_eq!(
-        EMBEDDED_INDEX.matches("--hud-tracks:").count(),
+        EMBEDDED_INDEX.matches("--hud-tracks:").count()
+            - EMBEDDED_INDEX.matches("--hud-tracks: inherit;").count(),
         1,
         "the flat track list is declared once and then only written from the column model"
     );

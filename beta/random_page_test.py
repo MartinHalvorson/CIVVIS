@@ -1124,6 +1124,36 @@ class Drawn(InChrome):
                 self.assertIn("\u2013", [figure for *_, figure in newest])
         self.assertEqual(self.dev.console, [])
 
+    def test_a_table_in_a_closed_fold_is_measured_when_it_opens(self):
+        # Sixteen of the page's eighteen tables are in a closed "How it is
+        # counted". Each was measured at every change of level, and the page
+        # laid out again for each: 60% of the change, 100 ms on a slow phone.
+        self.panels(390)
+        read, stacked = self.dev.evaluate("""(async () => {
+            const settled = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));
+            const box = document.getElementById("civ-gap-figures"), fold = box.closest("details");
+            fold.open = false;
+            await settled();
+            const own = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth"), read = [];
+            Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get() {
+                if (this.classList.contains("rnd-fit") && this.closest("details:not([open])")) read.push(this.id);
+                return own.get.call(this);
+            } });
+            const table = box.querySelector("table").cloneNode(true);
+            table.querySelectorAll("[data-label]").forEach((cell) => delete cell.dataset.label);
+            box.classList.remove("is-stacked");
+            box.replaceChildren(table);
+            await settled();
+            const shut = box.classList.contains("is-stacked");
+            fold.open = true;
+            await settled();
+            Object.defineProperty(Element.prototype, "clientWidth", own);
+            return [read, [shut, box.classList.contains("is-stacked"), box.scrollWidth - box.clientWidth <= 1, !!table.querySelector("[data-label]")]];
+        })()""")
+        self.assertEqual(read, [])
+        self.assertEqual(stacked, [False, True, True, True])
+        self.assertEqual(self.dev.console, [])
+
     def test_a_table_s_grouped_columns_open_a_line_with_their_heading(self):
         # The figures' table has two heads, one over the other; a figure that
         # comes after the box was measured is measured again.
@@ -1236,6 +1266,7 @@ class Drawn(InChrome):
         said = self.dev.evaluate("(() => { const [LEVEL, DIPLO, WON, DAY, VICTORY, RULES] = [0, 1, 2, 3, 4, 5], isoDay = (iso) => Date.parse(iso) / 864e5;"
                                  " const add = (tally, key, won) => { const t = tally[key] || (tally[key] = [0, 0]); t[0] += 1; t[1] += won; };"
                                  " const GAMES = { first: '2026-12-07', rows: [4, 1].flatMap((aim) => Array.from({ length: 10 }, (_, i) => [8, 1, aim === 4 && i < 5 ? 1 : 0, 0, aim, 1])) };"
+                                 " const FIRST = isoDay(GAMES.first);"
                                  + source + " return [GAMES.rows.slice(0, 10), GAMES.rows.slice(10)].map((rs) => [wonShare(rs).par, parOfAnyAim(rs[0])]); })()")
         self.assertEqual(said, [[50, 0.25], [0, 0.25]])
         self.assertEqual(PAGE.count("parOfAnyAim(r)"), 1)
@@ -1450,6 +1481,8 @@ class Answered(InChrome):
         # Lv 5: level at turn 100, and left behind by turn 150.
         games(12, 5, 2, cls.SCI, **{**later, "techs100": 30, "rival_techs100": 30}, ended=cls.SCI)
         games(5, 6, 2, cls.SCI, **later, ended=cls.SCI)
+        # Lv 4: not played since the first week.
+        games(20, 4, 0, cls.SCI, **first, won=1, ended=cls.SCI)
         return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows, "finished": {"8": 104}, "level": 8,
                           "targets": ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]}, "self_play": None}
 
@@ -1487,7 +1520,7 @@ class Answered(InChrome):
                 "army": "Our army is 50% of the strongest rival\u2019s at turn 100. Of our newest games not invaded by turn 50, 50% were by turn 99, from 0%.",
                 "raids": "CIVVIS had seen 50% of its met rivals\u2019 cities by turn 100. It opened a war in 50% of its newest games and pillaged in 25%.",
                 "volume": "Enough games to read, ten a week: Science (20 in the last two weeks) and Religious (20). Too few: Domination (4).",
-                "ends": "Rivals won 63% of the last 28 days\u2019 104 games, most often by a Science victory; CIVVIS 34%, most often by a Religious victory.",
+                "ends": "Rivals won 63% of 104 games in the last 28 days, most often by a Science victory; CIVVIS 34%, most often by a Religious victory.",
             }, width)
             self.assertLessEqual(seen["over"], 0, width)
         # The figures are the ones the charts under them are labelled with.
@@ -1503,6 +1536,16 @@ class Answered(InChrome):
         self.assertEqual(says["research"], "CIVVIS keeps up: 30 technologies at turn 100 to the best met rival\u2019s 30, and 60 to 60 at turn 150.")
         self.assertEqual(self.said(5)["says"]["research"], "CIVVIS is behind: 30 technologies at turn 100 to the best met rival\u2019s 30, and 42 to 60 at turn 150.")
         self.assertEqual(says["volume"], "Enough games to read, ten a week: Religious (20 in the last two weeks). Too few: Science (12).")
+
+    def test_a_level_not_played_of_late_is_not_called_the_last_days(self):
+        # On December 23 "the last 28 days" of Lv 4 ended on the 13th.
+        says = self.said(4)["says"]
+        self.assertEqual(says["volume"], "Enough games to read, ten a week: Science (20 in the two weeks to Nov 2).")
+        self.assertEqual(says["ends"], "CIVVIS won 100% of 20 games in the 28 days to Nov 2, most often by a Science victory; rivals 0%.")
+        counted = "document.getElementById('rnd-civ-counted').textContent.split(' \u00b7 ')[1]"
+        self.assertEqual(self.dev.evaluate(counted), "Nov 2, none since")
+        self.said(5)
+        self.assertEqual(self.dev.evaluate(counted), "Nov 16")
 
     def test_under_ten_games_the_question_stands(self):
         says = self.said(6)["says"]
