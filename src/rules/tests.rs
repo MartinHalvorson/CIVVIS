@@ -407,9 +407,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // rows severity by severity, and every class damages a tile by its
     // shipped `RandomEvent_Damages` rows, each rolled on its own. Then the
     // Vampire Castle builds outside borders, as its shipped row says.
+    // 2026-12-23: the Government Plaza's ten buildings carry their
+    // `GovernmentTierRequirement` as `government_tier`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:257c4cec77dfa377"
+        "fnv1a64:ad24599e8f61e691"
     );
 }
 

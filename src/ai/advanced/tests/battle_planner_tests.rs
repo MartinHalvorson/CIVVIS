@@ -1100,6 +1100,10 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
     let city = game.player_city_ids(0)[0];
     game.turn = 180;
     install_ai_test_district(&mut game, city, "government_plaza");
+    // Its buildings wait for a government of their tier.
+    game.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     game.cities
         .get_mut(&city)
         .expect("capital")
