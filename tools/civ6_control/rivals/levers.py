@@ -6,15 +6,15 @@ carries no planner, shares the trial build's mod ID (`rivals.TRIAL_ID`, so the
 two are never installed together) and is never uploaded. What proves itself
 here goes into `priorities.py`.
 
-Lever `m` is not a list but an order. In 19 recorded science wins 16 winners
-held all 77 technologies when they won, and the launches up to Mars rest on 55
-(51% of the research cost). Straight there, at their own science per turn, four
-winners could have started Mars 12 to 28 turns earlier than they did. So when a
-seat is on an expensive technology those launches do not need, the script puts
-it on the cheapest one they do. It orders only what the game lets the seat
-research at that moment and shows it: the Future Era's prerequisites are drawn
-for each game and hidden at first. A person makes the same choice on the same
-screen; nothing is given.
+Every computer seat follows the mod's own research orders (`Research.lua`), so
+the levers are read in the kind of game the mod makes. Lever `m` is not a list
+but a longer form of those orders. In 110 recorded seats Education came on turn
+61, with 71% of the science until then spent on technologies it does not need,
+and Chemistry on turn 120, with 55%. Straight there with the science they had,
+those are turns 43 and 87, and Nanotechnology comes 12 turns earlier. So a seat
+that holds `m` goes for the University, then the Research Lab, before the
+launches, and starts as soon as a technology costs 120. The first, cheapest
+technologies stay the AI's own choice.
 
 A lever is on for a seat from its first turn to its last. Values use the units
 of each native system, as in `priorities.py`: a per cent change of what the AI
@@ -27,6 +27,8 @@ pseudo-yield), because the planner's lists, at Firaxis' size, moved nothing in
 from __future__ import annotations
 
 import hashlib
+import re
+from pathlib import Path
 
 LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
     # One settling party at a time is the game's own limit.
@@ -52,11 +54,13 @@ LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
                          "PSEUDOYIELD_STANDING_ARMY_VALUE": -50}}),
     "l": ("no race for a religion", {
         "Yields": {"YIELD_FAITH": -50}, "PseudoYields": {"PSEUDOYIELD_GPP_PROPHET": -100}}),
-    "m": ("research what a launch needs", {}),
+    "m": ("research science buildings first", {}),
 }
-#: Earlier builds with the same doses, and the levers that did nothing in them:
-#: their games are read with this build's, as if nobody had held those.
-EARLIER = {"58d739aacacb": "m", "c38204766ee5": "m"}
+#: Earlier builds with the same doses, and the levers that were not this one in
+#: them: their games are read with this build's, as if nobody had held those.
+#: Until 299b43b993d2 `m` was the orders from Rocketry on, which nobody can have
+#: felt before a technology cost 1000 (about turn 90).
+EARLIER = {"58d739aacacb": "m", "c38204766ee5": "m", "299b43b993d2": "m"}
 LETTERS = "".join(LEVERS)
 
 
@@ -82,7 +86,48 @@ def sql() -> str:
 
 def stamp() -> str:
     """Twelve hex digits over the levers' rows and script: another dose is another screen."""
-    return hashlib.sha256((sql() + SCRIPT).encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256((sql() + SCRIPT + orders()).encode("utf-8")).hexdigest()[:12]
+
+
+def orders() -> str:
+    """The mod's research orders as `launch` and, with the schools first, as `schools`.
+
+    Both are the shipped `Research.lua`. A gameplay script cannot ask what the
+    tree shows a seat, so `CivvisReport.lua`'s answer to that runs here on the
+    plain values the control mod hands over (`CivvisTech`, `CivvisTechNeeds`).
+    """
+    here = Path(__file__).resolve().parent
+    rule = (here / "Research.lua").read_text(encoding="utf-8").replace("CivvisRivalsBeyond", "CivvisTrialBeyond")
+    beyond = re.search(r"^local function beyond\(id\)\n.*?^end\n",
+                       (here / "CivvisReport.lua").read_text(encoding="utf-8"), re.M | re.S)
+    first, floor = 'ipairs({"TECH_ROCKETRY",', "local expensiveTech = 1000\n"
+    if beyond is None or rule.count(first) != 1 or rule.count(floor) != 1:
+        raise ValueError("the mod's research orders no longer have the form lever m extends")
+    longer = rule.replace(first, 'ipairs({"TECH_EDUCATION", "TECH_CHEMISTRY", "TECH_ROCKETRY",').replace(
+        floor, "local expensiveTech = 120\n")
+    return (SHOWN.replace("--beyond--", beyond.group())
+            + f"local launch, schools, marsPath\ndo\n{rule}launch, marsPath = directResearch, toMars\nend\n"
+            + f"do\n{longer}schools = directResearch\nend\n")
+
+
+SHOWN = """do
+    local real = Players
+    local Players = setmetatable({}, {__index = function(_, id)
+        local techs = real[id]:GetTechs()
+        return {GetTechs = function() return {
+            HasTech = function(_, index) return techs:HasTech(index) end,
+            IsTechRevealed = function(_, index) return (ExposedMembers.CivvisTech(id, index)) end} end}
+    end})
+    local Game = {GetTechs = function() return {GetActiveTechNodes = function()
+        local nodes = {}
+        for kind, before in pairs(ExposedMembers.CivvisTechNeeds()) do
+            nodes[#nodes+1] = {TechType = kind, PrereqTechTypes = before}
+        end
+        return nodes
+    end} end}
+--beyond--    if ExposedMembers then ExposedMembers.CivvisTrialBeyond = beyond end
+end
+"""
 
 
 SCRIPT = """-- Which levers a seat holds: `ExposedMembers.CivvisAiFixLevers`, ";1=ac;2=;3=b;",
@@ -100,61 +145,18 @@ GameEvents.CivvisTrialLever.Add(function(id, number)
     asked[id][letter] = true
     return true
 end)
--- Lever m. The technologies the launches to Mars rest on: the tree everyone can
--- read. The Future Era's own prerequisites are drawn for each game and stay
--- hidden until the seat uncovers them, so those are read from the live tree and
--- only where the game shows them to this seat.
-local path, last, count = nil, {{}}, {{}}
-local function launchPath()
-    if path then return path end
-    local before, found = {{}}, {{}}
-    for row in GameInfo.TechnologyPrereqs() do
-        before[row.Technology] = before[row.Technology] or {{}}
-        table.insert(before[row.Technology], row.PrereqTech)
-    end
-    local function need(name)
-        local info = GameInfo.Technologies[name]
-        if not info or found[info.Index] then return end
-        found[info.Index] = info
-        for _, prereq in ipairs(before[name] or {{}}) do need(prereq) end
-    end
-    for _, name in ipairs({{"TECH_ROCKETRY", "TECH_SATELLITES", "TECH_NANOTECHNOLOGY"}}) do need(name) end
-    path = found
-    return path
-end
-local function futurePath(id, techs)
-    local needs, found = ExposedMembers.CivvisTechNeeds(), {{}}
-    local function need(index)
-        if found[index] or techs:HasTech(index) or not ExposedMembers.CivvisTech(id, index) then return end
-        found[index] = GameInfo.Technologies[index]
-        for _, prereq in ipairs(needs[index] or {{}}) do need(prereq) end
-    end
-    for _, name in ipairs({{"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}}) do
-        local info = GameInfo.Technologies[name]
-        if info then need(info.Index) end
-        if next(found) then break end
-    end
-    return found
-end
--- Early technologies are cheap and feed growth: those stay the AI's own choice.
-local EXPENSIVE = 1000
+-- Every seat dealt a hand follows the mod's research orders; lever m, the longer
+-- form. What became of the orders is written down for the report to check.
+{orders}
+local last, count = {{}}, {{}}
 local function research(id, player)
-    local techs, needed, have, missing = player:GetTechs(), launchPath(), 0, false
-    for index in pairs(needed) do
-        if techs:HasTech(index) then have = have + 1 else missing = true end
-    end
+    local all = ExposedMembers and ExposedMembers.CivvisAiFixLevers
+    if type(all) ~= "string" or not all:find(";" .. id .. "=", 1, true) then return end
+    local techs, path, have = player:GetTechs(), {{}}, 0
+    for _, stage in ipairs(marsPath()) do for index in pairs(stage) do path[index] = true end end
+    for index in pairs(path) do if techs:HasTech(index) then have = have + 1 end end
     player:SetProperty("CivvisTrialPath", have)
-    if not held(id):find("m", 1, true) then return end
-    if not missing then needed = futurePath(id, techs) end
-    -- Only what the game itself lets this seat research now.
-    local best
-    for index, info in pairs(needed) do
-        if not techs:HasTech(index) and select(2, ExposedMembers.CivvisTech(id, index))
-            and (not best or info.Cost < best.Cost or info.Cost == best.Cost and index < best.Index) then
-            best = info
-        end
-    end
-    local now, seen = techs:GetResearchingTech(), count[id] or {{set = 0, kept = 0, lost = 0, hash = 0, refused = 0}}
+    local now, seen = techs:GetResearchingTech(), count[id] or {{set = 0, kept = 0, lost = 0}}
     count[id] = seen
     -- Does the game keep an order? One that is finished counts as kept.
     if last[id] then
@@ -162,19 +164,11 @@ local function research(id, player)
         seen[mark] = seen[mark] + 1
         if now ~= last[id] then last[id] = nil end
     end
-    local current = now and now >= 0 and GameInfo.Technologies[now]
-    if best and best.Cost >= EXPENSIVE and not (current and (needed[now] or current.Cost < EXPENSIVE)) then
-        techs:SetResearchingTech(best.Index)
-        last[id], seen.set = best.Index, seen.set + 1
-        -- The shipped tutorial passes a hash and a scenario an index.
-        if techs:GetResearchingTech() ~= best.Index then
-            seen.hash = seen.hash + 1
-            techs:SetResearchingTech(best.Hash)
-            if techs:GetResearchingTech() ~= best.Index then seen.refused = seen.refused + 1 end
-        end
-    end
-    player:SetProperty("CivvisTrialOrders", ("set %d kept %d lost %d hash %d refused %d"):format(
-        seen.set, seen.kept, seen.lost, seen.hash, seen.refused))
+    local order = held(id):find("m", 1, true) and schools or launch
+    order(player, {{}}, {{moonshot = true}})
+    local after = techs:GetResearchingTech()
+    if after ~= now then last[id], seen.set = after, seen.set + 1 end
+    player:SetProperty("CivvisTrialOrders", ("set %d kept %d lost %d"):format(seen.set, seen.kept, seen.lost))
 end
 -- What the game really asked for and was given, for the report to check. A
 -- condition may not write, so it is written as the seat's turn starts.
@@ -224,7 +218,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 def files(mod_id: str) -> dict[str, str]:
     return {"CivvisTrialLevers.modinfo": MANIFEST.format(mod_id=mod_id),
             "CivvisTrialLevers.sql": sql(),
-            "CivvisTrialLevers.lua": SCRIPT.format(letters=LETTERS, stamp=stamp())}
+            "CivvisTrialLevers.lua": SCRIPT.format(letters=LETTERS, stamp=stamp(), orders=orders())}
 
 
 def parse(spec: str) -> dict[int, str]:

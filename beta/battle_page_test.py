@@ -130,6 +130,15 @@ class SetupPage(unittest.TestCase):
             self.assertIn(label, said(extra))
         self.assertNotIn(" hidden", card)
 
+    def test_extended_workshop_help_explains_the_mix_and_mode_limits(self):
+        card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
+        main, details = card.split('<details class="bt-ai-help">', 1)
+        tips = said(details.split("</details>", 1)[0])
+        for fact in ("five Computer opponents", "all victory types", "Local Hot Seat",
+                     "experimental", "Internet, LAN and Play by Cloud"):
+            self.assertIn(fact, tips)
+            self.assertNotIn(fact, said(main))
+
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
         tabs = main[main.index('<div class="bt-os" role="tablist"'):]
