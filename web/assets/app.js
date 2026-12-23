@@ -8144,22 +8144,28 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // after it. One picture does when the turn is light, and where another moving
 // picture would cost a third of a turn: on a canvas, without a graphics
 // processor. The other pages that watch a world draw on what `render` leaves.
+// A turn too heavy for two pictures takes three: what stands beside the map (its
+// minimap, the side panel, the victory tracker) has one of its own, and the
+// standings and all else are the complete one.
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
-let mapFirst = false, panelsOwed = null, turnCost = 0;
+const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
+let mapFirst = false, panelsOwed = null, sidesOwed = false, sidesDrawn = false, trackerIsDrawn = false, turnCost = 0;
 function turnTakesTwoPictures() {
   return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
     (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
 }
 function completeTurn() {
-  const st = panelsOwed, began = performance.now();
-  panelsOwed = null;
+  const st = panelsOwed, began = performance.now(), sides = sidesOwed && st === state;
+  if (!sides) panelsOwed = null;
+  sidesOwed = false;
   try {
     // A world let go of in between has nothing to complete.
-    if (st === state) paintTurnPanels(st);
-  } catch (e) { tileStore = null; }
+    if (sides) paintTurnSides(); else if (st === state) paintTurnPanels(st);
+  } catch (e) { tileStore = null; panelsOwed = null; }
   // `animTick`, next in this same picture, moves the globe whatever its clock says.
   lastIdleDraw = -Infinity;
   turnCost += performance.now() - began;
+  if (panelsOwed) return; // the standings are still to come
   turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
   specFetch(); // acknowledge this complete frame, then ask for the next turn
 }
@@ -9388,8 +9394,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // so clearing it here keeps the reload dedup and frees the replay.
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
-  // A watched turn may take two pictures: this one has its map, and the next,
-  // which is the complete one, has the rest (`specFrame`).
+  // A watched turn may take two pictures or three: this one has its map, and the
+  // last, which is the complete one, the rest (`specFrame`).
   if (mapFirst && SPEC && !newWorld && !viewChanged && !gameFinished(st)) { paintTurnMapFirst(st); return; }
   drawSoloHud();
   // The deck and the standings are laid first: the standings fit the map area
@@ -9430,14 +9436,28 @@ function finishTurnPicture(st, newWorld) {
 }
 function paintTurnMapFirst(st) {
   renderOwesMapPaint = false;
-  draw(); drawMini();
+  sidesOwed = turnCost > TURN_FITS_TWO_MS; sidesDrawn = false;
+  draw(); if (!sidesOwed) drawMini();
   lastMiniDraw = lastIdleDraw = performance.now();
   dragOwesPaint = false;
   panelsOwed = st;
 }
+// The second of three pictures: what stands beside the map, but the standings.
+function paintTurnSides() {
+  drawMini(); lastMiniDraw = performance.now();
+  drawSoloHud(); drawSide(false);
+  if (!window.CIVVIS_PHONE_STAGE || !phonePanelsAway()) {
+    const bounds = mapFocusIsKept() ? mapFocusBounds() : null, world = mapFocusWorldIn(bounds);
+    drawVictoryTracker();
+    reframeIfMapFocusBoundsChanged(bounds, world);
+  }
+  sidesDrawn = true;
+}
 // The turn's complete picture: its panels beside the map it already has.
 function paintTurnPanels(st) {
-  drawSoloHud(); drawSide(false); drawPlayerHud();
+  if (!sidesDrawn) { drawSoloHud(); drawSide(false); }
+  trackerIsDrawn = sidesDrawn;
+  try { drawPlayerHud(); } finally { trackerIsDrawn = false; }
   drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
   finishTurnPicture(st, false);
@@ -11324,12 +11344,12 @@ function traceYieldPlate(signs, dx, dy) {
   cx.closePath();
 }
 
-function drawYieldPlate(signs, dx, dy) {
+function drawYieldPlate(signs, dx, dy, shadow = 1) {
   let r = 0;
   for (let i = 0; i < signs.length; i++) if (signs[i].r > r) r = signs[i].r;
   const lean = typeof leanEffects === "function" && leanEffects();
   cx.save(); cx.beginPath(); traceYieldPlate(signs, dx, dy);
-  if (!lean) { cx.shadowColor = YIELD_PLATE_SHADOW; cx.shadowBlur = Math.max(1.1, r * .3); cx.shadowOffsetY = Math.max(.35, r * .12); }
+  if (!lean) { cx.shadowColor = YIELD_PLATE_SHADOW; cx.shadowBlur = Math.max(1.1, r * .3) * shadow; cx.shadowOffsetY = Math.max(.35, r * .12) * shadow; }
   cx.fillStyle = YIELD_PLATE_FILL; cx.fill();
   if (!lean) { cx.shadowBlur = 0; cx.shadowOffsetY = 0; }
   cx.restore();
@@ -11417,43 +11437,49 @@ function drawYieldPip(kind, x, y, r, portion, label = "") {
   cx.restore();
 }
 
-function drawTileYields(t, x, y, worked, scale = cam.scale) {
-  if (scale < .5) return;
-  const full = tileYieldFull(t);
-  // At the far edge of the useful strategic range the pips yield just enough
-  // physical room to keep their silhouettes distinct rather than merging into
-  // a coloured barcode. Close in, ordinary yields remain small map signs;
-  // only the five-plus summary is intentionally a larger numbered badge.
-  const r = 4.4 * Math.pow(UI_K(), .24);
-  const rows = yieldPipLayout(full, r);
-  if (!rows.length) return;
-
+// Where a tile's signs go about its middle, each kind's cluster of them by its
+// own, and the room they take together; null where there are none.
+function tileYieldPlan(yields, r) {
+  const rows = yieldPipLayout(yields, r);
+  if (!rows.length) return null;
   // The first semantic row is Food/Production/Gold. Draw in reverse so the
   // optional science/culture/faith row sits immediately above that foundation.
   const visualRows = rows.slice().reverse();
   const rowGap = 2.7 * r / 4.4;
-  const totalHeight = visualRows.reduce((height, row, index) => height + row.height +
+  const height = visualRows.reduce((total, row, index) => total + row.height +
     (index ? rowGap : 0), 0);
-  const centerY = strategicYieldCenterY(y);
-  const widestRow = Math.max(...visualRows.map(row => row.width));
-  let top = centerY - totalHeight / 2;
-  cx.save();
-  if (worked) drawWorkedYieldRing(x, centerY, widestRow, totalHeight, r);
+  const middle = strategicYieldCenterY(0);
+  const clusters = [];
+  let top = middle - height / 2;
   for (const row of visualRows) {
-    let px = x - row.width / 2;
-    const cy = top + row.height / 2;
-    for (let index = 0; index < row.clusters.length; index++) {
-      const cluster = row.clusters[index];
-      const clusterX = px + cluster.width / 2;
-      drawYieldPlate(cluster.signs, clusterX, cy);
-      for (const sign of cluster.signs) {
-        drawYieldPip(sign.kind, clusterX + sign.x, cy + sign.y,
-          sign.r, sign.portion, sign.label);
-      }
-      px += cluster.width + (index + 1 < row.clusters.length ? row.gap : 0);
+    let px = -row.width / 2;
+    for (const cluster of row.clusters) {
+      clusters.push({kind:cluster.kind, signs:cluster.signs, x:px + cluster.width / 2, y:top + row.height / 2});
+      px += cluster.width + row.gap;
     }
     top += row.height + rowGap;
   }
+  return {clusters, middle, height, width:Math.max(...visualRows.map(row => row.width))};
+}
+// At the far edge of the useful strategic range the pips yield just enough
+// physical room to keep their silhouettes distinct rather than merging into
+// a coloured barcode. Close in, ordinary yields remain small map signs;
+// only the five-plus summary is intentionally a larger numbered badge.
+function tileYieldRadius() { return 4.4 * Math.pow(UI_K(), .24); }
+// A kind's plate and the signs on it. `shadow`: see `tileYieldSheet` (app_setup.js).
+function drawYieldCluster(signs, x, y, shadow = 1) {
+  drawYieldPlate(signs, x, y, shadow);
+  for (const sign of signs)
+    drawYieldPip(sign.kind, x + sign.x, y + sign.y, sign.r, sign.portion, sign.label);
+}
+function drawTileYields(t, x, y, worked, scale = cam.scale) {
+  if (scale < .5) return;
+  const r = tileYieldRadius(), plan = tileYieldPlan(tileYieldFull(t), r);
+  if (!plan) return;
+  cx.save();
+  if (worked) drawWorkedYieldRing(x, y + plan.middle, plan.width, plan.height, r);
+  for (const cluster of plan.clusters)
+    drawYieldCluster(cluster.signs, x + cluster.x, y + cluster.y);
   cx.restore();
 }
 
@@ -17922,16 +17948,16 @@ function drawPlanetVisibilityPerimeter(cells, visible) {
     }
   }
   if (!segments.length) return;
+  const lanes = [["#050a0f", 3.0, .68], ["#d5f4ff", 1.15, .94]];
+  if (typeof planetGpuOverlayQueueEdges === "function" &&
+      planetGpuOverlayQueueEdges(new Map([[1, segments]]), lanes)) return;
   cx.save(); cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const [width, color] of [
-    [3.0, "rgba(5,10,15,.68)"],
-    [1.15, "rgba(213,244,255,.94)"],
-  ]) {
+  for (const [color, width, alpha] of lanes) {
     cx.beginPath();
     for (const [ax, ay, bx, by] of segments) {
       cx.moveTo(ax, ay); cx.lineTo(bx, by);
     }
-    cx.strokeStyle = color; cx.lineWidth = width; cx.stroke();
+    cx.strokeStyle = color; cx.globalAlpha = alpha; cx.lineWidth = width; cx.stroke();
   }
   cx.restore();
 }
@@ -22989,8 +23015,9 @@ function planetStrategicWeight(entry) {
   return Math.max(.125, Math.round(planetStrategicScale(entry) * 8) / 8);
 }
 
+const TILE_OUT_OF_SIGHT = .52;
 function planetStrategicAlpha(entry, visible, spectator) {
-  return spectator || visible.has(key(entry.tile.pos)) ? 1 : .52;
+  return spectator || visible.has(key(entry.tile.pos)) ? 1 : TILE_OUT_OF_SIGHT;
 }
 
 // A strategic glyph belongs to its ground even at the limb. Clipping it to the
@@ -25117,6 +25144,7 @@ function drawPlanetClaims(cellByKey, onSheet, now) {
     cx.globalAlpha = (1 - e) * (claim.big ? 0.42 : 0.28);
     cx.fillStyle = color;
     planetPath(cx, cell.points); cx.fill();
+    if (typeof planetGpuOverlayInkedTile === "function") planetGpuOverlayInkedTile(cell.points);
     cx.globalAlpha = (1 - e) * (claim.big ? 1 : 0.8);
     cx.strokeStyle = color; cx.lineWidth = claim.big ? 3.4 : 2.2;
     cx.stroke();
@@ -25361,7 +25389,7 @@ function drawPlanetMap() {
   // yields therefore use the same authored vocabulary as the flat board.
   const cullScreen = (!camera.chart || gpuMap) && planetGroundProjection() >= .999999;
   const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
-    planetGpuOverlayBegin(PLANET_GPU, spectator);
+    planetGpuOverlayBegin(PLANET_GPU);
   if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     if (gpuInk) drawPlanetNaturalWonders(cells, turnVisible, spectator);
     else drawPlanetStrategicTerrain(cells, turnVisible, spectator);
@@ -25374,8 +25402,12 @@ function drawPlanetMap() {
       if (action.unit === sel.id && ["attack", "ranged", "theological_attack"].includes(action.type))
         highlighted.set(key(action.target), "#ff685e");
   }
+  // What stands on one of these goes over it, so on this canvas too; the unit's
+  // own tile is inside the line round them (`drawPlanetReachOverlay`).
+  const selectedAt = gpuOverlay && highlighted.size && sel.pos ? key(sel.pos) : null;
   if (highlighted.size) for (const cell of cells) {
-    const color = highlighted.get(key(cell.tile.pos));
+    const tileKey = key(cell.tile.pos), color = highlighted.get(tileKey);
+    if (gpuOverlay && (color || tileKey === selectedAt)) planetGpuOverlayInkedTile(cell.points);
     if (!color) continue;
     planetPath(cx, cell.points);
     if (color === "#74d7ff") {
@@ -25427,6 +25459,7 @@ function drawPlanetMap() {
         (inkOnly || gpuMap) && !camera.solid && typeof planetCellInradiusFromCache === "function"
           ? (cell, center) => planetCellInradiusFromCache(cell, center, camera, scale, centerX, centerY, radius) : null)
     : new Map();
+  const marked = gpuOverlay ? planetGpuOverlayState.ink.length : 0;
   for (const city of state.cities) {
     const cityState = ownerIsCityState(city.owner);
     const needsPlate = scale >= (cityState ? PLANET_CITY_STATE_PLATE_SCALE : PLANET_CITY_PLATE_SCALE);
@@ -25448,6 +25481,8 @@ function drawPlanetMap() {
     const bannerColor = cityBannerColor(city.owner);
     const cityOutline = cityState ? "#10151d" : pcol2(city.owner);
     const isCapital = Boolean(city.is_capital);
+    const onMark = marked > 0 && planetGpuOverlayOnInk(cell.center.x, cell.center.y, r + 4, marked);
+    if (onMark) planetGpuOverlayPause(true);
     if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital)) {
       // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
       if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
@@ -25457,6 +25492,10 @@ function drawPlanetMap() {
         cx.strokeStyle = bannerColor; cx.lineWidth = 1.2;
         cx.beginPath(); cx.arc(cell.center.x, cell.center.y, r + 3, 0, 7); cx.stroke();
       }
+    }
+    if (onMark) {
+      planetGpuOverlayPause(false);
+      planetGpuOverlayInked(cell.center.x - r - 4, cell.center.y - r - 4, r * 2 + 8, r * 2 + 8);
     }
     // Up close there is room for the whole plate, sat above the hex so the unit
     // garrisoned in the city cannot cover it. Further out a name is all that
@@ -28833,12 +28872,10 @@ function drawPlayerHud() {
     if (phonePanelsAway()) return;
   }
   const hud = document.getElementById("playerhud");
-  const victoryHud = document.getElementById("victoryhud");
   const fitted = Boolean(mapPaintHold?.fits);
-  const trackFocus = !fitted && !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
-    !(planetMap() && pangaeaOverviewAutoFrame);
+  const trackFocus = !fitted && mapFocusIsKept();
   const priorBounds = trackFocus ? mapFocusBounds() : null;
-  const priorFocus = priorBounds ? screenToWorld((priorBounds.left + priorBounds.right) / 2, (priorBounds.top + priorBounds.bottom) / 2) : null;
+  const priorFocus = mapFocusWorldIn(priorBounds);
   // State updates are frequent in spectator mode. Preserve the standings' exact
   // reading position so the next simulation frame cannot snap them back.
   const mapArea = document.getElementById("maparea");
@@ -28849,14 +28886,7 @@ function drawPlayerHud() {
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
   syncPlayerHudShedColumns();
-  const overview = playerHudOverview();
-  if (overview !== victoryHudHtml && hudLayoutGesture?.name !== "victory") {
-    victoryHudHtml = overview;
-    patchHudMarkup(victoryHud, overview);
-  }
-  const noSimStats = !simulationStats[simulationStatsMode()]?.games;
-  if (victoryHud.classList.contains("sim-stats-none") !== noSimStats) victoryHud.classList.toggle("sim-stats-none", noSimStats);
-  syncVictoryLeaderCapacity(victoryHud);
+  if (!trackerIsDrawn) drawVictoryTracker();
   const acting = SPEC ? state.current : 0;
   const highlightActing = highlightActingPlayerInHud();
   // The omniscient standings describe the world, not whichever seat happens
@@ -29248,6 +29278,20 @@ function drawPlayerHud() {
   // destroyed moves the map area's top edge as surely as dragging it does.
   if (!fitted) refitMapAreaToChrome();
   reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
+}
+
+// The victory tracker, which a turn in three pictures draws ahead of the
+// standings (`paintTurnSides`).
+function drawVictoryTracker() {
+  const victoryHud = document.getElementById("victoryhud");
+  const overview = playerHudOverview();
+  if (overview !== victoryHudHtml && hudLayoutGesture?.name !== "victory") {
+    victoryHudHtml = overview;
+    patchHudMarkup(victoryHud, overview);
+  }
+  const noSimStats = !simulationStats[simulationStatsMode()]?.games;
+  if (victoryHud.classList.contains("sim-stats-none") !== noSimStats) victoryHud.classList.toggle("sim-stats-none", noSimStats);
+  syncVictoryLeaderCapacity(victoryHud);
 }
 
 // A table longer than any stock world builds only the seats near what is
@@ -36328,6 +36372,15 @@ function mapFocusBounds() {
 function mapFocusPoint() {
   const bounds = mapFocusBounds();
   return {x:(bounds.left + bounds.right) / 2, y:(bounds.top + bounds.bottom) / 2};
+}
+// Whether the ground in the middle of the open map stays there while the panels
+// round it change size, and which ground that is.
+function mapFocusIsKept() {
+  return !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
+    !(planetMap() && pangaeaOverviewAutoFrame);
+}
+function mapFocusWorldIn(bounds) {
+  return bounds ? screenToWorld((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2) : null;
 }
 function reframeIfMapFocusBoundsChanged(before, world) {
   if (!before || !world) return;

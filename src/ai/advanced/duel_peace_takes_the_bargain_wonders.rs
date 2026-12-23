@@ -106,7 +106,7 @@ const DUEL_WONDER_CITY_SHARE: f64 = 0.3;
 impl AdvancedAi {
     /// Whether only Conquest or the tally can end this game. Every seat then
     /// needs the tally, whatever lane it was dealt.
-    fn conquest_or_tally_only(g: &Game) -> bool {
+    pub(super) fn conquest_or_tally_only(g: &Game) -> bool {
         let lobby = &g.victory_conditions;
         lobby.score && !lobby.science && !lobby.culture && !lobby.religious && !lobby.diplomatic
     }

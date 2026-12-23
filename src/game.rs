@@ -7596,6 +7596,11 @@ pub struct City {
     pub encampment_last_attacked: u32,
     #[serde(default)]
     pub encampment_pillaged: bool,
+    /// The City Center itself lies in ruins: it heals nothing, and its
+    /// buildings stay broken, until the district is repaired. A nuclear strike
+    /// does this on the host (`docs/FIDELITY.md`, "A ruined City Center").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub center_pillaged: bool,
     /// Independent state for defending districts outside the Encampment family.
     #[serde(default)]
     pub defending_districts: Vec<DefendingDistrict>,
@@ -11860,6 +11865,12 @@ pub struct Game {
     /// saw when the board was taken. See `rival_unit_sight`.
     #[serde(skip)]
     observed_by: Option<usize>,
+    /// On a seat's decision view, what a concert at each revealed rival
+    /// district would play for: the best concert building standing there.
+    /// The view's rival cities carry no buildings. Empty on the committed
+    /// board. See `player_view/concert_halls.rs`.
+    #[serde(skip)]
+    concert_halls: BTreeMap<Pos, f64>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.
@@ -12609,6 +12620,7 @@ impl From<GameSer> for Game {
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
             observed_by: None,
+            concert_halls: BTreeMap::new(),
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng: s.rng,
@@ -13469,6 +13481,7 @@ impl Game {
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
             observed_by: None,
+            concert_halls: BTreeMap::new(),
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng,

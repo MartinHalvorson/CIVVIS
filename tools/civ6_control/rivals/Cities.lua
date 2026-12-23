@@ -113,6 +113,22 @@ local function canWait(hash, atWar)
     return row ~= nil and not atWar and (row.Combat or 0) > 0
 end
 
+-- A completed but pillaged Spaceport needs work before it can launch.
+-- For a district the city already has, the production panel checks whether
+-- work can start now and whether the location is flooded. It keeps the plot
+-- (ProductionPanel.lua:386-404, 1910-1941, 1996).
+local function canBuildPort(site, port)
+    if site.port then return false end
+    if site.now == port.Hash then return true end
+    if not site.pillaged then return canMake(site.queue, port) end
+    -- Only interrupt work that can wait for a school. Keep soldiers even in peace.
+    if site.now and site.now ~= 0 and not canWait(site.now, true) then return false end
+    if not read(site.queue, "HasBeenPlaced", false, port.Hash) then return false end
+    local ready, results = site.queue:CanProduce(port.Hash, false, true)
+    local reasons = results and CityCommandResults and results[CityCommandResults.FAILURE_REASONS]
+    return ready == true and not (reasons and next(reasons))
+end
+
 -- The space race goes to the city that finishes it first. In 61 of 144 recorded
 -- programs the launches were in the rival's strongest city. In 40 another city
 -- made half as much Production again, or more.
@@ -131,9 +147,11 @@ local function spaceProgram(player, taken, ports)
         local queue = city:GetBuildQueue()
         local row = {city = city, queue = queue, now = queue:GetCurrentProductionTypeHash(),
             pace = math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))}
-        for _, district in city:GetDistricts():Members() do
+        local districts = city:GetDistricts()
+        for _, district in districts:Members() do
             if district:GetType() == port.Index and read(district, "IsComplete", true) then
-                row.port, ports[city:GetID()] = true, district
+                row.pillaged = read(districts, "IsPillaged", false, port.Index)
+                row.port, ports[city:GetID()] = not row.pillaged, district
             end
         end
         rows[#rows+1] = row
@@ -167,7 +185,7 @@ local function spaceProgram(player, taken, ports)
     -- one and have no tile for it: then the next best is asked.
     local sites = {}
     for _, row in ipairs(rows) do
-        if not row.port and not taken[row.city:GetID()] and (row.now == port.Hash or canMake(row.queue, port)) then
+        if not taken[row.city:GetID()] and canBuildPort(row, port) then
             row.ends = (read(row.queue, "GetDistrictCost", 0, port.Index) - read(row.queue, "GetDistrictProgress", 0, port.Index)
                 + left) / row.pace
             if row.now == port.Hash then ends = math.min(ends or math.huge, row.ends) end
@@ -180,7 +198,7 @@ local function spaceProgram(player, taken, ports)
     end)
     for _, site in ipairs(sites) do
         if site.ends + 3 >= (ends or math.huge) then return end
-        local order = read(site.queue, "HasBeenPlaced", false, port.Hash) and buildOrder(port, "DISTRICT")
+        local order = (site.pillaged or read(site.queue, "HasBeenPlaced", false, port.Hash)) and buildOrder(port, "DISTRICT")
             or districtOrder(player, site.city, port, "YIELD_PRODUCTION")
         if order then
             taken[site.city:GetID()] = true

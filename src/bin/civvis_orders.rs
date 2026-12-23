@@ -520,6 +520,10 @@ fn civ6_live_build_name(item: &civvis::game::Item, game: &civvis::game::Game) ->
         // the wonder spellings in `civ6_building_type` while `Item::Wonder`
         // still formatted its own, and #983's map export was rejected wholesale
         // for a related reason. **One table, one formatter.**
+        // The City Center is no `tile.district` on this board: the plot says it.
+        Item::Repair { repair, pos } if repair == "district" && game.city_at(*pos).is_some() => {
+            Some("DISTRICT_CITY_CENTER".to_string())
+        }
         Item::Repair { repair, pos } if repair == "district" => game
             .map
             .get(*pos)

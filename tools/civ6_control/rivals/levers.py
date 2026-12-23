@@ -51,7 +51,6 @@ LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
                          "PSEUDOYIELD_STANDING_ARMY_VALUE": -50}}),
     "l": ("no race for a religion", {
         "Yields": {"YIELD_FAITH": -50}, "PseudoYields": {"PSEUDOYIELD_GPP_PROPHET": -100}}),
-    "n": ("direct civic progression", {}),
     # The city focus a player sets with the yield buttons. The game's own AI is
     # never seen to set one, and its seats make half our production per citizen
     # by turn 125 with as much food.
@@ -60,7 +59,8 @@ LEVERS: dict[str, tuple[str, dict[str, dict[str, int]]]] = {
 #: Earlier builds with the same doses, and the levers of theirs that are gone or
 #: that they did not have: their games are read with this build's, as if nobody
 #: had held those. `m` was schools first, which the mod's own orders do now.
-#: `n`, the civic orders, came after 842f708a4dea, and `o` after that.
+#: `n`, the civic orders, asked a question the game script does not have and never
+#: gave one. `o` came after 842f708a4dea.
 EARLIER = dict.fromkeys(("58d739aacacb", "c38204766ee5", "299b43b993d2", "2fe4f2f5b4c5", "842f708a4dea"), "mno")
 LETTERS = "".join(LEVERS)
 
@@ -87,7 +87,7 @@ def sql() -> str:
 
 def stamp() -> str:
     """Twelve hex digits over the levers' rows and script: another dose is another screen."""
-    return hashlib.sha256((sql() + SCRIPT + orders() + civic_orders()).encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256((sql() + SCRIPT + orders()).encode("utf-8")).hexdigest()[:12]
 
 
 def orders() -> str:
@@ -105,14 +105,6 @@ def orders() -> str:
         raise ValueError("CivvisReport.lua no longer says what the tree shows a rival")
     return (SHOWN.replace("--beyond--", beyond.group())
             + f"local launch, marsPath\ndo\n{rule}launch, marsPath = directResearch, toMars\nend\n")
-
-
-def civic_orders() -> str:
-    """The shipped `Civics.lua` as `steerCivics`, for lever `n`."""
-    here = Path(__file__).resolve().parent
-    rule = (here / "Civics.lua").read_text(encoding="utf-8").replace(
-        "CivvisRivalsBeyondCivics", "CivvisTrialBeyondCivics")
-    return f"local steerCivics\ndo\n{rule}steerCivics = directCivics\nend\n"
 
 
 SHOWN = """do
@@ -174,25 +166,6 @@ local function research(id, player)
     if after ~= now then last[id], seen.set = after, seen.set + 1 end
     player:SetProperty("CivvisTrialOrders", ("set %d kept %d lost %d"):format(seen.set, seen.kept, seen.lost))
 end
--- Lever n: steer civic progression along the mod's science/core path (`Civics.lua`).
-{civic_orders}
-local civicLast, civicCount = {{}}, {{}}
-local function civics(id, player)
-    if not held(id):find("n", 1, true) then return end
-    local culture = player.GetCulture and player:GetCulture()
-    if not (culture and culture.GetProgressingCivic) then return end
-    local now, seen = culture:GetProgressingCivic(), civicCount[id] or {{set = 0, kept = 0, lost = 0}}
-    civicCount[id] = seen
-    if civicLast[id] then
-        local mark = (now == civicLast[id] or culture:HasCivic(civicLast[id])) and "kept" or "lost"
-        seen[mark] = seen[mark] + 1
-        if now ~= civicLast[id] then civicLast[id] = nil end
-    end
-    steerCivics(player, {{lane = "moonshot"}}, {{moonshot = true}})
-    local after = culture:GetProgressingCivic()
-    if after ~= now then civicLast[id], seen.set = after, seen.set + 1 end
-    player:SetProperty("CivvisTrialCivicOrders", ("set %d kept %d lost %d"):format(seen.set, seen.kept, seen.lost))
-end
 -- Lever o: a city of four citizens, when its second district opens, favours production.
 -- Said behind the research orders, which are written anew each turn and reach the log.
 local function focus(id, player)
@@ -214,8 +187,6 @@ GameEvents.PlayerTurnStartComplete.Add(function(id)
     if Players[id] and Players[id]:IsMajor() then
         local ok, why = pcall(research, id, Players[id])
         if not ok then Players[id]:SetProperty("CivvisTrialOrders", "error: " .. tostring(why)) end
-        local okC, whyC = pcall(civics, id, Players[id])
-        if not okC then Players[id]:SetProperty("CivvisTrialCivicOrders", "error: " .. tostring(whyC)) end
         local okF, said = pcall(focus, id, Players[id])
         if said then
             Players[id]:SetProperty("CivvisTrialOrders", tostring(Players[id]:GetProperty("CivvisTrialOrders"))
@@ -263,8 +234,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 def files(mod_id: str) -> dict[str, str]:
     return {"CivvisTrialLevers.modinfo": MANIFEST.format(mod_id=mod_id),
             "CivvisTrialLevers.sql": sql(),
-            "CivvisTrialLevers.lua": SCRIPT.format(
-                letters=LETTERS, stamp=stamp(), orders=orders(), civic_orders=civic_orders())}
+            "CivvisTrialLevers.lua": SCRIPT.format(letters=LETTERS, stamp=stamp(), orders=orders())}
 
 
 def parse(spec: str, known: str = LETTERS) -> dict[int, str]:

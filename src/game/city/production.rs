@@ -21,6 +21,9 @@ use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
+/// `Districts.Cost` of `DISTRICT_CITY_CENTER`, before the game speed.
+const CITY_CENTER_REPAIR: f64 = 54.0;
+
 const B_REQ_HERMETIC: u8 = 1 << 0;
 const B_REQ_OWLS: u8 = 1 << 1;
 const B_REQ_VOIDSINGERS: u8 = 1 << 2;
@@ -1549,6 +1552,13 @@ impl Game {
                 .game_speed
                 .scale(self.district_cost_for_placement(pid, district, false))
                 .floor();
+        }
+        // Nothing was ever paid for a City Center, so its repair is the whole
+        // price of one: 27 on Online, on all 392 logged offers.
+        if let Item::Repair { repair, pos } = item {
+            if *repair == "district" && *pos == self.cities[&cid].pos {
+                return self.game_speed.scale(CITY_CENTER_REPAIR).floor();
+            }
         }
         if let Item::Building { building } = item {
             let spec = &self.rules.buildings[building];
@@ -3353,10 +3363,18 @@ impl Game {
             return false;
         };
         let is_district = repair == crate::name!("district");
-        if (is_district && !tile.pillaged)
-            || (!is_district && !city.pillaged_buildings.contains(&repair))
+        // The City Center is no `tile.district`: the city itself remembers it.
+        // Its buildings wait for it, as the host offers none of them before.
+        let is_center = pos == city.pos;
+        let broken = match (is_district, is_center) {
+            (true, true) => city.center_pillaged,
+            (true, false) => tile.pillaged,
+            (false, true) => !city.center_pillaged && city.pillaged_buildings.contains(&repair),
+            (false, false) => city.pillaged_buildings.contains(&repair),
+        };
+        if !broken
             || tile.owner_city != Some(cid)
-            || tile.district.is_none()
+            || (tile.district.is_none() && !is_center)
             // Expansion2_InGameText: LOC_DISTRICT_REPAIR_LOCATION_FLOODED.
             // A Flood Barrier must clear flooding before repairs can start.
             || tile.flooded
@@ -3375,7 +3393,9 @@ impl Game {
         // it leaves the city idle on `producing=None`.
         if !self.host_buildable.is_empty() {
             if let Some(menu) = self.host_buildable.get(&cid) {
-                let key = if is_district {
+                let key = if is_district && is_center {
+                    ProductionKey::District(crate::name!("city_center"))
+                } else if is_district {
                     let Some(district) = tile.district else {
                         return false;
                     };
@@ -3406,6 +3426,9 @@ impl Game {
             // 59 turns with an empty queue.
             self.rules.buildings.get(repair).is_some_and(|building| {
                 building.district.as_ref().is_some_and(|family| {
+                    if is_center {
+                        return *family == crate::name!("city_center");
+                    }
                     tile.district
                         .is_some_and(|district| self.district_is_family(district, family))
                 }) && !building
@@ -3630,6 +3653,25 @@ impl Game {
         }
         let city = &self.cities[&cid];
         let has_pillaged_buildings = !city.pillaged_buildings.is_empty();
+        if city.center_pillaged {
+            let ruin = Item::Repair {
+                repair: crate::name!("district"),
+                pos: city.pos,
+            };
+            if self.can_produce(pid, cid, &ruin) {
+                items.push(ruin);
+            }
+        }
+        // Conquest breaks every City Center building the city keeps.
+        for building in &city.pillaged_buildings {
+            let repair = Item::Repair {
+                repair: *building,
+                pos: city.pos,
+            };
+            if self.can_produce(pid, cid, &repair) {
+                items.push(repair);
+            }
+        }
         for (_, positions) in &city.districts.0 {
             for pos in positions {
                 let tile = &self.map.tiles[pos];
@@ -3841,7 +3883,8 @@ impl Game {
             &mut sig,
             u64::from(city.encampment_pillaged)
                 | (u64::from(wall_repair_ready) << 1)
-                | (u64::from(enc_repair_ready) << 2),
+                | (u64::from(enc_repair_ready) << 2)
+                | (u64::from(city.center_pillaged) << 3),
         );
         mix(&mut sig, city.buildings.len() as u64);
         for &b in &city.buildings {
@@ -6774,6 +6817,10 @@ mod production_menu_tests;
 #[cfg(test)]
 #[path = "producible_repairs_tests.rs"]
 mod producible_repairs_tests;
+
+#[cfg(test)]
+#[path = "center_repair_tests.rs"]
+mod center_repair_tests;
 
 #[cfg(test)]
 mod fast_menu_parity_tests {

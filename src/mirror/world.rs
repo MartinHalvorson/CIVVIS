@@ -473,13 +473,16 @@ pub(super) fn apply_host_quest(
     );
 }
 
-/// Carry the host's climate onto the board: the level is the phase
+/// Carry the host's climate onto the board. The level counts climate points,
+/// and sea level rise N takes N + 1 of them (`RandomEvents`,
+/// `ClimateChangePoints`), so the phase is one below the level
 /// (`Game::mirror_set_climate_phase`, which also floods the lowland bands the
-/// shipped `CoastalLowlands` table names for it), our own CO2 is the seat's
-/// `co2_emissions`, and the rest — the world's CO2, the temperature, the
-/// sea-level and disaster forecasts — is `Game::observed_climate`, which
-/// `global_co2_emissions` prefers to the board's own sum. `None` (an older
-/// export, or a ruleset without `GameClimate`) leaves all of it alone.
+/// shipped `CoastalLowlands` table names for it). CO2 crosses in the host's
+/// points (`Game::CO2_PER_POINT`): our own is the seat's `co2_emissions`, and
+/// the rest — the world's CO2, the temperature, the sea-level and disaster
+/// forecasts — is `Game::observed_climate`, which `global_co2_emissions`
+/// prefers to the board's own sum. `None` (an older export, or a ruleset
+/// without `GameClimate`) leaves all of it alone.
 pub(super) fn apply_host_climate(game: &mut crate::game::Game, state: &StateSnapshot) {
     let Some(climate) = state.climate.as_ref() else {
         // An older export: the phase the board holds stays, and the bands it
@@ -490,17 +493,17 @@ pub(super) fn apply_host_climate(game: &mut crate::game::Game, state: &StateSnap
         }
         return;
     };
-    if (0..=7).contains(&climate.level) {
-        game.mirror_set_climate_phase(climate.level as u8);
+    if climate.level >= 0 {
+        game.mirror_set_climate_phase((climate.level - 1).clamp(0, 7) as u8);
     }
     let finite = |value: Option<f64>| value.filter(|value| value.is_finite() && *value >= 0.0);
     let counted = |value: Option<i64>| value.filter(|value| *value >= 0);
     if let Some(ours) = finite(climate.co2_ours) {
-        game.players[0].co2_emissions = ours;
+        game.players[0].co2_emissions = ours * crate::game::Game::CO2_PER_POINT;
     }
     game.observed_climate = Some(crate::game::ObservedClimate {
         temperature: climate.temperature.filter(|value| value.is_finite()),
-        co2_total: finite(climate.co2_total),
+        co2_total: finite(climate.co2_total).map(|total| total * crate::game::Game::CO2_PER_POINT),
         sea_level_turns: counted(climate.sea_level_turns),
         tiles_flooded: counted(climate.tiles_flooded),
         storm_pct: finite(climate.storm_pct),

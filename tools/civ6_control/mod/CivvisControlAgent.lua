@@ -5556,6 +5556,14 @@ local function buildParams(row, city, requestedX, requestedY)
 		local alreadyPlaced = try(function()
 			return city:GetBuildQueue():HasBeenPlaced(row.Hash);
 		end, false);
+		-- `ZoneDistrict` asks for a plot only where the row says
+		-- `RequiresPlacement`. The City Center's says 0, so its repair is
+		-- ordered by type alone, and probing it for ground would refuse it.
+		if not alreadyPlaced then
+			local district = try(function() return GameInfo.Districts[row.Type]; end, nil);
+			local needs = district ~= nil and district.RequiresPlacement;
+			alreadyPlaced = district ~= nil and (needs == false or needs == 0);
+		end
 		local where, offered, offeredPlots = nil, 0, nil;
 		if not alreadyPlaced then
 			where, offered, offeredPlots = productionPlot(city,
@@ -37682,8 +37690,6 @@ function CivvisSelfPlay.measure(row, player)
 		-- of the research orders of lever m.
 		row.path = try(function() return player:GetProperty("CivvisTrialPath"); end, nil);
 		row.orders = try(function() return player:GetProperty("CivvisTrialOrders"); end, nil);
-		-- Lever n records its civic choices separately from technology orders.
-		row.civic_orders = try(function() return player:GetProperty("CivvisTrialCivicOrders"); end, nil);
 	end
 	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
 	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);
