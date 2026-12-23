@@ -145,13 +145,17 @@ usual checks on Spy capacity and current production still apply.
 Opponents check the recruitment list before chasing a Prophet and city
 production options before pursuing the Statue of Liberty. A science
 rival can favor research while the next project is locked, then work
-on launches or lasers as the technology becomes available. With Science Victory
-enabled, a rival can also select its next technology directly, starting
-with prerequisites for Rocketry, then Satellites and Nanotechnology.
+on launches or lasers as the technology becomes available.
+
+With Science Victory enabled, a rival can select technologies directly.
+It first pursues Shipbuilding, Education, Machinery and Chemistry, in that
+order. These let Settlers cross water and unlock Universities, Crossbowmen
+and Research Labs. Next come Rocketry, Satellites and Nanotechnology.
+At each step the rival can choose the cheapest available prerequisite.
 The base game and Rise and Fall also need Robotics for the Mars
 habitation module and Nuclear Fusion for its reactor. Rivals pursue
 those technologies when the corresponding projects are in the game.
-A rival can interrupt expensive research that the next launch does not need.
+A rival can interrupt expensive research that its current goal does not need.
 Research still costs science. Civ VI must offer the choice to that player.
 The rival leaves the randomized technology tree in Tech and Civic Shuffle
 alone. Rivals pursuing conquest keep their own research choices.
