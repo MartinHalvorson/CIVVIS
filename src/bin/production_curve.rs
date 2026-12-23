@@ -44,7 +44,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 
 /// The technologies and civics whose first turn a row carries.
-const STEPS: [&str; 16] = [
+const STEPS: [&str; 17] = [
+    "foreign_trade",
     "mining",
     "bronze_working",
     "writing",
@@ -123,7 +124,68 @@ struct Ledger {
     unplaced: BTreeMap<u32, f64>,
 }
 
-fn sample(g: &Game, pid: usize, ledger: &Ledger) -> Value {
+/// What a seat's Builders have done with their turns.
+#[derive(Default)]
+struct Crew {
+    /// Each living Builder's tile and charges when last seen.
+    seen: BTreeMap<u32, (civvis::Pos, i32)>,
+    trained: u32,
+    /// Gone with more than one charge in hand.
+    lost: u32,
+    worked: u32,
+    walked: u32,
+    stood: u32,
+    /// Builder-turns stood still while a citizen worked a tile one could improve.
+    stood_wanted: u32,
+}
+
+/// Tiles a citizen works bare that a Builder could improve today.
+fn wanted(g: &Game, pid: usize) -> usize {
+    g.player_city_ids(pid)
+        .into_iter()
+        .flat_map(|cid| g.city_yield_ledger(cid).tiles)
+        .filter(|(pos, _)| {
+            let tile = &g.map.tiles[pos];
+            tile.district.is_none()
+                && tile.improvement.is_none()
+                && g.valid_improvements(pid, *pos)
+                    .iter()
+                    .any(|name| g.rules.improvements[name.as_str()].builder_buildable)
+        })
+        .count()
+}
+
+impl Crew {
+    fn watch(&mut self, g: &Game, pid: usize) {
+        let now: BTreeMap<u32, (civvis::Pos, i32)> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| g.units[uid].kind == "builder")
+            .map(|uid| (uid, (g.units[&uid].pos, g.units[&uid].charges)))
+            .collect();
+        let mut still = 0;
+        for (uid, (pos, charges)) in &self.seen {
+            match now.get(uid) {
+                Some((_, left)) if left < charges => self.worked += 1,
+                Some((at, _)) if at != pos => self.walked += 1,
+                Some(_) => still += 1,
+                None if *charges <= 1 => self.worked += 1,
+                None => self.lost += 1,
+            }
+        }
+        self.trained += now
+            .keys()
+            .filter(|uid| !self.seen.contains_key(uid))
+            .count() as u32;
+        self.stood += still;
+        if still > 0 && wanted(g, pid) > 0 {
+            self.stood_wanted += still;
+        }
+        self.seen = now;
+    }
+}
+
+fn sample(g: &Game, pid: usize, ledger: &Ledger, crew: &Crew) -> Value {
     let cities = g.player_city_ids(pid);
     let mut yields = g.player_yield_extras(pid);
     let (mut tiles, mut districts, mut pop, mut worked) = (0.0, 0.0, 0i64, 0usize);
@@ -220,6 +282,11 @@ fn sample(g: &Game, pid: usize, ledger: &Ledger) -> Value {
         "rule": rule,
         "built": built,
         "improved": improved,
+        "improved_owned": cities.iter().flat_map(|cid| &g.cities[cid].owned_tiles)
+            .filter(|pos| g.map.tiles[*pos].improvement.is_some()).count(),
+        "wanted": wanted(g, pid),
+        "crew": {"trained": crew.trained, "lost": crew.lost, "worked": crew.worked,
+            "walked": crew.walked, "stood": crew.stood, "stood_wanted": crew.stood_wanted},
         "bare_hills": bare_hills,
         "bare_woods": bare_woods,
     })
@@ -293,6 +360,7 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
         })
         .collect();
     let mut ledgers: Vec<Ledger> = (0..players).map(|_| Ledger::default()).collect();
+    let mut crews: Vec<Crew> = (0..players).map(|_| Crew::default()).collect();
     let mut marks: Vec<Vec<Value>> = vec![Vec::new(); players];
     let mut learned: Vec<BTreeMap<&str, u32>> = vec![BTreeMap::new(); players];
     run_game_observed(&mut game, &mut fleet, |g| {
@@ -314,8 +382,9 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
                     learned[pid].insert(step, g.turn);
                 }
             }
+            crews[pid].watch(g, pid);
             if MARKS.contains(&g.turn) {
-                marks[pid].push(sample(g, pid, &ledgers[pid]));
+                marks[pid].push(sample(g, pid, &ledgers[pid], &crews[pid]));
             }
         }
     });

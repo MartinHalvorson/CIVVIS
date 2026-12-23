@@ -1,0 +1,233 @@
+//! Where the opening's Builders work: the run of jobs that adds the most a
+//! turn, walking included.
+//!
+//! The shared rule weighs one job at a time and takes a hex for half a turn.
+//! Mines go on hills, where a hex is a whole turn, so by turn 50 of an Online
+//! game a seat's Builders had walked seventeen turns to use five charges, and
+//! three improvements in ten stood where nobody worked. Here a walk costs
+//! what the ground charges for it, a job is worth what a citizen would
+//! collect ([`jobs`]), and the first step is the one that opens the best run
+//! ([`best_run`]).
+
+use super::*;
+use crate::shared_sort::SharedSort;
+
+/// How far from its city a citizen works.
+const WORK_RADIUS: i32 = 3;
+/// How far a Builder looks for work, in hexes.
+const SEARCH: i32 = 12;
+/// How many jobs a run is planned over, and the most it strings together.
+const SHORTLIST: usize = 12;
+const LONGEST_RUN: usize = 3;
+/// Turns a hex takes between two jobs of a run, on mixed ground.
+const HEX_TURNS: f64 = 0.8;
+/// Cities one copy of a luxury reaches.
+const LUXURY_REACH: usize = 4;
+/// What a first copy of a strategic resource is counted at.
+const STRATEGIC: f64 = 1.0;
+
+/// A tile a Builder could improve, the best improvement for it and its gain.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Job {
+    pub(super) at: Pos,
+    pub(super) lay: Name,
+    pub(super) gain: f64,
+}
+
+/// Every job in our land that adds something: what the improvement yields a
+/// citizen who works the tile, or would move to it once it is laid, and what
+/// a resource it opens brings the empire.
+pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
+    let _memo = g.query_memo();
+    let price = |yields| returns::worth(yields, returns::LEARNING);
+    let cities = g.player_city_ids(pid);
+    let mut held: BTreeSet<Name> = BTreeSet::new();
+    for pos in cities.iter().flat_map(|cid| &g.cities[cid].owned_tiles) {
+        let tile = &g.map.tiles[pos];
+        if tile.improvement.is_some() && !tile.pillaged {
+            held.extend(tile.resource);
+        }
+    }
+    let mut cheered: Vec<f64> = cities
+        .iter()
+        .map(|cid| returns::cheer(g, *cid, 1.0, returns::LEARNING))
+        .collect();
+    cheered.sort_by_shared(|a, b| b.total_cmp(a));
+    let luxury: f64 = cheered.iter().take(LUXURY_REACH).sum();
+    let mut found = Vec::new();
+    for cid in &cities {
+        let city = &g.cities[cid];
+        let worked = &g.city_citizen_plan(*cid).worked_tiles;
+        let poorest = worked
+            .iter()
+            .map(|pos| price(g.workable_tile_yields(*pos)))
+            .fold(f64::INFINITY, f64::min);
+        for pos in &city.owned_tiles {
+            let tile = &g.map.tiles[pos];
+            if g.wdist(city.pos, *pos) > WORK_RADIUS
+                || tile.district.is_some()
+                || (tile.improvement.is_some() && !tile.pillaged)
+            {
+                continue;
+            }
+            let opens = |lay: Name| {
+                let Some(kind) = tile.resource.filter(|kind| !held.contains(kind)) else {
+                    return 0.0;
+                };
+                let deposit = &g.rules.resources[&kind];
+                match deposit.class.as_str() {
+                    _ if deposit.improvement != lay.as_str() => 0.0,
+                    "luxury" => luxury,
+                    "strategic" => STRATEGIC,
+                    _ => 0.0,
+                }
+            };
+            let job = g
+                .valid_builder_improvements(pid, *pos)
+                .into_iter()
+                .map(|lay| {
+                    let adds = price(g.improvement_yield_change(pid, *pos, lay));
+                    let collected = if worked.contains(pos) {
+                        adds
+                    } else {
+                        // A citizen moves here once it beats the poorest tile.
+                        (price(g.workable_tile_yields(*pos)) + adds - poorest)
+                            .max(0.0)
+                            .min(adds)
+                    };
+                    let housing = 0.5 * g.rules.improvements[&lay].housing;
+                    Job {
+                        at: *pos,
+                        lay,
+                        gain: collected + housing + opens(lay),
+                    }
+                })
+                .max_by(|a, b| a.gain.total_cmp(&b.gain).then(b.lay.cmp(&a.lay)));
+            found.extend(job.filter(|job| job.gain > 0.0));
+        }
+    }
+    found
+}
+
+/// The most a run of up to `charges` more jobs adds for each turn spent on
+/// it, one that has already added `gain` in `turns` and ends on the last of
+/// `done`.
+fn best_run(
+    g: &Game,
+    open: &[(f64, Job)],
+    done: &mut Vec<usize>,
+    turns: f64,
+    gain: f64,
+    charges: usize,
+) -> f64 {
+    let mut best = gain / turns;
+    let Some(last) = done.last().filter(|_| charges > 0) else {
+        return best;
+    };
+    let from = open[*last].1.at;
+    for next in 0..open.len() {
+        if done.contains(&next) {
+            continue;
+        }
+        let job = open[next].1;
+        let walk = (f64::from(g.wdist(from, job.at)) * HEX_TURNS).ceil();
+        done.push(next);
+        let run = best_run(
+            g,
+            open,
+            done,
+            turns + walk + 1.0,
+            gain + job.gain,
+            charges - 1,
+        );
+        done.pop();
+        best = best.max(run);
+    }
+    best
+}
+
+impl AdvancedAi {
+    /// The job Builder `uid` should do or walk to next.
+    pub(super) fn production_first_job(&self, g: &Game, pid: usize, uid: u32) -> Option<Job> {
+        let unit = &g.units[&uid];
+        let here = unit.pos;
+        let avoided = self
+            .builder_avoid
+            .get(&uid)
+            .filter(|(_, until)| g.turn < *until)
+            .map(|(tile, _)| *tile);
+        let taken: BTreeSet<Pos> = self
+            .builder_targets
+            .iter()
+            .filter(|(other, _)| **other != uid && g.units.contains_key(other))
+            .map(|(_, pos)| *pos)
+            .chain(avoided)
+            .collect();
+        let reach = self
+            .builder_reach_safety_on()
+            .then(|| self.builder_reach(g, pid, here, civilian_safety::REACH_SCAN_RADIUS));
+        let walk = Self::settle_sooner_walk_flood(g, uid, SEARCH);
+        let moves = g.unit_max_moves(uid).max(1.0);
+        // Each job with the turn it would be done on.
+        let mut open: Vec<(f64, Job)> = jobs(g, pid)
+            .into_iter()
+            .filter(|job| !taken.contains(&job.at))
+            .filter(|job| {
+                reach
+                    .as_ref()
+                    .is_none_or(|reach| self.builder_job_out_of_reach(g, pid, uid, job.at, reach))
+            })
+            .filter_map(|job| {
+                let cost = if job.at == here {
+                    0.0
+                } else {
+                    walk.get(g, job.at)?
+                };
+                Some((1.0 + (cost / moves).ceil(), job))
+            })
+            .collect();
+        open.sort_by_shared(|a, b| {
+            (b.1.gain / b.0)
+                .total_cmp(&(a.1.gain / a.0))
+                .then(a.1.at.cmp(&b.1.at))
+        });
+        open.truncate(SHORTLIST);
+        let more = (unit.charges.max(1) as usize).min(LONGEST_RUN) - 1;
+        (0..open.len())
+            .map(|first| {
+                let (turns, job) = open[first];
+                let run = best_run(g, &open, &mut vec![first], turns, job.gain, more);
+                (run, first)
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .map(|(_, first)| open[first].1)
+    }
+
+    /// One step of a Builder in the opening, or `None` to leave it to the
+    /// ordinary governor.
+    pub(in crate::ai::advanced) fn production_first_builder_step(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<bool> {
+        if !self.production_first_open(g) || g.units[&uid].moves_left <= 0.0 {
+            return None;
+        }
+        let job = self.production_first_job(g, pid, uid)?;
+        if job.at != g.units[&uid].pos {
+            self.builder_targets.insert(uid, job.at);
+            return Some(self.builder_step_toward_job(g, pid, uid, job.at));
+        }
+        self.builder_targets.remove(&uid);
+        g.apply(
+            pid,
+            &Action::Improve {
+                unit: uid,
+                improvement: job.lay,
+            },
+        )
+        .is_ok()
+        .then_some(true)
+    }
+}
