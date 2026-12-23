@@ -41,6 +41,7 @@ fn stored_city_matches_fields(stored: &City, city: &City) -> bool {
         && stored.owned_tiles == city.owned_tiles
         && stored.pressure == city.pressure
         && stored.products == city.products
+        && stored.keepsakes == city.keepsakes
 }
 
 struct HousingNames {
@@ -297,7 +298,10 @@ impl Game {
     pub(super) fn city_housing_sources_uncached(&self, city: &City) -> HousingSources {
         let names = HousingNames::get();
         let tables = amenity_rule_tables(&self.rules);
-        let mut s = HousingSources::default();
+        let mut s = HousingSources {
+            great_people: f64::from(city.keepsakes.housing),
+            ..HousingSources::default()
+        };
         let (fresh, coastal) = self.city_water(city);
         let owner = city.owner;
         let player = &self.players[owner];

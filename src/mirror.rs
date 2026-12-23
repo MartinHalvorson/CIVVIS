@@ -3726,7 +3726,9 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_promotions = refused_promotions_through(path, turn);
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
-    state.great_people_used = great_people_used::before(&raw, best_start);
+    let used = great_people_used::through(path, &raw, best_start);
+    state.great_people_used = great_people_used::names(&used);
+    state.great_people_used_at = great_people_used::places(&used);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
 }
