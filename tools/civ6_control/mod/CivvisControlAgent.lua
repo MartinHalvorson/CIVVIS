@@ -18200,8 +18200,11 @@ CivvisLedger = {
 };
 
 -- UnitCommands.xml:47 gives Condemn Heretic no target parameters. Record the
--- hostile religious units under the actor before RequestCommand: removal can
--- arrive synchronously, and a military actor has no spread charge to spend.
+-- condemnable religious units under the actor before RequestCommand: removal
+-- can arrive synchronously, and a military actor has no spread charge to spend.
+-- Expansion2_Congress.xml:91,143 (`WC_RES_WORLD_RELIGION` option B /
+-- `ANYONE_CONDEMNS_FOR_FAVOR`) also permits condemning units of the chosen
+-- religion during peacetime.
 CivvisLedger.expectCondemn = function(player, pid, unit, turn)
 	local actor = unit:GetID();
 	for key, pending in pairs(CivvisLedger.expected_condemn) do
@@ -18211,16 +18214,47 @@ CivvisLedger.expectCondemn = function(player, pid, unit, turn)
 	end
 	local x, y = unit:GetX(), unit:GetY();
 	CivvisK.guard(function()
+		local bannedReligions = nil;
+		local wc = Game ~= nil and Game.GetWorldCongress ~= nil and Game.GetWorldCongress() or nil;
+		if wc ~= nil and wc.GetResolutions ~= nil then
+			for i, r in pairs(wc:GetResolutions(pid) or {}) do
+				if type(i) == "number" and type(r) == "table" and r.Type ~= nil
+						and type(r.ChosenOption) == "string" and r.ChosenOption ~= "" then
+					local resInfo = GameInfo.Resolutions ~= nil and GameInfo.Resolutions[r.Type] or nil;
+					if resInfo ~= nil and resInfo.ResolutionType == "WC_RES_WORLD_RELIGION"
+							and r.ChosenOption == resInfo.Effect2Description
+							and r.ChosenThing ~= nil and tostring(r.ChosenThing) ~= "" then
+						bannedReligions = bannedReligions or {};
+						bannedReligions[tostring(r.ChosenThing)] = true;
+					end
+				end
+			end
+		end
+		local function targetBanned(target)
+			if bannedReligions == nil then return false; end
+			local rid = try(function() return target:GetReligionType(); end, -1);
+			if type(rid) ~= "number" or rid < 0 then return false; end
+			if bannedReligions[tostring(rid)] == true then return true; end
+			local relRow = GameInfo.Religions ~= nil and GameInfo.Religions[rid] or nil;
+			if relRow == nil then return false; end
+			return (relRow.Name ~= nil and bannedReligions[tostring(relRow.Name)] == true)
+				or (relRow.ReligionType ~= nil and bannedReligions[tostring(relRow.ReligionType)] == true);
+		end
+		local diplomacy = player:GetDiplomacy();
 		for _, otherId in ipairs(PlayerManager.GetAliveMajorIDs()) do
-			if otherId ~= pid and player:GetDiplomacy():IsAtWarWith(otherId) then
-				for _, target in Players[otherId]:GetUnits():Members() do
-					local info = GameInfo.Units[target:GetUnitType()];
-					if target:GetX() == x and target:GetY() == y and info ~= nil
-							and (tonumber(info.ReligiousStrength) or 0) > 0 then
-						local key = tostring(otherId) .. ":" .. tostring(target:GetID());
-						CivvisLedger.expected_condemn[key] = {
-							turn = turn, unit = actor, owner = pid, x = x, y = y,
-						};
+			if otherId ~= pid then
+				local atWar = diplomacy:IsAtWarWith(otherId) == true;
+				if atWar or bannedReligions ~= nil then
+					for _, target in Players[otherId]:GetUnits():Members() do
+						local info = GameInfo.Units[target:GetUnitType()];
+						if target:GetX() == x and target:GetY() == y and info ~= nil
+								and (tonumber(info.ReligiousStrength) or 0) > 0
+								and (atWar or targetBanned(target)) then
+							local key = tostring(otherId) .. ":" .. tostring(target:GetID());
+							CivvisLedger.expected_condemn[key] = {
+								turn = turn, unit = actor, owner = pid, x = x, y = y,
+							};
+						end
 					end
 				end
 			end
