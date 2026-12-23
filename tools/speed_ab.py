@@ -16,6 +16,9 @@ VICTORIES = X.get("victories", "science,culture,religious,domination,score")
 FIELDS = {
     "stock": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-late-science", "75", "--rival-space-floor", "62", "--rival-victory-pace", "175"],
     "rhai": ["--rival-war-pace", "1200", "--rival-mod", "rhai-5-live"],
+    # Live RHAI v5: a rival built the Statue in 16 of 31 games, at a median
+    # turn 124 at Emperor and above. `--rival-statue` is #8890's.
+    "rhai-statue": ["--rival-war-pace", "1200", "--rival-mod", "rhai-5-live", "--rival-statue", "55:100-125"],
     "uncalibrated": ["--rival-war-pace", "1200"],
 }
 for name, cell in X["cells"].items():
@@ -67,7 +70,7 @@ def play(job):
         tr = g["trace"] or []
         f, m = [x.get("cities_following") or 0 for x in tr], [x.get("majors_following") or 0 for x in tr]
         row = {k: g.get(k) for k in ("seed", "win", "victory", "alive", "founded_religion", "turn", "score_share", "cities",
-                                     "cities_lost", "religious_lost", "statue_civic_turn", "statue_harbor_turn", "statue_started_turn", "statue_built_turn", "statue_build_turns", "aid_requests", "rivals_on_our_faith", "techs", "civ", "faith", "capital_held", "dvp", "dvp_sources")}
+                                     "cities_lost", "religious_lost", "statue_civic_turn", "statue_harbor_turn", "statue_started_turn", "statue_built_turn", "statue_build_turns", "aid_requests", "rivals_on_our_faith", "techs", "civ", "faith", "capital_held", "dvp", "dvp_sources", "rival_dvp_sources")}
         row.update(cell=cell, arm=arm, following_t120=next((x.get("cities_following") or 0 for x in tr if x["turn"] >= 120), f[-1] if f else 0),
                    peak_following=max(f or [0]), end_following=f[-1] if f else 0, mean_following=round(sum(f) / max(1, len(f)), 2), peak_majors=max(m or [0]))
         for at in X.get("marks", (50, 75, 100, 125)):
