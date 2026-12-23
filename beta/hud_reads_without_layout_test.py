@@ -740,7 +740,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "  held: els['finale-pause'].held, row: hudOutsideTheFitter({target: at(true)}),\n"
             "  text: hudOutsideTheFitter({target: {parentElement: at(true)}}), heading: hudOutsideTheFitter({target: at(false)}),\n"
             "  loose: hudOutsideTheFitter({target: {parentElement: null}})}));\n")
-        self.assertEqual(out, {"first": 2, "steady": 0, "paused": 2, "label": "\u25b6 Resume", "held": "Resume",
+        self.assertEqual(out, {"first": 2, "steady": 0, "paused": 2, "label": "\u25b6 Resume", "held": "Unpause",
                                "row": True, "text": True, "heading": False, "loose": False})
         self.assertIn("|| hudOutsideTheFitter(record)) continue;", source("app.js"))
         rules = statement("app.js", "const RESPONSIVE_TEXT_RULES = [")
