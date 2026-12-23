@@ -35118,7 +35118,7 @@ function districtLensPlacementIsVisible(tile, spec, neighbors, cityCenters, city
     return false;
   const knownTechs = districtLensKnownTechs();
   const civ = state?.players?.[owner]?.civ;
-  const vietnamSpecialty = civ === "Vietnam" && spec.specialty !== false;
+  const vietnamSpecialty = civ === "Vietnam" && spec.specialty !== false && !spec.water;
   const removalTech = {forest:"mining", jungle:"bronze_working", marsh:"irrigation"}[tile.feature];
   if (vietnamSpecialty && !["forest", "jungle", "marsh"].includes(tile.feature)) return false;
   if (!vietnamSpecialty && removalTech && knownTechs && !knownTechs.has(removalTech)) return false;
