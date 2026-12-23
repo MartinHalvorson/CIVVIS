@@ -7510,11 +7510,6 @@ pub struct AdvancedAi {
     /// rival holds 16 points. `false` everywhere but a calibrated rival
     /// chair. See `advanced/diplomacy/host_world_leader.rs`.
     rival_votes_host_world_leader: bool,
-    /// `gene_screen --rivals firaxis-faithful|oldguard`: this chair answers
-    /// Aid Requests as often as the live field does, and never with a gift at
-    /// the finish line. `false` everywhere but a calibrated rival chair. See
-    /// `advanced/rival_aid_requests.rs`.
-    rival_answers_aid_as_live: bool,
     /// `gene_screen --rivals firaxis-faithful`: this chair enters the Great
     /// Prophet race on every lane, as the live Deity field does. `false`
     /// everywhere but a calibrated rival chair, which no gene and no measured
@@ -10197,9 +10192,6 @@ mod near_rival_deterrence;
 /// 10, and a soldier at the capital's door makes a neighbour. One opt-in
 /// gene; see `advanced/near_rival_deterrence_opens_early.rs`.
 mod near_rival_deterrence_opens_early;
-/// How a calibrated rival chair answers an Aid Request; see
-/// `advanced/rival_aid_requests.rs`.
-mod rival_aid_requests;
 /// `rival-pace`: a calibrated rival chair's city horizon follows the live
 /// Immortal field's city count by turn. Not a gene — set only by
 /// `gene_screen --rival-pace` on its rival chairs; see
@@ -11751,12 +11743,6 @@ impl AdvancedAi {
     /// live Deity field does; see `advanced/diplomacy/host_world_leader.rs`.
     pub fn set_rival_votes_host_world_leader(&mut self) {
         self.rival_votes_host_world_leader = true;
-    }
-
-    /// `gene_screen --rivals firaxis-faithful|oldguard`: answer Aid Requests
-    /// as the live field does; see `advanced/rival_aid_requests.rs`.
-    pub fn set_rival_answers_aid_as_live(&mut self) {
-        self.rival_answers_aid_as_live = true;
     }
 
     /// `gene_screen --seat-pace`: hold this measured seat's city horizon to

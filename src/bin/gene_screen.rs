@@ -3792,13 +3792,6 @@ fn play_game_with_target(
                         if oldguard_settles_like_deity(kind, &difficulty) {
                             ai.enable_rapid_city_expansion_2();
                         }
-                        // Live rivals leave most Aid Requests to us; see
-                        // `AdvancedAi::set_rival_answers_aid_as_live`.
-                        if (profile.faithful || profile.oldguard)
-                            && std::env::var_os("CIVVIS_AID_OLD").is_none()
-                        {
-                            ai.set_rival_answers_aid_as_live();
-                        }
                         // A mod's purchase discounts only change what a chair
                         // buys if it tests its reserve against the quoted
                         // price rather than the list price.

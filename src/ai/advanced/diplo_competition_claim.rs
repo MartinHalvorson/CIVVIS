@@ -207,9 +207,6 @@ impl AdvancedAi {
                 // turns that one has left.
                 let (points, left) = spec
                     .host_competition_kinds()
-                    .filter(|kind| {
-                        !crate::ai::player::aid::is_aid(kind) || !self.rival_leaves_the_request(g)
-                    })
                     .filter_map(|kind| {
                         let competition = g.host_competition(pid, kind)?;
                         let points = Game::competition_victory_points(kind) as f64;

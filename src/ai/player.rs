@@ -121,9 +121,7 @@ pub fn plan_frame(
 
 fn plan_ordinary(ai: &mut AdvancedAi, view: &mut Game, pid: usize) -> usize {
     let ordinary_begin = view.log.len();
-    if !ai.rival_sends_no_gift() {
-        aid::plan_native(view, pid);
-    }
+    aid::plan_native(view, pid);
     ai.plan_observed_turn(view, pid);
     ordinary_begin
 }

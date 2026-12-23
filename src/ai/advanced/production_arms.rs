@@ -1066,16 +1066,6 @@ impl AdvancedAi {
                 | "operation_ivy"
                 | "build_nuclear_device"
                 | "build_thermonuclear_device" => self.nuclear_project_value(g, pid, project, plan),
-                // A calibrated rival chair leaves most Aid Requests alone, as
-                // the live field does (`advanced/rival_aid_requests.rs`).
-                _ if spec.requires_host_competition()
-                    && spec
-                        .host_competition_kinds()
-                        .any(crate::ai::player::aid::is_aid)
-                    && self.rival_leaves_the_request(g) =>
-                {
-                    0.0
-                }
                 _ if spec.requires_host_competition() => {
                     // See `competition_victory_points`: first place in
                     // a scored competition pays one or two of the
