@@ -3149,12 +3149,8 @@ impl Game {
         }
         let item = self.cities[&cid].queue[0].clone();
         let cost = self.item_cost_for_city(pid, cid, &item);
-        let percent =
-            if self.units[&uid].kind == "military_engineer" && self.players[pid].civ == "England" {
-                40.0
-            } else {
-                20.0
-            };
+        // District_BuildChargeProductions: 20 for every district and builder.
+        let percent = 20.0;
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
         {
             let engineer = self.units.get_mut(&uid).unwrap();

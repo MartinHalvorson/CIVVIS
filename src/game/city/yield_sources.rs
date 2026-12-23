@@ -784,7 +784,11 @@ impl Game {
             if (flags & BY_HAS_POWERED) != 0
                 && *powered.get_or_insert_with(|| self.city_is_powered(city))
             {
-                yields.add(entry.powered_yields);
+                yields.add(self.with_england_power(
+                    city.owner,
+                    Yields::default(),
+                    entry.powered_yields,
+                ));
             }
             if has_rule_counters
                 && (flags
@@ -1083,7 +1087,9 @@ impl Game {
                     .any(|key| key.starts_with("powered_"))
                 && self.city_is_powered(city)
             {
-                Self::add_powered_building_yields(building, &mut yields);
+                let mut powered = Yields::default();
+                Self::add_powered_building_yields(building, &mut powered);
+                yields.add(self.with_england_power(city.owner, Yields::default(), powered));
             }
             if any_gp_building {
                 if gp_library != 0.0 && self.building_is_family(b, names.library) {

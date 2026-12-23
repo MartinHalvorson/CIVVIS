@@ -74,6 +74,8 @@ pub(super) const BLDG_META_WALL: u8 = 1 << 1;
 pub(super) const BLDG_META_ANY_HOUSING: u8 = 1 << 2;
 pub(super) const BLDG_META_SHRINE_FAMILY: u8 = 1 << 3;
 pub(super) const BLDG_META_TEMPLE_FAMILY: u8 = 1 << 4;
+/// `TRAIT_POWERED_BUILDINGS_MORE_*`, Amount.
+const ENGLAND_POWERED_YIELD: f64 = 4.0;
 const BLDG_META_AFFECTS_LUX_ALLOC: u8 = 1 << 5;
 const BLDG_META_IS_IZ: u8 = 1 << 6;
 const BLDG_META_HAS_POWERED_REGIONAL: u8 = 1 << 7;
@@ -1482,6 +1484,31 @@ impl Game {
         self.regional_building_effects_with_slots(city, &slots, None)
     }
 
+    /// Workshop of the World (`TRAIT_POWERED_BUILDINGS_MORE_*`): England's
+    /// powered buildings pay 4 more of every yield that Power adds to them.
+    /// London's Factory read 3 without Power and 10 with it, 3 + 3 + 4.
+    pub(crate) fn with_england_power(
+        &self,
+        owner: usize,
+        unpowered: Yields,
+        mut powered: Yields,
+    ) -> Yields {
+        if self.players[owner].civ == "England" {
+            for (paid, before) in [
+                (&mut powered.food, unpowered.food),
+                (&mut powered.production, unpowered.production),
+                (&mut powered.gold, unpowered.gold),
+                (&mut powered.science, unpowered.science),
+                (&mut powered.culture, unpowered.culture),
+            ] {
+                if *paid > before {
+                    *paid += ENGLAND_POWERED_YIELD;
+                }
+            }
+        }
+        powered
+    }
+
     fn regional_building_effects_with_slots(
         &self,
         city: &City,
@@ -1543,7 +1570,7 @@ impl Game {
             };
             let is_iz = (meta.meta_flags & BLDG_META_IS_IZ) != 0;
             let source_yields = if powered {
-                reg.powered_yields
+                self.with_england_power(city.owner, reg.base_yields, reg.powered_yields)
             } else {
                 reg.base_yields
             };
@@ -1642,7 +1669,7 @@ impl Game {
                     reg.group.as_ref(),
                     (meta.meta_flags & BLDG_META_IS_IZ) != 0,
                     if powered {
-                        reg.powered_yields
+                        self.with_england_power(city.owner, reg.base_yields, reg.powered_yields)
                     } else {
                         reg.base_yields
                     },
@@ -1659,6 +1686,7 @@ impl Game {
                 let mut sa = spec.amenity;
                 if self.city_is_powered(source) {
                     Self::add_powered_building_yields(spec, &mut sy);
+                    sy = self.with_england_power(city.owner, spec.yields, sy);
                     if !spec.effects.is_empty() {
                         sa += spec.effects.get_name(names.powered_amenity).unwrap_or(0.0);
                     }
