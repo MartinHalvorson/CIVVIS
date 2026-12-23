@@ -70,7 +70,9 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Name the compiler
         id: compiler
-        run: echo "version=$(rustc --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(rustc --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+          echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
@@ -86,8 +88,16 @@ jobs:
           python3 -m pip install --quiet --disable-pip-version-check pillow
           rustc --version
           wasm-opt --version
+      # The same record of a game the publish job compiles from, so that what is
+      # qualified is what would be published.
+      - name: The newest record of a game this compiler can read
+        uses: actions/cache/restore@v4
+        with:
+          path: engine-profile
+          key: engine-profile-${{ steps.compiler.outputs.key }}-
+          restore-keys: engine-profile-${{ steps.compiler.outputs.key }}-
       - name: Build one lane with its function map
-        run: ./beta/publish.sh --commit "${{ steps.source.outputs.sha }}" --out "$PWD/qualification" --symbols-out "$PWD/wasm-symbols"
+        run: ./beta/publish.sh --commit "${{ steps.source.outputs.sha }}" --out "$PWD/qualification" --symbols-out "$PWD/wasm-symbols" --engine-profile "$PWD/engine-profile/engine.profdata"
       - name: Read back the source and engine identity
         env:
           QUAL_EXPECTED_SHA: ${{ steps.source.outputs.sha }}
