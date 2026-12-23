@@ -33,6 +33,7 @@ use crate::ai::AdvancedAi;
 use crate::game::{Game, Item};
 use crate::name::Name;
 use crate::rules::Yields;
+use crate::shared_sort::SharedSort;
 
 /// Added to a clock before its logarithm is taken, so a road one turn from
 /// done and one three turns from done are not a world apart.
@@ -1523,7 +1524,7 @@ pub(super) fn fitted_clocks(
         .saturating_sub(banked.map_or(0, |types| types.len()));
     if short > 1 {
         let mut soonest_first: Vec<usize> = (0..fitted.len()).collect();
-        soonest_first.sort_by(|&a, &b| fitted[a].1.total_cmp(&fitted[b].1));
+        soonest_first.sort_by_shared(|&a, &b| fitted[a].1.total_cmp(&fitted[b].1));
         for (ahead, at) in soonest_first.into_iter().enumerate() {
             fitted[at].1 += WAIT_BEHIND * stretch(g) * ahead.min(short - 1) as f64;
         }
