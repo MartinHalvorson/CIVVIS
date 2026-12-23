@@ -180,6 +180,7 @@ import sys
 
 import home_rankings as ranks
 import self_play_hours
+import self_play_page
 
 SLOT = re.compile(r'(<script type="application/json" id="research-data">)(.*?)(</script>)', re.S)
 
@@ -805,6 +806,45 @@ def level_groups(rows: list[dict], limit=lambda tags: {}) -> dict[int, list[dict
     return {level: sorted(days.values(), key=lambda g: g["day"]) for level, days in sorted(levels.items())}
 
 
+#: The table every continuous batch plays, as its report's profile says it.
+BATCH_TABLE = {"players": 6, "map": "continents", "turns": 250, "speed": "online", "rivals": "", "difficulty": "prince"}
+#: The days of batches the page draws, back from the newest.
+RULE_DAYS = 30
+
+
+def self_play_rules(found: list[tuple[str, dict]]) -> list | None:
+    """How self-play's games ended, a day of batches at a time, apart for the
+    victories they allowed: `[the victories off, or "none", [[day, games by
+    each of `VICTORIES`], ...]]`, every victory on first.
+
+    A batch has dealt its games three sets in turn since 2026-12-12, and two
+    of the three have the Diplomatic victory off. Counted together it won 30%
+    of the games in the week to 2026-12-22; it won nine in ten of those that
+    allowed it, up from three in ten at the start of the month."""
+    sets: dict[str, dict[str, list[int]]] = {}
+    for name, report in found:
+        profile, endings = report["profile"], report.get("endings") or {}
+        began = self_play_page.began(name, report)
+        if not began or any(profile.get(key) != value for key, value in BATCH_TABLE.items()):
+            continue
+        if profile.get("victory_mask") == "":
+            ends = {"none": {v: (row or {}).get("games", 0) for v, row in (endings.get("by_kind") or {}).items()}}
+        else:
+            ends = {}
+            for off, kinds in (endings.get("by_mask_target") or {}).items():
+                ends[off] = {v: sum((row.get("won_by") or {}).get(v, 0) for row in kinds.values()) for v in VICTORIES}
+        for off, won in ends.items():
+            day = sets.setdefault(off, {}).setdefault(began[:10], [0] * len(VICTORIES))
+            for place, victory in enumerate(VICTORIES):
+                day[place] += won.get(victory, 0)
+    if not sets:
+        return None
+    newest = datetime.date.fromisoformat(max(day for days in sets.values() for day in days))
+    since = (newest - datetime.timedelta(days=RULE_DAYS - 1)).isoformat()
+    kept = [[off, [[day, *won] for day, won in sorted(days.items()) if day >= since and sum(won)]] for off, days in sets.items()]
+    return sorted(([off, days] for off, days in kept if days), key=lambda held: (held[0] != "none", len(held[0]))) or None
+
+
 def self_play_groups(snapshot: dict) -> list[dict]:
     """The self-play batches of the snapshot, a group per batch, dated by the
     day its last game finished."""
@@ -1406,6 +1446,13 @@ def research(source: pathlib.Path) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no self-play figures ({error})", file=sys.stderr)
         out["self_play"] = None
+    # The same games by the victories they allowed, which the hours do not
+    # say and the batches' published reports do.
+    try:
+        out["self_play_rules"] = self_play_rules(self_play_page.reports(source))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"research_page: no endings by the victories allowed ({error})", file=sys.stderr)
+        out["self_play_rules"] = None
     # The games against the AI, a kind per level under the level's number;
     # the page opens on `level`, or on the highest level played when nobody
     # has played that one.
@@ -1799,8 +1846,10 @@ def for_page(page: str, data: dict | None) -> dict | None:
             drop.add("build_orders")
         if 'id="res-side-tourney"' not in page:
             drop.add("tournament_rates")
+        if 'id="res-rules"' not in page:
+            drop.add("self_play_rules")
         return data if not drop else {key: value for key, value in data.items() if key not in drop}
-    out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders")}
+    out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders", "self_play_rules")}
     deity = data.get("levels", {}).get(str(ranks.CIV6_RUNGS.index("deity") + 1))
     out["deity"] = {**deity, "name": "CIVVIS vs Deity AI"} if deity else None
     return out

@@ -19,6 +19,7 @@ from unittest import mock
 import civs_page
 import home_rankings
 import research_page
+from pages_draw_test import browser, opened
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -1087,6 +1088,65 @@ class SelfPlayHours(unittest.TestCase):
         self.assertNotIn("1", before["self_play"]["windows"])
 
 
+class SelfPlayRules(unittest.TestCase):
+    """How self-play's games end, apart for the victories they allowed."""
+
+    @staticmethod
+    def report(day: str, mask: str = "cycle:none,diplomatic", kinds: dict | None = None, dealt: dict | None = None, **profile) -> tuple[str, dict]:
+        endings = {"by_kind": {v: {"games": n} for v, n in (kinds or {}).items()}}
+        if dealt:
+            # Two kinds of seat, whose wins between them are the set's games.
+            endings["by_mask_target"] = {off: {"science": {"won_by": won}, "score": {"won_by": {"score": 1}}} for off, won in dealt.items()}
+        return (f"{day}-standard-continuous-60-total-seats-{day.replace('-', '')}T010000Z-abcd.json",
+                {"profile": {**research_page.BATCH_TABLE, "victory_mask": mask, **profile}, "endings": endings})
+
+    def test_a_day_s_batches_are_added_up_within_each_set_of_victories(self):
+        found = [
+            self.report("2026-12-01", mask="", kinds={"science": 6, "diplomatic": 4}),
+            self.report("2026-12-20", dealt={"none": {"diplomatic": 9}, "diplomatic": {"science": 7, "culture": 2}}),
+            self.report("2026-12-20", dealt={"none": {"diplomatic": 8, "science": 1}, "diplomatic": {"science": 9}}),
+            # Another table, a report that does not say, and a day too long ago.
+            self.report("2026-12-21", dealt={"none": {"culture": 50}}, players=4),
+            self.report("2026-12-21", mask=None, kinds={"culture": 50}),
+            self.report("2026-11-01", mask="", kinds={"culture": 50}),
+        ]
+        self.assertEqual(research_page.VICTORIES, ["science", "culture", "diplomatic", "religious", "domination", "score"])
+        self.assertEqual(research_page.self_play_rules(found), [
+            ["none", [["2026-12-01", 6, 0, 4, 0, 0, 0], ["2026-12-20", 1, 0, 17, 0, 0, 2]]],
+            ["diplomatic", [["2026-12-20", 16, 2, 0, 0, 0, 2]]],
+        ])
+        self.assertIsNone(research_page.self_play_rules(found[3:5]))
+
+    def test_the_page_draws_a_chart_a_set_and_says_how_most_end(self):
+        rules = [["none", [["2026-12-01", 60, 0, 40, 0, 0, 0], ["2026-12-20", 5, 5, 90, 0, 0, 0]]], ["diplomatic", [["2026-12-20", 80, 20, 0, 0, 0, 0]]]]
+        turns = [0] * 199 + [100]
+        games = {"name": "CIVVIS self-play", "windows": {"7": {"games": 100, "from": "2026-12-20", "to": "2026-12-20", "victories": {
+            v: {"games": 100 if v == "science" else 0, "won": 0, "turns": turns if v == "science" else []} for v in research_page.VICTORIES}}}}
+        record = {"turns": 250, "victories": research_page.VICTORIES, "self_play": games, "levels": {}, "self_play_rules": rules}
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(research_page.fill(PAGE, record), encoding="utf-8")
+            read = """JSON.stringify([document.getElementById("res-say-rules").textContent, document.getElementById("res-rules-count").textContent,
+                [...document.querySelectorAll("#res-rules > div")].map((box) => [box.querySelector("h4").textContent,
+                    [...box.querySelectorAll("g > rect[style]")].map((bar) => Math.round(bar.getAttribute("height") / 1.4))])])"""
+            for width in (1280, 390):
+                opened(dev, f"{page.as_uri()}?{width}", width)
+                said, counted, charts = json.loads(dev.evaluate(read))
+                self.assertEqual(said, "With every victory allowed, 90% now end in a Diplomatic victory; on Dec 1 it was 40%. With Diplomatic off, 80% end in Science.")
+                self.assertEqual(counted, "300 games · Dec 1–20 · a column is a day")
+                # A bar is as tall as its victory's share of the day's games.
+                self.assertEqual(charts, [["Every victory", [60, 40, 5, 5, 90]], ["Diplomatic off", [80, 20]]])
+            # One victory picked in the key above is the one drawn here too.
+            dev.evaluate("""document.querySelector('#res-legend [data-victory="diplomatic"]').click()""")
+            self.assertEqual(json.loads(dev.evaluate(read))[2], [["Every victory", [40, 90]], ["Diplomatic off", []]])
+
+    def test_a_page_with_no_place_for_it_is_not_sent_it(self):
+        record = {"levels": {}, "self_play_rules": [["none", []]]}
+        self.assertIn("self_play_rules", research_page.for_page(PAGE, record))
+        self.assertNotIn("self_play_rules", research_page.for_page((BETA / "random.html").read_text(encoding="utf-8"), record))
+
+
 class Windows(unittest.TestCase):
     def test_a_window_counts_back_from_the_newest_game(self):
         groups = [
@@ -1602,7 +1662,7 @@ class Page(unittest.TestCase):
                 ("ai", "Turn Length and Victory Type Histogram of All Games"),
                 ("ai-rival", "{rung} AI wins"),
                 ("ai-civvis", "CIVVIS wins against {rung} AI"),
-                ("self_play", "Every victory"),
+                ("self_play", "When they end"),
             ],
         )
         self.assertIn('box.querySelector("[data-title]").textContent = worded(chart.head);', PAGE)
