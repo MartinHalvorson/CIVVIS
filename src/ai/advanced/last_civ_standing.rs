@@ -167,6 +167,7 @@ impl AdvancedAi {
 
 mod arsenal;
 mod strikes;
+mod takers;
 
 #[cfg(test)]
 mod tests;

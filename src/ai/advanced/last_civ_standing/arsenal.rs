@@ -152,6 +152,23 @@ impl AdvancedAi {
     /// Whether another device is worth starting: something can launch it, the
     /// stock is short of [`FINAL_WAR_STOCKPILE`], and the treasury carries it.
     fn final_war_builds_devices(g: &Game, pid: usize, arsenal: &Arsenal) -> bool {
+        let coming = arsenal
+            .queued
+            .iter()
+            .filter(|name| {
+                matches!(
+                    name.as_str(),
+                    "build_nuclear_device" | "build_thermonuclear_device"
+                )
+            })
+            .count() as i64;
+        let launchers = (arsenal.carriers + 2 * arsenal.silos) as i64;
+        arsenal.devices + coming < FINAL_WAR_STOCKPILE + 2 * launchers
+            && Self::final_war_keeps_devices(g, pid, arsenal)
+    }
+
+    /// Whether a device already being built is still worth finishing.
+    fn final_war_keeps_devices(g: &Game, pid: usize, arsenal: &Arsenal) -> bool {
         arsenal.carriers + arsenal.silos > 0
             && arsenal.devices < FINAL_WAR_STOCKPILE
             && (arsenal.devices == 0
@@ -173,7 +190,7 @@ impl AdvancedAi {
                     "build_nuclear_device" | "build_thermonuclear_device"
                 ) =>
             {
-                !Self::final_war_builds_devices(g, pid, arsenal)
+                !Self::final_war_keeps_devices(g, pid, arsenal)
             }
             Item::Project { project } => !matches!(
                 project.as_str(),
