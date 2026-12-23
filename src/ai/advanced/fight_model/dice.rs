@@ -1,11 +1,10 @@
 //! Exact combat arithmetic: what a blow can roll, and what a volley can do.
 //!
-//! The engine's roll (`game::damage`) is `30·e^(Δ/25)` times a uniform factor
-//! on `[0.8, 1.2]`, rounded and clamped to `[1, 100]`. Measured against 4,669
-//! live Civilization VI strikes (2026-11-08/09, `strike.preview` joined to
-//! the `combat` that resolved it) the host's dealt/preview ratio has mean
-//! 0.997 and a central range of 0.80–1.20, so this distribution is the real
-//! one and a kill can be priced as a probability rather than a margin.
+//! The engine's roll (`game::damage`) is a whole number from 24 to 35, each as
+//! likely as the next, times 1.04 for every point of strength between the two,
+//! rounded and clamped to `[1, 100]`. That is the live host's own die
+//! (`game::BLOW_LOW` has the count), so a kill can be priced as a probability
+//! rather than a margin.
 //!
 //! The wound penalty is what makes the exact form worth having: a defender's
 //! strength falls as it is hit, so the second blow of a volley does more than
@@ -13,52 +12,38 @@
 //! directions; [`VolleyDist`] carries the full hit-point distribution through
 //! every blow and applies the wound penalty at each hit-point value.
 
+use crate::game::{BLOW_FACES, BLOW_LOW};
+
 /// The wound penalty as `game::effective_strength` states it.
 #[inline]
 pub fn effective_strength(base: f32, hp: i32) -> f32 {
     (base - crate::game::wounded_penalty(hp) as f32).max(0.0)
 }
 
-/// The centre of a blow before the roll, unclamped (`game::damage`).
+/// How much harder than an even blow one lands (`game::blow_scale`).
 #[inline]
-pub fn blow_centre(att: f32, def: f32) -> f32 {
-    30.0 * ((att - def) / 25.0).exp()
+pub fn blow_scale(att: f32, def: f32) -> f32 {
+    crate::game::blow_scale(f64::from(att), f64::from(def)) as f32
 }
 
 /// The expected damage of a blow, as `game::expected_damage` states it.
 #[inline]
 pub fn mean_damage(att: f32, def: f32) -> f32 {
-    blow_centre(att, def).clamp(1.0, 100.0)
+    (crate::game::BLOW_MEAN as f32 * blow_scale(att, def)).clamp(1.0, 100.0)
 }
 
 /// The exact distribution of one blow: `(damage, probability)` pairs in
-/// ascending damage, summing to one.
+/// ascending damage, summing to one. The die has twelve equal faces, and
+/// neighbours that round or clamp to the same damage are one pair.
 pub fn roll_pmf(att: f32, def: f32) -> Vec<(i32, f64)> {
-    let centre = blow_centre(att, def) as f64;
-    let (lo, hi) = (0.8 * centre, 1.2 * centre);
-    let width = hi - lo;
-    if width <= 0.0 {
-        return vec![(1, 1.0)];
-    }
-    let mut pmf = Vec::with_capacity(32);
-    let first = lo.round().max(1.0) as i32;
-    let last = hi.round().min(100.0) as i32;
-    // Everything rolled under 1.5 rounds to at most 1 and clamps to 1;
-    // everything over 99.5 rounds to at least 100 and clamps to 100.
-    for k in first..=last.max(first) {
-        let low_edge = if k <= 1 {
-            f64::NEG_INFINITY
-        } else {
-            k as f64 - 0.5
-        };
-        let high_edge = if k >= 100 {
-            f64::INFINITY
-        } else {
-            k as f64 + 0.5
-        };
-        let overlap = high_edge.min(hi) - low_edge.max(lo);
-        if overlap > 0.0 {
-            pmf.push((k, overlap / width));
+    let scale = crate::game::blow_scale(f64::from(att), f64::from(def));
+    let face = 1.0 / f64::from(BLOW_FACES);
+    let mut pmf: Vec<(i32, f64)> = Vec::with_capacity(BLOW_FACES as usize);
+    for extra in 0..BLOW_FACES {
+        let dealt = ((scale * (BLOW_LOW + f64::from(extra))).round() as i32).clamp(1, 100);
+        match pmf.last_mut() {
+            Some((last, chance)) if *last == dealt => *chance += face,
+            _ => pmf.push((dealt, face)),
         }
     }
     pmf
@@ -156,30 +141,28 @@ mod tests {
             let pmf = roll_pmf(a, d);
             let total: f64 = pmf.iter().map(|(_, p)| p).sum();
             assert!((total - 1.0).abs() < 1e-9, "{a} {d} {total}");
-            let centre = blow_centre(a, d) as f64;
-            for (k, _) in &pmf {
-                assert!(*k >= ((0.8 * centre).round() as i32).max(1));
-                assert!(*k <= ((1.2 * centre).round() as i32).min(100));
-            }
+            let scale = crate::game::blow_scale(a as f64, d as f64);
+            assert_eq!(pmf[0].0, ((BLOW_LOW * scale).round() as i32).clamp(1, 100));
+            assert_eq!(
+                pmf.last().unwrap().0,
+                ((crate::game::BLOW_HIGH * scale).round() as i32).clamp(1, 100)
+            );
         }
     }
 
     #[test]
     fn the_pmf_is_the_roll_of_game_damage_sampled() {
-        // Monte Carlo of the engine's own formula against the closed form.
+        // Monte Carlo of the engine's own roll against the closed form.
         let (a, d) = (36.0f32, 30.0f32);
         let pmf = roll_pmf(a, d);
-        let mut x = 0x1234_5678u64;
+        let mut rng = crate::rng::Rng::new(0x1234_5678);
         let mut counts = std::collections::BTreeMap::<i32, f64>::new();
         let n = 400_000;
         for _ in 0..n {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            let u = (x >> 11) as f64 / (1u64 << 53) as f64;
-            let dmg = (30.0 * ((a - d) as f64 / 25.0).exp() * (0.8 + 0.4 * u)).round() as i32;
-            *counts.entry(dmg.clamp(1, 100)).or_insert(0.0) += 1.0 / n as f64;
+            let dmg = crate::game::damage(a as f64, d as f64, &mut rng);
+            *counts.entry(dmg).or_insert(0.0) += 1.0 / n as f64;
         }
+        assert_eq!(counts.len(), pmf.len());
         for (k, p) in pmf {
             let observed = counts.get(&k).copied().unwrap_or(0.0);
             assert!((p - observed).abs() < 0.006, "k {k}: {p} vs {observed}");
@@ -192,12 +175,12 @@ mod tests {
         // last, because the target's strength falls as it is hit.
         let (hp, def, att) = (70, 30.0f32, 30.0f32);
         let exact = kill_probability(hp, &[(att, def), (att, def)]);
-        // Read at full strength each blow centres at 30, and 60 < 70: the
+        // Read at full strength each blow centres at 29.5, and 59 < 70: the
         // mean reading says this kill cannot happen.
         assert!(mean_damage(att, def) * 2.0 < hp as f32);
-        // The exact reading says it happens two times in three: the target
-        // stands at -3 for the first blow and about -6 for the second.
-        assert!(exact > 0.6 && exact < 0.75, "{exact}");
+        // The exact reading says it happens better than one time in two: the
+        // target stands at -3 for the first blow and about -6 for the second.
+        assert!(exact > 0.5 && exact < 0.65, "{exact}");
         // And it is never above what three blows give.
         assert!(kill_probability(hp, &[(att, def), (att, def), (att, def)]) > exact);
     }

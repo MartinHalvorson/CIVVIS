@@ -5,7 +5,7 @@
 //! ## Why (live Deity, 96 Rome Score games of 2026-11-12/13)
 //!
 //! A fight is decided by the strength gap before contact (damage is about
-//! 30·e^(0.04·gap)). The nearest rival major city to any of ours, an
+//! 29.5·1.04^gap). The nearest rival major city to any of ours, an
 //! expansion city five or six tiles away at population 3-4, defends at 25 at
 //! turn 40 (p25 22, p75 27), 27.5 at turn 50, 39 at turn 60 and 45 at turn
 //! 70, and stands walled in 14% / 18% / 34% / 46% of games. A Roman Legion
