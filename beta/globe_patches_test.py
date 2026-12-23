@@ -740,6 +740,107 @@ assert.equal(draw(800), ""); assert.equal(map.ahead, null); assert.equal(map.bak
 assert.deepEqual([...live], [map.lines]);
 """)
 
+    # A globe of 900 tiles, and a painter that keeps what each was last painted from.
+    WAITING = """
+let clock = 0, gpuNeedsSettledPaint = false, cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {}, lean = false;
+const performance = {now: () => clock}, setTimeout = () => 1, clearTimeout = () => {}, leanEffects = () => lean;
+const MAPW = 1000, MAPH = 700, DPR = 1, PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10,
+      PLANET_GPU_MAP_SETTLE_MS = 600, PLANET_GPU_MAP_REBAKE_DRIFT = .02, PLANET_GPU_MAP_MOVING_DRIFT = .25,
+      PLANET_GPU_MAP_MOVING_REBAKE_MS = 300, PLANET_GPU_MAP_FACE_QUALITY = 1.2, PLANET_GPU_CLOSE_PITCH = 504, PLANET_GPU_CLOSE_SLOT = 512;
+const PLANET_GPU_MAP_STATS = {faceBakes: 0, fullBakes: 0, bakeMs: 0, lineMs: 0};
+const planetGpuMapFaceSize = radius => radius < 220 ? 256 : radius < 450 ? 512 : 1024;
+const planetGpuMapTexture = () => 1;
+const gl = {bindTexture() {}, pixelStorei() {}, texImage2D() {}, texSubImage2D() {}, deleteTexture() {}, generateMipmap() {}};
+const context = {setTransform() {}, clearRect() {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}};
+const N = 900, places = Array.from({length: N}, (_, i) => {
+  const z = 1 - (2 * i + 1) / N, r = Math.sqrt(1 - z * z), a = i * 2.399963229728653;
+  return [r * Math.cos(a), r * Math.sin(a), z];
+});
+const map = {maxCube: 2048, maxClose: 0, lines: 1, faceCanvas: {width: 1, height: 1}, patchCanvas: {width: 1, height: 1},
+  faceContext: context, patchContext: context, cells: places.map(center => ({nbrs: [], center})),
+  cellIndex: new Map(places.map((_, i) => [i + ",0", i]))};
+const planetGpuMapFaceGeometry = (m, bake, face) => {
+  const byIndex = new Map(), R = bake.radius;
+  places.forEach((p, i) => {
+    const [major, x, y] = planetGpuMapFaceCoords(face, ...p); if (major <= 0) return;
+    const u = Math.atan2(x, major) * R, v = Math.atan2(y, major) * R, half = Math.PI / 4 * R;
+    if (Math.abs(u) <= half && Math.abs(v) <= half) byIndex.set(i, {index: i, box: [u - 3, v - 3, u + 3, v + 3]});
+  });
+  return {byIndex, reach: 1};
+};
+const planetGpuMapFaceEntries = (m, geometry, box) => [...geometry.byIndex.values()].filter(({box: b}) =>
+  !box || (b[2] >= box[0] && b[0] <= box[2] && b[3] >= box[1] && b[1] <= box[3]));
+const ground = new Map(); let paintings = 0;
+function planetGpuMapPaintGround(entries) { paintings++; for (const {index} of entries) ground.set(index, state.map.tiles[index].owner); }
+const tiles = () => places.map((_, i) => ({pos: [i, 0], owner: null}));
+const change = (...indices) => {
+  const next = state.map.tiles.slice();
+  for (const i of indices) next[i] = {...next[i], owner: state.turn + 1};
+  state = {...state, turn: state.turn + 1, map: {tiles: next}}; TMAP = new Map(next.map(t => [key(t.pos), t]));
+};
+state = {seed: 7, turn: 1, map: {tiles: tiles()}}; TMAP = new Map(state.map.tiles.map(t => [key(t.pos), t]));
+const look = (degrees, radius = 300) => {
+  const a = degrees * Math.PI / 180, out = [Math.cos(a), Math.sin(a), 0];
+  const answer = planetGpuMapBakeLines(gl, map, {radius, scale: radius / 500, spectator: true, centerX: 500, centerY: 350,
+    basis: {out, right: [-out[1], out[0], 0], up: [0, 0, 1]}});
+  assert.equal(answer, "");
+  return out;
+};
+const facing = (i, out) => places[i][0] * out[0] + places[i][1] * out[1] + places[i][2] * out[2];
+// Every tile on this side of the globe is painted as it is now.
+const trueToView = (out, why) => places.forEach((_, i) => {
+  if (facing(i, out) > -.06) assert.equal(ground.get(i), state.map.tiles[i].owner, `${why}: tile ${i}`);
+});
+const nearest = degrees => { const a = degrees * Math.PI / 180, to = [Math.cos(a), Math.sin(a), 0];
+  return places.reduce((best, _, i) => facing(i, to) > facing(best, to) ? i : best, 0); };
+"""
+
+    def test_ground_past_the_horizon_waits_until_the_globe_brings_it_round(self):
+        self.check_js(self.WAITING + """
+look(0); assert.equal(ground.size, N);
+// Three turns change the far side: nothing is painted, however long it is looked at.
+const far = nearest(180); paintings = 0;
+for (let turn = 0; turn < 3; turn++) { change(far); trueToView(look(0), "far"); }
+look(0); assert.equal(paintings, 0); assert.equal(ground.get(far), null); assert.deepEqual([...map.bake.owed], [far]);
+// A change in view is painted at once, and does not take the far one with it.
+const near = nearest(10); change(near); trueToView(look(0), "near");
+assert.ok(paintings > 0); assert.ok(map.bake.owed.has(far));
+// The globe turns: it is painted once, before it shows, with no turn played.
+paintings = 0; let at = null;
+for (let degrees = 0; degrees <= 180; degrees += 2) {
+  const out = look(degrees); trueToView(out, `turned ${degrees}`);
+  if (at === null && paintings) at = facing(far, out);
+}
+assert.equal(paintings, 1); assert.ok(at < -.1, `painted at ${at}`); assert.equal(map.bake.owed.size, 0);
+
+// Any turns and any turning of the globe, a slow one or a flick: what shows is true.
+let seed = 11; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+for (let step = 0, degrees = 180; step < 400; step++) {
+  if (random() < .7) change(...Array.from({length: 1 + Math.floor(random() * 12)}, () => Math.floor(random() * N)));
+  degrees += random() < .1 ? random() * 360 : random() * 12;
+  trueToView(look(degrees), `step ${step}`);
+}
+// Another world owes nothing of this one's.
+change(nearest(0)); state = {...state, seed: 8}; look(180); assert.equal(map.bake.owed, undefined);
+""")
+
+    def test_a_long_flight_over_a_shrinking_globe_gets_ground_of_the_size_it_is_seen(self):
+        self.check_js(self.WAITING + """
+look(0, 440); assert.equal(map.bake.faceSize, 512);
+cameraFlight = {}; const first = map.bake;
+// Smaller by a hair, or seen that size for a moment only: the ground serves as it is.
+clock += 5000; look(0, 215); assert.equal(map.ahead ?? null, null); assert.equal(map.bake, first);
+map.bake.madeAt = clock; clock += 1000; look(0, 180); assert.equal(map.bake, first); assert.equal(map.ahead ?? null, null);
+// A zoom by hand or by touch settles soon, and its ground is made then.
+clock += 5000; cameraZoom = {}; look(0, 180); assert.equal(map.bake, first); cameraZoom = null;
+touchGesture = {}; look(0, 180); assert.equal(map.bake, first); touchGesture = null;
+// Else it is made anew, as sharp as a still camera would have it and no less.
+for (let i = 0; i < 20 && map.bake === first; i++) { change(nearest(0)); trueToView(look(0, 180), "meanwhile"); }
+assert.notEqual(map.bake, first); assert.equal(map.bake.faceSize, 256); assert.equal(map.bake.radius, 180);
+trueToView(look(0, 180), "after");
+const second = map.bake; clock += 5000; look(0, 180); assert.equal(map.bake, second, "once");
+""")
+
     def test_zoomed_in_only_the_squares_on_the_stage_are_kept_and_the_shader_finds_them(self):
         look = between(PALETTE, "vec4 closeInk(vec3 n) {", "float texels = ")
         faces = re.sub(r"vec3\(([^()]*)\)", r"[\1]", look[look.index("  if (a.x"):])

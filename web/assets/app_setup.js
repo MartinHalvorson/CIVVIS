@@ -4281,6 +4281,10 @@ const PLANET_GPU_MAP_SQUARE = 512, PLANET_GPU_MAP_AHEAD_MS = 8;
 // How far the painted ground is stretched or shrunk under a moving camera
 // before the cells are inked one by one instead, which costs twice the frame.
 const PLANET_GPU_MAP_MOVING_STRETCH = 4, PLANET_GPU_MAP_MOVING_SHRINK = 8;
+// Watch as follows its empire in one long flight, and a flight may ease out for
+// a whole game: ground painted for a closer view is made again at the size it is
+// seen, once that is this much smaller, and this long after it was last made.
+const PLANET_GPU_MAP_FLIGHT_MARGIN = 1.1, PLANET_GPU_MAP_FLIGHT_MS = 2000;
 // By squares a side: each one's face, place, middle and reach.
 const PLANET_GPU_MAP_SQUARES = new Map();
 function planetGpuMapSquares(size) {
@@ -4342,8 +4346,39 @@ function planetGpuMapChangedPatches(map, bake, face, dirty, frame) {
   }
   return patches;
 }
+// Ground past the horizon keeps what it has until the globe brings it round:
+// what several turns changed there is painted once, and on the home page a third
+// of what a turn changes is there. How far a tile faces the viewer is the cosine
+// of its angle: 1 in the middle of the stage, 0 on the horizon. A tile is due
+// three of its own radii before the horizon, for its size and for what is drawn
+// over its edges, and every painting takes with it what is nearly due.
+const PLANET_GPU_MAP_NEARLY_DUE = .12;
+function planetGpuMapFacing(map, index, out) {
+  const [x, y, z] = map.cells[index].center;
+  return x * out[0] + y * out[1] + z * out[2];
+}
+function planetGpuMapDueAt(map) { return -6 / Math.sqrt(map.cells.length); }
+function planetGpuMapOwedDue(map, bake, frame) {
+  if (!bake.owed?.size) return false;
+  const out = frame.basis.out, due = planetGpuMapDueAt(map);
+  for (const index of bake.owed) if (planetGpuMapFacing(map, index, out) > due) return true;
+  return false;
+}
+// Leave out of `dirty` the tiles that can wait, and add the ones that no longer can.
+function planetGpuMapOwe(map, bake, frame, dirty) {
+  const out = frame.basis?.out, away = planetGpuMapDueAt(map) - PLANET_GPU_MAP_NEARLY_DUE;
+  if (!out || away <= -1) return;
+  const owed = bake.owed ||= new Set();
+  for (const index of owed) dirty.add(index);
+  owed.clear();
+  for (const index of dirty) if (planetGpuMapFacing(map, index, out) < away) { owed.add(index); dirty.delete(index); }
+}
+function planetGpuMapIsCurrent(bake, frame) {
+  return bake.tiles === state.map.tiles && bake.turn === state.turn && (frame.spectator || bake.visible === frame.visible);
+}
 function planetGpuMapPaintChanges(gl, map, bake, frame, bakeFrame) {
-  const dirty = planetGpuMapDirtyCells(map, bake, frame), size = bake.faceSize;
+  const dirty = planetGpuMapIsCurrent(bake, frame) ? new Set() : planetGpuMapDirtyCells(map, bake, frame), size = bake.faceSize;
+  planetGpuMapOwe(map, bake, frame, dirty);
   let painted = 0; const patches = [];
   if (dirty.size) for (let face = 0; face < 6; face++) {
     const changed = planetGpuMapChangedPatches(map, bake, face, dirty, frame);
@@ -4369,7 +4404,7 @@ function planetGpuMapDropAhead(gl, map) {
 function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
   const started = performance.now();
   let ahead = map.ahead;
-  if (ahead && (ahead.signature !== want.signature || (!settling && ahead.faceSize !== want.faceSize) ||
+  if (ahead && (ahead.signature !== want.signature || ((!settling || want.eased) && ahead.faceSize !== want.faceSize) ||
                 Math.abs(frame.radius / ahead.radius - 1) > (settling ? .5 : PLANET_GPU_MAP_REBAKE_DRIFT))) {
     planetGpuMapDropAhead(gl, map); ahead = null;
   }
@@ -4387,7 +4422,7 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
     if (painted && performance.now() - started > PLANET_GPU_MAP_AHEAD_MS * (settling ? 1 : 3)) return false;
     planetGpuMapPaintSquare(gl, map, ahead, square, painter); painted++;
   }
-  if (ahead.tiles !== state.map.tiles || ahead.turn !== state.turn || (!frame.spectator && ahead.visible !== frame.visible))
+  if (!planetGpuMapIsCurrent(ahead, frame))
     planetGpuMapPaintChanges(gl, map, ahead, frame, painter);
   gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
   gl.deleteTexture(map.lines);
@@ -4409,7 +4444,9 @@ function planetGpuMapBakeLines(gl, map, frame) {
   // Six faces of 2048 are 134 MB with their smaller copies: a lean page, which
   // is short of memory as a rule, goes over to the squares at half of that size.
   const most = typeof leanEffects === "function" && leanEffects() ? Math.min(map.maxCube, 1024) : map.maxCube;
-  const sharp = planetGpuMapFaceSize(frame.radius), faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
+  const sharp = planetGpuMapFaceSize(frame.radius), eased = settling && !cameraZoom && !touchGesture && bake.signature === signature &&
+    started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_FLIGHT_MS && planetGpuMapFaceSize(frame.radius * PLANET_GPU_MAP_FLIGHT_MARGIN) < bake.faceSize;
+  const faceSize = settling && !eased ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
   // Sharper than six faces can be: the squares on the stage, by themselves.
   // Until they are painted the faces there are serve, stretched.
   const far = sharp > most;
@@ -4422,11 +4459,11 @@ function planetGpuMapBakeLines(gl, map, frame) {
   try {
     if (!whole) {
       const drift = frame.radius / bake.radius;
-      const renew = far && !settling ? false : bake.signature !== signature || (settling
+      const renew = far && !settling ? false : eased || bake.signature !== signature || (settling
         ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1) && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
         : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
       if (renew) {
-        if (planetGpuMapBakeAhead(gl, map, frame, {ground, signature, radius:frame.radius, faceSize}, settling)) bake = map.bake;
+        if (planetGpuMapBakeAhead(gl, map, frame, {ground, signature, radius:frame.radius, faceSize, eased}, settling)) bake = map.bake;
         else gpuNeedsSettledPaint = true;
       } else if (!settling) planetGpuMapDropAhead(gl, map);
       // A still globe gets no more frames by itself: ask for the sharp one.
@@ -4440,7 +4477,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
       bake = map.bake = {ground, signature, radius:frame.radius, faceSize, madeAt:started, pending:new Set()};
     }
     const waiting = whole ? [] : [...bake.pending].filter(square => planetGpuMapSquareShows(square, frame));
-    const sameState = !whole && bake.tiles === state.map.tiles && bake.turn === state.turn && (frame.spectator || bake.visible === frame.visible);
+    const sameState = !whole && planetGpuMapIsCurrent(bake, frame) && !planetGpuMapOwedDue(map, bake, frame);
     if (sameState && !waiting.length) return "";
     const painter = planetGpuMapPainterFrame(bake, frame);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines);
