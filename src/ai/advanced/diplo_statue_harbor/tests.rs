@@ -406,3 +406,22 @@ fn a_diplomatic_seat_reaches_civil_engineering_without_a_tier_two_civic() {
         "no tier-two civic"
     );
 }
+
+/// `production-first` fills every idle queue by payback. On a Science seat
+/// that reaches for the Statue, its Harbor is asked for first.
+#[test]
+fn the_production_opening_leaves_the_harbor_its_city() {
+    let (mut game, _) = coastal_empire();
+    let mut ai = seat(VictoryTarget::Science, true);
+    ai.enable_production_first();
+    assert!(
+        ai.production_first_open(&game),
+        "fixture: the opening is on"
+    );
+    let plan = ai.assess(&game, 0);
+    let (city, harbor, _) = ai
+        .statue_harbor_item(&game, 0, &plan)
+        .expect("fixture: a city can build the Statue's Harbor");
+    ai.claim_production_first_queues(&mut game, 0, &plan);
+    assert_eq!(game.cities[&city].queue.first(), Some(&harbor));
+}

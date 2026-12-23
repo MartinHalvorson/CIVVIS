@@ -113,3 +113,29 @@ fn the_statue_seat_takes_the_road_to_the_harbor() {
         0.0
     );
 }
+
+/// `production-first` studies its own list until turn 120 Online. A seat that
+/// reaches for the Statue takes Celestial Navigation ahead of that list, and
+/// one that does not is left with it.
+#[test]
+fn the_production_opening_takes_the_harbor_first() {
+    let mut game = coast();
+    game.players[0].techs.insert(Name::new("construction"));
+    let goal = |game: &Game, gene: bool| {
+        let mut ai = seat(VictoryTarget::Science, gene);
+        ai.enable_production_first();
+        ai.production_first_tech_goal(game, 0)
+    };
+    let list = Some(Name::new("apprenticeship"));
+    assert_eq!(goal(&game, true), Some(Name::new("celestial_navigation")));
+    assert_eq!(goal(&game, false), list);
+
+    let mut closed = game.clone();
+    closed.victory_conditions.diplomatic = false;
+    assert_eq!(goal(&closed, true), list);
+
+    game.players[0]
+        .techs
+        .insert(Name::new("celestial_navigation"));
+    assert_eq!(goal(&game, true), list);
+}

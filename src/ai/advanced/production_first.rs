@@ -45,6 +45,11 @@
 //! went ahead of the Statue of Liberty's Harbor, and the seat won 203 of 432
 //! simulated Deity games with this rule and 247 of the same games without it.
 //!
+//! **Any other seat that reaches for the Statue** (Diplomatic victory on) puts
+//! its road first: Celestial Navigation ahead of [`RESEARCH`] from turn 60
+//! Online ([`AdvancedAi::statue_road_research_value`]), and the Harbor's claim
+//! ahead of the queues' ([`AdvancedAi::claim_statue_harbor`]).
+//!
 //! What it measured, and what was tried and dropped, is in
 //! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
 
@@ -145,6 +150,12 @@ impl AdvancedAi {
         if !self.production_first_open(g) || !techs.contains(&crate::name!("construction")) {
             return None;
         }
+        // The Statue's Harbor waits on Celestial Navigation, which the list
+        // below passes by until turn 120.
+        let navigation = crate::name!("celestial_navigation");
+        if self.statue_road_research_value(g, pid, navigation.as_str()) > 0.0 {
+            return Some(navigation);
+        }
         RESEARCH
             .into_iter()
             .map(Name::new)
@@ -239,6 +250,12 @@ impl AdvancedAi {
         let Some(learning) = self.production_first_learning(g) else {
             return;
         };
+        // The Statue of Liberty's Harbor pays in points, which no payback
+        // counts, so it is asked for first. A no-op for a seat that does not
+        // reach for the Statue.
+        if self.diplo_seat_statue_harbor_2 {
+            self.claim_statue_harbor(g, pid, plan);
+        }
         for city in g.player_city_ids(pid) {
             if !Self::production_first_city_free(g, city, plan) {
                 continue;
