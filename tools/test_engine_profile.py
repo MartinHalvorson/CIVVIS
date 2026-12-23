@@ -40,8 +40,7 @@ def dump(functions: list[tuple[str, int, list[int]]], *, record: int = 48, names
     for name, shape, taken in functions:
         ahead = counts_at + len(counts) - (data_at + len(data))
         ref = int.from_bytes(hashlib.md5(name.encode()).digest()[:8], "little")
-        data += struct.pack("<QQiiII", ref, shape, ahead, 0, 7, 0) + struct.pack("<IHHHHI", len(taken), 0, 0, 0, 0, 0)
-        data += bytes(record - 48)
+        data += struct.pack("<QQi", ref, shape, ahead).ljust(record, b"\0")
         counts += struct.pack(f"<{len(taken)}Q", *taken)
     if names is None:
         plain = "\1".join(name for name, _, _ in functions).encode()
@@ -54,8 +53,11 @@ def dump(functions: list[tuple[str, int, list[int]]], *, record: int = 48, names
 class TheRecordIsRead(unittest.TestCase):
     def test_every_functions_branches_are_found_by_its_name(self):
         functions = [("turn", 11, [5, 0, 2]), ("civvis.1a2b-cgu.0;_RNvCs1_6civvis4draw", 12, [0]), ("walk", 2**63 + 5, [2**40])]
-        read = engine_profile.read_counts(dump(functions))
-        self.assertEqual(read, {(name, shape): tuple(taken) for name, shape, taken in functions})
+        # LLVM 22 writes 48 bytes of each function and LLVM 23, which builds the site, 56.
+        for record in (48, 56, 64):
+            with self.subTest(record=record):
+                read = engine_profile.read_counts(dump(functions, record=record))
+                self.assertEqual(read, {(name, shape): tuple(taken) for name, shape, taken in functions})
 
     def test_names_are_read_packed_and_not_and_past_the_zeros_between(self):
         packed = zlib.compress(b"c\1d")
@@ -63,8 +65,11 @@ class TheRecordIsRead(unittest.TestCase):
                          ["a", "b", "c", "d"])
 
     def test_an_engine_laid_out_another_way_is_refused_and_never_guessed_at(self):
-        functions = [("turn", 11, [5]), ("walk", 12, [6])]
-        for wrong in (dump(functions, record=56), dump(functions, names=leb(4) + leb(0) + b"turn"), dump([])):
+        functions = [("turn", 11, [5]), ("walk", 12, [6]), ("draw", 13, [7])]
+        head, body = dump(functions).split(b"\n", 1)
+        apart = body[:24] + struct.pack("<QQi", *struct.unpack_from("<QQ", body, 24), 9) + body[44:]    # counters off their place
+        for wrong in (dump(functions, record=52), dump(functions, names=leb(9) + leb(0) + b"turn\1walk"), dump([], names=b""),
+                      dump(functions)[:-1], head + b"\n" + apart):
             with self.assertRaises(engine_profile.Refused):
                 engine_profile.read_counts(wrong)
 

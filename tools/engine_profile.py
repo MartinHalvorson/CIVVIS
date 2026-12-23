@@ -95,11 +95,6 @@ mod engine_profile_hook {
 }
 """
 
-#: One function's record on a 32-bit target: the name's hash, the hash of the
-#: function's shape, how far on its counters are, three addresses, the number
-#: of counters, and what `-disable-vp` leaves empty.
-RECORD = 48
-
 
 class Refused(Exception):
     """Why there is no profile, in a sentence."""
@@ -158,18 +153,26 @@ def read_counts(dump: bytes) -> dict[tuple[str, int], tuple[int, ...]]:
     counts = body[:counts_end - counts_at]
     data = body[len(counts):len(counts) + data_end - data_at]
     names = body[len(counts) + len(data):]
-    if len(names) != names_end - names_at or not data or len(data) % RECORD:
-        raise Refused("the counters are not laid out as this script reads them (another LLVM?)")
+    if len(names) != names_end - names_at:
+        raise Refused("the game's file is cut short")
     by_hash = {int.from_bytes(hashlib.md5(name.encode()).digest()[:8], "little"): name for name in function_names(names)}
-    found = {}
-    for at in range(0, len(data), RECORD):
-        name, shape, ahead = struct.unpack_from("<QQi", data, at)
-        many, = struct.unpack_from("<I", data, at + 32)
-        start = data_at + at + ahead - counts_at
-        if name not in by_hash or not many or not 0 <= start <= len(counts) - 8 * many:
-            raise Refused("a function's counters are not where this script looks for them (another LLVM?)")
-        found[by_hash[name], shape] = struct.unpack_from(f"<{many}Q", counts, start)
-    return found
+    # A function's record begins with the hash of its name, the hash of its
+    # shape and how far on its counters are. What follows, and so how long a
+    # record is, is LLVM's business: 48 bytes in 22, 56 in 23. The length is
+    # the one at which every record begins with a name's hash and there is one
+    # for every name.
+    size = next((size for size in range(24, 129, 8) if not len(data) % size and len(data) // size >= len(by_hash) > 0
+                 and all(struct.unpack_from("<Q", data, at)[0] in by_hash for at in range(0, len(data), size))), None)
+    if size is None:
+        raise Refused("the functions are not laid out as this script reads them (another LLVM?)")
+    records = [struct.unpack_from("<QQi", data, at) for at in range(0, len(data), size)]
+    starts = [data_at + place * size + ahead - counts_at for place, (_, _, ahead) in enumerate(records)]
+    # The counters fill their section, one function's after another's.
+    ends = dict(zip(sorted(starts), [*sorted(starts)[1:], len(counts)]))
+    if len(ends) != len(starts) or min(ends) != 0 or any(start % 8 or end <= start for start, end in ends.items()):
+        raise Refused("the counters are not laid out as this script reads them (another LLVM?)")
+    return {(by_hash[name], shape): struct.unpack_from(f"<{(ends[start] - start) // 8}Q", counts, start)
+            for (name, shape, _), start in zip(records, starts)}
 
 
 def as_text(games: list[dict[tuple[str, int], tuple[int, ...]]]) -> str:
