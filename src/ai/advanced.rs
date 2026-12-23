@@ -7934,8 +7934,11 @@ pub struct AdvancedAi {
     /// `production-first`: until turn 120 of an Online game queues and
     /// Builders go to whatever returns its Production soonest and research to
     /// the workshops, then the seat turns to Science. See
-    /// `advanced/production_first.rs`. Off by default.
+    /// `advanced/production_first.rs`. The gene ledger decides its default.
     production_first: bool,
+    /// `production-first`: this turn's Builder jobs and the turn they were
+    /// read on, dropped when one is done.
+    production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -11143,6 +11146,7 @@ impl AdvancedAi {
         self.settler_closest.clear();
         self.builder_targets.clear();
         self.builder_avoid.clear();
+        self.production_first_jobs = None;
         self.forget_missionary_explore();
         self.charting_goals.get_mut().clear();
         self.rival_seekers.get_mut().clear();

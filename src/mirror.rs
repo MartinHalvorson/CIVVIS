@@ -56,6 +56,7 @@ mod great_people_used;
 mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
+mod previewed_cards;
 pub use native_builder_denials::BuilderWorkVerb;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
@@ -3730,6 +3731,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     let used = great_people_used::through(path, &raw, best_start);
     state.great_people_used = great_people_used::names(&used);
     state.great_people_used_at = great_people_used::places(&used);
+    state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
 }
@@ -7471,6 +7473,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("host_levies", BOTH, step_host_levies),
             ("host_war_types", BOTH, step_host_war_types),
             ("rival_wars", BOTH, step_rival_wars),
+            ("previewed_cards", BOTH, previewed_cards::apply),
             ("great_person_points", BOTH, step_great_person_points),
             ("great_people_used", BOTH, great_people_used::apply),
             ("great_commanders", BOTH, great_commanders::apply),

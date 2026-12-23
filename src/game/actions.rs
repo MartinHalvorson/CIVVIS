@@ -2373,6 +2373,7 @@ impl Game {
         self.city_by_pos.insert(&self.map.tiles, pos, cid);
         let founded = city.name.clone();
         self.cities.insert(cid, city);
+        self.claim_mother_russia_tiles(cid);
         if is_capital {
             if let Some(continent) = self.map.tiles[&pos].continent {
                 self.players[pid]

@@ -249,14 +249,19 @@ impl Game {
         }
     }
 
-    /// `REQUIRES_OPPONENT_IS_OTHER_RELIGION`: both founded one, and not the
-    /// same.
+    /// `REQUIRES_OPPONENT_IS_OTHER_RELIGION`: both have one, and not the same.
+    /// A player's is the one it founded, or else the one most of its cities
+    /// follow. All 305 logged blows under Philip II's trait or our own Wars of
+    /// Religion agree, where either reading alone has 35 or 31 wrong. No log
+    /// says which comes first when a player has both.
     pub(super) fn of_another_religion(&self, owner: usize, opponent: usize) -> bool {
-        let (ours, theirs) = (
-            &self.players[owner].religion,
-            &self.players[opponent].religion,
-        );
-        ours.is_some() && theirs.is_some() && ours != theirs
+        let of = |player: usize| {
+            self.players[player]
+                .religion
+                .as_deref()
+                .or_else(|| self.majority_religion_of(player))
+        };
+        of(owner).is_some_and(|ours| of(opponent).is_some_and(|theirs| ours != theirs))
     }
 
     /// What `owner`'s units have of its leader's trait against this very unit.

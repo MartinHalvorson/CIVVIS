@@ -354,24 +354,16 @@ impl<'b> Sim<'b> {
     }
 
     #[inline]
-    fn adjacent_friends(&self, side: u8, tile: u16, exclude: usize, skip_river: bool) -> u32 {
+    fn adjacent_friends(&self, side: u8, tile: u16, exclude: usize) -> u32 {
         let mut count = 0;
-        for (d, n) in self.b.nbrs[tile as usize].iter().enumerate() {
+        for n in &self.b.nbrs[tile as usize] {
             if *n == NO_TILE {
                 continue;
             }
             let at = self.s.occ[*n as usize];
-            if at == NO_UNIT || at as usize == exclude {
-                continue;
+            if at != NO_UNIT && at as usize != exclude && self.s.units[at as usize].side == side {
+                count += 1;
             }
-            let other = &self.s.units[at as usize];
-            if other.side != side {
-                continue;
-            }
-            if skip_river && self.b.river[tile as usize] & (1 << d) != 0 {
-                continue;
-            }
-            count += 1;
         }
         count
     }
@@ -388,10 +380,9 @@ impl<'b> Sim<'b> {
             let target_idx = target as usize;
             let a_side = a.side;
             let d_side = d.side;
-            let river_mask = self.b.river[target_idx];
             let mut flank_count = 0u32;
             let mut support_count = 0u32;
-            for (dir, &nb) in self.b.nbrs[target_idx].iter().enumerate() {
+            for &nb in &self.b.nbrs[target_idx] {
                 if nb == NO_TILE {
                     continue;
                 }
@@ -401,7 +392,7 @@ impl<'b> Sim<'b> {
                 }
                 let at_idx = at as usize;
                 let side = self.s.units[at_idx].side;
-                if side == a_side && at_idx != i && (river_mask & (1 << dir)) == 0 {
+                if side == a_side && at_idx != i {
                     flank_count += 1;
                 } else if side == d_side && at_idx != j {
                     support_count += 1;
@@ -413,12 +404,12 @@ impl<'b> Sim<'b> {
             )
         } else {
             let flank = if flank_rate != 0.0 {
-                flank_rate * self.adjacent_friends(a.side, target, i, true) as f32
+                flank_rate * self.adjacent_friends(a.side, target, i) as f32
             } else {
                 0.0
             };
             let support = if support_rate != 0.0 {
-                support_rate * self.adjacent_friends(d.side, target, j, false) as f32
+                support_rate * self.adjacent_friends(d.side, target, j) as f32
             } else {
                 0.0
             };

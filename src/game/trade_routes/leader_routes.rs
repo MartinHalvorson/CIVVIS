@@ -40,6 +40,10 @@ enum RouteTrait {
     /// Elizabeth: 3 Gold from a city-state for each specialty district of the
     /// origin.
     Elizabeth,
+    /// Peter, the Grand Embassy: to a civilization ahead of Russia, a Science
+    /// for every three technologies of its lead and a Culture for every three
+    /// civics (`TechCivicsPerYield` 3), a part of three counting as three.
+    GrandEmbassy,
 }
 
 impl RouteTrait {
@@ -55,6 +59,7 @@ impl RouteTrait {
             "Inca" => Self::Pachacuti,
             "Japan" => Self::Tokugawa,
             "England" => Self::Elizabeth,
+            "Russia" => Self::GrandEmbassy,
             _ => return None,
         })
     }
@@ -70,6 +75,7 @@ impl RouteTrait {
             Self::Pachacuti => Some(("LEADER_PACHACUTI", true)),
             Self::Tokugawa => Some(("LEADER_TOKUGAWA", false)),
             Self::Elizabeth => Some(("LEADER_ELIZABETH", false)),
+            Self::GrandEmbassy => Some(("LEADER_PETER_GREAT", true)),
         }
     }
 }
@@ -168,6 +174,12 @@ impl Game {
             RouteTrait::Tokugawa => route = all_six(route, 0.75),
             RouteTrait::Elizabeth if self.players[dest.owner].is_minor => {
                 route.gold += 3.0 * self.city_specialty_district_count(origin) as f64;
+            }
+            RouteTrait::GrandEmbassy if !domestic && !self.players[dest.owner].is_minor => {
+                let (ours, theirs) = (&self.players[origin.owner], &self.players[dest.owner]);
+                let lead = |ours: usize, theirs: usize| theirs.saturating_sub(ours).div_ceil(3);
+                route.science += lead(ours.techs.len(), theirs.techs.len()) as f64;
+                route.culture += lead(ours.civics.len(), theirs.civics.len()) as f64;
             }
             _ => {}
         }

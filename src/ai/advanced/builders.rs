@@ -902,6 +902,11 @@ impl AdvancedAi {
                 .apply(pid, &Action::RepairImprovement { unit: uid })
                 .is_ok();
         }
+        // `production-first`: the opening's own round of jobs. `None` with the
+        // gene off. See `advanced/production_first/crews.rs`.
+        if let Some(acted) = self.production_first_builder_step(g, pid, uid) {
+            return acted;
+        }
         let mut here = self.worthwhile_improvements(g, pid, current, strategy);
         let here_shortfall =
             if here.len() > 1 || (!here.is_empty() && self.journal().is_recording()) {
