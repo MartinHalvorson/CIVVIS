@@ -2684,6 +2684,50 @@ to 30.
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.
 
+## A turn in two pictures (2026-12-23)
+
+On a slow computer the globe turned only when a turn was drawn. A turn held the page
+for 50 to 80 ms, and by then the next was ready, so no picture was left for the globe
+alone. Counting animation frames hid this: about 30 were presented a second at quarter
+speed, and the map had moved in 17 to 20 of them. **Count the pictures in which the map moved.**
+
+A turn is now drawn in two pictures: its map and minimap in one, its panels in the
+next, and the globe turns in both. The second is the turn's one complete picture, so
+the turn is acknowledged, and the next one asked for, only after it: every turn is still
+shown whole (docs/SPECTATOR_DEPLOY.md). It costs one more picture of the globe a turn.
+
+| turning globe, medians of 1 to 3 pairs | map moves, a second | 9 in 10 waits under | turns a second |
+|---|---|---|---|
+| quarter speed, lean, 1366×768 | 16.7 → 31.4 | 80 → 45 ms | 14.5 → 13.5 |
+| quarter speed, full effects, 1080p | 12.4 → 21.3 | 99 → 63 ms | 11.9 → 10.5 |
+| quarter speed, a phone's size | 20.2 → 48.5 | 67 → 31 ms | 20.1 → 19.9 |
+| quarter speed, "Watch as" | 13.8 → 31.0 | 103 → 58 ms | 13.6 → 15.2 |
+| half speed | 31.4 → 60.0 | 45 → 25 ms | 16.4 → 15.8 |
+| full speed | 43.0 → 59.8 | 27 → 25 ms | 17.3 → 15.9 |
+| quarter speed, no graphics processor | 9.3 → 9.7 | 124 → 124 ms | 9.3 → 9.4 |
+
+The machine was busy and its load moves these by a fifth from run to run. Compare within a row.
+
+- **One picture does** when the last turn took 10 ms or less, and when a moving picture
+  costs more than a third of a turn. The second is a page without a graphics processor:
+  split, it drew a quarter fewer turns. A new world, a change of view, a finished game,
+  a seat in play and the other pages that watch a world are also drawn whole.
+- **The refresh after a whole turn was thrown away.** The globe's clock restarted when
+  the turn's painting ended, so the next refresh always came too soon for it. It starts
+  at the picture's start now, as `animTick` reads it. This is most of the gain at full speed.
+- **The cost of a moving picture began as a guess of 8 ms** and took some 20 pictures to
+  come down to the 1 ms it is. The first one timed now takes its place.
+- **Nothing is left stale.** Every fourth turn of two whole games was drawn again in one
+  picture right after its second, and every element's words, box and style compared:
+  nothing differed but the clock that counts seconds.
+
+- **A press is answered as soon as before**: 45 presses at random moments on each page,
+  107 → 110 ms (± 9) to fold the turn box, 50 → 53 ms (± 2) to sort the standings. Four
+  or five presses a page had said 30% slower once and no slower the next time. Leaving
+  the globe still in the picture after a press gained nothing and was dropped.
+
+`beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
+
 ## A phone opens on the map (2026-12-22)
 
 Operator, on civvis.ai on a phone: "with limited screen real estate, maybe we
@@ -2717,3 +2761,55 @@ phone's size and not a phone: heat, battery and a phone's own GPU are unmeasured
 
 `beta/phone_page_test.py` opens the page at three phones' sizes and works it by
 touch.
+
+## A flag keeps its outline (2026-12-23)
+
+A unit's flag is stamped from a picture of it, painted once on a sheet ("Flags"
+in `web/assets/app_setup.js`): on a small computer since 2026-12-07, on every
+page since 2026-12-22. On the 4 GB laptop some of those pictures had no
+outline. The plate and the icon were right and the coloured line round them was
+missing, for as long as the picture was kept, which can be the whole visit.
+
+The page asks for the line every time. The graphics processor loses it when many
+pictures are painted on the sheet in one frame. The same 300 pictures were painted
+on a fresh sheet again and again, on a bench page, and read back. How many it
+loses differs from one load of the page to the next:
+
+| 300 pictures a sheet | sheets with a line missing | pictures without one |
+|---|---|---|
+| on the sheet, all in one frame, four loads | 87 of 112 | 87 of 33,600 |
+| the same, a fifth load and a sixth | 9 of 10, 8 of 10 | 9 and 198 of 3,000 |
+| on the sheet, 100 a frame, those two loads | 9 of 10, 10 of 10 | 9 and 236 of 3,000 |
+| on the sheet, 40 a frame, those two loads | 9 of 10, 10 of 10 | 9 and 264 of 3,000 |
+| on the sheet, 10 a frame, those two loads | 0 of 8 | 0 |
+| on a canvas the processor paints, then laid on the sheet, two loads | 0 of 56 | 0 |
+
+The page's own code did it in one load of three on that bench: 43 pictures of
+374, all made within four milliseconds. In eight cold starts and six longer runs
+it did not. Why the driver drops the line is not known, nor whether other
+graphics processors do.
+
+A picture is now painted on a small canvas asked for with `willReadFrequently`,
+which the browser has the processor paint, and laid on the sheet from there. That
+takes about a third of a millisecond of the page's time instead of a twentieth, and
+a zoom or a first frame asks for a hundred at once. So they are made as the time
+allows: three milliseconds' worth at a go, then a fifth of the time that passes.
+Until its own is made a flag is stamped from the picture it had at the last size,
+when that is within a quarter of the size it needs, or painted by the page's
+painters. A cold start had most of them after about six frames.
+
+200 units on a turning globe, 1280 by 720 at 1.25, graphics ms a frame over an
+empty page:
+
+| | before | after |
+|---|---|---|
+| ordinary page | +3.1, +5.5 | +4.3, +4.7 |
+| small computer | +2.6, +2.8, +3.2, +3.2, +3.4 | +2.8, +3.9, +4.8, +5.0, +9.6 |
+
+So a small computer pays about a millisecond for it, at 60 frames a second in all
+but one reading of the ten (35, which the four after it did not repeat). On an
+ordinary page the sheet is also whole from the start: growing to it wiped it twice
+in the first frame.
+
+`beta/lean_page_test.py` holds that no picture is painted on the sheet, that each
+is laid in its own place, how many are made in a frame, and what stands in.

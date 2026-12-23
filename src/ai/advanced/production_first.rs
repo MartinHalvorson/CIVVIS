@@ -23,8 +23,9 @@
 //!   Campus stands where a Settler or a Workshop could
 //!   ([`AdvancedAi::production_first_learning`]).
 //! - **Builders by payback** ([`AdvancedAi::claim_production_first_builder`]).
-//!   One is trained when the tiles citizens already work bare would return it
-//!   within [`BUILDER_PAYBACK`].
+//!   One is trained, ahead of any Settler, when the tiles citizens already
+//!   work bare would return it within [`BUILDER_PAYBACK`]. It then does the
+//!   run of jobs that adds the most a turn, walking included ([`crews`]).
 //! - **Research follows the workshops** ([`RESEARCH`],
 //!   [`AdvancedAi::production_first_tech_goal`]). Once Construction is in:
 //!   Apprenticeship, Education, Industrialization. Leaving Construction's
@@ -34,7 +35,8 @@
 //!
 //! When the opening closes the seat turns to Science
 //! ([`AdvancedAi::production_first_names_its_victory`]), the victory that
-//! Production buys most directly, unless a lane was assigned to it. Its queues
+//! Production buys most directly, unless a lane was assigned to it or it opened
+//! on Religion or Culture (`adaptive-early-victory`). Its queues
 //! still go by payback, with Science and Culture counted double; Builders,
 //! citizens and research go back to the shared controller.
 //!
@@ -42,8 +44,10 @@
 //! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
 
 use super::*;
+pub(super) use crews::Job;
 use returns::Works;
 
+mod crews;
 mod returns;
 #[cfg(test)]
 mod tests;
@@ -63,7 +67,7 @@ const CITIZENS_LEAN: f64 = 0.4;
 /// The longest payback a queue takes, in turns at Standard costs.
 const QUEUE_PAYBACK: f64 = 80.0;
 /// The longest payback a Builder takes, in turns at Standard costs.
-const BUILDER_PAYBACK: f64 = 24.0;
+const BUILDER_PAYBACK: f64 = 40.0;
 /// What the opening studies, in order, once Construction is in.
 const RESEARCH: [&str; 3] = ["apprenticeship", "education", "industrialization"];
 /// Turns after a hit on a city during which its queue is its defenders'.
@@ -131,13 +135,19 @@ impl AdvancedAi {
     }
 
     /// The opening is over: a seat that chose its own lane turns to Science.
-    /// An assigned lane and a counter-campaign are left alone.
+    /// An assigned lane and a counter-campaign are left alone, and so is an
+    /// opening on Religion or Culture: with six players and Diplomacy closed,
+    /// seats that kept theirs won 33 of 118 games and seats that turned 9 of 60.
     pub(super) fn production_first_names_its_victory(&mut self, g: &Game) {
         if !self.production_first
             || self.production_first_open(g)
             || self.base.minor
             || self.base.barb
             || (self.victory_target.is_some() && !self.chose_its_lane)
+            || matches!(
+                self.victory_target,
+                Some(VictoryTarget::Religion | VictoryTarget::Culture)
+            )
             || self.forced_target_player.is_some()
             || !g.victory_conditions.science
             || g.is_arena()
@@ -153,7 +163,9 @@ impl AdvancedAi {
     }
 
     /// Train a Builder when the bare tiles citizens already work would pay it
-    /// back in time: one a turn, in the city that trains it soonest.
+    /// back in time: one a turn, in the city that trains it soonest. Asked
+    /// before the Settler claims, which costs no cities now that a Builder's
+    /// charges are not walked away.
     pub(super) fn claim_production_first_builder(
         &self,
         g: &mut Game,

@@ -249,6 +249,85 @@ fn a_builder_is_trained_for_the_bare_tiles_citizens_work() {
     );
 }
 
+/// The jobs on offer are our own unimproved tiles, each with the improvement
+/// that adds most, and none a citizen would never collect from.
+#[test]
+fn a_job_is_a_bare_tile_somebody_works_or_would() {
+    let (game, _) = producer_empire("PRODUCTIONFIRST", 10, 1);
+    let jobs = crews::jobs(&game, 0);
+    assert!(!jobs.is_empty(), "fixture: something to improve");
+    for job in &jobs {
+        let tile = &game.map.tiles[&job.at];
+        assert!(tile.improvement.is_none() && tile.district.is_none());
+        assert!(game
+            .valid_builder_improvements(0, job.at)
+            .contains(&job.lay));
+        assert!(job.gain > 0.0);
+    }
+    let mut done = game.clone();
+    done.map.tiles.get_mut(&jobs[0].at).unwrap().improvement = Some(jobs[0].lay);
+    assert!(crews::jobs(&done, 0).iter().all(|job| job.at != jobs[0].at));
+}
+
+/// The Builder improves the tile it stands on when that opens the best run,
+/// walks to its job otherwise, and leaves a tile another Builder is bound for.
+#[test]
+fn a_builder_works_its_way_through_the_jobs() {
+    let (mut game, _) = producer_empire("PRODUCTIONFIRST", 11, 1);
+    let mut ai = armed();
+    let best = crews::jobs(&game, 0)
+        .into_iter()
+        .max_by(|a, b| a.gain.total_cmp(&b.gain))
+        .expect("fixture: something to improve");
+    let uid = game.spawn_test_unit("builder", 0, best.at);
+    game.units.get_mut(&uid).unwrap().moves_left = 2.0;
+    assert_eq!(
+        ai.production_first_job(&game, 0, uid).map(|job| job.at),
+        Some(best.at),
+        "nothing pays more a turn than the best job underfoot"
+    );
+    let mut bound = armed();
+    bound.builder_targets.insert(u32::MAX, best.at);
+    assert_eq!(
+        bound.production_first_job(&game, 0, uid).map(|job| job.at),
+        Some(best.at),
+        "a Builder that no longer lives holds nothing"
+    );
+    let other = game.spawn_test_unit("builder", 0, best.at);
+    bound.builder_targets.insert(other, best.at);
+    assert_ne!(
+        bound.production_first_job(&game, 0, uid).map(|job| job.at),
+        Some(best.at)
+    );
+
+    let mut late = game.clone();
+    late.turn = 120;
+    assert_eq!(ai.production_first_builder_step(&mut late, 0, uid), None);
+    let mut plain = AdvancedAi::new();
+    assert_eq!(
+        plain.production_first_builder_step(&mut game.clone(), 0, uid),
+        None
+    );
+
+    assert_eq!(
+        ai.production_first_builder_step(&mut game, 0, uid),
+        Some(true)
+    );
+    assert_eq!(game.map.tiles[&best.at].improvement, Some(best.lay));
+    game.units.get_mut(&uid).unwrap().moves_left = 2.0;
+    let next = ai
+        .production_first_job(&game, 0, uid)
+        .expect("fixture: more to improve");
+    assert_ne!(next.at, best.at);
+    let before = game.wdist(best.at, next.at);
+    assert_eq!(
+        ai.production_first_builder_step(&mut game, 0, uid),
+        Some(true)
+    );
+    assert_eq!(ai.builder_targets.get(&uid), Some(&next.at));
+    assert!(game.wdist(game.units[&uid].pos, next.at) < before);
+}
+
 /// Once Construction is in, each step of the list is the goal until it is
 /// known, and only while the opening lasts.
 #[test]
@@ -319,6 +398,16 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     assigned.enable_production_first();
     assigned.production_first_names_its_victory(&game);
     assert_eq!(assigned.victory_target, Some(VictoryTarget::Religion));
+
+    // An opening on Religion or Culture is the seat's own and already paid for.
+    for lane in [VictoryTarget::Religion, VictoryTarget::Culture] {
+        let mut opened = armed();
+        opened.retarget(lane);
+        opened.chose_its_lane = true;
+        opened.production_first_names_its_victory(&game);
+        assert_eq!(opened.victory_target, Some(lane));
+        assert!(opened.chose_its_lane, "it may still leave a contested race");
+    }
 
     let mut undecided = armed();
     undecided.production_first_names_its_victory(&game);
