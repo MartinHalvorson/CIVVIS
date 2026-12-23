@@ -113,6 +113,8 @@ mod host_move_refusal;
 mod host_ranged_history;
 #[path = "civvis_orders/host_refusals.rs"]
 mod host_refusals;
+#[path = "civvis_orders/host_trade_route_receipts.rs"]
+mod host_trade_route_receipts;
 #[path = "civvis_orders/hotseat_deals.rs"]
 mod hotseat_deals;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
@@ -10022,6 +10024,8 @@ fn production_unit_appearance_conflicts_with_purchase(
 /// `verify_unit_order` stays inside clippy's argument limit.
 #[derive(Clone, Copy, Default)]
 struct LaterFrames<'a> {
+    /// The host can show a new route and lose it before the next turn.
+    states: &'a [civvis::mirror::StateSnapshot],
     /// The unit was fortified on a later frame, so a FORTIFY did land.
     fortified: bool,
     /// The decider moved it on a later frame, overriding its own FORTIFY.
@@ -10506,11 +10510,7 @@ fn verify_unit_order(
             Some(_) => Verdict::Failed("still_in_formation".to_string()),
         },
         "TRADE_ROUTE" => {
-            if after.trade_routes.iter().any(|route| route.trader == id) {
-                Verdict::Verified
-            } else {
-                Verdict::Failed("no_route".to_string())
-            }
+            host_trade_route_receipts::verify(id, order.pos, before, after, later.states)
         }
         // `generals-lead-the-army`: the General is still ours after the frame.
         "KEEP_GREAT_PERSON" => {

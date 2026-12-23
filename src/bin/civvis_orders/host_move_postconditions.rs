@@ -10,7 +10,7 @@ use civvis::mirror::{Seat, StateSnapshot};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-fn same_seat(a: &Seat, b: &Seat) -> bool {
+pub(super) fn same_seat(a: &Seat, b: &Seat) -> bool {
     a.local_player == b.local_player
         && a.players == b.players
         && a.civ == b.civ
