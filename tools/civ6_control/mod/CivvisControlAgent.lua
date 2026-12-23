@@ -16573,8 +16573,8 @@ CivvisTrade.seatAdd = function(deal, from, to, spec)
 	return "deal_item_unsupported:" .. tostring(name);
 end;
 -- Our outgoing working deal to `other`, cleared and built from the order's
--- two sides. Returns the deal and its id, or nil and the refusal (the
--- working deal is then cleared again: nothing half-built is left behind).
+-- two sides. Return the deal, its id and the items that gave it that id.
+-- On refusal clear the working deal and return nil and the reason.
 CivvisTrade.seatBuild = function(pid, other, give, get)
 	local ran, deal, why = pcall(function()
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other);
@@ -16597,12 +16597,12 @@ CivvisTrade.seatBuild = function(pid, other, give, get)
 		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
 		return nil, why;
 	end
-	local _, _, id, count = CivvisTrade.seatSides(deal, pid);
+	local sentGive, sentGet, id, count = CivvisTrade.seatSides(deal, pid);
 	if count == 0 then
 		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
 		return nil, "deal_empty";
 	end
-	return deal, id;
+	return deal, id, sentGive, sentGet;
 end;
 -- ★★ AN ACCEPT SENDS THE DEAL IT ACCEPTS (live trade-live-2c, 2026-11-28).
 -- In hotseat a deal one seat proposes never reaches the other seat's
@@ -16729,7 +16729,11 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	end
 	if action == "PROPOSE" or action == "COUNTER" then
 		if #give + #get == 0 then return false, "deal_empty"; end
-		local built, builtId = CivvisTrade.seatBuild(pid, other, give, get);
+		-- Keep the validated items for the outcome and any refusal. The host
+		-- can cap amounts and set durations. The parsed order also lacks the
+		-- item type BoardItem::from_json needs to remember a refused price.
+		local built, builtId;
+		built, builtId, give, get = CivvisTrade.seatBuild(pid, other, give, get);
 		if built == nil then return false, builtId; end
 		if kind == "person" and seat.refused[builtId] ~= nil then
 			pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
@@ -37406,6 +37410,9 @@ CivvisSelfPlay.EVENTS = {
 if type(cfg.AiFixSeats) == "string" and ExposedMembers ~= nil then
 	ExposedMembers.CivvisAiFixOnly = "," .. (cfg.AiFixTrial and (cfg.AiFixRest or "") or cfg.AiFixSeats) .. ",";
 	ExposedMembers.CivvisAiFixTrialOnly = cfg.AiFixTrial and "," .. cfg.AiFixSeats .. "," or nil;
+	-- A lever screen (tools/civ6_ai_fix_screen.py, rivals/levers.py): which
+	-- levers of the game's own AI each computer seat holds, ";1=ac;2=;".
+	ExposedMembers.CivvisAiFixLevers = cfg.AiFixLevers;
 end
 function CivvisSelfPlay.flush(after)
 	emit("self_play_flush", { after = after,
@@ -37423,7 +37430,7 @@ function CivvisSelfPlay.majors()
 			leader = try(function() return PlayerConfigurations[id]:GetLeaderTypeName(); end, "?"),
 			score = try(function() return Players[id]:GetScore(); end, -1),
 		};
-		if (cfg.AiFixSeats or "") ~= "" then
+		if (cfg.AiFixSeats or "") ~= "" or cfg.AiFixLevers then
 			CivvisSelfPlay.measure(out[#out], Players[id]);
 		end
 	end
@@ -37440,6 +37447,9 @@ function CivvisSelfPlay.measure(row, player)
 	if cfg.AiFixTrial then
 		row.fix_rest = row.fix;
 		row.fix = try(function() return player:GetProperty("CivvisTrialRivalsMemory1"); end, nil);
+	end
+	if cfg.AiFixLevers then
+		row.levers = try(function() return player:GetProperty("CivvisTrialLevers"); end, nil);
 	end
 	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
 	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);
@@ -37500,6 +37510,10 @@ function CivvisSelfPlay.begin()
 			return ExposedMembers[cfg.AiFixTrial and "CivvisAiFixTrialBuild" or "CivvisAiFixBuild"];
 		end, nil),
 		ai_fix_trial = cfg.AiFixTrial or nil,
+		ai_fix_levers = cfg.AiFixLevers,
+		ai_fix_levers_build = cfg.AiFixLevers and try(function()
+			return ExposedMembers.CivvisAiFixLeversBuild;
+		end, nil) or nil,
 		ai_fix_rest = cfg.AiFixRest,
 		ai_fix_rest_build = cfg.AiFixRest and try(function() return ExposedMembers.CivvisAiFixBuild; end, nil) or nil,
 		ai_fix_lineup = cfg.AiFixSeats ~= "" and try(function()

@@ -4213,6 +4213,48 @@ function planetWorkedTileSet(cities) {
 
 // ---- The globe's painted ground, a square at a time ------------------------
 
+// Roads, cliffs and rivers are drawn in groups of one weight and one shade. A
+// patch meets the groups in another order than a whole face: a fixed one keeps
+// the same ink on top where two of them overlap.
+function planetGroupsInOrder(groups) {
+  return [...groups.byWeight.values()].sort((a, b) => a.weight - b.weight || a.alpha - b.alpha);
+}
+
+// Whether the ground of a known tile, `across`, changes when the tile next to
+// it is found. Until then its inks took that side for foreign, dry, roadless
+// and, under ice, frozen over.
+function planetGpuMapFoundShows(tile, across) {
+  if (!across) return false;
+  const water = isWater(tile);
+  return (across.owner != null && across.owner === tile.owner) || (hasRoad(across) && hasRoad(tile)) ||
+    (water ? !isWater(across) : Boolean(across.river_edges?.some(Boolean))) ||
+    (across.feature === "ice" && tile.feature !== "ice") || (across.feature === "volcanic_soil" && isVolcano(tile.feature));
+}
+
+// The cells to paint again when `tileKey` comes into sight or leaves it: its
+// own, and the water its cliffs stand in.
+function planetGpuMapSightTouches(map, tileKey, dirty) {
+  const index = map.cellIndex.get(tileKey), cell = map.cells[index];
+  if (index === undefined || !planetGpuMapSightShows(tileKey, cell)) return;
+  dirty.add(index);
+  TMAP.get(tileKey).cliff_edges?.forEach((cliff, side) => {
+    const foot = cliff ? map.cellIndex.get(cell.nbrs[side]) : undefined;
+    if (foot !== undefined) dirty.add(foot);
+  });
+}
+
+// Whether the painted ground of a cell looks different in and out of sight.
+// Only what `planetStrategicAlpha` fades there does: roads, coasts, cliffs,
+// rivers, ice, volcanic soil and fallout, each drawn by its own cell with that
+// cell's own sight. The terrain under them is dimmed by the graphics processor.
+function planetGpuMapSightShows(tileKey, cell) {
+  const tile = TMAP.get(tileKey);
+  if (!tile) return false;
+  if (hasRoad(tile) || tile.feature === "ice" || tile.feature === "volcanic_soil" || tile.fallout_until) return true;
+  if (tile.river_edges?.some(Boolean) || tile.cliff_edges?.some(Boolean)) return true;
+  return !isWater(tile) && cell.nbrs.some(neighbour => { const across = TMAP.get(neighbour); return across && isWater(across); });
+}
+
 // The six faces are painted and kept in squares of at most this many texels a
 // side (docs/VIEWER_SMOOTHNESS.md, "A zoom painted the whole globe in one
 // frame"): what is off the stage waits until it is on it, and a sharper ground
@@ -4464,6 +4506,45 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
   const {texture, ...marks} = ahead;
   map.marks = texture; map.marks_ = marks; map.marksAhead = null;
   return true;
+}
+
+// The markup of one entry of the AI strategy log, made once: a turn adds a few
+// and shows 240.
+const reasonRowsMade = new WeakMap();
+function reasonRow(thought, tint) {
+  const made = reasonRowsMade.get(thought);
+  if (made?.tint === tint) return made.html;
+  const html = reasonItemHtml(thought);
+  reasonRowsMade.set(thought, {tint, html});
+  return html;
+}
+
+// A long list in the side panel: `rows` is the markup of each entry, one element
+// with its own id in it. What is there already stays where it is; only entries
+// that came or went are touched. Writing all 240 of them again on every turn
+// kept a slow computer at 7 frames a second for as long as a log was open.
+function writeListRows(el, rows) {
+  const held = el._rows && el._rows.length === el.childElementCount &&
+    el._rows.every(row => row.node.parentNode === el) ? el._rows : [];
+  const place = new Map(rows.map((html, index) => [html, index])), kept = [], gone = [];
+  let last = -1;
+  for (const row of held) {
+    const index = place.get(row.html) ?? -1;
+    if (index > last) { kept.push({index, node: row.node}); last = index; } else gone.push(row.node);
+  }
+  if (!kept.length) el.innerHTML = rows.join("");
+  else {
+    for (const node of gone) node.remove();
+    let next = 0;
+    for (const {index, node} of kept) {
+      if (index > next) node.insertAdjacentHTML("beforebegin", rows.slice(next, index).join(""));
+      next = index + 1;
+    }
+    if (next < rows.length) el.insertAdjacentHTML("beforeend", rows.slice(next).join(""));
+    if (el.childElementCount !== rows.length) el.innerHTML = rows.join("");
+  }
+  el._rows = el.childElementCount === rows.length
+    ? rows.map((html, index) => ({html, node: el.children[index]})) : null;
 }
 
 // ── deferred cross-file init ─────────────────────────────────────────────────

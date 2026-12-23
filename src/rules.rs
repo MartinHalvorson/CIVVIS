@@ -1885,6 +1885,9 @@ pub struct Rules {
     /// prerequisite graph from the target every time, re-exploring nodes that
     /// several paths reach. The closure is taken once instead.
     pub tech_ancestors: SpecMap<BTreeSet<String>>,
+    /// Rocketry and every technology it depends on. The victory planner
+    /// counts how many of them each civilization holds, many times a turn.
+    pub rocketry_path: Vec<Name>,
     pub civic_ancestors: SpecMap<BTreeSet<String>>,
     /// Which effect keys each family of specs declares at all.
     pub effect_index: EffectIndex,
@@ -3282,7 +3285,7 @@ impl Rules {
             .unwrap_or_else(|error| panic!("cannot install Future technology tree: {error}"));
         apply_tree_layout("civic", &mut rules.civics, &layout.civics)
             .unwrap_or_else(|error| panic!("cannot install Future civic tree: {error}"));
-        rules.tech_ancestors = ancestry(&rules.techs);
+        rules.index_tech_ancestors();
         rules.civic_ancestors = ancestry(&rules.civics);
         Arc::new(rules)
     }
@@ -3337,7 +3340,7 @@ impl Rules {
                 spec.requires = entry.requires;
             }
         }
-        rules.tech_ancestors = ancestry(&rules.techs);
+        rules.index_tech_ancestors();
         rules
     }
 
@@ -3461,6 +3464,7 @@ impl Rules {
             city_states: take(&mut files, "city_states")?,
             tree_effects: SpecMap::default(),
             tech_ancestors: SpecMap::default(),
+            rocketry_path: Vec::new(),
             civic_ancestors: SpecMap::default(),
             effect_index: EffectIndex::default(),
             district_adjacency_counts: SpecMap::default(),
@@ -3540,7 +3544,7 @@ impl Rules {
         }
         rules.index_tree_unlocks();
         rules.tree_effects = effect_sources(&rules.techs, &rules.civics);
-        rules.tech_ancestors = ancestry(&rules.techs);
+        rules.index_tech_ancestors();
         rules.civic_ancestors = ancestry(&rules.civics);
         rules.effect_index = rules.build_effect_index();
         rules.district_adjacency_counts = rules.build_district_adjacency_counts();
@@ -3763,6 +3767,24 @@ impl Rules {
             granted_abilities,
             ..index
         }
+    }
+
+    /// Take every technology's ancestry again, and what is read off it.
+    pub(crate) fn index_tech_ancestors(&mut self) {
+        self.tech_ancestors = ancestry(&self.techs);
+        let mut path: BTreeSet<&str> = self
+            .tech_ancestors
+            .get("rocketry")
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        path.insert("rocketry");
+        self.rocketry_path = path
+            .into_iter()
+            .filter(|tech| self.techs.contains_key(*tech))
+            .map(Name::new)
+            .collect();
     }
 
     /// Build the one authoritative unlock list from each content object's

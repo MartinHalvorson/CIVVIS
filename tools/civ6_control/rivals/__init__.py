@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from civ6_control import install
-from . import priorities
+from . import levers, priorities  # noqa: F401 (levers: read as rivals.levers)
 
 SOURCE = Path(__file__).resolve().parent
 DATA = SOURCE.parents[2] / "data"

@@ -647,6 +647,37 @@ This is a bench page with the real painters and made-up tiles, all of them land.
 A stage with sea on it has fewer landmarks and gains less. Not measured in a
 whole game yet. Next here are the borders; cutting their paths into
 neighbourhoods of 256 pixels did not make them cheaper.
+||||||| 244f5589a
+
+### Every landmark's shadow was read back from the graphics processor (2026-12-22)
+
+On a lean page the globe's landmarks are painted onto a canvas kept in memory
+(`willReadFrequently`), because they are handed to the graphics processor from
+there. A pasture, camp, mine or quarry stands on a soft shadow
+(`contactAO`), and the shadow is a sprite 64 pixels wide that was painted once
+on a canvas of the ordinary kind, which lives on the graphics processor. Drawn
+onto a canvas in memory, it is fetched back every time.
+
+One sheet of 474 landmarks (3,328 pixels square) made on the 4 GB Snapdragon
+laptop, on a bench page with the page's own painters: how long the graphics
+process was busy afterwards.
+
+| what is painted | before | after |
+|---|---|---|
+| pastures alone, the first time | 620 ms | 6 ms |
+| pastures alone, again | 55 ms | 6 ms |
+| farms alone (no shadow) | 7 ms | 13 ms |
+| the whole sheet, the first time | 427 to 1,450 ms | 11 ms |
+| the whole sheet, again | 176 to 187 ms | 12 ms |
+
+The sheet is made when a world opens and again at each size a zoom stops at.
+**The change:** the sprite is kept in memory too (`radialSprite`).
+
+A built wonder's sprite has the same trouble and was left: twelve of them cost
+50 ms a sheet, and painting them in memory instead takes the page itself 1.4 s
+the first time, for the outline is made of dozens of copies.
+
+The rule: what is drawn onto a canvas in memory must be in memory.
 
 ### Measuring on Windows
 
@@ -1071,6 +1102,45 @@ Tried the same day and left out:
 - WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
   the same worlds. Not worth a browser requirement.
 
+## Watching one civilization repainted the ground it could see (2026-12-22)
+
+"Watch as" a civilization ran a slow computer at 9 frames a second. Of a turn
+of 110 ms, 46 went to the painted ground: 300 cells a turn against 30 in the
+global view, most of them on turns that changed no land at all. Whenever a cell
+came into sight or left it, it was painted again with its six neighbours.
+
+The terrain is not in that picture; the graphics processor dims it. In it are
+the inks above the terrain, and seven of them fade out of sight: roads, coasts,
+cliffs, rivers, ice, volcanic soil and fallout. Each is drawn by one cell with
+that cell's own sight.
+
+**The change** (`planetGpuMapDirtyCells`, `web/assets/app.js`):
+
+- Sight repaints a cell only if it carries such an ink
+  (`planetGpuMapSightShows`), without its neighbours. A cliff takes the water
+  it stands in along (its foot is .3 of a cell out).
+- A tile that is found repaints a neighbour only if that one's ink looks across
+  to it (`planetGpuMapFoundShows`).
+- Two old flaws of a pixel or thirty, seen while comparing: a patch asks .35 of
+  a cell round it for ink, not .25, because of that cliff foot; and groups of
+  roads, cliffs and rivers are laid in one fixed order, since a patch met them
+  in another order than a whole face and put the other cliff on top.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, three
+pairs alternating, five seconds after pressing "Watch as":
+
+| | before | after |
+|---|---|---|
+| cells painted a turn, and the time for it | 305, 46 ms | 62, 21 ms |
+| frames a second | 8.8 | 12.2 |
+| turns a second | 8.7 | 10.8 |
+
+After 25 turns and more of moving sight the globe differs from a fresh painting
+as little as before: edges, 2 of 255 on average.
+
+`beta/globe_patches_test.py` holds which cell each ink takes along, and fails
+when an ink that fades is added without telling `planetGpuMapSightShows`.
+
 ## In a zoom the globe only moved when a turn did (2026-12-22)
 
 A frame counter counts refreshes, not pictures. On a slow computer at Max speed
@@ -1443,6 +1513,42 @@ Tried and not kept: keying each walked route's tiles once instead of on
 every frame (`drawPlanetUnitMovementTails`). In the same kind of A/B its
 allocation did not move (19.0 MB against 18.5): what the tails make is the
 geometry of the cells they cross, projected for them on every frame.
+
+## An open log was built again on every turn (2026-12-22)
+
+With AI Strategy or the event log open, a slow computer watched at 9 to 11
+frames a second; with both shut the same page runs at about 38. Each keeps up
+to 240 entries in a window that shows two of them. A turn adds a few, and
+wrote all of them again: 2,000 elements, half of the page, read from text and
+laid out for nothing (65 ms of a 130 ms turn at a quarter of an M5 Max).
+
+**The change:**
+
+- `writeListRows` (`web/assets/app_setup.js`) compares the entries by their
+  markup, which holds their id. What is there stays the same element; new ones
+  go in above, old ones come off the end. An alarm in the event log also plays
+  to its end now instead of starting over with each turn.
+- `reasonRow` writes the markup of a strategy entry out once.
+- Neither log wakes the text fitter (`hudOutsideTheFitter`): none of its rules
+  reaches into them, and it searched the whole side panel each time.
+- AI Strategy does not draw the entries out of sight while the list rests at
+  its top (`content-visibility`). Once it is scrolled, all have their real
+  height, so what is being read holds still. In the event log this gained
+  nothing, so it is not there.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, three
+pairs, old and new alternating, two seconds and a half after opening:
+
+| | before | after |
+|---|---|---|
+| AI Strategy open | 9 frames a second, longest 147 ms, 8.6 turns a second | 25, 72 ms, 13.1 |
+| event log open | 11 frames a second, longest 203 ms, 6.6 turns a second | 33, 70 ms, 13.5 |
+
+The markup after 40 turns is what a full rebuild writes, and a scrolled list
+stands on the same entry at the same pixel as before.
+
+`beta/frame_budget_test.py` (`OpenLogsKeepTheirRows`) runs 300 turns of a log
+and counts what is made.
 
 ## The clock kept the panels from resting (2026-12-08)
 

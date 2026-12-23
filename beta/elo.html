@@ -581,6 +581,14 @@
   .elo-table .elo-fine > summary:hover, .elo-table .elo-fine[open] > summary { color: var(--accent); }
   .elo-table .elo-note { max-width: 860px; margin: 6px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .elo-table .elo-note a { color: var(--accent); }
+  /* How it is counted, a line a thing: it was one paragraph of 352 words. */
+  .elo-table .elo-how { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 5px 16px; max-width: 860px; margin: 8px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.5; }
+  .elo-table .elo-how dt { color: var(--text); font-weight: 600; }
+  .elo-table .elo-how dd { margin: 0; }
+  @media (max-width: 560px) {
+    .elo-table .elo-how { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .elo-table .elo-how dd { margin-bottom: 7px; }
+  }
   /* A card without the room for every column keeps the players' names and
      drops what each plays (its row's title still says), and on a phone the
      names take less of the card, so more of it is figures. */
@@ -822,7 +830,7 @@
          much"). What the figures count is under "How it is counted", closed
          until it is pressed. -->
     <p class="intro">
-      Every Civ AI Agent that can be tested in <cite>Civilization VI</cite>, and the game&#8217;s own AI, on one Elo scale.
+      The CIVVIS strategies that <cite>Civilization VI</cite> can test, and the game&#8217;s own AI, on one Elo scale.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -842,7 +850,7 @@
              the one table from the slot; until the slot is filled it stays
              hidden. -->
         <div class="elo-table" hidden>
-          <p class="elo-sub">CIVVIS AI strategies, the classic Firaxis AI and people on one Elo scale. <span data-elo-by></span> <span class="elo-any">Any column sorts.</span> &#9733; is one step of AI bonuses: none at Prince, &#9733;&#9733;&#9733;&#9733; at Deity.</p>
+          <p class="elo-sub"><span data-elo-by></span> <span class="elo-any">Any column sorts.</span> &#9733; is one step of AI bonuses: none at Prince, &#9733;&#9733;&#9733;&#9733; at Deity.</p>
           <p class="elo-kinds"><span class="elo-kind is-agent">CIVVIS AI</span><span class="elo-kind is-level">Classic Firaxis AI</span><span class="elo-kind is-person">Dev</span></p>
           <label class="elo-pick">Ranked by <select data-elo-pick></select></label>
           <div class="elo-scroll">
@@ -851,7 +859,8 @@
           <p class="elo-note">A player&#8217;s Civilization VI figure differs from <a href="../../home/">Home&#8217;s leaderboard</a>: here it is placed against the strategies&#8217; self-play ratings, there against Lv 4 Prince at 1000.</p>
           <details class="elo-fine">
             <summary>How it is counted</summary>
-            <p class="elo-note"><span data-elo-note></span> <a href="https://civvis.ai/github/blob/main/docs/ELO.md" target="_blank" rel="noreferrer">How the Elo works</a></p>
+            <dl class="elo-how" data-elo-note></dl>
+            <p class="elo-note"><a href="https://civvis.ai/github/blob/main/docs/ELO.md" target="_blank" rel="noreferrer">How the Elo works</a></p>
           </details>
         </div>
         <!-- elo-table: end -->
@@ -1098,7 +1107,7 @@
         const width = Math.max(280, plot.clientWidth);
         const narrow = width < 560;
         const height = narrow ? 300 : 380;
-        const m = { top: 10, right: narrow ? 92 : 150, bottom: 28, left: 44 };
+        const m = { top: 24, right: narrow ? 100 : 150, bottom: 28, left: 44 };
         const w = width - m.left - m.right, h = height - m.top - m.bottom;
         const x = (t) => m.left + (t1 === t0 ? w / 2 : (t - t0) / (t1 - t0) * w);
         const y = (v) => m.top + (hi - v) / (hi - lo) * h;
@@ -1132,7 +1141,8 @@
             root.append(tick);
           }
         }
-        const title = svg("text", { class: "elo-axis-title", x: m.left, y: m.top - 2 > 8 ? m.top - 2 : 9 });
+        // Over the numbers, clear of the topmost line.
+        const title = svg("text", { class: "elo-axis-title", x: m.left - 6, y: 9, "text-anchor": "end" });
         title.textContent = "Elo";
         root.append(title);
         // Lines: an agent's as steps (a rating holds until the next fit),
@@ -1485,6 +1495,7 @@
     const rated = (r) => Object.keys(r.at.control).length + Object.keys(r.at.self).length > 0;
     if (![...entries.values()].some(rated)) return;
     // The colours of the kinds with a row, and no other.
+    const people = [...entries.values()].some((r) => r.kind === "person");
     for (const kind of ["agent", "level", "person"]) {
       table.querySelector(".elo-kind.is-" + kind).hidden = ![...entries.values()].some((r) => r.kind === kind);
     }
@@ -1557,9 +1568,10 @@
       : "CIVVIS self-play" + (/^continents6_(science|culture|religion|diplomacy|domination|score)$/.test(column[0]) ? ", that victory alone"
         : CONTROL_SAYS[column[0]] ? ", " + CONTROL_SAYS[column[0]] : ""))
       + ". Sort the table by this column";
+    const UNAIDED = people ? "The CIVVIS AI and people play with none." : "The CIVVIS AI plays with none.";
     const top = el("tr"), groups = el("tr"), names = el("tr");
     for (const [cls, text, title] of [["is-n", "", ""], ["is-ident", "Player", ""],
-      ["is-cheat", "Scale of Cheating", "A star for each step of the bonuses Civilization VI hands its own AI over Prince: none at Prince, " + stars(4) + " at Deity. " + stars(5) + " and " + stars(6) + " are Lv 9 and Lv 10, one and two steps past Deity. The CIVVIS AI and people play with none."]]) {
+      ["is-cheat", "Scale of Cheating", "A star for each step of the bonuses Civilization VI hands its own AI over Prince: none at Prince, " + stars(4) + " at Deity. " + stars(5) + " and " + stars(6) + " are Lv 9 and Lv 10, one and two steps past Deity. " + UNAIDED]]) {
       const cell = el("th", cls, text);
       cell.scope = "col";
       cell.rowSpan = 3;
@@ -1610,7 +1622,7 @@
     // What the ranking is by, in words: the one it opens on is by two columns.
     const ranking = (sort) => {
       const [side, key] = sort.split(":");
-      return sort === OPEN ? "Ranked by " + columnName(SELF[0]) + ": CIVVIS AI by self-play, the Firaxis AI and people by Civilization VI."
+      return sort === OPEN ? "Ranked by " + columnName(SELF[0]) + ": CIVVIS AI by self-play, the Firaxis AI" + (people ? " and people" : "") + " by Civilization VI."
         : "Ranked by " + columnName(columnsOf[side].find((column) => column[0] === key)) + (side === "self" ? " in CIVVIS self-play." : " in Civilization VI.");
     };
     const cells = (row, r, side, sort) => {
@@ -1707,45 +1719,47 @@
     // The card is hidden until it is filled, and has no width to measure
     // then: the observer answers when it is shown and whenever it is resized.
     new ResizeObserver(edges).observe(pane);
-    // How each column was measured.
-    const fitted = SELF.map(([key, head, game]) => {
+    // How each column was measured, a line a thing. The games counted, a game
+    // a column: "40 Diplo off, 30 Diplo on and 12 …", after the board's name.
+    const listed = (items) => (items.length > 1 ? items.slice(0, -1).join(", ") + " and " + items[items.length - 1] : items.join(""));
+    const short = (game) => game.replace(" Online", "");
+    const byBoard = (columns, said) => [...new Set(columns.map((column) => column[2]))].map((game) => {
+      const heads = columns.filter((column) => column[2] === game).map(said).filter(Boolean);
+      return heads.length ? short(game) + " " + listed(heads) : null;
+    }).filter(Boolean).join("; ");
+    const fitted = byBoard(SELF, ([key, head]) => {
       const s = selfView(key) && selfView(key).strategies;
-      return s && s.tables ? game + " " + head + " " + count(s.tables) : null;
-    }).filter(Boolean);
-    const waiting = SELF.filter(([key]) => !selfView(key)).map(([, head, game]) => game + " " + head);
+      return s && s.tables ? count(s.tables) + " " + head : null;
+    });
+    const waiting = byBoard(SELF, ([key, head]) => (selfView(key) ? null : head));
     const standing = CONTROL.filter(([key]) => controlStandsIn(key)).map(([, head]) => head);
     const benchmark = CONTROL.map(([key]) => benchmarkOf(key)).filter(Boolean);
     const newest = benchmark.map((f) => f.to).filter(Boolean).sort().pop();
-    // The games counted, a game a column: "40 Diplo off, 30 Diplo on and 12 …".
-    const listed = (items) => (items.length > 1 ? items.slice(0, -1).join(", ") + " and " + items[items.length - 1] : items.join(""));
-    const boards = [...new Set(CONTROL.map((column) => column[2]))];
     const apart = CONTROL.filter(([key]) => benchmarkOf(key) && fitOf(key));
-    const seated = [...new Set(CONTROL.flatMap(([key]) => seatsOf(key).map((a) => a.name)))];
+    const seated = CONTROL.some(([key]) => seatsOf(key).length);
     const met = CONTROL.flatMap(([key]) => (controlView(key) && Array.isArray(controlView(key).people) ? controlView(key).people : []))
       .reduce((n, p) => n + (p.games || 0), 0);
     // The roster's strategies the record lists nowhere: the simulator's own.
     const unlisted = (Array.isArray(data.unlisted) ? data.unlisted : []).filter((name) => typeof name === "string" && name);
-    table.querySelector("[data-elo-note]").textContent =
-      (fitted.length ? "CIVVIS self-play, simulator tables of 250 turns, Online, at each setup: " + fitted.join(", ") + "." : "")
-      + (waiting.length ? " Not yet rated: " + waiting.join(", ") + "." : "")
-      + " A victory alone that nobody reaches by the turn limit is settled on score."
-      + " A level’s self-play figure is the simulator’s stand-in for it, our agent with that level’s handicap; at Prince it is the scale’s anchor, 1000."
-      + (benchmark.length ? " The classic Firaxis AI in Civilization VI: benchmark games of the last " + benchmark[0].days + " days"
-        + (newest ? " through " + day(newest) : "") + ", each game in the column of its own category, " + boards.map((game) => {
-          const heads = CONTROL.filter(([key, , at]) => at === game && benchmarkOf(key)).map(([key, head]) => count(benchmarkOf(key).games) + " " + head);
-          return heads.length ? game + " " + listed(heads) : null;
-        }).filter(Boolean).join("; ") + "." : "")
-      + (apart.length ? " " + listed(apart.map(([key, head, game]) => game + " " + head + " (" + CONTROL_SAYS[key] + ")")) + " "
-        + (apart.length === 1 ? "has no self-play setup of its own: our seat is read there at its " : "have no self-play setup of their own: our seat is read there at its ")
-        + listed(apart.map(([key]) => fitOf(key)[2] + " " + fitOf(key)[1])) + (apart.length === 1 ? " figure." : " figures.") : "")
-      + (seated.length ? " A CIVVIS AI in Civilization VI (" + seated.join(", ") + "): the same games, those its victory lane played, each against the classic Firaxis AI at the level’s figure in that column, five of it at six players and one in a duel."
-        + " The levels were placed by reading each lane at its self-play figure, so what these measure is how the strategies stand to one another in Civilization VI." : "")
-      + (standing.length ? " " + standing.join(" and ") + " in Civilization VI " + (standing.length === 1 ? "is" : "are") + " read against the four-player fit until the six-player one is published." : "")
-      + (met ? " People: " + count(met) + (met === 1 ? " hot seat game" : " hot seat games") + " against the agents in Civilization VI itself, each agent at its Elo when the game began." : "")
-      + " A CIVVIS AI strategy is listed when a seat in Civilization VI can play it, so the Firaxis AI can test it"
-      + (unlisted.length ? "; " + listed(unlisted) + (unlisted.length === 1 ? " plays in the simulator alone and is left out." : " play in the simulator alone and are left out.") : ".")
-      + " A star on the Scale of Cheating is a step of the bonuses Civilization VI hands its own AI over Prince; the CIVVIS AI and people play with none."
-      + " ± is the 95% margin of error, white where it is over " + UNSURE + ", a figure still uncertain.";
+    const how = table.querySelector("[data-elo-note]");
+    for (const [term, said] of [
+      ["CIVVIS self-play", "Simulator games of 250 turns at Online speed" + (fitted ? ": " + fitted : "") + "."
+        + (waiting ? " Not yet rated: " + waiting + "." : "")],
+      ["One victory alone", "Settled on score when nobody reaches it by the turn limit."],
+      ["A level in self-play", "A stand-in: our agent with that level’s bonuses. Prince is the scale’s anchor, 1000."],
+      benchmark.length && ["Firaxis AI in Civilization VI", "Benchmark games of the last " + benchmark[0].days + " days" + (newest ? " through " + day(newest) : "")
+        + ", each in the column of its own category: " + byBoard(CONTROL, ([key, head]) => (benchmarkOf(key) ? count(benchmarkOf(key).games) + " " + head : null)) + "."],
+      seated && ["CIVVIS AI in Civilization VI", "The same games, each strategy’s own: one seat against five Firaxis AI, or one in a duel."
+        + " The levels were placed from the strategies’ self-play figures, so these compare the strategies with one another."],
+      apart.length && ["No self-play of its own", apart.map(([key, head, game]) => short(game) + " " + head + " (" + CONTROL_SAYS[key] + ") is read at our seat’s "
+        + short(fitOf(key)[2]) + " " + fitOf(key)[1] + " figure.").join(" ")],
+      standing.length && ["Six players", standing.join(" and ") + " in Civilization VI " + (standing.length === 1 ? "is" : "are") + " read against the four-player fit until the six-player one is published."],
+      met && ["People", count(met) + (met === 1 ? " hot seat game" : " hot seat games") + " against the agents in Civilization VI itself, each agent at its Elo when the game began."],
+      ["Strategies listed", "Those a seat in Civilization VI can play, so the Firaxis AI can test them."
+        + (unlisted.length ? " Left out: " + listed(unlisted) + ", in the simulator alone." : "")],
+      ["Scale of Cheating", "A star is one step of the bonuses Civilization VI gives its own AI over Prince. " + UNAIDED],
+      ["±", "The 95% margin of error, white where it is over " + UNSURE + ": a figure still uncertain."],
+    ].filter(Boolean)) how.append(el("dt", "", term), el("dd", "", said));
     table.hidden = false;
     const card = table.closest("section");
     if (card) card.hidden = false;
