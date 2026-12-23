@@ -3408,6 +3408,8 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "military",
         "at_war",
         "can_send_envoy",
+        "can_levy",
+        "levy_cost",
         "suzerain",
         "envoys",
         "most_envoys",
@@ -7907,6 +7909,19 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
                 permissions.insert((0, owner), (ctx.game.turn, allowed));
             }
         }
+    }
+    let quotes = Arc::make_mut(&mut Arc::make_mut(&mut ctx.game.host).host_levy_quotes);
+    quotes.retain(|(actor, _), _| *actor != 0);
+    for &(minor, owner) in ctx.minor_assignments {
+        let quote = match minor.can_levy {
+            Some(false) => None,
+            Some(true) => match minor.levy_cost {
+                Some(cost) if cost.is_finite() && cost >= 0.0 => Some(cost),
+                _ => continue,
+            },
+            None => continue,
+        };
+        quotes.insert((0, owner), (ctx.game.turn, quote));
     }
 }
 
