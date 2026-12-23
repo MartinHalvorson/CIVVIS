@@ -165,6 +165,7 @@ local function active(id, threshold)
     if not choice then return false end
     local yes = key == choice.support or (choice.support ~= "GUARD" and key == choice.job)
         or (key == "SETTLE" and choice.settling) or (key == "OPPOSE" and choice.opposes) or key == "WORKS"
+        or (key == "WARY" and choice.wary) or (key == "BAN" and choice.bans)
     if yes then answered = Game.GetCurrentGameTurn() end
     return yes
 end
@@ -186,6 +187,8 @@ if civvisGame then
         if not ok then print("CIVVIS AI fix could not direct research", id, tostring(why)) end
         local okC, whyC = pcall(directCivics, Players[id], choice, getSettings().enabled)
         if not okC then print("CIVVIS AI fix could not direct civics", id, tostring(whyC)) end
+        local okW, whyW = pcall(joinWar, Players[id], choice)
+        if not okW then print("CIVVIS AI fix could not go to war", id, tostring(whyW)) end
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.

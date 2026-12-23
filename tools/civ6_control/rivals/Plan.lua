@@ -242,6 +242,41 @@ local function opposes(s, lane)
     return leader > s.dvp and leader >= (lane == "swing" and s.goal - 6 or 0.4 * s.goal)
 end
 
+-- Who is about to win, if it is somebody else. In twenty watched games a seat on
+-- its way to a win was the friend or ally of half its rivals from turn 80 to the
+-- end and at war with one in twenty-five. The first answer is early enough to
+-- stop being friends: a friendship lasts 30 turns, and a friend cannot be
+-- attacked. The second is whether it is time to fight.
+local function leader(s)
+    if s.enabled.moonshot and s.launchedId then return s.launchedId, true end
+    local near
+    if s.enabled.holy and s.faithId then
+        if 2 * s.faithWon >= s.majors then return s.faithId, true end
+        if 3 * s.faithWon >= s.majors then near = s.faithId end
+    end
+    if s.enabled.swing and s.voteId and s.rivalDvp > s.dvp then
+        if s.rivalDvp >= 0.7 * s.goal then return s.voteId, true end
+        if s.rivalDvp >= 0.4 * s.goal then near = near or s.voteId end
+    end
+    if s.enabled.tourist and s.tourId then
+        if s.rivalTour >= 0.9 then return s.tourId, true end
+        near = near or s.tourId
+    end
+    return near, false
+end
+
+-- One rival alone would only hand over its cities. Half the leader's strength,
+-- and one and a half times it together with everyone else met, who are asked the
+-- same question. Nobody opens a second war, or one while its own ship is flying.
+local function attacks(s, target, support)
+    if s.launched or s.atWar or s.bankrupt or support == "GUARD" or s.cities < 3 then return false end
+    local theirs, all = s.rivals[target] or 0, s.strength
+    for id, strength in pairs(s.rivals) do
+        if id ~= target then all = all + strength end
+    end
+    return theirs > 0 and 2 * s.strength >= theirs and 2 * all >= 3 * theirs
+end
+
 local function plan(s, old)
     local lane, opening = choose(s, old)
     local job = objective(s, lane)
@@ -269,7 +304,10 @@ local function plan(s, old)
     -- the second party waits for the second citizen and gets the first Settler.
     local settling = support ~= "GUARD" and canTravel(s) and (s.walkers > 0 or s.queuedSettler
         or ((s.cities > 1 or s.canSettle) and wantsCity(s, lane)))
+    local rival, now = leader(s)
     return {
+        wary = rival ~= nil, attacks = now and attacks(s, rival, support) and rival or nil,
+        bans = s.enabled.holy and s.faithId ~= nil and 3 * s.faithWon >= s.majors,
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
         settling = settling, opposes = opposes(s, lane),
         since = lane == old.lane and old.since or s.age,

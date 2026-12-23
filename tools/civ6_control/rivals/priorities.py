@@ -234,6 +234,17 @@ PRIORITIES = {
     # option that takes points away). The game picks the target, the leader.
     # Votes cost favor: DENY_VOTE saves it too, but gives way to other alarms.
     "OPPOSE": {"Resolutions": {"DIPLOVICTORY": False}, "PseudoYields": {"DIPLOMATIC_FAVOR": 50}},
+    # Somebody else is on the way to a win: no new friendship or alliance, which
+    # would keep everybody from attacking. Firaxis' own leaders carry lists like it.
+    "WARY": {
+        "DiplomaticActions": dict.fromkeys(
+            ("DECLARE_FRIENDSHIP", "ALLIANCE", "RENEW_ALLIANCE", "ALLIANCE_RESEARCH", "ALLIANCE_MILITARY",
+             "ALLIANCE_ECONOMIC", "ALLIANCE_CULTURAL", "ALLIANCE_RELIGIOUS"), False),
+    },
+    # Asked about religion, every rival voted 10 more religious strength for a
+    # religion of its choice, and the leader's got it six times in ten. The other
+    # option lets everybody condemn the units of one religion, without a war.
+    "BAN": {"Resolutions": {"WORLD_RELIGION": False}},
 }
 
 PREFIXES = {
@@ -241,6 +252,7 @@ PREFIXES = {
     "Units": "UNIT_", "Buildings": "BUILDING_", "Districts": "DISTRICT_", "Technologies": "TECH_",
     "Civics": "CIVIC_", "Projects": "PROJECT_", "AiOperationTypes": "",
     "SettlementPreferences": "SETTLEMENT_", "Resolutions": "WC_RES_", "TriggeredTrees": "TRIGGER_",
+    "DiplomaticActions": "DIPLOACTION_",
 }
 
 

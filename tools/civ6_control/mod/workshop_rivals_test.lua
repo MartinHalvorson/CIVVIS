@@ -919,6 +919,81 @@ local function checkVotes()
 end
 checkVotes()
 
+-- Everybody turns on whoever is about to win: no new friendship from a third of
+-- the civilizations won over, war from half, by a seat that can carry it.
+local function checkRunaway()
+    local row=world("moonshot")
+    row.env.WarTypes={SURPRISE_WAR=7}
+    row.info.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION={Index=10}
+    local declared,allowed,asked={},"SURPRISE_WAR",0
+    row.env.ExposedMembers.CivvisRivalsWars=function(id,target)
+        assert(id==1)
+        asked=asked+1
+        return allowed
+    end
+    function row.p:DeclareWarOn(target,kind) declared[#declared+1]=target..":"..kind self.atWar[target]=true end
+    for _=1,3 do row:addCity() end
+    for id=2,5 do row.p.met[id]=true end
+    row.faiths={{Religion=1,Founder=2}}
+    row.p.stats.GetMilitaryStrength=constant(60)
+    local function follow(faith,...)
+        for id=1,5 do row.players[id].GetReligion=nil end
+        for _,id in ipairs({...}) do
+            row.players[id].GetReligion=constant({GetReligionInMajorityOfCities=constant(faith)})
+        end
+        row:next()
+        return row:active(1,"WARY"),row:active(1,"BAN"),#declared
+    end
+    for id=2,5 do row.players[id].stats.GetMilitaryStrength=constant(100) end
+    local wary,bans,wars=follow(1,2)
+    assert(not wary and not bans and wars==0,"a religion at home only threatens nobody")
+    wary,bans,wars=follow(1,2,3)
+    assert(wary and bans and wars==0,"two of six: no friendship, a vote against, no war yet")
+    allowed=nil
+    wary,bans,wars=follow(1,2,3,4)
+    assert(wary and bans and wars==0 and asked==1,"three of six, but the game allows no war on a friend")
+    allowed="SURPRISE_WAR"
+    row.p.stats.GetMilitaryStrength=constant(49)
+    assert(select(3,follow(1,2,3,4))==0 and asked==1,"not with less than half its strength")
+    row.p.stats.GetMilitaryStrength=constant(60)
+    row.p.atWar[5]=true
+    assert(select(3,follow(1,2,3,4))==0 and asked==1,"nor beside another war")
+    row.p.atWar[5],row.turn=nil,row.turn+10 -- the alarm of that war runs out
+    -- Losing its own cities to it counts like anybody else's.
+    assert(select(3,follow(1,1,3))==1 and declared[1]=="2:7","three of six, its founder counted: war on the founder")
+    assert(select(3,follow(1,1,3))==1,"one declaration is enough")
+    row.p.atWar={}
+    row.off.VICTORY_RELIGIOUS=true
+    row:load()
+    wary,bans=follow(1,2,3,4)
+    assert(not wary and not bans and #declared==1,"no threat with religious victories off")
+    -- The other races, from the plan's own fields.
+    local s={mode="moonshot",enabled={moonshot=true,swing=true,tourist=true},duel=false,seat=1,seed=0,seats=5,age=150,
+        era=4,goal=20,sites=0,theaters=0,tourism=0,culture=10,science=10,campuses=1,spaceports=0,dvp=6,favor=0,
+        troops=9,cities=4,walkers=0,coast=0,navy=0,tradeGap=0,canSettle=false,nearby=0,enemyNear=0,frontier=false,
+        temples=0,spies=0,strength=100,rivals={[2]=100,[3]=100},rivalDvp=8,voteId=3}
+    local old={lane="moonshot",opening="moonshot",since=0}
+    local p=h.plan(s,old)
+    assert(p.wary and not p.attacks,"eight points: no friends")
+    s.rivalDvp=14
+    assert(h.plan(s,old).attacks==3,"fourteen: war")
+    s.dvp=15
+    assert(not h.plan(s,old).wary,"not against somebody it is ahead of")
+    s.dvp,s.rivalDvp=6,0
+    s.launchedId=2
+    assert(h.plan(s,old).attacks==2,"a ship on its way")
+    s.launched=true
+    assert(h.plan(s,old).wary and not h.plan(s,old).attacks,"unless its own is flying")
+    s.launched,s.launchedId=nil,nil
+    s.tourId,s.rivalTour=3,0.75
+    assert(h.plan(s,old).wary and not h.plan(s,old).attacks)
+    s.rivalTour=0.95
+    assert(h.plan(s,old).attacks==3)
+    s.rivals[3]=190
+    assert(not h.plan(s,old).attacks,"all of them together are not strong enough")
+end
+checkRunaway()
+
 -- What makes room for a city runs beside the plan and its response, for as long
 -- as a Settler is owed a site. Asking for the next one does not.
 local function checkSettling()

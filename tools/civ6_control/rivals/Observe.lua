@@ -307,6 +307,7 @@ local function rival(s, diplo, military, other)
     local stats = read(other, "GetStats")
     local strength = read(stats, "GetMilitaryStrength", 0)
     local atWar = diplo:IsAtWarWith(id)
+    s.rivals[id] = strength
     if atWar then
         s.atWar = true
         if strength > military * 1.2 then s.outmatched = true end
@@ -317,9 +318,28 @@ local function rival(s, diplo, military, other)
     local expedition = GameInfo.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION
     if moon and read(stats, "GetNumProjectsAdvanced", 0, moon.Index) > 0 then s.rivalSpace = true end
     if expedition and read(stats, "GetNumProjectsAdvanced", 0, expedition.Index) > 0 then
-        s.rivalLaunched, s.rivalSpace = true, true
+        s.rivalLaunched, s.rivalSpace, s.launchedId = true, true, id
     end
-    s.rivalDvp = math.max(s.rivalDvp or 0, read(stats, "GetDiplomaticVictoryPoints", 0))
+    local points = read(stats, "GetDiplomaticVictoryPoints", 0)
+    if points > (s.rivalDvp or -1) then s.rivalDvp, s.voteId = points, id end
+end
+
+-- A religion wins when it leads in every major civilization. The game's own
+-- ranking shows which one leads in each civilization met (WorldRankings.lua:2049).
+-- How many has the rival religion that is furthest won over, its founder included?
+local function faithRace(s, faithOf)
+    if not Game.IsVictoryEnabled(victories.holy) then return end
+    s.majors = #PlayerManager.GetAliveMajors()
+    for _, row in ipairs(Game.GetReligion():GetReligions() or {}) do
+        local info = GameInfo.Religions[row.Religion]
+        if info and not info.Pantheon and s.rivals[row.Founder] then
+            local won = 1
+            for id, faith in pairs(faithOf) do
+                if id ~= row.Founder and faith == row.Religion then won = won + 1 end
+            end
+            if won > math.max(1, s.faithWon or 0) then s.faithId, s.faithWon = row.Founder, won end
+        end
+    end
 end
 
 -- WorldRankings.lua compares a player's visitors with the highest domestic
@@ -334,8 +354,8 @@ local function cultureRace(s, teams)
     for i = 2, #teams do
         local team = teams[i]
         local target = (team.home == leader and second or leader) + 1
-        if target >= 10 and team.visitors >= 0.70 * target then
-            s.rivalTour = math.max(s.rivalTour or 0, team.visitors / target)
+        if target >= 10 and team.visitors >= 0.70 * target and team.visitors / target > (s.rivalTour or 0) then
+            s.rivalTour, s.tourId = team.visitors / target, team.id
         end
     end
 end
@@ -346,6 +366,9 @@ local function standings(s, player, teamFaiths)
     local diplo = player:GetDiplomacy()
     local military = read(read(player, "GetStats"), "GetMilitaryStrength", 0)
     local own = {home = read(player:GetCulture(), "GetStaycationers", 0)}
+    local function faith(who) return read(read(who, "GetReligion"), "GetReligionInMajorityOfCities", -1) end
+    local faithOf = {[player:GetID()] = faith(player)}
+    s.strength, s.rivals = military, {}
     local teams, byID = {own}, {[side(player)] = own}
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         local id = other:GetID()
@@ -356,11 +379,13 @@ local function standings(s, player, teamFaiths)
                 team = {home = 0, visitors = 0}
                 teams[#teams+1], byID[key] = team, team
             end
+            faithOf[id] = faith(other)
             local culture = other:GetCulture()
             team.home = math.max(team.home, read(culture, "GetStaycationers", 0))
             if team ~= own then
                 rival(s, diplo, military, other)
-                team.visitors = math.max(team.visitors, read(culture, "GetTouristsTo", 0))
+                local visitors = read(culture, "GetTouristsTo", 0)
+                if not team.id or visitors > team.visitors then team.visitors, team.id = visitors, id end
             elseif teamFaiths then
                 local faith = read(read(other, "GetReligion"), "GetReligionTypeCreated", -1)
                 if faith >= 0 then teamFaiths[faith] = true end
@@ -368,6 +393,7 @@ local function standings(s, player, teamFaiths)
         end
     end
     cultureRace(s, teams)
+    faithRace(s, faithOf)
 end
 
 local function spaceRace(s, player, stats)

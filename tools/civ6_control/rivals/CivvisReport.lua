@@ -5,6 +5,7 @@ if not civvisGame then
         ExposedMembers.CivvisRivalsObserve = nil
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsBeyondCivics = nil
+        ExposedMembers.CivvisRivalsWars = nil
     end
     return
 end
@@ -69,7 +70,19 @@ local function beyondCivics(id)
     end
     return list
 end
+-- The war one rival may declare on another player now, by the check behind the
+-- buttons of the diplomacy screen (DiplomacyStatementSupport.lua:167). The ones
+-- that cost least in the eyes of the world come first.
+local function wars(id, target)
+    local diplo = Players[id]:GetDiplomacy()
+    for _, kind in ipairs({"GOLDEN_AGE_WAR", "HOLY_WAR", "WAR_OF_RETRIBUTION", "IDEOLOGICAL_WAR", "TERRITORIAL_WAR",
+        "FORMAL_WAR", "SURPRISE_WAR"}) do
+        local ok, can = pcall(diplo.IsDiplomaticActionValid, diplo, "DIPLOACTION_DECLARE_" .. kind, target, true)
+        if ok and can == true then return kind end
+    end
+end
 if ExposedMembers then
+    ExposedMembers.CivvisRivalsWars = wars
     ExposedMembers.CivvisRivalsObserve = observe
     ExposedMembers.CivvisRivalsBeyond = beyond
     ExposedMembers.CivvisRivalsBeyondCivics = beyondCivics
