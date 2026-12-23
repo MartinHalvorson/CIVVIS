@@ -27194,6 +27194,7 @@ function drawPlanetMini() {
   const bgKey = canCacheBg
     ? `${projection.kind}|${projection.width}|${projection.height}|${DPR}|${spectator ? 1 : 0}|${index.colorSerial || 0}|${bOut[0].toFixed(5)},${bOut[1].toFixed(5)},${bOut[2].toFixed(5)}|${bRight[0].toFixed(5)},${bRight[1].toFixed(5)},${bRight[2].toFixed(5)}`
     : "";
+  const landmarks = () => drawPlanetMiniNaturalWonderPerimeters(index.entries, projection);
   const looked = canCacheBg && typeof planetSoftMini === "function" ? planetSoftMini(projection, index, spectator) : null;
   const bgHit = Boolean(looked) || canCacheBg && PLANET_MINI_BG?.index === index && PLANET_MINI_BG.key === bgKey;
   if (!bgHit) {
@@ -27253,13 +27254,13 @@ function drawPlanetMini() {
           mx2.fill(); mx2.stroke();
         }
       }
-      drawPlanetMiniNaturalWonderPerimeters(index.entries, projection);
+      landmarks();
       mx2.restore();
     } finally { mx2 = mainMx; }
     if (canCacheBg) { PLANET_MINI_BG.index = index; PLANET_MINI_BG.key = bgKey; }
   }
   mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (looked) { mx2.putImageData(looked, 0, 0); drawPlanetMiniNaturalWonderPerimeters(index.entries, projection); }
+  if (looked) { mx2.putImageData(looked, 0, 0); landmarks(); }
   else if (canCacheBg) mx2.drawImage(PLANET_MINI_BG.canvas, 0, 0, projection.width, projection.height);
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
