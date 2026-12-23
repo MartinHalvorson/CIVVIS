@@ -98,6 +98,7 @@ class AdditionsTest(unittest.TestCase):
         added, notes = lane_force.additions(["a", "b", "c"], [], ["b"], screen_gene="c")
         self.assertEqual(added, ["a"])
         self.assertEqual(notes, ["b: the run's --without names it", "c: it is this run's screen gene"])
+        self.assertEqual(lane_force.additions(["a", "b", "c"], [], [], screen_gene="c,a")[0], ["b"])
 
     def test_science_embassy_extends_the_legacy_host_arm(self):
         base = "embassy-finds-the-capital"

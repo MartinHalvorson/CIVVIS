@@ -154,6 +154,15 @@ in 49 of 50 cases and at the accelerated rate immediately in none. All
 who launched later within 25 turns started at four or more.
 These checks use public standings, which can still change before resolution.
 
+**International Space Station and project production.** Gold and Silver
+earn +40% towards Space Race projects. Bronze earns +20%. The two
+`ISS_*_TIER_SPACE_RACE_PRODUCTION` rewards apply to the four launches and
+both lasers. Train Astronauts earns points but has no Space Race flag.
+The bonus adds to other production modifiers in every city. It is
+separate from the first-place flight reward. For repeated awards the
+model retains the strongest bonus. The 16 recipients in the additional
+sample on ledger `1ea1114e` each received the award once.
+
 ⚠ **The Nobel prizes need Sweden.** `NOBEL_PRIZE_TARGET_REQUIREMENTS` tests
 `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT` for
 `TRAIT_CIVILIZATION_NOBEL_PRIZE`, and `CivilizationTraits` gives that trait to
@@ -228,7 +237,7 @@ awards are Gold, Silver, Bronze, Bronze and two places without a prize.
 
 `EmergencyRewards` and `ModifierArguments` supply the amounts. Gold earns
 the first-place points and the top-tier Favor. Silver earns the top-tier
-Favor alone. Bronze earns the bottom-tier Favor.
+Favor. Bronze earns the bottom-tier Favor.
 
 | Competition | Gold points | Gold or Silver Favor | Bronze Favor |
 |---|---:|---:|---:|
@@ -252,6 +261,25 @@ winner matched 1,453 and 1,363 respectively. I also compared public point
 totals for tied rivals. In 38 of 44 resolutions with at least two visible
 co-leaders, at least two received exactly the first-place point increment.
 Other income, resolutions and intervening turns can affect those balances.
+
+### World Games Tourism
+
+Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver
+earn 2 per Stadium and Aquatics Center. Bronze earns 1 per venue. The
+five World Games district modifiers in `EmergencyRewards` check the
+district type and, for a venue, the building in that city. The award
+follows the player's completed districts, including replacements, before
+empire percentages apply. A live host supplies its own Tourism total.
+
+At ledger `7d682d80dcabce28d395ad43c11832cada64c123`, a separate sample
+after 200 development games included 43 first-place transitions with
+eligible holdings and stable counts of cities, relevant districts and
+venues, Wonders, Great Works and known empire multipliers. The predicted
+change matched 35 times. Mean absolute error was 1.21 Tourism, compared
+with 9.63 for zero change. Other sources can change on the same turn.
+Only one qualifying lower-tier result had a venue. The venue rates come
+from the database. For repeated medals the simulation keeps the strongest
+award. These observations do not establish whether repeated prizes stack.
 
 ### Regular ballots in tournament games
 
@@ -3384,9 +3412,13 @@ alive major. Who reads it: `Game::city_state_quest` →
 `advanced/city_state_quests.rs`; `Game::envoys_at` / `suzerain_of` → the
 envoy chooser's `need` (one short of a suzerainty is now one, not "three"),
 `envoy_type_yields_for_count`, the city-state border gate, the levy gate.
-`levy_cost` / `can_levy` were not added: the mod's own levy actuator already
-asks `CanLevyMilitary` / `GetLevyMilitaryCost` on the Lua side, and the
-board's `LevyMilitary` needs a suzerainty it now counts correctly.
+`levy_cost` / `can_levy` were left out then and are exported since 2026-12-22:
+the mod's levy actuator asks `CanLevyMilitary` / `GetLevyMilitaryCost` too late
+for the plan, which had already set the Gold aside (52 refused levies beside 63
+bought in 72 games) and priced only the units in sight (4 of the 63 cost 82% to
+100% of the treasury, against a planned share of at most 80%). The engine now
+also keeps the host's rule: one levy of a city-state's army at a time, for its
+full term, even when the hired units have died (`Player::levy_contract`).
 
 **Plot appeal, National Parks and sight (item 10).** Per plot, after `cl`:
 `ap = plot:GetAppeal()` (`Base/Assets/UI/ToolTips/PlotToolTip.lua:641`),

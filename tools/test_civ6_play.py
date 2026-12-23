@@ -4254,12 +4254,21 @@ class TheSummaryNamesTheObjective(unittest.TestCase):
         """`withheld`/`forced` say which words reached the decider; they cannot
         say that an unarmed run was the default arm of a screened gene. The
         climb passes `--screen-gene`/`--screen-arm` beside the arm's word and
-        the summary keeps both, plus the PLAYED treatment lists lifted from the
-        decider's genome line (docs/LIVE_SCREEN.md)."""
+        the summary keeps both (`screen_arms` for every rule dealt), plus the
+        PLAYED treatment lists lifted from the decider's genome line
+        (docs/LIVE_SCREEN.md)."""
         source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('"screen_gene": args.screen_gene if args.civvis_decides else None', source)
-        self.assertIn('"screen_arm": args.screen_arm if args.civvis_decides else None', source)
-        self.assertIn('ap.add_argument("--screen-arm", default=None, choices=("on", "off")', source)
+        self.assertEqual(source.count("**screen_record(args),"), 2, "the diagnostic summary and the played one")
+        args = civ6_play.build_parser().parse_args(
+            ["--civvis-decides", "--screen-gene", "a-rule,b-rule", "--screen-arm", "off,on",
+             "--screen-idle", "c-rule=it is on this host's force list, so = every game"])
+        self.assertEqual(civ6_play.screen_record(args), {
+            "screen_gene": "a-rule", "screen_arm": "off", "screen_arms": {"a-rule": "off", "b-rule": "on"},
+            "screen_idle": {"c-rule": "it is on this host's force list, so = every game"}})
+        args.civvis_decides = False
+        self.assertEqual(set(civ6_play.screen_record(args).values()), {None})
+        plain = civ6_play.build_parser().parse_args(["--civvis-decides"])
+        self.assertEqual(set(civ6_play.screen_record(plain).values()), {None})
         self.assertIn('summary["genome_treatments"] = {', source)
         for key in ("treatments", "production_on", "ledger_withheld", "forced"):
             self.assertIn(f'"{key}"', source[source.index('summary["genome_treatments"]'):
