@@ -42,6 +42,8 @@
 
 use super::*;
 
+mod home_guard;
+
 /// At or below this a single even Apostle's blow can kill at the top of the
 /// roll (mean about 45, roll up to 1.25, host edge on top).
 pub(super) const RETREAT_FLOOR: i32 = 60;
@@ -591,6 +593,9 @@ impl AdvancedAi {
                         prey);
                 }
                 return Some(fought);
+            }
+            if home_only && self.home_guard_covers(g, pid, uid, prey) {
+                return None;
             }
             think!(self.journal(), Faith, Detail,
                 "Apostle {} hunts a rival religious unit", uid;
