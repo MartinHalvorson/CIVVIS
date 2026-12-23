@@ -80,6 +80,14 @@ planetGpuOverlayPause(true); drawStrategicUnitHealth(10, 10, 8, 60, 0); console.
         self.assertEqual(node(on + steps.replace("LEAN", "true")), [*bars, "page 9.5", "page 12", "flat", "flat"])
         self.assertEqual(node(STATE.replace("ON", "false") + steps.replace("LEAN", "false")), ["page 8", "page 8", "page 8", "page 9.5", "page 12", "page 8"])
 
+    def test_a_sheet_is_held_from_its_first_stamp_to_the_end_of_the_frame(self):
+        steps = function("app_setup.js", "planetGpuOverlayHolds") + """
+const flags = {}, badges = {}, planetGpuOverlayState = {active: true, unitSheet: null, citySheet: null, unit: {count: 0}, city: {count: 0}}, s = planetGpuOverlayState, out = [];
+const ask = () => out.push([planetGpuOverlayHolds(flags), planetGpuOverlayHolds(badges)]);
+ask(); s.unitSheet = flags; s.unit.count = 1; ask(); s.citySheet = badges; ask(); s.city.count = 2; ask(); s.unit.count = 0; ask(); s.active = false; ask();
+console.log(JSON.stringify(out));"""
+        self.assertEqual(node(steps), [[False, False], [True, False], [True, False], [True, True], [False, True], [False, False]])
+
     def test_a_line_has_the_ink_of_its_width_however_thin_it_is(self):
         # The shader's own two sums, which read as JavaScript.
         shader = cut("app_palette.js", "const PLANET_GPU_OVERLAY_TAIL_FS", "}`;")

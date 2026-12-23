@@ -898,12 +898,13 @@ lens writes on the map, somebody plays, or `?fx=full` asks for the painters.
 
 All of it by the page's own code and art on a turning globe (200 units, 55 cities,
 150 trails, 7 wonders), 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a
-bench page, the arms in both orders, each twice in a run:
+bench page, the arms in both orders, two runs of two readings each:
 
 | page that is not lean | graphics ms a frame over an empty page | frames a second | script ms |
 |---|---|---|---|
-| painted (flags and badges stamped on the canvas) | +23.6, +22.9 | 29 to 54 | 5.1 to 8.9 |
-| **the overlay** | +4.9, +5.3 | 60 | 2.7 to 4.7 |
+| painted (flags and badges stamped on the canvas) | +21.7 to +28.4 | 25 to 54 | 5.1 to 9.3 |
+| **the overlay** | +4.1 to +5.3 | 60 | 2.7 to 4.7 |
+| the overlay, every major city's name showing | +6.0, +6.4 | 60 | 3.7 to 6.3 |
 
 What is left is the flags', most of it painting a new size of one on about every
 frame of a turn (a flag's picture is one of a ladder of sizes).
@@ -913,12 +914,12 @@ painted at three or four times the resolution and averaged down:
 
 | | 1 pixel to one | 1.25 | 2 |
 |---|---|---|---|
-| wonders, painted / overlay | 8.2 / 7.1 | 6.6 / 5.5 | 4.6 / 4.0 |
+| wonders, painted / overlay | 8.2 / 7.1 | 6.6 / 5.6 | 4.6 / 4.0 |
 | trails | 3.0 / 1.9 | 2.7 / 1.7 | 2.2 / 1.5 |
 | health bars | 3.7 / 1.8 | 3.2 / 1.4 | 2.6 / 0.9 |
 | badges, flags, rim | the same | the same | the same |
 
-Four things had to be put right for that, and a lean page has them too:
+Five things had to be put right for that, and a lean page has them too:
 
 - A small health bar was a plain rectangle; it has the painter's round corners.
 - A line's edge was a pixel and a half of ramp, and a line thinner than a pixel
@@ -930,6 +931,11 @@ Four things had to be put right for that, and a lean page has them too:
   the painters lay the unit over it. Names and plates now say where they are
   (`planetGpuOverlayInked`), and a unit on one is stamped on the page's canvas, with
   the whole of its stack. So is a stack whose bars carry figures.
+- **A full sheet was wiped in the middle of a frame.** The overlay stamps when the
+  frame's ink is done, so flags queued before the wipe would show, for that frame,
+  whatever had taken their places. A sheet the overlay is to stamp from is now
+  wiped with the next frame (`planetGpuOverlayHolds`), and a flag or a badge with no
+  room is painted meanwhile.
 
 The corners of a wonder's outline are a little brighter than they should be, on a
 pixel each (1 to 4% of the outline's pixels are more than 32 of 255 off).

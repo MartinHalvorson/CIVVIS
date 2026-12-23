@@ -2394,6 +2394,13 @@ function planetGpuOverlayGrow(batch, stride, extra = 1) {
   grown.set(batch.data.subarray(0, batch.count * stride));
   return batch.data = grown;
 }
+// Whether anything queued this frame is to be stamped from `sheet`. The overlay
+// is drawn when the frame's ink is done, so such a sheet is not wiped until then:
+// what is queued would show whatever took its place.
+function planetGpuOverlayHolds(sheet) {
+  const s = planetGpuOverlayState;
+  return s.active && ((s.unitSheet === sheet && s.unit.count > 0) || (s.citySheet === sheet && s.city.count > 0));
+}
 function planetGpuOverlayBegin(gpu, spectator) {
   const s = planetGpuOverlayState;
   s.active = false; s.paused = false; s.gpu = null; s.overlay = null;
@@ -2846,7 +2853,7 @@ function unitFlagMakingContext(box) {
   }
   return making.context;
 }
-const unitFlagSheet = {canvas: null, context: null, side: UNIT_FLAG_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
+const unitFlagSheet = {canvas: null, context: null, full: false, side: UNIT_FLAG_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 function unitFlagPictureRadius(r, dpr, ladder = UNIT_FLAG_PICTURE_STEP) {
   const step = Math.ceil(Math.log(Math.max(1, r * dpr)) / Math.log(ladder) - 1e-9);
   return ladder ** step / dpr;
@@ -2856,6 +2863,10 @@ function unitFlagPictureRadius(r, dpr, ladder = UNIT_FLAG_PICTURE_STEP) {
 function unitFlagFineness() {
   if (leanEffects()) return 1;
   return window.CIVVIS_LEAN_FX === "full" ? 0 : UNIT_FLAG_FULL_FINE;
+}
+// Whether a full sheet has to wait for the next frame (`planetGpuOverlayHolds`).
+function pictureSheetHeld(sheet) {
+  return typeof planetGpuOverlayHolds === "function" && planetGpuOverlayHolds(sheet);
 }
 // A square of `side` device pixels on the sheet: the next along the shelf of
 // that size, or the first of a new shelf under the others; null when the
@@ -2873,6 +2884,19 @@ function unitFlagSheetPlace(side) {
   const place = {x: shelf.x, y: shelf.y};
   shelf.x += side;
   return place;
+}
+// A full sheet begun again, twice the size while it can grow, with room for `box`.
+function renewUnitFlagSheet(box = 0) {
+  const sheet = unitFlagSheet;
+  if (sheet.side < UNIT_FLAG_SHEET_SIDE) {
+    let next = sheet.side;
+    while (next < UNIT_FLAG_SHEET_SIDE && (next === sheet.side || next < box))
+      next = Math.min(UNIT_FLAG_SHEET_SIDE, next * 2);
+    sheet.side = next;
+    sheet.canvas.width = sheet.canvas.height = next;
+  }
+  sheet.full = false;
+  wipeUnitFlagSheet();
 }
 function wipeUnitFlagSheet() {
   const sheet = unitFlagSheet;
@@ -2913,14 +2937,8 @@ function wipeUnitFlagSheet() {
     if (own) { own.width = own.height = box; if (sheet.places.size > 2000) { sheet.places.clear(); sheet.wiped++; } }
     let place = own ? {x: 0, y: 0} : unitFlagSheetPlace(box);
     if (!place) {
-      if (sheet.side < UNIT_FLAG_SHEET_SIDE) {
-        let next = sheet.side;
-        while (next < UNIT_FLAG_SHEET_SIDE && (next === sheet.side || next < box))
-          next = Math.min(UNIT_FLAG_SHEET_SIDE, next * 2);
-        sheet.side = next;
-        sheet.canvas.width = sheet.canvas.height = next;
-      }
-      wipeUnitFlagSheet();
+      if (pictureSheetHeld(sheet)) { sheet.full = true; return null; }
+      renewUnitFlagSheet(box);
       place = unitFlagSheetPlace(box);
     }
     if (!place) return null;
@@ -2941,6 +2959,7 @@ function wipeUnitFlagSheet() {
     const fine = unitFlagFineness();
     if (!fine || !(r > 0) || cx.globalAlpha !== 1) return paint(unit, x, y, r, outline);
     const sheet = unitFlagSheet, finer = fine > 1;
+    if (sheet.full && !pictureSheetHeld(sheet)) renewUnitFlagSheet();
     const style = civ6UnitFlagStyle(unit);
     const fill = pcol(unit.owner), tokenInk = unitTokenInk(unit.owner);
     const ink = sel?.id === unit.id ? "#fff2a8" : tokenInk;
@@ -3071,7 +3090,7 @@ function wipeUnitFlagSheet() {
 // that is painted into its picture, a shape at a time as on the page, for a
 // picture faded as a whole comes out greyer.
 const CITY_BADGE_SHEET_SIDE = 512, CITY_BADGE_FULL_SIDE = 1024;
-const cityBadgeSheet = {canvas: null, context: null, side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
+const cityBadgeSheet = {canvas: null, context: null, full: false, side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 function cityBadgeSheetPlace(side, sheet = cityBadgeSheet) {
   let shelf = sheet.shelves.get(side);
   if (!shelf || shelf.x + side > sheet.side) {
@@ -3103,6 +3122,7 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
   const step = Math.max(.5, Math.round(r * scale * 2) / 2), through = context.globalAlpha ?? 1;
   const key = `${withAura ? "b" : (badge ? "m" : "s")}|${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}|${fine}|${through}`;
   const sheet = cityBadgeSheet;
+  if (sheet.full && !pictureSheetHeld(sheet)) { sheet.full = false; wipeCityBadgeSheet(); }
   let picture = sheet.places.get(key);
   if (!picture) {
     const bakeScale = withAura ? scale * fine : scale * 2;
@@ -3120,6 +3140,7 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
       sheet.context = sheet.canvas.getContext("2d");
     }
     let place = cityBadgeSheetPlace(side);
+    if (!place && pictureSheetHeld(sheet)) { sheet.full = true; return false; }
     if (!place) { wipeCityBadgeSheet(); place = cityBadgeSheetPlace(side); }
     if (!place) return false;
     const g = sheet.context;
