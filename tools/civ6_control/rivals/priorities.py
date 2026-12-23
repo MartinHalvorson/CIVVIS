@@ -214,7 +214,17 @@ PRIORITIES = {
     # dealt to random computer seats in 14 real games (`levers.py`, lever e, this
     # dose) it did the most: 27% more science (95% interval 5 to 54%) and 17%
     # more cities at turn 100 than the other seats of the same game.
-    "WORKS": {"Yields": {"PRODUCTION": 60}},
+    #
+    # And whoever founds a religion defends it. Rivals lost two of four watched
+    # games to the religion in the human seat, and in the three with a log ten
+    # of them bought up to 20 Apostles each and never an Inquisitor. Firaxis has
+    # an Inquisition launched at once only under two agendas (Philip II's), and
+    # otherwise for a city already lost, while the seat plans a religious win.
+    "WORKS": {
+        "Yields": {"PRODUCTION": 60},
+        "TriggeredTrees": ("RELIGION_FOUNDED", "RELIGIOUS_CITY_CONVERTED"),
+        "Units": {"INQUISITOR": 1},
+    },
     # In a watched game a person's seat went from 14 points to 19 of 20 in one
     # session. This is the list Firaxis gives one leader personality (False: the
     # option that takes points away). The game picks the target, the leader.
@@ -225,15 +235,16 @@ PREFIXES = {
     "Yields": "YIELD_", "PseudoYields": "PSEUDOYIELD_", "UnitPromotionClasses": "PROMOTION_CLASS_",
     "Units": "UNIT_", "Buildings": "BUILDING_", "Districts": "DISTRICT_", "Technologies": "TECH_",
     "Civics": "CIVIC_", "Projects": "PROJECT_", "AiOperationTypes": "",
-    "SettlementPreferences": "SETTLEMENT_", "Resolutions": "WC_RES_",
+    "SettlementPreferences": "SETTLEMENT_", "Resolutions": "WC_RES_", "TriggeredTrees": "TRIGGER_",
 }
 
 
 def sql() -> str:
     """Each native condition passes its row number to the same game event.
 
-    The game's Types table filters unavailable expansion content. Operation and
-    settlement names have no Types rows, so require the native default instead.
+    The game's Types table filters unavailable expansion content. Operation,
+    settlement and trigger names have no Types rows, so require the native
+    default, or the trigger itself, instead.
     """
     rows = {key: [] for key in ("Types", "Strategies", "StrategyConditions",
                                 "AiListTypes", "AiLists", "Strategy_Priorities")}
@@ -270,7 +281,8 @@ INSERT INTO AiFavoredItems (ListType, Item, Value, Favored)
 SELECT ListType, Item, Value, Favored FROM CivvisItems
 WHERE Item IN (SELECT Type FROM Types)
    OR Item IN (SELECT Item FROM AiFavoredItems
-              WHERE ListType IN ('BaseOperationsLimits', 'DefaultCitySettlement'));
+              WHERE ListType IN ('BaseOperationsLimits', 'DefaultCitySettlement'))
+   OR Item IN (SELECT TriggerType FROM TriggeredBehaviorTrees);
 INSERT INTO AiFavoredItems (ListType, Item, Value)
 SELECT ListType, CivUniqueDistrictType, Value FROM CivvisItems
 JOIN DistrictReplaces ON Item = ReplacesDistrictType

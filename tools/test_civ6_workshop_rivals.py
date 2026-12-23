@@ -461,6 +461,8 @@ class NativeLists(unittest.TestCase):
         CREATE TABLE DistrictReplaces(CivUniqueDistrictType, ReplacesDistrictType);
         CREATE TABLE BuildingReplaces(CivUniqueBuildingType, ReplacesBuildingType);
         CREATE TABLE UnitReplaces(CivUniqueUnitType, ReplacesUnitType);
+        CREATE TABLE TriggeredBehaviorTrees(TriggerType PRIMARY KEY);
+        INSERT INTO TriggeredBehaviorTrees VALUES ('TRIGGER_RELIGION_FOUNDED');
         INSERT INTO DistrictReplaces VALUES ('DISTRICT_LAVRA','DISTRICT_HOLY_SITE');
         INSERT INTO BuildingReplaces VALUES ('BUILDING_PRASAT','BUILDING_TEMPLE');
         INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('BaseOperationsLimits','CITY_ASSAULT',1);
@@ -488,7 +490,7 @@ class NativeLists(unittest.TestCase):
                     key = priorities.PREFIXES[system] + item
                     if system in ("Districts", "Buildings", "Units", "Projects"):
                         self.assertIn(key, shipped)
-                    if system not in ("AiOperationTypes", "SettlementPreferences"):
+                    if system not in ("AiOperationTypes", "SettlementPreferences", "TriggeredTrees"):
                         available.add(key)
         # A ruleset without Gathering Storm should not get unsupported projects.
         available.remove("PROJECT_LAUNCH_EXOPLANET_EXPEDITION")
@@ -508,6 +510,8 @@ class NativeLists(unittest.TestCase):
             self.assertNotIn("SETTLEMENT_DECAY_TURNS", items, "a ruleset without the native default")
             against = db.execute("SELECT Item, Value FROM AiFavoredItems WHERE Favored = 0 AND ListType GLOB 'CIVVIS_*'").fetchall()
             self.assertEqual(against, [("WC_RES_DIPLOVICTORY", 0)], "the only thing a rival is told to vote down")
+            self.assertIn("TRIGGER_RELIGION_FOUNDED", items, "a founder launches an Inquisition")
+            self.assertNotIn("TRIGGER_RELIGIOUS_CITY_CONVERTED", items, "a trigger this ruleset does not have")
             self.assertNotIn("PROJECT_LAUNCH_EXOPLANET_EXPEDITION", items)
             self.assertEqual(db.execute("SELECT Value FROM AiFavoredItems WHERE ListType='BaseOperationsLimits'").fetchone(), (1,))
             plans = dict(db.execute("""
