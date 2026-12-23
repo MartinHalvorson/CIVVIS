@@ -76,6 +76,7 @@
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
+//!               [--rival-statue PCT:FROM-TO]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
@@ -157,6 +158,8 @@ mod replay;
 mod rival_army;
 #[path = "gene_screen/rival_lanes.rs"]
 mod rival_lanes;
+#[path = "gene_screen/rival_statue.rs"]
+mod rival_statue;
 #[path = "gene_screen/rival_moods.rs"]
 mod rival_moods;
 #[path = "gene_screen/rival_war_pace.rs"]
@@ -2866,6 +2869,11 @@ struct Header {
     /// which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     rival_lanes: String,
+    /// ⭐ `--rival-statue` (2026-12-23): the share of games in which the rival
+    /// chairs build the Statue of Liberty and the turns they start from
+    /// ([`rival_statue`]), or empty for never, which every earlier file played.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    rival_statue: String,
     /// ⭐ `--rival-no-era-boosts` (2026-12-22): the rival chairs enter a new
     /// era without the free Eurekas and Inspirations of
     /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
@@ -3325,6 +3333,9 @@ struct Profile {
     /// ⭐ `--rival-lanes`: the weights each rival chair's lane is drawn from
     /// ([`rival_lanes`]). `None` is the field's own draw.
     rival_lanes: Option<rival_lanes::RivalLanes>,
+    /// ⭐ `--rival-statue`: how often, and from which turns, the chairs may
+    /// build the Statue of Liberty ([`rival_statue`]). `None` is never.
+    rival_statue: Option<rival_statue::RivalStatue>,
     /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
     /// ([`without_era_boosts`]).
     rival_no_era_boosts: bool,
@@ -3712,6 +3723,7 @@ fn play_game_with_target(
         ai_late_science_pct: profile.rival_late_science,
         ai_space_tech_floor: profile.rival_space_floor,
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
+        ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
         ..GameOptions::new(
             profile.players,
             profile.width,
@@ -7165,6 +7177,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_host_tactics != found.rival_host_tactics
                                 || first.rival_mod != found.rival_mod
                                 || first.rival_lanes != found.rival_lanes
+                                || first.rival_statue != found.rival_statue
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
@@ -7271,6 +7284,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.turn_structure.is_empty()
         && header.rival_mod.is_empty()
         && header.rival_lanes.is_empty()
+        && header.rival_statue.is_empty()
         && !header.rival_no_era_boosts
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -8261,6 +8275,12 @@ fn calibration_read(header: &Header) -> String {
     }
     if !header.rival_lanes.is_empty() {
         line.push_str(&format!(", the chairs' lanes at {}", header.rival_lanes));
+    }
+    if !header.rival_statue.is_empty() {
+        line.push_str(&format!(
+            ", the chairs may build the Statue of Liberty at {}",
+            header.rival_statue
+        ));
     }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
@@ -9455,6 +9475,24 @@ fn main() {
             std::process::exit(2);
         }
     }
+    // ⭐ `--rival-statue PCT:FROM-TO`: see `rival_statue`. Only the handicapped
+    // calibrated chairs leave the Statue alone, so only they can take it up.
+    let rival_statue = text(&args, "--rival-statue").map(|spec| {
+        rival_statue::RivalStatue::parse(&spec).unwrap_or_else(|why| {
+            eprintln!("--rival-statue: {why}");
+            std::process::exit(2);
+        })
+    });
+    if rival_statue.is_some()
+        && (!rivals_leave_the_statue(faithful, oldguard)
+            || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
+    {
+        eprintln!(
+            "--rival-statue lets the calibrated chairs build what they leave alone, so it needs \
+             --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
+        );
+        std::process::exit(2);
+    }
     // ⭐ `--rival-no-era-boosts`: see `without_era_boosts`.
     let rival_no_era_boosts = present(&args, "--rival-no-era-boosts");
     if rival_no_era_boosts && (!rivals || handicap_arg.as_deref() != Some(HANDICAP_RIVALS)) {
@@ -9950,6 +9988,10 @@ fn main() {
             .as_ref()
             .map(rival_lanes::RivalLanes::id)
             .unwrap_or_default(),
+        rival_statue: rival_statue
+            .as_ref()
+            .map(rival_statue::RivalStatue::id)
+            .unwrap_or_default(),
         rival_no_era_boosts,
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
@@ -10032,6 +10074,7 @@ fn main() {
         rival_host_tactics,
         rival_mod,
         rival_lanes,
+        rival_statue,
         rival_no_era_boosts,
         chair_tactics_census,
         seat_civ,
@@ -10366,6 +10409,7 @@ mod tests {
             rival_host_tactics: false,
             rival_mod: String::new(),
             rival_lanes: String::new(),
+            rival_statue: String::new(),
             rival_no_era_boosts: false,
             seat_civ: String::new(),
             design: "independent".into(),
