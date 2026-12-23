@@ -2370,6 +2370,15 @@
       gamesBox.append(b);
     }
     const isoDay = (iso) => Date.UTC(...String(iso).split("-").map((v, i) => Number(v) - (i === 1 ? 1 : 0))) / 864e5;
+    // The newest day on the page. A level's windows count back from its own
+    // newest game, so "Last 7" of one not played of late is an older week:
+    // Lv 4's was December 8 to 13 on the 23rd. Its dates then say so.
+    const NEWEST = Math.max(...(GAMES ? GAMES.rows.map((r) => isoDay(GAMES.first) + r[DAY]) : []), ...(SELF ? SELF.batches.map((b) => isoDay(b.to)) : []));
+    const isBehind = (iso) => NEWEST - isoDay(iso) >= 2;
+    const backFrom = (n, unit, newest) => {
+      const iso = new Date((isoDay(GAMES.first) + newest) * 864e5).toISOString().slice(0, 10);
+      return isBehind(iso) ? "the " + n + " " + unit + " to " + day(iso) : "the last " + n + " " + unit;
+    };
     // A tally is {key: [games, wins]}; `add` counts one game into it.
     const add = (tally, key, won, games = 1) => {
       const t = tally[key] || (tally[key] = [0, 0]);
@@ -3842,7 +3851,7 @@
       const dealt = seats.map(([name, lane]) => [name, rows.filter((r) => r[VICTORY] === lane && r[DAY] > newest - 14).length]).sort((a, b) => b[1] - a[1]);
       const named = (some, unit = "") => some.map(([name, n], i) => (!i ? "" : i < some.length - 1 ? ", " : " and ") + name + " (" + fmt(n) + (i ? "" : unit) + ")").join("");
       const [plenty, scarce] = [dealt.filter(([, n]) => n >= 2 * FEW), dealt.filter(([, n]) => n < 2 * FEW)];
-      const twoWeeks = " in the last two weeks";
+      const twoWeeks = " in " + backFrom("two", "weeks", newest);
       answer("civ-volume-says", plenty.length ? "Enough games to read, ten a week: " + named(plenty, twoWeeks) + "." + (scarce.length ? " Too few: " + named(scarce) + "." : "")
         : "No seat plays enough to read, ten games a week: " + named(scarce, twoWeeks) + ".");
       const games = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v))) + " games a day";
@@ -3936,7 +3945,7 @@
           return [who, 100 * rs.length / late.length, how && how + kind + " victory"];
         });
       if (late.length >= FEW) {
-        answer("civ-ends-says", winners.map(([who, won, how], i) => (i && who === "Rivals" ? "rivals" : who) + (i ? " " : " won ") + pct(won) + (i ? "" : " of the last 28 days’ " + fmt(late.length) + " games")
+        answer("civ-ends-says", winners.map(([who, won, how], i) => (i && who === "Rivals" ? "rivals" : who) + (i ? " " : " won ") + pct(won) + (i ? "" : " of " + fmt(late.length) + " games in " + backFrom(28, "days", newest))
           + how).join("; ") + ".");
       }
       const panels = [];
@@ -4497,7 +4506,7 @@
         b.title = b.disabled ? "The self-play figures here are not split by the victories allowed." : "";
       }
       const c = counted();
-      const span = c.from && c.to ? " · " + days(c) : "";
+      const span = c.from && c.to ? " · " + days(c) + (isBehind(c.to) ? ", none since" : "") : "";
       document.getElementById("rnd-civ-counted").textContent = pick.games === "self"
         ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " · par 16.7%, one seat in six"
         : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span

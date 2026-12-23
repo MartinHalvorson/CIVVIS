@@ -507,11 +507,13 @@ impl Game {
         }
     }
 
-    /// What a shooter has of itself: its leader's trait, and the Garrison
+    /// What a shooter has of itself: its leader's trait, a general or admiral
+    /// beside it, and the Garrison
     /// promotion while it stands in a district that is not pillaged. (Ten logged
     /// shots from a pillaged one went without it, 1,014 from others had it.)
     fn shooter_position_strength(&self, u: &Unit) -> f64 {
         self.leader_unit_strength(u)
+            + self.commander_strength(u)
             + if !u.promotions.is_empty()
                 && (self.city_at(u.pos).is_some()
                     || self
