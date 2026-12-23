@@ -23,7 +23,7 @@ import home_rankings as ranks
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
-PAGE = (BETA / "elo.html").read_text(encoding="utf-8")
+PAGE = elo_page.with_scoreboard((BETA / "elo.html").read_text(encoding="utf-8"))
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -1070,21 +1070,13 @@ class Testable(unittest.TestCase):
         self.assertLessEqual(set(self.SIMULATOR) - self.UNRATED, set(published))
 
     def test_the_pages_say_which_strategies_are_listed(self):
-        landing = (BETA / "landing.html").read_text(encoding="utf-8")
-        tournaments = (BETA / "tournaments.html").read_text(encoding="utf-8")
-        # The one table's note, under "How it is counted", on ELO Rankings,
-        # the page that carries it (Tournaments did too until 2026-12-13,
-        # when it took a copy of Home's scoreboard, which says it its own
-        # way, below).
-        said = '["Strategies listed", "Those a seat in Civilization VI can play, so the Firaxis AI can test them."'
-        self.assertEqual(PAGE.count(said), 1)
-        self.assertIn("data.unlisted", PAGE)
-        self.assertNotIn(said, tournaments)
-        self.assertIn("Only the strategies Civilization VI can test are listed.", tournaments)
+        # The one table says it in self-play, on every page that shows it;
+        # ELO Rankings says it over everything as well.
+        self.assertIn("Only the strategies Civilization VI can test are listed.", (BETA / "scoreboard" / "table.js").read_text(encoding="utf-8"))
         self.assertIn("The CIVVIS strategies that <cite>Civilization VI</cite> can test, and the game&#8217;s own AI, on one Elo scale.", PAGE)
         self.assertIn("CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI.</p>", PAGE)
         self.assertNotIn("top 10", PAGE)
-        self.assertIn("Only the strategies Civilization VI can test are listed.", landing)
+
 
 
 class Agents(unittest.TestCase):
@@ -1126,7 +1118,7 @@ class Agents(unittest.TestCase):
             self.assertEqual(elo_page.afresh(fits(*pooled)), new, pooled)
         view = elo_page.reading(ROOT, elo_page.history(ROOT), elo_page.PUBLISHED, None)
         self.assertEqual(view["afresh"], elo_page.afresh(elo_page.history(ROOT)))
-        self.assertNotIn("afresh", elo_page._slim_elo_view(view, keep_series=False))
+        self.assertEqual(elo_page.for_page(view, PAGE)["afresh"], view["afresh"])
 
 
 class Readings(unittest.TestCase):
@@ -1415,20 +1407,12 @@ class People(unittest.TestCase):
         self.assertAlmostEqual(on[0]["elo"], 1000 + 400 * math.log10(2), delta=0.1)
         self.assertAlmostEqual(off[0]["elo"], 1300 - 400 * math.log10(2), delta=0.1)
 
-    def test_a_person_stands_in_the_player_strategies_among_the_agents(self):
-        # The player strategies are the one ELO Rankings table Home and
-        # Tournaments show (`beta/elo_table_test.py`): a person is read from
-        # their hot seat games in Civilization VI, numbered among the agents
-        # and the levels, and faintly blue ("dev blue").
-        table = PAGE[PAGE.index("  // elo-table: begin"):PAGE.index("  // elo-table: end")]
-        self.assertIn('entry("person:" + p.name, { kind: "person", name: p.name, tilt: "Person", cheating: 0 }).at.control[key] = reading(p);',
-                      table)
-        self.assertIn('const rankCell = el("td", "is-n");', table)
-        self.assertIn('if (r.kind !== "mods" && rated(r)) {', table)
-        self.assertIn(".elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 16%, transparent); }", PAGE)
-        # What their figure counts is said on the row and under the table.
-        self.assertIn('" against the Civ AI Agents in Civilization VI"', table)
-        self.assertIn('" against the agents in Civilization VI itself, each agent at its Elo when the game began."', table)
+    def test_a_person_stands_in_the_table_among_the_agents(self):
+        # The one table (`beta/scoreboard/`): a person is a row of it, tinted
+        # the page's own blue ("dev blue"), and said to be one.
+        self.assertIn(".fair-elo-table tr.is-person, .fair-elo-table tr.is-centaur { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }", PAGE)
+        self.assertIn('const KINDS = { agent: "CIVVIS AI strategy", level: "Firaxis AI", mod: "AI mod", person: "Person",', PAGE)
+
 
     def test_the_record_is_the_one_the_recorder_writes(self):
         sys.path.insert(0, str(ROOT / "tools"))
@@ -1451,6 +1435,11 @@ class Page(unittest.TestCase):
         # A sentence cannot close the slot.
         sneaky = elo_page.fill(PAGE, {"agents": [{"name": "</script><b>"}]})
         self.assertEqual(sneaky.count("</script>"), PAGE.count("</script>"))
+        # As it is committed the page names the one table's parts, and filling
+        # it puts them in, so nothing published is without them.
+        committed = (BETA / "elo.html").read_text(encoding="utf-8")
+        self.assertNotEqual(committed, PAGE)
+        self.assertEqual(elo_page.fill(committed, data), filled)
         for line in (
             'elo_page="$source_tree/beta/elo.html"',
             'elo_at="$(address "$elo_page" elo)"',
@@ -1471,30 +1460,23 @@ class Page(unittest.TestCase):
                 self.assertEqual(elo_page.main(["elo_page.py", empty, str(page)]), 0)
             self.assertIsNone(json.loads(elo_page.SLOT.search(page.read_text(encoding="utf-8"))[2]))
 
-    def test_the_player_strategies_stand_at_the_top_then_the_graph(self):
+    def test_the_leaderboard_stands_at_the_top_then_the_graph(self):
         # Operator 2026-11-23: "at the top of this page is the player
-        # straetgies, pulled from win analytics".
+        # straetgies, pulled from win analytics"; since 2026-12-23 that is
+        # Home's table ("we should use the format of the elo table on home
+        # rather than the elo table under elo rankings").
         record = PAGE[PAGE.index('<div class="elo-record" id="elo-record" hidden>'):]
         sections = re.findall(r'<section [^>]*id="([a-z-]+)"', record)
         # The two readings of each Firaxis level stood beside the strategies
         # until 2026-11-26, and are on Unreviewed Gen AI Charts since (operator:
         # "please move all the ai generated charts that i havent approved of
         # or we have discussed to here"); `random_page_test.py` holds them.
-        self.assertEqual(sections, ["rank-strategies", "elo-over-time"])
+        self.assertEqual(sections, ["elo-leaderboard", "elo-over-time"])
         self.assertNotIn('id="elo-levels"', PAGE)
-        self.assertIn('<h2 class="rank-title" id="rank-strategies-title">Player strategies</h2>', PAGE)
         self.assertIn('<h2 class="rank-title" id="elo-over-time-title">Elo over time</h2>', PAGE)
 
+
     def test_every_figure_is_shown_with_the_diplomatic_victory_on_and_off(self):
-        # Player strategies: the one ELO Rankings table (operator 2026-11-28:
-        # "merge the home elo ranking and the elo chart together into the
-        # same elo ranking table"), drawn by its script from this page's slot,
-        # its Diplo off and Diplo on columns among the rest, opening on Diplo
-        # off (2026-11-26: "player strategies should default diplo off");
-        # `beta/elo_table_test.py` holds it.
-        strategies = PAGE[PAGE.index('id="rank-strategies"'):PAGE.index('id="elo-over-time"')]
-        self.assertIn('<div class="elo-table" hidden>', strategies)
-        self.assertIn("show(OPEN);", PAGE)
         # The graph: one reading at a time, switched over the key.
         graph = PAGE[PAGE.index('id="elo-over-time"'):PAGE.index('id="elo-legend"')]
         self.assertEqual(re.findall(r'data-diplo="(\w+)" aria-pressed="(\w+)">([^<]+)<', graph),
@@ -1537,16 +1519,24 @@ class Page(unittest.TestCase):
             "verified": {"continents6": {}},
             "scoreboard": {"rows": [{"name": "HolyRoller"}]},
             "unlisted": ["OldGuard"],
+            "strategies": {"rows": []}, "people": [], "fits": 3, "afresh": [],
         }
+        full["firaxis"]["twins"] = ["holy"]
+        full["setups"] = {"continents6": {"agents": [], "strategies": {}}, "pangaea2": {"agents": []}}
         home = (BETA / "landing.html").read_text(encoding="utf-8")
         tours = (BETA / "tournaments.html").read_text(encoding="utf-8")
         random = (BETA / "random.html").read_text(encoding="utf-8")
         self.assertEqual(elo_page.for_page(full, home), {"scoreboard": full["scoreboard"]})
         self.assertEqual(elo_page.for_page(full, tours), {"scoreboard": full["scoreboard"]})
-        elo_trimmed = elo_page.for_page(full, PAGE)
-        self.assertNotIn("scoreboard", elo_trimmed)
-        self.assertNotIn("verified", elo_trimmed)
-        self.assertIn("setups", elo_trimmed)
+        # ELO Rankings has the table and the graph, and the graph draws four
+        # fits: nothing else of the record is sent to it.
+        for page in (PAGE, (BETA / "elo.html").read_text(encoding="utf-8")):
+            sent = elo_page.for_page(full, page)
+            self.assertEqual(set(sent), {"scoreboard", "agents", "firaxis", "fits", "afresh", "off", "setups"})
+            self.assertEqual(sent["scoreboard"], full["scoreboard"])
+            self.assertEqual(sent["setups"], {"continents6": {"agents": []}})
+            self.assertEqual(set(sent["off"]), {"agents", "firaxis"})
+            self.assertEqual(sent["firaxis"], {key: value for key, value in full["firaxis"].items() if key != "twins"})
         rand_trimmed = elo_page.for_page(full, random)
         self.assertEqual(set(rand_trimmed), {"firaxis", "simulator", "off"})
         self.assertNotIn("points", rand_trimmed["firaxis"]["levels"][0])
@@ -1594,18 +1584,12 @@ class TheLevelsAreToldApart(unittest.TestCase):
         # A level's key is dashed whatever its dash, an agent's dotted.
         self.assertEqual(PAGE.count('"rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : "")'), 2)
 
-    def test_the_table_fades_where_more_columns_stand_to_its_right(self):
-        self.assertIn("  .elo-table .elo-scroll.is-more {\n", PAGE)
-        self.assertIn('      pane.classList.toggle("is-more", pane.scrollLeft + pane.clientWidth < pane.scrollWidth - 1);\n', PAGE)
-        # The card is hidden while it is filled: measured when it is shown.
-        self.assertIn("    new ResizeObserver(edges).observe(pane);\n", PAGE)
+    def test_the_graph_says_its_scale_is_not_the_table_s(self):
+        # The table holds Lv 4 Prince at 1000 and the graph places each level
+        # by our agents' self-play ratings, so one player has two figures.
+        said = "; the table above has a scale of its own, Lv 4 Prince at 1000."
+        self.assertEqual(PAGE.count(said), 1)
 
-    def test_the_page_says_why_home_reads_otherwise(self):
-        said = ("A player&#8217;s Civilization VI figure differs from <a href=\"../../home/\">Home&#8217;s leaderboard</a>: "
-                "here it is placed against the strategies&#8217; self-play ratings, there against Lv 4 Prince at 1000.")
-        self.assertIn(said, PAGE)
-        # Said in the open, over the fold that is closed until pressed.
-        self.assertLess(PAGE.index(said), PAGE.index("<summary>How it is counted</summary>"))
 
 if __name__ == "__main__":
     unittest.main()
