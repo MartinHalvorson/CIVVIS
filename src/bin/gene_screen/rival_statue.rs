@@ -82,7 +82,15 @@ mod tests {
 
     #[test]
     fn a_setting_that_cannot_be_drawn_is_refused() {
-        for spec in ["", "80", "80:90", "0:90-140", "101:90-140", "80:140-90", "x:1-2"] {
+        for spec in [
+            "",
+            "80",
+            "80:90",
+            "0:90-140",
+            "101:90-140",
+            "80:140-90",
+            "x:1-2",
+        ] {
             assert!(RivalStatue::parse(spec).is_err(), "{spec:?}");
         }
     }

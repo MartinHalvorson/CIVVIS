@@ -158,10 +158,10 @@ mod replay;
 mod rival_army;
 #[path = "gene_screen/rival_lanes.rs"]
 mod rival_lanes;
-#[path = "gene_screen/rival_statue.rs"]
-mod rival_statue;
 #[path = "gene_screen/rival_moods.rs"]
 mod rival_moods;
+#[path = "gene_screen/rival_statue.rs"]
+mod rival_statue;
 #[path = "gene_screen/rival_war_pace.rs"]
 mod rival_war_pace;
 #[path = "gene_screen/seat_fit.rs"]
