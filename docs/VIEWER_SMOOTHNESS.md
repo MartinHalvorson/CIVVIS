@@ -535,8 +535,8 @@ pixels, 1,011 are then more than 16 levels from the canvas's, and none more
 than 64.
 
 What is drawn on the page's own canvas is above the overlay. So the wash of
-land changing hands now passes over a unit it used to pass under. A lens never
-meets it: the GPU globe declines one.
+land changing hands now passes over a unit it used to pass under. (No lens
+met it then; Political and Government do since they are on the GPU globe.)
 
 ### The natural wonders are in the overlay too (2026-12-22)
 
@@ -1193,6 +1193,111 @@ as little as before: edges, 2 of 255 on average.
 
 `beta/globe_patches_test.py` holds which cell each ink takes along, and fails
 when an ink that fades is added without telling `planetGpuMapSightShows`.
+
+## Every tile found sent the whole map again (2026-12-22)
+
+"Watch as" was still the slowest view. A turn is sent as the tiles that changed,
+but only between two lists of one length, and a civilization finds land on three
+turns in four. Each of those sent every tile it knew: 1,400 to 1,900 of them, a
+megabyte of the 1.3, for the hundred that had changed. Every tile object was new
+to the page then, so all it keeps by tile was worked out again.
+
+**The changes:**
+
+- The engine keeps where each tile of a seat's list stands. When the list before
+  is this one with some missing, it sends `tiles_added` (where the new ones go)
+  and `tiles_changed` (the new and the changed), and `tiles_known`, how many the
+  page must hold (`tiles_added` in `src/obs.rs`, `deliver_browser_tiles` in
+  `src/wasm.rs`). The native server still sends such a list whole.
+- `adoptTiles` puts the new tiles in their places and keeps the list before with
+  gaps there (`tilesBefore`), so whatever compares a tile with the one at its
+  index works for a grown list too: painted ground, marks, wonders, minimap,
+  the globe's colours, borders.
+- What came into sight or left it is worked out once a turn (`sightMoved`) and is
+  all the minimap and the globe's colours look at again.
+- A mark's fade out of sight is the graphics processor's now. It was painted into
+  the mark, so each tile that sight moved over had its mark painted and sent
+  again, and the whole sheet made smaller for the distance again.
+
+`/test/?game=132624161` served from disk, lean, a quarter of an M5 Max, four
+pairs alternating, after pressing "Watch as":
+
+| | before | after |
+|---|---|---|
+| tiles sent on a turn that finds land | 1,427 to 1,934 | 60 to 380 |
+| frames a second | 11.9 | 14.9 |
+| turns a second | 9.8 | 11.4 |
+| drawing a turn (profile) | 63 ms | 45 ms |
+
+The global view costs what it did.
+
+**Two things look different.** Marks out of sight are all equally faint: some
+(lumber camps, mines, stone) stayed bright, because the shadow under them
+(`contactAO`) set the canvas back to full strength. And a sheet of marks is of
+one zoom: it is kept while the camera moves, and a mark painted on it meanwhile
+took the words and plates of the camera's own zoom. A camera that follows an
+empire crosses such a step and comes back, and a few marks were left with the
+wrong ones (`marks.scale`).
+
+After 60 turns of patches the page's tiles are the whole list's, and the settled
+globe differs from a fresh painting as little as before (edges, 2 of 255 on
+average, some twenty comparisons). Compare at one ground radius. Ink is kept while the zoom drifts by 2%, so a fresh
+painting has lines of another width and looks like a fault.
+
+## A lens put the globe back on the page's canvas (2026-12-22)
+
+Every map lens stood the whole-globe path down (`planetGpuMapDeclines` said
+"lens"), so the page painted each tile's ground, grid, coast, road and landmark
+by hand again, on every frame, to lay one flat colour over it. A lens does not
+change the ground. Two of the eight numbers a cell sends the graphics processor
+were unused (`iMark.zw`): they now carry the lens's colour, packed into one, and
+how strongly it is laid, and the ground's shader mixes it in last, over the ink
+and the landmarks, where the page laid it. A turn sends only the cells whose
+tint is not what it was (`planetLensTints`), and that has to be asked of every
+cell: a city that changes faith changes its tiles' colour, and none of the tiles
+is a new object.
+
+What a lens writes stays on the page's canvas: a number on a tile, a ring or a
+bar at a city, a continent's name. Units and city badges have to come out over
+it and the batched overlay's lie under that canvas, so a lens that writes has
+them painted by the page (`planetLensWrites`); Political and Government write
+nothing and keep the overlay. A natural wonder is on the page's canvas, so its
+tint is too. The Settler lens is only outlines, drawn over the same ground. The
+Empire lens repaints the ground in two materials and still takes the old path.
+
+Two smaller things went with it. The Power and Loyalty labels were stroked as
+text on every frame and are now pictures from the city names' store. The Settler
+lens measured every free tile against every city on every turn; the answers are
+kept for as long as the cities stand where they do (`settleTooNearCity`).
+
+Lean page at a quarter of this Mac's speed, a game running, frames a second,
+two runs each way in alternating order on a busy machine:
+
+| lens | before | after |
+|---|---|---|
+| Power | 11 | 31 |
+| Loyalty | 12 | 30 |
+| Tourism | 19 | 36 |
+| Appeal | 19 | 31 |
+| Religion | 20 | 30 |
+| Continent | 22 | 31 |
+| Political | 22 | 33 |
+| Government | 23 | 31 |
+| Settler | 12 | 19 |
+| Empire (unchanged) | 16 | 16 |
+| no lens | 36 | 39 |
+
+Dragging the globe under the Political lens: 22 to 45. Zooming: 10 to 23.
+
+Checked by drawing the same frame both ways in one script turn, every lens, at
+four zooms, lean and full, over the world and as one civilization. The two differ
+by less than the plain map drawn both ways does (edges of lines, which the
+bake softens). That check caught the one mistake: the first version wrote
+Appeal's numbers on the sea, which has an appeal but is not coloured by it.
+
+One thing looks different on purpose. Tourism's colours are measured against the
+strongest tile in the world; they were measured against the strongest one on the
+side in view, so they shifted as the globe turned.
 
 ## In a zoom the globe only moved when a turn did (2026-12-22)
 
