@@ -720,8 +720,8 @@ made-up world of 4,000 tiles, at the zoom that follows a unit, in a window of
 In a window of 1,536 by 864, squares only (the canvas arm runs this laptop out of
 memory there): 60 frames a second standing still, 57 and 60 with a dozen tiles
 changing hands every second, 56 and 60 with the globe dragged round, against 60
-for the bare globe. Zooming in and out without a stop, in a window of 1,100 by
-760: 135 frames in 2.5 seconds, none of them left to the canvas.
+for the bare globe. Zooming in and out without a stop, in the smaller window: 55
+and 60, with no frame left to the canvas.
 
 The picture, compared at three zooms: 0.1 to 0.2% of the stage's pixels are more
 than 128 levels of 255 away, 3 to 5% more than 16. Side by side the two cannot
