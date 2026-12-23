@@ -154,6 +154,15 @@ in 49 of 50 cases and at the accelerated rate immediately in none. All
 who launched later within 25 turns started at four or more.
 These checks use public standings, which can still change before resolution.
 
+**International Space Station and project production.** Gold and Silver
+earn +40% towards Space Race projects. Bronze earns +20%. The two
+`ISS_*_TIER_SPACE_RACE_PRODUCTION` rewards apply to the four launches and
+both lasers. Train Astronauts earns points but has no Space Race flag.
+The bonus adds to other production modifiers in every city. It is
+separate from the first-place flight reward. For repeated awards the
+model retains the strongest bonus. The 16 recipients in the additional
+sample on ledger `1ea1114e` each received the award once.
+
 ⚠ **The Nobel prizes need Sweden.** `NOBEL_PRIZE_TARGET_REQUIREMENTS` tests
 `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT` for
 `TRAIT_CIVILIZATION_NOBEL_PRIZE`, and `CivilizationTraits` gives that trait to
