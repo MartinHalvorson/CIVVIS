@@ -2671,6 +2671,11 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
   picture right after its second, and every element's words, box and style compared:
   nothing differed but the clock that counts seconds.
 
+- **A press is answered as soon as before**: 45 presses at random moments on each page,
+  107 → 110 ms (± 9) to fold the turn box, 50 → 53 ms (± 2) to sort the standings. Four
+  or five presses a page had said 30% slower once and no slower the next time. Leaving
+  the globe still in the picture after a press gained nothing and was dropped.
+
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
 
 ## A phone opens on the map (2026-12-22)

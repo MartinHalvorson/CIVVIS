@@ -146,6 +146,8 @@ class TheRestOfThePage(unittest.TestCase):
         self.assertLess(RENDER.index("  state = st;\n"), split)
         self.assertLess(RENDER.index("if (hasWinner) {"), split)
         self.assertLess(split, RENDER.index("  drawSide(newWorld); drawPlayerHud();\n"))
+        # Whatever else draws the world in between has drawn the panels too: none are owed after it.
+        self.assertLess(RENDER.index("panelsOwed = null;"), RENDER.index("if (!acceptingSupervisedSuccessor"))
 
     def test_both_ways_paint_the_same_things(self):
         """What the one picture draws, the two draw between them, in the same order but for the map."""

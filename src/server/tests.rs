@@ -3853,7 +3853,7 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
     // is a ceiling on the whole exhibition, because the simulation is held
     // to whatever rate this loop reads.
     let frame_loop = EMBEDDED_INDEX
-        .split_once("(function specFrame() {")
+        .split_once("(function specFrame(now) {")
         .expect("the spectator's frame loop")
         .1
         .split_once("\n})();")
@@ -3876,6 +3876,40 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
         render_done < acknowledge,
         "delivery must not be acknowledged before map, HUD, victory tracker, and controls render"
     );
+    // A turn drawn in two pictures, its map and then its panels, is complete
+    // in the second. The first leaves the loop without a word to the server,
+    // and the second is painted before it is claimed and before the next turn
+    // is asked for.
+    let map_only = frame_loop
+        .find("if (panelsOwed) return;")
+        .expect("the first of two pictures acknowledges nothing");
+    assert!(render_done < map_only && map_only < acknowledge);
+    let second = EMBEDDED_INDEX
+        .split_once("function completeTurn() {")
+        .expect("the second picture of a turn")
+        .1
+        .split_once("\n}\n")
+        .expect("the end of the second picture")
+        .0;
+    assert!(
+        second.find("paintTurnPanels(st);").expect("its panels")
+            < second.find("specFetch();").expect("and then the next turn")
+    );
+    assert_eq!(
+        EMBEDDED_INDEX
+            .matches("paintedFrame = {seed:st.seed,")
+            .count(),
+        1,
+        "one place says a turn has been painted"
+    );
+    let first = EMBEDDED_INDEX
+        .split_once("function paintTurnMapFirst(st) {")
+        .expect("the first picture of a turn")
+        .1
+        .split_once("\n}\n")
+        .expect("the end of the first picture")
+        .0;
+    assert!(!first.contains("finishTurnPicture") && !first.contains("paintedFrame"));
     // Nothing may be dropped: the gate released that turn on the strength
     // of this page drawing it, so a state already in hand has to be
     // painted before another one is asked for.
