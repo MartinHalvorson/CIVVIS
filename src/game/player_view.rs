@@ -1318,6 +1318,7 @@ impl Game {
             }
         }
         view.concert_halls = self.revealed_concert_halls(pid, &view);
+        view.spy_dossiers = self.spy_screen(pid, &view);
         view
     }
 
@@ -1362,6 +1363,7 @@ impl Game {
             planning_role: self.planning_role,
             observed_by: Some(pid),
             concert_halls: BTreeMap::new(),
+            spy_dossiers: BTreeMap::new(),
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
             rng: Rng::new(seed),
@@ -8122,6 +8124,7 @@ fn public_city(c: &RememberedCity) -> City {
 }
 
 mod concert_halls;
+mod spy_targets;
 
 #[cfg(test)]
 mod tests;

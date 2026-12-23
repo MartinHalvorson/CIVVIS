@@ -11862,6 +11862,12 @@ pub struct Game {
     /// board. See `player_view/concert_halls.rs`.
     #[serde(skip)]
     concert_halls: BTreeMap<Pos, f64>,
+    /// On the decision view of a seat with a Spy, what the spy screen shows
+    /// of each rival city the seat knows. The view's rival cities carry no
+    /// districts and its rivals no technologies. Empty on the committed
+    /// board. See `player_view/spy_targets.rs`.
+    #[serde(skip)]
+    spy_dossiers: BTreeMap<u32, espionage::SpyDossier>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.
@@ -12606,6 +12612,7 @@ impl From<GameSer> for Game {
             planning_role: PlanningRole::Off,
             observed_by: None,
             concert_halls: BTreeMap::new(),
+            spy_dossiers: BTreeMap::new(),
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng: s.rng,
@@ -13464,6 +13471,7 @@ impl Game {
             planning_role: PlanningRole::Off,
             observed_by: None,
             concert_halls: BTreeMap::new(),
+            spy_dossiers: BTreeMap::new(),
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng,

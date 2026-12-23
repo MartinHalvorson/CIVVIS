@@ -3547,17 +3547,14 @@ impl AdvancedAi {
                             0
                         } + match plan.strategy {
                             GrandStrategy::Science => {
-                                i32::from(target.districts.contains_key(crate::name!("campus")))
-                                    * 90
+                                i32::from(g.spy_screen_shows(target, crate::name!("campus"))) * 90
                                     + i32::from(
-                                        target.districts.contains_key(crate::name!("spaceport")),
+                                        g.spy_screen_shows(target, crate::name!("spaceport")),
                                     ) * 150
                             }
                             GrandStrategy::Culture => {
                                 i32::from(
-                                    target
-                                        .districts
-                                        .contains_key(crate::name!("theater_square")),
+                                    g.spy_screen_shows(target, crate::name!("theater_square")),
                                 ) * 140
                             }
                             GrandStrategy::Diplomacy => {
@@ -3570,16 +3567,14 @@ impl AdvancedAi {
                             }
                             _ => {
                                 i32::from(
-                                    target
-                                        .districts
-                                        .contains_key(crate::name!("commercial_hub")),
+                                    g.spy_screen_shows(target, crate::name!("commercial_hub")),
                                 ) * 70
                             }
                         };
                         Some((
                             strategic
                                 + target.pop * 8
-                                + target.districts.len() as i32 * 14
+                                + g.spy_screen_districts(target) as i32 * 14
                                 + target.wonders.len() as i32 * 24
                                 // `science-threat-denial`: the pad that is
                                 // actually going to launch is the posting,

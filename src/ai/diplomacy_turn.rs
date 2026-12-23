@@ -114,7 +114,7 @@ impl BasicAi {
                         let target = &g.cities[city];
                         (target.owner != pid).then_some((
                             target.pop as i64 * 8
-                                + target.districts.len() as i64 * 12
+                                + g.spy_screen_districts(target) as i64 * 12
                                 + target.wonders.len() as i64 * 20
                                 - i64::from(g.players[target.owner].is_minor) * 20,
                             std::cmp::Reverse(*city),

@@ -18,6 +18,31 @@ mod operation_odds;
 
 const GAIN_SOURCES_TURNS: u32 = 8;
 
+/// A rival city as the spy screen shows it to a player with a Spy.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct SpyDossier {
+    /// The family of each completed district a mission can aim at, and the
+    /// plot of one that works. `None` when every one of them is pillaged.
+    pub(crate) districts: BTreeMap<Name, Option<Pos>>,
+    /// Completed districts of every kind.
+    pub(crate) held: usize,
+    /// Its owner has a technology the seat lacks.
+    pub(crate) tech: bool,
+    /// It holds a Great Work the seat has room for.
+    pub(crate) work: bool,
+}
+
+/// The district family each mission aims at.
+pub(crate) const SPY_TARGET_FAMILIES: [(&str, &str); 7] = [
+    ("commercial_hub", "siphon_funds"),
+    ("campus", "steal_tech_boost"),
+    ("theater_square", "great_work_heist"),
+    ("industrial_zone", "sabotage_production"),
+    ("neighborhood", "recruit_partisans"),
+    ("spaceport", "disrupt_rocketry"),
+    ("dam", "breach_dam"),
+];
+
 impl Game {
     /// Production, offensive duration, offensive level, defensive level, stolen-boost
     /// bonus, and unrestricted-promotion flag for the espionage layer.
@@ -265,14 +290,20 @@ impl Game {
         self.spy_promotion_effect(spy, &format!("mission_level_{kind}")) as i64
     }
 
-    fn spy_city_has_stealable_tech(&self, owner: usize, target: usize) -> bool {
-        self.players[target]
+    pub(super) fn spy_city_has_stealable_tech(&self, owner: usize, cid: u32) -> bool {
+        if let Some(dossier) = self.spy_dossiers.get(&cid) {
+            return dossier.tech;
+        }
+        self.players[self.cities[&cid].owner]
             .techs
             .iter()
             .any(|tech| !self.players[owner].techs.contains(tech))
     }
 
     pub(super) fn spy_city_has_stealable_work(&self, owner: usize, cid: u32) -> bool {
+        if let Some(dossier) = self.spy_dossiers.get(&cid) {
+            return dossier.work;
+        }
         self.housed_great_works(self.cities[&cid].owner)
             .get(&cid)
             .is_some_and(|works| {
@@ -282,7 +313,30 @@ impl Game {
             })
     }
 
-    fn active_spy_target_position(&self, city: &City, family: impl AsName) -> Option<Pos> {
+    /// Whether the spy screen shows `city` holding a district of `family`.
+    pub(crate) fn spy_screen_shows(&self, city: &City, family: Name) -> bool {
+        match self.spy_dossiers.get(&city.id) {
+            Some(dossier) => dossier.districts.contains_key(&family),
+            None => city.districts.contains_key(&family),
+        }
+    }
+
+    /// How many districts the spy screen shows in `city`.
+    pub(crate) fn spy_screen_districts(&self, city: &City) -> usize {
+        self.spy_dossiers
+            .get(&city.id)
+            .map_or(city.districts.len(), |dossier| dossier.held)
+    }
+
+    pub(super) fn active_spy_target_position(
+        &self,
+        city: &City,
+        family: impl AsName,
+    ) -> Option<Pos> {
+        let family = family.as_name();
+        if let Some(dossier) = self.spy_dossiers.get(&city.id) {
+            return dossier.districts.get(&family).copied().flatten();
+        }
         city.districts.iter().find_map(|(district, position)| {
             (self.district_is_family(district, family)
                 && self.district_is_active(city, district, *position))
@@ -347,15 +401,7 @@ impl Game {
         if self.city_governor_active(city.owner, city.id) {
             add("neutralize_governor", city.pos);
         }
-        for (family, mission) in [
-            ("commercial_hub", "siphon_funds"),
-            ("campus", "steal_tech_boost"),
-            ("theater_square", "great_work_heist"),
-            ("industrial_zone", "sabotage_production"),
-            ("neighborhood", "recruit_partisans"),
-            ("spaceport", "disrupt_rocketry"),
-            ("dam", "breach_dam"),
-        ] {
+        for (family, mission) in SPY_TARGET_FAMILIES {
             let host_target = || {
                 host_facts
                     .and_then(|facts| facts.spy_targets.as_ref())
@@ -393,7 +439,7 @@ impl Game {
                 continue;
             };
             let useful = match mission {
-                "steal_tech_boost" => self.spy_city_has_stealable_tech(spy.owner, city.owner),
+                "steal_tech_boost" => self.spy_city_has_stealable_tech(spy.owner, city.id),
                 "great_work_heist" => self.spy_city_has_stealable_work(spy.owner, city.id),
                 "recruit_partisans" => self.barb_pid.is_some(),
                 _ => true,
