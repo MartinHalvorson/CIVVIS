@@ -106,6 +106,10 @@ impl Game {
         } else {
             spec.charges
         };
+        // TRAIT_ADJUST_MILITARY_ENGINEER_BUILDCHARGES.
+        if kind == "military_engineer" && self.players[owner].civ == "England" {
+            charges += 2;
+        }
         if spec.religious_spread > 0.0 {
             charges +=
                 self.empire_wonder_effect(owner, crate::name!("religious_spread_charges")) as i32;
