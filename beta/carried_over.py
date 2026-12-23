@@ -9,7 +9,8 @@ games there can answer, a choice at a time:
     log odds(a game is won) = its cohort's own level + share × edge
 
 where `edge` is the choice's log odds in self-play, and a cohort is the
-games of one week with the same victories on (`research_page.cohort`). A
+games of one week with the same victories on and the same one aimed for
+(`research_page.cohort`). A
 share of 0 says the choice's edge in self-play tells nothing of the game; 1
 says all of it is there.
 
@@ -110,7 +111,7 @@ def lessons(games: dict, batches: list[dict], civs: dict[str, dict], seats: list
     for row in games["rows"]:
         if row[at["level"]] == games["level"]:
             day = first + datetime.timedelta(days=row[at["day"]])
-            rows.append((row, (row[at["victories_on"]], day - datetime.timedelta(days=day.weekday()))))
+            rows.append((row, (row[at["victories_on"]], day - datetime.timedelta(days=day.weekday()), row[at["victory"]] if "victory" in at else None)))
     pooled: dict[str, dict] = {"city2": {}, "city3": {}, "religion": {}}
     for batch in batches:
         for field, tally in pooled.items():

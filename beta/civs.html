@@ -963,7 +963,7 @@
         <div class="civ-tiles" id="civ-capital-tiles"></div>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. Par is the win rate these games would have had if each had won as often as all the games here at its own level, begun the same week with the same victories on: none of those is spread evenly over the turns. These rates show what went with winning, not what caused it.</p>
+          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. Par is the win rate these games would have had if each had won as often as all the games here at its own level, begun the same week with the same victories on and the same one aimed for: none of those is spread evenly over the turns. These rates show what went with winning, not what caused it.</p>
         </details>
       </section>
 
@@ -1192,7 +1192,7 @@
           The line through a column is the 95% interval of its win rate; one that fades out runs past the top of the chart. The sentence over a chart sets one end of it against the other, split at the same places under every filter (chosen on the Deity games to 22 December 2026), and says when the gap over par is inside its own 95% margin.
           A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.
           A tech counts on the turn it was first CIVVIS&#8217;s, the first board of the turn after it was researched. Its place in the order is among the techs that game researched, the first being 1 and techs of one turn sharing the middle of their places; the bar spans the middle half of the games and its mark is the median. Before the others is how often it came ahead of another tech the same game also researched, a tie counting half. Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it the games took it. Early is at its median place in the order or sooner: its place and not its turn, as a game that is fast has every tech at an early turn. Edge when early is how far above par the early games won, less how far the later ones did; the sentence over the table names a tech only when its edge is clear with every tech compared at once. A late tech is researched only in games that last, and those are its games.
-          A game&#8217;s par is the win rate of the games begun the same week with the same victories on: for a column, a belief or a religion those its chart counts, for a card those it was on offer to on the same turns, for a tech those that had it and had, like the game, been invaded by its middle turn or not. (An attack brings the military techs forward: of the Deity games to 23 December 2026 that took Iron Working early, 55% had been invaded by then, and 9% of the rest.) A column&#8217;s par is the mean of its games&#8217;. CIVVIS won 1 of the 322 Deity games it began in the week of 9 November 2026 and 60 of 422 two weeks later: beside every game together, a card only the first had would look like one that loses.
+          A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for: for a column, a belief or a religion those its chart counts, for a card those it was on offer to on the same turns, for a tech those that had it and had, like the game, been invaded by its middle turn or not. (An attack brings the military techs forward: of the Deity games to 23 December 2026 that took Iron Working early, 55% had been invaded by then, and 9% of the rest.) A column&#8217;s par is the mean of its games&#8217;. CIVVIS won 1 of the 322 Deity games it began in the week of 9 November 2026 and 60 of 422 two weeks later, and in one week 25 of the 132 aimed at the Religious victory and none of the 76 aimed at Science: beside every game together, a card only the losing kind had would look like one that loses.
           A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over par and orange when under, full at 15 points. A card is read against the games that could have slotted it, as only a game going well unlocks a late one: beside every game still being played, 19 cards at Deity looked clearly better than par to 23 December 2026, and beside the games that had them on offer, one. A game whose log does not say what was on offer (157 of Lv 5 and Lv 6, to 9 September 2026) is not in the table. Edge is the card&#8217;s win rate less its par, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it; the figure after it is its 95% margin, by the card&#8217;s games, and an edge smaller than its margin is grey. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck; the sentence over the table names only those clear with every card compared at once. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
           In self-play every seat is a CIVVIS AI agent and one in six wins, so a seat&#8217;s par is 16.7%; a self-play seat records its cities and whether it founded a religion, not its pantheon, beliefs, invasions, techs, policy cards or marks at turns 50 and 100, and its cities from 2026-11-20 on.
           A figure over fewer than ten games is faint.
@@ -1392,7 +1392,7 @@
       document.getElementById("res-builds-say").append(...(answer ? [el("b", "civ-says", answer)] : []),
         "Dot: win rate. Bar: its 95% range. Line: par, what the same weeks\u2019 games won.");
       document.getElementById("res-builds-luck").textContent = tested
-        ? "Par is the win rate of the games begun the same week with the same victories on. An opening is called better or worse when it is further from par than luck would put any of the " + fmt(tested) + " compared." : "";
+        ? "Par is the win rate of the games begun the same week with the same victories on and the same one aimed for. An opening is called better or worse when it is further from par than luck would put any of the " + fmt(tested) + " compared." : "";
       // The ranges' scale ends at the highest range of an opening with games
       // enough to be compared; a wider one runs off it.
       const reach = (nodes) => nodes.reduce((top, [, n, w, , next]) => (n < least ? top : Math.max(top, wilson(w, n)[1], Array.isArray(next) ? reach(next) : 0)), 0);
@@ -1492,6 +1492,7 @@
       // on Unreviewed Gen AI Charts.)
       const [CITIES50, RIVAL50, CITIES100, SCIENCE100] = ["cities50", "rival_cities50", "cities100", "science100"].map(F);
       const RULES = F("victories_on"); // which victories were on: the Religious too
+      const AIM = F("victory"); // the one the game was told to aim for
       const levels = GAMES ? [...new Set(GAMES.rows.map((r) => r[LEVEL]))].sort((a, b) => b - a) : [];
       const pick = {
         games: levels.includes(Number(GAMES && GAMES.level)) ? String(GAMES.level) : levels.length ? String(levels[0]) : "self",
@@ -1530,14 +1531,14 @@
       };
       // A game's par, as `civs_page.py` takes a tech's: the win rate of the
       // games of `kept` begun the same week, by its Monday, with the same
-      // victories on. Both moved the win rate more than any column here does
+      // victories on and the same one aimed for. Each moved the win rate more than any column here does
       // (1 of 322 Deity games in the week of 9 November 2026, 60 of 422 two
       // weeks later), so a belief picked mostly in a good week looked like a
       // good belief beside every game together: Tithe's 15% led Pilgrimage's
       // 13%, whose games had begun in weeks that won 8% where Tithe's won 12%.
       const parIn = (kept) => {
         const first = isoDay(GAMES.first), weeks = {};
-        const week = (r) => Math.floor((first + r[DAY] + 3) / 7) + "/" + r[DIPLO] + "/" + r[RULES];
+        const week = (r) => Math.floor((first + r[DAY] + 3) / 7) + "/" + r[DIPLO] + "/" + r[RULES] + "/" + r[AIM];
         for (const r of kept) add(weeks, week(r), r[WON]);
         return (r) => { const [g, w] = weeks[week(r)]; return w / g; };
       };
@@ -2087,7 +2088,7 @@
           const margin = (100 * r.margin).toFixed(1);
           const edge = el("td", "civ-heat-edge" + (r.sure > 0 ? " is-up" : r.sure < 0 ? " is-down" : " is-unsure"), points(r.edge));
           edge.append(el("small", "", "±" + margin));
-          tipOn(edge, points(r.edge) + " points, ±" + margin, r.name + ": against the games begun the same weeks with the same victories on that could slot it on the same turns."
+          tipOn(edge, points(r.edge) + " points, ±" + margin, r.name + ": against the games begun the same weeks, with the same victories on and aimed for, that could slot it on the same turns."
             + (r.sure ? "" : " Inside its margin, so it could be luck."));
           tr.append(name, any, edge);
           r.spans.slice(0, played).forEach(([g, w, par], s) => {
@@ -2472,7 +2473,7 @@
       card.querySelector("[data-rank-note]").textContent = plural(civs.games, "finished game", "finished games")
         + (civs.through ? " through " + civs.through : "") + "; "
         + civs.winners + " of " + plural(civs.played, "civ", "civs") + " played have won."
-        + (spread ? " Par is the win rate of the games begun the same week with the same victories on; luck is judged over the "
+        + (spread ? " Par is the win rate of the games begun the same week with the same victories on and the same one aimed for; luck is judged over the "
           + plural(spread.tested, "civ", "civs") + " with " + fmt(spread.least) + " games or more. A civ with under ten stands last." : "")
         + " A loss is a rival\u2019s victory, our elimination, or a game conceded early;"
         + " a game stopped any other way is not counted."
