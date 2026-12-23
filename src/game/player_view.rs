@@ -3605,6 +3605,9 @@ impl Game {
                 } else {
                     shared_h.u64(0);
                 }
+                for ruin in &c.ruined {
+                    shared_h.u64((1u64 << 63) ^ u64::from(ruin.id()));
+                }
 
                 // Complete per-city signature: everything local to `cid` plus
                 // its per-city tile epoch, garrison flag, and touching routes.
@@ -3628,6 +3631,9 @@ impl Game {
                 ch.usize(c.pillaged_buildings.len());
                 for &b in &c.pillaged_buildings {
                     ch.u64(u64::from(b.id()));
+                }
+                for ruin in &c.ruined {
+                    ch.u64((1u64 << 63) ^ u64::from(ruin.id()));
                 }
                 ch.usize(c.districts.len());
                 for &(d, ref positions) in &c.districts.0 {
@@ -8089,6 +8095,7 @@ fn public_city(c: &RememberedCity) -> City {
         products: Vec::new(),
         building_eras: Default::default(),
         pillaged_buildings: Default::default(),
+        ruined: Default::default(),
         districts: Default::default(),
         wonders: Default::default(),
         owned_tiles: vec![c.pos],
