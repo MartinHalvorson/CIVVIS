@@ -349,11 +349,22 @@ class TheGenePool(unittest.TestCase):
             self.priced(folder, "2026-12-19", None)
             self.priced(folder, "2026-12-13", {"none": (100, {"a": (50.0, 0.1)}), "diplomatic": (100, {"a": (50.0, 0.1)})})
             found = interpretability_page.apart(source)
-        self.assertEqual((found["from"], found["to"], found["games"]), ("2026-12-14", "2026-12-20", [200, 290]))
-        # Each weighed by its error: (1/1 + 4/0.25) / (1/1 + 1/0.25), and the
-        # two sets with Diplomatic off together. A rule priced in one kind of
-        # game alone has nothing to be set against.
-        self.assertEqual(found["rules"], {"a": [3.4, round(5 ** -0.5, 3), 5.0, round(2 ** -0.5, 3)]})
+        self.assertEqual((found["from"], found["to"], found["masks"], found["games"]),
+                         ("2026-12-14", "2026-12-20", ["none", "diplomatic", "diplomatic+religious"], [200, 200, 90]))
+        # Each weighed by its error: (1/1 + 4/0.25) / (1/1 + 1/0.25) for none,
+        # while diplomatic (Religion on) and diplomatic+religious (Religion off)
+        # stay separate so religious rules are not averaged across regimes.
+        self.assertEqual(found["rules"], {"a": [3.4, round(5 ** -0.5, 3), 4.0, 1.0, 6.0, 1.0]})
+        # `depending` flags a rule when any pair of masks stands clear of chance,
+        # including diplomatic (Religion on) vs diplomatic+religious (Religion off).
+        kept, priced = interpretability_page.depending(
+            [["rel-only", 0, -0.5, 10.0, "", 0.2, 0], ["flat", 0, 0.0, 50.0, "", 0.2, 0]],
+            {"rel-only": [0.0, 0.2, -2.5, 0.2, 0.0, 0.2], "flat": [0.1, 0.2, 0.0, 0.2, -0.1, 0.2]},
+            3.66,
+        )
+        self.assertEqual(priced, 2)
+        self.assertEqual(len(kept[0]), 8)
+        self.assertEqual(len(kept[1]), 7)
 
     def test_no_ranking_is_no_genes(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as said:
@@ -893,6 +904,73 @@ class Drawn(unittest.TestCase):
                 self.assertAlmostEqual(allowed, zero + a * per, delta=1.5)
                 self.assertAlmostEqual(off, zero + b * per, delta=1.5)
         self.assertTrue(self.read("document.getElementById('int-apart-more').hidden"))
+
+    def test_three_mask_apart_keyboard_tooltip_and_filter_reuse(self):
+        rows = [
+            ["helps-most", 1, 3.0, 100.0, "It helps.", 0.2, 0],
+            ["rel-rule", 1, 0.5, 80.0, "Religious only.", 0.2, 2],
+            *self.record["genes"]["rows"][3:40],
+        ]
+        rows = [row[:7] for row in rows]
+        rows, priced = interpretability_page.depending(
+            rows,
+            {
+                "helps-most": [5.0, 0.2, 1.5, 0.2, 2.5, 0.2],
+                "rel-rule": [0.0, 0.2, -2.2, 0.2, 0.0, 0.2],
+            },
+            3.66,
+        )
+        rec = {
+            **self.record,
+            "genes": {
+                **self.record["genes"],
+                "apart": {
+                    "from": "2026-12-17",
+                    "to": "2026-12-23",
+                    "masks": ["none", "diplomatic", "diplomatic+religious"],
+                    "games": [1000, 1000, 1000],
+                    "priced": priced,
+                },
+                "rows": rows,
+            },
+        }
+        page = self.stage / "three-mask.html"
+        page.write_text(interpretability_page.fill(PAGE, rec), encoding="utf-8")
+        for width in (1440, 360):
+            self.opened(width, page.as_uri())
+            info = json.loads(self.read("""JSON.stringify({
+                title: document.getElementById("int-apart-title").textContent,
+                keys: document.querySelectorAll("#int-apart-key li").length,
+                rows: [...document.querySelectorAll(".int-apart")].map((row) => ({
+                    code: row.querySelector("code").textContent,
+                    dots: row.querySelectorAll(".int-subject-dot").length,
+                    out: row.scrollWidth > row.clientWidth + 1,
+                })),
+            })"""))
+            self.assertEqual(info["title"], "The rules that depend on which victories are on")
+            self.assertEqual(info["keys"], 3)
+            self.assertEqual([(r["code"], r["dots"], r["out"]) for r in info["rows"]],
+                             [("helps-most", 3, False), ("rel-rule", 3, False)], width)
+        # Clicking On/Off reuses the existing SVG instead of rebuilding every dot,
+        # and keyboard navigation places the tooltip at finite pixel coordinates.
+        check = json.loads(self.read("""JSON.stringify((() => {
+            const svgBefore = document.querySelector("#int-genes-plot svg");
+            document.querySelector('#int-genes-tools button[data-status="on"]').click();
+            const svgAfter = document.querySelector("#int-genes-plot svg");
+            svgAfter.focus();
+            svgAfter.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+            const tip = document.getElementById("int-tip");
+            return {
+                sameSvg: svgBefore === svgAfter,
+                tipHidden: tip.hidden,
+                left: tip.style.left,
+                top: tip.style.top,
+            };
+        })())"""))
+        self.assertTrue(check["sameSvg"])
+        self.assertFalse(check["tipHidden"])
+        self.assertRegex(check["left"], r"^\d+(\.\d+)?px$")
+        self.assertRegex(check["top"], r"^\d+(\.\d+)?px$")
 
     def test_picking_a_subject_leaves_its_rules(self):
         self.opened(1440)
