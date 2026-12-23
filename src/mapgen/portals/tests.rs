@@ -33,6 +33,9 @@ fn portals_give_every_pair_a_direct_land_crossing() {
         (6, 31_337),
         (6, 42),
         (8, 912),
+        (10, 1),
+        (10, 2),
+        (10, 3),
         (12, 19),
         (20, 2),
     ] {
@@ -79,11 +82,7 @@ fn portals_give_every_pair_a_direct_land_crossing() {
             assert_eq!(zone.gates.len(), count - 1);
             if i > 0 {
                 assert_eq!(map.distance(starts[0], zone.center), 2 * radius + 1);
-                if count <= 6 {
-                    assert_eq!(walking[&zone.center], 2 * radius + 1);
-                } else {
-                    assert!(walking[&zone.center] <= 2 * radius + 3);
-                }
+                assert_eq!(walking[&zone.center], 2 * radius + 1);
             }
             let mut seen = BTreeSet::new();
             let mut used = BTreeSet::new();

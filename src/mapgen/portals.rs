@@ -52,24 +52,25 @@ pub(super) fn generate(
             tile.hills = false;
         }
     }
-    // A lake beside the capital supplies fresh water even on dry rolls.
-    // Leave the first step to each gate free. With more than six
-    // players all six directions can be in use, so allow a one-step
-    // detour then.
+    // Keep fresh water beside the capital without blocking a path. If
+    // all six first steps are needed, use a river bend instead of a lake.
     let mut adjacent = hex::neighbors(center);
     adjacent.rotate_left(rng.below(6));
-    let spring = adjacent
-        .iter()
-        .copied()
-        .find(|p| !approaches.contains(p))
-        .unwrap_or(adjacent[0]);
-    land.remove(&spring);
-    let tile = home.tiles.get_mut(&spring).unwrap();
-    tile.terrain = "coast".into();
-    tile.hills = false;
+    let spring = adjacent.iter().find(|p| !approaches.contains(*p));
+    if let Some(pos) = spring {
+        land.remove(pos);
+        let tile = home.tiles.get_mut(pos).unwrap();
+        tile.terrain = "coast".into();
+        tile.hills = false;
+    }
     add_lakes(&mut home, &mut land, 4, &dry, rng);
     let plots: Vec<_> = plots.into_iter().filter(|p| land.contains(p)).collect();
     generate_rivers(&mut home, &plots, rng);
+    if spring.is_none() && !home.tiles[&center].has_river() {
+        for &bank in &adjacent[..3] {
+            home.set_river_edge(center, bank, true);
+        }
+    }
     classify_lakes(&mut home);
     remove_water_boundary_rivers(&mut home);
     add_features(&mut home, &land, rows, rng);
