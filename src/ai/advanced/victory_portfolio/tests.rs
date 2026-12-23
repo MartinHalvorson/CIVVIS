@@ -8,16 +8,25 @@ fn world() -> Game {
 
 /// The table the fitted clocks were recorded at: six majors at Online speed.
 fn table() -> Game {
-    seated(6, 60, 38)
+    let size = crate::setup::MapSize::for_players(6);
+    seated(6, size.width, size.height)
 }
 
 /// An Online game in which every major has founded its capital and met
 /// every other.
 fn seated(players: usize, width: i32, height: i32) -> Game {
-    let mut g = Game::new_with(GameOptions {
+    founded(Game::new_with(GameOptions {
         speed: "online".into(),
         ..GameOptions::new(players, width, height, 914_356_900, 250, 0)
-    });
+    }))
+}
+
+fn founded(mut g: Game) -> Game {
+    let players = g
+        .players
+        .iter()
+        .filter(|p| !p.is_minor && !p.is_barbarian)
+        .count();
     for pid in 0..players {
         let settler = g
             .player_unit_ids(pid)
@@ -379,7 +388,7 @@ fn a_road_with_a_fitted_clock_publishes_it_and_the_planner_keeps_its_own() {
         VictoryTarget::Diplomacy,
     ] {
         assert!(
-            learned_clock::fitted(target),
+            learned_clock::fitted(learned_clock::Fit::Played, target),
             "{target:?} has a fit checked in"
         );
         assert_eq!(
@@ -388,9 +397,24 @@ fn a_road_with_a_fitted_clock_publishes_it_and_the_planner_keeps_its_own() {
             "{target:?}"
         );
     }
-    for target in [VictoryTarget::Domination, VictoryTarget::Score] {
-        assert!(!learned_clock::fitted(target));
-        assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
+    // A road with no fit keeps the forecaster's clock: the Score road
+    // always, which ends on the turn limit, and the Domination road until
+    // enough recorded games are won by it.
+    let played = learned_clock::Fit::Played;
+    assert!(!learned_clock::fitted(played, VictoryTarget::Score));
+    assert_eq!(
+        published(&g, VictoryTarget::Score),
+        growing(&g, VictoryTarget::Score)
+    );
+    let domination = published(&g, VictoryTarget::Domination);
+    if learned_clock::fitted(played, VictoryTarget::Domination) {
+        assert_eq!(
+            domination.finish_turn,
+            learned_clock::turns_left(&g, 0, VictoryTarget::Domination, yields, &seat)
+                .map(|turns| now + turns)
+        );
+    } else {
+        assert_eq!(domination, growing(&g, VictoryTarget::Domination));
     }
     assert_eq!(
         AdvancedAi::victory_forecasts(&g, 0),
@@ -399,22 +423,24 @@ fn a_road_with_a_fitted_clock_publishes_it_and_the_planner_keeps_its_own() {
     );
 }
 
-/// The fit saw six majors at Online speed. Any other table keeps the
-/// forecaster's clocks: the fit was measured there and was no better.
+/// A game set up unlike any recorded one keeps the forecaster's clocks:
+/// here three majors on a map no number of majors is dealt by default.
 #[test]
 fn a_table_the_fit_never_saw_keeps_the_forecasters_clocks() {
     let mut g = ready_to_launch(150, 300.0);
     g.players[0].dvp = 8;
     assert_eq!(g.players.iter().filter(|p| !p.is_minor).count(), 3);
+    assert!(!learned_clock::fitted_for(&g));
     for target in VictoryTarget::ALL {
         assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
     }
 }
 
-/// The fit saw only games the engine played. A game mirrored from
-/// Civilization VI keeps the clocks fitted to host games.
+/// A game mirrored from Civilization VI is read by the fit made on mirrored
+/// games and never by the engine's own. The stock table is Prince, and no
+/// mirrored game was recorded there: it keeps the forecaster's clocks.
 #[test]
-fn a_mirrored_host_game_keeps_the_forecasters_clocks() {
+fn a_mirrored_game_is_not_read_by_the_engines_own_games() {
     let mut g = late_board();
     assert_ne!(
         published(&g, VictoryTarget::Diplomacy).finish_turn,
@@ -424,9 +450,59 @@ fn a_mirrored_host_game_keeps_the_forecasters_clocks() {
         .entry(1)
         .or_default()
         .domestic_tourists = Some(40);
+    assert!(!learned_clock::fitted_for(&g));
     for target in VictoryTarget::ALL {
         assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
     }
+}
+
+/// At a table mirrored games were recorded at, a mirrored game publishes the
+/// clocks fitted to them: the same board gives another clock once it carries
+/// what a host showed its seat.
+#[test]
+fn a_mirrored_game_at_a_recorded_table_publishes_the_mirrored_fit() {
+    let size = crate::setup::MapSize::for_players(6);
+    let dealt = Game::new_with(GameOptions {
+        speed: "online".into(),
+        difficulty: "deity".into(),
+        ..GameOptions::new(6, size.width, size.height, 914_356_900, 250, 0)
+    });
+    let mut g = launch_ready(founded(dealt), 150, 300.0);
+    g.players[0].dvp = 8;
+    let own = published(&g, VictoryTarget::Science);
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .domestic_tourists = Some(40);
+    let mirror = learned_clock::Fit::Mirrored;
+    assert_eq!(learned_clock::Fit::of(&g), mirror);
+    if !learned_clock::fitted_for(&g) {
+        // No mirrored game recorded at six majors, Online, Deity.
+        for target in VictoryTarget::ALL {
+            assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
+        }
+        return;
+    }
+    let yields = empire_yields(&g, 0);
+    let seat = learned_clock::Seat::read(&g, 0);
+    let now = f64::from(g.turn);
+    for target in VictoryTarget::ALL {
+        if learned_clock::fitted(mirror, target) {
+            assert_eq!(
+                published(&g, target).finish_turn,
+                learned_clock::turns_left(&g, 0, target, yields, &seat).map(|turns| now + turns),
+                "{target:?}"
+            );
+        } else {
+            assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
+        }
+    }
+    assert!(learned_clock::fitted(mirror, VictoryTarget::Science));
+    assert_ne!(
+        published(&g, VictoryTarget::Science).finish_turn,
+        own.finish_turn,
+        "the mirrored fit is another table"
+    );
 }
 
 #[test]

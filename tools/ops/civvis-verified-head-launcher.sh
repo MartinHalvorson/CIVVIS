@@ -81,8 +81,8 @@
 #   CIVVIS_CAPTURE_FREE               1 runs the fixed Rome / Emperor / Online /
 #                                     Continents profile without screen capture.
 #                                     Default 0 retains the general visual launcher.
-#   CIVVIS_SCREEN_GENE                one gene tag: every game is dealt an
-#                                     on/off arm of it from its own run tag
+#   CIVVIS_SCREEN_GENE                gene tags, commas between: every game is dealt an
+#                                     on/off arm of each from its own run tag
 #                                     and records the arm (docs/LIVE_SCREEN.md).
 #                                     Absent: no screen. ~/.civvis-live-screen-gene
 #                                     is the same switch read per batch.
@@ -276,11 +276,11 @@ if [[ -f "$POLICY" ]]; then
         [[ "$value" == all || "$value" == peace || "$value" == trade || "$value" == off ]] \
           || refuse "$POLICY:$lineno CIVVIS_DEAL_SESSIONS='$value' must be all, peace, trade or off" ;;
       CIVVIS_SCREEN_GENE)
-        # One registry tag: the gene a live screen deals each game an arm of
-        # (docs/LIVE_SCREEN.md). The climb refuses a tag with no live arm and
-        # plays unarmed, so this only has to be one hyphenated token.
-        [[ "$value" =~ '^[a-z0-9][a-z0-9-]*$' ]] \
-          || refuse "$POLICY:$lineno CIVVIS_SCREEN_GENE='$value' is not one gene tag" ;;
+        # Registry tags, commas between them: the genes a live screen deals
+        # each game an arm of (docs/LIVE_SCREEN.md). The climb refuses a tag it
+        # cannot deal and plays on, so this only has to be hyphenated tokens.
+        [[ "$value" =~ '^[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*$' ]] \
+          || refuse "$POLICY:$lineno CIVVIS_SCREEN_GENE='$value' is not gene tags separated by commas" ;;
       CIVVIS_CONTROL)
         # Read by civvis-games.sh, which decides what `on` authorizes. Checked
         # here so a misspelt mode stops this launch instead of passing as noise.

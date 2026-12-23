@@ -1792,6 +1792,13 @@ pub struct StateMinor {
     /// inference from war status. None is an older or unreadable export.
     #[serde(default)]
     pub can_send_envoy: Option<bool>,
+    /// The host's `CanLevyMilitary`: false while an earlier levy of this army
+    /// still runs. None is an older or unreadable export.
+    #[serde(default)]
+    pub can_levy: Option<bool>,
+    /// The host's `GetLevyMilitaryCost`, for the whole army, unseen units too.
+    #[serde(default)]
+    pub levy_cost: Option<f64>,
     #[serde(default = "minus_one")]
     pub suzerain: i32,
     /// Whether this city-state holds Early Empire and so enforces its border
