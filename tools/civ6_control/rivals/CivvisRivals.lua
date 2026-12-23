@@ -183,6 +183,8 @@ if civvisGame then
         remember(Players[id], Game.GetCurrentGameTurn(), choice)
         local ok, why = pcall(directResearch, Players[id], choice, getSettings().enabled)
         if not ok then print("CIVVIS AI fix could not direct research", id, tostring(why)) end
+        local okC, whyC = pcall(directCivics, Players[id], choice, getSettings().enabled)
+        if not okC then print("CIVVIS AI fix could not direct civics", id, tostring(whyC)) end
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.
