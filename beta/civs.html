@@ -544,7 +544,7 @@
   .res-builds, .res-builds ul { margin: 0; padding: 0; list-style: none; }
   .res-builds ul { margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--border-strong); }
   .res-builds ul[hidden] { display: none; }
-  .res-build { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) 52px 58px; align-items: center; gap: 0 8px; width: 100%; margin: 0; padding: 6px 2px 6px 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 14.5px; font-variant-numeric: tabular-nums; line-height: 1.3; text-align: left; }
+  .res-build { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) 150px 52px 58px; align-items: center; gap: 0 8px; width: 100%; margin: 0; padding: 6px 2px 6px 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 14.5px; font-variant-numeric: tabular-nums; line-height: 1.3; text-align: left; }
   .res-builds > li:first-child > .res-build { border-top: 0; }
   button.res-build { cursor: pointer; }
   button.res-build:hover { background: var(--panel-raised); }
@@ -553,6 +553,14 @@
   .res-build[aria-expanded="true"] > .res-build-mark { border-left-color: var(--accent); transform: rotate(90deg); }
   .res-build-place { min-width: 20px; padding: 0 4px; border: 1px solid var(--border-strong); border-radius: 3px; color: var(--muted); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
   .res-build-name { overflow: hidden; color: #fff; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  /* A row's rate and its 95% range on one scale for the whole tree, with
+     every game's rate as the line down it: 11% of 18 games stands at the
+     top of the list and its range says how little that is. A range past the
+     end of the scale runs off it. Three pixels are kept for a dot at 0%. */
+  .res-build-range { position: relative; height: 12px; overflow: hidden; }
+  .res-build-range i { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.45); }
+  .res-build-range u { position: absolute; top: 5px; height: 2px; border-radius: 1px; background: var(--accent); opacity: 0.55; }
+  .res-build-range b { position: absolute; top: 3px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--accent); }
   .res-build-figures { display: contents; }
   .res-build-rate { color: #fff; font-weight: 700; text-align: right; }
   .res-build-games { color: var(--muted); font-size: 12.5px; }
@@ -560,6 +568,11 @@
      stand one over the other, as the benchmark's cells do on a phone, and
      a name may take a second line, so the eighth build still reads whole
      at 320px. */
+  @media (max-width: 639px) {
+    /* The range takes a line of its own under the name. */
+    .res-build { grid-template-columns: 12px auto minmax(0, 1fr) 52px 58px; }
+    .res-build-range { grid-column: 3 / -1; grid-row: 2; }
+  }
   @media (max-width: 479px) {
     .res-builds ul { margin-left: 5px; padding-left: 6px; }
     .res-build { grid-template-columns: 10px auto minmax(0, 1fr) 44px 50px; gap: 0 5px; font-size: 13.5px; }
@@ -970,6 +983,7 @@
         </header>
         <p class="civ-step-why">A Scout finds the land, a Slinger guards it, a Settler claims it.</p>
         <div class="res-section">
+          <p class="rank-sub" id="res-builds-say"></p>
           <div class="res-builds-head" aria-hidden="true"><span>Build order</span><span>Win rate (total games)</span></div>
           <ul class="res-builds" id="res-builds" aria-labelledby="res-title-builds"></ul>
         </div>
@@ -982,6 +996,7 @@
           Every finished game against the Deity AI on the run ledger counts, in a tournament or not: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.
           <span id="res-builds-left"></span>
           A build order only one game played is not opened further.
+          <span id="res-builds-luck"></span>
         </p>
         </details>
       </section>
@@ -1333,6 +1348,41 @@
         ? fmt(left) + " of the " + fmt(games + left) + " are left out: " + (left === 1 ? "its" : "their") + " opening is in no log, the game having been reloaded from a save whose first run was not published."
         : "";
       const name = (item) => String(Array.isArray(BUILDS.items) && BUILDS.items[item] != null ? BUILDS.items[item] : "?");
+      // What the tree is for: is one opening better than another? The record
+      // says which differ by more than luck (`research_page.standing`).
+      const stands = BUILDS.stands && typeof BUILDS.stands === "object" ? BUILDS.stands : null, tested = stands ? Number(stands.tested) || 0 : 0;
+      const [best] = stands && Array.isArray(stands.clear) ? stands.clear : [];
+      const all = games ? wins / games : 0, least = stands ? Number(stands.least) || 30 : 30;
+      // A range misses the average for one opening in twenty by luck, so the
+      // ones a reader will see miss it are counted against that.
+      const misses = (nodes) => nodes.reduce((sum, [, n, w, next]) => {
+        const [lo, hi] = n >= least && games - n >= least ? wilson(w, n) : [0, 1];
+        return sum + (lo > all || hi < all ? 1 : 0) + (Array.isArray(next) ? misses(next) : 0);
+      }, 0);
+      const missed = misses(BUILDS.tree);
+      const answer = !tested ? "" : best
+        ? best[0].map(name).join(", ") + " wins " + (best[2] / best[1] > all ? "more" : "less") + " often than luck explains: " + pct(best[2] / best[1]) + " of " + fmt(best[1]) + " games."
+        : "No opening clearly wins more. Of " + fmt(tested) + " with " + fmt(least) + " games or more, " + (missed ? fmt(missed) + (missed === 1 ? " misses" : " miss") : "none misses")
+          + " the " + pct(all) + " average" + (missed ? "; luck alone gives about " + fmt(Math.max(1, Math.round(tested / 20))) + "." : ".");
+      document.getElementById("res-builds-say").append(...(answer ? [el("b", "civ-says", answer)] : []),
+        "Dot: win rate. Bar: its 95% range. Line: all " + fmt(games) + " games, " + pct(all) + ".");
+      document.getElementById("res-builds-luck").textContent = tested
+        ? "An opening is called better or worse when its win rate and all the other games\u2019 are further apart than luck would put any of the " + fmt(tested) + " compared." : "";
+      // The ranges' scale ends at the highest range of an opening with games
+      // enough to be compared; a wider one runs off it.
+      const reach = (nodes) => nodes.reduce((top, [, n, w, next]) => (n < least ? top : Math.max(top, wilson(w, n)[1], Array.isArray(next) ? reach(next) : 0)), 0);
+      const scale = Math.min(1, Math.max(reach(BUILDS.tree), all * 2)) || 1;
+      const ranged = (w, n) => {
+        const box = el("span", "res-build-range"), wide = (rate) => (rate / scale).toFixed(4) + " * (100% - 3px)", at = (rate) => "calc(3px + " + wide(rate) + ")";
+        box.setAttribute("aria-hidden", "true");
+        const mean = el("i"), bar = el("u"), dot = el("b"), [lo, hi] = wilson(w, n) || [0, 0];
+        mean.style.left = at(all);
+        bar.style.left = at(lo);
+        bar.style.width = "calc(" + wide(hi - lo) + ")";
+        dot.style.left = at(w / n);
+        box.append(mean, ...(n ? [bar, dot] : []));
+        return box;
+      };
       const row = (node, before) => {
         const [item, played, won, next] = node;
         const n = Number(played) || 0, opens = Array.isArray(next) && next.length > 0;
@@ -1346,6 +1396,7 @@
           el("span", opens ? "res-build-mark" : ""),
           el("span", "res-build-place", String(path.length)),
           el("span", "res-build-name", name(item)),
+          ranged(Number(won) || 0, n),
           figures,
         );
         // The whole order down to this build, for the pointer and for a
