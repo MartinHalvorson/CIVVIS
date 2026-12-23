@@ -859,17 +859,19 @@ impl HostOrderRefusals {
         }
     }
 
-    /// A withheld shot must not spend the city's attack or damage its
-    /// target in the plan. Otherwise the outgoing filter drops the shot
-    /// after the planner has passed up the other attackers at the walls.
-    /// Translate the exact issued identity afresh on the planning clone.
+    /// Let the city choose a shot the outgoing filter will send. Only
+    /// change a plan where that same battery has another legal target.
+    /// Removing a lone shot can redirect a unit volley elsewhere. On
+    /// civvis-t12-20261220T083418Z turn 92 that cost a Knight its kill.
+    /// The outgoing filter still withholds every refused order.
     pub(super) fn apply_city_strike_cooldowns(
         &self,
         plan: &mut civvis::game::Game,
         cid_of: &std::collections::BTreeMap<i64, u32>,
         turn: u32,
+        legal: &[Action],
     ) {
-        let observed = plan.turn;
+        let mut blocked = std::collections::BTreeSet::new();
         for ((kind, verb, subject, pos), record) in &self.seen {
             if kind != "city_strike" || verb.is_some() || !record.on_cooldown(turn) {
                 continue;
@@ -878,8 +880,26 @@ impl HostOrderRefusals {
                 continue;
             };
             let target = civvis::hex::offset_to_axial(x, y);
-            std::sync::Arc::make_mut(&mut plan.blocked_city_strikes)
-                .insert((*city, target, observed));
+            blocked.insert((*city, target));
+        }
+        if blocked.is_empty() {
+            return;
+        }
+        let mut open = std::collections::BTreeSet::new();
+        let mut held = Vec::new();
+        for action in legal {
+            if let Action::CityStrike { city, target } = *action {
+                if blocked.contains(&(city, target)) {
+                    held.push((city, target, plan.turn));
+                } else {
+                    open.insert(city);
+                }
+            }
+        }
+        for shot in held {
+            if open.contains(&shot.0) {
+                std::sync::Arc::make_mut(&mut plan.blocked_city_strikes).insert(shot);
+            }
         }
     }
 

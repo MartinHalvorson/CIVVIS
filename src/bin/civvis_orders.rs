@@ -5478,11 +5478,6 @@ fn decide(
     // board shown to the next decision is never a mixture of one real game and one
     // speculative CIVVIS turn.
     let mut planned_game = mirror_state.game.clone();
-    host_order_refusals.apply_city_strike_cooldowns(
-        &mut planned_game,
-        &mirror_state.cid_of,
-        state.turn,
-    );
     // The mirror holds only what the host showed this seat: a hostile seen as
     // the frame opened stays known while our own units walk out of sight of
     // it. See `Game::rival_unit_sight`.
@@ -5629,6 +5624,12 @@ fn decide(
     // at the wrong moment".
     let (pre_all_legal, pre_war_legal, pre_traders) = {
         let legal = mirror_state.game.legal_actions(0);
+        host_order_refusals.apply_city_strike_cooldowns(
+            &mut planned_game,
+            &mirror_state.cid_of,
+            state.turn,
+            &legal,
+        );
         let wars = legal
             .iter()
             .filter(|a| {
