@@ -14278,7 +14278,9 @@ impl Game {
     /// and every save written before it is.
     pub fn space_project_cost_scale(&self, pid: usize, project: &str) -> f64 {
         match self.ai_space_project_cost_pct {
-            Some(pct) if Self::is_space_race_project(project) && self.calibrated_rival_seat(pid) => {
+            Some(pct)
+                if Self::is_space_race_project(project) && self.calibrated_rival_seat(pid) =>
+            {
                 f64::from(pct) / 100.0
             }
             _ => 1.0,

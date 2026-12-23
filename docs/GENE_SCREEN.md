@@ -3557,6 +3557,69 @@ what five rival chairs racing (6p) rather than live's three (4p) should do.
 At `-3` the wins move into the window and the opening falls out of band. A
 calibrated 6p game took 54–100 s at `--jobs 2` on a loaded fleet Mac.
 
+#### ⭐ Rivals on the real economy: `--rival-live-yields` (2026-12-23)
+
+**Use this field at Deity with the Diplomatic victory off.** It replaces the
+three-knob calibration below for the standard AI:
+
+```
+gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
+  --rival-rung -2 --rival-pace --rival-host-tactics --rival-war-pace 100 \
+  --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 \
+  --rival-lanes science:85,culture:5,own-choice:10 \
+  --difficulty deity --victories science,culture,domination,score \
+  --deployment-genome --trace --out rows.jsonl
+```
+
+**Why.** A `firaxis-faithful` chair plays our deployment genome, so every gene
+that becomes a default for us reaches the opposition the same day. The fit
+below was made on 2026-10-31. By 2026-12-23 its Deity rivals still had real
+citizens (76 a rival at turn 100 against 79) and made 1.5 times the real
+Production. They launched at a median turn 160, where 11 real games were lost to
+a launch at a median turn 195. Our Science seat won none of 216 games there.
+
+**What it does** (`GameOptions::ai_yield_curve`,
+`src/game/rival_yield_curve.rs`). Once a world turn the Production, Science and
+Culture of all handicapped rivals are summed and set against what that many
+citizens make in the real game at this level and turn. One factor for the whole
+field then closes half of the gap. A rival that plays better still out-produces
+its neighbours, and one that loses a city loses what its citizens made. A new
+default can change *how* rivals play, not how much the field makes.
+
+The curves are the median real rival's `public_stats` a citizen, from
+six-player Online games against the unmodded AI of 2026-12-04 to 12-23: 24 at
+Deity, 8 at King, 21 at Prince. Emperor and Immortal are read between King and
+Deity. **Only Deity has been checked against real games.**
+
+`--rival-victory-pace` now prices the laser stations too: half of 54 real
+launches from Emperor up flew at one light-year a turn to the end.
+
+The first launch of each space project by any rival, and the winning launch
+(quartiles), Deity, Diplomatic and Religious off, 75 to 99 maps a row, main of
+2026-12-23. The real row is the standard AI: 24 games for the projects, 15 for
+the launch and Culture columns, where a game that ended another way counts as
+"not launched yet".
+
+| Field | Satellite | Moon | Mars | Exoplanet | Launch win | Culture wins by t200 |
+|---|---|---|---|---|---|---|
+| **Real** | 133.5 | 140.5 | 157.5 | 173.5 | **185 / 195 / 197** | 15% |
+| The three knobs below | 139 | 144 | 149 | 156 | 164 / 167 / 172 | 59% |
+| `--rival-live-yields` alone | 122 | 127 | 142 | 156 | 167 / 172 / 178 | 24% |
+| + floor 57, pace 500 | 135 | 146 | 158 | 169 | 175 / 182 / 188 | 24% |
+| + the lanes above | 136 | 148 | 159 | 171 | 177 / 183 / 188 | 8% |
+| **+ pace 700 (the field above)** | **138** | **151** | **163** | **177** | **183 / 189 / 196** | **10%** |
+
+Mean rival economy at turn 50 / 80 / 100 / 125 / 150 / 175:
+
+| | Production | Science | Culture |
+|---|---|---|---|
+| Real | 106 / 168 / 250 / 377 / 536 / 644 | 64 / 112 / 149 / 198 / 275 / 337 | 50 / 102 / 157 / 234 / 382 / 516 |
+| The field above | 99 / 166 / 233 / 394 / 531 / 667 | 64 / 105 / 150 / 200 / 268 / 351 | 55 / 107 / 153 / 244 / 406 / 541 |
+
+⚠ Still off: the Moon and Mars come 6 to 10 turns late, the median launch 6
+turns early, and the rivals know about 4 fewer technologies at turn 100. Files
+made on this field do not merge with older ones (`--analyze` refuses).
+
 #### ⭐ Recalibrated to the live finish: `--rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175` (2026-10-31)
 
 **The recommended faithful field is now** rung −2 + pace **plus** these three
@@ -3594,7 +3657,8 @@ seat and never in a live game (every option defaults to `None`):
   rival may start a space project (Earth Satellite, Moon Landing, Mars Colony,
   Exoplanet Expedition) before it knows TECHS techs.
 - **`--rival-victory-pace PCT`** (`GameOptions::ai_space_project_cost_pct`):
-  the four space projects cost a rival PCT percent. Alone this is weak: at
+  the four space projects cost a rival PCT percent. (Since 2026-12-23 the
+  laser stations too.) Alone this is weak: at
   200% the finish moved t181 → t179, because the rival pours its production
   in. It only bites once the floor gates the start.
 
