@@ -37,6 +37,11 @@ one's, and both are read. A game is a seed, and its first row is the game.
 - `p`: the wall-clock seconds of a game at the 10th, 50th and 90th
   percentile, nearest rank. A game's seconds include any time its worker was
   held by the scheduler's governor, so on a busy machine they are long;
+- `spans` (from 2026-12-23): the same games counted by how long they took,
+  forty spans of time to a tenfold (`spread`), so that the spread of the
+  newest build's times can be drawn and not only its middle. Until then the
+  charts could draw it only for a batch of 2026-11-21, whose middle game
+  took 92.6 s where an hour of 2026-12-22 read 5.0;
 - `cpu_a_turn` and `cpu_a_game`: the middle game's processor seconds for one
   turn and for the whole game (`cpu_secs`, the game thread's own clock),
   which the machine's load does not stretch, and `turns`, its length;
@@ -119,6 +124,12 @@ LEDGER_PATH = "benchmarks/self_play_hours.jsonl"
 #: The percentiles of a game's wall seconds a reading carries.
 PERCENTILES = [10, 50, 90]
 
+#: The spans of time a reading counts its games in, to a tenfold: a span is
+#: 6% wide, and eight games in ten of an hour of 2026-12-22 fell within 1.7
+#: times of each other (`beta/performance_page.py` `HOUR_SPANS_PER_TENFOLD`;
+#: a test holds the two equal).
+SPANS_PER_TENFOLD = 40
+
 #: The launchd job `install` writes.
 LABEL = "com.civvis.self-play-hour"
 
@@ -149,6 +160,17 @@ def percentile(ordered: list[float], p: int) -> float:
     (`beta/performance_page.py` `percentile`)."""
     rank = max(1, math.ceil(p * len(ordered) / 100))
     return ordered[min(len(ordered), rank) - 1]
+
+
+def spread(secs: list[float]) -> dict[str, int]:
+    """How many games took each span of time, by the span's number: span `i`
+    is 10^(i/40) seconds up to 10^((i+1)/40)
+    (`beta/performance_page.py` `span`)."""
+    held: dict[int, int] = {}
+    for value in secs:
+        at = math.floor(SPANS_PER_TENFOLD * math.log10(value))
+        held[at] = held.get(at, 0) + 1
+    return {str(at): n for at, n in sorted(held.items())}
 
 
 def middle(values: list[float]) -> float | None:
@@ -400,6 +422,7 @@ def reading(start: dict, end: dict, games: list[dict], samples: list[dict], *, h
         "games": len(games),
         "games_an_hour": round(len(games) * 60 / minutes, 1) if minutes > 0 else None,
         "p": [round(percentile(secs, p), 1) for p in PERCENTILES] if secs else None,
+        **({"spans": spread(secs)} if secs else {}),
         "cpu_a_turn": round(cpu_a_turn, 4) if cpu_a_turn else None,
         "cpu_a_game": round(cpu_a_game, 1) if cpu_a_game else None,
         "turns": int(turns) if turns else None,
