@@ -13,7 +13,7 @@ beside the forecaster's alone, which is how to tell that the checked-in table ha
 With `--write`, the scores are also kept in `fresh.json` beside the table, as the record of
 the last time the table was checked against games played after it was fitted. Games of several
 tables are scored a field at a time, and every table but the stock one together as
-`other_tables`.
+`other_tables` and speed by speed as `other_tables_SPEED`.
 """
 import json
 import os
@@ -25,6 +25,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from corpus import ROADS, ROAD  # noqa: E402
 
 PHASES = [(0, 50), (50, 100), (100, 150), (150, 200), (200, 10_000)]
+# The games a field needs for its own entry in `fresh.json`.
+FEWEST_KEPT = 20
 
 
 def measure(corpus, clocks, samples=None, detail=None):
@@ -129,6 +131,36 @@ def intervals(corpus, before, after, samples, draws=2000, seed=7):
     return out
 
 
+def same_readings(corpus, before, after, samples=None):
+    """The winner's own clock on the readings where both sets of clocks have one. `measure`
+    scores each on the readings it speaks on, and a set that speaks only late in a game is
+    flattered by that; this is the two on the same readings, road by road and together."""
+    s = corpus.sample
+    live = s["alive"] & (s["turn"] < s["end"]) & s["won"]
+    if samples is not None:
+        live = live & samples
+    left = (s["end"] - s["turn"]).astype(float)
+    victory = corpus.victory[s["game"]]
+    out, every = {}, live & False
+    for road in ROADS:
+        r = ROAD[road]
+        rows = live & (victory == r)
+        both = rows & np.isfinite(before[:, r]) & np.isfinite(after[:, r])
+        if not both.any():
+            continue
+        every = every | both
+        out[road] = {"n": int(rows.sum()), "both": int(both.sum()),
+                     "before": float(np.abs(before[both, r] - left[both]).mean()),
+                     "after": float(np.abs(after[both, r] - left[both]).mean())}
+    own = np.maximum(victory, 0)
+    index = np.arange(len(left))
+    if every.any():
+        out["all"] = {"n": int((live & (victory >= 0)).sum()), "both": int(every.sum()),
+                      "before": float(np.abs(before[index, own][every] - left[every]).mean()),
+                      "after": float(np.abs(after[index, own][every] - left[every]).mean())}
+    return out
+
+
 def show(label, m):
     print(f"== {label}")
     print(f"  winner's own clock: mean miss {m['winner_mean']:.1f}, median {m['winner_median']:.1f}, no clock {m['winner_unpriced']:.0%}")
@@ -165,6 +197,11 @@ def main():
     # few games says little by itself.
     if len(fields) > 1 and (~games.stock).any():
         groups.append(("other_tables", ~games.stock))
+        # ... and speed by speed: a miss is in the game's own turns, six of Marathon's to one
+        # of Online's, so a mean over every speed is mostly the slow ones.
+        speeds = np.array([game["speed"] for game in games.games])
+        for speed in sorted(set(speeds[~games.stock]), key=lambda name: C.SPEED_LIMITS[name]):
+            groups.append((f"other_tables_{speed}", ~games.stock & (speeds == speed)))
     for field, of_field in groups:
         rows = of_field[games.sample["game"]]
         before, after = measure(games, games.published, rows), measure(games, engine(games), rows)
@@ -173,10 +210,18 @@ def main():
         seeds = [int(game["seed"]) for game, mine in zip(games.games, of_field) if mine]
         record[field] = {"games": int(of_field.sum()), "seeds": [min(seeds), max(seeds)],
                          "before": before, "after": after,
+                         "same_readings": same_readings(games, games.published, engine(games), rows),
                          "interval": intervals(games, games.published, engine(games), rows)}
+        both = record[field]["same_readings"].get("all")
+        if both:
+            print(f"  winner's own clock on the {both['both']} readings both have one for: "
+                  f"{both['before']:.1f} by the forecaster, {both['after']:.1f} by the build")
     if "--write" in sys.argv[1:]:
+        # A field of a handful of games is printed above and kept only within its groups.
+        kept = {field: scores for field, scores in record.items()
+                if scores["games"] >= FEWEST_KEPT or field.startswith("other_tables")}
         with open(FRESH, "w") as handle:
-            json.dump(emit.plain(record), handle, indent=1, sort_keys=True, allow_nan=False)
+            json.dump(emit.plain(kept), handle, indent=1, sort_keys=True, allow_nan=False)
             handle.write("\n")
         print(f"wrote {FRESH}")
 

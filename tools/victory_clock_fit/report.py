@@ -117,8 +117,30 @@ def pairs_apart(part):
     print(f"| Pair | Pairs | {GATHERED} |")
     print("|---|---|---|---|---|---|---|---|---|---|---|")
     for kind, scores in apart.items():
-        print(f"| A {kind.replace(' with ', ' with a ')} | {scores['pairs']} | {gathered(scores)} |")
+        named = kind.replace("seats", "size").replace(" with ", " with a ")
+        print(f"| A {named} | {scores['pairs']} | {gathered(scores)} |")
     print()
+
+
+def fresh():
+    """`fresh.json`: games played after the fit by the build that carries its table."""
+    path = os.path.join(HERE, "fresh.json")
+    if not os.path.exists(path):
+        return
+    with open(path) as handle:
+        played = json.load(handle)
+    print("\n## Games played after the fit\n")
+    print(f"| Played after the fit | {GATHERED} | Median clock minus real, before | after |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    order = ["site", "other_tables"] + [f"other_tables_{speed}" for speed in SPEEDS]
+    for name in order + sorted(set(played) - set(order)):
+        if name not in played:
+            continue
+        scores = played[name]
+        label = {"site": "The stock table", "other_tables": "Every other table"}.get(
+            name, name.replace("other_tables_", "Other tables, ").replace("site-", "At "))
+        print(f"| {label} | {gathered(scores)} | {scores['before']['phases']['all']['bias']:+.1f} | "
+              f"{scores['after']['phases']['all']['bias']:+.1f} |")
 
 
 def rule(part):
@@ -158,6 +180,7 @@ def main():
     models(record)
     mirror = record["mirror"]
     if not mirror["models"]:
+        fresh()
         return
     print("\n## Mirrored games of Civilization VI\n")
     print(f"Corpus: {json.dumps(mirror['corpus'], sort_keys=True)}\n")
@@ -177,6 +200,7 @@ def main():
     rule(mirror)
     print("\n### The shipped models\n")
     models(mirror)
+    fresh()
 
 
 if __name__ == "__main__":
