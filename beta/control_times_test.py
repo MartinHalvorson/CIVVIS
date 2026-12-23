@@ -76,7 +76,7 @@ class TheGames(unittest.TestCase):
     def test_a_game_before_the_clock_runs_from_its_tag_s_stamp_to_its_result(self):
         games, untimed = control_times.game_times([run("civvis-t7-20261124T150035Z", "2026-11-24T15:13:11Z", turns=203, difficulty="DIFFICULTY_KING")])
         self.assertEqual(untimed, 0)
-        self.assertEqual(games, [{"day": "2026-11-24", "seconds": 756.0, "turns": 203, "level": 5, "players": 6, "clocked": False, "split": None}])
+        self.assertEqual(games, [{"day": "2026-11-24", "seconds": 756.0, "turns": 203, "level": 5, "players": 6, "clocked": False, "busy": False, "split": None}])
 
     def test_a_clocked_game_is_the_harness_s_own_seconds(self):
         # The stamps say 756 s; the clock is what counts, and it says its parts.
@@ -158,7 +158,7 @@ class TheGames(unittest.TestCase):
             "tag": "civvis-t7-20261124T150035Z",
             "finished_utc": "2026-11-24T15:13:11Z",
             "started_utc": "2026-11-24T15:00:36Z",
-            "timing": {"seconds": 755.2, "setup_seconds": 47.9, "play_seconds": 679.0, "end_seconds": 28.3},
+            "timing": {"seconds": 755.2, "setup_seconds": 47.9, "play_seconds": 679.0, "end_seconds": 28.3, "load": 3.1},
             "difficulty": "DIFFICULTY_DEITY",
             "last_turn": 191,
             "outcome": {"kind": "victory", "won": True, "victory": 3},
@@ -172,6 +172,32 @@ class TheGames(unittest.TestCase):
         self.assertTrue(games[0]["clocked"])
         self.assertEqual([round(part, 1) for part in games[0]["split"]], [47.9, 679.0, 28.3])
         self.assertEqual((games[0]["turns"], games[0]["level"], games[0]["players"]), (191, 8, 6))
+        self.assertTrue(games[0]["busy"])
+
+    def test_a_game_on_a_busy_computer_is_one_by_its_line_or_by_the_record(self):
+        def busy(rows, **named) -> list[bool]:
+            return [game["busy"] for game in control_times.game_times(rows, **named)[0]]
+
+        game = lambda **fields: run("civvis-20261223T100000Z", "2026-12-23T10:12:00Z", seconds=720.0, **fields)
+        self.assertEqual(control_times.BUSY, 2.5)
+        for load, is_busy in ((None, False), (0.9, False), (2.49, False), (2.5, True), (5.8, True), ("9", False), (True, False)):
+            self.assertEqual(busy([game(load=load)]), [is_busy], load)
+        self.assertEqual(busy([game()]), [False])
+        # A reloaded game is busy when any run of it was.
+        again = run("civvis-20261223T100000Z-cont1", "2026-12-23T10:30:00Z", seconds=300.0, load=2.6)
+        self.assertEqual(busy([game(load=0.8, outcome="unfinished"), again]), [True])
+        # From before the line said so, by the name of the game.
+        self.assertEqual(busy([game()], busy=frozenset({"civvis-20261223T100000Z"})), [True])
+
+    def test_the_record_of_busy_games_is_read_whole(self):
+        held = json.loads((ROOT / control_times.BUSY_GAMES).read_text(encoding="utf-8"))
+        self.assertEqual(control_times.busy_games(ROOT), frozenset(held["games"]))
+        self.assertGreater(len(held["games"]), 0)
+        self.assertIn(f"{control_times.BUSY} times the work", PAGE)
+        for game, load in held["games"].items():
+            self.assertRegex(game, r"^civvis-t\d+-\d{8}T\d{6}Z$")
+            self.assertGreaterEqual(load, control_times.BUSY, game)
+        self.assertEqual(control_times.busy_games(BETA), frozenset())
 
 
 class TheRecord(unittest.TestCase):
@@ -263,6 +289,17 @@ class TheRecord(unittest.TestCase):
         # And it never reaches back more than four weeks, over a long stop.
         self.assertEqual(reading(("2026-11-24", usual), newest), ("2026-12-22", 3, 720))
         self.assertEqual(reading(("2026-11-25", usual), newest), ("2026-11-25", 23, 780))
+
+    def test_games_on_a_busy_computer_are_apart_from_every_figure(self):
+        # 2026-12-16: twelve of a day's seventeen games shared the computer.
+        usual = played("2026-12-12", [13] * 6) + played("2026-12-16", [9, 11, 13, 13, 14])
+        shared = [run(f"civvis-20261216T{hour}0000Z", f"2026-12-16T{hour}:40:00Z", load=3.4) for hour in range(10, 22)]
+        alone, record = control_times.record(usual, 18000.0), control_times.record(usual + shared, 18000.0)
+        self.assertEqual((alone["busy"], [day["games"] for day in alone["days"]]), ([], [6, 5]))
+        self.assertEqual([(day["day"], day["games"], day["p"][1]) for day in record["busy"]], [("2026-12-16", 12, 2400)])
+        self.assertEqual({**record, "busy": []}, alone)
+        # A record of nothing else has no figure to show.
+        self.assertIsNone(control_times.record(shared, 18000.0))
 
     def test_without_a_timed_game_there_is_no_record(self):
         self.assertIsNone(control_times.record([]))
@@ -398,6 +435,21 @@ class ThePage(unittest.TestCase):
         self.assertEqual((labels[:2], says[0]), (["A game, last 11 days", "A turn, last 11 days"], "27 games · Dec 12–22"))
         self.assertEqual(began, "now 3.0x faster a game, 2.2x a turn")
         self.assertIn("or of the days it takes to hold 50 games, four weeks at most", note)
+
+    def test_busy_games_are_rings_that_say_they_are_not_counted(self):
+        usual = [row for date in range(8, 17) for row in played(f"2026-12-{date:02d}", [12, 13, 14, 15])]
+        shared = [run(f"civvis-20261216T{hour}0000Z", f"2026-12-16T{hour}:40:00Z", load=3.4) for hour in range(10, 22)]
+        dev = pages_draw_test.browser(self)
+        for rows, rings in ((usual, 0), (usual + shared, 1)):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-control-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            page.write_text(performance_page.fill(PAGE, {"control": control_times.record(rows, 18000.0)}), encoding="utf-8")
+            pages_draw_test.opened(dev, page.as_uri(), 1280)
+            drawn, named, note, tile = dev.evaluate("""(() => { const box = document.getElementById("perf-control");
+              return [box.querySelectorAll("circle.perf-busy").length, !document.getElementById("perf-control-busy").hidden,
+                document.getElementById("perf-control-note").textContent, box.querySelector(".perf-tile-value").textContent]; })()""")
+            self.assertEqual((drawn, named, tile), (rings, bool(rings), "13.0 min"))
+            self.assertEqual("The rings are the median of 12 games" in note, bool(rings))
 
     def test_no_figure_is_written_into_the_page_and_none_of_it_is_markup(self):
         text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", SECTION, flags=re.S)))

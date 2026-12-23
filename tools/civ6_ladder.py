@@ -3829,8 +3829,9 @@ def result_entry(summary: dict) -> dict:
 #: The readings of a run's clock a result line carries, as the summary's
 #: `timing` names them: the whole run, the launch and setup of the game, and
 #: the play. What is left of the whole is the ending (the hold on the final
-#: screen, the quit, the summary).
-RUN_SECONDS = ("seconds", "setup_seconds", "play_seconds")
+#: screen, the quit, the summary). The last is no time: how busy the computer
+#: was (`civ6_play.run_load`).
+RUN_SECONDS = ("seconds", "setup_seconds", "play_seconds", "load")
 
 
 def run_seconds(timing) -> dict:

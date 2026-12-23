@@ -3398,11 +3398,11 @@ class ResultRowTests(unittest.TestCase):
         # from before the clock keeps the line it had, key for key.
         timed = summary("civvis-1", won=True, started_utc="2026-11-24T15:00:35Z",
                         timing={"seconds": 756.4, "setup_seconds": 48.2,
-                                "play_seconds": 680.1, "end_seconds": 28.1})
+                                "play_seconds": 680.1, "end_seconds": 28.1, "load": 0.9})
         for project in (civ6_ladder.entry_from, civ6_ladder.result_entry):
             row = civ6_ladder.result_row(project(timed))
-            self.assertEqual((row["seconds"], row["setup_seconds"], row["play_seconds"]),
-                             (756.4, 48.2, 680.1), project.__name__)
+            self.assertEqual((row["seconds"], row["setup_seconds"], row["play_seconds"], row["load"]),
+                             (756.4, 48.2, 680.1, 0.9), project.__name__)
             self.assertNotIn("end_seconds", row)
             plain = civ6_ladder.result_row(project(summary("civvis-1", won=True)))
             self.assertEqual(set(row) - set(plain), set(civ6_ladder.RUN_SECONDS))
