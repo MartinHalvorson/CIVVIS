@@ -14054,7 +14054,9 @@ function radialSprite(stops) {
   const D = 64;
   const c = document.createElement("canvas");
   c.width = c.height = D;
-  const g = c.getContext("2d");
+  // In memory, as a lean page's mark sheet is: kept on the graphics processor,
+  // it was read back from there for every shadow (docs/VIEWER_SMOOTHNESS.md).
+  const g = c.getContext("2d", {willReadFrequently:true});
   const rg = g.createRadialGradient(D / 2, D / 2, 1, D / 2, D / 2, D / 2);
   for (const [at, col] of stops) rg.addColorStop(at, col);
   g.fillStyle = rg; g.fillRect(0, 0, D, D);
