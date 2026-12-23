@@ -33,6 +33,8 @@ pub(super) struct Knobs {
     fin: f64,
     /// Turns of Production a purchase may take to return its Gold. 0 is off.
     gold: f64,
+    /// Turns a pantheon's tiles are counted over. 0 leaves the choice alone.
+    pan: f64,
     /// Points from which Diplomacy is well on its way.
     dvp: f64,
 }
@@ -54,6 +56,7 @@ fn knobs() -> &'static Knobs {
             pol: 1.0,
             won: 0.0,
             gold: 0.0,
+            pan: 0.0,
             fin: 0.0,
             dvp: 8.0,
         };
@@ -76,6 +79,7 @@ fn knobs() -> &'static Knobs {
                 "pol" => k.pol = value,
                 "won" => k.won = value,
                 "gold" => k.gold = value,
+                "pan" => k.pan = value,
                 "fin" => k.fin = value,
                 "dvp" => k.dvp = value,
                 other => panic!("PF knob {other}"),
@@ -153,8 +157,74 @@ impl AdvancedAi {
         knobs().late > 0.0 && self.production_first_open(g)
     }
 
+    /// Found the pantheon that pays this land the most Production.
+    pub(super) fn production_first_pantheon(&self, g: &mut Game, pid: usize) {
+        if knobs().pan <= 0.0
+            || !self.production_first_open(g)
+            || g.players[pid].pantheon.is_some()
+            || g.players[pid].faith < g.pantheon_faith_cost()
+        {
+            return;
+        }
+        let Some(home) = g.player_city_ids(pid).first().copied() else {
+            return;
+        };
+        let cost = |unit: &str| {
+            g.item_cost_for_city(
+                pid,
+                home,
+                &Item::Unit {
+                    unit: Name::new(unit),
+                },
+            )
+        };
+        let mut ranked: Vec<(f64, String)> = g
+            .rules
+            .beliefs
+            .pantheon
+            .iter()
+            .map(|(belief, spec)| {
+                let value: f64 = spec
+                    .effects
+                    .iter()
+                    .map(|(effect, amount)| match effect.as_str() {
+                        "free_settler" => 1.5 * cost("settler"),
+                        "free_builder" => cost("builder"),
+                        "growth_pct" => 2.0 * amount,
+                        "early_military_production_pct" => amount.to_owned(),
+                        "first_district_production_pct" => amount.to_owned(),
+                        _ => {
+                            let unit = match effect.rsplit('_').next().unwrap_or("") {
+                                "production" => 1.0,
+                                "food" => 0.5,
+                                "gold" => 0.3,
+                                "culture" => 0.6,
+                                "faith" => 0.2,
+                                _ => 0.0,
+                            };
+                            unit * amount
+                                * self.base.pantheon_effect_reach(g, pid, effect)
+                                * knobs().pan
+                        }
+                    })
+                    .sum();
+                (value, belief.to_string())
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (_, belief) in ranked {
+            let order = Action::ChoosePantheon {
+                belief: Name::new(&belief),
+            };
+            if g.apply(pid, &order).is_ok() {
+                return;
+            }
+        }
+    }
+
     /// Lean every city's citizens on Production while the opening lasts.
     pub(super) fn production_first_leans_the_citizens(&self, g: &mut Game, pid: usize) {
+        self.production_first_pantheon(g, pid);
         if !self.production_first || (knobs().cit == 0.0 && knobs().food == 0.0) {
             return;
         }
@@ -781,7 +851,13 @@ impl AdvancedAi {
             9 if knows("education") => &["industrialization"],
             10 if knows("apprenticeship") => &["industrialization"],
             11 if knows("education") => &["apprenticeship", "industrialization", "steam_power"],
-            9..=11 => return None,
+            12 if knows("construction") => &["apprenticeship", "education", "industrialization"],
+            13 if knows("currency") => &["apprenticeship", "education", "industrialization"],
+            14 if knows("education") => &["industrialization", "steam_power", "electricity"],
+            16 if !knows("mining") => &["mining"],
+            16 if knows("education") => &["industrialization"],
+            15 if knows("education") => &["industrialization", "chemistry"],
+            9..=16 => return None,
             _ => &["mining", "apprenticeship", "construction"],
         };
         path.iter()

@@ -13,7 +13,8 @@
 //! on each time, so every chair of a map is played by every agent: the pairs
 //! `--read` compares share the map, the civilization and the start. `--games`
 //! counts games, not maps. `--until TURN` closes a table there, on the full
-//! game's clock, for a question that only the opening answers.
+//! game's clock, for a question that only the opening answers. `--victories`
+//! names the ways to win that stay open, every one by default.
 //!
 //! One JSON row per major seat. `marks` samples the seat at each
 //! [`MARKS`] turn: Production a turn and the total so far, what the worked
@@ -23,7 +24,7 @@
 //!
 //! ```text
 //! production_curve --agents jack,foundry --games 60 --jobs 6 --start-seed 1 --out rows.jsonl
-//!                  [--until 125]
+//!                  [--until 125] [--victories science,culture,domination,score]
 //! production_curve --read rows.jsonl [--against jack]
 //! ```
 //!
@@ -32,7 +33,7 @@
 //! error taken over tables, not seats: the seats of one table share a map and
 //! a winner.
 use civvis::ai::{run_game_observed, Ai, BasicAi};
-use civvis::game::{Game, GameOptions, Item};
+use civvis::game::{Game, GameOptions, Item, VictoryConditions};
 use civvis::parallel;
 use civvis::setup::{MapScript, MapSize};
 use civvis::strategies;
@@ -240,20 +241,30 @@ impl Ai for Scripted {
     }
 }
 
-fn play(agents: &[String], seed: u64, index: usize, turns: u32, until: u32) -> Vec<Value> {
+/// What every table of a run shares.
+struct Tables {
+    agents: Vec<String>,
+    turns: u32,
+    until: u32,
+    victories: VictoryConditions,
+}
+
+fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
+    let (agents, until) = (&tables.agents, tables.until);
     let size = MapSize::for_players(PLAYERS);
     let mut setup = GameOptions::new(
         PLAYERS,
         size.width,
         size.height,
         seed,
-        turns,
+        tables.turns,
         size.default_city_states,
     );
     setup.speed = "online".to_string();
     setup.difficulty = "prince".to_string();
     setup.barbarian_difficulty = "deity".to_string();
     setup.map_script = MapScript::Continents;
+    setup.victory_conditions = tables.victories;
     let mut game = Game::new_with(setup);
     let seats: Vec<&String> = (0..PLAYERS)
         .map(|seat| &agents[(seat + index) % agents.len()])
@@ -481,8 +492,18 @@ fn main() {
         .collect();
     let games = number(&args, "--games", 12) as usize;
     let seed = number(&args, "--start-seed", 1);
-    let turns = number(&args, "--turns", u64::from(TURNS)) as u32;
-    let until = number(&args, "--until", u64::from(u32::MAX)) as u32;
+    let victories = text(&args, "--victories").map_or_else(VictoryConditions::default, |list| {
+        VictoryConditions::parse(&list).unwrap_or_else(|why| {
+            eprintln!("--victories: {why}");
+            std::process::exit(2);
+        })
+    });
+    let tables = Tables {
+        agents,
+        turns: number(&args, "--turns", u64::from(TURNS)) as u32,
+        until: number(&args, "--until", u64::from(u32::MAX)) as u32,
+        victories,
+    };
     let jobs = number(&args, "--jobs", parallel::default_jobs() as u64) as usize;
     let out = text(&args, "--out").unwrap_or_else(|| {
         eprintln!("--out PATH is where the rows go");
@@ -490,8 +511,8 @@ fn main() {
     });
     let file = std::sync::Mutex::new(std::fs::File::create(&out).expect("--out opens"));
     parallel::map(games, jobs, |index| {
-        let map = seed + (index / agents.len()) as u64;
-        let rows = play(&agents, map, index, turns, until);
+        let map = seed + (index / tables.agents.len()) as u64;
+        let rows = play(&tables, map, index);
         let mut file = file.lock().expect("no table panicked");
         for row in rows {
             writeln!(file, "{row}").expect("the row is written");

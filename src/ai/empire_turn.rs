@@ -94,7 +94,7 @@ impl BasicAi {
     /// only while a citizen works the plot, and citizens work three rings
     /// however far the borders reach. A plot in ring four or five counts for
     /// nothing.
-    fn pantheon_effect_reach(&self, g: &Game, pid: usize, effect: &str) -> f64 {
+    pub(super) fn pantheon_effect_reach(&self, g: &Game, pid: usize, effect: &str) -> f64 {
         let workable_plots = || {
             g.player_city_ids(pid).into_iter().flat_map(move |cid| {
                 let city = &g.cities[&cid];
