@@ -20,8 +20,9 @@
 //!   turns since contact, plus what our seat did (Delegation +3, Embassy +5,
 //!   Open Borders granted +3, declared friendship +8).
 //! - *State* ([`next_mood`]): the live chance per turn of each change. A rival
-//!   meets us Neutral. In 59% of contacts ([`WINDOW`]) the seat has time for a
-//!   Delegation and an ask; in the rest the rival makes up its mind first. At
+//!   meets us Neutral. In 31% of contacts to turn 30 and 69% of later ones
+//!   ([`WINDOW`]) the seat has time for a Delegation and an ask; in the rest the
+//!   rival makes up its mind first. At
 //!   -5 or better about half then warm, at -6 or worse nearly all turn
 //!   Unfriendly, and stay so until +10. RHAI's own rule is in
 //!   its `RH_Diplomacy.xml` (`DiplomaticStateTransitions`).
@@ -55,10 +56,18 @@ const ANSWER_SALT: u64 = 0x4D4F_4F44_414E_5357;
 const OPINION_SALT: u64 = 0x4D4F_4F44_4F50_494E;
 const WINDOW_SALT: u64 = 0x4D4F_4F44_5749_4E44;
 
-/// The share of contacts that leave our seat time to act on a Neutral rival.
-/// Live, our Delegation stood within three turns of 135 of 227 contacts, and
-/// once the rival was colder it landed in 4 of about 6,000 rival-turns.
-const WINDOW: f64 = 0.59;
+/// The share of contacts that leave our seat time to act on a Neutral rival, by
+/// [`EARLY`] and after. Live, our Delegation stood within three turns of 17 of
+/// 54 contacts and of 119 of 173; once the rival was colder it landed in 4 of
+/// about 6,000 rival-turns.
+const WINDOW: [f64; 2] = [0.31, 0.69];
+/// The last raw turn of the first [`WINDOW`].
+const EARLY: u32 = 30;
+/// The last raw turn on which no Neutral rival took our friendship: none of 20
+/// asks. Nothing in RHAI's scripts names a turn; this is only what was seen.
+const NO_NEUTRAL_FRIEND: u32 = 45;
+/// The last raw turn on which every Friendly rival took it: 13 of 13.
+const EVERY_FRIENDLY: u32 = 100;
 /// Turns an open window lasts. A live turn has several decision frames; a
 /// simulated one has one, and the seat sends its Delegation in one and asks
 /// for the friendship in the next.
@@ -258,18 +267,24 @@ pub fn next_mood(mood: Mood, contact: bool, opinion: f64, roll: f64) -> Mood {
 /// Whether a chair that met `seat` on turn `met` still waits for its first
 /// Delegation and ask ([`WINDOW`]).
 fn window_open(g: &Game, seed: u64, chair: usize, seat: usize, met: u32) -> bool {
-    g.turn < met + WINDOW_TURNS && keyed_roll(seed, 0, chair, seat, WINDOW_SALT) < WINDOW
+    g.turn < met + WINDOW_TURNS
+        && keyed_roll(seed, 0, chair, seat, WINDOW_SALT) < WINDOW[usize::from(met > EARLY)]
 }
 
-/// The chance a chair in `mood` accepts our friendship. Live, 170 answers:
-/// Friendly 53 of 65; Neutral 5 of 36 at -6 or worse and 11 of 23 above; a
-/// renewal 46 of 46. An Unfriendly rival is never asked live.
-pub fn accepts(mood: Mood, opinion: f64, renewal: bool) -> f64 {
+/// The chance a chair in `mood` accepts our friendship on `turn`. Live: a
+/// renewal 46 of 46; Friendly 13 of 13 to turn 100 and 37 of 47 after; Neutral
+/// none of 20 to turn 45, then 4 of 15 at -6 or worse and 11 of 19 above. The
+/// order is RHAI's own (`RH_Diplomacy.xml`, `DIPLOACTION_DECLARE_FRIENDSHIP`:
+/// worth 100 from Friendly, -50 from Neutral, -100 from Unfriendly). No
+/// Unfriendly rival was asked.
+pub fn accepts(mood: Mood, opinion: f64, renewal: bool, turn: u32) -> f64 {
     match mood {
         _ if renewal => 0.98,
-        Mood::Friendly => 0.82,
-        Mood::Neutral if opinion < -5.0 => 0.14,
-        Mood::Neutral => 0.48,
+        Mood::Friendly if turn <= EVERY_FRIENDLY => 0.95,
+        Mood::Friendly => 0.79,
+        Mood::Neutral if turn <= NO_NEUTRAL_FRIEND => 0.0,
+        Mood::Neutral if opinion < -5.0 => 0.27,
+        Mood::Neutral => 0.58,
         _ => 0.0,
     }
 }
@@ -426,7 +441,7 @@ impl Moods {
     ) -> (u32, u32) {
         let renewal = self.lapsed_lately(seat, g.turn);
         let yes = keyed_roll(seed, g.turn, chair, seat, ANSWER_SALT)
-            < accepts(self.toward(seat), opinion, renewal);
+            < accepts(self.toward(seat), opinion, renewal, g.turn);
         let asks: Vec<(u32, bool)> = g
             .pending_deals
             .iter()
@@ -704,12 +719,16 @@ mod tests {
     }
 
     #[test]
-    fn six_contacts_in_ten_leave_time_for_a_delegation_and_an_ask() {
+    fn a_later_contact_leaves_time_for_a_delegation_and_an_ask_more_often() {
         let mut g = pair(30);
-        let open = (0..4_000)
-            .filter(|&seed| window_open(&g, seed, 1, 0, 30))
-            .count() as f64;
-        assert!((open / 4_000.0 - WINDOW).abs() < 0.03, "{open}");
+        for (turn, share) in [(30, WINDOW[0]), (31, WINDOW[1])] {
+            g.turn = turn;
+            let open = (0..4_000)
+                .filter(|&seed| window_open(&g, seed, 1, 0, turn))
+                .count() as f64;
+            assert!((open / 4_000.0 - share).abs() < 0.03, "turn {turn}: {open}");
+        }
+        g.turn = 30;
         // Which contacts, by a seed of each kind. Both rivals stand cold.
         let cold = |open: bool| {
             (0..4_000)
@@ -777,6 +796,18 @@ mod tests {
         assert_eq!(cold(10.0), Mood::Neutral);
     }
 
+    /// The seat plans on its own view of the board, not on the board.
+    #[test]
+    fn the_seat_reads_the_state_where_it_plans() {
+        let mut g = pair(30);
+        let mut moods = Moods::default();
+        for mood in [Mood::Neutral, Mood::Unfriendly] {
+            moods.publish(&mut g, 1, 0, mood);
+            let view = g.player_decision_view(0);
+            assert_eq!(view.players[1].observed_diplomatic_state[&0], mood.host());
+        }
+    }
+
     #[test]
     fn an_unmet_chair_reads_neutral_so_contact_can_be_acted_on() {
         let mut g = pair(30);
@@ -807,9 +838,10 @@ mod tests {
                 .count()
         };
         let (friendly, neutral) = (struck(Mood::Friendly), struck(Mood::Neutral));
-        assert!((70..=94).contains(&friendly), "{friendly}");
-        assert!((5..=40).contains(&neutral), "{neutral}");
+        assert!((88..=100).contains(&friendly), "{friendly}");
+        assert!((15..=45).contains(&neutral), "{neutral}");
         assert_eq!(struck(Mood::Unfriendly), 0);
+        assert_eq!(accepts(Mood::Neutral, 0.0, false, NO_NEUTRAL_FRIEND), 0.0);
     }
 
     #[test]
