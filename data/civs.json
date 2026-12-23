@@ -149,13 +149,14 @@
   "England": {
     "leader": "Victoria",
     "ability": "workshop_of_the_world",
-    "note": "Workshop of the World: +20% production toward buildings, and +1 gold in every city",
+    "note": "Workshop of the World: +20% production toward Industrial Zone buildings, powered buildings pay 4 more of each yield Power adds, +2 Iron and Coal a source, Military Engineers twice as fast and with 2 more charges, and +1 gold in every city",
     "agenda": "sun_never_sets",
     "traits": [
       "expansionist"
     ],
     "effects": {
-      "building_production_pct": 20,
+      "industrial_zone_building_production_pct": 20,
+      "military_engineer_production_pct": 100,
       "city_gold": 1
     }
   },

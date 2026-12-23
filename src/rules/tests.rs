@@ -415,6 +415,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Race production where he had carried a Wonder's.
     // 2026-12-23: Provision, Divine Architect and Connoisseur keep the one
     // modifier each has in `GovernorPromotionModifiers`; none adds Production.
+    // 2026-12-23: England hurries Industrial Zone buildings and Military
+    // Engineers (`TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION`), not every building.
     // Babylon's cities make 50% less Science (`TRAIT_CIVILIZATION_BABYLON`)
     // in place of an invented +1 a city.
     // 2026-12-23: ten Scientists take the named technologies and era windows of
@@ -424,7 +426,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // substitute.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:065660cd2d81c410"
+        "fnv1a64:0713fe6b5d6b015f"
     );
 }
 
