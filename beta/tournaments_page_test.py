@@ -1802,9 +1802,18 @@ class Drawn(unittest.TestCase):
         self.assertFalse(tournaments_page.resting("2026-12-16T12:33", "2026-12-17T12:32:59Z"))
         self.assertTrue(tournaments_page.resting("2026-12-16T12:33", "2026-12-17T12:33:00Z"))
         self.assertFalse(tournaments_page.resting("", "2026-12-17T12:33:00Z"))   # never a guess from a line with no time
+        self.assertTrue(tournaments_page.resting("2026-12-16T12:33", "2026-12-16T14:00:00Z", tournaments_page.RESTING_GAMES))
         spec = {"name": "Open", "conditions": "c", "start": "civvis-t11-", "end": "civvis-t12-", "indefinite": True, "match": MATCH}
         rows = [run("civvis-t11-20261216T100000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-16T12:33:00Z")]
         read = lambda more: tournaments_page.record(rows + more, [spec], ["Rome"])
+        # Within the day it is the games in between that say so (2026-12-23:
+        # "being played now", 22 games and 12 hours after its last). Dealt in
+        # turn with others, a series has fewer between two of its own.
+        between = [run(f"civvis-t12-20261216T1{hour}0000Z", "win", "CIVILIZATION_ROME", 0, utc=f"2026-12-16T1{hour}:50:00Z") for hour in range(3, 8)]
+        self.assertFalse(read(between[:4])["running"][0]["resting"])
+        self.assertTrue(read(between)["running"][0]["resting"])
+        again = run("civvis-t11-20261216T180000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-16T18:40:00Z")
+        self.assertFalse(read(between + [again])["running"][0]["resting"])
         alone = read([])
         self.assertEqual((alone["running"][0]["resting"], alone["elsewhere"]), (False, None))
         # Another series' game, a launch that never reached a board (no

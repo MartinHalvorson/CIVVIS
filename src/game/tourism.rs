@@ -783,7 +783,9 @@ impl Game {
             percent += 25.0;
         }
         if self.has_tourism_trade_route(source, target) {
-            percent += 25.0 + self.policy_effect(source, crate::name!("trade_partner_tourism_pct"));
+            percent += 25.0
+                + self.policy_effect(source, crate::name!("trade_partner_tourism_pct"))
+                + self.great_person_bonus(source, "great_person:trade_partner_tourism_pct");
         }
         if self.players[source].government != self.players[target].government {
             percent -= self.government_tourism_intolerance(source)

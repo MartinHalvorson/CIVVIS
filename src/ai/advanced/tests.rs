@@ -15640,6 +15640,8 @@ fn a_due_wonder_engineer_starts_the_cheapest_wonder_for_its_charges() {
         })
         .expect("a flat owned tile");
     game.map.tiles.get_mut(&bank).unwrap().river_edges[0] = true;
+    // Bi Sheng, first in the queue, brings Printing's Eureka and no Wonder.
+    game.retired_great_people.insert("bi_sheng".into());
     let (_, imhotep) = game.current_great_person("engineer").unwrap();
     assert!(
         imhotep.effects.contains_key("wonder_production"),

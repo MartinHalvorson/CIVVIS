@@ -207,3 +207,65 @@ fn resite_bulldozing_spaceport_avoids_coastal_lowland_and_picks_dry_clean_plot()
         "spaceport must stay on dry ground when the only clean alternative is lowland"
     );
 }
+
+#[test]
+fn a_tied_campus_spares_a_worked_forested_hill_before_the_mill() {
+    // The first Campus in civvis-t12-20261220T105534Z was placed before
+    // the worked hill had an improvement. The next citizen would have to
+    // replace a 2 Food / 2 Production plot.
+    for district in [crate::name!("campus"), crate::name!("industrial_zone")] {
+        let (mut g, city, hill, spare) = native_worked_mill(district);
+        g.map.tiles.get_mut(&hill).unwrap().improvement = None;
+        let old = g.workable_tile_yields(hill);
+        assert_eq!((old.food, old.production), (2.0, 2.0));
+        let mut ai = AdvancedAi::new();
+        let pick = |ai: &AdvancedAi, g: &Game| {
+            ai.native_worked_improvement_site(g, 0, city, district, hill)
+        };
+        assert_eq!(pick(&ai, &g), None);
+        ai.enable_districts_price_the_improvement();
+        assert_eq!(pick(&ai, &g), (district == "campus").then_some(spare));
+        assert!(g.cities[&city].queue.is_empty());
+        assert_eq!(g.map.tiles[&hill].feature, Some(crate::name!("forest")));
+        g.map.tiles.get_mut(&hill).unwrap().feature = None;
+        assert_eq!(pick(&ai, &g), None, "a three-yield plot stays eligible");
+    }
+}
+
+#[test]
+fn a_worked_hill_never_costs_the_city_a_point_of_science() {
+    let mut ai = AdvancedAi::new();
+    ai.enable_districts_price_the_improvement();
+    let campus = crate::name!("campus");
+    let (mut g, city, hill, spare) = native_worked_mill(campus);
+    g.map.tiles.get_mut(&hill).unwrap().improvement = None;
+    let mountain = g
+        .nbrs(hill)
+        .into_iter()
+        .find(|&p| g.map.get(p).is_some() && g.wdist(spare, p) > 1 && p != g.cities[&city].pos)
+        .unwrap();
+    g.map.tiles.get_mut(&mountain).unwrap().terrain = crate::name!("mountain");
+    assert!(g.district_yields(campus, hill).science > g.district_yields(campus, spare).science);
+    assert_eq!(
+        ai.native_worked_improvement_site(&g, 0, city, campus, hill),
+        None
+    );
+
+    // Equalize adjacency with a mountain beside the idle site. When
+    // that mountain is a visible volcano the original site stays safer.
+    let cone = g
+        .nbrs(spare)
+        .into_iter()
+        .find(|&p| g.map.get(p).is_some() && g.wdist(hill, p) > 1 && p != g.cities[&city].pos)
+        .unwrap();
+    let site = |g: &Game| ai.native_worked_improvement_site(g, 0, city, campus, hill);
+    g.map.tiles.get_mut(&cone).unwrap().terrain = crate::name!("mountain");
+    g.disaster_intensity = 2;
+    assert_eq!(site(&g), Some(spare));
+    g.map.tiles.get_mut(&cone).unwrap().feature = Some(crate::name!("volcano"));
+    assert_eq!(site(&g), Some(spare), "the cone is still hidden");
+    std::sync::Arc::make_mut(&mut g.host_observed).insert(cone);
+    assert_eq!(site(&g), None);
+    g.disaster_intensity = 0;
+    assert_eq!(site(&g), Some(spare), "eruptions are off");
+}
