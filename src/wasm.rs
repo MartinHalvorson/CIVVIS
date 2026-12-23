@@ -62,6 +62,9 @@ thread_local! {
     /// the worker boundary on every rendered turn.
     static BROWSER_TILE_MARKS: RefCell<Option<(SpectatorFrame, Vec<u64>)>> =
         const { RefCell::new(None) };
+    /// Where the tiles behind those marks stand, when they are a seat's: its
+    /// list grows as it explores, and is patched by place.
+    static BROWSER_TILE_PLACES: Cell<Vec<crate::Pos>> = const { Cell::new(Vec::new()) };
     /// The whole map the answer being made carries, already written out. The
     /// route leaves a placeholder in the document and [`civvis_request`] puts
     /// the text in its place.
@@ -259,11 +262,21 @@ fn deliver_browser_tiles(
             BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marked.marks)));
             return;
         }
-        let prior = marked
-            .take_held()
-            .filter(|prior| prior.len() == marked.marks.len());
+        let held = marked.take_held();
+        let known = held.as_ref().map_or(0, Vec::len);
+        let prior = held.filter(|prior| prior.len() == marked.marks.len());
         let len = marked.marks.len();
-        if let Some(prior) = prior {
+        BROWSER_TILE_PLACES.set(std::mem::take(&mut marked.places));
+        if let Some(added) = marked.take_added() {
+            // The page puts its own tiles round the new ones, then writes in
+            // every tile below. It checks that it holds as many as this says.
+            let built = marked.take_built();
+            let changed = built.into_iter().map(|(at, tile)| json!([at, tile]));
+            map.insert("tiles_from".to_string(), json!(have.map(|held| held.turn)));
+            map.insert("tiles_known".to_string(), json!(known));
+            map.insert("tiles_added".to_string(), json!(added));
+            map.insert("tiles_changed".to_string(), changed.collect());
+        } else if let Some(prior) = prior {
             let mut changed = Vec::new();
             for at in 0..len {
                 if prior[at] != marked.marks[at] {
@@ -392,8 +405,9 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
                     .map(|(_, marks)| marks)
             });
             let sight_from_tiles = query_value(target, "sight") == Some("tiles");
+            let places = BROWSER_TILE_PLACES.take();
             let (mut o, tile_marks) =
-                crate::obs::with_whole_map_as_text(held_marks, sight_from_tiles, || {
+                crate::obs::with_whole_map_as_text(held_marks, places, sight_from_tiles, || {
                     session.state()
                 });
             if query_value(target, "planet") == Some("1") {
@@ -604,6 +618,8 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             SEARCH.with(|held| super::autosearch::route(&mut held.borrow_mut(), &parsed))
         }
 
+        // The page draws this answer and keeps the tiles of its last `/state`, so
+        // the marks stay those of that list, whoever is watched from here on.
         ("POST", "/view") => with_session(|session| {
             let mut out = crate::routes::view(session, &parsed);
             decorate_browser(&mut out);

@@ -28,7 +28,8 @@ SOURCE = """
 const assert = require('node:assert/strict');
 const key = pos => pos.join(',');
 let state, TMAP, RULES;
-""" + between(PALETTE, "const isWater =", "// Cliffs live") + between(
+""" + between(PALETTE, "function sameTilePosition(", "// Mountain ground") + between(
+    PALETTE, "const isWater =", "// Cliffs live") + between(
     PALETTE, "const VOLCANO_FEATURES =", "// A footprint continues"
 ) + between(
     APP, "function falloutStrength(", "// The ☢ glyph"
@@ -64,6 +65,14 @@ function dirty(changes, expected, options={}) {
   state = {map:{tiles}, turn:31};
   TMAP = new Map(tiles.map(t => [key(t.pos),t]));
   const frame = {spectator:!options.fog, visible:new Set([now])};
+  assert.deepEqual([...planetGpuMapDirtyCells(map, bake, frame)].sort(), expected);
+  // The same turn as a patch of the list before (`adoptTiles`), grown or not.
+  const added = options.found ? [0] : undefined, before = added ? withGaps(bake.tiles, added) : bake.tiles;
+  const patch = tiles.slice(), changed = [];
+  patch.forEach((t, i) => { if (t !== before[i]) changed.push(i); });
+  Object.defineProperties(patch, {_prevTiles:{value:bake.tiles}, _changedIndices:{value:changed}, _before:{value:before}, _added:{value:added}});
+  state = {map:{tiles:patch}, turn:31};
+  map.falloutIndices = undefined;
   assert.deepEqual([...planetGpuMapDirtyCells(map, bake, frame)].sort(), expected);
 }
 const all = [0,1,2,3,4];
@@ -393,7 +402,14 @@ cameraZoom={}; cam.scale=.5; painted.length=0; planetGpuMapMarks(gl, map, bigger
 assert.equal(map.marksAhead, null); assert.deepEqual(painted, []);
 cameraZoom=null; clock+=1000; planetGpuMapMarks(gl, map, bigger); assert.ok(map.marksAhead);
 for (let i=0; i<20 && map.marksAhead; i++) planetGpuMapMarks(gl, map, bigger);
-assert.ok(map.marks_.signature.includes("|000")); cam.scale=1; planetGpuMapDropMarksAhead(gl, map);
+assert.ok(map.marks_.signature.includes("|000")); planetGpuMapDropMarksAhead(gl, map);
+// A camera that follows an empire crosses a step and comes back before it stops. A mark
+// that changes meanwhile is painted as the sheet is, or the sheet kept would be mixed.
+const drawMark=drawPlanetStrategicMark, zooms=[]; drawPlanetStrategicMark=(...a)=>{ zooms.push(cam.scale); drawMark(...a); };
+const turnOf=improvement=>{ state={...state, turn:state.turn+.1, map:{tiles:state.map.tiles.map((t,i)=>i===1 ? {...t, improvement} : t)}}; };
+cameraZoom={}; cam.scale=1.4; turnOf("camp"); planetGpuMapMarks(gl, map, bigger);
+assert.deepEqual(zooms, [.5]); assert.equal(cam.scale, 1.4); assert.equal(map.marks_.scale, .5);
+drawPlanetStrategicMark=drawMark; cameraZoom=null; clock+=1000; cam.scale=1;
 
 // A zoom through size after size from afar, no marks yet: the sheet begun is the one that is shown.
 const held=map.marks_; map.marks_=null; cameraZoom={}; painted.length=0;
