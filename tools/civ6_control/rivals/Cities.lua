@@ -1,0 +1,132 @@
+-- What a rival's cities build next. Civ VI's own AI holds an auction between
+-- armies, walls, wonders and everything else, and schools often lose it: at turn
+-- 100 of our Deity test games a third of its cities had no Campus and half had no
+-- University. Here schools go first, and the auction decides the rest.
+--
+-- An order is the one the production panel gives a player (ProductionPanel.lua:
+-- 334-420 and 2119-2135). It is only for something the game says this city can
+-- start now, at its full cost, on a tile the game offers. Nothing is given away.
+local cityChoices, districtBase
+local function cityTypes()
+    if cityChoices then return end
+    cityChoices, districtBase = {}, {}
+    local function add(base, row, kind)
+        cityChoices[base] = cityChoices[base] or {}
+        table.insert(cityChoices[base], {row = row, kind = kind})
+    end
+    for row in GameInfo.Buildings() do add(row.BuildingType, row, "BUILDING") end
+    for row in GameInfo.BuildingReplaces() do
+        add(row.ReplacesBuildingType, GameInfo.Buildings[row.CivUniqueBuildingType], "BUILDING")
+    end
+    for row in GameInfo.Districts() do
+        add(row.DistrictType, row, "DISTRICT")
+        districtBase[row.Index] = row.DistrictType
+    end
+    for row in GameInfo.DistrictReplaces() do
+        local own = GameInfo.Districts[row.CivUniqueDistrictType]
+        add(row.ReplacesDistrictType, own, "DISTRICT")
+        districtBase[own.Index] = row.ReplacesDistrictType
+    end
+end
+
+-- What to look for in a city that has nothing under way, by the rival's lane.
+local schools = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB"}
+local cityPlans = {
+    tourist = {"BUILDING_AMPHITHEATER", "BUILDING_MUSEUM_ART", "BUILDING_MUSEUM_ARTIFACT", "DISTRICT_THEATER",
+        "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_BROADCAST_CENTER", "BUILDING_RESEARCH_LAB",
+        "BUILDING_WORKSHOP"},
+    holy = {"BUILDING_SHRINE", "BUILDING_TEMPLE", "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS",
+        "BUILDING_RESEARCH_LAB", "BUILDING_WORKSHOP"},
+}
+local otherPlan = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB",
+    "BUILDING_WORKSHOP", "BUILDING_FACTORY"}
+local neighborYield = {DISTRICT_CAMPUS = "YIELD_SCIENCE", DISTRICT_THEATER = "YIELD_CULTURE"}
+local laserStations = {"PROJECT_ORBITAL_LASER", "PROJECT_TERRESTRIAL_LASER"}
+
+-- The first question is whether the city could ever make it, the second whether it
+-- can start now. After a yes to the first alone the order fails and a turn is lost.
+local function canMake(queue, row)
+    return queue:CanProduce(row.Hash, true) == true and queue:CanProduce(row.Hash, false, true) == true
+end
+
+local function buildOrder(row, kind)
+    return {[CityOperationTypes["PARAM_" .. kind .. "_TYPE"]] = row.Hash,
+        [CityOperationTypes.PARAM_INSERT_MODE] = CityOperationTypes.VALUE_REPLACE_AT,
+        [CityOperationTypes.PARAM_QUEUE_DESTINATION_LOCATION] = 0}
+end
+
+-- Of the tiles the game offers, the one with the best neighbors.
+local function districtOrder(player, city, row, yield)
+    local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_DISTRICT_TYPE] = row.Hash})
+    local best, most
+    for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
+        local plot = Map.GetPlotByIndex(index)
+        if plot then
+            local worth = read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, GameInfo.Yields[yield].Index)
+            if not best or worth > most or worth == most and index < best:GetIndex() then best, most = plot, worth end
+        end
+    end
+    if not best then return nil end
+    local order = buildOrder(row, "DISTRICT")
+    order[CityOperationTypes.PARAM_X], order[CityOperationTypes.PARAM_Y] = best:GetX(), best:GetY()
+    return order
+end
+
+local function nextOrder(player, city, queue, plan, settled)
+    local has = {}
+    for _, district in city:GetDistricts():Members() do has[districtBase[district:GetType()]] = true end
+    for _, name in ipairs(plan) do
+        for _, choice in ipairs(cityChoices[name] or {}) do
+            if choice.kind == "BUILDING" then
+                if canMake(queue, choice.row) then return buildOrder(choice.row, "BUILDING") end
+            elseif settled and not has[name] and canMake(queue, choice.row) then
+                local order = districtOrder(player, city, choice.row, neighborYield[name])
+                if order then return order end
+            end
+        end
+    end
+end
+
+-- Work that can wait for a school: walls, wonders, Encampments, city projects and,
+-- in peace, soldiers. The game keeps what a city has already put into it.
+local function canWait(hash, atWar)
+    local row = GameInfo.Buildings[hash]
+    if row then return row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 or row.PrereqDistrict == "DISTRICT_ENCAMPMENT" end
+    row = GameInfo.Districts[hash]
+    if row then return row.DistrictType == "DISTRICT_ENCAMPMENT" end
+    row = GameInfo.Projects[hash]
+    if row then return not row.SpaceRace end
+    row = GameInfo.Units[hash]
+    return row ~= nil and not atWar and (row.Combat or 0) > 0
+end
+
+local function directCities(id, lane, job, support)
+    local player = Players[id]
+    if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
+    -- A rival that must defend itself keeps its own choices.
+    if support == "GUARD" then return end
+    cityTypes()
+    local diplo, atWar = player:GetDiplomacy(), false
+    for _, other in ipairs(PlayerManager.GetAliveMajors()) do
+        if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
+    end
+    -- Before that, a new city needs its Settlers more than a Campus.
+    local settled = player:GetCities():GetCount() >= 4 or Game.GetCurrentGameTurn() >= 45
+    for _, city in player:GetCities():Members() do
+        local queue = city:GetBuildQueue()
+        local current = queue:GetCurrentProductionTypeHash()
+        local idle = not current or current == 0
+        local order
+        if job == "LASER" then
+            for _, name in ipairs(laserStations) do
+                local row = GameInfo.Projects[name]
+                if row and current == row.Hash then break end
+                if row and canMake(queue, row) then order = buildOrder(row, "PROJECT") break end
+            end
+        end
+        if not order and (idle or canWait(current, atWar)) then
+            order = nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled)
+        end
+        if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end
+    end
+end

@@ -185,6 +185,10 @@ if civvisGame then
         if not ok then print("CIVVIS AI fix could not direct research", id, tostring(why)) end
         local okC, whyC = pcall(directCivics, Players[id], choice, getSettings().enabled)
         if not okC then print("CIVVIS AI fix could not direct civics", id, tostring(whyC)) end
+        -- Only the interface can give a city an order, and only during its turn.
+        local cities = ExposedMembers and ExposedMembers.CivvisRivalsCities
+        local okB, whyB = pcall(cities or function() end, id, choice.lane, choice.job, choice.support)
+        if not okB then print("CIVVIS AI fix could not direct cities", id, tostring(whyB)) end
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.
