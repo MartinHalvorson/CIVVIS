@@ -16054,14 +16054,21 @@ function planetGpuMapResources(gpu) {
 }
 // What is kept of a globe beside its textures: the canvases it is painted on
 // and what was painted.
+//
+// `readOut`: Safari, and every browser on an iPhone, copies a canvas out of another
+// process to hand any part of it to WebGL, all of it each time, and the page waits.
+// There a patch of ground is read out by itself, and the marks' canvas, a mark in
+// size, is kept in memory. Chrome is slower with either ("Safari copies the whole
+// canvas" in docs/VIEWER_SMOOTHNESS.md).
 function planetGpuMapHolds(made) {
+  const readOut = !made.soft && /^Apple/.test(globalThis.navigator?.vendor || "");
   const bakeOpts = made.soft || typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;
   const [faceCanvas, patchCanvas, markCanvas] = [0, 0, 0].map(() => document.createElement("canvas"));
   return {
-    ...made,
+    ...made, readOut,
     faceCanvas, faceContext:faceCanvas.getContext("2d", bakeOpts),
     patchCanvas, patchContext:patchCanvas.getContext("2d", bakeOpts),
-    markCanvas, markContext:markCanvas.getContext("2d", bakeOpts),
+    markCanvas, markContext:markCanvas.getContext("2d", readOut ? {willReadFrequently: true} : bakeOpts),
     planet:null, cells:[], cellKeys:[], cellIndex:new Map(), cellFaces:[], faceCells:[],
     trueArea:null, trueInradius:null, inradiusMax:0, bake:null, marks_:null, instances:null,
     overlayKeys:null,
@@ -16384,9 +16391,13 @@ function planetGpuMapPaintPatches(gl, map, patches, size, k, bakeFrame) {
     }
   } finally { cx = canvasContext; }
   for (const {face, rect, x, y, width, height, at} of patches) {
+    const target = at ? gl.TEXTURE_2D : gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, [left, top] = at || [rect.x0, rect.y0];
+    if (map.readOut) {
+      gl.texSubImage2D(target, 0, left, top, gl.RGBA, gl.UNSIGNED_BYTE, g.getImageData(x, y, width, height));
+      continue;
+    }
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
-    gl.texSubImage2D(at ? gl.TEXTURE_2D : gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, at ? at[0] : rect.x0, at ? at[1] : rect.y0,
-                     width, height, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.texSubImage2D(target, 0, left, top, width, height, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
   }
   gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
 }
