@@ -157,7 +157,7 @@ impl AdvancedAi {
                     rival: rival.id,
                     strike_from,
                     lethal_only,
-                    every_blow: self.corps_comes_home_alive,
+                    every_blow: self.corps_comes_home_alive && !super::apostle_army::corps_part_off('B'),
                     attack: std::cell::OnceCell::new(),
                     against: uid,
                 }

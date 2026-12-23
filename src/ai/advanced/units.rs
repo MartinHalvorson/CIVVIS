@@ -140,21 +140,21 @@ impl AdvancedAi {
         // reach leaves it before anything else, the heal included — a
         // condemned unit heals nothing.
         if let Some(acted) = self.religious_unit_evades_raiders(g, pid, uid) {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 143, dbg_r); return dbg_r; }
         }
         // `spreader-steps-out-of-the-apostle`: out of a rival Apostle's reach
         // before the heal, too — a unit killed in a fight heals nothing.
         if let Some(acted) = self.religious_unit_evades_apostles(g, pid, uid) {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 148, dbg_r); return dbg_r; }
         }
         // `corps-comes-home-alive`: a wounded unit walks to a Holy Site of
         // ours and heals there. See `advanced/apostle_army.rs`.
         if let Some(acted) = self.wounded_preacher_goes_home(g, pid, uid) {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 153, dbg_r); return dbg_r; }
         }
         if offensive {
             if let Some(acted) = self.reinforce_fragile_majority_before_scout(g, pid, uid) {
-                return acted;
+                { let dbg_r = acted; self.dbg_relret(&*g, uid, 157, dbg_r); return dbg_r; }
             }
             // Apostles have already checked after adjacent combat. A scout
             // can take the deciding city before it leaves to chart the map.
@@ -163,7 +163,7 @@ impl AdvancedAi {
                 && unit.charges == 1
                 && self.take_adjacent_holdout_flip(g, pid, uid, offensive)
             {
-                return true;
+                { let dbg_r = true; self.dbg_relret(&*g, uid, 166, dbg_r); return dbg_r; }
             }
         }
         // `last-charge-joins-the-army`: the kept charge hunts or scouts and
@@ -172,55 +172,55 @@ impl AdvancedAi {
             .army_apostle_step(g, pid, uid)
             .or_else(|| self.scout_missionary_step(g, pid, uid))
         {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 175, dbg_r); return dbg_r; }
         }
         let Some(religion) = g.units[&uid]
             .religion
             .clone()
             .or_else(|| g.players[pid].religion.clone())
         else {
-            return false;
+            { let dbg_r = false; self.dbg_relret(&*g, uid, 182, dbg_r); return dbg_r; }
         };
         // See `founder_holds_a_foreign_spreader` (`founder-spreads-only-its-faith`).
         if self.founder_holds_a_foreign_spreader(g, pid, &religion) {
             think!(self.journal(), Faith, Decision,
                 "Holding a {} spreader", religion;
                 "founder-spreads-only-its-faith: we founded our own faith, and a charge of another one spent in our cities converts them away from it");
-            return false;
+            { let dbg_r = false; self.dbg_relret(&*g, uid, 189, dbg_r); return dbg_r; }
         }
         if !self.adopted_faith_spread_allowed(g, pid, &religion) {
             think!(self.journal(), Faith, Decision,
                 "Holding an adopted {} spreader", religion;
                 "this faith is now our conversion threat or holds every other major; preserve its charges until it is a safe counterweight again");
-            return false;
+            { let dbg_r = false; self.dbg_relret(&*g, uid, 195, dbg_r); return dbg_r; }
         }
         if self.founder_opens_second_recruitment_source(g, pid, uid, &religion) {
-            return true;
+            { let dbg_r = true; self.dbg_relret(&*g, uid, 198, dbg_r); return dbg_r; }
         }
         // See `holy_city_guard_step` (`founder-holds-the-holy-city`): the
         // guarded Holy City takes the spreader before any other target.
         if let Some(acted) = self.holy_city_guard_step(g, pid, uid, &religion) {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 203, dbg_r); return dbg_r; }
         }
         if self.founder_reopens_lost_holy_city(g, pid, uid, &religion) {
-            return true;
+            { let dbg_r = true; self.dbg_relret(&*g, uid, 206, dbg_r); return dbg_r; }
         }
         if offensive && self.reinforce_fragile_foreign_majority(g, pid, uid, &religion) {
-            return true;
+            { let dbg_r = true; self.dbg_relret(&*g, uid, 209, dbg_r); return dbg_r; }
         }
         if offensive && self.convert_before_scouting(g, pid, uid, &religion) {
-            return true;
+            { let dbg_r = true; self.dbg_relret(&*g, uid, 212, dbg_r); return dbg_r; }
         }
         // `religion-seat-seeks-the-unseen-rival`: one spreader for each met
         // rival with no city on our map looks for it. False off. See
         // `advanced/religion_seat_seeks_the_unseen_rival.rs`.
         if self.religion_seat_seeker_step(g, pid, uid, &religion, offensive) {
-            return true;
+            { let dbg_r = true; self.dbg_relret(&*g, uid, 218, dbg_r); return dbg_r; }
         }
         // `religion-seat-charts-the-rivals`: the corps' scout charts an
         // under-charted rival while the rest work. False off.
         if self.religion_seat_scout_charts(g, pid, uid, &religion, offensive) {
-            return true;
+            { let dbg_r = true; self.dbg_relret(&*g, uid, 223, dbg_r); return dbg_r; }
         }
         let current = g.units[&uid].pos;
         // `religious_veto_defence`: our cities the threat faith holds or is
@@ -233,6 +233,11 @@ impl AdvancedAi {
             self.religion_seat_pressure_plan(g, pid, uid, &religion)
         } else {
             BTreeMap::new()
+        };
+        let kept_city = self.spreader_city.borrow().get(&uid).map(|(city, _)| *city);
+        let keep_bonus = {
+            static KEEP: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+            *KEEP.get_or_init(|| std::env::var("CIVVIS_KEEP").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
         };
         let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> = g
             .cities
@@ -274,6 +279,7 @@ impl AdvancedAi {
                     + swing / 10
                     + pressure_plan.get(&city.id).copied().unwrap_or(0)
                     + Self::religious_veto_target_bonus(pid, city, veto.as_ref(), held)
+                    + if kept_city == Some(city.pos) { keep_bonus } else { 0 }
                     - g.wdist(current, city.pos) * 4
                     - war_guard_penalty;
                 (
@@ -295,7 +301,21 @@ impl AdvancedAi {
                     "planned-spread: an earlier order covers the observed pressure and another target needs us");
             }
         }
+        if offensive && targets.len() > 1 && Self::claims_on() {
+            let claimed = self.cities_nearer_spreaders_finish(g, pid, uid, &religion, &targets);
+            if !claimed.is_empty() && targets.iter().any(|(_, _, id, _)| !claimed.contains(&id.0)) {
+                targets.retain(|(_, _, id, _)| !claimed.contains(&id.0));
+                think!(self.journal(), Faith, Detail,
+                    "Spreader {} leaves {} cities to nearer spreaders", uid, claimed.len();
+                    "the charges already walking there convert them");
+            }
+        }
         targets.sort_by_shared(|left, right| right.cmp(left));
+        if std::env::var_os("CIVVIS_MARCHLOG").is_some() {
+            for (n, (rec, score, id, pos)) in targets.iter().take(60).enumerate() {
+                think!(self.journal(), Faith, Detail, "MARCHLIST {} {n} {score} {} {},{} {} {}", Self::dbg_host(g, uid), g.wdist(current, *pos), pos.0, pos.1, rec, g.cities.get(&id.0).map_or(99, |c| c.owner); "dbg {}", targets.len());
+            }
+        }
         // See `founder_home_targets` (`founder-converts-its-own-cities`): a
         // founder's spreader converts our own cities before any foreign one.
         self.founder_home_targets(g, pid, &religion, &mut targets, |(_, _, _, pos)| *pos);
@@ -316,14 +336,14 @@ impl AdvancedAi {
         // the registry can screen it beside the original local policy.
         let sites: Vec<Pos> = targets.iter().map(|(_, _, _, target)| *target).collect();
         if let Some(acted) = self.last_charge_missionary_explores(g, pid, uid, &religion, &sites) {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 324, dbg_r); return dbg_r; }
         }
         let mut march_ctx = None;
         let mut idx = 0;
         while idx < targets.len() {
             let target = targets[idx].3;
             if g.wdist(current, target) <= 1 {
-                return g.apply(pid, &Action::Spread { unit: uid }).is_ok();
+                { let dbg_r = g.apply(pid, &Action::Spread { unit: uid }).is_ok(); self.dbg_relret(&*g, uid, 331, dbg_r); return dbg_r; }
             }
             let ctx = march_ctx.get_or_insert_with(|| self.religious_march_context(g, pid, uid));
             if ctx.apostle.active || ctx.field_active {
@@ -376,24 +396,31 @@ impl AdvancedAi {
                     );
                 }
                 if picked_spread {
-                    return g.apply(pid, &Action::Spread { unit: uid }).is_ok();
+                    { let dbg_r = g.apply(pid, &Action::Spread { unit: uid }).is_ok(); self.dbg_relret(&*g, uid, 384, dbg_r); return dbg_r; }
                 }
                 if let Some(decision) = picked_apostle {
+                    let dbg = targets[idx - 1].3;
                     if self.apply_apostle_march_decision(g, pid, uid, Some(decision)) {
-                        return true;
+                        if std::env::var_os("CIVVIS_MARCHLOG").is_some() {
+                            think!(self.journal(), Faith, Detail, "MARCHSTEP {} {},{} {}", Self::dbg_host(g, uid), dbg.0, dbg.1, g.wdist(current, dbg); "dbg");
+                        }
+                        { self.spreader_city.borrow_mut().insert(uid, (dbg, g.turn)); let dbg_r = true; self.dbg_relret(&*g, uid, 392, dbg_r); return dbg_r; }
                     }
                     continue;
                 }
                 if let Some(next) = picked_field {
                     if self.base.path_move(g, pid, uid, next) {
-                        return true;
+                        let dbg = targets[idx - 1].3;
+                        think!(self.journal(), Faith, Detail, "MARCHSTEP {} {},{} {}", Self::dbg_host(g, uid), dbg.0, dbg.1, g.wdist(current, dbg); "dbg");
+                        { self.spreader_city.borrow_mut().insert(uid, (dbg, g.turn)); let dbg_r = true; self.dbg_relret(&*g, uid, 398, dbg_r); return dbg_r; }
                     }
                     continue;
                 }
                 break;
             }
             if self.base.step_toward_range(g, pid, uid, target, 1) {
-                return true;
+                think!(self.journal(), Faith, Detail, "MARCHSTEP {} {},{} {}", Self::dbg_host(g, uid), target.0, target.1, g.wdist(current, target); "dbg");
+                { self.spreader_city.borrow_mut().insert(uid, (target, g.turn)); let dbg_r = true; self.dbg_relret(&*g, uid, 405, dbg_r); return dbg_r; }
             }
             idx += 1;
         }
@@ -402,11 +429,21 @@ impl AdvancedAi {
         // for that city. False off. See
         // `advanced/spreaders_spread_before_they_chart.rs`.
         if self.held_spreader_waits_for_its_city(g, uid, &religion, &sites) {
-            return false;
+            { let dbg_r = false; self.dbg_relret(&*g, uid, 414, dbg_r); return dbg_r; }
         }
         // `religion-seat-charts-the-rivals`: nothing in sight to convert, so
         // walk into an under-charted rival's ground. False off.
-        self.religion_seat_spreader_charts(g, pid, uid, &religion, offensive)
+        { let dbg_r = self.religion_seat_spreader_charts(g, pid, uid, &religion, offensive); self.dbg_relret(&*g, uid, 9999, dbg_r); dbg_r }
+    }
+
+    fn dbg_host(g: &Game, uid: u32) -> i64 {
+        g.host_unit_facts.get(&uid).and_then(|f| f.civ6_id).unwrap_or(-1)
+    }
+    fn dbg_relret(&self, g: &Game, uid: u32, line: u32, acted: bool) {
+        if std::env::var_os("CIVVIS_MARCHLOG").is_some() {
+            let pos = g.units.get(&uid).map(|u| u.pos);
+            think!(self.journal(), Faith, Detail, "RELRET {} {line} {acted} {:?}", Self::dbg_host(g, uid), pos; "dbg");
+        }
     }
 
     pub(super) fn advanced_religious_step(
@@ -419,21 +456,21 @@ impl AdvancedAi {
         // `missionary_evades_raiders` covers the whole corps: an Apostle or a
         // Guru inside a raider's reach leaves it before it does anything else.
         if let Some(acted) = self.religious_unit_evades_raiders(g, pid, uid) {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 431, dbg_r); return dbg_r; }
         }
         // `religion-seat-presses-the-campaign`: a winnable fight comes before
         // stepping away. See `advanced/religion_seat_fields_apostles.rs`.
         if let Some(acted) = self.religion_seat_apostle_fights_first(g, pid, uid) {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 436, dbg_r); return dbg_r; }
         }
         // `spreader-steps-out-of-the-apostle`: the whole corps, likewise, out
         // of a rival Apostle's reach first.
         if let Some(acted) = self.religious_unit_evades_apostles(g, pid, uid) {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 441, dbg_r); return dbg_r; }
         }
         // `corps-comes-home-alive`: see `advanced/apostle_army.rs`.
         if let Some(acted) = self.wounded_preacher_goes_home(g, pid, uid) {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 445, dbg_r); return dbg_r; }
         }
         let unit = g.units[&uid].clone();
         let religion = unit
@@ -477,13 +514,13 @@ impl AdvancedAi {
                 .find(|action| matches!(action, Action::LaunchInquisition { unit } if *unit == uid))
                 .cloned()
             {
-                return g.apply(pid, &action).is_ok();
+                { let dbg_r = g.apply(pid, &action).is_ok(); self.dbg_relret(&*g, uid, 489, dbg_r); return dbg_r; }
             }
             if let Some(target) = g.players[pid]
                 .holy_city
                 .and_then(|city| g.cities.get(&city).map(|city| city.pos))
             {
-                return self.religious_step_toward_range(g, pid, uid, target, 0);
+                { let dbg_r = self.religious_step_toward_range(g, pid, uid, target, 0); self.dbg_relret(&*g, uid, 495, dbg_r); return dbg_r; }
             }
         }
 
@@ -523,7 +560,7 @@ impl AdvancedAi {
                 })
                 .max_by_key(|(score, belief, _)| (*score, *belief));
             if let Some((_, _, action)) = evangelize {
-                return g.apply(pid, &action).is_ok();
+                { let dbg_r = g.apply(pid, &action).is_ok(); self.dbg_relret(&*g, uid, 535, dbg_r); return dbg_r; }
             }
         }
 
@@ -533,7 +570,7 @@ impl AdvancedAi {
                 .find(|action| matches!(action, Action::HealReligious { unit } if *unit == uid))
                 .cloned()
             {
-                return g.apply(pid, &action).is_ok();
+                { let dbg_r = g.apply(pid, &action).is_ok(); self.dbg_relret(&*g, uid, 545, dbg_r); return dbg_r; }
             }
         }
         let mut inquisitor_holding = false;
@@ -551,7 +588,7 @@ impl AdvancedAi {
                         .find(|action| matches!(action, Action::RemoveHeresy { unit } if *unit == uid))
                         .cloned()
                     {
-                        return g.apply(pid, &action).is_ok();
+                        { let dbg_r = g.apply(pid, &action).is_ok(); self.dbg_relret(&*g, uid, 563, dbg_r); return dbg_r; }
                     }
                 }
             }
@@ -586,35 +623,35 @@ impl AdvancedAi {
             .max_by_key(|(score, target, _)| (*score, std::cmp::Reverse(*target)));
         if let Some((score, _, action)) = theological {
             if unit.hp >= 55 || score >= 45 {
-                return g.apply(pid, &action).is_ok();
+                { let dbg_r = g.apply(pid, &action).is_ok(); self.dbg_relret(&*g, uid, 598, dbg_r); return dbg_r; }
             }
         }
 
         if inquisitor_holding {
             if self.inquisitor_home_intercept_step(g, pid, uid) {
-                return true;
+                { let dbg_r = true; self.dbg_relret(&*g, uid, 604, dbg_r); return dbg_r; }
             }
-            return false;
+            { let dbg_r = false; self.dbg_relret(&*g, uid, 606, dbg_r); return dbg_r; }
         }
 
         if self.take_adjacent_holdout_flip(g, pid, uid, offensive) {
-            return true;
+            { let dbg_r = true; self.dbg_relret(&*g, uid, 610, dbg_r); return dbg_r; }
         }
 
         // `last-charge-joins-the-army`: an Apostle on its kept charge, or a
         // Debater with prey in sight, hunts before anything is spread.
         if let Some(acted) = self.army_apostle_step(g, pid, uid) {
-            return acted;
+            { let dbg_r = acted; self.dbg_relret(&*g, uid, 616, dbg_r); return dbg_r; }
         }
 
         if g.rules.units[unit.kind].religious_spread > 0.0 && unit.charges > 0 {
-            return self.advanced_missionary_step(g, pid, uid, offensive);
+            { let dbg_r = self.advanced_missionary_step(g, pid, uid, offensive); self.dbg_relret(&*g, uid, 620, dbg_r); return dbg_r; }
         }
 
         // `guru-walks-to-the-wounded`: a Guru cannot start a fight, so it goes
         // to its patients instead of at the nearest rival.
         if let Some(target) = self.guru_walk_target(g, pid, uid) {
-            return self.religious_step_toward_range(g, pid, uid, target, 1);
+            { let dbg_r = self.religious_step_toward_range(g, pid, uid, target, 1); self.dbg_relret(&*g, uid, 626, dbg_r); return dbg_r; }
         }
 
         let target = g

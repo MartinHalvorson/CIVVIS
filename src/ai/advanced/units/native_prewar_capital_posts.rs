@@ -65,7 +65,7 @@ impl AdvancedAi {
             || v.diplomatic
             || v.religious
             || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.duel_capital_is_the_game(g)
         {
             return None;
         }

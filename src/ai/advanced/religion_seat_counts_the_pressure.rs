@@ -148,6 +148,24 @@ impl FlipRows {
         Some(flip)
     }
 
+    /// The same rows from a simulated city's own pressure.
+    pub(super) fn native(g: &Game, city: &crate::game::City, religion: &str) -> Option<Self> {
+        if !g.host_observed.is_empty() {
+            return None;
+        }
+        Some(FlipRows {
+            pop: city.pop.max(0),
+            own: city.pressure.get(religion).copied().unwrap_or(0.0).max(0.0),
+            others: city
+                .pressure
+                .iter()
+                .filter(|(faith, pressure)| faith.as_str() != religion && **pressure > 0.0)
+                .map(|(_, pressure)| *pressure)
+                .collect(),
+            none: city.atheist_pressure.max(0.0),
+        })
+    }
+
     /// Citizens seated for our faith and for the religionless row by the
     /// largest-remainder method: whole parts of `pop x pressure / total`
     /// first, then one each to the largest fractional parts, a tie going to

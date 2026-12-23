@@ -93,6 +93,13 @@ const SCOUT_SEARCH_REST: u32 = 5;
 /// `MissionaryExplore::turns` marker: the last search found no fog.
 const SCOUT_FOUND_NOTHING: u32 = u32::MAX;
 
+/// Scratch: which parts of the gene are held off, from CIVVIS_CORPS_OFF.
+pub(super) fn corps_part_off(part: char) -> bool {
+    static OFF: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    OFF.get_or_init(|| std::env::var("CIVVIS_CORPS_OFF").unwrap_or_default())
+        .contains(part)
+}
+
 impl AdvancedAi {
     /// The nearest Holy Site district tile of ours whose ring heals `uid`.
     fn nearest_healing_site(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
@@ -160,7 +167,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.corps_comes_home_alive {
+        if !self.corps_comes_home_alive || corps_part_off('H') {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -292,7 +299,7 @@ impl AdvancedAi {
     /// Live, 2026-11-09: two Apostles at 46 and 51 hit points, each with two
     /// rivals in reach, were refused every step and held in the open.
     pub(super) fn preacher_runs_for_home(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
-        if !self.corps_comes_home_alive {
+        if !self.corps_comes_home_alive || corps_part_off('R') {
             return false;
         }
         let Some((current, moves)) = g.units.get(&uid).map(|unit| (unit.pos, unit.moves_left))
@@ -355,7 +362,7 @@ impl AdvancedAi {
         uid: u32,
         (dealt, received, defender_hp): (f64, f64, i32),
     ) -> bool {
-        if !self.corps_comes_home_alive {
+        if !self.corps_comes_home_alive || corps_part_off('F') {
             return false;
         }
         let Some(unit) = g.units.get(&uid) else {
@@ -442,7 +449,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Vec<BarbarianCaptureThreat> {
-        if !self.corps_comes_home_alive {
+        if !self.corps_comes_home_alive || corps_part_off('S') {
             return Vec::new();
         }
         let Some(origin) = g.units.get(&uid).map(|unit| unit.pos) else {

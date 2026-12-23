@@ -27,7 +27,7 @@ impl AdvancedAi {
         if g.difficulty != "deity"
             || g.map_script != crate::setup::MapScript::Pangaea
             || !battle_planner::DangerField::native_duel_city_trade(g, pid)
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.duel_capital_is_the_game(g)
             || !g.has_met(pid, 1)
             || g.same_team(pid, 1)
         {

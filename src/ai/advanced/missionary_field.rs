@@ -200,7 +200,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.missionary_evades_raiders && !self.corps_comes_home_alive {
+        if !self.missionary_evades_raiders && (!self.corps_comes_home_alive || super::apostle_army::corps_part_off('S')) {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -223,7 +223,7 @@ impl AdvancedAi {
                 .min()
                 .unwrap_or(0)
         };
-        let whole_move = self.corps_comes_home_alive;
+        let whole_move = self.corps_comes_home_alive && !super::apostle_army::corps_part_off('S');
         let candidates: Vec<Pos> = if whole_move {
             g.reachable(uid)
         } else {
@@ -287,7 +287,7 @@ impl AdvancedAi {
         uid: u32,
     ) -> ReligiousMarchContext {
         let apostle = self.apostle_march_context(g, pid, uid);
-        if apostle.active || (!self.missionary_evades_raiders && !self.corps_comes_home_alive) {
+        if apostle.active || (!self.missionary_evades_raiders && (!self.corps_comes_home_alive || super::apostle_army::corps_part_off('S'))) {
             return ReligiousMarchContext {
                 apostle,
                 field_active: false,

@@ -65,6 +65,16 @@
 
 use super::*;
 
+/// SCRATCH: any seat, cities per lane, share of the best city, most turns.
+fn dw() -> (bool, usize, f64, f64) {
+    static K: std::sync::OnceLock<(bool, usize, f64, f64)> = std::sync::OnceLock::new();
+    *K.get_or_init(|| {
+        let v = std::env::var("CIVVIS_DW").unwrap_or_default();
+        let f: Vec<f64> = v.split(':').filter_map(|x| x.parse().ok()).collect();
+        if f.len() == 4 { (f[0] > 0.0, f[1] as usize, f[2], f[3]) } else { (false, 0, 0.8, 12.0) }
+    })
+}
+
 /// The fewest cities the claim acts for, as the Diplomatic-point wonder
 /// claim and the live race's ordinary lane.
 pub(crate) const DUEL_BARGAIN_MIN_CITIES: usize = 3;
@@ -77,8 +87,11 @@ impl AdvancedAi {
     /// gene is on, the seat targets Domination, exactly one other major is
     /// alive, and we are at peace with it.
     pub(super) fn duel_peace_bargain_wonders(&self, g: &Game, pid: usize) -> bool {
+        let vc = &g.victory_conditions;
+        let tally_only = vc.score && !vc.science && !vc.culture && !vc.religious && !vc.diplomatic;
         if !self.duel_peace_takes_the_bargain_wonders
-            || self.victory_target != Some(VictoryTarget::Domination)
+            || !(self.victory_target == Some(VictoryTarget::Domination)
+                || (dw().0 && tally_only))
         {
             return false;
         }
@@ -126,7 +139,7 @@ impl AdvancedAi {
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             || city_count < DUEL_BARGAIN_MIN_CITIES
             || city.buildings.len() < 2
-            || !self.wonder_bargain_city(g, pid, cid)
+            || !(g.city_yields(cid).production >= dw().2 * g.player_city_ids(pid).into_iter().map(|c| g.city_yields(c).production).fold(0.0_f64, f64::max))
         {
             return None;
         }
@@ -139,7 +152,7 @@ impl AdvancedAi {
                     && matches!(other.queue.first(), Some(Item::Wonder { .. }))
             })
             .count();
-        if in_flight >= Self::live_wonder_race_lanes(city_count).max(1) {
+        if in_flight >= if dw().1 == 0 { Self::live_wonder_race_lanes(city_count).max(1) } else { 1 + city_count / dw().1 } {
             return None;
         }
         let remaining = g
@@ -185,7 +198,7 @@ impl AdvancedAi {
                 let turns = host_turns.unwrap_or_else(|| {
                     g.item_remaining_cost_for_city(pid, cid, &item) / production
                 });
-                (turns <= CHEAPEST_WONDER_TURNS
+                (turns <= dw().3
                     && turns <= remaining * DUEL_BARGAIN_REMAINING_SHARE)
                     .then_some((item, turns))
             })

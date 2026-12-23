@@ -357,7 +357,7 @@ impl AdvancedAi {
             && !rules.culture
             && !rules.diplomatic
             && crate::mirror::modeled_major_player_count(g) == 2
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self.duel_capital_is_the_game(g)
     }
 
     /// The native T9 Suleiman seat could have bought a Janissary for 120

@@ -7838,6 +7838,8 @@ pub struct AdvancedAi {
     /// lead. Live across frames, so a seeker stays one. See
     /// `advanced/religion_seat_seeks_the_unseen_rival.rs`.
     rival_seekers: RefCell<BTreeMap<u32, (Pos, bool)>>,
+    /// The city each spreader last set out for, and the turn it did.
+    spreader_city: RefCell<BTreeMap<u32, (Pos, u32)>>,
     /// `religion-seat-second-city-first`: a one-city Religion seat's capital
     /// builds its first Settler once it can, ahead of the Holy Site chain and
     /// routine work, unless one religion slot is left (never for Arabia). See
@@ -11117,6 +11119,7 @@ impl AdvancedAi {
         self.forget_missionary_explore();
         self.charting_goals.get_mut().clear();
         self.rival_seekers.get_mut().clear();
+        self.spreader_city.get_mut().clear();
         self.spreader_hold_streaks.get_mut().clear();
         self.force_groups.clear();
         self.force_groups_dirty = true;
@@ -11198,6 +11201,11 @@ impl AdvancedAi {
         *charting = charting
             .iter()
             .filter_map(|(uid, goal)| map.get(uid).map(|new| (*new, *goal)))
+            .collect();
+        let walking = self.spreader_city.get_mut();
+        *walking = walking
+            .iter()
+            .filter_map(|(uid, city)| map.get(uid).map(|new| (*new, *city)))
             .collect();
         let seeking = self.rival_seekers.get_mut();
         *seeking = seeking
@@ -11871,6 +11879,13 @@ impl AdvancedAi {
         self.victory_target == Some(VictoryTarget::Diplomacy)
             && !self.lane_lost
             && matches!(building, "coal_power_plant" | "oil_power_plant")
+    }
+
+    fn duel_capital_is_the_game(&self, g: &Game) -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            || (*ON.get_or_init(|| std::env::var_os("CIVVIS_DUELCAP").is_some())
+                && battle_planner::DangerField::native_duel_city_trade(g, crate::game::MIRRORED_SEAT))
     }
 
     fn active_victory_target(&self, g: &Game) -> Option<VictoryTarget> {
