@@ -2053,6 +2053,27 @@ takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
 seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
 live seat loses 6.7.
 
+## Tourism of a civilization's own (2026-12-23)
+
+Three civilizations' Tourism rules were in the shipped database and not in the
+engine. `src/game/tourism/leaders.rs` has them.
+
+| Trait | Rule | What the logged games showed |
+| --- | --- | --- |
+| France, `TRAIT_WONDER_DOUBLETOURISM` | a Wonder of any era pays double | the Great Library, four eras old when it was finished, added 12: twice 2 + 4 |
+| Tokugawa, `TOKUGAWA_TOURISM_DISTRICTS` | with Flight, 1 from every district within 6 tiles of the Capital | the shortfall was exactly the number of such districts on 54 of 63 turns between Flight and Computers; the other nine were off by 1 to 8 |
+| Tokugawa, `TOKUGAWA_NEGATIVE_INTERNATIONAL_TOURISM` | 25 less over a Trade Route, which cancels the ordinary 25 | from the database; no logged game separates it |
+| Canada, `TRAIT_TOURISM_INTO_FAVOR` | 1 Diplomatic Favor a turn for each whole 100 Tourism | the game lists it by name: exact on 51 of 51 turns with 100 Tourism or more, up to 7 for 727 |
+
+Tokugawa's districts are every one the host lists: City Centers, Wonders and
+pillaged districts pay like the rest. The host lists the site of a Wonder that
+was started and never finished as well, and the board does not keep those, so
+his Tourism still reads a few points low where he has some.
+
+Not modelled yet: Ludwig II's 2 Culture for each Wonder beside a district, with
+the same again as Tourism from Castles on (seen in a logged game, from the turn
+the Wonder is placed), and Kristina's automatic themes.
+
 ## Measured: England, Workshop of the World (2026-12-23)
 
 From the rows of `TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION`, read against one

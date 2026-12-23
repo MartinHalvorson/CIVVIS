@@ -1377,6 +1377,7 @@ impl Game {
             ai_yield_rung: self.ai_yield_rung.clone(),
             ai_space_project_cost_pct: self.ai_space_project_cost_pct,
             ai_late_science_pct: self.ai_late_science_pct,
+            ai_yield_curve: self.ai_yield_curve,
             ai_space_tech_floor: self.ai_space_tech_floor,
             ai_leaves_the_statue: self.ai_leaves_the_statue,
             ai_statue_opens: self.ai_statue_opens,
@@ -3257,6 +3258,11 @@ impl Game {
                 self.turn >= self.standard_duration(AI_LATE_SCIENCE_FROM_STANDARD)
             }),
         );
+        if let Some(curve) = self.ai_yield_curve {
+            for factor in [curve.production, curve.science, curve.culture] {
+                h.u64(factor.to_bits());
+            }
+        }
         h.usize(self.game_modes.len());
         h.bool(self.game_mode("monopolies"));
         if fallout_active {
