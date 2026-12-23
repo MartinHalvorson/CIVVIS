@@ -3,6 +3,7 @@
 use super::super::religion_seat_counts_the_pressure::FlipRows;
 use super::*;
 
+mod assignment;
 mod coverage;
 
 const RETARGET_DISTANCE: i32 = 9;
@@ -104,17 +105,23 @@ impl AdvancedAi {
         let away_city = &g.cities[&g.city_at(away)?];
         let trip = g.wdist(current, away);
         if away_city.owner == pid || trip < 5 {
+            self.drop_crossing(g, uid);
             return None;
         }
 
         if converted >= living.div_ceil(2) && trip >= 6 {
             if let Some(index) = self.finish_nearby_conversion(g, uid, faith, trip, ranked.clone())
             {
+                self.drop_crossing(g, uid);
                 return Some(index);
             }
         }
+        if let Some(index) = self.continue_crossing(g, uid, faith, away, ranked.clone()) {
+            return Some(index);
+        }
         let (index, pos) = coverage::reinforce(g, uid, faith, away_city, ranked)?;
         let city = &g.cities[&g.city_at(pos)?];
+        self.start_crossing(g, uid, city);
         think!(self.journal(), Faith, Decision,
             "Spreader {} reinforces the campaign at {}", uid, city.name;
             "nearby spreaders already cover the observed majority twice over around {} and this rival needs more charges", away_city.name;
