@@ -1836,7 +1836,7 @@
       if (text != null) node.textContent = text;
       return node;
     };
-    const num = (n) => Number(n || 0).toLocaleString("en-US");
+    const num = (n) => Number.isSafeInteger(n = Number(n || 0)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     // The chain the default genome is followed along: the standard screens.
     const chain = all.filter((t) => t.genome);
     const now = shipped && typeof shipped.on === "number" ? shipped : null;
@@ -2303,7 +2303,7 @@
       if (text != null) node.textContent = text;
       return node;
     };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     const pct = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(x >= 0.1 || !x ? 0 : 1) + "%");
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const day = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
@@ -2394,7 +2394,7 @@
       if (text != null) node.textContent = text;
       return node;
     };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     const pct = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(x >= 0.1 || !x ? 0 : 1) + "%");
     const pct1 = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(1) + "%");
     const wilson = (w, n) => {

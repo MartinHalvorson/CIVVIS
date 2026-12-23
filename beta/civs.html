@@ -1266,7 +1266,7 @@
       if (text != null) node.textContent = text;
       return node;
     };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     // A share as Win Analytics prints it: whole percents from 10%, a
     // decimal under, "0%" for none, and "<0.1%" for a share that is not
     // nothing but rounds to it.
