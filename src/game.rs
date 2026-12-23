@@ -1285,22 +1285,51 @@ pub(crate) struct SeatGift {
     pub yields: Yields,
     pub strength: f64,
     pub era_score: i64,
+    pub housing: f64,
+    pub amenities: i64,
+    pub trade: i64,
+    pub settlers: usize,
+    /// The yields above count only before (`true`) or from (`false`) turn 60.
+    pub early: Option<bool>,
 }
 
 pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
     static GIFT: std::sync::OnceLock<Option<SeatGift>> = std::sync::OnceLock::new();
     GIFT.get_or_init(|| {
         let text = std::env::var("CIVVIS_SEAT_GIFT").ok()?;
-        let (key, value) = text.split_once('=')?;
-        let value: f64 = value.parse().ok()?;
         let mut gift = SeatGift {
             yields: Yields::default(),
             strength: 0.0,
             era_score: 0,
+            housing: 0.0,
+            amenities: 0,
+            trade: 0,
+            settlers: 0,
+            early: None,
         };
+        let (key, value) = text.split_once('=')?;
+        let value: f64 = value.parse().ok()?;
         match key {
+            "all" => {
+                gift.yields = Yields {
+                    food: value,
+                    production: value,
+                    gold: value,
+                    science: value,
+                    culture: value,
+                    faith: value,
+                };
+            }
+            "housing" => gift.housing = value,
+            "amenities" => gift.amenities = value as i64,
+            "trade" => gift.trade = value as i64,
+            "settlers" => gift.settlers = value as usize,
             "science" => gift.yields.science = value,
             "production" => gift.yields.production = value,
+            "production_early" | "production_late" => {
+                gift.yields.production = value;
+                gift.early = Some(key == "production_early");
+            }
             "food" => gift.yields.food = value,
             "culture" => gift.yields.culture = value,
             "gold" => gift.yields.gold = value,
@@ -13569,6 +13598,12 @@ impl Game {
                     g.spawn_unit(&kind, i, *pos);
                 }
             }
+            for _ in 0..seat_gift()
+                .filter(|_| g.is_handicap_exempt(i))
+                .map_or(0, |gift| gift.settlers)
+            {
+                g.spawn_unit("settler", i, *pos);
+            }
             g.reveal(i, *pos, 3);
         }
         if map_script.is_battlefield() {
@@ -14283,7 +14318,10 @@ impl Game {
     /// Faith, and growth stays on the honest curve.
     pub fn handicap_yield_pct(&self, pid: usize) -> Yields {
         if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
-            return gift.yields;
+            return match gift.early {
+                Some(early) if early != (self.turn < 60) => Yields::default(),
+                _ => gift.yields,
+            };
         }
         // A seat dealt its own cheat level converts that level's percentage,
         // whole: the calibration knobs below are the undealt rival field's.
