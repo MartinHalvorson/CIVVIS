@@ -25,9 +25,14 @@ jobs:
     # Hosted, for the same reason as cargo-test — see the note there.
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # The empty claim commit that opens every task pull request is `main`
+      # itself, so only its ownership block is checked, by the last step.
+      CLAIM_ONLY: ${{ github.event.action == 'opened' && github.event.pull_request.changed_files == 0 }}
     steps:
       - uses: actions/checkout@v4
       - name: Fetch clean source revisions for provenance checks
+        if: env.CLAIM_ONLY != 'true'
         # `tools/genes.py` checks a stamped screen against the exact commit its
         # binary played. Keep this routine checkout shallow, but fetch each
         # source the ledger says is independently verifiable; an explicit
@@ -105,7 +110,7 @@ jobs:
       # more shallow fetch makes the two comparable. If the fetch fails the
       # list is not written, and the check answers for the whole tree.
       - name: List what this pull request changes
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && env.CLAIM_ONLY != 'true'
         run: |
           base="$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)"
           if [ -n "$base" ] && git fetch --no-tags --depth=1 origin "$base"; then
@@ -116,8 +121,10 @@ jobs:
             echo "::warning::could not fetch the base commit; the personal-information check answers for the whole tree"
           fi
       - name: Test the repository tooling
+        if: env.CLAIM_ONLY != 'true'
         run: python3 tools/run_tool_tests.py
       - name: Check generated evaluation status
+        if: env.CLAIM_ONLY != 'true'
         run: python3 tools/eval_manifest.py --check
       - name: Validate branch, ownership, overlap, and commits
         if: github.event_name == 'pull_request'

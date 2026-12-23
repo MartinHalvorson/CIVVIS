@@ -1466,6 +1466,22 @@ impl Game {
         self.game_speed.scale_turns(turns)
     }
 
+    /// Turns a Governor whose Standard-speed clock is `establish_turns` spends
+    /// settling in.
+    ///
+    /// Governor travel has its own clock. Online keeps the five turns of
+    /// `GOVERNOR_BASE_TURNS_TO_ESTABLISH`, and Victor (`TransitionStrength`
+    /// 150) still takes three: in `civvis-t11-20261212T012206Z` the host's
+    /// `GetTurnsToEstablish()` reads 3 from t117 through t120, and
+    /// `IsEstablished()` first turns true at t120. The speed's general
+    /// two-thirds would seat him at t119.
+    pub fn governor_establishment_turns(&self, establish_turns: u32) -> u32 {
+        match (self.game_speed, establish_turns) {
+            (GameSpeed::Online, 3) => 3,
+            (_, turns) => self.standard_duration(turns),
+        }
+    }
+
     /// Distance along the world's own shape: wrapped hex distance on the
     /// cylindrical scripts, steps around the globe on Planet.
     #[inline]
@@ -16952,11 +16968,18 @@ impl Game {
                 }
             }
             Some(Item::Project { project }) => {
+                // ISS_TOP_TIER_SPACE_RACE_PRODUCTION and its bottom tier
+                // check Projects.SpaceRace. Train Astronauts can earn a
+                // Station medal, but it never receives this bonus.
+                let race_project = Self::is_space_race_project(project.as_str());
+                if race_project {
+                    bonus += self.station_production_bonus(pid);
+                }
                 // Online already prices the project at its speed-scaled cost.
                 // A Spaceport alone grants no production multiplier. Retain
                 // the older late-game production estimate at other speeds.
                 let space_race = if self.game_speed == GameSpeed::Online {
-                    Self::is_space_race_project(project.as_str())
+                    race_project
                 } else {
                     let spaceport =
                         self.rules.projects[project].district == Some(crate::name!("spaceport"));
@@ -18146,7 +18169,8 @@ impl Game {
             return None;
         }
         let spec = self.rules.governors.get_interned(governor)?;
-        if self.turn < state.assigned_turn + self.standard_duration(spec.establish_turns) {
+        if self.turn < state.assigned_turn + self.governor_establishment_turns(spec.establish_turns)
+        {
             return None;
         }
         let city_owner = self.cities.get(&city_id)?.owner;
@@ -18237,7 +18261,8 @@ impl Game {
             else {
                 continue;
             };
-            if self.turn < state.assigned_turn + self.standard_duration(establish_turns) {
+            if self.turn < state.assigned_turn + self.governor_establishment_turns(establish_turns)
+            {
                 continue;
             }
             let Some(city_owner) = self.cities.owner_of(cid) else {

@@ -594,6 +594,12 @@
   .sp-marks li { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
   .sp-marks time { display: block; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
   .sp-marks b { display: block; color: var(--text); font-weight: 600; }
+  .sp-marks .sp-n { color: var(--text); font-weight: 700; }
+  .sp-early { margin: -4px 0 14px; }
+  .sp-early summary { width: fit-content; color: var(--faint); font-size: 11.5px; cursor: pointer; }
+  .sp-early .sp-marks { margin-bottom: 0; border-top: 0; }
+  .sp-plot .sp-mark { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 3; }
+  .sp-plot text.sp-mark-n { fill: var(--text); font-weight: 700; }
   /* The tournaments, newest first, in a box that scrolls: a row a
      tournament, and under a row whose genome moved, the genes that did. */
   .sp-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 6px; }
@@ -1452,7 +1458,8 @@
       <div class="sp-plot" data-plot tabindex="0" role="img" aria-label="The genes in the pool and the genes on by default at every standard self-play tournament, and the genes turned on and off between them. The table under it has the same figures.">
         <div class="sp-tip" data-tip hidden></div>
       </div>
-      <ol class="sp-marks" data-marks aria-label="How the tournaments changed"></ol>
+      <ol class="sp-marks" data-marks aria-label="How the tournaments changed, the newest four numbered on the chart"></ol>
+      <details class="sp-early" data-early hidden><summary>Earlier changes</summary><ol class="sp-marks" data-early-marks></ol></details>
       <div class="sp-controls">
         <p class="sp-show" role="group" aria-label="Which tournaments to list">
           <button type="button" data-show="screen" aria-pressed="true" title="Each draws from every gene in the pool">Screens</button>
@@ -2221,6 +2228,10 @@
       ? "\n" + (r.person || "") + " to turn " + (r.turn == null ? "?" : r.turn) + " (counted at Online speed), then " + (r.closer || "") : "";
     const interval = (x) => (x.margin ? " ±" + Math.round(x.margin) + " (95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) + ")" : "");
     const bounded = (x, never, none) => (x.bound === "lower" ? "; " + never + ", so at least this" : x.bound === "upper" ? "; " + none + ", so at most this" : "");
+    // In self-play every winner's figure is a floor in a fit where Prince,
+    // which sets the scale, won no table (docs/ELO.md, "Bounds"). Its margin
+    // is for setting it beside another such figure, so no interval is said.
+    const floored = (x) => state.play === "self" && x.bound === "lower" && x.wins < x.games;
     // In CIVVIS self-play: the column's fit, the nearest one where it has none of its own.
     const selfSaid = (r, key) => {
       const x = rated(r, key);
@@ -2230,8 +2241,8 @@
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
       if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
       if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at;
-      return who + ": " + figure(x) + interval(x) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
-        + bounded(x, "never beaten there", "no win there yet");
+      return who + ": " + figure(x) + (floored(x) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
+        + bounded(x, floored(x) ? "Lv 4 Prince won none there" : "never beaten there", "no win there yet");
     };
     const said = (r, key) => {
       if (state.play === "self") return selfSaid(r, key);
@@ -2281,7 +2292,8 @@
       const shown = listed.flatMap((r) => columns.map((key) => rated(r, key)));
       return [
         ["±", "95% margin of error, white over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
-        ["≥", "unbeaten there, so at least this", shown.some((x) => x && x.bound === "lower")],
+        ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 Prince won no table there" : "unbeaten there") + ", so at least this",
+          shown.some((x) => x && x.bound === "lower")],
         ["≤", "no win there yet, so at most this", shown.some((x) => x && x.bound === "upper")],
         ["↗", "placed from other kinds of game", state.play !== "self" && shown.some((x) => x && x.cross)],
         ["–", "not rated there", shown.some((x) => !x)],
@@ -2490,6 +2502,8 @@
       return 4 * step;
     };
     let chosen = -1;
+    // The newest changes of the format, numbered on the chart and in the list.
+    const recent = list(milestones).slice(-4);
     const chart = () => {
       for (const old of plot.querySelectorAll("svg")) old.remove();
       // A chart drawn again says nothing until it is pointed at again.
@@ -2535,6 +2549,14 @@
         svg.append(draw("text", { x: left, y: H - 6, "text-anchor": "start" }, shortDay(x0)));
         if (x1 > x0) svg.append(draw("text", { x: W - right, y: H - 6, "text-anchor": "end" }, shortDay(x1)));
       }
+      // A dashed line where the format changed, its number over it.
+      recent.forEach((mark, i) => {
+        const day = at(mark.date);
+        if (!(day >= x0 && day <= x1)) return;
+        const mx = X(day).toFixed(1);
+        svg.append(draw("line", { class: "sp-mark", x1: mx, x2: mx, y1: top, y2: mid + lower / 2 }),
+          draw("text", { class: "sp-mark-n", x: mx, y: top - 5, "text-anchor": "middle" }, i + 1));
+      });
       const stepped = (key) => points.map((p, i) => (i ? "H" + X(p.x).toFixed(1) + "V" + Y(p[key]).toFixed(1) : "M" + X(p.x).toFixed(1) + "," + Y(p[key]).toFixed(1))).join("");
       svg.append(draw("path", { class: "sp-line is-pool", d: stepped("pool") }), draw("path", { class: "sp-line is-on", d: stepped("on") }));
       // The last figures, level with the ends of their lines: colliding ones
@@ -2614,16 +2636,19 @@
       plot.onblur = () => show(-1);
     };
 
-    // How the format changed.
-    const marks = box.querySelector("[data-marks]");
-    for (const mark of list(milestones)) {
+    // How the format changed: the newest four, each with its number on the
+    // chart, and the others under a fold.
+    const marks = box.querySelector("[data-marks]"), early = box.querySelector("[data-early]");
+    list(milestones).forEach((mark, i, every) => {
       const li = el("li");
-      const day = el("time", "", mark.date);
+      const day = el("time", "", mark.date), n = i - every.length + recent.length + 1;
       day.dateTime = mark.date;
+      if (n > 0) day.prepend(el("span", "sp-n", n), " ");
       li.append(day, el("b", "", mark.title), mark.note || "");
-      marks.append(li);
-    }
+      (n > 0 ? marks : early.querySelector("ol")).append(li);
+    });
     marks.hidden = !marks.children.length;
+    early.hidden = !early.querySelector("li");
 
     // The table, newest first: the genome that ships now, then a row a
     // tournament. A row whose genome moved opens on the genes that did,

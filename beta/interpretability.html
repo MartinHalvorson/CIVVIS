@@ -897,7 +897,7 @@
         <div class="res-kind">
           <h3 class="res-kind-title">The empire it builds, at every 25th turn</h3>
           <p class="int-genes-say" id="int-smalls-say"></p>
-          <p class="int-kind-sub">The middle seat of each kind, among those still playing.</p>
+          <p class="int-kind-sub">The middle seat of each kind, among those still playing. Dashed: fewer than half are.</p>
           <ul class="res-legend" id="int-smalls-key" aria-label="What the seat aims for"></ul>
           <div class="int-smalls" id="int-smalls"></div>
         </div>
@@ -1495,9 +1495,12 @@
       // playing, and a seat kind's line while thirty of its seats are.
       const kept = MARKS.map((_, i) => i).filter((i) => (T.all.at_marks || [])[i] >= 0.05 * T.all.seats);
       const value = (a, k, i) => ((T[a].at_marks || [])[i] >= 30 ? (T[a].marks[k] || [])[i] : null);
+      // Whether half of a kind's seats still play at a mark. Past that its
+      // middle seat is one of the longer games, not of the kind.
+      const half = (a, i) => (T[a].at_marks || [])[i] >= 0.5 * T[a].seats;
       // The measure the kinds of seat differ most in and the one they differ
-      // least in, at the last mark a hundred seats of every kind still play.
-      const at = kept.filter((i) => aims.every((a) => (T[a].at_marks || [])[i] >= 100)).pop();
+      // least in, at the last mark half the seats of every kind still play.
+      const at = kept.filter((i) => aims.every((a) => half(a, i))).pop();
       const spreads = at == null || aims.length < 2 ? [] : measures.map((k) => {
         const by = aims.map((a) => [a, Number(value(a, k, at))]).sort((a, b) => b[1] - a[1]);
         return { k, high: by[0], low: by[by.length - 1], ratio: by[0][1] / by[by.length - 1][1] };
@@ -1549,10 +1552,17 @@
             const pts = kept.map((i, n) => [n, value(a, k, i)]).filter(([, v]) => v != null);
             if (pts.length < 2) continue;
             const on = state.target === "all" || state.target === a;
-            const line = svg("path", { d: "M" + pts.map(([n, v]) => x(n).toFixed(1) + "," + y(v).toFixed(1)).join("L"), fill: "none",
-              "stroke-width": state.target === a ? 3 : on ? 2 : 1.5, "stroke-linejoin": "round", "stroke-linecap": "round" });
-            line.style.stroke = on ? vcol(a) : "var(--border-strong)";
-            root.append(line);
+            // Dashed from the last mark half its seats still play.
+            const whole = pts.filter(([n]) => half(a, kept[n])).length;
+            for (const [part, thin] of [[pts.slice(0, whole), false], [pts.slice(Math.max(0, whole - 1)), true]]) {
+              if (part.length < 2) continue;
+              const line = svg("path", { d: "M" + part.map(([n, v]) => x(n).toFixed(1) + "," + y(v).toFixed(1)).join("L"), fill: "none",
+                "stroke-width": state.target === a ? 3 : on ? 2 : 1.5, "stroke-linejoin": "round", "stroke-linecap": thin ? "butt" : "round" });
+              if (thin) line.setAttribute("stroke-dasharray", "3 3");
+              line.dataset.aim = a;
+              line.style.stroke = on ? vcol(a) : "var(--border-strong)";
+              root.append(line);
+            }
             if (state.target === a) {
               const [n, v] = pts[pts.length - 1];
               const dot = svg("circle", { cx: x(n), cy: y(v), r: 4, "stroke-width": 2 });
@@ -1569,7 +1579,8 @@
             cross.setAttribute("x1", Math.round(x(n)) + 0.5); cross.setAttribute("x2", Math.round(x(n)) + 0.5); cross.setAttribute("visibility", "visible");
             const rows = aims.map((a) => [a, value(a, k, kept[n])]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1])
               .map(([a, v]) => ({ colour: vcol(a), shape: "linekey", value: fmt(v), name: AIM[a] }));
-            showTip(event, MEASURE[k] + " · turn " + MARKS[kept[n]], rows);
+            const left = 100 * T.all.at_marks[kept[n]] / T.all.seats;
+            showTip(event, MEASURE[k] + " · turn " + MARKS[kept[n]], rows, left < 99.5 ? left.toFixed(0) + "% of the seats still playing" : "");
           });
           hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
           root.append(cross, hit);

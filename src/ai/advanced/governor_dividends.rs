@@ -35,7 +35,7 @@ impl AdvancedAi {
                 self.remembered_governor_posts.remove(&key);
                 continue;
             };
-            let establish = g.standard_duration(spec.establish_turns);
+            let establish = g.governor_establishment_turns(spec.establish_turns);
             let fresh = || ObservedGovernorPost {
                 city: city.pos,
                 owner: city.owner,
@@ -117,7 +117,7 @@ impl AdvancedAi {
     /// Clone only the analysis world. No trial orders reach the actual game.
     fn governor_dividend_world(g: &Game, pid: usize, governor: &str, city: Option<u32>) -> Game {
         let mut probe = g.clone();
-        let duration = g.standard_duration(g.rules.governors[governor].establish_turns);
+        let duration = g.governor_establishment_turns(g.rules.governors[governor].establish_turns);
         let state = probe.players[pid]
             .governor_roster
             .get_mut(governor)
@@ -154,7 +154,7 @@ impl AdvancedAi {
         let state = g.players[pid].governor_roster.get(governor)?;
         let current = state.city?;
         let settle = g
-            .standard_duration(g.rules.governors[governor].establish_turns)
+            .governor_establishment_turns(g.rules.governors[governor].establish_turns)
             .max(1);
         let residence = g.standard_duration(20).max(settle);
         if state.disabled_until > g.turn

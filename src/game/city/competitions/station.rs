@@ -1,9 +1,33 @@
-//! The flight reward for winning the International Space Station competition.
-use super::Game;
+//! Flight and production rewards for the International Space Station competition.
+use super::{CompetitionTier, Game};
 
 const AWARD_TURN: &str = "competition:station_flight_awarded";
+const PRODUCTION: &str = "competition:station_space_race_production_pct";
 
 impl Game {
+    /// EmergencyRewards assigns the top tier to Gold and Silver.
+    /// No repeated award was observed. Keep the strongest in that case.
+    pub(super) fn award_station_production(&mut self, pid: usize, tier: CompetitionTier) {
+        let amount = match tier {
+            CompetitionTier::Gold | CompetitionTier::Silver => 40,
+            CompetitionTier::Bronze => 20,
+        };
+        let held = self.players[pid]
+            .counters
+            .entry(PRODUCTION.to_owned())
+            .or_default();
+        *held = (*held).max(amount);
+    }
+
+    pub(in crate::game) fn station_production_bonus(&self, pid: usize) -> f64 {
+        self.players[pid]
+            .counters
+            .get(PRODUCTION)
+            .copied()
+            .unwrap_or(0) as f64
+            / 100.0
+    }
+
     /// ISS_FIRST_PLACE_SPACESHIP_SPEED_ATTACH_MODIFIER grants the modifier
     /// even if the launch requirement is still pending. Save its first turn
     /// with the player's rule counters so the award survives a reload.
@@ -32,7 +56,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::{Competition, GameSpeed, HostCompetition, ObservedPublicEmpireStats};
+    use crate::game::{Competition, GameSpeed, HostCompetition, Item, ObservedPublicEmpireStats};
     use std::sync::Arc;
 
     fn contest(kind: &str, scores: [f64; 3]) -> Game {
@@ -53,6 +77,82 @@ mod tests {
         game.players[pid]
             .science_projects
             .insert("exoplanet_expedition".to_string());
+    }
+
+    #[test]
+    fn medals_raise_only_space_race_production_after_closing() {
+        let mut game = Game::new_full(4, 36, 24, 418, 250, 0, false);
+        game.game_speed = GameSpeed::Online;
+        game.native_competitions = true;
+        let cities: Vec<_> = (0..4)
+            .map(|pid| {
+                let id = game
+                    .player_unit_ids(pid)
+                    .into_iter()
+                    .find(|id| game.units[id].kind == "settler")
+                    .unwrap();
+                game.found_city_for(pid, game.units[&id].pos, None)
+            })
+            .collect();
+        game.competition = Some(Competition {
+            kind: "EMERGENCY_SPACE_STATION".into(),
+            ends: game.turn + 1,
+            target: None,
+            scores: [4., 3., 2., 1.].into_iter().enumerate().collect(),
+        });
+        game.close_native_competition();
+        for pid in 0..4 {
+            assert_eq!(game.station_production_bonus(pid), 0.0);
+        }
+        game.turn += 1;
+        let original = game.clone();
+        game.close_native_competition();
+        game.close_native_competition();
+        let saved = serde_json::to_vec(&game).unwrap();
+        let loaded: Game = serde_json::from_slice(&saved).unwrap();
+        for (pid, city) in cities.into_iter().enumerate() {
+            let medal = [0.4, 0.4, 0.2, 0.0][pid];
+            for project in [
+                "launch_earth_satellite",
+                "launch_moon_landing",
+                "launch_mars_colony",
+                "exoplanet_expedition",
+                "lagrange_laser_station",
+                "terrestrial_laser_station",
+                "train_astronauts",
+                "campus_research_grants",
+            ] {
+                let item = Item::Project {
+                    project: project.into(),
+                };
+                let bonus = match project {
+                    "train_astronauts" | "campus_research_grants" => 0.0,
+                    _ => medal,
+                };
+                let expected = original.item_prod_mult(pid, city, Some(&item)) + bonus;
+                for state in [&game, &loaded] {
+                    let actual = state.item_prod_mult(pid, city, Some(&item));
+                    assert!((actual - expected).abs() < 1e-9, "{project} for {pid}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn co_leaders_and_repeat_medals_keep_the_strongest_award() {
+        let mut game = contest("EMERGENCY_SPACE_STATION", [40., 40., 0.]);
+        game.close_native_competition();
+        assert_eq!(game.station_production_bonus(0), 0.4);
+        assert_eq!(game.station_production_bonus(1), 0.4);
+        assert_eq!(game.station_production_bonus(2), 0.0);
+        game.award_station_production(0, CompetitionTier::Bronze);
+        game.award_station_production(1, CompetitionTier::Gold);
+        game.award_station_production(2, CompetitionTier::Bronze);
+        assert_eq!(game.station_production_bonus(0), 0.4);
+        assert_eq!(game.station_production_bonus(1), 0.4);
+        assert_eq!(game.station_production_bonus(2), 0.2);
+        game.award_station_production(2, CompetitionTier::Silver);
+        assert_eq!(game.station_production_bonus(2), 0.4);
     }
 
     #[test]
@@ -123,6 +223,7 @@ mod tests {
             launch(&mut game, 0);
             game.close_native_competition();
             assert_eq!(game.exoplanet_speed(0), 1.0);
+            assert_eq!(game.station_production_bonus(0), 0.0);
         }
     }
 
@@ -140,6 +241,7 @@ mod tests {
         }]);
         game.close_native_competition();
         assert_eq!(game.exoplanet_speed(0), 1.0);
+        assert_eq!(game.station_production_bonus(0), 0.0);
         Arc::make_mut(&mut game.observed_public_empire_stats).insert(
             0,
             ObservedPublicEmpireStats {
