@@ -281,7 +281,7 @@ fn district_gain(g: &Game, pid: usize, cid: u32, district: Name, pos: Pos) -> Op
         })
     };
     let first = |name: &str| worth(g.rules.buildings[&Name::new(name)].yields);
-    let own = worth(g.district_site_yields(district, pos));
+    let own = worth(g.district_yields(district, pos));
     match g.district_family(district).as_str() {
         "industrial_zone" => Some((own + first("workshop") + ENGINEER, building("workshop"))),
         "campus" => Some((own + first("library"), building("library"))),
