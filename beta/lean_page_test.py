@@ -836,12 +836,12 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
         self.assertLess(owed, render.index("  updateBuildMarker(st);"))  # the refit that painted the second globe
         self.assertLess(owed, cleared)
         # Nothing may leave `render` in between, or the refits after it would never paint, but a turn drawn in
-        # two pictures, whose first is that paint. A `return` in a callback written there later is harmless:
+        # two pictures or three, whose first is that paint. A `return` in a callback written there later is harmless:
         # teach this test to tell the two apart then.
         between = render[owed:cleared]
         self.assertEqual(between.count("{ paintTurnMapFirst(st); return; }"), 1)
         self.assertIsNone(re.search(r"\breturn\b", between.replace("{ paintTurnMapFirst(st); return; }", "")))
-        self.assertIn("{\n  renderOwesMapPaint = false;\n  draw(); drawMini();\n", function("app.js", "paintTurnMapFirst"))
+        self.assertRegex(function("app.js", "paintTurnMapFirst"), r"\{\n  renderOwesMapPaint = false;\n  sidesOwed = .*\n  draw\(\);")
         # A render that threw on the way leaves nothing owed to the next one.
         opening = render[:render.index("if (!acceptingSupervisedSuccessor")]
         self.assertIn("renderOwesMapPaint = false;", opening)
@@ -896,7 +896,7 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
 
     def test_draw_planet_map_hooks_webgl_overlay_without_touching_draw_planet_gpu_map(self):
         planet = function("app.js", "drawPlanetMap")
-        self.assertIn("planetGpuOverlayBegin(PLANET_GPU, spectator)", planet)
+        self.assertIn("planetGpuOverlayBegin(PLANET_GPU)", planet)
         self.assertIn("planetGpuOverlayPause(true)", planet)
         self.assertIn("planetGpuOverlayQueueRim(centerX, centerY, radius)", planet)
         self.assertIn("planetGpuOverlayFlush();", planet)

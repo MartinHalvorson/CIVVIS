@@ -109,7 +109,7 @@ local function forces(s, player)
     end
     local trade = read(player, "GetTrade")
     s.tradeGap = read(trade, "GetOutgoingRouteCapacity", 0)
-        - math.max(traders, read(trade, "CountOutgoingRoutes", 0))
+        - math.max(traders, read(trade, "GetNumOutgoingRoutes", 0))
     local diplo = player:GetDiplomacy()
     s.spyCapacity = read(diplo, "GetSpyCapacity")
     s.spies = s.spies + read(diplo, "GetNumSpiesOffMap", 0)
@@ -405,6 +405,14 @@ local function standings(s, player, teamFaiths)
     end
     cultureRace(s, teams)
     faithRace(s, faithOf)
+    -- How far it is itself: the civilizations met that follow its religion, and
+    -- its visitors against the most that stay at home anywhere else.
+    for _, faith in pairs(faithOf) do
+        if teamFaiths and teamFaiths[faith] then s.faithOwn = (s.faithOwn or 0) + 1 end
+    end
+    local home = 0
+    for i = 2, #teams do home = math.max(home, teams[i].home) end
+    s.tourOwn = read(player:GetCulture(), "GetTouristsTo", 0) / math.max(10, home + 1)
 end
 
 local function spaceRace(s, player, stats)

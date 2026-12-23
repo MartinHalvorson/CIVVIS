@@ -5230,7 +5230,7 @@ fn host_queue_tail(rules: &crate::rules::Rules, city: &StateCity) -> Vec<crate::
         .iter()
         .filter_map(|row| {
             let item = civvis_production_item(rules, Some(&row.t), &city.districts, centre)?;
-            Some(match (item, row.f) {
+            Some(match (center_work_is_a_repair(item), row.f) {
                 (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
                     crate::game::Item::Formation {
                         unit,
@@ -8420,7 +8420,9 @@ pub fn rebuild_from_state(
                     city.producing.as_deref(),
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
-                ) {
+                )
+                .map(center_work_is_a_repair)
+                {
                     if built.queue.is_empty() {
                         built.queue.push(item);
                     }
@@ -10138,7 +10140,8 @@ impl LiveMirror {
                     city.producing.as_deref(),
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
-                );
+                )
+                .map(center_work_is_a_repair);
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.
                 apply_observed_city_infrastructure(&mut self.game, *cid, city, &mut self.unmapped);
@@ -10645,6 +10648,9 @@ mod gone_city_state_tests;
 
 #[cfg(test)]
 mod native_levy_tests;
+
+#[cfg(test)]
+mod ruined_center_tests;
 
 #[cfg(test)]
 mod flood_state_tests;
