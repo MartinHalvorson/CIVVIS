@@ -333,6 +333,7 @@ def civ_ranking(
     *,
     modded_tags: frozenset[str] = frozenset(),
     tables: dict[str, str | None] | None = None,
+    aims: dict[str, str | None] | None = None,
     by_cohort: dict | None = None,
 ) -> dict | None:
     """Wins and losses per civ over the recorded games, best win rate first.
@@ -345,8 +346,8 @@ def civ_ranking(
     has no result. Ties in win rate go to the civ with more wins, which is the
     same rate over more games.
 
-    With `tables`, each run's victories (`research_page.rate_table`) under its
-    tag, a civ has its `par`, the win rate of the games its own were begun
+    With `tables` and `aims`, each run's victories (`research_page.rate_table`)
+    and the one it aimed for (`research_page.aimed`) under its tag, a civ has its `par`, the win rate of the games its own were begun
     among (`research_page.cohort`), and the ranking its `spread`: whether the
     civs differ by more than luck. `by_cohort` is then given every civ's games
     and wins in each cohort, by its name.
@@ -390,8 +391,8 @@ def civ_ranking(
         total["wins" if outcome == "win" else "losses"] += 1
         civ = next((row["civ"] for row in runs if row.get("civ")), None)
         if tables is not None:
-            table = next((tables[row["tag"]] for row in runs if tables.get(row.get("tag"))), None)
-            among = research_page.cohort(table, began(key, runs))
+            table, aim = (next((found[row["tag"]] for row in runs if found.get(row.get("tag"))), None) for found in (tables, aims or {}))
+            among = research_page.cohort(table, began(key, runs), aim)
             for tallies in (held, owns.setdefault(civ, {})) if civ else (held,):
                 tally = tallies.setdefault(among, [0, 0])
                 tally[0] += 1
@@ -575,8 +576,8 @@ def civs(source: pathlib.Path, by_cohort: dict | None = None) -> dict | None:
         modded_tags = _modded_run_tags(source, candidate_tags)
         import research_page  # it reads this module
 
-        tables = research_page.summaries(source, candidate_tags, research_page.rate_table)
-        return civ_ranking(rows, names, modded_tags=modded_tags, tables=tables, by_cohort=by_cohort)
+        tables, aims = (research_page.summaries(source, candidate_tags, read) for read in (research_page.rate_table, research_page.aimed))
+        return civ_ranking(rows, names, modded_tags=modded_tags, tables=tables, aims=aims, by_cohort=by_cohort)
     except Exception as error:  # noqa: BLE001 - see above
         print(f"home_rankings: the ledger's results could not be ranked ({error!r}); no civ table", file=sys.stderr)
         return None
