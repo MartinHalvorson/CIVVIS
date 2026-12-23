@@ -343,6 +343,12 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       cities, a Campus in three-quarters of them or more went with about 1.7
       times the science of one in fewer than half (7-8 cities: 89 against
       53), and our science rose about in step with our cities.
+    - `districts100`, the districts our cities had finished at turn 100,
+      City Centers and wonders not counted. On 1,014 six-player Deity games
+      (2026-11-09..12-22, 144 won), with the cities, the week, the victories
+      allowed and the victory aimed for held the same, each further district
+      went with 1.17 times the odds of a win (z 5.6; 1.15 and 4.1 with the
+      citizens held too), and each further city with 1.18 (z 2.5).
     - `army50` and `army100`, our military strength at turns 50 and 100 as
       a whole percent of the strongest met rival's (`economy_marks`'
       `military` and `rival_military`, read from 2026-12-08 on). In 45 live
@@ -581,6 +587,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "cities100": cities100,
             "campuses100": of_cities("campuses"),
             "population100": _count(at100.get("population")),
+            "districts100": _count(at100.get("districts")),
             "army50": army(at50),
             "army100": army(at100),
             "settler_army": settlers_for_army(builds),
@@ -1617,7 +1624,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
             ("spaceport", -1), ("launches", -1), ("space_lost", -1),
             ("exoplanet", -1), ("offworld", -1), ("flight", -1), ("rival_flight", -1),
-            ("cities100", -1), ("campuses100", -1), ("population100", -1),
+            ("cities100", -1), ("campuses100", -1), ("population100", -1), ("districts100", -1),
             ("army50", -1), ("army100", -1), ("settler_army", -1),
             ("dvp150", -1), ("rival_dvp150", -1), ("favor150", -1),
             ("screen", 0), ("arm", -1),
