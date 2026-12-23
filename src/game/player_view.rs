@@ -1376,6 +1376,7 @@ impl Game {
             ai_late_science_pct: self.ai_late_science_pct,
             ai_space_tech_floor: self.ai_space_tech_floor,
             ai_leaves_the_statue: self.ai_leaves_the_statue,
+            ai_statue_opens: self.ai_statue_opens,
             base_ruleset: self.base_ruleset,
             start_era: self.start_era,
             future_era: self.future_era,
