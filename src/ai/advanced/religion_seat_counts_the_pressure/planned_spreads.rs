@@ -5,13 +5,29 @@
 use super::*;
 
 impl FlipRows {
-    fn covers_incoming(&self, g: &Game, cid: u32, faith: &str) -> bool {
-        let incoming: f64 = g.observed_city_faiths[&cid]
-            .iter()
-            .filter(|r| r.religion.as_deref() != Some(faith))
-            .map(|r| r.per_turn.max(0.0))
-            .sum();
-        self.own > self.none + self.others.iter().sum::<f64>() + incoming
+    /// Seat the followers again after one turn of opposing pressure. The
+    /// largest remainders can give a faith half the citizens on less than
+    /// half the pressure, or deny it a majority on more. As before, take
+    /// no credit for passive pressure of our own.
+    fn covers_incoming(mut self, g: &Game, cid: u32, faith: &str) -> bool {
+        // FlipRows::observed keeps positive rival rows in banner order.
+        // add_spread scales those rows in place. A faith starting at zero
+        // needs a new row if it will begin exerting pressure this turn.
+        let mut rival = 0;
+        for row in &g.observed_city_faiths[&cid] {
+            let incoming = row.per_turn.max(0.0);
+            match row.religion.as_deref() {
+                Some(name) if name == faith => {}
+                Some(_) if row.pressure > 0.0 => {
+                    self.others[rival] += incoming;
+                    rival += 1;
+                }
+                Some(_) if incoming > 0.0 => self.others.push(incoming),
+                Some(_) => {}
+                None => self.none += incoming,
+            }
+        }
+        self.holds()
     }
 }
 
@@ -46,7 +62,7 @@ impl AdvancedAi {
         }
         think!(self.journal(), Faith, Decision,
             "Converting {} before scouting", g.cities[&cid].name;
-            "one charge here outweighs the observed rival pressure through next turn and leaves a charge in hand");
+            "one charge here holds the city through next turn's observed rival pressure and leaves a charge in hand");
         true
     }
 
