@@ -493,13 +493,16 @@ class ThePage(unittest.TestCase):
     def test_it_has_the_figures_the_switches_the_timeline_and_the_list_in_that_order(self):
         main = PAGE[PAGE.index('<main class="shell">'):PAGE.index("</main>")]
         order = [main.index(mark) for mark in (
-            'id="chr-tiles"', 'id="chr-cats"', 'id="chr-order"', 'id="chr-svg"', 'id="chr-months"', 'id="chr-note"')]
+            'id="chr-tiles"', 'id="chr-cats"', 'id="chr-svg"', 'id="chr-order"', 'id="chr-months"', 'id="chr-note"')]
         self.assertEqual(order, sorted(order))
-        # One row of switches over everything they scope, none in a card.
+        # One row of switches over everything they scope, none in a card; the
+        # order is the list's alone. Over the timeline, which it does not
+        # turn, it took a row of its own at 1280 px.
         filters = main[main.index('<div class="chr-filters">'):main.index('<section class="chr-card"')]
-        self.assertEqual(filters.count('class="chr-seg"'), 2)
-        self.assertIn('<button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>', filters)
-        self.assertIn('<button type="button" data-order="newest" aria-pressed="false">Newest first</button>', filters)
+        self.assertEqual(filters.count('class="chr-seg"'), 1)
+        listed = main[main.index('id="chr-list-title"'):main.index('id="chr-months"')]
+        self.assertIn('<button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>', listed)
+        self.assertIn('<button type="button" data-order="newest" aria-pressed="false">Newest first</button>', listed)
 
     def test_the_slot_is_data_and_never_markup(self):
         code = script()
