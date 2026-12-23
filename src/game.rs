@@ -556,6 +556,9 @@ pub(crate) use city_states::CachedCityStateTypes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// The generals and admirals of a live board. See `game/great_commanders.rs`.
+mod great_commanders;
+pub use great_commanders::{GreatCommander, Leads};
 /// Leaders' own Combat Strength. See `game/leader_combat.rs`.
 mod leader_combat;
 pub use combat_forecast::CombatForecast;
@@ -10530,6 +10533,10 @@ pub struct GameOptions {
     /// it, sink Builder charges and Great Engineers into it, and are then
     /// turned away from it by `AdvancedAi::rival_leaves_the_statue` (200 to
     /// 2,700 Production left in it per chair per game, 2026-12-17).
+    ///
+    /// The same seats answer Aid Requests as the live field does: most they
+    /// leave alone, and none gets their Gold at the finish line
+    /// (`Game::leaves_the_aid_request`, [`Game::sends_no_aid_gift`]).
     pub ai_leaves_the_statue: bool,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
@@ -11166,6 +11173,10 @@ pub struct HostMirror {
     /// the host type separate preserves identity without claiming their rules
     /// have been folded into the modeled civilization.
     pub observed_leader_types: Arc<BTreeMap<usize, String>>,
+    /// The Great Generals, Great Admirals and Comandante Generals the host
+    /// shows this seat, which help the units beside them. Empty in native
+    /// games, where a Great Person is used the turn it is recruited.
+    pub great_commanders: Arc<Vec<GreatCommander>>,
     /// Host-to-model yield corrections for mirrored empires. Native games leave
     /// this empty. A correction, rather than an absolute replacement, preserves
     /// counterfactual deltas when the AI evaluates a policy or build on a clone.
@@ -12383,6 +12394,8 @@ struct GameSer {
     observed_tile_yield_adjustments: Vec<(Pos, crate::rules::Yields)>,
     #[serde(default)]
     observed_route_posts: Vec<((u32, u32), (i64, i64))>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    great_commanders: Vec<GreatCommander>,
     #[serde(default)]
     observed_great_work_housing: Option<BTreeMap<u32, BTreeMap<String, usize>>>,
     #[serde(default)]
@@ -12685,6 +12698,7 @@ impl From<GameSer> for Game {
                     s.observed_tile_yield_adjustments.into_iter().collect(),
                 ),
                 observed_route_posts: Arc::new(s.observed_route_posts.into_iter().collect()),
+                great_commanders: Arc::new(s.great_commanders),
                 observed_great_work_housing: s.observed_great_work_housing.map(Arc::new),
                 observed_route_yields: Arc::new(s.observed_route_yields.into_iter().collect()),
                 observed_incoming_route_deltas: Arc::new(s.observed_incoming_route_deltas),
@@ -12947,6 +12961,7 @@ impl From<Game> for GameSer {
             )
             .into_iter()
             .collect(),
+            great_commanders: Arc::unwrap_or_clone(host.great_commanders),
             observed_route_posts: Arc::unwrap_or_clone(host.observed_route_posts)
                 .into_iter()
                 .collect(),
@@ -13521,6 +13536,7 @@ impl Game {
                 observed_city_housing_adjustments: Arc::new(BTreeMap::new()),
                 observed_tile_yield_adjustments: Arc::new(BTreeMap::new()),
                 observed_route_posts: Arc::new(BTreeMap::new()),
+                great_commanders: Arc::new(Vec::new()),
                 observed_great_work_housing: None.map(Arc::new),
                 observed_route_yields: Arc::new(BTreeMap::new()),
                 observed_incoming_route_deltas: Arc::new(BTreeMap::new()),
