@@ -2,7 +2,7 @@
 
 (Previously called CIVVIS Rivals. Your subscription and saves carry over.)
 
-Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI chooses the moves and uses your normal difficulty settings.
+Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI carries out the moves and uses your normal difficulty settings.
 
 [h2]Start playing[/h2]
 [list]
@@ -23,9 +23,11 @@ Mixed AI games can start with HolyRoller again. Rivals recognize an unclaimed Gr
 
 Diplomatic rivals keep the Diplomatic Quarter, Consulate and Chancery in their plans after the opening, so they can build them when they unlock. This applies when those items are available in your game.
 
+With Science Victory enabled, a rival can redirect expensive research toward its next space launch. It can only choose a technology the game offers that rival. Rivals pursuing conquest keep their usual research choices. Tech and Civic Shuffle turns this feature off.
+
 Fresh CIVVIS tournament results guide which strategies appear at smaller tables and update the victory pace chart in Reports.
 
-Start a new game to see the updated mix. Existing saves keep their opening choices.
+Start a new game to see the updated mix. Existing saves keep their opening choices. Research and construction changes can take effect when you resume a game.
 
 [h2]Choose your opponents[/h2]
 In Gathering Storm, look below Game Modes for Choose AI on the regular Create Game screen. Play Now also uses the default mix.

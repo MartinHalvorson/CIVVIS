@@ -95,7 +95,7 @@ AI fix adapts the [CIVVIS roster](../src/strategies.rs) and decisions from
 [Spy training](../src/ai/advanced/science_denial_trains_spies.rs) and
 [victory defense](../src/ai/advanced/victory_heuristics.rs). These are native
 Civ VI preferences. They influence research, construction and force composition.
-Civ VI controls exact queues, movement, targeting and votes. The simulator's
+Civ VI controls production, movement, targeting and votes. The simulator's
 ratings describe the source strategies. AI fix needs its own in-game benchmarks.
 
 At build time the compiler reads ten [Elo tables](ELO.md) and their recorded
@@ -134,8 +134,16 @@ usual checks on Spy capacity and current production still apply.
 Opponents check the recruitment list before chasing a Prophet and city
 production options before pursuing the Statue of Liberty. A science
 rival can favor research while the next project is locked, then work
-on launches or lasers as the technology becomes available. After
-the opening, a land unit on visible, unclaimed fresh water four to six tiles
+on launches or lasers as the technology becomes available. With Science Victory
+enabled, a rival can also select its next technology directly, starting
+with prerequisites for Rocketry, then Satellites and Nanotechnology.
+This can interrupt expensive research that the next launch does not need.
+Research still costs science. Civ VI must offer the choice to that player.
+The rival leaves the randomized technology tree in Tech and Civic Shuffle
+alone. Rivals pursuing conquest keep their own research choices.
+These changes can apply when resuming an existing game.
+
+After the opening, a land unit on visible, unclaimed fresh water four to six tiles
 from home can trigger an expansion bid. The planner compares the expected
 return with the settler's cost and remaining turns. Civ VI chooses the site.
 Saved player properties hold commitment, defense memory and recent decisions.
