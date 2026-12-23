@@ -838,6 +838,9 @@ def set_up(corpus, record, log, jobs, kept=None):
         held = scored(corpus, apart, games, f"{name}, by the fit that reads the setup", log)
         held["played"] = score.measure(corpus, lent, rows)
         held["over_played"] = score.intervals(corpus, lent, apart, rows)
+        # The forecaster has no clock for many a reading this fit has one for: the winner's
+        # own clock again, on the readings both have one for.
+        held["same_readings"] = score.same_readings(corpus, corpus.published, apart, rows)
         held["endings"] = {road: int((corpus.victory[games] == index).sum())
                            for road, index in C.ROAD.items() if (corpus.victory[games] == index).any()}
         held["closer"] = closer(held)
