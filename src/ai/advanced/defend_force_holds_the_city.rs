@@ -1759,11 +1759,41 @@ impl AdvancedAi {
                 HoldRole::March
             };
             let here = g.units[&uid].pos;
+            let moves_left = g.units[&uid].moves_left;
+            let can_attack = g.units[&uid].attacks_left > 0 && moves_left > 0.0;
             let reach: BTreeSet<Pos> = g.reachable(uid).into_iter().collect();
             let range = if shooter {
                 g.unit_attack_range(uid).max(1)
             } else {
                 1
+            };
+            let in_enemy_zoc = |tile: Pos| {
+                threats
+                    .iter()
+                    .any(|threat| threat.melee && !threat.sea && g.wdist(threat.pos, tile) <= 1)
+            };
+            let here_in_zoc = shooter && in_enemy_zoc(here);
+            // A shooter can still fire this turn after arriving on `tile` only
+            // when it keeps movement (staying put, or a single step that does
+            // not spend all remaining moves or cross enemy ZOC into enemy ZOC)
+            // and has a visible enemy in range and line of sight from `tile`.
+            let fires_this_turn = |tile: Pos| -> bool {
+                if !shooter || !can_attack {
+                    return false;
+                }
+                let keeps_moves = if tile == here {
+                    true
+                } else if g.wdist(here, tile) == 1 {
+                    moves_left - g.step_cost_for(uid, here, tile) > 1e-9
+                        && !(here_in_zoc && in_enemy_zoc(tile))
+                } else {
+                    moves_left > f64::from(g.wdist(here, tile)) + 1e-9 && !here_in_zoc
+                };
+                keeps_moves
+                    && threats.iter().any(|threat| {
+                        g.wdist(tile, threat.pos) <= range
+                            && g.unit_has_line_of_sight_from(uid, tile, threat.pos)
+                    })
             };
             let covers = |tile: Pos| {
                 !shooter
@@ -1781,17 +1811,37 @@ impl AdvancedAi {
                         tile,
                         post_death_chance(g, uid, tile, &threats),
                         (g.tile_defense_bonus(tile) * 10.0).round() as i64,
+                        fires_this_turn(tile),
                     )
                 })
-                .min_by(|(a, da, defa), (b, db, defb)| {
-                    da.total_cmp(db)
-                        .then((!covers(*a)).cmp(&!covers(*b)))
-                        .then(defb.cmp(defa))
-                        .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))
-                        .then(g.wdist(*a, here).cmp(&g.wdist(*b, here)))
-                        .then(a.cmp(b))
+                .min_by(|(a, da, defa, fa), (b, db, defb, fb)| {
+                    if shooter {
+                        let safe_a = *da < 0.05;
+                        let safe_b = *db < 0.05;
+                        (!safe_a)
+                            .cmp(&(!safe_b))
+                            .then_with(|| {
+                                if safe_a && safe_b {
+                                    (!*fa).cmp(&(!*fb)).then(da.total_cmp(db))
+                                } else {
+                                    da.total_cmp(db).then((!*fa).cmp(&(!*fb)))
+                                }
+                            })
+                            .then((!covers(*a)).cmp(&!covers(*b)))
+                            .then(defb.cmp(defa))
+                            .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))
+                            .then(g.wdist(*a, here).cmp(&g.wdist(*b, here)))
+                            .then(a.cmp(b))
+                    } else {
+                        da.total_cmp(db)
+                            .then((!covers(*a)).cmp(&!covers(*b)))
+                            .then(defb.cmp(defa))
+                            .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))
+                            .then(g.wdist(*a, here).cmp(&g.wdist(*b, here)))
+                            .then(a.cmp(b))
+                    }
                 })
-                .map(|(tile, _, _)| tile);
+                .map(|(tile, _, _, _)| tile);
             match best {
                 Some(tile) => {
                     if tile != here {
