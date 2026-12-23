@@ -2121,8 +2121,14 @@ impl Game {
             || !self
                 .map
                 .get(pos)
-                .map(|tile| self.rules.is_water(tile))
+                .map(|tile| {
+                    self.rules.is_water(tile)
+                        && tile.wonder.as_deref() != Some("golden_gate_bridge")
+                })
                 .unwrap_or(false);
+        if !can_capture {
+            return;
+        }
         // Free Cities also carry `is_barbarian`; only the true barbarian
         // seat's takings belong on the raid ledger.
         let mover_is_barbarian =
@@ -5690,6 +5696,12 @@ impl Game {
         let u = self.own_unit_ref(pid, uid)?;
         if !self.unit_can_fortify(u) {
             return Err("only unembarked land military units can fortify".into());
+        }
+        if u.fortified {
+            return Err("unit is already fortified".into());
+        }
+        if u.moves_left <= 0.0 {
+            return Err("unit has no movement left".into());
         }
         self.units.update_in_place(&uid, |mu| {
             mu.fortified = true;
