@@ -109,8 +109,7 @@ class TheReading(unittest.TestCase):
         # Earlier builds had `m` and not yet `n`; their games still tell about the rest.
         def old(index):
             held = {seat: letters.replace("n", "") + "m" * (seat % 2) for seat, letters in screen.deal(index).items()}
-            with mock.patch.object(screen, "deal", lambda _: held), \
-                    mock.patch.object(levers, "LETTERS", levers.LETTERS.replace("n", "m")):
+            with mock.patch.object(screen, "deal", lambda _: held):
                 return game(index, {"c": 1.5}, build="2fe4f2f5b4c5")
 
         early = [old(i) for i in range(8)]

@@ -243,15 +243,15 @@ def files(mod_id: str) -> dict[str, str]:
                 letters=LETTERS, stamp=stamp(), orders=orders(), civic_orders=civic_orders())}
 
 
-def parse(spec: str) -> dict[int, str]:
+def parse(spec: str, known: str = LETTERS) -> dict[int, str]:
     """`1=ac,2=,3=b` as {1: "ac", 2: "", 3: "b"}. Raises ValueError on anything else."""
     held: dict[int, str] = {}
     for part in spec.split(","):
         seat, sep, letters = part.strip().partition("=")
         if not sep or not seat.isdigit() or int(seat) < 1 or int(seat) in held:
             raise ValueError(f"{part.strip()!r} is not a computer seat from 1 up and its levers, such as 1=ac")
-        if set(letters) - set(LETTERS) or len(set(letters)) != len(letters):
-            raise ValueError(f"seat {seat}: levers are letters of {LETTERS!r}, each once (got {letters!r})")
+        if set(letters) - set(known) or len(set(letters)) != len(letters):
+            raise ValueError(f"seat {seat}: levers are letters of {known!r}, each once (got {letters!r})")
         held[int(seat)] = "".join(sorted(letters))
     return held
 
