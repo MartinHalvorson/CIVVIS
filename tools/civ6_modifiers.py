@@ -43,9 +43,11 @@ from civ6_fidelity import (  # noqa: E402
     PACK_EXCLUDE,
     REMOVE_DATA,
     REPO,
+    find_cache_database,
     find_install,
     slug,
     truthy,
+    written,
 )
 
 # Every gameplay file can carry modifiers, so unlike the rules-data audit there
@@ -429,11 +431,6 @@ def load(install: Path) -> Modifiers:
 # XML route reconstructs a chosen content set in a chosen order, the cache is
 # whatever the game last compiled for itself. Where they disagree, that
 # disagreement is itself a finding.
-CACHE_PATHS = (
-    "~/Library/Application Support/Sid Meier's Civilization VI/Cache/DebugGameplay.sqlite",
-    "~/AppData/Local/Firaxis Games/Sid Meier's Civilization VI/Cache/DebugGameplay.sqlite",
-)
-
 # The owner tables bind a modifier to the object that grants it. Reading them is
 # what lets a drill say *which* policy or belief does something rather than
 # "some policy does".
@@ -453,10 +450,8 @@ def find_cache(explicit: str | None) -> Path:
         if not path.is_file():
             raise SystemExit(f"no compiled gameplay database at {path}")
         return path
-    for candidate in CACHE_PATHS:
-        path = Path(candidate).expanduser()
-        if path.is_file():
-            return path
+    if path := find_cache_database():
+        return path
     raise SystemExit("no compiled gameplay database found; pass --cache <path>")
 
 
@@ -607,7 +602,7 @@ def report(entries: list[dict], modifiers: Modifiers, install: Path, limit: int)
     lines = [
         "# Modifier census",
         "",
-        f"Reference: `{install}` (Gathering Storm load order).",
+        f"Reference: `{install}`{written(install)} (Gathering Storm load order).",
         "",
         f"{total} active modifier rows across {len(entries)} distinct effects, "
         f"rooted at {sum(modifier_id in modifiers.rows for modifier_id in modifiers.attachments)} "
@@ -874,7 +869,19 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
     )
 
 
-def catalog_json(catalog: dict) -> str:
+# Bundles written by hand for the opponent mod our live games run
+# (`docs/CHEAT_SCALE.md`). No shipped row grants them, so the import neither
+# checks them nor drops them.
+HAND_WRITTEN = "rhai5"
+
+
+def hand_written(data: Path) -> dict:
+    """The committed bundles the import does not own, exactly as committed."""
+    committed = json.loads((data / "modifiers.json").read_text(encoding="utf-8"))
+    return {name: spec for name, spec in committed.items() if name.startswith(HAND_WRITTEN)}
+
+
+def catalog_json(catalog: dict, kept: dict | None = None) -> str:
     """The catalog as the repository stores it: sorted, integral, newline-ended.
 
     Byte stability matters twice over. `Rules::from_values` fingerprints the
@@ -888,7 +895,7 @@ def catalog_json(catalog: dict) -> str:
         name: {"effects": {key: plain(value) for key, value in sorted(spec["effects"].items())}}
         for name, spec in sorted(catalog.items())
     }
-    return json.dumps(ordered, indent=2, sort_keys=True) + "\n"
+    return json.dumps({**ordered, **(kept or {})}, indent=2) + "\n"
 
 
 def check_wiring(wiring: dict, data: Path) -> list[str]:
@@ -1026,7 +1033,7 @@ def main() -> int:
     if args.emit_catalog or args.check_catalog:
         data = REPO / "data"
         catalog, wiring, skipped = build_catalog(modifiers, data)
-        text = catalog_json(catalog)
+        text = catalog_json(catalog, hand_written(data))
         problems = check_wiring(wiring, data)
         if args.check_catalog:
             committed = (data / "modifiers.json").read_text(encoding="utf-8")
