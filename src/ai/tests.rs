@@ -239,6 +239,49 @@ fn the_expansion_pantheon_founds_a_city_and_falls_to_the_next_when_taken() {
     );
 }
 
+/// `BasicAi::fertility_rites_last`: a simulated rival that finds its first
+/// choice taken goes on to Divine Spark and God of the Forge, as live rivals
+/// do, and takes Fertility Rites only when nothing else is left.
+#[test]
+fn a_rival_chair_leaves_fertility_rites_until_nothing_else_is_left() {
+    let mut chair = BasicAi::new();
+    chair.pursue_religion = true;
+    chair.enable_expansion_pantheon();
+    chair.fertility_rites_last = true;
+    let chosen = |taken: &dyn Fn(&str) -> bool| {
+        let mut game = Game::new_full(2, 30, 18, 6_101, 200, 0, false);
+        game.current = 0;
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        game.players[0].faith = 200.0;
+        let roster: Vec<Name> = game.rules.beliefs.pantheon.keys().copied().collect();
+        for belief in roster.into_iter().filter(|belief| taken(belief.as_str())) {
+            std::sync::Arc::make_mut(&mut game.blocked_pantheons).insert(belief);
+        }
+        chair.research_with_government(&mut game, 0, false, None);
+        game.players[0].pantheon.as_deref().map(str::to_string)
+    };
+    let first = ["religious_settlements", "divine_spark", "god_of_the_forge"];
+    for (held, belief) in first.iter().enumerate() {
+        assert_eq!(
+            chosen(&|name| first[..held].contains(&name)).as_deref(),
+            Some(*belief)
+        );
+    }
+    assert_ne!(
+        chosen(&|name| first.contains(&name)).as_deref(),
+        Some("fertility_rites")
+    );
+    assert_eq!(
+        chosen(&|name| name != "fertility_rites").as_deref(),
+        Some("fertility_rites")
+    );
+}
+
 /// ★★★★ THE BOOK'S SETTLER SLOT IS HELD FOR THE HOST'S FLOOR, NOT BURNED.
 /// See `opening_settler_waits`: with a Settler at the head of the book and
 /// the capital still at population 1, the shipped book fails the
