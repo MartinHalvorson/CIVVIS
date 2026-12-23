@@ -3352,9 +3352,10 @@ function wonderPicture(feature, entries, scale) {
 // All that are missing are painted before any is stamped: writing to a canvas
 // already drawn from in this frame makes the browser copy it, 16 MB a time.
 const MARK_PICTURE_STEP = 1.25, MARK_REFRESH_MS = 3, MARK_SHEET_SIDE = 2048, MARK_SHEET_IDLE_MS = 8000;
-const markSheet = {canvas: null, context: null, places: new Map(), free: [], next: 0, side: 0, step: 0, asked: NaN,
-                   capacity: 0, frame: 0, keys: null, light: {}, usedAt: 0, timer: 0, painted: 0, begun: 0,
-                   entries: [], items: []};
+const markSheet = {
+  canvas: null, context: null, places: new Map(), free: [], next: 0, side: 0, step: 0, asked: NaN,
+  capacity: 0, frame: 0, keys: null, light: {}, usedAt: 0, timer: 0, painted: 0, begun: 0, entries: [], items: [],
+};
 const markPictureSide = step => 2 * (Math.ceil(PLANET_GPU_MAP_MARK_HALF * MARK_PICTURE_STEP ** step) + 1);
 // A new grid for `count` landmarks, of which the largest is `exact` steps.
 function beginMarkSheet(exact, count) {
