@@ -78,6 +78,14 @@ const RESEARCH: [&str; 3] = ["apprenticeship", "education", "industrialization"]
 /// Turns after a hit on a city during which its queue is its defenders'.
 const ATTACK_MEMORY: u32 = 4;
 
+/// Experiment only.
+fn opening_share() -> f64 {
+    std::env::var("CIVVIS_PF_OPEN")
+        .ok()
+        .and_then(|share| share.parse().ok())
+        .unwrap_or(OPENING_SHARE)
+}
+
 impl AdvancedAi {
     /// The share of the clock behind a seat that plays this gene, or `None`
     /// for one that does not.
@@ -102,7 +110,7 @@ impl AdvancedAi {
     /// Whether the opening is still being played.
     pub(super) fn production_first_open(&self, g: &Game) -> bool {
         self.production_first_elapsed(g)
-            .is_some_and(|gone| gone < OPENING_SHARE)
+            .is_some_and(|gone| gone < opening_share())
     }
 
     /// What the queue claim counts a point of Science or Culture at, or `None`
@@ -111,7 +119,7 @@ impl AdvancedAi {
     fn production_first_learning(&self, g: &Game) -> Option<f64> {
         match self.production_first_elapsed(g)? {
             gone if gone < EARLY_SHARE => Some(EARLY_LEARNING),
-            gone if gone < OPENING_SHARE => Some(returns::LEARNING),
+            gone if gone < opening_share() => Some(returns::LEARNING),
             _ => (self.victory_target == Some(VictoryTarget::Science)).then_some(LATE_LEARNING),
         }
     }
