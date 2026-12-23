@@ -248,7 +248,7 @@ pub fn mood_logit(mood: Mood) -> Option<f64> {
 /// percent. Fitted on 116 first declarations in 10,214 rival-turns; unlike
 /// [`super::rival_war_pace::hazard_logit`] this is a chance per turn.
 pub fn turn_chance(g: &Game, chair: usize, seat: usize, mood: Mood, pct: u32) -> Option<f64> {
-    let (nearest, soldiers, ln_power) = reach(g, chair, seat)?;
+    let (nearest, soldiers, ln_power) = reach(g, chair, seat, true)?;
     let mut logit = -5.90 + mood_logit(mood)? + 0.14 * ln_power;
     logit += match nearest {
         Some(tiles) if tiles <= 7 => 1.32,
@@ -409,22 +409,48 @@ pub struct Opening {
     pub rival: usize,
     /// The rival's state the turn before.
     pub mood: String,
-    /// The most of its land fighters within six tiles of one of our cities.
+    /// The most of its land fighters within six tiles of one of our cities,
+    /// and of those our seat sees: the live ledger counts only these.
     pub fighters: u32,
+    pub seen: u32,
     /// Its army over ours.
     pub power: f64,
+}
+
+/// A measured seat's first meeting with a chair.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Contact {
+    pub turn: u32,
+    pub rival: usize,
+    /// Its opinion of the seat as that turn ended, where the field keeps one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opinion: Option<f64>,
+    /// The turn the two first stood as declared friends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub friends: Option<u32>,
 }
 
 /// The relationship census of the measured seats, for any `--rival-mod` field:
 /// the live ledger's own count, one row a rival-turn.
 #[derive(Clone, Debug, Default)]
 pub struct Census {
+    /// The game's seed in a field whose chairs keep an opinion.
+    opinions: Option<u64>,
     before: BTreeMap<(usize, usize), String>,
     rows: BTreeMap<usize, BTreeMap<String, MoodRow>>,
     openings: BTreeMap<usize, Vec<Opening>>,
+    contacts: BTreeMap<usize, Vec<Contact>>,
 }
 
 impl Census {
+    /// A census that also reads each chair's opinion at contact, drawn on `seed`.
+    pub fn with_opinions(seed: Option<u64>) -> Self {
+        Self {
+            opinions: seed,
+            ..Self::default()
+        }
+    }
+
     /// Read one round: `seat` against each of `chairs`.
     pub fn note(&mut self, g: &Game, seat: usize, chairs: impl Iterator<Item = usize>) {
         for chair in chairs {
@@ -432,6 +458,22 @@ impl Census {
             if !open {
                 self.before.remove(&(seat, chair));
                 continue;
+            }
+            let contacts = self.contacts.entry(seat).or_default();
+            if !contacts.iter().any(|contact| contact.rival == chair) {
+                contacts.push(Contact {
+                    turn: g.turn,
+                    rival: chair,
+                    opinion: self
+                        .opinions
+                        .map(|seed| opinion(g, seed, chair, seat, g.turn)),
+                    friends: None,
+                });
+            }
+            if g.are_friends(chair, seat) {
+                for contact in contacts.iter_mut().filter(|c| c.rival == chair) {
+                    contact.friends.get_or_insert(g.turn);
+                }
             }
             let state = if g.is_at_war(seat, chair) {
                 "WAR".to_string()
@@ -463,7 +505,8 @@ impl Census {
                     turn: g.turn,
                     rival: chair,
                     mood: before,
-                    fighters: gathered(g, chair, seat),
+                    fighters: gathered(g, chair, seat, false),
+                    seen: gathered(g, chair, seat, true),
                     power: g.military_power(chair).max(1.0) / g.military_power(seat).max(1.0),
                 });
             }
@@ -471,16 +514,17 @@ impl Census {
     }
 
     /// Hand over what was counted for `seat`.
-    pub fn take(&mut self, seat: usize) -> (Vec<MoodRow>, Vec<Opening>) {
+    pub fn take(&mut self, seat: usize) -> (Vec<MoodRow>, Vec<Opening>, Vec<Contact>) {
         let rows = self.rows.remove(&seat).unwrap_or_default();
         let openings = self.openings.remove(&seat).unwrap_or_default();
-        (rows.into_values().collect(), openings)
+        let contacts = self.contacts.remove(&seat).unwrap_or_default();
+        (rows.into_values().collect(), openings, contacts)
     }
 }
 
 /// The most land fighters `chair` has within six tiles of one city of `seat`:
 /// where RHAI's readiness test counts them (`RH_H2.GATHER_RADIUS`).
-fn gathered(g: &Game, chair: usize, seat: usize) -> u32 {
+fn gathered(g: &Game, chair: usize, seat: usize, seen_only: bool) -> u32 {
     let fighters: Vec<_> = g
         .units
         .values()
@@ -489,6 +533,7 @@ fn gathered(g: &Game, chair: usize, seat: usize) -> u32 {
             unit.owner == chair
                 && spec.strength > 0.0
                 && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                && (!seen_only || g.player_can_see(seat, unit.pos))
         })
         .map(|unit| unit.pos)
         .collect();
@@ -667,10 +712,12 @@ mod tests {
         census.note(&g, 0, std::iter::once(1));
         g.turn = 43;
         census.note(&g, 0, std::iter::once(1));
-        let (rows, openings) = census.take(0);
+        let (rows, openings, contacts) = census.take(0);
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert_eq!(rows[0].mood, "UNFRIENDLY");
         assert_eq!((rows[0].turns[1], rows[0].wars[1]), (2, 1));
         assert_eq!((openings[0].turn, openings[0].rival), (42, 1));
+        assert_eq!((contacts.len(), contacts[0].turn), (1, 40));
+        assert_eq!((contacts[0].opinion, contacts[0].friends), (None, None));
     }
 }

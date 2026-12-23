@@ -642,7 +642,7 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: boo
     if pct == 0 {
         return None;
     }
-    let (nearest, soldiers, ratio) = reach(g, rival, target)?;
+    let (nearest, soldiers, ratio) = reach(g, rival, target, false)?;
     let (us, them) = (&g.players[target], &g.players[rival]);
     let denounced = them
         .denounced_until
@@ -667,8 +667,14 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: boo
 /// How `rival` stands to `target` on the map: the distance from its nearest
 /// city to one of ours, its land soldiers within [`SOLDIER_TILES`] of our
 /// cities, and ln(its power / ours). `None` when it cannot declare at all (same
-/// seat, dead, unmet, at war, or no city of ours).
-pub fn reach(g: &Game, rival: usize, target: usize) -> Option<(Option<i32>, usize, f64)> {
+/// seat, dead, unmet, at war, or no city of ours). With `seen_only` the soldiers
+/// are those `target` sees, which is all the live ledger can count.
+pub fn reach(
+    g: &Game,
+    rival: usize,
+    target: usize,
+    seen_only: bool,
+) -> Option<(Option<i32>, usize, f64)> {
     if rival == target {
         return None;
     }
@@ -705,6 +711,7 @@ pub fn reach(g: &Game, rival: usize, target: usize) -> Option<(Option<i32>, usiz
                 && ours
                     .iter()
                     .any(|&pos| g.wdist(unit.pos, pos) <= SOLDIER_TILES)
+                && (!seen_only || g.player_can_see(target, unit.pos))
         })
         .count();
     let ratio = (g.military_power(rival).max(1.0) / g.military_power(target).max(1.0)).ln();

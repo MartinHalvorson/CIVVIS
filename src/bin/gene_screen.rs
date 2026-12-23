@@ -1774,6 +1774,9 @@ struct Row {
     rival_moods: Vec<rival_moods::MoodRow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rival_openings: Vec<rival_moods::Opening>,
+    /// When this seat met each chair, and when the two became friends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rival_contacts: Vec<rival_moods::Contact>,
     /// ⭐ `--trace` or `--rival-war-pace`: the turns this seat entered a war
     /// with another major, whoever declared it — the live ladder's war
     /// census, for calibrating the knob. Empty — and absent — otherwise.
@@ -3800,7 +3803,7 @@ fn play_game_with_target(
         .filter(|(index, _)| rival_chair(*index).is_some())
         .map(|(_, &pid)| pid)
         .collect();
-    let mut mood_census = rival_moods::Census::default();
+    let mut mood_census = rival_moods::Census::with_opinions(rhai_moods.then_some(seed));
     let mut observe = |g: &Game| {
         test_observe(g);
         if profile.rival_mod.is_some() {
@@ -4029,7 +4032,7 @@ fn play_game_with_target(
             row.project_turns = std::mem::take(&mut project_turns[seat]);
             row.rival_war_turns = std::mem::take(&mut rival_war_turns[seat]);
             row.rival_friend_census = std::mem::take(&mut rival_friend_census[seat]);
-            (row.rival_moods, row.rival_openings) = mood_census.take(seat);
+            (row.rival_moods, row.rival_openings, row.rival_contacts) = mood_census.take(seat);
             if war_census && this_rival.is_none() {
                 row.war_starts = std::mem::take(&mut war_starts[seat]);
                 row.cities_lost_100 = marks_100.as_ref().map(|marks| marks[seat].0);
@@ -4210,6 +4213,7 @@ fn row_for_seat(
         rival_friend_census: Vec::new(),
         rival_moods: Vec::new(),
         rival_openings: Vec::new(),
+        rival_contacts: Vec::new(),
         war_starts: Vec::new(),
         cities_lost_100: None,
         cities_taken_100: None,
@@ -10326,6 +10330,7 @@ mod tests {
             rival_friend_census: Vec::new(),
             rival_moods: Vec::new(),
             rival_openings: Vec::new(),
+            rival_contacts: Vec::new(),
             war_starts: Vec::new(),
             cities_lost_100: None,
             cities_taken_100: None,
