@@ -36,7 +36,7 @@ local function group(items)
     return {Members=function() return ipairs(items) end}
 end
 local function player(id, human, minor)
-    local p = {id=id, properties={}, cities={}, units={}, districts={}, met={}, atWar={}, stats={}, tech={}, culture={}}
+    local p = {id=id, properties={}, cities={}, units={}, districts={}, met={}, atWar={}, opinions={}, stats={}, tech={}, culture={}}
     p.GetID, p.IsHuman, p.IsMajor, p.IsAlive = constant(id), constant(human), constant(not minor), constant(true)
     function p:GetCities() return group(self.cities) end
     function p:GetDistricts() return group(self.districts) end
@@ -46,6 +46,7 @@ local function player(id, human, minor)
     function p:IsAtWarWith(other) return self.atWar[other] end
     function p:GetProperty(k) return self.properties[k] end
     function p:SetProperty(k,v) assert(not human and not minor) self.properties[k] = v end
+    function p:AttachModifierByID(name) assert(not human and not minor) self.opinions[#self.opinions+1] = name end
     function p:GetStats() return self.stats end
     function p:GetTechs() return self.tech end
     function p:GetCulture() return self.culture end
@@ -85,6 +86,7 @@ local function world(mode, multiplayer, hotseat)
         ExcludedGreatPersonClasses=rows(h.blocked),
         Religions={[0]={Pantheon=true},[1]={Pantheon=false},[2]={Pantheon=false}},
         Victories=setmetatable({}, {__index=function() return {} end}),
+        Modifiers={CIVVIS_FEARS_L2={},CIVVIS_FEARS_L3={}},
     }
     info.Buildings.BUILDING_PRASAT = {Index=4}
     local game = {GetCurrentGameTurn=function() return h.turn end, IsVictoryEnabled=function(key) return not h.off[key] end,
@@ -942,31 +944,42 @@ local function checkRunaway()
             row.players[id].GetReligion=constant({GetReligionInMajorityOfCities=constant(faith)})
         end
         row:next()
-        return row:active(1,"WARY"),row:active(1,"BAN"),#declared
+        return row:active(1,"WARY"),#declared
     end
     for id=2,5 do row.players[id].stats.GetMilitaryStrength=constant(100) end
-    local wary,bans,wars=follow(1,2)
-    assert(not wary and not bans and wars==0,"a religion at home only threatens nobody")
-    wary,bans,wars=follow(1,2,3)
-    assert(wary and bans and wars==0,"two of six: no friendship, a vote against, no war yet")
+    local feared=row.p.opinions
+    local wary,wars=follow(1,2)
+    assert(not wary and wars==0 and #feared==0,"a religion at home only threatens nobody")
+    wary,wars=follow(1,2,3)
+    assert(wary and wars==0 and #feared==1 and feared[1]=="CIVVIS_FEARS_L2","two of six: no friendship, no war yet")
     allowed=nil
-    wary,bans,wars=follow(1,2,3,4)
-    assert(wary and bans and wars==0 and asked==1,"three of six, but the game allows no war on a friend")
+    wary,wars=follow(1,2,3,4)
+    assert(wary and wars==0 and asked==1,"three of six, but the game allows no war on a friend")
+    assert(#feared==1,"one opinion lasts")
     allowed="SURPRISE_WAR"
     row.p.stats.GetMilitaryStrength=constant(49)
-    assert(select(3,follow(1,2,3,4))==0 and asked==1,"not with less than half its strength")
+    assert(select(2,follow(1,2,3,4))==0 and asked==1,"not with less than half its strength")
     row.p.stats.GetMilitaryStrength=constant(60)
     row.p.atWar[5]=true
-    assert(select(3,follow(1,2,3,4))==0 and asked==1,"nor beside another war")
+    assert(select(2,follow(1,2,3,4))==0 and asked==1,"nor beside a war it is losing")
     row.p.atWar[5],row.turn=nil,row.turn+10 -- the alarm of that war runs out
     -- Losing its own cities to it counts like anybody else's.
-    assert(select(3,follow(1,1,3))==1 and declared[1]=="2:7","three of six, its founder counted: war on the founder")
-    assert(select(3,follow(1,1,3))==1,"one declaration is enough")
+    assert(select(2,follow(1,1,3))==1 and declared[1]=="2:7","three of six, its founder counted: war on the founder")
+    assert(select(2,follow(1,1,3))==1,"one declaration is enough")
+    assert(#feared==2,"a win that is near is feared again after ten turns")
+    for _=1,8 do follow(1,1,3) end
+    assert(#feared==2)
+    follow(1,1,3)
+    assert(#feared==3)
+    row.info.Modifiers.CIVVIS_FEARS_L2=nil
+    row.turn=row.turn+10
+    follow(1,1,3)
+    assert(#feared==3,"a leader this item has no row for")
     row.p.atWar={}
     row.off.VICTORY_RELIGIOUS=true
     row:load()
-    wary,bans=follow(1,2,3,4)
-    assert(not wary and not bans and #declared==1,"no threat with religious victories off")
+    wary=follow(1,2,3,4)
+    assert(not wary and #declared==1,"no threat with religious victories off")
     -- The other races, from the plan's own fields.
     local s={mode="moonshot",enabled={moonshot=true,swing=true,tourist=true},duel=false,seat=1,seed=0,seats=5,age=150,
         era=4,goal=20,sites=0,theaters=0,tourism=0,culture=10,science=10,campuses=1,spaceports=0,dvp=6,favor=0,
@@ -974,22 +987,27 @@ local function checkRunaway()
         temples=0,spies=0,strength=100,rivals={[2]=100,[3]=100},rivalDvp=8,voteId=3}
     local old={lane="moonshot",opening="moonshot",since=0}
     local p=h.plan(s,old)
-    assert(p.wary and not p.attacks,"eight points: no friends")
+    assert(p.fears==3 and not p.urgent and not p.attacks,"eight points: no friends")
     s.rivalDvp=14
     assert(h.plan(s,old).attacks==3,"fourteen: war")
     s.dvp=15
-    assert(not h.plan(s,old).wary,"not against somebody it is ahead of")
+    assert(not h.plan(s,old).fears,"not against somebody it is ahead of")
     s.dvp,s.rivalDvp=6,0
     s.launchedId=2
     assert(h.plan(s,old).attacks==2,"a ship on its way")
     s.launched=true
-    assert(h.plan(s,old).wary and not h.plan(s,old).attacks,"unless its own is flying")
+    assert(h.plan(s,old).fears==2 and not h.plan(s,old).attacks,"unless its own is flying")
     s.launched,s.launchedId=nil,nil
     s.tourId,s.rivalTour=3,0.75
-    assert(h.plan(s,old).wary and not h.plan(s,old).attacks)
+    assert(h.plan(s,old).fears==3 and not h.plan(s,old).attacks)
     s.rivalTour=0.95
     assert(h.plan(s,old).attacks==3)
-    s.rivals[3]=190
+    s.atWar=true
+    assert(h.plan(s,old).attacks==3,"a war it is not losing keeps nobody at home")
+    s.outmatched=true
+    assert(not h.plan(s,old).attacks)
+    s.atWar,s.outmatched=nil,nil
+    s.strength,s.rivals[3],s.rivals[2]=100,190,80
     assert(not h.plan(s,old).attacks,"all of them together are not strong enough")
 end
 checkRunaway()

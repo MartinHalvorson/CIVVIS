@@ -67,9 +67,14 @@ class RivalsBuild(unittest.TestCase):
         # place, and only for a technology or civic the game says this rival
         # can take now. Everything else that changes a game (yields, units,
         # technologies, civics, boosts) stays out.
-        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic"})
+        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID"})
         self.assertEqual(changes.count("SetResearchingTech"), 1)
         self.assertEqual(changes.count("SetProgressingCivic"), 1)
+        # Its own opinion of a leader about to win, and no other modifier: the
+        # rows it names (test_ruleset_filter...) change nothing but that opinion.
+        self.assertEqual(changes.count("AttachModifierByID"), 1)
+        self.assertIn('local opinion = "CIVVIS_FEARS_" ..', gameplay)
+        self.assertIn("player:AttachModifierByID(opinion)", gameplay)
         # And a war, of a kind the diplomacy screen's own check allows this rival.
         self.assertEqual(gameplay.count("DeclareWarOn("), 1)
         self.assertRegex(gameplay, r"local war = warOrder\(player:GetID\(\), target\)\n"
@@ -478,6 +483,15 @@ class NativeLists(unittest.TestCase):
         CREATE TABLE BuildingReplaces(CivUniqueBuildingType, ReplacesBuildingType);
         CREATE TABLE UnitReplaces(CivUniqueUnitType, ReplacesUnitType);
         CREATE TABLE TriggeredBehaviorTrees(TriggerType PRIMARY KEY);
+        CREATE TABLE Leaders(LeaderType PRIMARY KEY, Name, InheritFrom);
+        CREATE TABLE Requirements(RequirementId PRIMARY KEY, RequirementType);
+        CREATE TABLE RequirementArguments(RequirementId, Name, Value, PRIMARY KEY(RequirementId, Name));
+        CREATE TABLE RequirementSets(RequirementSetId PRIMARY KEY, RequirementSetType);
+        CREATE TABLE RequirementSetRequirements(RequirementSetId, RequirementId, PRIMARY KEY(RequirementSetId, RequirementId));
+        CREATE TABLE Modifiers(ModifierId PRIMARY KEY, ModifierType, SubjectRequirementSetId);
+        CREATE TABLE ModifierArguments(ModifierId, Name, Value, PRIMARY KEY(ModifierId, Name));
+        INSERT INTO Leaders VALUES ('LEADER_DEFAULT',NULL,NULL), ('LEADER_GANDHI',NULL,'LEADER_DEFAULT'),
+            ('LEADER_PETER_GREAT',NULL,'LEADER_DEFAULT'), ('LEADER_MINOR_CIV_KABUL',NULL,'LEADER_MINOR_CIV_MILITARISTIC');
         INSERT INTO TriggeredBehaviorTrees VALUES ('TRIGGER_RELIGION_FOUNDED');
         INSERT INTO DistrictReplaces VALUES ('DISTRICT_LAVRA','DISTRICT_HOLY_SITE');
         INSERT INTO BuildingReplaces VALUES ('BUILDING_PRASAT','BUILDING_TEMPLE');
@@ -526,7 +540,7 @@ class NativeLists(unittest.TestCase):
             self.assertNotIn("SETTLEMENT_DECAY_TURNS", items, "a ruleset without the native default")
             against = db.execute("SELECT Item, Value FROM AiFavoredItems WHERE Favored = 0 AND ListType GLOB 'CIVVIS_*'").fetchall()
             votes = {item for item, _ in against if item.startswith("WC_RES_")}
-            self.assertEqual(votes, {"WC_RES_DIPLOVICTORY", "WC_RES_WORLD_RELIGION"}, "what a rival is told to vote down")
+            self.assertEqual(votes, {"WC_RES_DIPLOVICTORY"}, "what a rival is told to vote down")
             refused = {item for item, _ in against} - votes
             self.assertEqual(len(refused), 8)
             self.assertTrue(all(re.search("FRIENDSHIP|ALLIANCE", item) for item in refused), refused)
@@ -542,6 +556,22 @@ class NativeLists(unittest.TestCase):
                 WHERE StringValue='CivvisRivalsActive' AND ConditionFunction='Call Lua Function'
             """))
             self.assertEqual(plans, {i: "CIVVIS_" + key for i, key in enumerate(priorities.PRIORITIES, 1)})
+            # One opinion for each leader, its own and no city-state's, in both builds.
+            for name in ("CIVVIS", "CIVTRY"):
+                fears = {}
+                for modifier, leader, key, value in db.execute("""
+                    SELECT ModifierId, l.Value, a.Name, a.Value FROM Modifiers JOIN ModifierArguments a USING(ModifierId)
+                    JOIN RequirementSets ON SubjectRequirementSetId = RequirementSetId
+                    JOIN RequirementSetRequirements USING(RequirementSetId)
+                    JOIN Requirements USING(RequirementId) JOIN RequirementArguments l USING(RequirementId)
+                    WHERE ModifierId GLOB ?||'_FEARS_*' AND l.Name = 'LeaderType'
+                        AND RequirementType = 'REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES'""", (name,)):
+                    self.assertEqual(modifier, f"{name}_FEARS_{leader}")
+                    fears.setdefault(leader, {})[key] = value
+                self.assertEqual(fears.keys(), {"LEADER_GANDHI", "LEADER_PETER_GREAT"})
+                for arguments in fears.values():
+                    self.assertEqual(arguments, {"InitialValue": "-30", "ReductionValue": "-1", "ReductionTurns": "1",
+                                                 "SimpleModifierDescription": "LOC_DIPLO_MODIFIER_CLOSE_TO_VICTORY"})
             # Mathematics and Diplomatic Service can arrive after ENVOYS
             # gives way to CONGRESS. Keep the Quarter and both buildings.
             for stage in ("ENVOYS", "CONGRESS"):

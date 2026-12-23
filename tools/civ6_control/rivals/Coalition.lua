@@ -1,3 +1,21 @@
+-- What a rival thinks of whoever is about to win (`leader` in Plan.lua). Civ VI's
+-- opinions decide whom a rival befriends, denounces and attacks. This is one of
+-- them, 30 points and one fewer each turn, with a reason the leader can read on the
+-- diplomacy screen: "We are winning. They fear us." (FEARS in priorities.py). It
+-- comes back every twenty turns of the threat, or ten once a win is near.
+local fearKey = "CivvisRivalsFears1_"
+local function fear(player, choice, turn)
+    local target = choice.fears
+    if not target then return end
+    local last = tonumber(player:GetProperty(fearKey .. target))
+    if last and turn - last < (choice.urgent and 10 or 20) then return end
+    local opinion = "CIVVIS_FEARS_" .. tostring(PlayerConfigurations[target]:GetLeaderTypeName())
+    -- A leader added by a mod that loads after this one has no such row.
+    if not GameInfo.Modifiers[opinion] then return end
+    player:SetProperty(fearKey .. target, turn)
+    player:AttachModifierByID(opinion)
+end
+
 -- The mod's third and last order, after what to research and which civic to take:
 -- a declaration of war on whoever is about to win (`leader`, `attacks` in
 -- Plan.lua). It is one this rival could make on the diplomacy screen: the game's

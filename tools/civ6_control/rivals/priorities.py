@@ -234,18 +234,38 @@ PRIORITIES = {
     # option that takes points away). The game picks the target, the leader.
     # Votes cost favor: DENY_VOTE saves it too, but gives way to other alarms.
     "OPPOSE": {"Resolutions": {"DIPLOVICTORY": False}, "PseudoYields": {"DIPLOMATIC_FAVOR": 50}},
-    # Somebody else is on the way to a win: no new friendship or alliance, which
-    # would keep everybody from attacking. Firaxis' own leaders carry lists like it.
+    # Somebody else is on the way to a win: do not offer a friendship or alliance,
+    # which would keep everybody from attacking. Firaxis' own leaders carry lists
+    # like it. Whether an offer is taken depends on the opinion (FEARS below).
     "WARY": {
         "DiplomaticActions": dict.fromkeys(
             ("DECLARE_FRIENDSHIP", "ALLIANCE", "RENEW_ALLIANCE", "ALLIANCE_RESEARCH", "ALLIANCE_MILITARY",
              "ALLIANCE_ECONOMIC", "ALLIANCE_CULTURAL", "ALLIANCE_RELIGIOUS"), False),
     },
-    # Asked about religion, every rival voted 10 more religious strength for a
-    # religion of its choice, and the leader's got it six times in ten. The other
-    # option lets everybody condemn the units of one religion, without a war.
-    "BAN": {"Resolutions": {"WORLD_RELIGION": False}},
 }
+
+# What a rival thinks of a leader who is about to win. Civ VI has the reason ("We
+# are winning. They fear us.", STANDARD_DIPLOMATIC_CLOSE_TO_VICTORY) but gives it
+# to nobody. One opinion for each leader, so a rival fears the right one; the game
+# script hands it out (`fear` in Coalition.lua) and it fades by a point a turn.
+# Opinion decides who accepts a friendship, denounces and goes to war.
+FEARS = """INSERT INTO Requirements (RequirementId, RequirementType)
+SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES' FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+INSERT INTO RequirementArguments (RequirementId, Name, Value)
+SELECT 'CIVVIS_IS_' || LeaderType, 'LeaderType', LeaderType FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+INSERT INTO RequirementSets (RequirementSetId, RequirementSetType)
+SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENTSET_TEST_ALL' FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+INSERT INTO RequirementSetRequirements (RequirementSetId, RequirementId)
+SELECT 'CIVVIS_IS_' || LeaderType, 'CIVVIS_IS_' || LeaderType FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+INSERT INTO Modifiers (ModifierId, ModifierType, SubjectRequirementSetId)
+SELECT 'CIVVIS_FEARS_' || LeaderType, 'MODIFIER_PLAYER_DIPLOMACY_SIMPLE_MODIFIER', 'CIVVIS_IS_' || LeaderType
+FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+CREATE TEMP TABLE CivvisFear (Argument TEXT, Amount TEXT);
+INSERT INTO CivvisFear VALUES ('InitialValue', '-30'), ('ReductionValue', '-1'), ('ReductionTurns', '1'),
+('SimpleModifierDescription', 'LOC_DIPLO_MODIFIER_CLOSE_TO_VICTORY');
+INSERT INTO ModifierArguments (ModifierId, Name, Value)
+SELECT 'CIVVIS_FEARS_' || LeaderType, Argument, Amount FROM Leaders, CivvisFear WHERE InheritFrom = 'LEADER_DEFAULT';
+DROP TABLE CivvisFear;"""
 
 PREFIXES = {
     "Yields": "YIELD_", "PseudoYields": "PSEUDOYIELD_", "UnitPromotionClasses": "PROMOTION_CLASS_",
@@ -314,4 +334,5 @@ DROP TABLE CivvisItems;""")
     parts += [f"DELETE FROM {table} WHERE ListType GLOB 'CIVVIS_*' "
               "AND ListType NOT IN (SELECT ListType FROM AiFavoredItems);"
               for table in ("Strategy_Priorities", "AiLists", "AiListTypes")]
+    parts.append(FEARS)
     return "\n\n".join(parts) + "\n"

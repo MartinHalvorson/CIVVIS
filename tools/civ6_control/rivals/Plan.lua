@@ -266,15 +266,15 @@ local function leader(s)
 end
 
 -- One rival alone would only hand over its cities. Half the leader's strength,
--- and one and a half times it together with everyone else met, who are asked the
--- same question. Nobody opens a second war, or one while its own ship is flying.
+-- and as much as it together with everyone else met, who are asked the same
+-- question. Not beside a war it is losing, or while its own ship is flying.
 local function attacks(s, target, support)
-    if s.launched or s.atWar or s.bankrupt or support == "GUARD" or s.cities < 3 then return false end
+    if s.launched or (s.atWar and s.outmatched) or s.bankrupt or support == "GUARD" or s.cities < 3 then return false end
     local theirs, all = s.rivals[target] or 0, s.strength
     for id, strength in pairs(s.rivals) do
         if id ~= target then all = all + strength end
     end
-    return theirs > 0 and 2 * s.strength >= theirs and 2 * all >= 3 * theirs
+    return theirs > 0 and 2 * s.strength >= theirs and all >= theirs
 end
 
 local function plan(s, old)
@@ -306,8 +306,7 @@ local function plan(s, old)
         or ((s.cities > 1 or s.canSettle) and wantsCity(s, lane)))
     local rival, now = leader(s)
     return {
-        wary = rival ~= nil, attacks = now and attacks(s, rival, support) and rival or nil,
-        bans = s.enabled.holy and s.faithId ~= nil and 3 * s.faithWon >= s.majors,
+        fears = rival, urgent = now, attacks = now and attacks(s, rival, support) and rival or nil,
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
         settling = settling, opposes = opposes(s, lane),
         since = lane == old.lane and old.since or s.age,
