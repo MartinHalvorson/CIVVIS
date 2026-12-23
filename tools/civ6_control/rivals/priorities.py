@@ -158,12 +158,12 @@ PRIORITIES = {
     },
     "DENY_FAITH": {
         "Yields": {"FAITH": 30},
-        # Firaxis' religious strategy doubles the worth of converting others. In 52
-        # logs, from turn 125, it bought no Inquisitor in 316 religious units, against
-        # 40 in 1,389 with it off. Take that back while the cities at home are lost.
-        "PseudoYields": {"UNIT_RELIGIOUS": 55, "RELIGIOUS_CONVERT_EMPIRE": -100},
-        "Units": {"INQUISITOR": 1},
-        "UnitPromotionClasses": {"INQUISITOR": 100},
+        # As much as SPREAD: Apostles and Missionaries win cities back and fight
+        # the ones that come. Asking for less of that (CONVERT_EMPIRE -100) to get
+        # Inquisitors instead got nothing in a trial game: a founder with 96 Faith a
+        # turn bought no unit from turn 106 on, saved 1,070 Faith and lost on turn 119.
+        "PseudoYields": {"UNIT_RELIGIOUS": 65, "RELIGIOUS_CONVERT_EMPIRE": 85},
+        "Units": {"INQUISITOR": 1, "APOSTLE": 1, "MISSIONARY": 1},
         "Buildings": ("TEMPLE",),
     },
     "DENY_VOTE": {
