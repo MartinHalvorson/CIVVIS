@@ -92,7 +92,9 @@ impl Game {
         let defender_is_sea = defender_spec.domain.as_deref() == Some("sea");
         let mut att_base = self.unit_ranged_attack_strength(shooter)
             + self.matchup_bonus(uid, defender, true)
-            + if defender_is_sea {
+            + if shooter.promotions.is_empty() {
+                0.0
+            } else if defender_is_sea {
                 self.promotion_effect(shooter, crate::name!("ranged_vs_units"))
                     + self.promotion_effect(shooter, crate::name!("ranged_vs_naval"))
                     + self.promotion_effect(shooter, crate::name!("siege_vs_naval"))
@@ -243,40 +245,40 @@ impl Game {
             if naval && !attacking && spec.promotion_class == "naval_raider" {
                 bonus += self.promotion_effect(u, crate::name!("ranged_vs_naval"));
             }
-        }
-        if attacking {
-            if matches!(other.promotion_class.as_str(), "melee" | "ranged") {
-                bonus += self.promotion_effect(u, crate::name!("attack_vs_melee_ranged"));
-            }
-            if matches!(other.promotion_class.as_str(), "ranged" | "siege") {
-                bonus += self.promotion_effect(u, crate::name!("attack_vs_ranged_siege"));
-            }
-            if other.promotion_class == "siege" {
-                bonus += self.promotion_effect(u, crate::name!("vs_siege"));
-            }
-            if opponent.hp < 100 {
-                bonus += self.promotion_effect(u, crate::name!("vs_damaged"));
-            }
-            let tile = &self.map.tiles[&opponent.pos];
-            if self.city_at(opponent.pos).is_some() || tile.district.is_some() {
-                bonus += self.promotion_effect(u, crate::name!("vs_unit_in_district"));
-                bonus += self.promotion_effect(u, crate::name!("district_melee"));
-            }
-        } else {
-            if other.promotion_class == "melee" {
-                bonus += self.promotion_effect(u, crate::name!("defend_melee"));
-            }
-            if matches!(
-                other.promotion_class.as_str(),
-                "heavy_cavalry" | "anti_cavalry"
-            ) {
-                bonus += self.promotion_effect(u, crate::name!("defend_heavy_anti"));
-            }
-            // Urban Warfare is for melee, and a unit that can shoot only shoots.
-            let shot = other.ranged_strength > 0.0 || other.bombard_strength > 0.0;
-            let tile = &self.map.tiles[&u.pos];
-            if !shot && (self.city_at(u.pos).is_some() || tile.district.is_some()) {
-                bonus += self.promotion_effect(u, crate::name!("district_melee"));
+            if attacking {
+                if matches!(other.promotion_class.as_str(), "melee" | "ranged") {
+                    bonus += self.promotion_effect(u, crate::name!("attack_vs_melee_ranged"));
+                }
+                if matches!(other.promotion_class.as_str(), "ranged" | "siege") {
+                    bonus += self.promotion_effect(u, crate::name!("attack_vs_ranged_siege"));
+                }
+                if other.promotion_class == "siege" {
+                    bonus += self.promotion_effect(u, crate::name!("vs_siege"));
+                }
+                if opponent.hp < 100 {
+                    bonus += self.promotion_effect(u, crate::name!("vs_damaged"));
+                }
+                let tile = &self.map.tiles[&opponent.pos];
+                if self.city_at(opponent.pos).is_some() || tile.district.is_some() {
+                    bonus += self.promotion_effect(u, crate::name!("vs_unit_in_district"));
+                    bonus += self.promotion_effect(u, crate::name!("district_melee"));
+                }
+            } else {
+                if other.promotion_class == "melee" {
+                    bonus += self.promotion_effect(u, crate::name!("defend_melee"));
+                }
+                if matches!(
+                    other.promotion_class.as_str(),
+                    "heavy_cavalry" | "anti_cavalry"
+                ) {
+                    bonus += self.promotion_effect(u, crate::name!("defend_heavy_anti"));
+                }
+                // Urban Warfare is for melee, and a unit that can shoot only shoots.
+                let shot = other.ranged_strength > 0.0 || other.bombard_strength > 0.0;
+                let tile = &self.map.tiles[&u.pos];
+                if !shot && (self.city_at(u.pos).is_some() || tile.district.is_some()) {
+                    bonus += self.promotion_effect(u, crate::name!("district_melee"));
+                }
             }
         }
         if matches!(
@@ -289,7 +291,8 @@ impl Game {
                 .flat_map(|pos| self.unit_ids_at(pos))
                 .filter(|id| {
                     let ally = &self.units[id];
-                    ally.owner == u.owner
+                    !ally.promotions.is_empty()
+                        && ally.owner == u.owner
                         && self.rules.units[ally.kind].promotion_class != spec.promotion_class
                 })
                 .map(|id| {

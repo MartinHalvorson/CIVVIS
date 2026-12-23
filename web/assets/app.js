@@ -16235,8 +16235,11 @@ function planetGpuMapFaceSize(radius) {
 // A changed coast or a newly known tile can affect all its neighbours.
 // Two changes are much more common: a new border only changes the edges
 // of the old and new owners, and a road only connects to other roads.
+// The margin round the tile that changed hands takes in those edges, so a page
+// that paints its ground on the processor paints no more. With full effects the
+// neighbours stay: their thinnest lines came out fainter in a patch that small.
 function planetGpuMapDirtyCells(map, bake, frame) {
-  const tiles = state.map.tiles;
+  const tiles = state.map.tiles, exact = Boolean(map.soft) || typeof leanEffects === "function" && leanEffects();
   const dirty = new Set();
   const touch = (tileKey, tile, old) => {
     const index = map.cellIndex.get(tileKey);
@@ -16249,7 +16252,7 @@ function planetGpuMapDirtyCells(map, bake, frame) {
     for (const neighbour of map.cells[index].nbrs) {
       if (!all) {
         const across = TMAP.get(neighbour);
-        const sharesBorder = border && across?.owner != null &&
+        const sharesBorder = border && !exact && across?.owner != null &&
           (across.owner === tile.owner || across.owner === old.owner);
         if (!sharesBorder && !(road && hasRoad(across))) continue;
       }
