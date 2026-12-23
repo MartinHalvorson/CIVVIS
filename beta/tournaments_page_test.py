@@ -1763,6 +1763,22 @@ class Drawn(unittest.TestCase):
             # The long row is wrapped at every one of these widths.
             self.assertGreater(rows["Bench"]["lines"], 1, width)
 
+    def test_the_line_under_the_row_counts_the_tournaments_and_says_the_benchmark_is_apart(self):
+        # It said "Every tournament so far: 736 games" on a page whose last
+        # table counted "1,539 tournament games", the benchmark's with them.
+        self.rows(1280)
+        seen = self.dev.evaluate("""(() => ({
+          line: document.querySelector(".tour-past [data-rank-note], #tour-record [data-rank-note]").textContent,
+          table: document.getElementById("res-counted-tourney").textContent,
+          totals: JSON.parse(document.getElementById("tournaments-data").textContent).totals,
+        }))()""")
+        totals = seen["totals"]
+        self.assertGreater(totals["tournaments"], 1)
+        self.assertEqual(seen["line"], (
+            f"All {totals['tournaments']} tournaments: {totals['games']} games, {totals['wins']}–{totals['losses']} "
+            f"({100 * totals['wins'] / totals['games']:.1f}% won). The benchmark’s games are counted apart."))
+        self.assertRegex(seen["table"], r"^[\d,]+ tournament and benchmark games against Civilization VI’s own AI")
+
     def test_the_firaxis_benchmark_renders_at_the_bottom_without_double_elo_border(self):
         for width in (1500, 1280, 390):
             self.rows(width)
