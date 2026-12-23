@@ -363,6 +363,30 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(tournaments_page.rule({}), "every victory")
         self.assertEqual(tournaments_page.rule({"diplomatic": False, "religious": False}), "Diplomatic and Religious off")
 
+    def test_a_game_of_no_tournament_opens_no_finished_one(self):
+        """A single seat's games are tagged by the moment they were launched,
+        so a definition of them that ends at a prefix ends never. Tournament
+        5's ended at `civvis-t`: on 2026-12-23 a game against the CIVVIS AI
+        Fix mod became its fiftieth, a month after its last, and the next one
+        a "Tournament 9" under the name of the tournament still waiting."""
+        specs = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))["tournaments"]
+        moment = re.compile(r"civvis-\d{8}T\d{6}Z")
+        untagged = [spec for spec in specs if moment.fullmatch(spec["start"])]
+        self.assertGreaterEqual(len(untagged), 4)
+        for spec in untagged:
+            self.assertRegex(spec.get("end") or "", moment, spec["name"])
+        seat = {"difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua"}
+        rows = [
+            run("civvis-20261121T125957Z", "rival_victory", "CIVILIZATION_ROME", 0, utc="2026-11-21T13:11:00Z", **seat),
+            run("civvis-t6-20261121T211000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-11-21T21:30:00Z", **seat),
+            run("civvis-20261223T052403Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-23T05:40:42Z", **seat),
+        ]
+        record = tournaments_page.record(rows, specs, [])
+        self.assertEqual([(view["name"], view["games"], view["wins"], view["end"]) for view in record["finished"]],
+                         [("Lv 8 Deity 50-game series, best strategy per civ", 1, 0, "2026-11-21 13:11")])
+        self.assertEqual([view["name"] for view in record["running"]], ["Level ladder Lv 4-8, 1 CIVVIS agent + 5 AI"])
+        self.assertEqual(record["elsewhere"], {"games": 1, "through": "2026-12-23 05:40"})
+
     def test_the_benchmark_is_not_an_experiment(self):
         # Operator 2026-11-25: "tourney 7 is benchmark. please remove from
         # experiments and make the official benchmark for now." The
@@ -848,12 +872,21 @@ class TournamentsPage(unittest.TestCase):
         # after General and ELO Rankings (operator: "lets move tournaments
         # under charts/. please reorder: general, elo rankings, tournaments,
         # win analytics, civ analytics, civvis ai interpretability, civvis
-        # performance, project chronology, less refined gen ai charts"), and
-        # CIVVIS is just above AI Debugger ("move civvis above the civvis ai
-        # debugger in the ordering").
+        # performance, project chronology, less refined gen ai charts").
+        # Since 2026-12-22 Charts/ itself stands after Civ 6 (operator:
+        # "lets reorder to: home, civvis, ai debugger, battle civvis..., civ
+        # 6, charts/, thought exercises/").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
             '      <a class="site-link" href="../../home/">Home</a>\n'
+            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
+            '      <a class="site-link" href="../../debugger" '
+            'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
+            '      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" '
+            'title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">'
+            'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
+            '      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" '
+            'target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>\n'
             '      <div class="site-folder">\n'
             '        <a class="site-link" href="../general/" '
             'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
@@ -868,22 +901,12 @@ class TournamentsPage(unittest.TestCase):
         )
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         self.assertEqual(nav.count('aria-current="page"'), 1)
-        # After Charts/: CIVVIS, AI Debugger ("change civvis ai debugger to
-        # AI Debugger", 2026-11-28) and Civ 6, and last the folder of the
-        # three games, which stood between Charts/ and CIVVIS until then
+        # After Charts/, last, the folder of the three games
         # (operator 2026-11-28: "move our minigames into a new folder:
         # minigames/ that can sit below civ 6 in the list. the order in the
         # minigames should be edge ..., doc...., moneyball...").
         self.assertIn(
             '      </div>\n'
-            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
-            '      <a class="site-link" href="../../debugger" '
-            'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
-            '      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" '
-            'target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>\n'
-            '      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" '
-            'title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">'
-            'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
             '      <div class="site-folder game-folder">\n'
             '        <a class="site-link" href="../../edge-of-tomorrow" '
             'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>\n'
@@ -913,34 +936,33 @@ class TournamentsPage(unittest.TestCase):
             self.assertNotIn("Strat Debugger", page)
         for page in (PAGE, LANDING):
             self.assertNotIn("min-content", page)
-        # The home page and the viewer name it second, before Charts/ (since
-        # 2026-11-28; Charts joined between Home and this page on 2026-11-21
-        # as Research, its own test is `research_page_test.py`), each in its
-        # own markup, then CIVVIS just above AI Debugger, Civ 6, and the
+        # The home page and the viewer list the same names in the same order
+        # (2026-12-22, above), each in its own markup, with the
         # folder of the three games last (2026-11-28: "move our minigames
         # into a new folder: minigames/ that can sit below civ 6 in the
         # list"; CIVVIS: Moneyball stood right below Charts/ earlier that
         # day, and the other two after it).
         for page, pattern in (
             (LANDING, r'aria-current="page">Home</a>'
+                      r'\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
+                      r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
+                      r'\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>'
+                      r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
                       r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/general/"[^>]*>Charts/</a>'
                       r'[\s\S]*?>ELO Rankings</a>\s*<a class="site-link sub-link" href="\.\./charts/tournaments/"[^>]*>Tournaments</a>'
-                      r'[\s\S]*?</div>\s*</div>\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
-                      r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
-                      r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
-                      r'\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>'
+                      r'[\s\S]*?</div>\s*</div>'
                       r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Thought exercises/</a>'
                       r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
                       r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
-                     r'<a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>\s*'
                      r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
                      r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
-                     r'<a class="home-link" id="civ6link" [^>]*>Civ 6</a>\s*'
                      r'<a class="home-link" id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
                      r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
+                     r'<a class="home-link" id="civ6link" [^>]*>Civ 6</a>\s*'
+                     r'<a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>\s*'
                      r'<div class="home-folder" id="gamesfolder">\s*'
                      r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Thought exercises/</a>\s*'
                      r'<div class="home-menu">\s*'

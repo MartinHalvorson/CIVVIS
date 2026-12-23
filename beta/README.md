@@ -243,6 +243,7 @@ to be movable.
 | `.github/workflows/to-prod-auto-6h.yml` | The other: every six hours (00:12, 06:12, 12:12, 18:12 UTC) it moves the tag to the commit `/test` is serving, then runs to-test-auto-30. On for now; disabling the workflow switches it off and leaves the rest alone. |
 | `beta/promotion_test.py` | Runs to-prod-auto-6h's own tag step against a small repository (the two lanes' `build.json` stood in for) and holds what it promotes and what it leaves alone, that its deployments are counted against the month, and that it and to-prod-manual-only take turns. Run on every pull request. |
 | `.github/workflows/site-prune-auto-daily.yml` | Once a day (09:41 UTC) deletes old Cloudflare Pages deployments with `tools/site_deployments_prune.py`. A deployment is not replaced by the next one: it stays served at its own `<id>.civvis.pages.dev` address, which the run log prints, so a page taken off the site stays public there. Publishing reads none of them (both lanes are rebuilt from git on every deploy). The newest 20 are kept for the dashboard's rollback, and the newest, the one being served and the project's latest are never deleted. Run workflow only counts unless `dry_run` is unticked; `before` also deletes everything made before a time. |
+| `.github/workflows/engine-profile-auto-daily.yml` | Once a day (10:23 UTC) plays two games in an engine that counts which of its code runs (`tools/engine_profile.py`) and keeps the record in the Actions cache. The compiler builds each lane's engine from the newest one: the same games in 7% less engine time, from a module 13% smaller. Nothing waits for it: with no record, or one another compiler made, the engine is built without. |
 | `beta/publish.sh` | Assembles one complete lane into `beta/dist/` from a named revision and from nothing else — viewer at the root, the pages that revision has beside it, each at the address it states and filled by that revision's script, every inter-page link lane-relative and landing on something the lane has. |
 | `beta/addresses_test.py` | Holds every page to the address rule (the page's name in the site list), every relative link of every page to landing on a page or the viewer, and the router's table of left addresses to the publish check's and to the pages. Run on every pull request. |
 | `beta/site_theme_test.py` | Holds every published page to the shared visual foundation (`theme-color`, obsidian-slate palette tokens, atmospheric canvas, header lockup, reduced-motion rules, accessible focus rings on standalone pages) and verifies static pages stay free of external stylesheet/script fetches and heavy GPU filters. Run on every pull request. |
@@ -672,14 +673,17 @@ no `simulator_pages`) forwards the new address to the old. A new page of the
 simulator gets an address of this form, not a `?mode=`.
 
 Five of them are games, and since 2026-11-28 the site list keeps three of
-those in a folder of its own, Thought exercises/, the last name in the list,
-after Civ 6
+those in a folder of its own, Thought exercises/, the last name in the list
 (operator: "move our minigames into a new folder: minigames/ that can sit
 below civ 6 in the list. the order in the minigames should be edge ...,
 doc...., moneyball..."). It drops CIVVIS: Edge of Tomorrow, Doctor Strange's
 CIVVIS and CIVVIS: Moneyball down in that order, on the pages and in the
 simulator's own list, and its own link opens the first of them, as Charts/
-opens its first page. The folder is the list's, not the site's: each game
+opens its first page. Since 2026-12-22 the whole list reads Home, CIVVIS, AI
+Debugger, Battle CIVVIS AI in Civ 6, Civ 6, Charts/, Thought exercises/, on the
+pages and in the simulator (operator: "lets reorder to: home, civvis, ai
+debugger, battle civvis..., civ 6, charts/, thought exercises/"). The folder is
+the list's, not the site's: each game
 keeps the address it has above. The other two games, CIVVIS: Three Fronts and
 CIVVIS: At World's End, stood under it too until 2026-12-13 (operator:
 "remove three fronts and at worlds end from the thought exercises"). They

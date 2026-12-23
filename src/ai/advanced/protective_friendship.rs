@@ -165,6 +165,15 @@ impl AdvancedAi {
             .collect()
     }
 
+    /// Whether `pid` must refuse a Declared Friendship or Alliance with
+    /// `other` because an active `city_campaign` plan already targets `other`
+    /// (so the seat never plans a campaign and offers a 20-turn friendship to
+    /// the same rival on the same turn). Never bars protective pacts with
+    /// unplanned rivals or stronger threats.
+    pub(super) fn campaign_bars_pact(&self, g: &Game, pid: usize, other: usize) -> bool {
+        self.campaign_target(g, pid) == Some(other)
+    }
+
     /// Why `other` is not offered a friendship this turn, or `None` when it
     /// is a candidate. [`Self::propose_protective_friendship`] filters on it,
     /// and `friendship-keeps-the-peace` journals the reason a lapsed friend is
@@ -267,6 +276,9 @@ impl AdvancedAi {
         // the war the rush is for. `false` off the rush.
         if self.edge_rush_spares_friendship(g, other) {
             return Some("edge-unit-rushes-from-the-capital: a friendship forbids the rush's war");
+        }
+        if self.campaign_bars_pact(g, pid, other) {
+            return Some("an active city campaign targets them");
         }
         // `friendship-only-with-the-stronger`: a weaker rival is a conquest to
         // make, not a war to forestall.

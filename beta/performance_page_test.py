@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import tempfile
 import unittest
 
@@ -725,6 +726,63 @@ class ThePath(unittest.TestCase):
         self.assertEqual(newest["kept"] + newest["saved"], newest["steps"])
         self.assertEqual((newest["instructions"], newest["replay_instructions"], newest["replay_share"]), (2000, 500, 0.25))
 
+    def test_a_build_stands_on_the_day_it_was_built_whenever_it_was_counted(self):
+        # An old build can be counted any day, and is no news for that.
+        old = dict(self.READING, taken="2026-12-23", built="2026-11-24", steps=1200, hops=800, walks=500, steps_error=40, instructions_error=90)
+        new = dict(self.READING, taken="2026-12-22", built="2026-12-22")
+        with tempfile.TemporaryDirectory() as scratch:
+            shown = performance_page.path(self.book(scratch, new, old))
+        self.assertEqual([(row["built"], row["steps"]) for row in shown["readings"]], [("2026-11-24", 1200), ("2026-12-22", 1000)])
+        self.assertEqual((shown["readings"][0]["steps_error"], shown["readings"][0]["instructions_error"]), (40, 90))
+        self.assertNotIn("steps_error", shown["readings"][1])
+        # The kinds are the newest build's.
+        self.assertEqual(sum(row["steps"] for row in shown["kinds"]), 1000)
+
+    def drawn(self, *readings: dict, width: int = 1280) -> dict:
+        """What the page shows of a ledger, in a browser."""
+        with tempfile.TemporaryDirectory() as scratch:
+            shown = performance_page.path(self.book(scratch, *readings))
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)',
+                                   lambda m: m[1] + json.dumps({"path": shown}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = browser(self)
+            opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => {
+              const panel = (id) => { const at = document.getElementById(id), svg = at.querySelector("svg");
+                return !at.offsetWidth || !svg ? null : {columns: svg.querySelectorAll("rect[fill=transparent]").length,
+                  margins: svg.querySelectorAll(".perf-margin").length, total: svg.querySelector(".perf-end").textContent,
+                  days: [...svg.querySelectorAll(".res-tick")].map((n) => n.textContent).filter((s) => /^[A-Z]/.test(s))}; };
+              return {said: document.getElementById("perf-path-say").textContent, steps: panel("perf-path-plot"), work: panel("perf-path-work-plot"),
+                rows: [...document.querySelectorAll("#perf-path-table tbody tr")].map((n) => [n.cells[0].textContent, n.cells[4].textContent]),
+                wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth]}; })()""")
+
+    def builds(self, *steps: int, error: int = 20) -> list[dict]:
+        return [dict(self.READING, taken="2026-12-23", built=f"2026-12-{day:02d}", steps=count, hops=count - 300, walks=count - 600, merged=count - 300,
+                     kinds={"move": count - 300, "end_turn": 300}, instructions=2_000_000_000 * count, replay_instructions=500_000_000 * count,
+                     steps_error=error, instructions_error=error * 2_000_000_000) for day, count in zip((1, 8, 15, 22), steps)]
+
+    def test_each_build_is_a_column_of_steps_and_one_of_instructions(self):
+        for width in (1280, 360, 305):
+            with self.subTest(width=width):
+                seen = self.drawn(*self.builds(1000, 900, 800, 750), width=width)
+                self.assertEqual(seen["said"], "Since the build of Dec 1, a game takes 25% fewer steps and 25% fewer processor instructions.")
+                self.assertEqual((seen["steps"]["columns"], seen["steps"]["margins"], seen["steps"]["total"]), (4, 4, "750"))
+                self.assertEqual((seen["work"]["columns"], seen["work"]["total"]), (4, "1500 bn"))
+                # The newest build's day is always under its column.
+                self.assertEqual(seen["steps"]["days"][0], "Dec 22")
+                self.assertEqual(seen["rows"][0], ["Dec 22", "750 ±40"])
+                self.assertLessEqual(seen["wide"][0], seen["wide"][1])
+
+    def test_a_change_luck_could_make_is_not_said(self):
+        # Three-game readings differed by a quarter on one build.
+        self.assertEqual(self.drawn(*self.builds(1000, 960, error=20))["said"], "")
+        self.assertIn("more steps", self.drawn(*self.builds(1000, 1200, error=20))["said"])
+
+    def test_one_reading_is_its_tiles_alone(self):
+        seen = self.drawn(self.READING)
+        self.assertEqual((seen["said"], seen["steps"], seen["work"]), ("", None, None))
+        self.assertEqual(seen["rows"], [["Nov 24", "1,000"]])
+
     def test_the_newest_reading_s_steps_are_listed_by_kind_and_the_rest_together(self):
         with tempfile.TemporaryDirectory() as scratch:
             shown = performance_page.path(self.book(scratch, self.READING))
@@ -771,9 +829,11 @@ class ThePath(unittest.TestCase):
         # one go-to), and the tile says so.
         self.assertIn('"up to " + part(newest.saved / newest.steps) + " fewer"', self.SCRIPT)
         self.assertIn('upper.style.fill = "var(--series-2)";', self.SCRIPT)
+        # What a game costs is split the same way: the path, and the deciding.
+        self.assertIn('const WORK_KEYS = [["The path alone", ""], ["The agents deciding", "is-second"]];', self.SCRIPT)
         # A column stands on nought, and the pointer reads a reading out.
         self.assertIn("y = (v) => m.t + (1 - v / ceiling) * (height - m.t - m.b);", self.SCRIPT)
-        self.assertIn('showTip(event, day(r.taken) + (r.build ? " · build " + r.build : ""), [', self.SCRIPT)
+        self.assertIn('showTip(event, day(r.built) + (r.build ? " · build " + r.build : ""), tip(r))', self.SCRIPT)
         for link in ("data/performance/path_steps.json", "docs/PATH_STEPS.md", "docs/CORE_STATE.md"):
             self.assertIn(f'href="https://civvis.ai/github/blob/main/{link}"', self.SECTION)
 
@@ -782,6 +842,68 @@ class ThePath(unittest.TestCase):
         self.assertIsNone(re.search(r"\d", text), re.findall(r".{0,20}\d.{0,20}", text)[:3])
         for unsafe in ("innerHTML", "insertAdjacentHTML", "outerHTML"):
             self.assertNotIn(unsafe, self.SCRIPT)
+
+
+class WhereATurnGoes(unittest.TestCase):
+    """The time of a turn at Civilization VI's controls, in three parts."""
+
+    READING = {
+        "taken": "2026-12-23", "from": "2026-12-11", "to": "2026-12-22", "games": 40, "turns": 7000, "parts": ["others", "orders", "deciding"],
+        "a_turn": [2.0, 1.5, 0.5],
+        "stretches": [{"from": 1, "to": 25, "games": 40, "a_turn": [0.3, 1.0, 0.2]}, {"from": 26, "to": 50, "games": 39, "a_turn": [1.2, 0.8, 0.0]},
+                      {"from": 51, "to": 75, "games": 21, "a_turn": [4.0, 2.0, 0.6]}],
+    }
+
+    def read(self, reading) -> dict | None:
+        root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / "data" / "performance").mkdir(parents=True)
+        (root / performance_page.TURN).write_text(json.dumps(reading), encoding="utf-8")
+        return performance_page.turn_split(root)
+
+    def test_a_reading_that_is_not_three_parts_of_seconds_shows_nothing(self):
+        shown = self.read(self.READING)
+        self.assertEqual((shown["games"], shown["a_turn"], len(shown["stretches"])), (40, [2.0, 1.5, 0.5], 3))
+        bad = [{**self.READING, "parts": ["others", "deciding", "orders"]}, {**self.READING, "stretches": []}, {**self.READING, "a_turn": [1.0, 2.0]},
+               {**self.READING, "a_turn": [1.0, 2.0, -1.0]}, {**self.READING, "a_turn": [0, 0, 0]}, {"parts": performance_page.TURN_PARTS}, [], None]
+        for reading in bad:
+            self.assertIsNone(self.read(reading), reading)
+        self.assertIsNone(performance_page.turn_split(pathlib.Path("/nowhere")))
+
+    def test_the_committed_reading_reaches_the_page(self):
+        shown = performance_page.performance(ROOT)["turn"]
+        self.assertEqual([row["from"] for row in shown["stretches"]], [1 + 25 * n for n in range(len(shown["stretches"]))])
+        self.assertLessEqual(max(row["games"] for row in shown["stretches"]), shown["games"])
+
+    def test_it_says_who_takes_the_time_and_draws_a_column_a_stretch(self):
+        control = {"days": [{"day": "2026-12-22", "games": 3, "p": [600, 700, 800], "a_turn": [3, 4, 5]}], "week": {"from": "2026-12-22", "to": "2026-12-22", "games": 3, "p": [600, 700, 800]}}
+        dev, stage = browser(self), pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
+
+        def look(turn: dict | None, width: int) -> list:
+            page = stage / "index.html"
+            page.write_text(performance_page.fill(PAGE, {"control": control, "turn": turn}), encoding="utf-8")
+            opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const part = document.getElementById("perf-turn"), plot = document.getElementById("perf-turn-plot"), of = (name) => [...part.querySelectorAll(name)];
+              const edge = plot.getBoundingClientRect();
+              return [part.hidden, document.getElementById("perf-turn-say").textContent, of("#perf-turn-keys li").map((li) => li.textContent),
+                of("#perf-turn-plot svg path").map((path) => [Math.round(path.getBBox().height), path.style.fill]), of("#perf-turn-plot .perf-end").map((text) => text.textContent),
+                [...part.querySelectorAll("tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent)),
+                of("#perf-turn-plot text").every((text) => { const at = text.getBoundingClientRect(); return at.left >= edge.left - 1 && at.right <= edge.right + 1; }),
+                document.getElementById("perf-turn-note").hidden]; })()""")
+
+        for width in (1280, 320):
+            hidden, say, keys, blocks, ends, table, inside, quiet = look(self.READING, width)
+            self.assertEqual((hidden, quiet, inside), (False, False, True), width)
+            self.assertEqual(say, "Civilization VI takes 88% of a turn: 50% to play the other seats and 38% to carry out CIVVIS’s orders. CIVVIS decides in 0.50 s.")
+            self.assertEqual(keys, ["Civilization VI plays the other seats", "Civilization VI carries out CIVVIS’s orders", "CIVVIS decides"])
+            self.assertEqual(len(blocks), 9)
+            # Each block's height is its seconds, less the gap between two.
+            tall = [height for height, _ in blocks]
+            self.assertAlmostEqual(tall[6] / tall[3], 4.0 / 1.2, delta=0.2)
+            self.assertEqual(ends, ["1.5 s", "6.6 s"])
+            self.assertEqual(table[2], ["51–75", "21", "4.00 s", "2.00 s", "0.60 s", "6.60 s"])
+        self.assertEqual((look(None, 1280)[0], look({**self.READING, "stretches": self.READING["stretches"][:1]}, 1280)[0]), (True, True))
 
 
 class ThePage(unittest.TestCase):
@@ -929,7 +1051,7 @@ class ThePage(unittest.TestCase):
         self.assertEqual(performance_page.for_page(record, PAGE), {key: value for key, value in record.items() if key != "days"})
 
     def test_a_chart_is_drawn_from_its_second_reading(self):
-        self.assertIn('<div class="res-kind" id="perf-path-kind" hidden>', PAGE)
+        self.assertIn('<div class="res-kind perf-path-pair" id="perf-path-kind" hidden>', PAGE)
         self.assertIn('document.getElementById("perf-path-kind").hidden = walked.length < 2;', PAGE)
 
     def test_a_band_cut_at_the_edge_is_said_in_the_key_not_on_the_plot(self):
@@ -957,6 +1079,13 @@ class TheSiteList(unittest.TestCase):
                 # chronology, less refined gen ai charts"),
                 # and Charts/ opens General.
                 ("site-link", "../../home/", "Home"),
+                # The order asked on 2026-12-22 (operator: "lets reorder to: home,
+                # civvis, ai debugger, battle civvis..., civ 6, charts/, thought
+                # exercises/").
+                ("site-link", "../../", "CIVVIS"),
+                ("site-link", "../../debugger", "AI Debugger"),
+                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
+                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
                 ("site-link", "../general/", "Charts/"),
                 ("site-link sub-link", "../general/", "General"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
@@ -967,10 +1096,6 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "./", "CIVVIS Performance"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
-                ("site-link", "../../", "CIVVIS"),
-                ("site-link", "../../debugger", "AI Debugger"),
-                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
-                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
                 # The folder of the three games ends the list (operator
                 # 2026-11-28: "move our minigames into a new folder:
                 # minigames/ that can sit below civ 6 in the list. the order

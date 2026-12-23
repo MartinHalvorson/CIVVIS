@@ -47,9 +47,11 @@ pub(crate) use board::*;
 mod capital_identity;
 mod cities;
 use cities::*;
+mod city_power;
 mod dedication_history;
 mod great_people;
 use great_people::*;
+mod great_people_used;
 mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
@@ -1119,6 +1121,13 @@ pub(crate) fn lines_containing<'a>(raw: &'a str, needle: &str) -> std::vec::Into
         .map(|&(start, end)| &raw[start..end])
         .collect::<Vec<_>>()
         .into_iter()
+}
+
+/// The lines of `raw` that contain `needle` and start before byte `end`.
+fn lines_through<'a>(raw: &'a str, needle: &str, end: usize) -> impl Iterator<Item = &'a str> {
+    let ranges = line_ranges_containing_rc(raw, needle);
+    let count = ranges.partition_point(|&(start, _)| start < end);
+    (0..count).map(move |at| &raw[ranges[at].0..ranges[at].1])
 }
 
 /// [`line_ranges_containing`] without the copy: the kept ranges themselves,
@@ -3408,6 +3417,8 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "military",
         "at_war",
         "can_send_envoy",
+        "can_levy",
+        "levy_cost",
         "suzerain",
         "envoys",
         "most_envoys",
@@ -3715,6 +3726,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_promotions = refused_promotions_through(path, turn);
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
+    state.great_people_used = great_people_used::before(&raw, best_start);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
 }
@@ -6422,6 +6434,41 @@ fn blocked_pantheons_from(
         .collect()
 }
 
+/// The plot of the wonder `city` is producing: the ground of its own the tiles
+/// export names that wonder on, from the turn its foundation is placed. The city
+/// centre, a marker of busyness only, while no plot names it yet or for any other
+/// item.
+///
+/// The centre was the answer on every turn until 2026-12-23. `Game::can_produce`
+/// refuses a wonder there, so a rule that keeps a claimed wonder at the head while it
+/// is still legal (`AdvancedAi::diplo_wonder_holds`) let go of every live one, and
+/// only the governor's own price for it kept the city at work. In
+/// `civvis-t12-20261220T164154Z` that price went to its veto at t169 and a Send Aid
+/// project took the queue from a Statue of Liberty at 545 of 620, three turns from
+/// done. A rival finished it at t184.
+fn wonder_in_production_plot(snapshot: &Snapshot, city: &StateCity) -> crate::Pos {
+    let centre = crate::hex::offset_to_axial(city.x, city.y);
+    let Some(making) = city
+        .producing
+        .as_deref()
+        .map(str::trim)
+        .filter(|kind| kind.starts_with("BUILDING_"))
+    else {
+        return centre;
+    };
+    // City ids repeat from one player to the next, so the ground must be ours too.
+    let Some(ours) = snapshot.plot((city.x, city.y)).map(|plot| plot.o) else {
+        return centre;
+    };
+    snapshot
+        .revealed
+        .values()
+        .find(|plot| {
+            plot.o == ours && plot.oc == Some(city.id) && plot.wo.as_deref() == Some(making)
+        })
+        .map_or(centre, |plot| crate::hex::offset_to_axial(plot.x, plot.y))
+}
+
 /// A Civilization VI production type name as a CIVVIS queue [`Item`].
 ///
 /// ⚠ Returns None rather than guessing. A wrong item would tell CIVVIS a city is
@@ -6438,12 +6485,9 @@ fn blocked_pantheons_from(
 /// live wonder the seat ever started (Hagia Sophia, Rome, run
 /// civvis-20260815T202611Z t124, 14 turns) was replaced by a University the very
 /// next turn, `0 already banked` both times. `release_foreign_production` could
-/// not help: the host WAS building what we asked for. The export carries the plots
-/// of COMPLETED wonders only, so the queue item takes the city centre as its
-/// placeholder plot when `centre` is given — a committed queue is skipped by the
-/// planner and never re-emitted as an order, so the plot is a marker of busyness
-/// and nothing reads it as ground. Callers translating a bare name for a block key
-/// pass `None` and get the same wonder item keyed by name.
+/// not help: the host WAS building what we asked for. `centre` is the wonder's plot,
+/// [`wonder_in_production_plot`] for the item at the head. Callers translating a bare
+/// name for a block key pass `None` and get the same wonder item keyed by name.
 fn civvis_production_item(
     rules: &crate::rules::Rules,
     civ6: Option<&str>,
@@ -7476,6 +7520,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("host_war_types", BOTH, step_host_war_types),
             ("rival_wars", BOTH, step_rival_wars),
             ("great_person_points", BOTH, step_great_person_points),
+            ("great_people_used", BOTH, great_people_used::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),
             ("player_ages", BOTH, step_player_ages),
             ("host_congress", BOTH, step_host_congress),
@@ -7483,6 +7528,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             // before host-to-model city and empire calibration below, or a
             // later flood invalidates the correction measured on the old map.
             ("host_climate", BOTH, step_host_climate),
+            ("city_power", BOTH, city_power::apply),
             ("observed_host_metrics", BOTH, step_observed_host_metrics),
             ("loyalty_doomed_sites", BOTH, step_loyalty_doomed_sites),
         ],
@@ -7907,6 +7953,19 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
                 permissions.insert((0, owner), (ctx.game.turn, allowed));
             }
         }
+    }
+    let quotes = Arc::make_mut(&mut Arc::make_mut(&mut ctx.game.host).host_levy_quotes);
+    quotes.retain(|(actor, _), _| *actor != 0);
+    for &(minor, owner) in ctx.minor_assignments {
+        let quote = match minor.can_levy {
+            Some(false) => None,
+            Some(true) => match minor.levy_cost {
+                Some(cost) if cost.is_finite() && cost >= 0.0 => Some(cost),
+                _ => continue,
+            },
+            None => continue,
+        };
+        quotes.insert((0, owner), (ctx.game.turn, quote));
     }
 }
 
@@ -8404,7 +8463,7 @@ pub fn rebuild_from_state(
                     &game_rules,
                     city.producing.as_deref(),
                     &city.districts,
-                    Some(crate::hex::offset_to_axial(city.x, city.y)),
+                    Some(wonder_in_production_plot(snapshot, city)),
                 ) {
                     if built.queue.is_empty() {
                         built.queue.push(item);
@@ -10122,7 +10181,7 @@ impl LiveMirror {
                     &self.game.rules,
                     city.producing.as_deref(),
                     &city.districts,
-                    Some(crate::hex::offset_to_axial(city.x, city.y)),
+                    Some(wonder_in_production_plot(snapshot, city)),
                 );
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.

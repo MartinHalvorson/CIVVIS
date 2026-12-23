@@ -1759,7 +1759,7 @@ class Page(unittest.TestCase):
             r'<button type="button" data-window="3" aria-pressed="false">(?:Last |<span class="res-wide">Last </span>)3 days</button>\s*)?'
             r'<button type="button" data-window="7" aria-pressed="(true|false)">(?:Last |<span class="res-wide">Last </span>)7 days</button>\s*'
             r'<button type="button" data-window="30" aria-pressed="(true|false)">(?:Last |<span class="res-wide">Last </span>)30 days</button>\s*'
-            r'<button type="button" data-window="all" aria-pressed="(true|false)">Every game</button>\s*</div>',
+            r'<button type="button" data-window="all" aria-pressed="(true|false)">(?:Every game|All)</button>\s*</div>',
             PAGE,
             re.S,
         )
@@ -1800,7 +1800,7 @@ class Page(unittest.TestCase):
 
         self.assertEqual(
             offered("self_play"),
-            [("1", "Last 1 day"), ("3", "Last 3 days"), ("7", "Last 7 days"), ("30", "Last 30 days"), ("all", "Every game")],
+            [("1", "Last 1 day"), ("3", "Last 3 days"), ("7", "Last 7 days"), ("30", "Last 30 days"), ("all", "All")],
         )
         self.assertEqual(offered("ai"), [("7", "Last 7 days"), ("30", "Last 30 days"), ("all", "Every game")])
         # The record holds what the control offers, under the same names.
@@ -1990,11 +1990,23 @@ class Page(unittest.TestCase):
         # the charts of the games against the AI keep the plain count.
         self.assertIn(
             'if (s && chart.kind === "self_play") {\n'
-            '        tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " · " + days(s.w));',
+            '        tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " sampled · " + days(s.w));',
             PAGE,
         )
         self.assertIn(".res-kind-title .res-big-count { display: inline-block;", PAGE)
         self.assertRegex(PAGE, r"\.res-kind-title \.res-big-count \{[^}]*color: #fff; font-size: 20px; font-weight: 800;")
+
+    def test_the_self_play_sample_is_not_called_every_game(self):
+        """Past the snapshot the chart holds the timed hours alone
+        (`hour_groups`), one in six, and the chart under it every batch:
+        121,387 games and 777,787 for one week. Until 2026-12-23 the page
+        said it counted every game."""
+        side = PAGE[PAGE.index('id="res-side-self_play"') : PAGE.index('id="res-side-ai"')]
+        self.assertNotIn("Every game", side)
+        note = " ".join(PAGE[PAGE.index("Games that ended in a victory, by the turn") :].split("</p>")[0].split())
+        self.assertIn("Self-play&#8217;s turns are a sample: one timed hour of games in about every six", note)
+        self.assertIn("count the batches in full", note)
+        self.assertNotIn("Every game that ended in a victory", PAGE)
 
     def test_the_benchmark_stands_over_the_graphs_as_three_tables(self):
         # Operator 2026-11-23: "at the top of win analytics, we should have a
@@ -2298,7 +2310,7 @@ class Page(unittest.TestCase):
         self.assertIn("const CHARTS = [", script)
         self.assertEqual(re.findall(r'"[^"\n]*Deity[^"\n]*"', script), [])
 
-    def test_every_page_lists_charts_after_home_with_tournaments_under_it(self):
+    def test_every_page_lists_charts_after_civ_6_with_tournaments_under_it(self):
         # Operator 2026-11-21: "between home and tournaments, we should add a
         # "Research"." This page lists the site's pages as the others do,
         # with itself marked. It was Musings later that day (operator:
@@ -2327,10 +2339,17 @@ class Page(unittest.TestCase):
         # "lets move tournaments under charts/. please reorder: general, elo
         # rankings, tournaments, win analytics, civ analytics, civvis ai
         # interpretability, civvis performance, project chronology, less
-        # refined gen ai charts").
+        # refined gen ai charts"). Since 2026-12-22 Charts/ stands after Civ
+        # 6 (operator: "lets reorder to: home, civvis, ai debugger, battle
+        # civvis..., civ 6, charts/, thought exercises/").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
             '      <a class="site-link" href="../../home/">Home</a>\n'
+            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',
+            PAGE,
+        )
+        self.assertIn(
+            'title="Buy Civilization VI on Steam">Civ 6</a>\n'
             '      <div class="site-folder">\n'
             '        <a class="site-link" href="../general/" '
             'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
@@ -2354,18 +2373,17 @@ class Page(unittest.TestCase):
             'title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>\n'
             '        </div>\n'
             '      </div>\n'
-            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',
+            '      <div class="site-folder game-folder">\n',
             PAGE,
         )
-        # CIVVIS stands right below Charts/ since 2026-11-28, when the three
-        # games that stood between them (CIVVIS: Moneyball right below
-        # Charts/ since earlier that day, Doctor Strange's after it) went
-        # into a folder that ends the list (operator: "move our minigames
+        # The three games are in a folder that ends the list, right after
+        # Charts/ (operator, 2026-11-28: "move our minigames
         # into a new folder: minigames/ that can sit below civ 6 in the
         # list. the order in the minigames should be edge ..., doc....,
         # moneyball...").
-        self.assertRegex(PAGE, r'>Civ 6</a>\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>\s*'
-                               r'<div class="site-folder game-folder">\s*'
+        self.assertRegex(PAGE, r'>AI Debugger</a>\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>\s*'
+                               r'<a class="site-link" [^>]*>Civ 6</a>\s*<div class="site-folder">')
+        self.assertRegex(PAGE, r'<div class="site-folder game-folder">\s*'
                                r'<a class="site-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>Thought exercises/</a>\s*<div class="site-menu">\s*'
                                r'<a class="site-link sub-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>\s*'
                                r'<a class="site-link sub-link" href="\.\./\.\./doctor-strange"[^>]*>Doctor Strange\'s CIVVIS</a>\s*'
@@ -2411,14 +2429,13 @@ class Page(unittest.TestCase):
             self.assertNotIn(">Musings</a>", page)
             self.assertNotIn(">Charts</a>", page)
         for page, pattern in (
-            # Charts/ second, after Home, since 2026-12-20, when Tournaments
-            # went under it (third, after Tournaments, from 2026-11-28:
-            # "move tournaments above charts in the ordering").
-            (LANDING, r'aria-current="page">Home</a>'
+            # Charts/ after Civ 6 since 2026-12-22 (second, after Home, from
+            # 2026-12-20).
+            (LANDING, r'>Civ 6</a>'
                       r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/general/"[^>]*>Charts/</a>'),
-            (TOURNAMENTS, r'href="\.\./\.\./home/">Home</a>'
+            (TOURNAMENTS, r'>Civ 6</a>'
                           r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./general/"[^>]*>Charts/</a>'),
-            (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
+            (VIEWER, r'id="civ6link" [^>]*>Civ 6</a>\s*'
                      r'<a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>'),
         ):
             self.assertRegex(page, pattern)

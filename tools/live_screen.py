@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""Deal several live rules at once, say when the slot is idle, and read them back.
+
+A real Civilization VI game used to carry one rule under test. It now carries
+up to `MAX_RULES`, each dealt on or off by its own hash of the game's tag
+(`civ6_civvis_climb.screen_arm`), so every game is evidence about all of them.
+
+    python3 tools/live_screen.py check             # what this host's slot deals; exit 1 when a rule is idle
+    python3 tools/live_screen.py check a,b,c       # the same for a list you are thinking of setting
+    python3 tools/live_screen.py read --since 2026-12-22        # every rule dealt since then
+    python3 tools/live_screen.py read a b --since 2026-12-11    # these rules only
+    python3 tools/live_screen.py power --since 2026-12-01       # games the grade needs against wins
+
+THE SLOT. `~/.civvis-live-screen-gene` holds the tags on one line, separated by
+commas (`docs/LIVE_SCREEN.md`). `deal` decides which of them a game can carry.
+Two rules that touch the same decision are never dealt together: with both on,
+neither one's effect is its own. `deploy/live-screen-rules.txt` names the
+decision of every rule that may share a game.
+
+AN IDLE RULE IS LOUD. A rule that is also on the force list is played by every
+game, so its coin decides nothing. That cost all of 2026-12-22 and only one log
+line said so. Now `check` exits 1, the supervisor's log and the climb say
+`LIVE SCREEN SLOT IDLE`, the game's summary keeps the reason (`screen_idle`),
+and `tools/live_status.py` prints it first.
+
+THE READING (`effects`). One regression over the games, for all the rules at
+once: the result on each rule's arm, with the other rules' arms and the game's
+setup (level, map, rival AI, lane, victories off) in the same fit. The coins
+are independent, so this only removes the noise of an uneven deal. Intervals
+use the HC3 error, which does not assume equal scatter in easy and hard setups.
+
+THE GRADE (`grade`), 0 to 1 for every finished game: 0.3 of it is the result
+and 0.7 the board at turn 150, our science, production, population and cities
+against the best rival's. A win at turn 120 is 1 and an elimination at turn 90
+is 0. It tells games apart that a win rate cannot. `power` measures what that
+is worth on differences the ledger already holds. A rule that only acts late
+(a victory lane's own endgame) shows in wins first: read both lines.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import itertools
+import math
+import os
+import random
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+REPO = Path(__file__).resolve().parent.parent
+MENU = REPO / "deploy" / "live-screen-rules.txt"
+SLOT = Path.home() / ".civvis-live-screen-gene"
+LOCAL_FORCE = Path.home() / ".civvis-live-force-on"
+REPO_FORCE = REPO / "deploy" / "live-force-on.txt"
+
+#: Every game plays about half the dealt rules away from the deployed seat, and
+#: n rules make n(n-1)/2 pairs that could interfere. Four rules is six pairs.
+MAX_RULES = 4
+#: What a rule can decide. A rule may name several; two rules that share one
+#: are never dealt together.
+DECISIONS = ("army orders", "city production", "civics and policies", "congress", "diplomacy",
+             "gold purchases", "religion", "research", "settling", "trade deals")
+#: The words every tool prints for an idle rule, so one grep finds them all.
+IDLE = "LIVE SCREEN SLOT IDLE"
+
+
+# ─── The deal ────────────────────────────────────────────────────────────────
+
+def split(word: str | None) -> list[str]:
+    """The tags of a slot line or a `--screen-gene` word, each once, in order."""
+    return list(dict.fromkeys(tag for tag in (word or "").split(",") if tag))
+
+
+def menu(path: Path = MENU) -> dict[str, tuple[str, ...]]:
+    """`{rule: the decisions it touches}` from the menu file: one rule a line,
+    `tag = decision, decision`, `#` to the end of a line a note."""
+    rules: dict[str, tuple[str, ...]] = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        tag, equals, words = (part.strip() for part in line.partition("="))
+        decisions = tuple(word.strip() for word in words.split(",") if word.strip())
+        unknown = [word for word in decisions if word not in DECISIONS]
+        if not equals or not decisions or unknown or tag in rules:
+            raise ValueError(f"{path.name}:{number}: expected `tag = decision`, once a tag, "
+                             f"with decisions from {', '.join(DECISIONS)}: {line!r}")
+        rules[tag] = decisions
+    return rules
+
+
+def deal(tags: list[str], with_=(), without=(), rules: dict | None = None,
+         live_arm=None) -> tuple[list[str], dict[str, str]]:
+    """The rules of `tags` a game can carry, and `{rule: why it is idle}` for
+    the rest. The earlier rule of a pair that cannot share a game is kept."""
+    import genes  # noqa: PLC0415 - the registry is read only when a rule is dealt
+    import lane_force  # noqa: PLC0415
+
+    live_arm = live_arm or genes.live_arm
+    rules = menu() if rules is None else rules
+    kept: list[str] = []
+    idle: dict[str, str] = {}
+    for tag in dict.fromkeys(tags):
+        info = live_arm(tag)
+        if info["arm_flag"] is None:
+            idle[tag] = f"cannot be screened live: {info['reason']}"
+        elif tag in with_:
+            idle[tag] = ("it is on this host's force list, so every game plays it on (the batch's own arm wins); "
+                         "take it off the list or out of the slot")
+        elif tag in without:
+            idle[tag] = "this batch withholds it, so every game plays it off (the batch's own arm wins)"
+        elif len(kept) >= MAX_RULES:
+            idle[tag] = f"a game carries at most {MAX_RULES} rules"
+        else:
+            reason = next(filter(None, (_clash(first, tag, rules, lane_force.family) for first in kept)), None)
+            if reason:
+                idle[tag] = reason
+            else:
+                kept.append(tag)
+    return kept, idle
+
+
+def _clash(first: str, second: str, rules: dict, family) -> str | None:
+    """Why `second` may not share a game with `first`, or None."""
+    if family(first) == family(second):
+        return f"it is another version of {first}"
+    unnamed = [tag for tag in (first, second) if tag not in rules]
+    if unnamed:
+        return (f"{' and '.join(unnamed)} not in deploy/{MENU.name}, so nothing says whether "
+                f"it touches the same decision as {first if second in unnamed else second}")
+    shared = [word for word in rules[second] if word in rules[first]]
+    return f"it touches the same decision as {first}: {', '.join(shared)}" if shared else None
+
+
+def arms_of(gene: str | None, arm: str | None) -> dict[str, str]:
+    """`{rule: "on"|"off"}` from the paired `--screen-gene a,b --screen-arm on,off`."""
+    tags, arms = split(gene), (arm or "").split(",") if arm else []
+    if len(tags) != len(arms) or any(word not in ("on", "off") for word in arms):
+        raise ValueError(f"--screen-gene {gene!r} and --screen-arm {arm!r} do not pair up")
+    return dict(zip(tags, arms))
+
+
+def idle_line(tag: str, reason: str) -> str:
+    return f"⛔ {IDLE}: {tag} is dealt to no game: {reason}"
+
+
+def host_slot(environ=None) -> tuple[list[str], list[str], str | None]:
+    """This host's slot, the force list its next batch plays, and why the slot
+    deals nothing at all (None when it names a rule): the reading of
+    `resolve_screen_gene` in `tools/ops/civvis-game-supervisor.sh`."""
+    environ = os.environ if environ is None else environ
+    text = SLOT.read_text().rstrip("\n") if SLOT.is_file() else ""
+    named = environ.get("CIVVIS_SCREEN_GENE", "")
+    trouble = None
+    if re.search(r"\s", text):
+        trouble = f"{SLOT} holds a space or a second line; the slot is one line of tags with commas between"
+    elif text and named and text != named:
+        trouble = f"{SLOT} and CIVVIS_SCREEN_GENE name different rules"
+    elif not text and not named:
+        trouble = f"{SLOT} names no rule"
+    text = "" if trouble else text or named
+    forced = environ.get("CIVVIS_WITH", "")
+    for path in (Path(environ["CIVVIS_WITH_FILE"]) if environ.get("CIVVIS_WITH_FILE") else None,
+                 LOCAL_FORCE, REPO_FORCE):
+        if not forced and path is not None and path.is_file():
+            forced = path.read_text().strip()
+    return split(text), split(forced), trouble
+
+
+def check(tags: list[str] | None = None, environ=None) -> tuple[list[str], list[str]]:
+    """The lines `check` prints and, separately, the loud ones among them."""
+    slot, forced, trouble = host_slot(environ)
+    if tags is None:
+        if trouble:
+            loud = [f"⛔ {IDLE}: {trouble}, so live games compare nothing"]
+            return loud, loud
+        tags = slot
+    kept, idle = deal(tags, forced)
+    loud = [idle_line(tag, reason) for tag, reason in idle.items()]
+    return [f"dealt: {tag}" for tag in kept] + loud, loud
+
+
+# ─── The games ───────────────────────────────────────────────────────────────
+
+#: The mark the grade reads and what the result weighs in it.
+GRADE_TURN = 150
+RESULT_SHARE = 0.3
+#: Each comparison with the best rival: ours, theirs, and the amount added to
+#: both so that an empty early board is not an infinite ratio.
+BOARD = (("science", "rival_science", 5.0), ("production", "rival_production", 10.0),
+         ("population", "rival_population", 5.0), ("cities", "rival_cities", 1.0))
+#: The mean log ratio that reads 0 and 1: the 3rd and 97th percentile of the
+#: 1,311 games that reached turn 150 between 2026-12-01 and 12-23. About a
+#: twelfth of the best rival, and two and a half times it.
+BOARD_FLOOR, BOARD_CEILING = -2.457, 0.945
+
+
+def board(marks: dict | None, turn: int = GRADE_TURN) -> float | None:
+    """The board at `turn` on 0..1, from a summary's `economy_marks`."""
+    mark = (marks or {}).get(str(turn))
+    if not isinstance(mark, dict) or any(mark.get(key) is None for row in BOARD for key in row[:2]):
+        return None
+    ratio = sum(math.log((max(mark[ours], 0) + floor) / (max(mark[theirs], 0) + floor))
+                for ours, theirs, floor in BOARD) / len(BOARD)
+    return min(1.0, max(0.0, (ratio - BOARD_FLOOR) / (BOARD_CEILING - BOARD_FLOOR)))
+
+
+def grade(won: bool, last_turn: int, marks: dict | None) -> float | None:
+    """0 to 1: the result and the board at `GRADE_TURN`. A game that was over
+    by then has no such board and is graded on its result alone. None when it
+    reached the turn and its summary kept no reading."""
+    value = float(won) if last_turn < GRADE_TURN else board(marks)
+    return None if value is None else RESULT_SHARE * won + (1 - RESULT_SHARE) * value
+
+
+def read_games(root: Path, since: str | None = None) -> list[dict]:
+    """Every finished game under a pulled ledger, from its summaries alone.
+
+    A `-contN` run is a segment of its game: the result is the LAST segment's.
+    Reading the first instead counted 28 games won after a reload as losses,
+    which is most of the difference between the two published readings of
+    `war-learns-the-castle`."""
+    import civ6_ladder  # noqa: PLC0415
+    import live_ledger  # noqa: PLC0415
+
+    floor = re.sub(r"[-:]", "", since) if since else ""
+    by_stem: dict[str, list[dict]] = {}
+    for body in live_ledger.summaries(root):
+        tag = str(body.get("tag") or body["_dir"].name)
+        stamp = live_ledger.STAMP.search(tag)
+        if floor and (stamp is None or stamp[0] < floor):
+            continue
+        body["tag"] = tag
+        by_stem.setdefault(live_ledger.game_stem(tag), []).append(body)
+    out = []
+    for stem, segments in by_stem.items():
+        segments.sort(key=lambda body: live_ledger.segment_index(body["tag"]))
+        last = segments[-1]
+        if (last.get("outcome") or {}).get("kind") not in ("victory", "defeat") and not last.get("abandoned"):
+            continue  # stopped by the operator, a crash or a refused setup: no result
+        marks: dict = {}
+        arms: dict[str, str] = {}
+        for body in segments:
+            for turn, mark in (body.get("economy_marks") or {}).items():
+                marks.setdefault(turn, mark)
+            dealt = body.get("screen_arms") or {body.get("screen_gene"): body.get("screen_arm")}
+            for tag, arm in dealt.items():
+                if tag and arm in ("on", "off"):
+                    arms.setdefault(tag, arm)
+        won = civ6_ladder.is_win(last)
+        turn = last.get("last_turn") or 0
+        out.append({
+            "tag": stem, "finished_utc": last.get("finished_utc") or "", "won": float(won),
+            "grade": grade(won, turn, marks), "arms": arms,
+            "level": str(last.get("difficulty") or "").removeprefix("DIFFICULTY_").lower(),
+            "map": str(last.get("map_size") or ""), "lane": str(last.get("victory_target") or ""),
+            "rival": "+".join(sorted(map(str, last.get("rival_mods") or []))) or "stock",
+            "off": "+".join(sorted(map(str, last.get("victories_off") or []))) or "none",
+        })
+    return sorted(out, key=lambda game: game["finished_utc"])
+
+
+# ─── The fit ─────────────────────────────────────────────────────────────────
+
+#: What was decided before the first turn and moves the result: held equal.
+SETUP = ("level", "map", "rival", "lane", "off")
+#: A setup value with fewer games shares the reference value's column.
+MIN_SETUP_GAMES = 8
+
+
+def setup_columns(games: list[dict], skip=()) -> list[list[float]]:
+    """An intercept and one 0/1 column for every setup value but the commonest."""
+    columns = [[1.0] * len(games)]
+    for key in SETUP:
+        if key in skip:
+            continue
+        count: dict[str, int] = {}
+        for game in games:
+            count[game[key]] = count.get(game[key], 0) + 1
+        for value in sorted(count, key=lambda v: (-count[v], v))[1:]:
+            if count[value] >= MIN_SETUP_GAMES:
+                columns.append([float(game[key] == value) for game in games])
+    return columns
+
+
+def _inverse(matrix: list[list[float]]) -> list[list[float]]:
+    size = len(matrix)
+    work = [row[:] + [float(i == j) for j in range(size)] for i, row in enumerate(matrix)]
+    for i in range(size):
+        pivot = max(range(i, size), key=lambda r: abs(work[r][i]))
+        work[i], work[pivot] = work[pivot], work[i]
+        lead = work[i][i]
+        work[i] = [value / lead for value in work[i]]
+        for r in range(size):
+            if r != i and work[r][i]:
+                factor = work[r][i]
+                work[r] = [a - factor * b for a, b in zip(work[r], work[i])]
+    return [row[size:] for row in work]
+
+
+def fit(columns: list[list[float]], y: list[float]) -> list[tuple[float, float] | None]:
+    """Least squares of `y` on `columns`: `(coefficient, HC3 standard error)`
+    each, None for a column the ones before it already determine."""
+    kept: list[int] = []
+    basis: list[list[float]] = []
+    for index, column in enumerate(columns):
+        rest = column[:]
+        for unit in basis:
+            along = sum(a * b for a, b in zip(rest, unit))
+            rest = [a - along * b for a, b in zip(rest, unit)]
+        length = math.sqrt(sum(a * a for a in rest))
+        if length > 1e-6 * math.sqrt(len(y)):
+            kept.append(index)
+            basis.append([a / length for a in rest])
+    rows = list(zip(*(columns[index] for index in kept)))
+    size = len(kept)
+    inverse = _inverse([[sum(row[i] * row[j] for row in rows) for j in range(size)] for i in range(size)])
+    moment = [sum(row[i] * value for row, value in zip(rows, y)) for i in range(size)]
+    beta = [sum(a * b for a, b in zip(line, moment)) for line in inverse]
+    spread = [0.0] * size
+    for row, value in zip(rows, y):
+        lift = [sum(a * b for a, b in zip(line, row)) for line in inverse]
+        leverage = sum(a * b for a, b in zip(lift, row))
+        if leverage < 1 - 1e-9:  # a game alone in its column says nothing about scatter
+            scaled = (value - sum(a * b for a, b in zip(beta, row))) / (1 - leverage)
+            for i in range(size):
+                spread[i] += (lift[i] * scaled) ** 2
+    out: list[tuple[float, float] | None] = [None] * len(columns)
+    for place, index in enumerate(kept):
+        out[index] = (beta[place], math.sqrt(spread[place]))
+    return out
+
+
+def effects(games: list[dict], rules: list[str], measure: str = "won") -> dict:
+    """Each rule's effect on `measure`, on minus off, the others balanced, and
+    the interaction of every pair dealt together. A game dealt no rule still
+    says what its setup is worth: at 40 dealt games that cuts the error from
+    0.136 to 0.104 (400 rules of no effect dealt over the ledger's games)."""
+    used = [game for game in games if game[measure] is not None]
+    dealt = sum(1 for game in used if any(rule in game["arms"] for rule in rules))
+    out: dict = {"measure": measure, "games": dealt, "rules": {}, "pairs": {}}
+    if dealt < 4:
+        return out
+    y = [game[measure] for game in used]
+    columns = setup_columns(used)
+    for rule in rules:  # games from before or after a rule's turn in the slot
+        columns.append([float(rule in game["arms"]) for game in used])
+    code = {rule: [{"on": 0.5, "off": -0.5}.get(game["arms"].get(rule), 0.0) for game in used] for rule in rules}
+    first = len(columns)
+    fitted = fit(columns + [code[rule] for rule in rules], y)
+    for place, rule in enumerate(rules):
+        arm = {side: [game[measure] for game in used if game["arms"].get(rule) == side] for side in ("on", "off")}
+        found = fitted[first + place] if arm["on"] and arm["off"] else None
+        out["rules"][rule] = {
+            "on": len(arm["on"]), "off": len(arm["off"]),
+            **{f"mean_{side}": sum(rows) / len(rows) if rows else None for side, rows in arm.items()},
+            "effect": found and found[0], "error": found and found[1],
+            "z": found[0] / found[1] if found and found[1] > 0 else None}
+    for a, b in itertools.combinations(rules, 2):
+        both = [x * z * 2 for x, z in zip(code[a], code[b])]
+        if any(both):
+            found = fit(columns + [code[rule] for rule in rules] + [both], y)[-1]
+            out["pairs"][f"{a} x {b}"] = found[0] / found[1] if found and found[1] > 0 else None
+    return out
+
+
+#: The default window, and how far before `--since` the setup baseline reaches.
+WINDOW_DAYS = 30
+
+
+def days_before(since: str | None, days: int = WINDOW_DAYS) -> str:
+    """The UTC day `days` before the day of `since` (a day or a stamp), or before now."""
+    digits = re.sub(r"[^0-9]", "", since or "")[:8]
+    day = (dt.datetime.strptime(digits, "%Y%m%d") if digits
+           else dt.datetime.now(dt.timezone.utc))
+    return (day - dt.timedelta(days=days)).strftime("%Y-%m-%d")
+
+
+def launched_from(game: dict, since: str) -> bool:
+    import live_ledger  # noqa: PLC0415
+    stamp = live_ledger.STAMP.search(game["tag"])
+    return stamp is not None and stamp[0] >= re.sub(r"[-:]", "", since)
+
+
+def rules_dealt(games: list[dict]) -> list[str]:
+    """Every rule the games were dealt, most games first."""
+    count: dict[str, int] = {}
+    for game in games:
+        for rule in game["arms"]:
+            count[rule] = count.get(rule, 0) + 1
+    return sorted(count, key=lambda rule: (-count[rule], rule))
+
+
+def two_sided_z(rules: int) -> float:
+    """|z| that one of `rules` true nulls passes 5 times in 100 (Bonferroni)."""
+    import live_ledger  # noqa: PLC0415
+    return live_ledger.t_quantile(1000, 1 - 0.025 / max(rules, 1))
+
+
+def render(reports: list[dict], rules: list[str]) -> str:
+    bar = two_sided_z(len(rules))
+    lines = [f"{len(rules)} rule(s); on minus off with the other rules and the setup balanced",
+             f"{'rule':<46}{'measure':>8}{'on':>12}{'off':>12}{'raw':>8}{'balanced [95%]':>26}{'z':>7}"]
+    for rule in rules:
+        for report in reports:
+            row = report["rules"].get(rule)
+            if row is None:
+                continue
+            cells = [f"{row[f'mean_{side}']:.1%} ({row[side]})" if row[side] else "- (0)" for side in ("on", "off")]
+            raw = f"{100 * (row['mean_on'] - row['mean_off']):+.1f}" if row["on"] and row["off"] else "-"
+            if row["effect"] is None:
+                fitted, z = "one arm, or tied to the setup", "-"
+            else:
+                half = 1.96 * row["error"]
+                fitted = (f"{100 * row['effect']:+.1f} [{100 * (row['effect'] - half):+.1f}, "
+                          f"{100 * (row['effect'] + half):+.1f}]")
+                z = f"{row['z']:+.2f}" if row["z"] is not None else "-"
+            lines.append(f"{rule:<46}{report['measure']:>8}{cells[0]:>12}{cells[1]:>12}{raw:>8}{fitted:>26}{z:>7}")
+    lines += ["", f"A verdict needs |z| of {bar:.2f} or more"
+                  + (f": {len(rules)} rules read together pass 1.96 by luck too often" if len(rules) > 1 else "")
+                  + ". Read once, at the count set beforehand."]
+    for report in reports:
+        for pair, z in report["pairs"].items():
+            if z is not None and abs(z) >= 2.5:
+                lines.append(f"⚠ {report['measure']}: {pair} interact (z {z:+.1f}): "
+                             "each effect depends on the other rule's arm")
+    return "\n".join(lines)
+
+
+# ─── What the grade is worth ─────────────────────────────────────────────────
+
+LEVELS = ("prince", "king", "emperor", "immortal", "deity")
+
+
+def contrasts(games: list[dict], least: int = 20) -> list[tuple[str, str, str]]:
+    """`(setup field, value, value)` differences the ledger already holds:
+    neighbouring levels, pairs of rival AIs, pairs of lanes."""
+    count = {key: {} for key in ("level", "rival", "lane")}
+    for game in games:
+        for key in count:
+            count[key][game[key]] = count[key].get(game[key], 0) + 1
+    pairs = [("level", a, b) for a, b in zip(LEVELS, LEVELS[1:])]
+    pairs += [(key, a, b) for key in ("rival", "lane") for a, b in itertools.combinations(sorted(count[key]), 2)]
+    return [(key, a, b) for key, a, b in pairs if min(count[key].get(a, 0), count[key].get(b, 0)) >= least]
+
+
+def power(games: list[dict], pairs: list[tuple[str, str, str]]) -> dict:
+    """How much a game says about `pairs` through the grade against the result.
+
+    The information in a game is (effect / scatter) squared, estimated without
+    bias as (z squared - 1) / games. Its ratio is the number of times fewer
+    games the grade needs for the same confidence."""
+    total = {"won": 0.0, "grade": 0.0}
+    clear = agree = 0
+    for key, a, b in pairs:
+        side = [game for game in games if game[key] in (a, b) and game["grade"] is not None]
+        if len({game[key] for game in side}) < 2:
+            continue
+        columns = setup_columns(side, skip=(key,)) + [[float(game[key] == a) for game in side]]
+        z = {}
+        for measure in total:
+            found = fit(columns, [game[measure] for game in side])[-1]
+            z[measure] = found[0] / found[1] if found and found[1] > 0 else 0.0
+            total[measure] += (z[measure] ** 2 - 1) / len(side)
+        if abs(z["won"]) >= 1.96:
+            clear += 1
+            agree += (z["won"] > 0) == (z["grade"] > 0)
+    return {"pairs": len(pairs), "clear": clear, "agree": agree,
+            "ratio": total["grade"] / total["won"] if total["won"] > 0 else None}
+
+
+def power_lines(games: list[dict], draws: int = 40, seed: int = 1) -> list[str]:
+    """`power` for three groups of differences, each with the range that 90 of
+    100 resamplings of the games fall in."""
+    hard = [game for game in games if game["level"] in ("immortal", "deity")]
+    lines = [f"{len(games)} finished games. How many times fewer games the grade needs than wins:"]
+    for label, group, keys in (("levels and rival AIs", games, ("level", "rival")),
+                               ("rival AIs, Immortal and Deity", hard, ("rival",)),
+                               ("lanes (differences made late)", games, ("lane",))):
+        pairs = [pair for pair in contrasts(group) if pair[0] in keys]
+        whole = power(group, pairs)
+        if whole["ratio"] is None:
+            lines.append(f"  {label:<32} too few games")
+            continue
+        rng = random.Random(seed)
+        drawn = sorted(ratio for ratio in (power([rng.choice(group) for _ in group], pairs)["ratio"]
+                                           for _ in range(draws)) if ratio is not None)
+        band = f"[{drawn[int(0.05 * len(drawn))]:.1f}, {drawn[int(0.95 * len(drawn))]:.1f}]" if drawn else "[-]"
+        lines.append(f"  {label:<32} {whole['ratio']:.1f}x {band}   same sign as wins in "
+                     f"{whole['agree']} of the {whole['clear']} differences wins can tell")
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+    ck = sub.add_parser("check", help="what the slot deals on this host; exit 1 when a rule is idle")
+    ck.add_argument("rules", nargs="?", default=None, help="a comma-separated list to try instead of the slot's")
+    for name, words in (("read", "each dealt rule's effect"), ("power", "games the grade needs against wins")):
+        each = sub.add_parser(name, help=words)
+        if name == "read":
+            each.add_argument("rules", nargs="*", help="only these rules (default: every rule dealt)")
+        each.add_argument("--since", default=None,
+                          help=f"games launched from this UTC day or stamp on (default: {WINDOW_DAYS} days ago)")
+        each.add_argument("--cache", type=Path, default=None, help="where pulled runs live")
+        each.add_argument("--no-pull", action="store_true", help="read the cache as it is")
+        each.add_argument("--level", default=None, help="only this level, such as deity")
+        each.add_argument("--lane", default=None, help="only this victory lane")
+    args = ap.parse_args(argv)
+    if args.command == "check":
+        lines, loud = check(split(args.rules) if args.rules else None)
+        print("\n".join(lines))
+        return 1 if loud else 0
+    import live_ledger  # noqa: PLC0415
+    cache = args.cache or live_ledger.CACHE_DEFAULT
+    since = args.since or days_before(None)
+    # `read` also takes the month before: those games say what a setup is worth.
+    start = days_before(since) if args.command == "read" else since
+    if not args.no_pull:
+        live_ledger.pull(cache, since=start, summaries_only=True)
+    games = [game if launched_from(game, since) else {**game, "arms": {}} for game in read_games(cache, start)
+             if (not args.level or game["level"] == args.level.lower())
+             and (not args.lane or game["lane"] == args.lane)]
+    if args.command == "power":
+        print("\n".join(power_lines(games)))
+        return 0
+    rules = args.rules or rules_dealt(games)
+    if not any(rule in game["arms"] for game in games for rule in rules):
+        print("no finished game here was dealt " + (", ".join(rules) or "any rule"), file=sys.stderr)
+        return 1
+    print(render([effects(games, rules, measure) for measure in ("won", "grade")], rules))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

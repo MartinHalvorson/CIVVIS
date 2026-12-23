@@ -109,6 +109,15 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("the bonuses Civilization VI gives it", why)
         self.assertIn("how well the AI&#8217;s strategy makes use of them", why)
 
+    def test_self_play_counts_the_games_its_seats_were_in(self):
+        """Six seats a game, in every batch and timed hour. Until 2026-12-23
+        it said "in 21 batches", a week of timed hours counted as one."""
+        for page, lines in ((PAGE, 2), ((BETA / "random.html").read_text(encoding="utf-8"), 1)):
+            self.assertNotIn('"batch", "batches"', page)
+            self.assertEqual(len(re.findall(r'plural\(Math\.round\((?:c\.games|selfCivs\.seats) / 6\), "game", "games"\) \+ " sampled"', page)), lines)
+        snapshot = json.loads((BETA.parent / "data/research/self_play_seats.json").read_text(encoding="utf-8"))
+        self.assertEqual([batch["seats"] % 6 for batch in snapshot["batches"] if batch["seats"] % 6], [])
+
     def test_capital_settlement_says_whether_to_settle_at_once(self):
         def said(first, *later, odds):
             tiles = {str(turn): {"games": games, "wins": wins, "par": 0.1, "odds": odds} for turn, (games, wins) in enumerate([first, *later], 1)}

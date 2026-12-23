@@ -911,20 +911,13 @@ impl Game {
                         self.city_district_family_position(city, family)
                     };
                     if let Some(position) = pos_opt {
-                        let amount = if self.world_era >= 4 {
-                            3.0
-                        } else if self.world_era >= 2 {
-                            2.0
-                        } else {
-                            1.0
-                        };
                         if let Some(feat) = self.map.tiles[&position].feature {
                             if feat == names.forest {
-                                yields.culture += amount;
+                                yields.culture += 1.0;
                             } else if feat == names.jungle {
-                                yields.science += amount;
+                                yields.science += 1.0;
                             } else if feat == names.marsh {
-                                yields.production += amount;
+                                yields.production += 1.0;
                             }
                         }
                     }
@@ -1160,20 +1153,13 @@ impl Game {
                         .is_some_and(|district| district.specialty)
                     {
                         if let Some(position) = self.city_district_family_position(city, family) {
-                            let amount = if self.world_era >= 4 {
-                                3.0
-                            } else if self.world_era >= 2 {
-                                2.0
-                            } else {
-                                1.0
-                            };
                             if let Some(feat) = self.map.tiles[&position].feature {
                                 if feat == names.forest {
-                                    yields.culture += amount;
+                                    yields.culture += 1.0;
                                 } else if feat == names.jungle {
-                                    yields.science += amount;
+                                    yields.science += 1.0;
                                 } else if feat == names.marsh {
-                                    yields.production += amount;
+                                    yields.production += 1.0;
                                 }
                             }
                         }
