@@ -185,7 +185,11 @@ relations. Verify in-game execution separately.
    new match with the default mix, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. The command finds the manifest
+   from the revision that built the item. For version 5 (build
+   `928ac38fd9dc`), use a clean checkout of
+   [`edf7013974`](https://github.com/MartinHalvorson/CIVVIS/commit/edf7013974535f7767c79426fd95c9b441949a9b).
+   A newer checkout can produce a file mismatch even when Steam installed
+   the correct version. The command finds the manifest
    or, on a cached launch, the active gameplay script in `Modding.log`.
    It compares the downloaded files, checks the applied components and
    matches `Following` records in `AI_Victories.csv`
@@ -266,7 +270,25 @@ paths by CIVVIS strategies in the simulator. The record shows what an unsteered
 AI wins with, not that steering it helps, so Mixed stays the default until the
 strength test says otherwise.
 
-### Single Player checks for the current beta
+### Single Player checks for version 5
+
+We tested the Steam subscription in nine Gathering Storm games on macOS
+at Online speed. Each game used the default **CIVVIS - Mixed AI Strategies**
+with five computer opponents. In all nine games, Civ VI recorded one opening
+each for religion, culture, science, diplomacy and domination.
+
+On turn one, each computer opponent had one land unit in the eight Prince
+games and five in the Deity game. The human slot had one in every game.
+The game database retained the original starting units and bonus settings
+for all eight difficulties.
+
+A separate test controller played the human slot and won all nine games,
+four by religion, four by diplomacy and one by science. We resumed two games
+from saves after the controller stalled. These runs check setup and opening
+variety. They leave full games without the controller and playing strength
+against humans untested.
+
+### Version 4 comparison and the religious opening
 
 In 20 automated Gathering Storm games on Deity, the subscribed version 4
 and the original AI each won ten games. We used the Continents map,
