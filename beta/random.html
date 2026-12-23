@@ -263,7 +263,7 @@
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     row like the others, by Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
@@ -794,6 +794,9 @@
   .rnd-research .res-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
   .rnd-research .res-linekey { width: 16px; height: 2px; border-radius: 1px; flex: none; }
   .rnd-research .res-linekey.is-wash { height: 8px; border-radius: 1px; border-top: 2px solid; }
+  .rnd-research .res-linekey.is-dashed { background: repeating-linear-gradient(90deg, var(--muted) 0 5px, transparent 5px 9px); }
+  .rnd-research .res-says { display: block; color: var(--text); font-weight: 600; }
+  .rnd-research .res-says:empty { display: none; }
 
   /* A plot, drawn by the script at the width it is given. */
   .rnd-research .res-plot { position: relative; min-height: 40px; margin-top: 6px; }
@@ -1011,6 +1014,10 @@
          the test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
+      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
@@ -1025,10 +1032,6 @@
           <a class="site-link sub-link" href="./" aria-current="page">Unreviewed Gen AI Charts</a>
         </div>
       </div>
-      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
-      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
@@ -1527,9 +1530,14 @@
 
         <section class="res-section" id="res-each" aria-labelledby="res-each-title">
           <h2 class="rank-title" id="res-each-title">Each victory&#8217;s timing</h2>
-          <p class="rank-sub">Every line adds up to 100%: a peak is when that victory lands, however rare it is.</p>
+          <!-- When does each side win? (Until 2026-12-23 one line held
+               CIVVIS's wins and the AI's together: at Deity 434 of the 442
+               Science victories were the AI's, and 58 of the 59 Diplomatic
+               ones CIVVIS's.) -->
+          <p class="rank-sub"><b class="res-says" id="res-each-says"></b>Each line adds up to 100% and peaks where that side&#8217;s victories land. With under 20 games, each is a mark.</p>
           <ul class="res-legend">
-            <li><span class="res-linekey" style="background: var(--text)"></span><span data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 8 Deity AI</span></li>
+            <li><span class="res-linekey" style="background: var(--text)"></span>CIVVIS won</li>
+            <li><span class="res-linekey is-dashed"></span><span data-say="{level} AI won">Lv 8 Deity AI won</span></li>
             <li><span class="res-linekey is-wash" style="border-color: var(--muted); background: rgba(147, 163, 181, 0.16)"></span>CIVVIS self-play (in the victory&#8217;s colour)</li>
           </ul>
           <div class="res-timing" id="res-timing"></div>
@@ -1543,7 +1551,7 @@
                 <tr><th></th><th class="is-group" colspan="6" data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 8 Deity AI</th><th class="is-group" colspan="4">CIVVIS self-play</th></tr>
                 <tr>
                   <th scope="col">Victory</th>
-                  <th scope="col">Games</th><th scope="col">Share</th><th scope="col" data-say="{rung} AI won">Deity AI won</th><th scope="col">CIVVIS won</th><th scope="col">Median turn</th><th scope="col">Busiest span</th>
+                  <th scope="col">Games</th><th scope="col">Share</th><th scope="col" data-say="{rung} AI won">Deity AI won</th><th scope="col">Median turn</th><th scope="col">CIVVIS won</th><th scope="col">Median turn</th>
                   <th scope="col">Games</th><th scope="col">Share</th><th scope="col">Median turn</th><th scope="col">Busiest span</th>
                 </tr>
               </thead>
@@ -1936,7 +1944,7 @@
     const plot = document.getElementById("ins-speed-plot");
     let paint = () => {};
     const build = () => {
-      const width = Math.max(280, plot.clientWidth), height = width < 520 ? 250 : 320, m = { l: 40, r: 8, t: 36, b: 38 };
+      const width = Math.max(240, plot.clientWidth), height = width < 520 ? 250 : 320, m = { l: 40, r: 8, t: 36, b: 38 };
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
       const marks = ticks(YMAX), top = marks[marks.length - 1];
       const x = (turn) => m.l + (turn / TURNS) * (width - m.l - m.r);
@@ -4407,11 +4415,11 @@
     const hideTip = () => { if (tip) tip.hidden = true; };
 
     // The frame every chart shares: gridlines and share ticks on the left,
-    // turns along the foot with the game's 250 turns marked every 25.
+    // turns along the foot, from `from` to the game's 250, marked every 25.
     // The axis tops out at its highest tick, so every tick is inside the plot.
-    const frame = (root, width, height, m, ymax, ylabel) => {
+    const frame = (root, width, height, m, ymax, ylabel, from) => {
       const marks = ticks(ymax), top = marks[marks.length - 1];
-      const x = (turn) => m.l + (turn / TURNS) * (width - m.l - m.r);
+      const x = (turn) => m.l + ((turn - from) / (TURNS - from)) * (width - m.l - m.r);
       const y = (v) => height - m.b - (top > 0 ? v / top : 0) * (height - m.t - m.b);
       const grid = svg("g", { class: "res-grid" });
       for (const t of marks) {
@@ -4421,9 +4429,9 @@
         root.append(label);
       }
       root.append(grid);
-      const every = width - m.l - m.r < 360 ? 50 : 25;
-      for (let t = 0; t <= TURNS; t += every) {
-        const label = svg("text", { class: "res-tick", x: x(t), y: height - m.b + 15, "text-anchor": t === 0 ? "start" : t === TURNS ? "end" : "middle" });
+      const every = (width - m.l - m.r) / (TURNS - from) < 1.44 ? 50 : 25;
+      for (let t = from; t <= TURNS; t += every) {
+        const label = svg("text", { class: "res-tick", x: x(t), y: height - m.b + 15, "text-anchor": t === from ? "start" : t === TURNS ? "end" : "middle" });
         label.textContent = String(t);
         root.append(label);
       }
@@ -4431,10 +4439,40 @@
       return { x, y };
     };
 
-    // ---- Each victory's timing: a small chart per type, a line per kind.
+    // ---- Each victory's timing: a small chart per type, a line per side:
+    // CIVVIS's wins against the AI, the AI's own, and self-play's.
+    const FEW = 20;
+    const SIDES = [
+      { kind: "ai", side: "civvis", name: () => "CIVVIS", stroke: () => "var(--text)" },
+      { kind: "ai", side: "rival", name: () => RUNGS[state.level] + " AI", stroke: () => "var(--muted)", dash: "5 4" },
+      { kind: "self_play", side: "all", name: () => "Self-play", stroke: colour, wash: true },
+    ];
+    // The middle turn of a set of endings, the lower middle of an even set,
+    // as the record counts it (`beta/research_page.py` `median`).
+    const middleTurn = (turns) => {
+      const total = turns.reduce((sum, n) => sum + n, 0);
+      let seen = 0;
+      return total ? turns.findIndex((n) => { seen += n; return 2 * seen >= total; }) + 1 : null;
+    };
+    const ended = (kind, v, side) => {
+      const w = win(kind), turns = sided(w && w.victories ? w.victories[v] : null, side).slice(0, TURNS).map((n) => Number(n) || 0);
+      return { turns, games: turns.reduce((sum, n) => sum + n, 0), median: middleTurn(turns) };
+    };
     const timing = document.getElementById("res-timing");
     const drawTiming = () => {
       timing.replaceChildren();
+      // The answer: the middle turn of every victory a side won often enough.
+      const often = SIDES.slice(0, 2).map((s) => [s.name(), VICTORIES.map((v) => [v, ended(s.kind, v, s.side)]).filter(([, e]) => e.games >= FEW)
+        .sort((a, b) => a[1].median - b[1].median).map(([v, e]) => NAMES[v] + " " + e.median).join(", ")]).filter(([, said]) => said);
+      document.getElementById("res-each-says").textContent = often.length ? "Median turn of a win: " + often.map(([name, said]) => name + " " + said).join("; ") + "." : "";
+      // Every panel opens on the same turn: the fifty below the first by
+      // which one win in 200 of some line had come, or a marked game had.
+      const early = SIDES.flatMap((s) => VICTORIES.map((v) => {
+        const e = ended(s.kind, v, s.side), skip = e.games < FEW ? 0 : e.games / 200;
+        let seen = 0;
+        return e.games ? e.turns.findIndex((n) => { seen += n; return seen > skip; }) + 1 : TURNS;
+      }));
+      const from = Math.min(TURNS - 50, Math.floor((Math.min(...early) - 1) / 50) * 50);
       for (const v of VICTORIES) {
         const panel = el("article", "res-panel");
         const head = el("h3");
@@ -4443,25 +4481,20 @@
         head.append(swatch, NAMES[v]);
         const facts = el("dl");
         const series = [];
-        for (const kind of KINDS) {
-          const w = win(kind);
-          const vic = w && w.victories ? w.victories[v] : null;
+        for (const s of SIDES) {
+          const w = win(s.kind), e = ended(s.kind, v, s.side);
           const dt = el("dt");
-          const key = el("span", "res-linekey");
-          key.style.background = kind === "self_play" ? colour(v) : "var(--text)";
+          const key = el("span", "res-linekey" + (s.dash ? " is-dashed" : ""));
+          if (!s.dash) key.style.background = s.stroke(v);
           dt.append(key);
-          const brief = kind === "ai" ? RUNGS[state.level] : "Self-play";
-          let said;
-          if (!w || !w.games) said = worded(LABEL[kind]) + ": no games";
-          else if (!vic || !vic.games) said = brief + ": none in " + fmt(w.games) + (w.games === 1 ? " game" : " games");
-          else {
-            said = brief + ": " + fmt(vic.games) + (vic.games === 1 ? " game, " : " games, ") + pct(vic.games / w.games) + " · median turn " + vic.median
-              + (kind === "ai" ? " · CIVVIS won " + fmt(vic.won) : "");
-            const bins = binned(vic.turns, state.span);
-            series.push({ kind, bins, total: vic.games, share: bins.map((n) => n / vic.games) });
+          const said = !w || !w.games ? "no games" : !e.games ? "none in " + fmt(w.games) + (w.games === 1 ? " game" : " games")
+            : fmt(e.games) + " (" + pct(e.games / w.games) + ") · " + (e.games === 1 ? "turn " : "median turn ") + e.median;
+          if (e.games) {
+            const bins = binned(e.turns, state.span);
+            series.push({ ...s, turns: e.turns, bins, total: e.games, few: e.games < FEW, share: bins.map((n) => n / e.games) });
           }
           const row = el("div");
-          row.append(dt, el("dd", "", said));
+          row.append(dt, el("dd", "", s.name() + (s.kind === "ai" ? " won: " : ": ") + said));
           facts.append(row);
         }
         panel.append(head, facts);
@@ -4470,27 +4503,42 @@
         timing.append(panel);
         if (!series.length) { plot.append(el("p", "is-none", "No " + NAMES[v] + " victories in the window.")); continue; }
         const width = Math.max(240, plot.clientWidth), height = 140, m = { l: 36, r: 6, t: 6, b: 22 };
-        const ymax = Math.max(...series.flatMap((s) => s.share));
+        // Eight games drawn as shares would peak over four hundred: the axis
+        // is the lines', and a side with few games is a mark for each.
+        const lines = series.filter((s) => !s.few), marks = series.filter((s) => s.few);
+        const ymax = lines.length ? Math.max(...lines.flatMap((s) => s.share)) : 0;
         const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
-        root.setAttribute("aria-label", NAMES[v] + " victories by the turn they ended: " + series.map((s) => worded(LABEL[s.kind]) + " busiest " + busiest(s.bins, state.span)).join("; ") + ".");
-        const { x, y } = frame(root, width, height, m, ymax, (t) => (t === 0 ? "0" : Math.round(100 * t) + "%"));
-        const mid = (i) => x((i + 0.5) * state.span);
-        for (const s of series.slice().sort((a) => (a.kind === "self_play" ? -1 : 1))) {
-          const points = s.share.map((p, i) => mid(i).toFixed(1) + "," + y(p).toFixed(1));
-          if (s.kind === "self_play") {
-            const area = svg("path", { d: "M" + mid(0).toFixed(1) + "," + y(0) + "L" + points.join("L") + "L" + mid(s.share.length - 1).toFixed(1) + "," + y(0) + "Z", opacity: "0.14" });
+        root.setAttribute("aria-label", NAMES[v] + " victories by the turn they ended: " + series.map((s) => s.name() + " " + fmt(s.total) + (s.total === 1 ? " game" : " games") + ", busiest " + busiest(s.bins, state.span)).join("; ") + ".");
+        const { x, y } = frame(root, width, height, m, ymax, (t) => (t === 0 ? "0" : Math.round(100 * t) + "%"), from);
+        const mid = (i) => x((i + 0.5) * state.span), start = from / state.span;
+        for (const s of lines.slice().sort((a, b) => Number(Boolean(b.wash)) - Number(Boolean(a.wash)))) {
+          const points = s.share.map((p, i) => mid(i).toFixed(1) + "," + y(p).toFixed(1)).slice(start);
+          if (s.wash) {
+            const area = svg("path", { d: "M" + mid(start).toFixed(1) + "," + y(0) + "L" + points.join("L") + "L" + mid(s.share.length - 1).toFixed(1) + "," + y(0) + "Z", opacity: "0.14" });
             area.style.fill = colour(v);
             root.append(area);
           }
-          const line = svg("path", { d: "M" + points.join("L"), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
-          line.style.stroke = s.kind === "self_play" ? colour(v) : "var(--text)";
+          const line = svg("path", { d: "M" + points.join("L"), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": s.dash ? "butt" : "round" });
+          if (s.dash) line.setAttribute("stroke-dasharray", s.dash);
+          line.style.stroke = s.stroke(v);
           root.append(line);
         }
+        // A mark a game, on the turn it ended; games on one turn stand one
+        // over another, and a second side's marks over the first's.
+        marks.forEach((s, k) => s.turns.forEach((n, i) => {
+          for (let g = 0; g < Math.min(n, 4); g++) {
+            const at = x(i + 0.5), foot = y(0) - 3 - 13 * k - 5 * g;
+            const mark = svg("line", { class: "res-game", x1: at, x2: at, y1: foot, y2: foot - (n > 1 ? 4 : 10), "stroke-width": 2 });
+            if (s.dash) mark.setAttribute("stroke-dasharray", "2 2");
+            mark.style.stroke = s.stroke(v);
+            root.append(mark);
+          }
+        }));
         const cross = svg("line", { class: "res-cross", y1: m.t, y2: height - m.b, visibility: "hidden" });
         root.append(cross);
-        const dots = series.map((s) => {
+        const dots = lines.map((s) => {
           const dot = svg("circle", { r: 4, "stroke-width": 2, visibility: "hidden" });
-          dot.style.fill = s.kind === "self_play" ? colour(v) : "var(--text)";
+          dot.style.fill = s.stroke(v);
           dot.style.stroke = "var(--panel)";
           root.append(dot);
           return dot;
@@ -4498,15 +4546,15 @@
         const hit = svg("rect", { x: m.l, y: m.t, width: width - m.l - m.r, height: height - m.t - m.b, fill: "transparent" });
         hit.addEventListener("pointermove", (event) => {
           const box = root.getBoundingClientRect();
-          const turn = ((event.clientX - box.left - m.l) / (width - m.l - m.r)) * TURNS;
-          const i = Math.max(0, Math.min(series[0].bins.length - 1, Math.floor(turn / state.span)));
+          const turn = from + ((event.clientX - box.left - m.l) / (width - m.l - m.r)) * (TURNS - from);
+          const i = Math.max(start, Math.min(series[0].bins.length - 1, Math.floor(turn / state.span)));
           const cx = mid(i);
           cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
-          series.forEach((s, k) => { dots[k].setAttribute("cx", cx); dots[k].setAttribute("cy", y(s.share[i])); dots[k].setAttribute("visibility", "visible"); });
+          lines.forEach((s, k) => { dots[k].setAttribute("cx", cx); dots[k].setAttribute("cy", y(s.share[i])); dots[k].setAttribute("visibility", "visible"); });
           showTip(event, spanName(i, state.span) + " · " + NAMES[v], series.map((s) => ({
-            colour: s.kind === "self_play" ? colour(v) : "var(--text)",
+            colour: s.stroke(v),
             value: pct1(s.share[i]),
-            name: worded(LABEL[s.kind]),
+            name: s.name() + (s.kind === "ai" ? "’s wins" : ""),
             n: fmt(s.bins[i]) + " of " + fmt(s.total),
           })));
         });
@@ -4537,8 +4585,9 @@
           const vic = w && w.victories ? w.victories[v] || {} : {};
           const n = vic.games || 0;
           const cells = [fmt(n), w && w.games ? pct1(n / w.games) : "—"];
-          if (kind === "ai") cells.push(n ? fmt(n - (vic.won || 0)) : "—", n ? fmt(vic.won || 0) : "—");
-          cells.push(n ? String(vic.median) : "—", n ? busiest(binned(vic.turns, state.span), state.span) : "—");
+          // Each side's wins with the middle turn of its own.
+          if (kind === "ai") for (const e of [ended(kind, v, "rival"), ended(kind, v, "civvis")]) cells.push(n ? fmt(e.games) : "—", e.games ? String(e.median) : "—");
+          else cells.push(n ? String(vic.median) : "—", n ? busiest(binned(vic.turns, state.span), state.span) : "—");
           cells.forEach((text) => tr.append(el("td", n ? "" : "is-zero", text)));
         }
         body.append(tr);
@@ -4586,7 +4635,7 @@
       document.getElementById("res-note-ai").textContent = "Against the AI: one CIVVIS AI agent inside Civilization VI against the game's own AI "
         + "at the level chosen, the verification games. A victory by either side counts; an elimination or a stopped game has no "
         + "victory and is left out, and so is a game played to a turn limit short of 250. "
-        + "The win rate is CIVVIS's wins as a share of the games counted.";
+        + "The small charts leave out turns by which under one win in 200 had come; the table of spans holds every one.";
     };
 
     const render = () => { notes(); drawTiming(); drawTables(); };

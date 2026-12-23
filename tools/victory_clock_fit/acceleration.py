@@ -139,7 +139,7 @@ def main():
     if len(paths) == 1 and paths[0].endswith(".pkl"):
         corpus = pickle.load(open(paths[0], "rb"))
     else:
-        corpus = C.load(paths)
+        corpus = C.load(paths, pulse=True)
     print(f"{len(corpus.games)} games")
     record = {"games": len(corpus.games), "fields": sorted(set(corpus.field)), "persistence": {},
               "clocks": {}}
