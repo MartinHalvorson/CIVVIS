@@ -67,6 +67,15 @@ class Games(unittest.TestCase):
         self.assertIsNone(bench.edge(read, 100, "score"), "the game was over by then")
         self.assertIsNone(bench.edge(read, 50, "culture"), "a reading nobody took is not a zero")
 
+    def test_an_order_that_failed_is_shown_and_the_game_counts(self) -> None:
+        def failing(turn, majors):
+            late = {9: "9: could not go to war: x"}.get(turn, "50: could not fear a winner: y")
+            return [{**m, "fix_fault": late} if m["player"] == 2 and turn >= 9 else m for m in majors]
+        read = self.read(game(edit=failing))
+        self.assertIsNone(read["problem"])
+        self.assertIn("orders that failed in firaxis-selfplay-1: 2, first on turn 9: could not go to war: x",
+                      bench.show(bench.report([read])))
+
     def test_a_trial_against_the_published_build(self) -> None:
         def both(turn, majors):
             return [{**m, "fix_rest": "holy|holy|0|0"} if m["player"] in (4, 5) else m for m in majors]
@@ -76,6 +85,7 @@ class Games(unittest.TestCase):
         block = bench.report([read, self.read(game(), "firaxis-selfplay-2")])["builds"]
         self.assertEqual(sorted(block), ["abc123abc123 mixed", "abc123abc123 mixed against published def456"])
         self.assertIn("over the published def456 seats", bench.show(bench.report([read])))
+        self.assertNotIn("orders that failed", bench.show(bench.report([read])))
         self.assertIn("published build had no plan for seat 4", self.read(game(**named), "firaxis-selfplay-3")["problem"])
         self.assertIn("seat 4 played with the published build", self.read(game(edit=both), "firaxis-selfplay-4")["problem"])
 
