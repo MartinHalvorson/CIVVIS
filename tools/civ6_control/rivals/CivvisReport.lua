@@ -6,6 +6,7 @@ if not civvisGame then
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsBeyondCivics = nil
         ExposedMembers.CivvisRivalsWars = nil
+        ExposedMembers.CivvisRivalsCards = nil
     end
     return
 end
@@ -86,6 +87,7 @@ if ExposedMembers then
     ExposedMembers.CivvisRivalsObserve = observe
     ExposedMembers.CivvisRivalsBeyond = beyond
     ExposedMembers.CivvisRivalsBeyondCivics = beyondCivics
+    ExposedMembers.CivvisRivalsCards = chooseCards
 end
 
 local books = {

@@ -368,6 +368,21 @@ duel:next()
 for key in pairs(ids) do duel:active(1,key) end
 assert(scans==1, "one observation across every SQL callback")
 
+-- A rival's cards are looked at once a turn, by the interface, during its turn.
+do
+    local row, calls = world("jack"), {}
+    row.env.ExposedMembers.CivvisRivalsCards=function(id) calls[#calls+1]=id end
+    row:start(0)
+    assert(#calls==0, "never a human player")
+    row:start(1)
+    assert(#calls==1 and calls[1]==1)
+    local said={}
+    row.env.print=function(...) said[#said+1]=table.concat({...}," ") end
+    row.env.ExposedMembers.CivvisRivalsCards=function() error("no such card") end
+    row:next()
+    assert(#said==1 and said[1]:find("could not choose cards 1",1,true))
+end
+
 local function raceWarnings()
     local row=world("moonshot")
     row.p.met[3]=true

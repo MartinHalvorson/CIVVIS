@@ -1,0 +1,139 @@
+-- The policy cards of the built subscriber Lua, for one rival at a time.
+-- Run from the repository root under Lua 5.1.
+local here = arg and arg[0]:match("(.*)/[^/]*$") or "tools/civ6_control/mod"
+local file = assert(io.open(here .. "/workshop_rivals_test.lua"))
+local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
+    "expected the Workshop game fixture before its first match")
+file:close()
+local report = assert(loadstring(setup .. "\nreturn report"))()
+local text = assert(report:match("(local cardDistricts, cardBuildings.-local function chooseCards%(id%).-\nend\n)"))
+assert(report:find("ExposedMembers.CivvisRivalsCards = chooseCards", 1, true))
+
+local function constant(value) return function() return value end end
+local function list(rows)
+    return setmetatable(rows, {__call = function(t) local i = 0 return function() i = i + 1 return t[i] end end})
+end
+local function named(key, names)
+    local out = {}
+    for i, row in ipairs(names) do row.Index, row.Hash = i, -7 * i; out[i], out[row[key]] = row, row end
+    return out
+end
+local ECO, MIL, DIP, WILD = 1, 2, 3, 4
+local slotNames = {"SLOT_ECONOMIC", "SLOT_MILITARY", "SLOT_DIPLOMATIC", "SLOT_WILDCARD"}
+local policies = {}
+for _, name in ipairs({"NATURAL_PHILOSOPHY", "FIVE_YEAR_PLAN", "RATIONALISM", "AESTHETICS", "GRAND_OPERA", "URBAN_PLANNING",
+    "CIVIL_PRESTIGE", "LIBERALISM", "ISOLATIONISM", "LIMES", "DIPLOMATIC_LEAGUE"}) do
+    policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType =
+        name == "LIMES" and "SLOT_MILITARY" or name == "DIPLOMATIC_LEAGUE" and "SLOT_DIPLOMATIC"
+        or name == "ISOLATIONISM" and "SLOT_WILDCARD" or "SLOT_ECONOMIC"}
+end
+local info = {
+    Policies = named("PolicyType", policies),
+    GovernmentSlots = {},
+    Districts = named("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
+        {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_INDUSTRIAL_ZONE"}, {DistrictType = "DISTRICT_HARBOR"}}),
+    DistrictReplaces = list({{CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS"}}),
+    Buildings = named("BuildingType", {{BuildingType = "LIBRARY", PrereqDistrict = "DISTRICT_CAMPUS"},
+        {BuildingType = "UNIVERSITY", PrereqDistrict = "DISTRICT_CAMPUS"}, {BuildingType = "AMPHITHEATER", PrereqDistrict = "DISTRICT_THEATER"},
+        {BuildingType = "ORACLE", PrereqDistrict = "DISTRICT_CAMPUS", IsWonder = true}}),
+    Building_YieldChanges = list({{BuildingType = "LIBRARY", YieldType = "YIELD_SCIENCE", YieldChange = 2},
+        {BuildingType = "UNIVERSITY", YieldType = "YIELD_SCIENCE", YieldChange = 4}, {BuildingType = "UNIVERSITY", YieldType = "YIELD_GOLD", YieldChange = 90},
+        {BuildingType = "AMPHITHEATER", YieldType = "YIELD_CULTURE", YieldChange = 2}, {BuildingType = "ORACLE", YieldType = "YIELD_SCIENCE", YieldChange = 90}}),
+    Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}},
+}
+for i, name in ipairs(slotNames) do info.GovernmentSlots[i] = {GovernmentSlotType = name} end
+local YIELD = {DISTRICT_CAMPUS = 11, DISTRICT_SEOWON = 11, DISTRICT_THEATER = 12, DISTRICT_INDUSTRIAL_ZONE = 13, DISTRICT_HARBOR = 11}
+
+-- A city: {pop=, CAMPUS=neighbors' yield, ..., has={"LIBRARY"}, open=true for a district under construction}.
+local function city(spec)
+    local districts, built = {}, {}
+    for name, amount in pairs(spec) do
+        local row = info.Districts["DISTRICT_" .. name]
+        if row then
+            districts[#districts+1] = {GetType = constant(row.Index), IsComplete = constant(not spec.open), IsPillaged = constant(spec.ruined or false),
+                GetAdjacencyYield = function(_, index) return index == YIELD["DISTRICT_" .. name] and amount or 77 end}
+        end
+    end
+    for _, name in ipairs(spec.has or {}) do built[info.Buildings[name].Index] = true end
+    return {GetPopulation = constant(spec.pop or 5), GetDistricts = constant({Members = function() return ipairs(districts) end}),
+        GetBuildings = constant({HasBuilding = function(_, index) return built[index] == true end})}
+end
+
+-- `slots` holds {kind, card} pairs. Returns the cards asked for, by slot, or nil.
+local function choose(slots, cities, options)
+    options = options or {}
+    local known, asked, clears, asks = {}, nil, nil, 0
+    for _, name in ipairs(options.known or {"NATURAL_PHILOSOPHY", "AESTHETICS", "URBAN_PLANNING"}) do known[info.Policies["POLICY_" .. name].Hash] = true end
+    local function is(key) return function(_, hash) return options[key] ~= nil and hash == info.Policies["POLICY_" .. options[key]].Hash end end
+    local culture = {GetCostToUnlockPolicies = constant(options.cost or 0), GetNumPolicySlots = constant(#slots),
+        GetSlotType = function(_, i) return slots[i+1][1] end,
+        GetSlotPolicy = function(_, i) return slots[i+1][2] and info.Policies["POLICY_" .. slots[i+1][2]].Index or -1 end,
+        IsPolicyUnlocked = function(_, hash) return known[hash] == true end, IsPolicyObsolete = is("obsolete"), IsPolicyBanned = is("banned"),
+        CanPolicyBeSlotted = function(_, hash) return not is("unfit")(nil, hash) end,
+        RequestPolicyChanges = function(_, clear, add) clears, asked, asks = clear, add, asks + 1 end}
+    local cityList = {}
+    for i, spec in ipairs(cities) do cityList[i] = city(spec) end
+    local player = {GetCulture = constant(culture), GetCities = constant({Members = function() return ipairs(cityList) end})}
+    local env = setmetatable({GameInfo = info, Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(40)},
+        eligible = constant(options.eligible ~= false),
+        read = function(object, method, fallback, ...) if object[method] then return object[method](object, ...) end return fallback end}, {__index = _G})
+    local run = assert(loadstring(text .. "return chooseCards"))
+    setfenv(run, env)
+    run()(1)
+    assert(asks <= 1, "one request covers every slot")
+    if not asked then assert(asks == 0) return nil end
+    -- The government screen clears every slot and names what goes in each.
+    assert(#clears == #slots)
+    for i = 1, #slots do assert(clears[i] == i - 1) end
+    local out = {}
+    for i = 0, #slots - 1 do out[i+1] = false end
+    for i, hash in pairs(asked) do
+        out[i+1] = string.sub(info.Policies[-hash / 7].PolicyType, 8)
+    end
+    return out
+end
+local function same(got, want)
+    assert(got, "expected an order")
+    for i, name in ipairs(want) do assert(got[i] == name, i .. ": " .. tostring(got[i]) .. " instead of " .. tostring(name)) end
+end
+local usual = {{MIL, "LIMES"}, {ECO, "CIVIL_PRESTIGE"}, {WILD, "DIPLOMATIC_LEAGUE"}}
+local scholar = {{CAMPUS = 3}, {CAMPUS = 3}, {pop = 4}}
+
+-- Two Campuses with three from their neighbors are worth more than Civil Prestige.
+-- The military slot is never touched and the other card stays where it was.
+same(choose(usual, scholar), {"LIMES", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE"})
+same(choose(usual, {{SEOWON = 5}, {}, {}}), {"LIMES", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE"})
+-- Too little to gain, or not a working district: the rival's own choice stands.
+assert(not choose(usual, {{CAMPUS = 1}, {CAMPUS = 1}, {}}))
+assert(not choose(usual, {{CAMPUS = 9, open = true}, {}, {}}))
+assert(not choose(usual, {{CAMPUS = 9, ruined = true}, {}, {}}))
+assert(not choose(usual, {{HARBOR = 9}, {}, {}}))
+-- Only while a change is free, only for a rival this mod plays, only what the
+-- game lets that rival slot.
+assert(not choose(usual, scholar, {cost = 15}))
+assert(not choose(usual, scholar, {eligible = false}))
+assert(not choose(usual, scholar, {known = {"AESTHETICS"}}))
+for _, rule in ipairs({"obsolete", "banned", "unfit"}) do assert(not choose(usual, scholar, {[rule] = "NATURAL_PHILOSOPHY"}), rule) end
+-- A district shows the doubled yield while the card is in: six shown are three.
+same(choose({{ECO, "NATURAL_PHILOSOPHY"}, {MIL}}, {{CAMPUS = 6, THEATER = 4}}), {"AESTHETICS", false})
+assert(not choose({{ECO, "NATURAL_PHILOSOPHY"}, {MIL}}, {{CAMPUS = 8, THEATER = 4}}))
+-- What is already in stays in, and nothing is asked again.
+assert(not choose({{MIL, "LIMES"}, {ECO, "NATURAL_PHILOSOPHY"}, {WILD, "DIPLOMATIC_LEAGUE"}}, scholar))
+-- An empty slot is filled first, and the best card gets the first pick.
+same(choose({{ECO, "CIVIL_PRESTIGE"}, {ECO}}, scholar), {"CIVIL_PRESTIGE", "NATURAL_PHILOSOPHY"})
+same(choose({{ECO, "CIVIL_PRESTIGE"}, {MIL}}, {{CAMPUS = 3, THEATER = 9}, {CAMPUS = 3}}), {"AESTHETICS", false})
+-- With two worth having, the wildcard slot takes the second. Isolationism, which
+-- forbids Settlers, goes before anything else.
+same(choose(usual, {{CAMPUS = 5, THEATER = 9}, {CAMPUS = 3}}), {"LIMES", "NATURAL_PHILOSOPHY", "AESTHETICS"})
+same(choose({{ECO, "LIBERALISM"}, {WILD, "ISOLATIONISM"}}, scholar), {"LIBERALISM", "NATURAL_PHILOSOPHY"})
+-- One Production in every city is worth it for eight of them.
+same(choose({{ECO, "CIVIL_PRESTIGE"}}, {{}, {}, {}, {}, {}, {}, {}, {}}), {"URBAN_PLANNING"})
+-- Rationalism wants a crowded city or good neighbors, and the buildings.
+local late = {known = {"RATIONALISM"}}
+local shelf = {"LIBRARY", "UNIVERSITY", "ORACLE"}
+assert(not choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 3, pop = 14, has = shelf}, {CAMPUS = 3, pop = 14, has = shelf}}, late))
+assert(not choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 4, pop = 15}, {CAMPUS = 4, pop = 15, has = {"ORACLE"}}}, late))
+same(choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 4, pop = 15, has = shelf}}, late), {"RATIONALISM"})
+-- The Five-Year Plan counts the factories too.
+same(choose({{ECO, "CIVIL_PRESTIGE"}}, {{CAMPUS = 1, INDUSTRIAL_ZONE = 5}}, {known = {"FIVE_YEAR_PLAN"}}), {"FIVE_YEAR_PLAN"})
+print("ok: policy cards")
