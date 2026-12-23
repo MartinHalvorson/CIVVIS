@@ -7,12 +7,12 @@
 //! Native Culture armies at war use `culture_war_materials` for their
 //! observed upgrade bills and a renewable unit-fuel buffer.
 //!
-//! Every other lane buys at war with a major. Of 72 live six-player games at
-//! Emperor and above (2026-12-20 to 12-22) 55 were Religion or Science seats,
-//! which never asked: 319 of the 345 upgrades a missing resource blocked while
-//! the Gold was in hand had one rival at peace offering the whole bill, 274 of
-//! them during a war. The seven cash offers for ten Iron that a rival accepted
-//! (40 to 150 Gold) all delivered it.
+//! Every other lane buys at war with a major. In 72 live six-player games at
+//! Emperor and above (2026-12-20 to 12-22) 345 upgrades were blocked only by a
+//! missing resource, with the Gold in hand. For 319 of them, 268 on Religion
+//! and Science seats that never asked, one rival at peace held the whole bill;
+//! 274 of the 319 came during a war. All seven cash offers for ten Iron that a
+//! rival accepted (40 to 150 Gold) delivered it.
 //!
 //! `land-army-asks-the-host-price` opts native Domination upgrades into the
 //! existing bounded host cash-price path. Deity Macedon 100029Z had four
