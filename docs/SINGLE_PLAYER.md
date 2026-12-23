@@ -620,8 +620,10 @@ Game.
 
 ### Continue after victory
 
-At the end of a simulation, the supervisor countdown remains in charge and
-the result screen has two choices:
+At the end of a simulation, the supervisor countdown remains in charge. The
+result screen shows it with **Pause**, which keeps the result up until
+**Unpause**, and with the wait between games. Under the final standings are
+**Charts** and:
 
 - **One more turn** resumes the same map, seed, and empires with no turn limit
   until only one civilization remains. Every other victory is ignored, every
@@ -631,9 +633,9 @@ the result screen has two choices:
   income carries them. City-states and Free Cities do not count, and a team
   left together counts as one. **Restart sim** still ends it early. The button is
   not offered when one civilization is already left.
-- **New Game** starts the next world immediately. Leaving the screen alone
-  keeps the existing countdown behavior and starts that next world when it
-  reaches zero.
+
+Leaving the screen alone starts the next world when the count reaches zero;
+**Restart sim** starts one at once.
 
 A human finale retains three ways to keep the same map, seed, and empires from
 the turn on which victory was declared:

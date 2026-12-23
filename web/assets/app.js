@@ -7462,10 +7462,10 @@ function updateSpecPauseButtons() {
   collapsed.setAttribute("aria-label", `${action} simulation`);
   collapsed.setAttribute("aria-pressed", String(specPaused));
   collapsed.hidden = !SPEC;
-  // The result card's Pause here is this same pause, and it reads Unpause
+  // The result card's Pause is this same pause, and it reads Unpause
   // while it holds (operator 2026-12-23).
   const held = document.getElementById("finale-pause");
-  if (held) held.textContent = specPaused ? "Unpause" : "Pause here";
+  if (held) held.textContent = specPaused ? "Unpause" : "Pause";
   held?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
@@ -9280,11 +9280,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         <strong class="winner-title">No side wins</strong>
         <span class="winner-verdict">Turn limit reached</span>
         <span class="winner-meta">Turn ${reportedTurn(st)} · Both sides survive</span>
-        ${SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>` : ``}
-        ${SPEC ? `` : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
-          title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>`}
-        ${finaleCountdownChoiceMarkup()}
+        ${SPEC ? watchedResultHold() : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
+          title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
+        ${finaleCountdownChoiceMarkup()}`}
       </div>`;
+      updateSpecPauseButtons();
       recordSimulationResult(st, signature, []);
       armFinaleCountdown(signature);
     }
@@ -9326,16 +9326,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
             onclick="playOnPastVictory('last_civ_standing', false)"
             title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>`
         : ``;
-      // Pause here is the simulation's own pause, asked for where the count
-      // is: a paused result stays up, and its count starts again on Unpause.
-      // The order is the operator's (2026-12-23): "new game on the left, then
-      // unpause, then one more turn, then charts".
+      // Pause stands with the count, over the table: watchedResultHold(), app_standings.js. Under it
+      // (operator 2026-12-23): "charts, then one more turn can remain at the bottom below the table".
       const winnerActions = SPEC
-        ? `<button class="primary winner-again" id="finale-new-game" onclick="startNewSimulation()"
-            title="Start a new game now.">New Game</button>
-          <button class="winner-again winner-playon" id="finale-pause" onclick="toggleSpecPause()"
-            title="Keep this result on screen. The next game waits until you unpause.">Pause here</button>
-          ${oneMoreTurn}${gameStatsButton(st)}`
+        ? `${gameStatsButton(st)}${oneMoreTurn}`
         : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
             title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
           <button class="winner-again winner-playon" id="play-on-look-around"
@@ -9347,10 +9341,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
             title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}`;
-      // A watched result is the count, then two lines (player and civ, star, how; turn and time), then the
-      // final standings: watchedResultHeadline() and finalStandingsMarkup(), app_standings.js.
-      const headline = SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>
-        ${watchedResultHeadline(st, winnerIds, verdict)}`
+      // A watched result is two lines (turn and time; player and civ, star, how), then the count with its
+      // Pause, then the final standings: watchedResultHeadline() and its neighbours, app_standings.js.
+      const headline = SPEC ? watchedResultHeadline(st, winnerIds, verdict) + watchedResultHold()
         : `<span class="winner-kicker">${kicker}</span>
         <span class="winner-mark" aria-hidden="true">✦</span>
         <strong class="winner-title">${winnerName}${!winnerIds.includes(0) ? " wins" : ""}</strong>
@@ -9359,10 +9352,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         ${headline}
         ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
         ${reignSummary(st)}
-        <span class="winner-actions${SPEC ? " winner-actions-sim" : ""}">
-          ${winnerActions}
-        </span>
-        ${finaleCountdownChoiceMarkup()}
+        ${winnerActions && `<span class="winner-actions${SPEC ? " winner-actions-sim" : ""}">${winnerActions}</span>`}
+        ${SPEC ? "" : finaleCountdownChoiceMarkup()}
       </div>`;
       settleResultActions();
       updateSpecPauseButtons();
