@@ -200,9 +200,10 @@ if civvisGame then
         order(player, turn, "direct civics", directCivics, player, choice, enabled)
         order(player, turn, "fear a winner", fear, player, choice, turn)
         order(player, turn, "go to war", joinWar, player, choice)
-        -- Only the interface can change cards, and only during that rival's turn.
+        -- Only the interface can change cards or give a city an order, and only during that rival's turn.
         local ui = ExposedMembers or {}
         order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id)
+        order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support)
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.
