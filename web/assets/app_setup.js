@@ -3451,7 +3451,7 @@ function planetLensCellAt(cells, gpuMode) {
 // `?fx=full` paints them all, to be compared with.
 const TILE_YIELD_UNIT = 4.4;      // a sign's radius in a tile's own measure, close in
 const TILE_YIELD_BOX = 256;       // a picture past this is painted: few tiles are in view then
-const TILE_YIELD_SHEET_START = 1024;   // it grows once, where that is too small: zoomed in
+const TILE_YIELD_SHEET_START = 1024;   // doubled once, zoomed in
 const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 {
   const paint = drawPlanetTileYieldOverlay, sheet = tileYieldSheet;
