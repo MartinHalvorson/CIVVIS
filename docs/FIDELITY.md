@@ -1043,6 +1043,32 @@ after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
 
+## Flanking and Support (2026-12-23)
+
+Both are +2 for each fighter beside the target, with Military Tradition. In the
+previews of 60 logged games:
+
+**A river does not block Flanking.** It did here. Of 401 blows of ours with
+another of our fighters beside the target, 399 count every one that is not
+embarked, on whichever bank. (The other two: one with nothing, and one doubled
+by a promotion.) Without the civic none of 659 had any. `flanking_bonus`, the
+fight model's `melee_strengths` and `adjacent_friends` had the river; +5 River
+Defense is another rule and stands.
+
+**Barbarians and city-states have Support** once half the major civilizations
+have the civic. The engine asked that of Barbarians over all majors, and a live
+board knows no civics of a player it has not met, so they hardly ever had it;
+city-states never did. Over the players whose civics are known the same half is
+the host's answer for 337 of 367 blows on Barbarians beside another, and 38 of
+45 on city-states.
+
+Replayed on the logs, 167 strengths become the host's and 3 stop being it: 6,041
+of 6,603 attackers and 5,469 defenders agree.
+
+193 of those previews were logged after their melee had landed: both sides are
+hurt more than on the board before it. They count as misses in every figure of
+this kind, and are not a wrong reading of health.
+
 ## Generals and Admirals (2026-12-23)
 
 In the host a Great General is a unit that gives +5 Combat Strength to its

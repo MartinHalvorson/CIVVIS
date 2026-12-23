@@ -299,6 +299,11 @@ class SetupPage(unittest.TestCase):
                 self.assertIsNotNone(link)
                 self.assertTrue(link.group(1).endswith(f"{ADDRESS}/"), link.group(1))
                 self.assertNotIn("github.com", link.group(1))
+                if source != "battle.html":
+                    tip = re.search(r'title="([^"]+)"', link.group(2))
+                    self.assertIsNotNone(tip)
+                    for name in ("Steam Workshop", "Single Player", "Hot Seat"):
+                        self.assertIn(name, tip.group(1))
         self.assertRegex(VIEWER, rf'<a class="home-link" id="civ6betalink" href="/{ADDRESS}" target="_top" ')
 
     def test_the_readme_points_here_for_setup(self):

@@ -2521,8 +2521,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
         "href=\"/battle-civvis-ai-in-civ-6\" ",
-        "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-        "against CIVVIS AI agents: the setup steps for Mac and Windows.\" ",
+        "target=\"_top\" title=\"Get CIVVIS AI fix from the Steam Workshop for Single Player or ",
+        "set up the desktop app for Hot Seat.\" ",
         "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
         "        <a class=\"home-link\" id=\"civ6link\" ",
@@ -14558,35 +14558,36 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
         EMBEDDED_INDEX.contains("class=\"primary winner-again\" onclick=\"startNewSimulation()\"")
     );
     assert!(EMBEDDED_INDEX.contains("id=\"respawn\" role=\"timer\""));
-    // A simulation victory has three plain answers in one row, One more
-    // turn, Pause here and New Game, while a person at the keyboard
+    // A simulation victory has its plain answers in one row, New Game,
+    // Pause here, One more turn and Charts, while a person at the keyboard
     // retains the fuller three-way continuation. A draw has no
     // victor/result to play on past and offers the next battle.
     assert!(EMBEDDED_INDEX.contains("const winnerActions = SPEC"));
     assert!(EMBEDDED_INDEX.contains("winner-actions-sim"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-one-more-turn\""));
-    // One more turn is the whole label: it still plays the world out to
-    // its last civilization, and the title says so for anyone who asks.
+    // One more turn says under itself that the game goes on (operator
+    // 2026-12-23), and the title that it does to its last civilization.
     assert!(EMBEDDED_INDEX.contains(
-        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n            title=\"Keep this world playing until only one civilization remains.\">One more turn</button>"
+        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n            title=\"Keep this world playing until only one civilization remains.\">One more turn<small>(continue playing)</small></button>"
     ));
     assert!(!EMBEDDED_INDEX.contains("winner-again-note"));
     assert!(!EMBEDDED_INDEX.contains("(play until only one Civ remains)"));
     // A result that already left one civilization has nothing to play on to.
     assert!(EMBEDDED_INDEX.contains("const oneMoreTurn = st.last_civ_standing === null"));
     // Pause here is the simulation's own pause, which already holds a
-    // result and its countdown, and it sits between the other two.
+    // result and its countdown, and it follows New Game.
     assert!(EMBEDDED_INDEX.contains(
-        "id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n            title=\"Keep this result on screen. The next game waits until you resume.\">Pause here</button>"
+        "id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n            title=\"Keep this result on screen. The next game waits until you unpause.\">Pause here</button>"
     ));
-    let one_more_turn = EMBEDDED_INDEX.find("id=\"play-on-one-more-turn\"").unwrap();
-    let pause_here = EMBEDDED_INDEX.find("id=\"finale-pause\"").unwrap();
-    let new_game = EMBEDDED_INDEX.find("id=\"finale-new-game\"").unwrap();
-    assert!(one_more_turn < pause_here && pause_here < new_game);
-    // The button reads Resume while the hold is on, from the one place
+    let row = &EMBEDDED_INDEX[EMBEDDED_INDEX.find("const winnerActions = SPEC").unwrap()..];
+    let new_game = row.find("id=\"finale-new-game\"").unwrap();
+    let pause_here = row.find("id=\"finale-pause\"").unwrap();
+    let one_more_turn = row.find("${oneMoreTurn}${gameStatsButton(st)}`").unwrap();
+    assert!(new_game < pause_here && pause_here < one_more_turn);
+    // The button reads Unpause while the hold is on, from the one place
     // every pause control is labelled.
     assert!(EMBEDDED_INDEX
-        .contains("if (held) held.textContent = specPaused ? \"Resume\" : \"Pause here\";"));
+        .contains("if (held) held.textContent = specPaused ? \"Unpause\" : \"Pause here\";"));
     // The row takes as many answers as are on offer, two or three.
     assert!(EMBEDDED_INDEX.contains(
         "grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);"
