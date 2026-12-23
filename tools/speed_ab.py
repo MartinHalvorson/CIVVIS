@@ -10,6 +10,20 @@ BIN = os.environ.get("EXPERIMENT_BIN", "target/ci/gene_screen")
 VICTORIES = X.get("victories", "science,culture,religious,domination,score")
 
 
+# Who the rivals are, as `tools/deity_gene_screen.py` seats them. A cell must
+# name one: `stock` was once read as "no extra flags", which is a Deity field far
+# stronger than the live one (we won 6%, not 50%).
+FIELDS = {
+    "stock": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-late-science", "75", "--rival-space-floor", "62", "--rival-victory-pace", "175"],
+    "rhai": ["--rival-war-pace", "1200", "--rival-mod", "rhai-5-live"],
+    "uncalibrated": ["--rival-war-pace", "1200"],
+}
+for name, cell in X["cells"].items():
+    if cell["field"] not in FIELDS:
+        sys.exit(f"cell {name}: unknown field {cell['field']!r}")
+    print("FIELD", name, cell["field"], *FIELDS[cell["field"]], flush=True)
+
+
 def say(*a):
     print(*a, flush=True)
 
@@ -19,10 +33,13 @@ def play(job):
     if time.time() - T0 > LAUNCH:
         return
     c, name = X["cells"][cell], f"/tmp/x-{cell}-{arm}-{seed}"
+    here = f"/tmp/rev-{arm}" if X.get("revs") else None
     genome = name + ".genome"
     json.dump({"genome_treatments": X["arms"][arm]}, open(genome, "w"))
-    cmd = [BIN, "--jobs", "1", "--rivals", "firaxis-faithful", "--handicap", "rivals", "--rival-chairs", "5",
-           "--rival-host-tactics", "--rival-war-pace", str(X.get("pace", {}).get(arm, 1200)), *(["--rival-mod", "rhai-5-live"] if c["field"] == "rhai" else []),
+    if X.get("revs") and arm not in BINS:
+        return
+    cmd = [BINS.get(arm, BIN), "--jobs", "1", "--rivals", "firaxis-faithful", "--handicap", "rivals", "--rival-chairs", "5",
+           "--rival-host-tactics", *FIELDS[c["field"]],
            "--rival-pace", "--difficulty", c["level"], "--deployment-genome", "--target-mix", c["lane"], "--victories", VICTORIES,
            "--quiet", "--trace", "--games", str(X["chunk"]), "--start-seed", str(seed), "--live-genome", genome, "--out", name + ".jsonl"]
     try:
@@ -32,7 +49,7 @@ def play(job):
         env.update(X.get("env", {}).get(arm, {}))
         if X.get("stop_at"):
             env["CIVVIS_STOP_AT"] = str(X["stop_at"])
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(5, KILL - (time.time() - T0)), env=env)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(5, KILL - (time.time() - T0)), env=env, cwd=here)
         if r.returncode:
             say("FAILED", cell, arm, seed, (r.stdout + r.stderr)[-600:])
     except subprocess.TimeoutExpired:
@@ -50,7 +67,7 @@ def play(job):
         tr = g["trace"] or []
         f, m = [x.get("cities_following") or 0 for x in tr], [x.get("majors_following") or 0 for x in tr]
         row = {k: g.get(k) for k in ("seed", "win", "victory", "alive", "founded_religion", "turn", "score_share", "cities",
-                                     "cities_lost", "religious_lost", "rivals_on_our_faith", "techs", "civ", "faith", "capital_held", "dvp", "dvp_sources")}
+                                     "cities_lost", "religious_lost", "statue_started_turn", "statue_built_turn", "statue_build_turns", "aid_requests", "rivals_on_our_faith", "techs", "civ", "faith", "capital_held", "dvp", "dvp_sources")}
         row.update(cell=cell, arm=arm, following_t120=next((x.get("cities_following") or 0 for x in tr if x["turn"] >= 120), f[-1] if f else 0),
                    peak_following=max(f or [0]), end_following=f[-1] if f else 0, mean_following=round(sum(f) / max(1, len(f)), 2), peak_majors=max(m or [0]))
         for at in X.get("marks", (50, 75, 100, 125)):
@@ -60,7 +77,22 @@ def play(job):
         say("ROW", json.dumps(row, separators=(",", ":")))
 
 
-if "EXPERIMENT_BIN" not in os.environ:
+BINS = {}
+for arm, rev in X.get("revs", {}).items():
+    tree = f"/tmp/rev-{arm}"
+    subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", rev], check=True)
+    subprocess.run(["git", "worktree", "add", "-q", "--detach", "--no-checkout", tree, rev], check=True)
+    subprocess.run(["git", "-C", tree, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/eval/", "!/docs/gene_screens/", "/docs/eval/2026-11-05-same-turn-wall-handoff.native.json"], check=True)
+    subprocess.run(["git", "-C", tree, "checkout", "-q", rev], check=True)
+    r = subprocess.run(["cargo", "build", "--profile", "ci", "--locked", "--features", "developer-tools", "--bin", "gene_screen"], cwd=tree,
+                       env=dict(os.environ, CARGO_TARGET_DIR="/tmp/rev-target"), capture_output=True, text=True)
+    if r.returncode:
+        say("FAILED build", arm, rev, r.stderr[-1500:])
+        continue
+    BINS[arm] = f"/tmp/gene_screen-{arm}"
+    subprocess.run(["cp", "/tmp/rev-target/ci/gene_screen", BINS[arm]], check=True)
+    say("REV", arm, rev, f"built after {time.time() - T0:.0f} s")
+if "EXPERIMENT_BIN" not in os.environ and not X.get("revs"):
     subprocess.run(["cargo", "build", "--profile", "ci", "--locked", "--features", "developer-tools", "--bin", "gene_screen"], check=True)
 say(f"built after {time.time() - T0:.0f} s")
 for tag in X.get("fires", []):
