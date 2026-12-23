@@ -210,6 +210,11 @@ PRIORITIES = {
                                   "DECAY_TURNS": -3, "CITY_MINIMUM_VALUE": 50, "CITY_VALUE_MULTIPLIER": 1},
         "AiOperationTypes": {"OP_SETTLE": 1},
     },
+    # Whatever the plan, from the first turn to the last. Of twelve such levers
+    # dealt to random computer seats in 14 real games (`levers.py`, lever e, this
+    # dose) it did the most: 27% more science (95% interval 5 to 54%) and 17%
+    # more cities at turn 100 than the other seats of the same game.
+    "WORKS": {"Yields": {"PRODUCTION": 60}},
 }
 
 PREFIXES = {

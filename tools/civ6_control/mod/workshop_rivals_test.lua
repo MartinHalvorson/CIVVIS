@@ -134,12 +134,13 @@ for id=1,5 do
     h:start(id)
     local active = 0
     for key in pairs(ids) do
-        if h:active(id,key) then
+        if key ~= "WORKS" and h:active(id,key) then
             assert(not seen[key], "duplicate opening "..key)
             seen[key], active = true, active+1
         end
     end
     assert(active==1, "one primary objective before founding")
+    assert(h:active(id,"WORKS"), "production comes first under every plan")
 end
 assert(seen.FOUND and seen.STAGE and seen.ENVOYS and seen.CAMPUS and seen.MUSTER)
 assert(not world("holy",true,false):active(1,"FOUND"), "never network play")
@@ -318,6 +319,7 @@ moon.p.districts[4].IsPillaged=constant(false)
 moon.p.districts[3]={GetType=constant(3),GetDamage=constant(30)}
 moon:next()
 assert(moon:active(1,"GUARD") and not moon:active(1,"LAUNCH"))
+assert(moon:active(1,"WORKS"), "and under attack")
 moon.p.districts[3].GetDamage=constant(0)
 moon:load()
 moon:next()
