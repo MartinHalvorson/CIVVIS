@@ -65,7 +65,7 @@ local function turn(now, has, options)
         end
     end
     for key, tech in pairs(options.modules or {}) do
-        h.info.Projects["PROJECT_LAUNCH_MARS_" .. key] = {PrereqTech="TECH_" .. tech}
+        h.info.Projects[key] = {PrereqTech=tech}
     end
     local nodes = tree(h.info)
     local techs = {now=now, has=has, orders=0}
@@ -130,7 +130,11 @@ end
 for _, off in ipairs({false, 0, "0"}) do assert(turn(LASERS, {true}, {shuffled=off}).orders == 1, "the ordinary tree") end
 
 -- In the base game and Rise and Fall, all three modules follow the Moon.
-local earlier = {modules={HABITATION="ROBOTICS", REACTOR="NUCLEAR_FUSION", HYDROPONICS="NANOTECHNOLOGY"}}
+local earlier = {modules={
+    PROJECT_LAUNCH_MARS_HABITATION="TECH_ROBOTICS",
+    PROJECT_LAUNCH_MARS_REACTOR="TECH_NUCLEAR_FUSION",
+    PROJECT_LAUNCH_MARS_HYDROPONICS="TECH_NANOTECHNOLOGY",
+}}
 local moon = upTo(ROCKETRY)
 moon[SATELLITES] = true
 assert(turn(ROBOTICS, moon).now == NANO, "Gathering Storm only needs Nanotechnology for Mars")
