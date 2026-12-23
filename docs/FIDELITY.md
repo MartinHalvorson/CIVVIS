@@ -1422,6 +1422,27 @@ takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
 seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
 live seat loses 6.7.
 
+## Measured: England, Workshop of the World (2026-12-23)
+
+From the rows of `TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION`, read against one
+live game led by Victoria (Age of Steam).
+
+| Rule | Shipped | Ours before | Seen in the game |
+|---|---|---|---|
+| Production toward buildings | +20%, Industrial Zone only | +20%, every building | not logged |
+| A powered building | 4 more of each yield Power adds | nothing | Factory 3 dark, 10 powered (3 + 3 + 4) |
+| Iron and Coal | 2 more a source | nothing | first Iron source 4, a Mine 4 more; Coal under a district 5 |
+| Military Engineer | twice as fast, 2 more charges | 40% of a district for each charge | not logged |
+| A charge on a district | 20% (`District_BuildChargeProductions`) | 20%, England 40% | not logged |
+| Victoria, Age of Steam | +10% Production for each of Workshop, Factory, Power Plant | nothing | yes, by the city's own "+N% from Modifiers" |
+
+A simulated England is led by the other Victoria, so Age of Steam applies on
+the live board alone. Her +2 Production on strategic resources is not modelled:
+the live board reads each plot's yield from the host.
+
+The gap between our city yields and the host's over her logged game falls from
+248 to 45.
+
 ## Resolved: buying a tile with Gold
 
 `BuyPlot` is a complete legal action. A city may annex an explored, unowned
