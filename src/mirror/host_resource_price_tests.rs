@@ -81,7 +81,12 @@ fn exact_tiers_survive_translation_and_invalid_or_nonunit_prices_do_not() {
         },
     ]);
     let rules = crate::rules::Rules::embedded();
-    let menus = host_menus_from(&state.cities, &[(42, 77)].into(), &rules);
+    let menus = host_menus_from(
+        &state.cities,
+        &[(42, 77)].into(),
+        &rules,
+        &Snapshot::default(),
+    );
     let prices = &menus.unit_resource_prices[&42];
     assert_eq!(prices.len(), 3);
     assert_eq!(prices["unit:bombard"], 10.0);
@@ -90,7 +95,12 @@ fn exact_tiers_survive_translation_and_invalid_or_nonunit_prices_do_not() {
     for invalid in [None, Some(-1.0), Some(f64::NAN), Some(f64::INFINITY)] {
         state.cities[0].buildable.as_mut().unwrap().truncate(1);
         state.cities[0].buildable.as_mut().unwrap()[0].r = invalid;
-        let menus = host_menus_from(&state.cities, &[(42, 77)].into(), &rules);
+        let menus = host_menus_from(
+            &state.cities,
+            &[(42, 77)].into(),
+            &rules,
+            &Snapshot::default(),
+        );
         assert!(menus.unit_resource_prices.is_empty());
     }
 }

@@ -1,5 +1,5 @@
 //! `saved-work-is-seen` (opt-in): the host's saved work on paused units,
-//! buildings and projects joins the board's saved-work bank.
+//! buildings, projects and wonders joins the board's saved-work bank.
 //!
 //! Civilization VI keeps a switched item's progress per city and item, and
 //! the native engine models it (`City::production_progress`), so a native
@@ -18,7 +18,21 @@
 //! off its queue head overwrite the matching bank entries. A reading the host
 //! omits or reports as zero leaves the engine's own entry alone. On a native
 //! board the map is empty and the gene does nothing.
+//!
+//! Wonders joined on 2026-12-23. Until then `resume_city_production`, which puts a
+//! paused wonder first because it is contested, never saw one on a live board. In
+//! 229 live games, 55 wonders were set aside with five or more turns of play left
+//! and never finished, and their cities picked something else on 150 quiet turns
+//! while the host still offered the wonder. Hagia Sophia stood two turns from done
+//! for 69 turns (`civvis-t11-20261211T192702Z`), a Stonehenge two turns from done
+//! for 63 (`civvis-t12-20261220T090235Z`).
 use super::*;
+
+/// The wonder a bank key (`wonder:NAME:x,y`) holds work for. The work is the
+/// wonder's on whatever plot it is keyed under ([`Game::saved_item_progress`]).
+fn wonder_of(key: &str) -> Option<&str> {
+    key.strip_prefix("wonder:")?.split(':').next()
+}
 
 impl AdvancedAi {
     pub(super) fn see_host_saved_work(&self, g: &mut Game, pid: usize) {
@@ -38,11 +52,19 @@ impl AdvancedAi {
             // count it twice.
             let head = city.queue.first().map(Game::item_progress_key);
             for (key, progress) in rows {
+                let wonder = wonder_of(key);
                 if head.as_deref() == Some(key.as_str())
+                    || (wonder.is_some() && head.as_deref().and_then(wonder_of) == wonder)
                     || !progress.is_finite()
                     || *progress <= 0.0
                 {
                     continue;
+                }
+                // One wonder, one reading: a plot learned later must not add to
+                // the work banked under the plot it replaces.
+                if wonder.is_some() {
+                    city.production_progress
+                        .retain(|banked, _| banked == key || wonder_of(banked) != wonder);
                 }
                 let slot = city.production_progress.entry(key.clone()).or_insert(0.0);
                 if *slot != *progress {

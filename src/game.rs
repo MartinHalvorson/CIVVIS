@@ -11557,13 +11557,14 @@ pub struct HostMirror {
     /// Spaceport cities where completed Terrestrial Laser Stations need
     /// more Power than the host reports outside an active project.
     pub host_laser_power_shortfalls: BTreeSet<u32>,
-    /// The HOST's saved work per city on PAUSED units, buildings and projects
-    /// (`StateCity::buildable[].pr`, from `BuildQueue:GetUnitProgress`,
+    /// The HOST's saved work per city on PAUSED units, buildings, projects and
+    /// wonders (`StateCity::buildable[].pr`, from `BuildQueue:GetUnitProgress`,
     /// `GetBuildingProgress` and `GetProjectProgress`), keyed like
     /// [`City::production_progress`] (`unit:builder`, `building:library`,
-    /// `project:...`), positive readings only. Districts are bound to their
-    /// foundation by the mirror instead; Wonders and formations need a plot or
-    /// tier this key does not carry and are left out. Read only by the opt-in
+    /// `project:...`, `wonder:NAME:x,y` on the plot its foundation stands on),
+    /// positive readings only. Districts are bound to their foundation by the
+    /// mirror instead; formations need a tier this key does not carry and are
+    /// left out. Read only by the opt-in
     /// gene `saved-work-is-seen`. Empty in an ordinary game.
     pub host_saved_work: Arc<BTreeMap<u32, BTreeMap<String, f64>>>,
     /// Observed native per-technology costs and saved research progress, by

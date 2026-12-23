@@ -5110,6 +5110,7 @@ fn host_menus_from(
     cities: &[StateCity],
     city_ids: &BTreeMap<u32, i64>,
     rules: &crate::rules::Rules,
+    snapshot: &Snapshot,
 ) -> HostMenus {
     let reading = |value: f64| (value.is_finite() && value >= 0.0).then_some(value);
     let mut out = HostMenus::default();
@@ -5129,15 +5130,19 @@ fn host_menus_from(
                 let Some(key) = host_production_key(rules, &row.t, row.f) else {
                     continue;
                 };
-                // Saved work on a paused unit, building or project. A district's
-                // belongs to its foundation (`apply_host_district_progress`); a
-                // Wonder's and a formation's key names no plot or tier.
-                if key.starts_with("unit:")
-                    || key.starts_with("building:")
-                    || key.starts_with("project:")
-                {
-                    if let Some(progress) = row.pr.and_then(reading).filter(|p| *p > 0.0) {
+                // Saved work on a paused unit, building, project or wonder. A
+                // district's belongs to its foundation
+                // (`apply_host_district_progress`); a formation's key names no tier.
+                if let Some(progress) = row.pr.and_then(reading).filter(|p| *p > 0.0) {
+                    if key.starts_with("unit:")
+                        || key.starts_with("building:")
+                        || key.starts_with("project:")
+                    {
                         saved.insert(key.clone(), progress);
+                    } else if key.starts_with("wonder:") {
+                        let (x, y) = wonder_foundation(snapshot, city, &row.t)
+                            .unwrap_or_else(|| crate::hex::offset_to_axial(city.x, city.y));
+                        saved.insert(format!("{key}:{x},{y}"), progress);
                     }
                 }
                 if key.starts_with("unit:") || key.starts_with("formation:") {
@@ -6391,26 +6396,28 @@ fn blocked_pantheons_from(
 /// project took the queue from a Statue of Liberty at 545 of 620, three turns from
 /// done. A rival finished it at t184.
 fn wonder_in_production_plot(snapshot: &Snapshot, city: &StateCity) -> crate::Pos {
-    let centre = crate::hex::offset_to_axial(city.x, city.y);
-    let Some(making) = city
-        .producing
+    city.producing
         .as_deref()
-        .map(str::trim)
-        .filter(|kind| kind.starts_with("BUILDING_"))
-    else {
-        return centre;
-    };
-    // City ids repeat from one player to the next, so the ground must be ours too.
-    let Some(ours) = snapshot.plot((city.x, city.y)).map(|plot| plot.o) else {
-        return centre;
-    };
+        .and_then(|making| wonder_foundation(snapshot, city, making))
+        .unwrap_or_else(|| crate::hex::offset_to_axial(city.x, city.y))
+}
+
+/// The plot of `city`'s own ground the tiles export names `wonder` on (a host
+/// `BUILDING_` type), built or in progress. City ids repeat from one player to the
+/// next, so the ground must be ours too.
+fn wonder_foundation(snapshot: &Snapshot, city: &StateCity, wonder: &str) -> Option<crate::Pos> {
+    let wonder = wonder.trim();
+    if !wonder.starts_with("BUILDING_") {
+        return None;
+    }
+    let ours = snapshot.plot((city.x, city.y))?.o;
     snapshot
         .revealed
         .values()
         .find(|plot| {
-            plot.o == ours && plot.oc == Some(city.id) && plot.wo.as_deref() == Some(making)
+            plot.o == ours && plot.oc == Some(city.id) && plot.wo.as_deref() == Some(wonder)
         })
-        .map_or(centre, |plot| crate::hex::offset_to_axial(plot.x, plot.y))
+        .map(|plot| crate::hex::offset_to_axial(plot.x, plot.y))
 }
 
 /// A Civilization VI production type name as a CIVVIS queue [`Item`].
@@ -8990,7 +8997,7 @@ pub fn rebuild_from_state(
     // above, and the price list the purchase lanes read. See
     // `Game::host_buildable`; wired on BOTH paths for the reason the
     // promotion blocks are.
-    let menus = host_menus_from(&state.cities, &city_ids, &game.rules);
+    let menus = host_menus_from(&state.cities, &city_ids, &game.rules, snapshot);
     game.host_laser_power_shortfalls = menus.laser_power_shortfalls;
     game.replace_host_unit_resource_prices(menus.unit_resource_prices);
     game.replace_host_saved_work(menus.saved_work);
@@ -9744,6 +9751,7 @@ impl LiveMirror {
                 .map(|(civ6, cid)| (*cid, *civ6))
                 .collect(),
             &self.game.rules,
+            snapshot,
         );
         self.game
             .replace_host_unit_resource_prices(menus.unit_resource_prices);

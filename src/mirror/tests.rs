@@ -11269,12 +11269,12 @@ fn host_menu_rows_translate_to_the_gates_keys() {
     assert_eq!(key("UNIT_NOT_A_UNIT", None), None);
 }
 
-/// `saved-work-is-seen`: a positive `pr` on a unit, building or project row
-/// reaches `HostMenus::saved_work` under the saved-work bank's own keys; a
-/// district (bound to its foundation elsewhere), a Wonder, a tier row, a zero
-/// and a missing reading do not.
+/// `saved-work-is-seen`: a positive `pr` on a unit, building, project or wonder
+/// row reaches `HostMenus::saved_work` under the saved-work bank's own keys; a
+/// district (bound to its foundation elsewhere), a tier row, a zero and a missing
+/// reading do not.
 #[test]
-fn host_menu_saved_work_keeps_positive_unit_building_and_project_readings() {
+fn host_menu_saved_work_keeps_positive_unit_building_project_and_wonder_readings() {
     let rules = crate::rules::Rules::embedded();
     let row = |t: &str, f: Option<u8>, pr: Option<f64>| StateMenuItem {
         t: t.to_string(),
@@ -11298,12 +11298,19 @@ fn host_menu_saved_work_keeps_positive_unit_building_and_project_readings() {
         ]),
         ..StateCity::default()
     };
-    let menus = host_menus_from(&[city], &BTreeMap::from([(3, 7)]), &rules);
+    let menus = host_menus_from(
+        &[city],
+        &BTreeMap::from([(3, 7)]),
+        &rules,
+        &Snapshot::default(),
+    );
     let saved = &menus.saved_work[&3];
     assert_eq!(saved.get("unit:warrior"), Some(&12.0));
     assert_eq!(saved.get("building:library"), Some(&20.0));
     assert_eq!(saved.get("project:campus_research_grants"), Some(&5.0));
-    assert_eq!(saved.len(), 3, "only the three paused items: {saved:?}");
+    // No plot names this wonder, so its work is keyed at the city centre.
+    assert_eq!(saved.get("wonder:pyramids:0,0"), Some(&40.0));
+    assert_eq!(saved.len(), 4, "only the four paused items: {saved:?}");
     // The key is the one `item_progress_key` writes for the same item.
     assert_eq!(
         crate::game::Game::item_progress_key(&crate::game::Item::Building {
@@ -16353,4 +16360,69 @@ fn rival_wars_cross_into_their_own_observed_set() {
     apply_rival_wars(&mut game, &state, &seat_of_host);
     assert!(game.observed_rival_wars.is_empty());
     assert!(!game.rivals_at_war(1, 2));
+}
+
+/// A wonder set aside for another item keeps its work on the host, and the board
+/// carries it on the plot its foundation stands on. In
+/// `civvis-t11-20261211T192702Z` Hagia Sophia waited at 295 of 355, two turns
+/// from done, from t105 to the end at t174: its city picked other work 20 times.
+#[test]
+fn a_paused_wonders_work_is_carried_on_its_foundation() {
+    let mut plots: Vec<Plot> = (0..20)
+        .flat_map(|x| (0..20).map(move |y| plot(x, y, "TERRAIN_GRASS")))
+        .collect();
+    for tile in &mut plots {
+        if (4..=6).contains(&tile.x) && (4..=6).contains(&tile.y) {
+            tile.o = 0;
+            tile.oc = Some(1);
+        }
+        if (tile.x, tile.y) == (5, 6) {
+            tile.d = Some("DISTRICT_WONDER".to_string());
+            tile.dc = Some(true);
+            tile.wo = Some("BUILDING_HAGIA_SOPHIA".to_string());
+        }
+    }
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 105,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots,
+    }]);
+    let row = |t: &str, c: f64, p: f64, pr: f64| StateMenuItem {
+        t: t.to_string(),
+        c,
+        p,
+        pr: Some(pr),
+        ..StateMenuItem::default()
+    };
+    let mut state = StateSnapshot {
+        turn: 105,
+        cities: vec![StateCity {
+            id: 1,
+            name: "Ravenna".to_string(),
+            x: 5,
+            y: 5,
+            pop: 6,
+            loyalty: 100.0,
+            buildable: Some(vec![
+                row("UNIT_WARRIOR", 20.0, 1.0, 0.0),
+                row("BUILDING_HAGIA_SOPHIA", 355.0, 2.0, 295.0),
+            ]),
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let (x, y) = crate::hex::offset_to_axial(5, 6);
+    let key = format!("wonder:hagia_sophia:{x},{y}");
+    let saved = |mirror: &LiveMirror| {
+        let city = mirror.cid_of[&1];
+        mirror.game.host_saved_work.get(&city).cloned()
+    };
+    let expected = Some(BTreeMap::from([(key, 295.0)]));
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert_eq!(saved(&mirror), expected, "fresh reconstruction");
+    state.turn = 106;
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(saved(&mirror), expected, "later sync");
 }

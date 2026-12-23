@@ -113,9 +113,14 @@ mod tests {
         let rules = Rules::shared();
         let ids = [(7, 65536)].into_iter().collect();
         let needs = |city: &StateCity| {
-            super::super::host_menus_from(std::slice::from_ref(city), &ids, &rules)
-                .laser_power_shortfalls
-                .contains(&7)
+            super::super::host_menus_from(
+                std::slice::from_ref(city),
+                &ids,
+                &rules,
+                &Default::default(),
+            )
+            .laser_power_shortfalls
+            .contains(&7)
         };
         let mut city = capital();
         assert!(needs(&city));
