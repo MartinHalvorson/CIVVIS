@@ -16087,6 +16087,7 @@ function planetGpuMapResources(gpu) {
     markCanvas, markContext:markCanvas.getContext("2d", bakeOpts),
     maxTexture:Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), PLANET_GPU_MAP_ATLAS_MAX),
     maxCube:Math.min(gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE), PLANET_GPU_MAP_FACE_MAX),
+    maxClose:Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), 16 * PLANET_GPU_CLOSE_SLOT),
     planet:null, cells:[], cellKeys:[], cellIndex:new Map(), cellFaces:[], faceCells:[],
     trueArea:null, trueInradius:null, inradiusMax:0, bake:null, marks_:null, instances:null,
     overlayKeys:null,
@@ -16640,7 +16641,7 @@ function planetGpuMapMarks(gl, map, frame) {
   // power of two, which wasted most of the texture it reserved.
   const fit = count => {
     const side = Math.ceil(Math.sqrt(count * 1.3 + 16));
-    for (let size = slot; size >= 16; size /= 2)
+    for (let size = slot; size >= 16; size = map.closeOn ? size - 16 : size / 2)
       if (side * size <= map.maxTexture) return {size, atlas:side * size, capacity:side * side};
     return null;
   };
