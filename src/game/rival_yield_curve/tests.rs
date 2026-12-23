@@ -1,0 +1,110 @@
+use super::*;
+use crate::game::GameOptions;
+
+/// Three seats at Deity, one city each, at Online turn 100. Seat 0 is ours.
+fn field(on: bool) -> Game {
+    let mut options = GameOptions::new(3, 44, 26, 88_231, 250, 0);
+    options.speed = "online".to_string();
+    options.difficulty = "deity".to_string();
+    options.handicap_exempt.insert(0);
+    options.ai_yield_curve = on.then(Default::default);
+    let mut g = Game::new_with(options);
+    for pid in 0..3 {
+        let at = g
+            .units
+            .values()
+            .find(|unit| unit.owner == pid && unit.kind == "settler")
+            .map(|unit| unit.pos)
+            .expect("a settler");
+        let cid = g.found_city_for(pid, at, None).expect("ground to settle");
+        g.cities.get_mut(&cid).unwrap().pop = 4 + pid as i32;
+    }
+    g.turn = 100;
+    g
+}
+
+fn a_citizen(g: &Game, pid: usize) -> [f64; 3] {
+    let (mut made, mut citizens) = ([0.0; 3], 0.0);
+    for cid in g.player_city_ids(pid) {
+        let yields = g.city_yields(cid);
+        for (sum, one) in made
+            .iter_mut()
+            .zip([yields.production, yields.science, yields.culture])
+        {
+            *sum += one;
+        }
+        citizens += f64::from(g.cities[&cid].pop);
+    }
+    made.map(|sum| sum / citizens)
+}
+
+#[test]
+fn the_curve_is_straight_between_two_marks_and_flat_past_the_last() {
+    assert_eq!(live_yields(7, 29.0), None, "nothing measured that early");
+    assert_eq!(live_yields(7, 100.0), Some([3.89, 2.46, 2.48]));
+    let between = live_yields(7, 90.0).unwrap();
+    assert!((between[0] - (3.54 + 3.89) / 2.0).abs() < 1e-9);
+    assert_eq!(live_yields(7, 400.0), live_yields(7, 225.0));
+    let (king, emperor, deity) = (
+        live_yields(4, 100.0).unwrap()[0],
+        live_yields(5, 100.0).unwrap()[0],
+        live_yields(7, 100.0).unwrap()[0],
+    );
+    assert!(king < emperor && emperor < deity);
+}
+
+#[test]
+fn the_field_comes_to_what_live_rivals_make_a_citizen() {
+    let mut g = field(true);
+    let ours = a_citizen(&g, 0);
+    for _ in 0..40 {
+        g.follow_live_yields();
+    }
+    let live = live_yields(7, 100.0).unwrap();
+    let citizens = [1, 2].map(|pid| {
+        g.player_city_ids(pid)
+            .iter()
+            .map(|cid| f64::from(g.cities[cid].pop))
+            .sum::<f64>()
+    });
+    let (one, two) = (a_citizen(&g, 1), a_citizen(&g, 2));
+    let factors = g.ai_yield_curve.unwrap();
+    for (i, factor) in [factors.production, factors.science, factors.culture]
+        .into_iter()
+        .enumerate()
+    {
+        let made = (one[i] * citizens[0] + two[i] * citizens[1]) / (citizens[0] + citizens[1]);
+        assert!(
+            (made - live[i]).abs() < 0.02 * live[i] || factor == BOUNDS.0 || factor == BOUNDS.1,
+            "yield {i}: {made} against {} at factor {factor}",
+            live[i]
+        );
+    }
+    assert_ne!(factors, RivalYieldCurve::default());
+    assert_eq!(a_citizen(&g, 0), ours, "our own seat is not a rival");
+}
+
+#[test]
+fn a_game_without_it_is_as_it_was() {
+    let mut g = field(false);
+    let before = g.handicap_yield_pct(1);
+    g.follow_live_yields();
+    assert_eq!(g.handicap_yield_pct(1), before);
+    assert_eq!(g.ai_yield_curve, None);
+    assert!(!serde_json::to_string(&g)
+        .unwrap()
+        .contains("ai_yield_curve"));
+}
+
+#[test]
+fn it_waits_for_the_first_mark_and_survives_a_save() {
+    let mut g = field(true);
+    g.turn = 20;
+    g.follow_live_yields();
+    assert_eq!(g.ai_yield_curve, Some(RivalYieldCurve::default()));
+    g.turn = 100;
+    g.follow_live_yields();
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    assert_eq!(restored.ai_yield_curve, g.ai_yield_curve);
+    assert_eq!(restored.handicap_yield_pct(1), g.handicap_yield_pct(1));
+}
