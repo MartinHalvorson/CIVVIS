@@ -1519,10 +1519,11 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["routeCalls"], 3)
 
     def test_draw_scene_draw_mini_and_mobius_fast_paths(self):
-        scene = function("app.js", "drawScene")
+        scene = function("app.js", "drawFlatGround")
         self.assertIn("const {visible, turnVisible: visSet} = tileSight();", scene)
         self.assertIn("strokeFlatHexBatch(onscreen, \"#00000038\")", scene)
         self.assertIn("drawFlatTerritoryWashes(onscreen);", scene)
+        scene = function("app.js", "drawFlatOverGround")
         self.assertIn("Math.hypot(stack.x, stack.y) + rr + tokenOutline / 2 > flatInradius;", scene)
         self.assertIn("if (!drawPlanetMiniCityStamp(cx, x, y + cityIconRadius * .16, cityIconRadius,", scene)
         mini = function("app.js", "drawMini")
@@ -2955,10 +2956,106 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["partialFogColors"], ["rgba(6,9,15,0.26)", "rgba(6,9,15,0.45)"])
         self.assertLessEqual(out["partialFogFills"], 4)
         self.assertTrue(out["fullSkipOk"])
-        scene = function("app.js", "drawScene")
-        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY,", scene)
-        self.assertIn("drawFlatTerrainBatch(onscreen)", scene)
-        self.assertIn("drawFlatFogBatch(onscreen, visSet)", scene)
+        ground = function("app.js", "drawFlatGround")
+        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY,", ground)
+        self.assertIn("drawFlatTerrainBatch(onscreen)", ground)
+        self.assertIn("drawFlatFogBatch(onscreen, visSet)", function("app_setup.js", "drawFlatVeil"))
+
+    def test_the_flat_ground_is_one_sheet_while_units_walk_and_the_camera_glides(self):
+        """Ten frames of a walk, or of a drag, paint the chart once; anything
+        else that asks for a paint gets a whole one."""
+        out = node("""
+let clock = 1000, paintCost = 20, fallout = 0, made = 0, wraps = false, circumference = 9000;
+const performance = {now: () => clock};
+const paints = {ground: 0, veil: 0, over: 0}, shown = [], painted = [];
+const sheet = name => {
+  const canvas = {name, width: 0, height: 0};
+  const ink = {canvas, setTransform(k, b, c, d, x, y) { this.at = [k, x, y]; }, clearRect() {},
+               drawImage(from) { shown.push([canvas.name, from.name, ...this.at.map(v => +v.toFixed(3))]); }};
+  canvas.getContext = () => ink; return canvas;
+};
+const document = {createElement: () => sheet("sheet" + ++made)};
+const cv = sheet("page"); cv.width = 900; cv.height = 400; let cx = cv.getContext("2d");
+let MAPW = 900, MAPH = 400, mapLens = "", drawCost = 80, gpuNeedsSettledPaint = false, globe = false;
+let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}};
+const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, COSR = 1, SINR = 0;
+const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
+const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;
+const anim = {moves: new Map(), slotMoves: new Map()}, cameraTiltProjection = () => 1, hash2 = () => 0;
+const falloutStrength = (tile, turn) => { if (turn !== undefined) throw Error("a turn nobody meant"); return fallout; };
+const drawFlatFogBatch = () => { paints.veil++; painted.push(["veil", cx.canvas.name, MAPW, MAPH]); };
+const drawFlatGround = () => {
+  paints.ground++; clock += paintCost; painted.push(["ground", cx.canvas.name, MAPW, MAPH]);
+  return {hiddenMap: {cells: []}, onscreen: [], tiles: [], visSet: null};
+};
+const drawFlatOverGround = ground => { paints.over++; showFlatVeil(ground); };
+const draw = () => { if (!globe) drawFlatOverGround(flatGroundFor(0)); };
+""" + cut("app_setup.js", "function drawFlatVeil(", "function strokeFlatHexBatch(") + """
+const out = {};
+const count = (name, go) => { const was = {...paints}; shown.length = painted.length = 0; go(); out[name] = [paints.ground - was.ground, paints.over - was.over]; };
+const frames = (n, step) => { for (let i = 0; i < n; i++) { clock += 16; if (step) step(); drawAnimationFrame(!!step); } };
+// A page with nothing walking makes no sheet.
+count("still", draw); out.sheetsWhenStill = made;
+// The turn's own paint is kept, so its walk paints no ground at all.
+anim.moves.set(1, {}); count("turn", draw); out.painted = painted.slice();
+count("walk", () => frames(10)); out.order = shown.slice(0, 2); out.settles = gpuNeedsSettledPaint; out.cost = drawCost;
+out.restored = [cx === cv.getContext("2d"), MAPW, MAPH];
+// What a caller asks for is painted from the state, and the walk goes on from it.
+count("asked", draw); count("afterAsked", () => frames(3));
+// The sheet goes where the camera does, and the page is painted sharp afterwards.
+count("drag", () => frames(4, () => { cam.x += 10; })); out.dragged = shown.at(-2); out.owesSharp = gpuNeedsSettledPaint;
+count("resting", () => frames(3));
+count("glide", () => frames(3, () => { cam.scale *= 1.02; })); out.glided = shown.at(-2)[2];
+count("pastTheSheet", () => frames(2, () => { cam.x += 45; }));
+count("flung", () => frames(3, () => { cam.x += 300; }));
+// The seam of a world that comes round stays out of the view.
+frames(1); wraps = true; count("round", () => frames(3, () => { cam.x += 1; }));
+circumference = 950; count("seam", () => frames(3, () => { cam.x += 1; })); out.seamOn = painted.map(p => p[1]).slice(0, 2); wraps = false;
+frames(1); state = {...state, turn: 2}; count("newState", () => frames(3));
+mapLens = "settler"; count("lens", () => frames(3));
+fallout = 1; state = {...state}; count("fallout", () => frames(3)); fallout = 0;
+// A computer that paints the ground in time has no use for a softer picture.
+paintCost = 2; state = {...state}; draw(); draw(); count("quick", () => frames(3)); paintCost = 20;
+draw(); draw(); out.held = !!flatGround.picture; globe = true; frames(1); out.heldByAGlobe = !!flatGround.picture;
+console.log(JSON.stringify(out));
+""")
+        self.assertEqual((out["still"], out["sheetsWhenStill"]), ([1, 1], 0))
+        self.assertEqual(out["turn"], [1, 1])
+        # Both sheets are wider than the view on every side.
+        self.assertEqual(out["painted"], [["ground", "sheet1", 1028, 528], ["veil", "sheet2", 1028, 528]])
+        self.assertEqual(out["restored"], [True, 900, 400])
+        self.assertEqual(out["walk"], [0, 10])
+        self.assertFalse(out["settles"])
+        self.assertLess(out["cost"], 20)
+        # The ground first, then the fog over whatever stands on it.
+        self.assertEqual(out["order"], [["page", "sheet1", 1, -64, -64], ["page", "sheet2", 1, -64, -64]])
+        self.assertEqual((out["asked"], out["afterAsked"]), ([1, 1], [0, 3]))
+        self.assertEqual(out["drag"], [0, 4])
+        self.assertEqual(out["dragged"], ["page", "sheet1", 1, -104, -64])
+        self.assertTrue(out["owesSharp"])
+        self.assertEqual(out["resting"], [1, 3])
+        self.assertEqual(out["glide"], [0, 3])
+        self.assertAlmostEqual(out["glided"], 1.061, places=3)
+        self.assertGreaterEqual(out["pastTheSheet"][0], 1)
+        # A camera too quick for a sheet, or a seam in view, is painted whole.
+        self.assertEqual(out["flung"], [3, 3])
+        self.assertEqual(out["round"], [0, 3])
+        self.assertEqual((out["seam"], out["seamOn"]), ([3, 3], ["page", "page"]))
+        for change in ("newState", "lens"):
+            self.assertEqual(out[change], [1, 3], change)
+        self.assertEqual(out["fallout"], [3, 3])
+        self.assertEqual(out["quick"], [3, 3])
+        self.assertTrue(out["held"])
+        self.assertFalse(out["heldByAGlobe"])
+        # The animation loop is the only caller that may be shown an old sheet.
+        tick = function("app.js", "animTick")
+        self.assertIn("drawAnimationFrame(cameraMoving);", tick)
+        self.assertIn("drawAnimationFrame(true); paintMiniWithCamera(now, true);", tick)
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(app.count("drawAnimationFrame("), 2)
+        # A turn that opens with nobody to order does not paint the map again.
+        self.assertIn("advanceToNextActionUnit(true, true);", function("app.js", "openTurnIfNew"))
+        self.assertIn("sel = null; if (!painted) draw();", function("app.js", "advanceToNextActionUnit"))
 
     def test_wave23_globe_inradius_labels_yields_and_orbits(self):
         palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
@@ -3206,7 +3303,7 @@ const advanceCameraFollow = () => false, spinRunning = () => false, planetGpuCan
 const planetEmpireLabelsSettling = () => false, planetSkyAnimating = () => false, flatSkyAnimating = () => false;
 const animationRefreshInterval = () => 1000 / 60, drawMini = () => minis++, paintMiniWithCamera = () => minis++;
 const anim = {moves: new Map(), slotMoves: new Map(), floats: [], sparks: [], deaths: [], blasts: []};
-const draw = () => { draws++; };
+const drawAnimationFrame = () => { draws++; };
 """ + function("app.js", "animTick") + "\n}\n" + """
 for (let refresh = 0; refresh < 10; refresh++) {
   for (let move = 0; move < 3; move++) dragOwesPaint = true;

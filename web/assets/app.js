@@ -25779,17 +25779,19 @@ function drawScene() {
   if (drawPlanetMap()) return;
   if (mobiusDrawMain()) return;
   const now0 = performance.now();
+  drawFlatOverGround(flatGroundFor(now0), now0);
+}
+// The ground of a flat map, and every mark that stands still on it. While
+// units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
+function drawFlatGround(now0) {
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.fillStyle = "#0a0e14";
-  cx.fillRect(0, 0, cv.width, cv.height);
-  const SC = DPR * cam.scale;
-  const OX = DPR * MAPW / 2;
-  const OY = DPR * MAPH / 2;
+  cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
   // The strategic renderer already supplies its dimetric geometry. Pitch is a
   // second, camera-owned transform around the ground plane, so every painted
   // landmark and command token recedes with its tile instead of remaining a
   // face-on billboard above it.
-  cx.setTransform(SC, 0, 0, SC * cameraTiltProjection(), OX, OY);
+  flatWorldTransform();
   // Everything the eye can actually reach, projected once. The renderer used to
   // walk all three and a half thousand tiles of a full-size map through a dozen
   // layers whatever the camera was pointed at; a survey screenful is nearer
@@ -25828,13 +25830,6 @@ function drawScene() {
   // hold one before it can seat their hills low.
   const cityTiles = new Set(state.cities.map(c => key(c.pos)));
   const districtBuildings = districtBuildingsByTile();
-  const hl = {};
-  if (sel) {
-    for (const p of (sel.reachable || [])) hl[key(p)] = 1;
-    for (const a of state.legal_actions)
-      if (a.unit === sel.id && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack"))
-        hl[key(a.target)] = 2;
-  }
   // --- strategic terrain, painted back-to-front
   if (typeof drawFlatTerrainBatch === "function") drawFlatTerrainBatch(onscreen);
   else for (const [y0, x, t] of onscreen) {
@@ -26057,7 +26052,6 @@ function drawScene() {
   strokeRivers("#429bca", 4.6, 0.98);
   strokeRivers("#c3eff8", 1.15, 0.58);
   cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
-  const drawnUnits = mapLens === "empire" ? [] : state.units;
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
   for (const [yy, x, t] of onscreen) {
@@ -26116,6 +26110,20 @@ function drawScene() {
   } else if (mapLens === "settler") drawSettlerLensFlat(tiles);
   else if (mapLens) drawThematicLensFlat(tiles);
   drawNaturalWonderPerimeters(tiles);
+  return {hiddenMap, onscreen, tiles, visible, visSet, workedSet};
+}
+// Everything over that ground which moves, or answers to a selection.
+function drawFlatOverGround(ground, now0) {
+  const {tiles, visible, visSet, workedSet} = ground;
+  const drawnUnits = mapLens === "empire" ? [] : state.units;
+  cx.textAlign = "center"; cx.textBaseline = "middle";
+  const hl = {};
+  if (sel) {
+    for (const p of (sel.reachable || [])) hl[key(p)] = 1;
+    for (const a of state.legal_actions)
+      if (a.unit === sel.id && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack"))
+        hl[key(a.target)] = 2;
+  }
   // --- raids in the making. A barbarian camp that finds a city goes on alert
   // and starts throwing raiders at it, and the wire has said so all along —
   // which camp, which city, and for how long — while the map drew a tent
@@ -26188,54 +26196,8 @@ function drawScene() {
       cx.strokeStyle = REACH_TILE_EDGE; cx.lineWidth = 1.2; cx.stroke(); }
     else { cx.strokeStyle = "#ff5050c4"; cx.lineWidth = 3; cx.stroke(); }
   }
-  // --- fog: parchment wash over explored tiles not seen this player turn
-  if (typeof drawFlatFogBatch === "function") drawFlatFogBatch(onscreen, visSet);
-  else if (visSet !== TMAP) for (const [yy, x, t] of onscreen) {
-    if (visSet.has(key(t.pos))) continue;
-    const y = yy - elev(t);
-    let edge = false;
-    for (let i = 0; i < 6 && !edge; i++) {
-      const n = nbrTile(t.pos, DIRS[i]);
-      if (n && visSet.has(key(n.pos))) edge = true;
-    }
-    hexPath(x, y, S + 0.6);
-    cx.fillStyle = edge ? "rgba(6,9,15,0.26)" : "rgba(6,9,15,0.45)";
-    cx.fill();
-  }
-  // --- edge of the known world. The frontier is the longest continuous line on
-  // the map and it was the one that did not flow: surveyed land simply stopped
-  // against blank vellum on a hard hex sawtooth. Each unexplored cell that
-  // touches a known tile now washes parchment a little way past its own border,
-  // and the overlapping halos dissolve the boundary the way an antique map
-  // fades from surveyed coast into empty paper. Feathering outward from the
-  // unknown side, rather than inward per edge, is what keeps it a soft front
-  // instead of a row of chevrons.
-  if (hiddenMap.cells.length) {
-    const haloed = new Set();
-    for (const t of tiles) {
-      for (let i = 0; i < 6; i++) {
-        const nq = t.pos[0] + DIRS[i][0], nr = t.pos[1] + DIRS[i][1];
-        if (!hiddenMapCellAt(nq, nr, hiddenMap.open)) continue;
-        const hk = nq + "," + nr;
-        if (haloed.has(hk)) continue;
-        haloed.add(hk);
-        const [px, py] = hexXY(nq, nr);
-        // reach varies per cell, so the front is an irregular fade rather than
-        // a regular scallop — the give-away that it is still a hex grid
-        const rr2 = S * (1.12 + 0.34 * hash2(nq * 13 + 5, nr * 7 + 2));
-        const g = cx.createRadialGradient(px, py, S * 0.5, px, py, rr2);
-        g.addColorStop(0, "rgba(199,181,138,.95)");
-        g.addColorStop(0.55, "rgba(199,181,138,.5)");
-        g.addColorStop(1, "rgba(199,181,138,0)");
-        cx.fillStyle = g;
-        cx.beginPath(); cx.arc(px, py, rr2, 0, 7); cx.fill();
-      }
-    }
-    // A fine engraved survey line sits over the soft paper fade. It gives the
-    // frontier a deliberate hand-drawn edge without outlining every hidden
-    // hex, and disappears one segment at a time as that ground is explored.
-    drawHiddenMapFrontier(tiles);
-  }
+  // --- fog, and the paper's edge where the known world stops
+  showFlatVeil(ground);
   drawFlatMapSearchHighlights(tiles);
   if (Number.isInteger(state.view_player))
     drawFlatVisibilityPerimeter(tiles, visible);
@@ -38316,9 +38278,9 @@ function closestActionUnit(candidates, origin) {
       first.id - second.id;
   })[0];
 }
-function advanceToNextActionUnit(force = false) {
+function advanceToNextActionUnit(force = false, painted = false) {
   const waiting = debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();
-  if (!waiting.length) { sel = null; draw(); drawSide(); drawUbar(); drawTurnLoop(); return; }
+  if (!waiting.length) { sel = null; if (!painted) draw(); drawSide(); drawUbar(); drawTurnLoop(); return; }
   if (!force && sel && unitNeedsOrders(sel)) { drawTurnLoop(); return; }
   resetNextActionVisitsForCurrentTurn();
   const origin = sel;
@@ -38911,7 +38873,7 @@ function openTurnIfNew() {
   if (first) restoreCityQueues();
   resumeAllTravel();
   resumeCityQueues();
-  if (!sel && !selCity) advanceToNextActionUnit(true);
+  if (!sel && !selCity) advanceToNextActionUnit(true, true); // `render` has just painted the map
   // After this tick: a turn opens inside the End Turn request, and `send`
   // refuses anything else until that request has finished.
   setTimeout(followStudyPlan);
@@ -39936,7 +39898,7 @@ function animTick(now) {
   }
   if (dragOwesPaint) {
     dragOwesPaint = gpuNeedsSettledPaint = false; lastIdleDraw = now;
-    draw(); paintMiniWithCamera(now, true);
+    drawAnimationFrame(true); paintMiniWithCamera(now, true);
     return;
   }
   const spinning = spinRunning();
@@ -39981,7 +39943,7 @@ function animTick(now) {
     // Before the paint, which may find it needs another one.
     gpuNeedsSettledPaint = false;
     const t0 = performance.now();
-    draw();
+    drawAnimationFrame(cameraMoving);
     drawCost = drawCost * 0.85 + (performance.now() - t0) * 0.15;
     // A detonation animates on the minimap too, and unlike a camera move it can
     // happen while the camera sits perfectly still — so it has to ask for the
