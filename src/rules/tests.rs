@@ -409,9 +409,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Vampire Castle builds outside borders, as its shipped row says.
     // 2026-12-23: the Government Plaza's ten buildings carry their
     // `GovernmentTierRequirement` as `government_tier`.
+    // 2026-12-23: ten Scientists take the named technologies and era windows of
+    // their shipped actions, and Omar Khayyam gives up Hypatia's Library.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ad24599e8f61e691"
+        "fnv1a64:f06d061afdad7a16"
     );
 }
 
