@@ -2634,6 +2634,50 @@ to 30.
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.
 
+## A turn in two pictures (2026-12-23)
+
+On a slow computer the globe turned only when a turn was drawn. A turn held the page
+for 50 to 80 ms, and by then the next was ready, so no picture was left for the globe
+alone. Counting animation frames hid this: about 30 were presented a second at quarter
+speed, and the map had moved in 17 to 20 of them. **Count the pictures in which the map moved.**
+
+A turn is now drawn in two pictures: its map and minimap in one, its panels in the
+next, and the globe turns in both. The second is the turn's one complete picture, so
+the turn is acknowledged, and the next one asked for, only after it: every turn is still
+shown whole (docs/SPECTATOR_DEPLOY.md). It costs one more picture of the globe a turn.
+
+| turning globe, medians of 1 to 3 pairs | map moves, a second | 9 in 10 waits under | turns a second |
+|---|---|---|---|
+| quarter speed, lean, 1366×768 | 16.7 → 31.4 | 80 → 45 ms | 14.5 → 13.5 |
+| quarter speed, full effects, 1080p | 12.4 → 21.3 | 99 → 63 ms | 11.9 → 10.5 |
+| quarter speed, a phone's size | 20.2 → 48.5 | 67 → 31 ms | 20.1 → 19.9 |
+| quarter speed, "Watch as" | 13.8 → 31.0 | 103 → 58 ms | 13.6 → 15.2 |
+| half speed | 31.4 → 60.0 | 45 → 25 ms | 16.4 → 15.8 |
+| full speed | 43.0 → 59.8 | 27 → 25 ms | 17.3 → 15.9 |
+| quarter speed, no graphics processor | 9.3 → 9.7 | 124 → 124 ms | 9.3 → 9.4 |
+
+The machine was busy and its load moves these by a fifth from run to run. Compare within a row.
+
+- **One picture does** when the last turn took 10 ms or less, and when a moving picture
+  costs more than a third of a turn. The second is a page without a graphics processor:
+  split, it drew a quarter fewer turns. A new world, a change of view, a finished game,
+  a seat in play and the other pages that watch a world are also drawn whole.
+- **The refresh after a whole turn was thrown away.** The globe's clock restarted when
+  the turn's painting ended, so the next refresh always came too soon for it. It starts
+  at the picture's start now, as `animTick` reads it. This is most of the gain at full speed.
+- **The cost of a moving picture began as a guess of 8 ms** and took some 20 pictures to
+  come down to the 1 ms it is. The first one timed now takes its place.
+- **Nothing is left stale.** Every fourth turn of two whole games was drawn again in one
+  picture right after its second, and every element's words, box and style compared:
+  nothing differed but the clock that counts seconds.
+
+- **A press is answered as soon as before**: 45 presses at random moments on each page,
+  107 → 110 ms (± 9) to fold the turn box, 50 → 53 ms (± 2) to sort the standings. Four
+  or five presses a page had said 30% slower once and no slower the next time. Leaving
+  the globe still in the picture after a press gained nothing and was dropped.
+
+`beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
+
 ## A phone opens on the map (2026-12-22)
 
 Operator, on civvis.ai on a phone: "with limited screen real estate, maybe we

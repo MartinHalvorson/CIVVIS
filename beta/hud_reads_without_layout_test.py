@@ -298,7 +298,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(set(out.values()), {0}, out)
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.assertIn("if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }", app)
-        self.assertLess(app.index("const rest = heldFinishedWorld(state, st);"), app.index("    adoptTiles(st);\n    render(st);"))
+        self.assertLess(app.index("const rest = heldFinishedWorld(state, st);"), app.index("    adoptTiles(st);\n    mapFirst = "))
 
     def test_tile_sight_reuses_tmap_for_sight_from_tiles_frames(self):
         script = (
