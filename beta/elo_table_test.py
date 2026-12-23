@@ -98,6 +98,19 @@ def rated(elo: float, margin: float, games: int, wins: int, **more) -> dict:
     return {"elo": elo, "margin": margin, "games": games, "wins": wins, "bound": "", **more}
 
 
+def floors() -> dict:
+    """The record after 2026-12-23's fits: Prince won no table with the
+    Diplomatic victory off, so every agent's rating there is "at least"."""
+    record = elo_record()
+    for row in record["setups"]["continents6_no_diplo"]["strategies"]["rows"]:
+        row["bound"] = "lower"
+    for row in record["scoreboard"]["rows"]:
+        for figure in [row["self"][key] for key in ("continents6_no_diplo", "continents6_no_diplo_religion") if (row.get("self") or {}).get(key)]:
+            if row["kind"] == "agent":
+                figure["bound"] = "lower"
+    return record
+
+
 def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = False) -> dict:
     """ELO Rankings' record (`beta/elo_page.py`) as the table reads it.
 
@@ -542,7 +555,8 @@ class Drawn(unittest.TestCase):
         cls.pages = {}
         for name, page in PAGES.items():
             for kind, record in (("full", elo_record()), ("bare", elo_record(ledger=False)),
-                                 ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True))):
+                                 ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True)),
+                                 ("floors", floors())):
                 path = cls.stage / f"{name}-{kind}.html"
                 path.write_text(elo_page.fill(page, record), encoding="utf-8")
                 cls.pages[name, kind] = path.as_uri()
@@ -1087,6 +1101,30 @@ class Drawn(unittest.TestCase):
         self.assertEqual((none["rows"], none["empty"], none["title"]), ([], True, "ELO Leaderboard: Civ 6 no-cheat AI"))
         self.assertNotIn("self-play figure", json.dumps(read, ensure_ascii=False))
         self.assertEqual(self.dev.console, [])
+
+    def test_a_self_play_floor_is_not_said_to_be_unbeaten(self):
+        # Until 2026-12-23 Home said of HolyRoller "won 200 of 386 self-play
+        # tables; never beaten there, so at least this": it was a floor
+        # because Lv 4 Prince had won no table, not for losing none.
+        for page in ("home", "tournaments"):
+            firaxis = self.scored("floors", page=page)
+            self.assertFalse([mark for mark in firaxis["key"] if "Prince won no table" in mark], page)
+            self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
+            read = self.dev.evaluate(self.FAIR_READ)
+            self.assertEqual(read["rows"][0], ["is-agent", "1", "HolyRoller Religion", self.NONE, "1920 ±30", "≥1837 ±30", "≥1837 ±30", self.DASH])
+            self.assertEqual(read["titles"][0][4], "HolyRoller · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥1837; won 250 of 400 "
+                                                   "self-play tables; Lv 4 Prince won none there, so at least this")
+            self.assertEqual(read["key"], ["± 95% margin of error, white over 200", "≥ Lv 4 Prince won no table there, so at least this",
+                                           "– not rated there"])
+            self.assertNotIn("beaten there", json.dumps(read["titles"], ensure_ascii=False))
+        # ELO Rankings' table said the same figure had a 95% interval, and
+        # nowhere what its mark was.
+        table = self.drawn("elo", "floors")
+        cells = [title for row in table["cells"] for title in row if title.startswith("CIVVIS self-play, 6P Continents Online, Diplo off: won")]
+        self.assertEqual(cells[0], "CIVVIS self-play, 6P Continents Online, Diplo off: won 250 of 400 rated tables; Lv 4 Prince won none, so at least this")
+        self.assertFalse([title for title in cells if "interval" in title])
+        self.assertEqual(table["terms"][-1], "≥ in self-play")
+        self.assertNotIn("≥ in self-play", self.drawn("elo")["terms"])
 
     def test_home_s_switch_swaps_the_same_table_to_civvis_self_play(self):
         # Operator 2026-12-10: "we should expand the first table with an
