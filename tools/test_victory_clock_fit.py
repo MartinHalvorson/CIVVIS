@@ -603,16 +603,16 @@ class RecordTest(unittest.TestCase):
         road behind a seat's soonest waits: the wait, of the ones tried, that brings the
         soonest clock closest to the end of the games that ask two, and each of those games
         is read with the wait chosen without its part. The engine's wait is the record's."""
-        import fit
         rec = record()
         made, readers = rec["set_up"], rec["setups"]["readers"]
         wait = made["wait_behind"]
-        self.assertEqual(wait["waits"], list(fit.WAITS))
-        self.assertEqual(sorted(wait["end"], key=int), [str(turns) for turns in fit.WAITS])
-        best = min(fit.WAITS, key=lambda turns: (round(wait["end"][str(turns)], 6), turns))
+        waits = wait["waits"]
+        self.assertEqual(waits, list(range(0, 45, 5)))
+        self.assertEqual(sorted(wait["end"], key=int), [str(turns) for turns in waits])
+        best = min(waits, key=lambda turns: (round(wait["end"][str(turns)], 6), turns))
         self.assertEqual(wait["turns"], best)
-        self.assertEqual(len(wait["parts"]), fit.FOLDS)
-        self.assertLessEqual(set(wait["parts"]), set(fit.WAITS))
+        self.assertEqual(len(wait["parts"]), 5)
+        self.assertLessEqual(set(wait["parts"]), set(waits))
         with open(TABLE) as handle:
             self.assertIn(f"pub(super)staticWAIT_BEHIND:f64={float(best)!r};", squeezed(handle.read()))
         # What was played and what it showed. Without the wait the fit called the end of
