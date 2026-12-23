@@ -1967,6 +1967,30 @@ def required_check_state(
 SHIP_WATCH_LIMIT_SECONDS = 6 * 3600.0
 
 
+#: `ship` looks again after a tenth of the time it has already waited for the
+#: same checks, from `--poll-seconds` (10) up to this. It looked every ten
+#: seconds whatever it waited for, two reads a look: about 720 an hour of the
+#: 5,000 GitHub allows the account the computers here share, so seven waiting
+#: `ship`s would spend them all. On 2026-12-23 at 08:11Z they were spent, and
+#: `ship`, then waiting for a runner, stopped with that as its last word. A
+#: wait of 45 minutes takes 64 looks now and took 270; its end is seen a
+#: minute late at most.
+SHIP_SLOWEST_LOOK_SECONDS = 60.0
+
+
+def next_look(poll_seconds: float, waited: float) -> float:
+    """How long to leave the checks `ship` has waited `waited` seconds for."""
+    return max(0.1, poll_seconds, min(SHIP_SLOWEST_LOOK_SECONDS, waited / 10))
+
+
+#: GitHub's words for a request it refused because the hour's are used up.
+#: `gh_json` does not ask again (`WIRE_FAILURE` says why); `ship` has hours to
+#: spend and does, this long after each refusal.
+LIMIT_REACHED = re.compile(
+    r"rate limit (?:already )?exceeded|exceeded a secondary rate limit", re.IGNORECASE)
+LIMIT_WAIT_SECONDS = 300.0
+
+
 def checks_at_work(rows: Sequence[Dict[str, Any]]) -> bool:
     """Whether GitHub still has a check of this head queued or running.
 
@@ -3571,6 +3595,24 @@ def ship_task(args: argparse.Namespace) -> int:
     resume_ready_head = True
     retryable_since: Dict[Tuple[str, str], float] = {}
     registry_turn_cache: Dict[str, Any] = {}
+    waiting_on: List[str] = []
+    waiting_since = time.monotonic()
+
+    def look() -> Dict[str, Any]:
+        """The pull request now, or once GitHub answers requests again."""
+        nonlocal deadline
+        while True:
+            try:
+                return current_pr(root)
+            except CommandError as error:
+                if (not LIMIT_REACHED.search(str(error))
+                        or time.monotonic() + LIMIT_WAIT_SECONDS >= last_deadline):
+                    raise
+            print("GitHub's hourly limit of requests is used up; asking again in "
+                  f"{LIMIT_WAIT_SECONDS / 60:.0f} minutes", flush=True)
+            time.sleep(LIMIT_WAIT_SECONDS)
+            # Time in which nothing could be seen is not time the checks took.
+            deadline = min(last_deadline, deadline + LIMIT_WAIT_SECONDS)
 
     def finish_merged(pr: Dict[str, Any]) -> Optional[int]:
         merged_sha = pr_merge_sha(pr)
@@ -3594,7 +3636,7 @@ def ship_task(args: argparse.Namespace) -> int:
         # before comparing commit ancestry: a squash commit deliberately does
         # not contain the task branch's commits, so ancestry cannot identify
         # this successful terminal state.
-        pr = current_pr(root)
+        pr = look()
         if (finished := finish_merged(pr)) is not None:
             return finished
 
@@ -3655,7 +3697,7 @@ def ship_task(args: argparse.Namespace) -> int:
                 # An observation timeout is not evidence that a replacement
                 # run is absent. Re-read the verdict, but do not dispatch a
                 # retry merely because this observer's budget expired.
-                pr = current_pr(root)
+                pr = look()
                 if (finished := finish_merged(pr)) is not None:
                     return finished
                 rollup = pr.get("statusCheckRollup") or []
@@ -3682,7 +3724,7 @@ def ship_task(args: argparse.Namespace) -> int:
                         else "; auto-merge is NOT armed, so this PR needs a look"
                     )
                 )
-            pr = current_pr(root)
+            pr = look()
             if (finished := finish_merged(pr)) is not None:
                 return finished
             if str(pr.get("state") or "").upper() != "OPEN":
@@ -3695,7 +3737,7 @@ def ship_task(args: argparse.Namespace) -> int:
             fetch_main(root)
             # Auto-merge can fire during the fetch itself. Re-read the PR
             # before trying to update a branch GitHub may just have deleted.
-            pr = current_pr(root)
+            pr = look()
             if (finished := finish_merged(pr)) is not None:
                 return finished
             if str(pr.get("state") or "").upper() != "OPEN":
@@ -3863,7 +3905,11 @@ def ship_task(args: argparse.Namespace) -> int:
             if checks_at_work(rollup):
                 deadline = min(last_deadline, time.monotonic() + budget)
             print("waiting on: " + ", ".join(names))
-            time.sleep(max(0.1, args.poll_seconds))
+            if names != waiting_on:
+                waiting_on, waiting_since = names, time.monotonic()
+            # Never so long that the budget runs out between two looks.
+            time.sleep(min(next_look(args.poll_seconds, time.monotonic() - waiting_since),
+                           max(0.1, args.poll_seconds, budget / 2)))
 
 
 def existing_pr_claims(repo: Path) -> List[Dict[str, Any]]:

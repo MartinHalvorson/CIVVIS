@@ -309,7 +309,7 @@ class ShipResumeTests(unittest.TestCase):
                  rerun_ok=False, timeout_seconds=3600,
                  server_omits_local_gate=False, gate_name="cargo-test",
                  registry_turns=None, armed_auto_merge=False, disable_result=None,
-                 keepable=None, merge_main=False, changed=""):
+                 keepable=None, merge_main=False, changed="", poll_seconds=20):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -347,8 +347,10 @@ class ShipResumeTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, code, stdout="", stderr="")
 
         clock = [0.0]
-        observed = ([ready] * 2 + [dict(ready, statusCheckRollup=rows)
-                    for rows in rollups for _ in range(2)] + [merged]
+        # A `CommandError` among the rollups is a look GitHub refused.
+        observed = ([ready] * 2 + [look for rows in rollups for look in (
+                        [rows] if isinstance(rows, Exception)
+                        else [dict(ready, statusCheckRollup=rows)] * 2)] + [merged]
                     if rollups is not None else None)
         patches = {
             "repo_root": mock.Mock(return_value=Path("/repo")),
@@ -382,7 +384,8 @@ class ShipResumeTests(unittest.TestCase):
         if keepable is not None:
             patches["keepable_gate"] = mock.Mock(return_value=keepable or None)
         args = collab.build_parser().parse_args(
-            ["ship", "--poll-seconds", "20", "--timeout-seconds", str(timeout_seconds)]
+            ["ship", "--poll-seconds", str(poll_seconds),
+             "--timeout-seconds", str(timeout_seconds)]
             + (["--merge-main"] if merge_main else []))
         if gate_state == "failed":
             expected_error = "required checks failed"
@@ -700,6 +703,55 @@ class ShipResumeTests(unittest.TestCase):
                                       timeout_seconds=30)
                 self.assertEqual(calls["elapsed"], 100)
                 calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_the_longer_a_wait_the_less_often_ship_asks(self):
+        """Seven ships asking every ten seconds spent the account's hour."""
+        self.assertEqual([collab.next_look(10, waited) for waited in (0, 100, 300, 600, 9000)],
+                         [10, 10, 30, 60, 60])
+        # A slower pace asked for is kept, and none at all never spins.
+        self.assertEqual((collab.next_look(90, 9000), collab.next_look(0, 0)), (90, 0.1))
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        looks = 65
+        calls = self.run_ship(rollups=[waiting] * looks + [self.policy_rows("SUCCESS")],
+                              poll_seconds=10)
+        # 45 minutes in 65 looks: every ten seconds they were eleven minutes.
+        self.assertGreater(calls["elapsed"], 45 * 60)
+        calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_ship_asks_often_again_once_it_waits_for_something_else(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        other = [dict(row, status="QUEUED", conclusion="")
+                 if row["name"] == "collaboration-policy" else row
+                 for row in self.policy_rows("SUCCESS")]
+        slow = self.run_ship(rollups=[waiting] * 41 + [self.policy_rows("SUCCESS")],
+                             poll_seconds=10)["elapsed"]
+        same = self.run_ship(rollups=[waiting] * 42 + [self.policy_rows("SUCCESS")],
+                             poll_seconds=10)["elapsed"]
+        turned = self.run_ship(rollups=[waiting] * 41 + [other, self.policy_rows("SUCCESS")],
+                               poll_seconds=10)["elapsed"]
+        self.assertEqual((same - slow, turned - slow), (60, 10))
+
+    def test_a_used_up_limit_is_waited_out_and_not_charged_to_the_checks(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        refused = collab.CommandError(
+            "gh pr view failed (1): GraphQL: API rate limit already exceeded for user ID 1.")
+        calls = self.run_ship(
+            rollups=[waiting, refused, refused, waiting, self.policy_rows("SUCCESS")],
+            timeout_seconds=30)
+        self.assertEqual(calls["elapsed"], 2 * collab.LIMIT_WAIT_SECONDS + 40)
+        calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_any_other_refusal_still_stops_ship_at_once(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        calls = self.run_ship(rollups=[waiting, collab.CommandError("HTTP 404: Not Found")],
+                              expected_error="HTTP 404")
+        self.assertEqual(calls["elapsed"], 20)
+        # Nor is a limit waited for past the longest `ship` watches anything.
+        refused = collab.CommandError("You have exceeded a secondary rate limit")
+        with mock.patch.object(collab, "SHIP_WATCH_LIMIT_SECONDS", 700):
+            calls = self.run_ship(rollups=[waiting] + [refused] * 9, timeout_seconds=30,
+                                  expected_error="secondary rate limit")
+        self.assertEqual(calls["elapsed"], 20 + 2 * collab.LIMIT_WAIT_SECONDS)
 
     def test_a_check_nobody_started_still_uses_up_the_budget(self):
         absent = [row for row in self.policy_rows("SUCCESS") if row["name"] != "cargo-test"]
