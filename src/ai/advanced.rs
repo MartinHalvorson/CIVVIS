@@ -4781,6 +4781,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `corps-buys-near-its-targets`: an offensive religious purchase tries
+    /// our cities nearest its targets first. See
+    /// `advanced/corps_buys_near_its_targets.rs`. Off by default.
+    corps_buys_near_its_targets: bool,
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
     /// vetoes rival match points, and splits remaining Favor evenly across
@@ -9928,6 +9932,9 @@ mod apostle_evangelizes_unspent;
 /// and a religious unit steps out of a raider's reach. Two opt-in genes; see
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
+/// `corps-buys-near-its-targets`: see
+/// `advanced/corps_buys_near_its_targets.rs`.
+mod corps_buys_near_its_targets;
 /// `friendship-asks-the-neutral`: see
 /// `advanced/friendship_asks_the_neutral.rs`.
 mod friendship_asks_the_neutral;

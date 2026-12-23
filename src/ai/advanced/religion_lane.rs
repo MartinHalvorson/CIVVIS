@@ -724,7 +724,10 @@ impl AdvancedAi {
             };
             // See `founder_purchase_order`: the Holy City first under
             // `founder-defends-its-cities`.
+            // Then `corps_purchase_order`: nearest the targets first under
+            // `corps-buys-near-its-targets`.
             let cities = self.founder_purchase_order(g, pid);
+            let cities = self.corps_purchase_order(g, pid, &religion, offensive, cities);
             for cid in cities {
                 // Religious units inherit the purchase city's majority.  A
                 // converted Holy Site must never make the defender spend its

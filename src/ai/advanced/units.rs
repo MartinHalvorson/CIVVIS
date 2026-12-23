@@ -380,12 +380,14 @@ impl AdvancedAi {
                 }
                 if let Some(decision) = picked_apostle {
                     if self.apply_apostle_march_decision(g, pid, uid, Some(decision)) {
+                        self.journal_spreader_march(g, uid, current, &sites, idx - 1);
                         return true;
                     }
                     continue;
                 }
                 if let Some(next) = picked_field {
                     if self.base.path_move(g, pid, uid, next) {
+                        self.journal_spreader_march(g, uid, current, &sites, idx - 1);
                         return true;
                     }
                     continue;
@@ -393,6 +395,7 @@ impl AdvancedAi {
                 break;
             }
             if self.base.step_toward_range(g, pid, uid, target, 1) {
+                self.journal_spreader_march(g, uid, current, &sites, idx);
                 return true;
             }
             idx += 1;
@@ -407,6 +410,21 @@ impl AdvancedAi {
         // `religion-seat-charts-the-rivals`: nothing in sight to convert, so
         // walk into an under-charted rival's ground. False off.
         self.religion_seat_spreader_charts(g, pid, uid, &religion, offensive)
+    }
+
+    /// Say which city a spreader walks to, its place in the target order, and
+    /// how near the nearest target was. Nothing else records the choice.
+    fn journal_spreader_march(&self, g: &Game, uid: u32, from: Pos, sites: &[Pos], picked: usize) {
+        let Some(&target) = sites.get(picked) else {
+            return;
+        };
+        think!(self.journal(), Faith, Detail,
+            "Spreader {} at {:?} walks to {}", uid, from,
+            g.city_at(target).map_or_else(|| "a city".to_string(), |city| g.cities[&city].name.clone());
+            "choice {} of {}, {} tiles away; the nearest target is {} away",
+            picked + 1, sites.len(), g.wdist(from, target),
+            sites.iter().map(|site| g.wdist(from, *site)).min().unwrap_or(0);
+            target);
     }
 
     pub(super) fn advanced_religious_step(

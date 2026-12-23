@@ -3694,6 +3694,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // Live Religion, 2026-12-14..22 (52 games that founded): the buyer took
+    // our cities in founding order, so with a choice the unit was bought in
+    // the city nearest a target 13% to 47% of the time, and for 46% of
+    // Apostles another city was at least five tiles nearer. Opt-in; see
+    // `advanced/corps_buys_near_its_targets.rs`.
+    Gene { tag: "corps-buys-near-its-targets", field: "corps_buys_near_its_targets", kind: Kind::OptIn, enable: AdvancedAi::enable_corps_buys_near_its_targets, disable: AdvancedAi::disable_corps_buys_near_its_targets },
     // `diplomat-budgets-the-congress`: evaluates `world_leader` first for
     // Diplomatic seats, uses the 1-vote `B:self` gambit when outvoted as DVP
     // leader, vetoes rival match points, and splits remaining Favor evenly

@@ -206,6 +206,10 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `corps-buys-near-its-targets`: an offensive religious
+        /// purchase tries our cities nearest its targets first; see
+        /// `advanced/corps_buys_near_its_targets.rs`.
+        corps_buys_near_its_targets => enable_corps_buys_near_its_targets, disable_corps_buys_near_its_targets;
         /// Opt-in gene `diplomat-budgets-the-congress`; see
         /// `advanced/diplomat_budgets_the_congress.rs`.
         diplomat_budgets_the_congress => enable_diplomat_budgets_the_congress, disable_diplomat_budgets_the_congress;
