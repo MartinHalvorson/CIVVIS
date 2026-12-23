@@ -6591,6 +6591,26 @@ def host_load() -> list[float] | None:
         return None
 
 
+def game_nice(pid: int | None = None) -> int | None:
+    """The nice level Civilization VI runs at, or None where unknown.
+
+    The game sets its own: when its window is deactivated `Civ6_Exe_Child`
+    calls `setpriority` with 6, and the 0 it asks for on the way back is
+    refused to an ordinary process, so one loss of focus lasts the game.
+
+    ⚠ This is not why a game crawls on a busy host. Its workers wait in
+    `sched_yield`, which macOS runs at priority 0 at any nice level: run
+    `civvis-t12-20261223T180020Z` was in front at nice 0 and still sat on the
+    loading screen at a host load of 100. Read `load` beside it first.
+    """
+    try:
+        if pid is None:
+            pid = next(iter(env.game_pids()), None)
+        return None if pid is None else os.getpriority(os.PRIO_PROCESS, pid)
+    except (AttributeError, OSError):
+        return None
+
+
 def host_load_row(events_path: Path, since_last_s: float, wall: float | None = None,
                   every_s: float = HOST_LOAD_EVERY_S,
                   beside_s: float = HOST_LOAD_BESIDE_S) -> dict | None:
@@ -9509,6 +9529,9 @@ def _play(args: argparse.Namespace) -> int:
         if row is not None:
             load_noted[0] = now
             RUN_CLOCK["loads"].append(row["load"][0])
+            nice = game_nice()
+            if nice is not None:
+                row["game_nice"] = nice
             record(row)
 
     def keep_foreground() -> None:
