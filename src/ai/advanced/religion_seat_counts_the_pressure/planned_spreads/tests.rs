@@ -69,6 +69,85 @@ fn forecast(g: &Game, ai: &AdvancedAi, uid: u32) -> BTreeSet<u32> {
     ai.planned_conversions(g, 0, FAITH, &plan)
 }
 
+fn row(religion: Option<&str>, followers: i32, pressure: f64, per_turn: f64) -> ObservedCityFaith {
+    ObservedCityFaith {
+        religion: religion.map(String::from),
+        followers,
+        pressure,
+        per_turn,
+    }
+}
+
+#[test]
+fn an_apostle_takes_sais_before_scouting_and_the_next_one_leaves_it_alone() {
+    // civvis-t12-20261220T161342Z, turn 126. The Apostle walked away and
+    // Sais stayed Taoist for six turns. A charge gives us 2,358 against
+    // 2,308.3125, 17.5 and 100 after incoming pressure. We take five of
+    // ten citizens and win the tie even with less than half the pressure.
+    let (mut g, ai, cid, a, b) = fixture();
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.pop = 10;
+    city.pressure.clear();
+    city.pressure.insert("Taoism".into(), 100.0);
+    Arc::make_mut(&mut g.observed_city_faiths).insert(
+        cid,
+        vec![
+            row(None, 0, 100.0, 0.0),
+            row(Some("Taoism"), 6, 3021.75, 42.0),
+            row(Some(FAITH), 4, 2138.0, 38.0),
+            row(Some("Orthodoxy"), 0, 22.0, 1.0),
+        ],
+    );
+    let banner = g.observed_city_faiths.clone();
+    assert!(ai.convert_before_scouting(&mut g, 0, a, FAITH));
+    assert_eq!(g.units[&a].charges, 2);
+    assert_eq!(forecast(&g, &ai, b), BTreeSet::from([cid]));
+    assert!(!ai.convert_before_scouting(&mut g, 0, b, FAITH));
+    assert_eq!(g.units[&b].charges, 3);
+    assert_eq!(g.observed_city_faiths, banner);
+    assert_eq!(g.city_religion(&g.cities[&cid]), Some("Taoism"));
+}
+
+#[test]
+fn a_pressure_lead_can_lose_its_last_remainder_seat_to_another_faith() {
+    // After eviction our 220 wins two of three against 75 and 100. Add
+    // 15 to the rival and each row gets one citizen, although 220 > 90 + 100.
+    let (mut g, ai, cid, a, b) = fixture();
+    g.cities.get_mut(&cid).unwrap().pop = 3;
+    Arc::make_mut(&mut g.observed_city_faiths).insert(
+        cid,
+        vec![
+            row(None, 1, 100.0, 0.0),
+            row(Some("Shinto"), 2, 100.0, 15.0),
+        ],
+    );
+    assert!(!ai.convert_before_scouting(&mut g, 0, a, FAITH));
+    g.apply(0, &Action::Spread { unit: a }).unwrap();
+    assert!(forecast(&g, &ai, b).is_empty());
+}
+
+#[test]
+fn a_new_faith_gets_its_own_row_even_when_it_precedes_an_established_rival() {
+    let (mut g, ai, cid, a, b) = fixture();
+    Arc::make_mut(&mut g.observed_city_faiths).insert(
+        cid,
+        vec![
+            row(Some("Taoism"), 0, 0.0, 36.0),
+            row(Some(FAITH), 0, 0.0, 50.0),
+            row(Some("Shinto"), 8, 240.0, 8.0),
+        ],
+    );
+    g.apply(0, &Action::Spread { unit: a }).unwrap();
+    // 220 / 188 / 36 still gives four followers. Merging 36 into the
+    // existing rival would make it the winner with 224.
+    assert_eq!(forecast(&g, &ai, b), BTreeSet::from([cid]));
+    Arc::make_mut(&mut g.observed_city_faiths)
+        .get_mut(&cid)
+        .unwrap()[0]
+        .per_turn = 120.0;
+    assert!(forecast(&g, &ai, b).is_empty());
+}
+
 #[test]
 fn two_apostles_do_not_buy_the_same_one_charge_conversion() {
     let (mut g, ai, cid, a, b) = fixture();

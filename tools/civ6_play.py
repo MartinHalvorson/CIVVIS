@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import signal
+import statistics
 import hashlib
 import json
 import math
@@ -2052,17 +2053,32 @@ def utc_stamp() -> str:
 # A reading must never cost a run its summary: `run_timing` returns `None`
 # for anything it cannot work out, and a mark that was never reached is
 # simply absent.
-RUN_CLOCK: dict = {"t0": None, "started_utc": None, "marks": {}}
+RUN_CLOCK: dict = {"t0": None, "started_utc": None, "marks": {}, "loads": []}
 
 
 def run_clock_start() -> None:
-    RUN_CLOCK.update(t0=time.monotonic(), started_utc=utc_stamp(), marks={})
+    RUN_CLOCK.update(t0=time.monotonic(), started_utc=utc_stamp(), marks={}, loads=[])
 
 
 def run_clock_mark(step: str) -> None:
     """Note the first time `step` is reached; a second call changes nothing."""
     if RUN_CLOCK["t0"] is not None:
         RUN_CLOCK["marks"].setdefault(step, time.monotonic())
+
+
+def run_load() -> float | None:
+    """How busy the computer was while the run played: the median of the one
+    minute load averages noted (`host_load_row`), over its processors, so 1.0
+    is a computer with as much to do as it can. `None` when none was noted.
+
+    On 2026-12-16 twelve Deity games shared their computer with other work, at
+    2.7 to 5.8, and took 28 to 61 minutes. The day's other five took 9 to 14.
+    `beta/control_times.py` keeps such games out of the speed it reads.
+    """
+    loads, cores = RUN_CLOCK.get("loads"), os.cpu_count()
+    if not loads or not cores:
+        return None
+    return round(statistics.median(loads) / cores, 2)
 
 
 def run_timing(now: float | None = None) -> dict | None:
@@ -2073,7 +2089,8 @@ def run_timing(now: float | None = None) -> dict | None:
     being configured, `play_seconds` from there to the end of the watch loop
     and `end_seconds` the rest; a part whose mark was never reached is left
     out (a run stopped during setup has `seconds` alone), so the parts that
-    are there never add up to more than the whole.
+    are there never add up to more than the whole. `load` is `run_load`, for a
+    run that noted one.
     """
     try:
         t0 = RUN_CLOCK["t0"]
@@ -2088,6 +2105,9 @@ def run_timing(now: float | None = None) -> dict | None:
             if ended is not None and ended >= configured:
                 timing["play_seconds"] = round(ended - configured, 1)
                 timing["end_seconds"] = round(max(0.0, now - ended), 1)
+        load = run_load()
+        if load is not None:
+            timing["load"] = load
         return timing
     except Exception:  # noqa: BLE001 - a reading is never why a summary is lost
         return None
@@ -2531,8 +2551,9 @@ def build_config(args: argparse.Namespace) -> dict:
         # in a game of ours, whatever this host's Steam account subscribes to,
         # unless the game asks for it (`--rival-mods civvis-ai-fix`): then every
         # computer seat does, and our seat 0 is CIVVIS as in any other game.
+        # `--rival-mods civvis-ai-fix-trial` puts this checkout's build there.
         "AiFixId": rival_mods.OWN_MOD_ID,
-        "AiFixSeats": own_mod_seats(args),
+        **own_mod_config(args),
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -7507,7 +7528,8 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     # mod that started it, not a host policy edited for the next game.
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
-    config["AiFixSeats"] = own_mod_seats(args)
+    config.pop("AiFixTrial", None)
+    config.update(own_mod_config(args))
 
     binary = Path(args.civvis_bin).expanduser() if args.civvis_bin else (
         REPO_ROOT / "target" / "release" / "civvis_orders"
@@ -7800,12 +7822,19 @@ def requested_players(args: argparse.Namespace) -> int | None:
 def own_mod_seats(args: argparse.Namespace) -> str:
     """The computer seats that play CIVVIS AI fix in a game of ours ("1,2,3,4,5"),
     or "": every one of them when the game asks for it as its opponent."""
-    if rival_mods.OWN_NAME not in (getattr(args, "rival_mods", None) or []):
+    if not {rival_mods.OWN_NAME, rival_mods.TRIAL_NAME} & set(getattr(args, "rival_mods", None) or []):
         return ""
     players = requested_players(args)
     if players is None:
         raise ValueError(f"no player count for {getattr(args, 'map_size', None)!r}")
     return ",".join(str(seat) for seat in range(1, players))
+
+
+def own_mod_config(args: argparse.Namespace) -> dict:
+    """What the control mod is told about CIVVIS AI fix in a game of ours. The
+    key of a trial build is absent from every other game's, not false in it."""
+    trial = rival_mods.TRIAL_NAME in (getattr(args, "rival_mods", None) or [])
+    return {"AiFixSeats": own_mod_seats(args), **({"AiFixTrial": True} if trial else {})}
 
 
 def setup_drift(event: dict, args: argparse.Namespace) -> list[str]:
@@ -9476,6 +9505,7 @@ def _play(args: argparse.Namespace) -> int:
         row = host_load_row(events_path, now - load_noted[0])
         if row is not None:
             load_noted[0] = now
+            RUN_CLOCK["loads"].append(row["load"][0])
             record(row)
 
     def keep_foreground() -> None:
@@ -10498,7 +10528,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="comma-separated AI mods the rival civilizations play with "
                          f"({', '.join(sorted(rival_mods.REGISTRY))}; default none = "
                          "Firaxis' own AI); fetched first with civ6_control/rival_mods.py. "
-                         f"{rival_mods.OWN_NAME} = our own Workshop mod in every computer seat")
+                         f"{rival_mods.OWN_NAME} = our own Workshop mod in every computer seat; "
+                         f"{rival_mods.TRIAL_NAME} = this checkout's build of it")
     ap.add_argument("--victories-off", default=None, metavar="VICTORY_A,VICTORY_B",
                     help="victory types this game switches off (empty: every one on); "
                          "default: the policy file's CIVVIS_VICTORIES_OFF. The climb "

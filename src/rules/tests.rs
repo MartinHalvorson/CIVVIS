@@ -411,9 +411,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `GovernmentTierRequirement` as `government_tier`.
     // Then the Diplomatic Quarter pays 1 Favor for each foreign mission
     // (`DIPLOMATIC_QUARTER_EMBASSY_FAVOR` and `_DELEGATION_FAVOR`).
+    // 2026-12-23: Goddard and Kwolek join the roster, and von Braun adds Space
+    // Race production where he had carried a Wonder's.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:7118786a26627755"
+        "fnv1a64:f6affed7224644e0"
     );
 }
 

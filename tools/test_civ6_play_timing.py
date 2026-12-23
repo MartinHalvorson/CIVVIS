@@ -103,6 +103,23 @@ class RunClock(unittest.TestCase):
         civ6_play.RUN_CLOCK.update(t0="not a time", started_utc=None, marks=None)
         self.assertIsNone(civ6_play.run_timing())
 
+    def test_the_computer_s_load_is_the_median_noted_over_its_processors(self):
+        civ6_play.run_clock_start()
+        self.assertIsNone(civ6_play.run_load())
+        self.assertNotIn("load", civ6_play.run_timing())
+        civ6_play.RUN_CLOCK["loads"].extend([46.0, 50.0, 93.4])
+        with mock.patch.object(civ6_play.os, "cpu_count", return_value=16):
+            self.assertEqual(civ6_play.run_timing()["load"], 3.12)
+        with mock.patch.object(civ6_play.os, "cpu_count", return_value=None):
+            self.assertNotIn("load", civ6_play.run_timing())
+        # A new run starts from none.
+        civ6_play.run_clock_start()
+        self.assertEqual(civ6_play.RUN_CLOCK["loads"], [])
+        # Each load the run writes to its recording is one of them.
+        note = body("_play")
+        note = note[note.index("def note_host_load"):]
+        self.assertIn('RUN_CLOCK["loads"].append(row["load"][0])', note[:note.index("record(row)")])
+
     def test_a_stopped_run_s_summary_carries_the_clock(self):
         civ6_play.run_clock_start()
         self.clock.at += 90.5
@@ -145,14 +162,15 @@ class TheClockIsWiredIn(unittest.TestCase):
 
     def test_the_ledger_reads_the_names_the_harness_writes(self):
         civ6_play.RUN_CLOCK.update(t0=0.0, started_utc="2026-11-24T15:00:35Z",
-                                   marks={"configured": 40.0, "ended": 700.0})
+                                   marks={"configured": 40.0, "ended": 700.0}, loads=[20.0, 12.0, 90.0])
         try:
-            timing = civ6_play.run_timing(now=730.0)
+            with mock.patch.object(civ6_play.os, "cpu_count", return_value=16):
+                timing = civ6_play.run_timing(now=730.0)
         finally:
-            civ6_play.RUN_CLOCK.update(t0=None, started_utc=None, marks={})
+            civ6_play.RUN_CLOCK.update(t0=None, started_utc=None, marks={}, loads=[])
         self.assertLessEqual(set(civ6_ladder.RUN_SECONDS), set(timing))
         self.assertEqual(civ6_ladder.run_seconds(timing),
-                         {"seconds": 730.0, "setup_seconds": 40.0, "play_seconds": 660.0})
+                         {"seconds": 730.0, "setup_seconds": 40.0, "play_seconds": 660.0, "load": 1.25})
 
 
 if __name__ == "__main__":
