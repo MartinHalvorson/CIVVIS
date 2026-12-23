@@ -17,15 +17,15 @@ import re
 import subprocess
 import unittest
 
-APP = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets" / "app.js"
+ASSETS = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets"
 
 
-def source() -> str:
-    return APP.read_text(encoding="utf-8").replace("\r\n", "\n")
+def source(name: str = "app.js") -> str:
+    return (ASSETS / name).read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
-def function(name: str) -> str:
-    text = source()
+def function(name: str, script: str = "app.js") -> str:
+    text = source(script)
     start = text.index(f"function {name}(")
     return text[start:text.index("\n}\n", start)]
 
@@ -103,7 +103,7 @@ class TheWholeGlobeAsksNothingThatWaits(unittest.TestCase):
         ocean_linked = resources.index("const oceanLinked = planetGpuMapLink(")
         self.assertLess(resources.index("const groundLinked = planetGpuMapLink("), ocean_linked)
         self.assertLess(ocean_linked, resources.index("const ground = planetGpuMapProgram(gl, groundLinked,"))
-        link = code(function("planetGpuMapLink"))
+        link = code(function("planetGpuMapLink", "app_palette.js"))
         self.assertNotIn("getProgramParameter", link)
         self.assertNotIn("getShaderParameter", link)
 

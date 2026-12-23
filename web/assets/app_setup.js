@@ -3135,9 +3135,20 @@ function wipeUnitFlagSheet() {
 // where they always were, and the wait was 4-14 ms. It is done only when the
 // globe's GPU path would draw this world and has not made its programs, and a
 // program linked early is used only for the same shaders and attribute names.
+//
+// Since 2026-12-22 the page's first script does this sooner, and draws with
+// both (`PLANET_GPU_EARLY`, app_palette.js). What is linked here is for a page
+// that has no such surface: one opened in the background, or one that made its
+// first globe after minutes. The first draw is then made as the globe's
+// resources are, so the driver works while the page paints the ground.
 {
-  const link = planetGpuMapLink, side = drawSide;
-  let early = null;
+  const link = planetGpuMapLink, side = drawSide, resources = planetGpuMapResources;
+  let early = PLANET_GPU_EARLY;
+  planetGpuMapResources = function (gpu) {
+    const fresh = gpu.map === undefined, map = resources(gpu);
+    if (fresh && map && !(early?.gl === gpu.gl && early.drawn)) planetGpuMapDrawOnce(gpu.gl, map.ground.program, map.ocean.program);
+    return map;
+  };
   planetGpuMapLink = function (gl, vertex, fragment, attributes) {
     const held = early?.gl === gl ? early.links.get(vertex) : null;
     if (held) {
@@ -3150,7 +3161,10 @@ function wipeUnitFlagSheet() {
     return link(gl, vertex, fragment, attributes);
   };
   drawSide = function (...given) {
-    if (!early && PLANET_GPU_MAP && PLANET_GPU?.map === undefined && state?.map &&
+    early?.ask?.();
+    // Still to be taken over, or taken: there is an early surface.
+    const ahead = early && (early.canvas || early.gl === PLANET_GPU?.gl);
+    if (!ahead && PLANET_GPU_MAP && PLANET_GPU?.map === undefined && state?.map &&
         !planetGpuMapDeclines(planetCameraBase())) {
       const gl = createPlanetGpu()?.gl;
       if (gl && typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext &&
