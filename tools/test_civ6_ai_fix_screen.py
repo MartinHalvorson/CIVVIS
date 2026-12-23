@@ -200,6 +200,15 @@ class TheMod(unittest.TestCase):
         beyond = levers.orders().split("local Game = ", 1)[1].split("local function beyond", 1)[1].split("\nend\n")[0]
         self.assertIn("local function beyond" + beyond, shipped["CivvisReport.lua"])
 
+    def test_the_civic_orders_are_the_shipped_ones(self) -> None:
+        shipped = rivals.files()
+        rule = (Path(rivals.__file__).parent / "Civics.lua").read_text(encoding="utf-8")
+        self.assertIn(rule, shipped["CivvisRivals.lua"])
+        self.assertIn(rule.replace("CivvisRivalsBeyondCivics", "CivvisTrialBeyondCivics"), levers.civic_orders())
+        self.assertIn("n", levers.LEVERS)
+        for earlier_build, skipped in levers.EARLIER.items():
+            self.assertIn("n", skipped, f"earlier build {earlier_build} had no civic lever")
+
     def test_the_published_mod_carries_no_lever(self) -> None:
         for name, text in rivals.files().items():
             self.assertNotRegex(text, r"CIVTRY_|Civvis(Trial|AiFix)Lever", name)

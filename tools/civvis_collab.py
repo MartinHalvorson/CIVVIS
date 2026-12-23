@@ -1961,6 +1961,26 @@ def required_check_state(
     return "success", []
 
 
+#: The longest `ship` watches one pull request, whatever GitHub says of it. A
+#: check can read "queued" for ever: on 2026-12-23 the API still listed a run
+#: queued since 2026-07-24.
+SHIP_WATCH_LIMIT_SECONDS = 6 * 3600.0
+
+
+def checks_at_work(rows: Sequence[Dict[str, Any]]) -> bool:
+    """Whether GitHub still has a check of this head queued or running.
+
+    `ship` spends `--timeout-seconds` only while the answer is no. The budget
+    was twenty minutes of anything, and a wait for a runner used it up: in the
+    hour from 2026-12-23T06Z, with 140 runs queued, 10 of the 17 pull requests
+    `cargo-test` passed took longer than that (median 25 minutes, 38 at most).
+    `ship` arms auto-merge once the checks pass, so each was left green, open
+    and unwatched.
+    """
+    return any(str(row.get("status") or "completed").lower() != "completed"
+               for row in rows)
+
+
 def doomed_checks(rows: Sequence[Dict[str, Any]]) -> List[str]:
     """Required checks that can no longer pass, each with the job that says so.
 
@@ -3542,7 +3562,9 @@ def ship_task(args: argparse.Namespace) -> int:
     if errors:
         raise CommandError("; ".join(errors))
 
-    deadline = time.monotonic() + max(1.0, args.timeout_seconds)
+    budget = max(1.0, args.timeout_seconds)
+    deadline = time.monotonic() + budget
+    last_deadline = time.monotonic() + max(budget, SHIP_WATCH_LIMIT_SECONDS)
     ready_thresholds: Dict[str, str] = {}
     auto_merge_armed = False
     rerun_attempts: Dict[str, int] = {name: 0 for name in REQUIRED_CHECKS}
@@ -3838,6 +3860,8 @@ def ship_task(args: argparse.Namespace) -> int:
                     poll_seconds=args.poll_seconds,
                 )
 
+            if checks_at_work(rollup):
+                deadline = min(last_deadline, time.monotonic() + budget)
             print("waiting on: " + ", ".join(names))
             time.sleep(max(0.1, args.poll_seconds))
 
@@ -5530,6 +5554,46 @@ MAINTAIN_LOOSE_THRESHOLD = 20_000
 MAINTAIN_LOOSE_FANOUT_TRIGGER = 80
 MAINTAIN_INTERVAL_SECONDS = 7 * 24 * 3600
 MAINTAIN_HEADROOM_BYTES = 10 * 1024 ** 3
+#: New packs that make a scheduled refresh rewrite the combined index.
+INDEX_AFTER_NEW_PACKS = 50
+INDEX_LOCK_GRACE_SECONDS = 3600
+
+
+def index_packs(common: Path) -> Dict[str, Any]:
+    """Keep one index over every pack, so git does not open each of them.
+
+    A blobless clone gains a pack for each blob it reads late, and the repack
+    runs once a week. On 2026-12-23 one Mac went from 826 packs to 10,933 in 22
+    hours, and `git status` took minutes in every worktree. With the combined
+    index it took 0.13 s. This adds one file and removes no pack.
+    """
+    directory = common / "objects" / "pack"
+    index, lock = directory / "multi-pack-index", directory / "multi-pack-index.lock"
+    try:
+        covered = index.stat().st_mtime if index.is_file() else 0.0
+        new = sum(1 for entry in os.scandir(directory)
+                  if entry.name.endswith(".idx") and entry.stat().st_mtime > covered)
+        if new < INDEX_AFTER_NEW_PACKS:
+            return {}
+        if lock.exists() and time.time() - lock.stat().st_mtime > INDEX_LOCK_GRACE_SECONDS:
+            lock.unlink()
+    except OSError as error:
+        return {"error": str(error)}
+    report: Dict[str, Any] = {"new_packs": new}
+    # A pack that lands while git lists the folder can abort the write. The
+    # second try has the files in cache and is over in about a second.
+    for _ in range(2):
+        try:
+            run(("git", "--git-dir", str(common), "multi-pack-index", "write", "--no-progress"))
+        except CommandError as error:
+            report["error"] = str(error)
+            if "File exists" in str(error):
+                break  # another writer holds the lock
+            lock.unlink(missing_ok=True)  # the aborted write left its own
+        else:
+            report.pop("error", None)
+            break
+    return report
 
 
 def maintenance_state_path(repo: Path) -> Path:
@@ -5797,6 +5861,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
     if scheduled and shutil.disk_usage(common).free < SYNC_RESERVE_BYTES:
         return {"fetch_error": "less than 2 GiB free after cleanup; scheduled fetch deferred",
                 "reclaimed_pack_bytes": reclaimed, "attempted_at": utc_now()}
+    indexed = index_packs(common) if scheduled else {}
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
         if not acquired:
             previous = read_freshness_state(root) or {}
@@ -5808,6 +5873,8 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
             "attempted_at": utc_now(),
             "reclaimed_pack_bytes": reclaimed,
         }
+        if indexed:
+            report["pack_index"] = indexed
         try:
             if fetch_ledger_without_logs(root):
                 exclude_ledger_from_default_fetch(root)
@@ -7548,7 +7615,10 @@ def build_parser() -> argparse.ArgumentParser:
         "ship",
         help="push a finished task, wait for green CI, merge it, and verify live",
     )
-    ship.add_argument("--timeout-seconds", type=float, default=1200.0)
+    ship.add_argument(
+        "--timeout-seconds", type=float, default=1200.0,
+        help="give up after this long with no check of the head queued or "
+             "running on GitHub (default %(default)g)")
     ship.add_argument("--poll-seconds", type=float, default=10.0)
     ship.add_argument(
         "--live-timeout-seconds",

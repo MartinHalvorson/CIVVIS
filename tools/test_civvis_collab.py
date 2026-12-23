@@ -690,6 +690,30 @@ class ShipResumeTests(unittest.TestCase):
             expected_error="required checks failed: collaboration-policy")
         calls["explain_failed_checks"].assert_called_once_with(failed)
 
+    def test_a_wait_for_a_runner_does_not_use_up_the_budget(self):
+        """10 of 17 green pull requests outlasted it on 2026-12-23."""
+        for status in ("QUEUED", "IN_PROGRESS"):
+            with self.subTest(status=status):
+                waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+                next(row for row in waiting if row["name"] == "cargo-test")["status"] = status
+                calls = self.run_ship(rollups=[waiting] * 5 + [self.policy_rows("SUCCESS")],
+                                      timeout_seconds=30)
+                self.assertEqual(calls["elapsed"], 100)
+                calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_a_check_nobody_started_still_uses_up_the_budget(self):
+        absent = [row for row in self.policy_rows("SUCCESS") if row["name"] != "cargo-test"]
+        calls = self.run_ship(rollups=[absent] * 4, timeout_seconds=30,
+                              expected_error=r"timed out waiting for required checks \(cargo-test\)")
+        self.assertEqual(calls["elapsed"], 40)
+
+    def test_a_check_that_is_queued_for_ever_is_not_watched_for_ever(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        with mock.patch.object(collab, "SHIP_WATCH_LIMIT_SECONDS", 90):
+            calls = self.run_ship(rollups=[waiting] * 7, timeout_seconds=30,
+                                  expected_error="timed out waiting for required checks")
+        self.assertEqual(calls["elapsed"], 100)
+
     def test_observation_timeout_does_not_dispatch_a_retry(self):
         calls = self.run_ship(rollups=[self.policy_rows()] * 2, timeout_seconds=10,
             expected_error="timed out")
@@ -1576,6 +1600,80 @@ class DownloadCleanupTests(unittest.TestCase):
                 self.assertFalse(collab.pack_is_closed(Path("tmp_pack_abc123")))
         with mock.patch.object(subprocess, "run", side_effect=FileNotFoundError):
             self.assertFalse(collab.pack_is_closed(Path("tmp_pack_abc123")))
+
+    def packs(self, temporary: str, count: int) -> Path:
+        """A repository with one pack for each of `count` commits."""
+        repo = Path(temporary).resolve() / "repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        # Git's own maintenance, started by a commit, would add packs meanwhile.
+        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            subprocess.run(["git", "-C", str(repo), "config", key, value], check=True)
+        for number in range(count):
+            self.commit_a_pack(repo, number)
+        return repo / ".git"
+
+    def commit_a_pack(self, repo: Path, number: int) -> None:
+        (repo / "file").write_text(f"{number}\n", encoding="utf-8")
+        for args in (("add", "file"),
+                     ("-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                      "commit", "-q", "-m", str(number)),
+                     ("repack", "-q", "-d")):
+            subprocess.run(["git", "-C", str(repo), *args], check=True)
+
+    def test_new_packs_get_one_combined_index(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(collab, "INDEX_AFTER_NEW_PACKS", 3):
+            common = self.packs(temporary, 2)
+            pack = common / "objects" / "pack"
+            index = pack / "multi-pack-index"
+            self.assertEqual(collab.index_packs(common), {})
+            self.assertFalse(index.exists(), "two packs are not worth an index")
+            self.commit_a_pack(common.parent, 2)
+            before = {path.name for path in pack.glob("*.pack")}
+            self.assertEqual(collab.index_packs(common), {"new_packs": 3})
+            self.assertTrue(index.is_file())
+            self.assertEqual({path.name for path in pack.glob("*.pack")}, before)
+            subprocess.run(["git", "--git-dir", str(common), "multi-pack-index", "verify",
+                            "--no-progress"], check=True)
+            stamp = time.time() + 60
+            os.utime(index, (stamp, stamp))
+            self.assertEqual(collab.index_packs(common), {}, "covered packs do not count")
+            # The weekly repack still works on an indexed store.
+            subprocess.run(["git", "--git-dir", str(common), "repack", "-q", "-a", "-d"], check=True)
+            subprocess.run(["git", "--git-dir", str(common), "fsck", "--strict"], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def test_an_aborted_index_leaves_no_lock_and_is_tried_again(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(collab, "INDEX_AFTER_NEW_PACKS", 1):
+            common = self.packs(temporary, 1)
+            lock = common / "objects" / "pack" / "multi-pack-index.lock"
+            real, calls = collab.run, []
+
+            def aborts_once(args, **options):
+                calls.append(args)
+                if len(calls) == 1:
+                    lock.write_bytes(b"partial")
+                    raise collab.CommandError("BUG: midx-write.c:416: incorrect pack-file order")
+                return real(args, **options)
+
+            with mock.patch.object(collab, "run", side_effect=aborts_once):
+                self.assertEqual(collab.index_packs(common), {"new_packs": 1})
+            self.assertEqual(len(calls), 2)
+            self.assertFalse(lock.exists())
+
+    def test_another_writers_lock_is_kept_until_it_is_abandoned(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(collab, "INDEX_AFTER_NEW_PACKS", 1):
+            common = self.packs(temporary, 1)
+            lock = common / "objects" / "pack" / "multi-pack-index.lock"
+            lock.write_bytes(b"")
+            self.assertIn("File exists", collab.index_packs(common)["error"])
+            self.assertTrue(lock.exists())
+            old = time.time() - collab.INDEX_LOCK_GRACE_SECONDS - 60
+            os.utime(lock, (old, old))
+            self.assertEqual(collab.index_packs(common), {"new_packs": 1})
+            self.assertFalse(lock.exists())
 
     def test_replaced_file_and_linked_object_store_are_left_alone(self):
         with tempfile.TemporaryDirectory() as temporary:

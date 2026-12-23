@@ -2185,6 +2185,20 @@ function CivvisK.unitLevy(unit, turn)
 	end, nil);
 end
 
+-- Whether the host sells us this city-state's army now, and for how much. It
+-- refuses while an earlier levy runs, even if every hired unit has died, and it
+-- prices units we cannot see.
+function CivvisK.levyQuote(player, target)
+	return try(function()
+		local influence = player:GetInfluence();
+		local allowed = influence:CanLevyMilitary(target);
+		if type(allowed) ~= "boolean" then return nil; end
+		local cost = allowed and influence:GetLevyMilitaryCost(target) or nil;
+		if type(cost) ~= "number" or cost < 0 then cost = nil; end
+		return { can = allowed, cost = cost };
+	end, nil) or {};
+end
+
 -- Facts that decide what a unit may do next. Reconstructing every live unit from
 -- its type defaults reset Apostles to full charges with no promotion and military
 -- units to level one on every turn, so CIVVIS repeatedly chose actions Firaxis had
@@ -11420,11 +11434,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 			if civilization == "CIVILIZATION_FREE_CITIES"
 				and #theirCities == 0 and #theirUnits == 0 then return; end
 			local influence = try(function() return minor:GetInfluence(); end);
+			local levy = CivvisK.levyQuote(player, mid);
 			minors[#minors + 1] = {
 				player = mid,
 				civ = civilization,
 				at_war = try(function() return diplomacy:IsAtWarWith(mid); end, false),
 				can_send_envoy = CivvisCanSendEnvoy(player, mid),
+				can_levy = levy.can,
+				levy_cost = levy.cost,
 				score = try(function() return minor:GetScore(); end, -1),
 				military = try(function() return minor:GetStats():GetMilitaryStrength(); end, -1),
 				envoys = influence ~= nil and try(function()
@@ -30662,6 +30679,14 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 		for _, threat in ipairs(threats) do
 			local reaches = threatReaches(threat, x, y);
 			if reaches then
+				-- An unlinked Settler can stay behind in the city. A linked
+				-- guard may take it along, so require a positive host read
+				-- (Base/Assets/UI/Panels/UnitPanel.lua:2239). The matching
+				-- rows of an unsafe departure are still held together below.
+				if CivvisBoard.ownCityShelters(pid, x, y)
+						and try(function() return unit:GetFormationUnitCount(); end, nil) == 1 then
+					return;
+				end
 				exposedSettlers[id] = { x = x, y = y, threat = threat };
 				break;
 			end
@@ -30708,9 +30733,10 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	-- hostile's envelope.  Before falling back to a hold, use the host's own
 	-- one-step path answers to retreat outside every visible combat threat.
 	for settlerId, heldLeg in pairs(held) do
+		heldLeg.sheltered = CivvisBoard.ownCityShelters(pid, heldLeg.fromX, heldLeg.fromY);
 		local currentThreat = false;
 		for _, threat in ipairs(threats) do
-			if not CivvisBoard.ownCityShelters(pid, heldLeg.fromX, heldLeg.fromY)
+			if not heldLeg.sheltered
 					and threatReaches(threat, heldLeg.fromX, heldLeg.fromY) then
 				currentThreat = true;
 				break;
@@ -30867,7 +30893,7 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 			return Map.GetPlotDistance(heldLeg.fromX, heldLeg.fromY,
 				heldLeg.threat.x, heldLeg.threat.y);
 		end, -1)) or -1;
-		if currentDistance >= 0 and currentDistance <= 1 then
+		if not heldLeg.sheltered and currentDistance >= 0 and currentDistance <= 1 then
 			local candidates = {};
 			eachUnit(player, function(candidate)
 				local guardId = tonumber(try(function() return candidate:GetID(); end, nil));
