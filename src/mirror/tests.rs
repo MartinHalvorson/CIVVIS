@@ -13582,6 +13582,86 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
     assert!(recon.game.cities[&rome_id].districts.is_empty());
 }
 
+/// A rival's wonder plot is named from the turn its foundation is placed.
+/// While one of our cities has work in the same wonder and the host still
+/// offers it, nobody has built it: live `civvis-t12-20261220T164154Z` dropped a
+/// Statue of Liberty at 545 of 620 for fourteen turns.
+#[test]
+fn a_rivals_foundation_does_not_end_our_own_wonder() {
+    let board = |ours: Option<StateMenuItem>, producing: Option<&str>| {
+        let mut plots: Vec<Plot> = (0..16)
+            .flat_map(|x| (0..16).map(move |y| plot(x, y, "TERRAIN_GRASS")))
+            .collect();
+        for tile in &mut plots {
+            match (tile.x, tile.y) {
+                (2, 2) => {
+                    tile.o = 0;
+                    tile.d = Some("DISTRICT_CITY_CENTER".to_string());
+                }
+                (10, 10) => {
+                    tile.o = 3;
+                    tile.d = Some("DISTRICT_CITY_CENTER".to_string());
+                }
+                (10, 11) => {
+                    tile.o = 3;
+                    tile.d = Some("DISTRICT_WONDER".to_string());
+                    tile.dc = Some(true);
+                    tile.wo = Some("BUILDING_PYRAMIDS".to_string());
+                }
+                _ => {}
+            }
+        }
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 169,
+            width: 16,
+            height: 16,
+            chunk: 1,
+            plots,
+        }]);
+        let city = |id, name: &str, x, y| StateCity {
+            id,
+            name: name.to_string(),
+            x,
+            y,
+            pop: 5,
+            loyalty: 100.0,
+            ..StateCity::default()
+        };
+        let mut state = StateSnapshot {
+            turn: 169,
+            ..StateSnapshot::default()
+        };
+        let mut rome = city(1, "Rome", 2, 2);
+        rome.capital = true;
+        rome.buildable = Some(ours.into_iter().collect());
+        rome.producing = producing.map(str::to_string);
+        state.cities.push(rome);
+        state.rivals.push(StateRival {
+            player: 3,
+            civ: "CIVILIZATION_SCOTLAND".to_string(),
+            cities: vec![city(3, "Stirling", 10, 10)],
+            ..StateRival::default()
+        });
+        rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game
+    };
+    let offered = |work: Option<f64>| {
+        Some(StateMenuItem {
+            t: "BUILDING_PYRAMIDS".to_string(),
+            c: 220.0,
+            p: 3.0,
+            pr: work,
+            ..StateMenuItem::default()
+        })
+    };
+    // Ours in production, or paused with work in it: the race is open.
+    assert!(!board(offered(Some(0.0)), Some("BUILDING_PYRAMIDS")).wonder_built("pyramids"));
+    assert!(!board(offered(Some(190.0)), Some("UNIT_WARRIOR")).wonder_built("pyramids"));
+    // No work of ours in it, or withdrawn from the menu: read as before.
+    assert!(board(offered(Some(0.0)), None).wonder_built("pyramids"));
+    assert!(board(offered(None), None).wonder_built("pyramids"));
+    assert!(board(None, Some("BUILDING_PYRAMIDS")).wonder_built("pyramids"));
+}
+
 #[test]
 fn a_wonder_under_construction_takes_no_improvement() {
     let board = |wonder: Option<&str>| {
