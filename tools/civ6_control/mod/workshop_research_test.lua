@@ -689,6 +689,51 @@ assert(not scoreT.has[ID.ASTROLOGY] and not scoreT.has[ID.MACHINERY]
 assert(scoreSpent == 19595 + COST[ID.BRONZE_WORKING] + COST[ID.THE_WHEEL],
     "score GS cost expected 19755 (19595 closure + seeded Bronze/Wheel), got " .. scoreSpent)
 
+-- 2g. The mixed lineup, dealt one lane a seat: every rival takes the way to the
+-- first launch, with the Research Lab on it, but the one that lives by war.
+local scholar = closure({ID.ASTROLOGY, ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY})
+local function mixed(now, has, options)
+    local got = {}
+    options = options or {}
+    for seat = 1, 5 do
+        options.mode, options.seat = options.mode or "mixed", seat
+        local t = turnGS(now, has, options)
+        got[NAME[t.now]] = (got[NAME[t.now]] or 0) + 1
+    end
+    return got
+end
+local onPath = closure({ID.ROCKETRY})
+for lineup, least in pairs({mixed = 4, strong = 4, split = 1}) do -- half of a split table is Firaxis' own
+    local on = 0
+    for name, count in pairs(mixed(ID.PRINTING, scholar, {mode = lineup})) do
+        if onPath[ID[name]] then on = on + count end
+    end
+    assert(on >= least, lineup .. ": " .. on .. " rivals on the way to Rocketry")
+end
+-- That one keeps the game's own choice.
+local learned = mixed(ID.PRINTING, closure({ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY, ID.CHEMISTRY}))
+assert(learned.PRINTING == 1, "one rival lives by war")
+-- Without a Science Victory each lane keeps its own list.
+local alone = mixed(ID.TELECOMMUNICATIONS, scholar, {off = "VICTORY_TECHNOLOGY"})
+assert(alone.PRINTING and alone.PRINTING >= 1, "the cultural rival still wants Printing")
+assert(not alone.TELECOMMUNICATIONS, "and the one that lives by war its guns")
+-- The Prophet race comes first for a religious rival.
+local early = mixed(ID.POTTERY, {})
+assert(early.ASTROLOGY == 1 and early.POTTERY == 4, "Astrology for the one that founds a religion")
+-- Past Rocketry a rival that is about to win another way follows its own lane.
+local voter = 0
+for seat = 1, 5 do
+    local t, h = turnGS(ID.PRINTING, scholar, {mode = "mixed", seat = seat})
+    for i in pairs(onPath) do t.has[i] = true end
+    h.players[seat].stats.GetDiplomaticVictoryPoints = constant(14)
+    t.now, h.turn = ID.PRINTING, h.turn + 1
+    h:start(seat)
+    if t.now == ID.ELECTRICITY then voter = voter + 1
+    else assert(t.now == ID.PRINTING or closure({ID.SATELLITES})[t.now] or closure({ID.ADVANCED_FLIGHT})[t.now]
+        or closure({ID.STEALTH_TECHNOLOGY})[t.now], "seat " .. seat .. " on " .. NAME[t.now]) end
+end
+assert(voter == 1, "one seat finishes its diplomatic victory, not " .. voter)
+
 -- =========================================================================
 -- Part 3: Safety, tie-breaking, Base/XP1 ruleset & missing-API resilience
 -- =========================================================================
