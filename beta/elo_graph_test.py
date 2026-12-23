@@ -30,7 +30,8 @@ DAYS = [f"2026-12-{day:02d}T00:00:00Z" for day in range(10, 17)]
 def reading(agents: dict, levels: dict, met: dict) -> dict:
     """One side of the graph: each agent's and level's newest rating and its
     margin, an agent's holding from its one fit, a level's a point a day; and
-    the agents' ratings in Civilization VI."""
+    the table's figures in Civilization VI, each agent's with how well its
+    distance to Deity is known, and Deity's (`met`)."""
     return {
         "agents": [{"id": key, "name": name, "tilt": "", "series": [[DAYS[0], elo - 50, 90, ""], [DAYS[3], elo, margin, ""]]}
                    for key, (name, elo, margin) in agents.items()],
@@ -39,25 +40,40 @@ def reading(agents: dict, levels: dict, met: dict) -> dict:
             "to": "2026-12-16T12:00:00Z", "days": 30, "games": 90, "all_games": 90, "rivals": 5,
             "levels": [{"level": level, "name": name, "now": {"elo": elo, "margin": margin, "bound": bound, "games": 30, "wins": 5},
                         "series": [[day, elo, margin, bound, 9] for day in DAYS]} for level, (name, elo, margin, bound) in levels.items()],
-            "agents": [{"id": key, "name": key, "tilt": "", "now": {"elo": elo, "margin": margin, "bound": bound, "games": 9, "wins": 3}, "levels": []}
-                       for key, (elo, margin, bound) in met.items()],
         },
+        "met": met,
     }
 
 
 OURS = {"moonshot": ("MoonshotMaven", 1500.0, 80), "holy": ("HolyRoller", 1900.4, 110)}
 THEIRS = {8: ("Deity", 1799.6, 170, ""), 4: ("Prince", 500.0, 380, "upper")}
 SIDES = {
-    # A gap inside the margin, one outside it, an agent never met, and a
-    # hardest level that is only a bound: nothing to be above.
-    ("6p", "off"): (reading(OURS, THEIRS, {"holy": (1761.7, 196, ""), "moonshot": (1900.0, 90, "")}),
-                    "HolyRoller, our best by self-play, is 38 below Lv 8 Deity in Civilization VI itself. Its margin there is ±196, so either could be the stronger."),
-    ("6p", "on"): (reading(OURS, THEIRS, {"holy": (2150.0, 196, "")}),
-                   "HolyRoller, our best by self-play, is 350 above Lv 8 Deity in Civilization VI itself. That is clear of its ±196 margin."),
-    ("4p", "off"): (reading(OURS, THEIRS, {"holy": (1200.0, 400, "upper")}),
-                    "HolyRoller, our best by self-play, has too few games in Civilization VI to be set against Lv 8 Deity."),
+    # A gap inside its margin and one outside it. The table is the one place
+    # they are read from, whichever board's self-play is drawn: on the
+    # four-player board a hardest level that is only a bound has nothing said.
+    ("6p", "off"): (reading(OURS, THEIRS, {"holy": (1970.2, 61, ""), "deity": (1983.4, "")}),
+                    "HolyRoller, our best by self-play, is 13 below Lv 8 Deity in Civilization VI itself. The gap is known to ±61, so either could be the stronger."),
+    ("6p", "on"): (reading(OURS, THEIRS, {"holy": (1822.0, 70, ""), "deity": (1674.0, "")}),
+                   "HolyRoller, our best by self-play, is 148 above Lv 8 Deity in Civilization VI itself. That is clear of its ±70 margin."),
+    ("4p", "off"): (reading(OURS, THEIRS, {}),
+                    "HolyRoller, our best by self-play, is 13 below Lv 8 Deity in Civilization VI itself. The gap is known to ±61, so either could be the stronger."),
     ("4p", "on"): (reading(OURS, {8: ("Deity", 2400.0, 400, "lower"), 4: THEIRS[4]}, {}), None),
 }
+
+
+def table(sides: dict) -> dict:
+    """The one Elo table's record, as far as the graph reads it."""
+    met = {"continents6": sides["6p", "on"]["met"], "continents6_no_diplo": sides["6p", "off"]["met"]}
+    figure = lambda elo, bound: {"elo": elo, "margin": 220, "bound": bound, "games": 90, "wins": 30}  # noqa: E731
+    return {
+        "days": 30,
+        "columns": [{"key": key, "hardest": {"level": 8, "margins": {"holy": m["holy"][1]}} if "holy" in m else None} for key, m in met.items()],
+        "rows": [{"kind": "agent", "id": "holy", "cheat": 2, "name": "HolyRoller", "note": "", "elo": {key: figure(2500.0, "") for key in met}, "self": {}},
+                 {"kind": "agent", "id": "holy", "cheat": 0, "name": "HolyRoller", "note": "",
+                  "elo": {key: figure(m["holy"][0], m["holy"][2]) if "holy" in m else None for key, m in met.items()}, "self": {}},
+                 {"kind": "level", "level": 8, "cheat": 4, "name": "Firaxis AI", "note": "Lv 8 Deity",
+                  "elo": {key: figure(*m["deity"]) if "deity" in m else None for key, m in met.items()}, "self": {}}],
+    }
 
 
 class Graph(unittest.TestCase):
@@ -69,7 +85,7 @@ class Graph(unittest.TestCase):
         """The page with these four sides on its graph: its address."""
         stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-elo-graph-"))
         self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
-        record = {**view["4p", "on"], "people": [], "simulator": [], "strategies": None, "control": {}, "unlisted": [],
+        record = {**view["4p", "on"], "scoreboard": table(view), "people": [], "simulator": [], "strategies": None, "control": {}, "unlisted": [],
                   "off": {**view["4p", "off"], "people": [], "simulator": [], "strategies": None},
                   "setups": {"continents6": {**view["6p", "on"], "strategies": None}, "continents6_no_diplo": {**view["6p", "off"], "strategies": None}}}
         page = stage / "index.html"
@@ -92,12 +108,20 @@ class Graph(unittest.TestCase):
                                   "Compare solid with solid, dashed with dashed; the table above has a scale of its own, Lv 4 Prince at 1000.", (board, side))
             self.assertEqual((shown, line), (said is not None, said or ""), (board, side))
 
+    def test_a_gap_the_table_cannot_give_is_not_made_up(self):
+        # Never met there, or met and always beaten: the table has no figure,
+        # or a bound, and a gap from either would be a number about nothing.
+        few = "HolyRoller, our best by self-play, has too few games in Civilization VI to be set against Lv 8 Deity."
+        for met in ({"deity": (1983.4, "")}, {"holy": (1200.0, 300, "upper"), "deity": (1983.4, "")}, {"holy": (1970.2, 61, ""), "deity": (2400.0, "lower")}):
+            opened(self.dev, self.written({**{side: data for side, (data, _) in SIDES.items()}, ("6p", "off"): reading(OURS, THEIRS, met)}), 1280)
+            self.assertEqual(self.picked("6p", "off", 'document.getElementById("elo-over-time-say").textContent'), few, met)
+
     def test_a_rating_that_is_a_floor_is_said_and_drawn_as_one(self):
         """On 2026-12-23 Prince won no table of the six-player runs, so every
         agent's rating there became "at least". The graph drew HolyRoller's
         1903 falling to 1844, a floor, and said it stood "45 above" Deity."""
         def floored(holy: float) -> dict:
-            side = reading({**OURS, "holy": ("HolyRoller", holy, 35)}, THEIRS, {"holy": (1761.7, 196, "")})
+            side = reading({**OURS, "holy": ("HolyRoller", holy, 35)}, THEIRS, {"holy": (1970.2, 61, ""), "deity": (1983.4, "")})
             for agent in side["agents"]:
                 agent["series"][-1][3] = "lower"
             return side
@@ -112,7 +136,7 @@ class Graph(unittest.TestCase):
                 // The newest fit's level has room of its own before the edge.
                 [...svg.querySelectorAll(".elo-line:not(.is-level)")].map((line) => { const [, from, to] = line.getAttribute("d").match(/H([\\d.]+)V[\\d.]+H([\\d.]+)$/);
                     return Math.round(to - from); })]; })()"""
-        met = "HolyRoller, our best by self-play, is 38 below Lv 8 Deity in Civilization VI itself."
+        met = "HolyRoller, our best by self-play, is 13 below Lv 8 Deity in Civilization VI itself."
         most = "↓ Lv 4 Prince is a ceiling (“at most”): no win over us."
         why = "↑ The solid lines are floors (“at least”) since Dec 13: the simulator’s Lv 4 Prince, which sets the scale, won no table. " + most
         said, floor, arrows, room = self.picked("6p", "off", read)

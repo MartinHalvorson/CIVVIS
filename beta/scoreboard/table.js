@@ -86,12 +86,12 @@
     const NONE = "(none)";
     const CHEAT_STEPS = {
       0: "Plays under base Prince rules with no AI-only bonuses.",
-      1: "King (1 step): +8% Science/Culture/Faith, +20% Production/Gold, +1 Combat Strength, +10% unit XP, 1 free era boost, +1 Warrior, +1 Builder.",
-      2: "Emperor (2 steps): +16% Science/Culture/Faith, +40% Production/Gold, +2 Combat Strength, +20% unit XP, 2 free era boosts, +2 Warriors, +1 Builder, +1 Settler.",
-      3: "Immortal (3 steps): +24% Science/Culture/Faith, +60% Production/Gold, +3 Combat Strength, +30% unit XP, 3 free era boosts, +3 Warriors, +2 Builders, +1 Settler.",
-      4: "Deity (4 steps): +32% Science/Culture/Faith, +80% Production/Gold, +4 Combat Strength, +40% unit XP, 4 free era boosts, +4 Warriors, +2 Builders, +2 Settlers.",
-      5: "Lv 9 (5 steps): +40% Science/Culture/Faith, +100% Production/Gold, +5 Combat Strength, +50% unit XP, 5 free era boosts, +5 Warriors, +3 Builders, +2 Settlers.",
-      6: "Lv 10 (6 steps): +48% Science/Culture/Faith, +120% Production/Gold, +6 Combat Strength, +60% unit XP, 6 free era boosts, +6 Warriors, +3 Builders, +3 Settlers.",
+      1: "King (1 step): +8% Science/Culture/Faith, +20% Production/Gold, +1 Combat Strength, +10% unit XP, +1 Warrior, +1 Builder.",
+      2: "Emperor (2 steps): +16% Science/Culture/Faith, +40% Production/Gold, +2 Combat Strength, +20% unit XP, +2 Warriors, +1 Builder, +1 Settler.",
+      3: "Immortal (3 steps): +24% Science/Culture/Faith, +60% Production/Gold, +3 Combat Strength, +30% unit XP, +3 Warriors, +2 Builders, +1 Settler.",
+      4: "Deity (4 steps): +32% Science/Culture/Faith, +80% Production/Gold, +4 Combat Strength, +40% unit XP, +4 Warriors, +2 Builders, +2 Settlers.",
+      5: "Lv 9 (5 steps): +40% Science/Culture/Faith, +100% Production/Gold, +5 Combat Strength, +50% unit XP, +5 Warriors, +3 Builders, +2 Settlers.",
+      6: "Lv 10 (6 steps): +48% Science/Culture/Faith, +120% Production/Gold, +6 Combat Strength, +60% unit XP, +6 Warriors, +3 Builders, +3 Settlers.",
     };
     const cheatSaid = (r) => "Scale of Cheating " + r.cheat + (r.cheat > 0 ? " (" + stars(r.cheat) + ")" : " (none)")
       + "\n" + (r.cheat_note || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince."));
@@ -177,7 +177,8 @@
         + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
           .map((c) => " " + nameOf(c.key) + " is read from the nearest kind played: " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
-      : "Rated from " + count(total) + " games in Civilization VI over the last " + days + " days, against the Firaxis AI" + (modded ? " and AI mods." : "."));
+      : "Rated from " + count(total) + " games in Civilization VI over the last " + days + " days, against the Firaxis AI" + (modded ? " and AI mods." : ".")
+        + " Each level’s games help place its neighbors too.");
     // Which strategy leads the column it is ranked by, and which others the
     // games cannot tell from it. Every ± on the table is measured from
     // Prince; how far two strategies stand apart is known better than that,

@@ -404,6 +404,7 @@ pub enum MapScript {
     MirrorContinents,
     Tetrahedron,
     MobiusStrip,
+    Portals,
     Battlefield,
     TacticsPlanet,
     TacticsOcean,
@@ -456,6 +457,7 @@ impl MapScript {
             Self::MirrorContinents => "mirror_continents",
             Self::Tetrahedron => "tetrahedron",
             Self::MobiusStrip => "mobius_strip",
+            Self::Portals => "portals",
             Self::Battlefield => "battlefield",
             Self::TacticsPlanet => "tactics_planet",
             Self::TacticsOcean => "tactics_ocean",
@@ -639,7 +641,7 @@ impl MapScript {
     /// named for: its four faces are one board, carried onto each other by
     /// the solid's own symmetries, and no other shape has those to offer
     /// (`mapgen::mirror_world::faces`). The Möbius Strip world is the strip
-    /// it is named for. Every other world type can be laid out on any shape.
+    /// it is named for. Portals joins separate flat boards at their rims.
     pub const fn fixed_topology(self) -> Option<MapTopology> {
         match self {
             Self::DuelPangaea
@@ -648,6 +650,7 @@ impl MapScript {
             | Self::MirrorContinents => Some(MapTopology::Planet),
             Self::Tetrahedron => Some(MapTopology::Tetrahedron),
             Self::MobiusStrip => Some(MapTopology::Mobius),
+            Self::Portals => Some(MapTopology::Flat),
             _ => None,
         }
     }
@@ -685,6 +688,7 @@ impl MapScript {
                 | Self::MirrorContinents
                 | Self::Tetrahedron
                 | Self::MobiusStrip
+                | Self::Portals
         )
     }
 
@@ -724,7 +728,7 @@ impl MapScript {
             | Self::MirrorPlanet
             | Self::MirrorTennisBall
             | Self::MirrorContinents => MapMenuGroup::Comp,
-            Self::Tetrahedron | Self::MobiusStrip => MapMenuGroup::Geometric,
+            Self::Tetrahedron | Self::MobiusStrip | Self::Portals => MapMenuGroup::Geometric,
             _ => MapMenuGroup::Expanded,
         }
     }
@@ -808,6 +812,7 @@ impl MapScript {
             Self::Tetrahedron => 86,
             // Small Continents' ground, laid along the strip.
             Self::MobiusStrip => 38,
+            Self::Portals => 95,
             // Ground everywhere except the one-column seam that seals the
             // cylinder's east-west wrap into a bounded arena, plus a pond or
             // two so rivers have somewhere to reach the sea.
@@ -1157,7 +1162,7 @@ impl Serialize for MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 24] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 25] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1277,6 +1282,12 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 24] = [
         name: "Möbius Strip",
         description: "A world with one side and one edge: small continents and islands on a sheet whose east side joins its west side with a half twist. Sail east off the map and you arrive in the west upside down, with everything that was north of you south. Its climates are scattered, not banded.",
         script: MapScript::MobiusStrip,
+    },
+    MapScriptSpec {
+        id: "portals",
+        name: "Portals",
+        description: "Each civilization starts at the center of an identical land and lake zone. Cross a numbered gate on the rim to step directly into that zone. Every pair of zones shares a two-way gate.",
+        script: MapScript::Portals,
     },
     // The Tactics maps are named for what fills them, because the lobby asks
     // for the world type first and the map second: a flat world offers Land,

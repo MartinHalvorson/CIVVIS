@@ -441,10 +441,10 @@ MOD_CHEAT_LEVELS: dict[str, dict[int, int]] = {
 #: cheat-star hover explanations (`docs/CHEAT_SCALE.md`).
 _FIRAXIS_RUNG_HINTS: dict[int, str] = {
     4: "Prince (0): no Firaxis AI bonuses",
-    5: "King (1): +8% Sci/Cul/Faith, +20% Prod/Gold, +10% XP, 1 era boost, +1 Warrior, +1 Builder",
-    6: "Emperor (2): +16% Sci/Cul/Faith, +40% Prod/Gold, +1 CS, +20% XP, 2 era boosts, +2 Warriors, +1 Builder, +1 Settler",
-    7: "Immortal (3): +24% Sci/Cul/Faith, +60% Prod/Gold, +2 CS, +30% XP, 3 era boosts, +3 Warriors, +2 Builders, +1 Settler",
-    8: "Deity (4): +32% Sci/Cul/Faith, +80% Prod/Gold, +4 CS, +40% XP, 4 era boosts, +4 Warriors, +2 Builders, +2 Settlers",
+    5: "King (1): +8% Sci/Cul/Faith, +20% Prod/Gold, +1 CS, +10% XP, +1 Warrior, +1 Builder",
+    6: "Emperor (2): +16% Sci/Cul/Faith, +40% Prod/Gold, +2 CS, +20% XP, +2 Warriors, +1 Builder, +1 Settler",
+    7: "Immortal (3): +24% Sci/Cul/Faith, +60% Prod/Gold, +3 CS, +30% XP, +3 Warriors, +2 Builders, +1 Settler",
+    8: "Deity (4): +32% Sci/Cul/Faith, +80% Prod/Gold, +4 CS, +40% XP, +4 Warriors, +2 Builders, +2 Settlers",
 }
 #: Hover explanations for every rated AI mod on the Scale of Cheating: any rules
 #: changes that alter AI performance beyond the base rules everyone plays by.
@@ -974,9 +974,47 @@ def table_of(game: dict) -> tuple[list[tuple[tuple, int]], tuple]:
     return [(us, 1), (them, int(game.get("rivals") or RIVALS))], us if game["won"] else them
 
 
+#: What the leaderboard's fit takes for granted of two players before it reads
+#: a game, as standard deviations in Elo (`kin`). `side` and `step` are left
+#: wide, so the games alone say how far our strategies stand from the AIs and
+#: how much a level is worth. The other four say how alike near relations are,
+#: and were set on the games to 2026-12-22, wider than the likeliest values
+#: (120, 350, 40, 100), so that the margins err to the wide side
+#: (docs/ELO.md, "Levels climb in steps").
+KIN = {
+    "side": 1000.0,   # the AIs all together, and our strategies all together
+    "step": 500.0,    # one level of the AI's bonuses, the same for every level
+    "walk": 200.0,    # how far a single step may differ from the common one
+    "mod": 500.0,     # a mod from Civilization VI's own AI at the same levels
+    "own": 100.0,     # a mod at one level, from the steps of the ladder
+    "agent": 130.0,   # one strategy from the others
+}
+
+
+def kin(p_: tuple, q_: tuple) -> float:
+    """How much two players' ratings go together before any game is read: the
+    covariance of a ladder. An AI at a level (`level`, or a `mod` there) is
+    Prince and a step for each level over it, the steps alike and not the
+    same; a mod is that ladder moved by one amount of its own, and a little
+    more at each level; a strategy is one of a group, and with AI bonuses
+    (`cheat`) climbs the same steps."""
+    steps = lambda player: player[2] if player[0] == "agent" else player[-1] - BASELINE_LEVEL  # noqa: E731
+    a, b = steps(p_), steps(q_)
+    ours, theirs = p_[0] == "agent", q_[0] == "agent"
+    shared = KIN["step"] ** 2 * a * b + KIN["walk"] ** 2 * min(a, b)
+    if ours == theirs:
+        shared += KIN["side"] ** 2
+    if p_[:2] == q_[:2] and p_[0] != "level":
+        shared += KIN["agent" if ours else "mod"] ** 2
+    if p_ == q_ and p_[0] == "mod":
+        shared += KIN["own"] ** 2
+    return shared
+
+
 def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tuple,
                held: dict[tuple, float] | None = None,
-               apart: dict[tuple, float] | None = None) -> tuple[dict, list] | None:
+               apart: dict[tuple, float] | None = None,
+               alike=None) -> tuple[dict, list] | None:
     """Every player whose tables lead to `anchor`'s, rated together with
     `anchor` placed at `BASELINE`: each player's `(elo, 95% margin)`, and the
     tables the fit read. `None` when no table seats `anchor`. A table is its
@@ -998,6 +1036,12 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
     alone, taking held figures as exact). Whatever a table carries after its
     winner (`fit_verified`'s mark of a standing's later choices) is kept on
     the tables it returns.
+
+    `alike`, when given and nobody is held, takes the place of the imaginary
+    pair: `alike(p, q)` is how much two players' ratings go together before a
+    game is read (`kin`), so that what the games say of one says something of
+    its near relations. The pair knows none: it draws every player, Deity as
+    well as Prince, toward 1000, and leaves each to its own games.
 
     `apart`, when given and nobody is held, is filled with the standard error
     of the gap between each two players, `(p, q)`. It is not to be had from
@@ -1035,6 +1079,7 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
     if not symmetric:
         elo[anchor] = BASELINE
     curve: list[list[float]] = []
+    prior = [[float(alike(p, q)) for q in free] for p in free] if symmetric and alike else None
     for _ in range(100):
         slope = [0.0] * len(free)
         curve = [[0.0] * len(free) for _ in free]
@@ -1049,33 +1094,39 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
                 for j, (q_, _) in enumerate(groups):
                     if q_ in at:
                         curve[at[p_]][at[q_]] += ((share[i] if i == j else 0.0) - share[i] * share[j]) * LN * LN
-        for p_ in free:
-            q = 1 / (1 + strength(BASELINE - elo[p_]))
-            slope[at[p_]] += (1 - 2 * q) * LN
-            curve[at[p_]][at[p_]] += 2 * q * (1 - q) * LN * LN
-        step = solved(curve, slope)
+        if prior:
+            # Newton on the games and the prior together, in the form that
+            # never inverts the prior: (1 + KH) x = K(Hx + g).
+            now = [elo[p_] - BASELINE for p_ in free]
+            pull = [slope[i] + sum(h * x for h, x in zip(row, now)) for i, row in enumerate(curve)]
+            curve = [[(1.0 if i == j else 0.0) + sum(k * h[j] for k, h in zip(row, curve)) for j in range(len(free))]
+                     for i, row in enumerate(prior)]
+            step = [x - y for x, y in zip(solved(curve, [sum(k * g for k, g in zip(row, pull)) for row in prior]), now)]
+            largest = max((abs(s) for s in step), default=0)
+            step = [s * min(1.0, 400.0 / largest) if largest else s for s in step]
+        else:
+            for p_ in free:
+                q = 1 / (1 + strength(BASELINE - elo[p_]))
+                slope[at[p_]] += (1 - 2 * q) * LN
+                curve[at[p_]][at[p_]] += 2 * q * (1 - q) * LN * LN
+            step = solved(curve, slope)
         for p_ in free:
             elo[p_] += max(-400.0, min(400.0, step[at[p_]]))
         if max((abs(s) for s in step), default=0) < 1e-6:
             break
     if symmetric:
-        a_idx = at[anchor]
+        # How the ratings' errors go together: the inverse of the curvature,
+        # which with a prior is (1 + KH)^-1 K. A margin is of the distance to
+        # `anchor`, whose own error is in it.
+        spread = [solved(curve, [row[j] for row in prior] if prior else [1.0 if i == j else 0.0 for i in range(len(free))])
+                  for j in range(len(free))]
+        gap = lambda p_, q_: math.sqrt(max(  # noqa: E731
+            spread[at[p_]][at[p_]] + spread[at[q_]][at[q_]] - 2.0 * spread[at[p_]][at[q_]], 0.0))
         shift = BASELINE - elo[anchor]
-        inv_anchor = solved(curve, [1.0 if i == a_idx else 0.0 for i in range(len(free))])
-        ratings = {}
-        for p_ in free:
-            if p_ == anchor:
-                ratings[anchor] = (BASELINE, 0.0)
-                continue
-            p_idx = at[p_]
-            inv_p = solved(curve, [1.0 if i == p_idx else 0.0 for i in range(len(free))])
-            var_diff = inv_p[p_idx] + inv_anchor[a_idx] - 2.0 * inv_p[a_idx]
-            ratings[p_] = (elo[p_] + shift, MARGIN_Z * math.sqrt(max(var_diff, 0.0)))
+        ratings = {p_: (elo[p_] + shift, MARGIN_Z * gap(p_, anchor)) for p_ in free}
+        ratings[anchor] = (BASELINE, 0.0)
         if apart is not None:
-            spread = [solved(curve, [1.0 if i == j else 0.0 for i in range(len(free))]) for j in range(len(free))]
-            for p_, i in at.items():
-                for q_, j in at.items():
-                    apart[p_, q_] = math.sqrt(max(spread[i][i] + spread[j][j] - 2.0 * spread[i][j], 0.0))
+            apart.update({(p_, q_): gap(p_, q_) for p_ in free for q_ in free})
     else:
         spread = [solved(curve, [1.0 if i == j else 0.0 for i in range(len(free))])[j] for j in range(len(free))]
         ratings = {p_: (elo[p_], MARGIN_Z * math.sqrt(max(spread[at[p_]], 0.0))) for p_ in free}
@@ -1098,6 +1149,17 @@ def leading(ratings: dict[tuple, tuple[float, float]], apart: dict[tuple, float]
     return {"id": ours[0][1], "gaps": {p_[1]: round(wide * apart[ours[0], p_]) for p_ in ours[1:]}}
 
 
+def against_the_hardest(ratings: dict[tuple, tuple[float, float]], apart: dict[tuple, float]) -> dict | None:
+    """How well each strategy's distance to the hardest Firaxis level rated
+    is known: `{"level", "margins": {id: Elo}}`, 95% margins, or `None` with
+    no strategy rated beside one. Both are measured from Prince and share
+    most of their error, so this is far narrower than either's own margin."""
+    level = max((p_[1] for p_ in ratings if p_[0] == "level"), default=BASELINE_LEVEL)
+    margins = {p_[1]: round(MARGIN_Z * apart[p_, ("level", level)]) for p_ in ratings
+               if p_[0] == "agent" and p_[1] in TESTABLE and not p_[2] and (p_, ("level", level)) in apart}
+    return {"level": level, "margins": margins} if margins and level != BASELINE_LEVEL else None
+
+
 def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> dict | None:
     """Every player rated together from their games in Civilization VI
     alone, Lv 4 Prince held at `BASELINE`: `None` when no game in `games`
@@ -1105,9 +1167,8 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
     (`twin`) against `rivals` AIs at `level`, won or not, and where the game
     says so, a person or a centaur (a person with an agent closing the game
     out) in our seat, an agent given AI bonuses (`cheat`), the AIs on a mod (`mod`), or
-    a table of several of ours (`seats`). Every player but Prince has the
-    imaginary pair, one game won and one lost against a player at the
-    baseline. A player whose games never lead to Prince's is left out: the
+    a table of several of ours (`seats`). Before a game is read, near
+    relations are taken to be near in strength and nothing else is (`kin`). A player whose games never lead to Prince's is left out: the
     games say nothing of where it stands from Prince. A table with a person
     at it (`PEOPLE`) rates the person alone: the others are rated from the
     rest, and the person placed against their figures (see the comment
@@ -1123,13 +1184,14 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
     each with its `cheat`), the AI on each mod at each level (`mods`), the
     people (`people`) and the centaurs (`centaurs`: a person, the Online turn
     they handed over at and the agent that closed out), each strongest first;
-    how many tables the fit read (`tables`); and which strategy leads, and how
-    far ahead of each other one it has to be (`lead`, `leading`)."""
+    how many tables the fit read (`tables`); which strategy leads, and how
+    far ahead of each other one it has to be (`lead`, `leading`); and how well
+    each one's distance to the hardest level is known (`hardest`)."""
     anchor = ("level", BASELINE_LEVEL)
     marked = [(*table_of(g), bool(g.get("stage"))) for g in games]
     people = lambda groups: any(p_[0] in PEOPLE for p_, _ in groups)  # noqa: E731
     apart: dict[tuple, float] = {}
-    fitted = fit_tables([table for table in marked if not people(table[0])], anchor, apart=apart)
+    fitted = fit_tables([table for table in marked if not people(table[0])], anchor, apart=apart, alike=kin)
     ratings, read = fitted if fitted is not None else ({anchor: (BASELINE, 0.0)}, [])
     # A standing's later choices (`official_games`) are in the fit and in
     # nobody's games or wins: its first table is the game.
@@ -1264,6 +1326,7 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
                                for p_ in of("centaur")], "person", "turn", "id"),
         "tables": len([only for _, _, only in shown if only != []]),
         "lead": leading(ratings, apart),
+        "hardest": against_the_hardest(ratings, apart),
     }
 
 
@@ -1669,7 +1732,7 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
         played = (setups or {}).get(near) or {} if near else {}
         tables = played.get("strategies") or {}
         columns.append({"key": key, "games": fit.get("games") or 0, "rated": fit.get("rated") or 0,
-                        "days": fit.get("days") or VERIFIED_DAYS, "to": fit.get("to"), "lead": fit.get("lead"),
+                        "days": fit.get("days") or VERIFIED_DAYS, "to": fit.get("to"), "lead": fit.get("lead"), "hardest": fit.get("hardest"),
                         "self": {"fit": near, "tables": tables.get("tables") or 0, "players": tables.get("players"),
                                  "turns": tables.get("turns")} if near else None})
         for agent in tables.get("rows") or []:
@@ -1847,23 +1910,6 @@ def record(source: pathlib.Path) -> dict | None:
     return out
 
 
-def _slim_levels_view(view: dict | None) -> dict | None:
-    if not isinstance(view, dict):
-        return view
-    fx = view.get("firaxis")
-    slim_fx = None
-    if isinstance(fx, dict):
-        slim_fx = {
-            "days": fx.get("days"),
-            "levels": [
-                {"level": lv.get("level"), "name": lv.get("name"), "now": lv.get("now")}
-                for lv in (fx.get("levels") or [])
-                if isinstance(lv, dict)
-            ],
-        }
-    return {"firaxis": slim_fx, "simulator": view.get("simulator")}
-
-
 #: What the graph on ELO Rankings reads of a fit.
 GRAPHED = ("agents", "afresh", "firaxis", "fits")
 #: The six-player fits it draws, beside the four-player record and its `off`.
@@ -1875,7 +1921,7 @@ def _graphed(view: dict | None) -> dict | None:
         return view
     out = {k: view[k] for k in GRAPHED if k in view}
     if isinstance(out.get("firaxis"), dict):
-        out["firaxis"] = {k: v for k, v in out["firaxis"].items() if k != "twins"}
+        out["firaxis"] = {k: v for k, v in out["firaxis"].items() if k not in ("twins", "agents")}
     return out
 
 
@@ -1883,17 +1929,11 @@ def for_page(data: dict | None, page: str) -> dict | None:
     """Trim the Elo record to the fields `page` actually reads.
 
     A page with the one Elo table (`beta/scoreboard/`) reads `scoreboard`,
-    and ELO Rankings its graph's fits as well (`#elo-over-time`); Unreviewed
-    Gen AI Charts (`#elo-levels`) only renders the benchmark vs simulator
-    difficulty table. Unknown templates receive `data` whole.
+    and ELO Rankings its graph's fits as well (`#elo-over-time`). Unknown
+    templates receive `data` whole.
     """
     if not isinstance(data, dict):
         return data
-    if 'id="elo-levels"' in page:
-        return {
-            **_slim_levels_view(data),
-            "off": _slim_levels_view(data.get("off")),
-        }
     out = {}
     if any(line in page for line in TABLE_PARTS) or 'class="fair-elo"' in page:
         out["scoreboard"] = data.get("scoreboard")

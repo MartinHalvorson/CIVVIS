@@ -435,10 +435,12 @@ class Verified(unittest.TestCase):
         self.assertTrue(math.isfinite(alone["holy"]["elo"]))
         self.assertGreater(alone["holy"]["elo"], 1000.0)
 
-    def test_symmetric_prior_rates_identical_zero_win_anchor_and_mod_equally(self):
-        # When both Lv 4 Prince and a Lv 4 mod go 0-20 against our agent, the
-        # symmetric prior must treat them identically instead of inflating
-        # Prince above the mod (and above a Lv 5 King that actually won games).
+    def test_a_mod_and_prince_that_never_won_are_not_told_apart(self):
+        # Both go 0-20 against our agent. Until #8484 Prince, with no prior of
+        # its own, came out 350 to 500 above such a mod, and above a King that
+        # had won games. King's wins now say something of Prince, a step below
+        # it, and less of the mod: a little lower, "at most", and with Prince
+        # well inside its margin.
         games = (
             self.games("holy", 4, 20, 20)
             + [{**g, "mod": "real-strategy"} for g in self.games("holy", 4, 20, 20)]
@@ -447,9 +449,57 @@ class Verified(unittest.TestCase):
         fitted = elo_page.fit_verified(games)
         levels = {l["level"]: l for l in fitted["levels"]}
         mod = fitted["mods"][0]
-        self.assertEqual(levels[4]["elo"], 1000.0)
-        self.assertAlmostEqual(mod["elo"], 1000.0, delta=0.5)
+        self.assertEqual((levels[4]["elo"], mod["bound"]), (1000.0, "upper"))
+        self.assertLess(abs(mod["elo"] - 1000.0), mod["margin"] / 2)
         self.assertGreater(levels[5]["elo"], levels[4]["elo"] + 200)
+
+    def test_near_relations_are_taken_to_be_near_and_nothing_else_is(self):
+        kin, level, agent = elo_page.kin, lambda n: ("level", n), lambda name, cheat=0: ("agent", name, cheat)
+        mod = lambda name, n: ("mod", name, n)  # noqa: E731
+        apart = lambda p, q: kin(p, p) + kin(q, q) - 2 * kin(p, q)  # noqa: E731
+        everyone = [level(n) for n in range(4, 9)] + [mod(m, n) for m in ("rhai", "ai-plus") for n in (4, 6, 8)] \
+            + [agent(a) for a in ("holy", "jack")] + [agent("holy", 2)]
+        for p in everyone:
+            for q in everyone:
+                self.assertEqual(kin(p, q), kin(q, p), (p, q))
+                # A covariance: no two go together more than each with itself.
+                self.assertLessEqual(kin(p, q) ** 2, kin(p, p) * kin(q, q), (p, q))
+        self.assertLess(apart(level(7), level(8)), apart(level(4), level(8)))
+        self.assertLess(apart(mod("rhai", 6), mod("rhai", 8)), apart(mod("rhai", 6), mod("ai-plus", 8)))
+        self.assertLess(apart(agent("holy"), agent("jack")), apart(agent("holy"), level(4)))
+        # How far our strategies stand from the AIs is the games' to say.
+        self.assertEqual(kin(agent("holy"), level(4)), 0)
+
+    def test_the_fit_is_where_the_games_and_the_relations_balance(self):
+        """At the likeliest ratings the games pull each player exactly as hard
+        as the prior holds it: rating = K x pull. And Immortal's games say
+        something of Deity, which they did not with the imaginary pair."""
+        games = self.games("holy", 4, 19, 20) + self.games("holy", 7, 12, 20) + self.games("holy", 8, 3, 6)
+        tables = [elo_page.table_of(g) for g in games]
+        anchor, apart = ("level", 4), {}
+        ratings, read = elo_page.fit_tables(tables, anchor, apart=apart, alike=elo_page.kin)
+        elo = {p: e for p, (e, _) in ratings.items()}
+        pull = dict.fromkeys(elo, 0.0)
+        for seats, winner in tables:
+            weigh = {p: n * 10 ** (elo[p] / 400) for p, n in seats}
+            for p in weigh:
+                pull[p] += ((p == winner) - weigh[p] / sum(weigh.values())) * elo_page.LN
+        held = {p: sum(elo_page.kin(p, q) * pull[q] for q in elo) for p in elo}
+        for p in elo:
+            self.assertAlmostEqual(elo[p] - elo[anchor], held[p] - held[anchor], delta=0.05, msg=str(p))
+            self.assertAlmostEqual(ratings[p][1], elo_page.MARGIN_Z * apart[p, anchor], msg=str(p))
+        without = [table for table in tables if (("level", 7), 5) not in table[0]]
+        self.assertLess(len(without), len(tables))
+        margin = lambda read, **how: elo_page.fit_tables(read, anchor, **how)[0]["level", 8][1]  # noqa: E731
+        self.assertLess(margin(tables, alike=elo_page.kin), margin(without, alike=elo_page.kin) - 5)
+
+    def test_a_strategy_s_distance_to_the_hardest_level_has_a_margin_of_its_own(self):
+        fitted = elo_page.fit_verified(self.games("holy", 4, 19, 20) + self.games("holy", 8, 12, 24))
+        self.assertEqual(fitted["hardest"]["level"], 8)
+        agent = next(a for a in fitted["agents"] if a["id"] == "holy")
+        self.assertLess(fitted["hardest"]["margins"]["holy"], agent["margin"])
+        # Prince is what every figure is measured from: no distance to add.
+        self.assertIsNone(elo_page.fit_verified(self.games("holy", 4, 19, 20))["hardest"])
 
     def test_each_category_from_its_own_games_of_the_last_thirty_days(self):
         games = sorted(
@@ -1525,7 +1575,6 @@ class Page(unittest.TestCase):
         full["setups"] = {"continents6": {"agents": [], "strategies": {}}, "pangaea2": {"agents": []}}
         home = (BETA / "landing.html").read_text(encoding="utf-8")
         tours = (BETA / "tournaments.html").read_text(encoding="utf-8")
-        random = (BETA / "random.html").read_text(encoding="utf-8")
         self.assertEqual(elo_page.for_page(full, home), {"scoreboard": full["scoreboard"]})
         self.assertEqual(elo_page.for_page(full, tours), {"scoreboard": full["scoreboard"]})
         # ELO Rankings has the table and the graph, and the graph draws four
@@ -1537,9 +1586,6 @@ class Page(unittest.TestCase):
             self.assertEqual(sent["setups"], {"continents6": {"agents": []}})
             self.assertEqual(set(sent["off"]), {"agents", "firaxis"})
             self.assertEqual(sent["firaxis"], {key: value for key, value in full["firaxis"].items() if key != "twins"})
-        rand_trimmed = elo_page.for_page(full, random)
-        self.assertEqual(set(rand_trimmed), {"firaxis", "simulator", "off"})
-        self.assertNotIn("points", rand_trimmed["firaxis"]["levels"][0])
         self.assertIs(elo_page.for_page(full, "<html></html>"), full)
 
     def test_the_graph_is_drawn_after_the_record_is_shown(self):
