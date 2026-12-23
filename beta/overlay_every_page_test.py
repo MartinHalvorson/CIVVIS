@@ -143,7 +143,7 @@ const CITY_TEXT_SPRITE_FONT = "f", CITY_TEXT_HAND_MS = 9, CITY_TEXT_CUT_MS = 9, 
 let gpuNeedsSettledPaint = false, viewChanging = false;
 const context = () => { const g = {boxes: [], measureText: s => ({width: s.length * 7}), setTransform() {}, strokeText() {}, fillText() {}, getTransform: () => ({a: 1.25, b: 0}), drawImage(_, ...box) { g.boxes.push(box); }}; return g; };
 const document = {createElement: () => ({getContext: context})}, cx = context(), other = context();
-""" + function("app_setup.js", "drawCityStrokedText") + """
+""" + function("app_setup.js", "cityInkWaits") + function("app_setup.js", "drawCityStrokedText") + """
 for (const baseline of ["alphabetic", "middle"]) drawCityStrokedText(cx, "Rome", 200, 90, 800, 12.5, "#fff", "#000", 3.5, baseline);
 drawCityStrokedText(other, "Rome", 500, 90, 800, 12.5, "#fff", "#000", 3.5); drawCityStrokedText(cx, "", 1, 1, 800, 12, "#fff", "#000", 3);
 console.log(JSON.stringify({boxes: cx.boxes, ink: planetGpuOverlayState.ink}));""")
