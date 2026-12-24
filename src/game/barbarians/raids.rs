@@ -61,7 +61,14 @@ impl Game {
         self.barb_alerted_until.contains_key(&camp) && !self.barb_raid_stages.contains_key(&camp)
     }
 
-    fn barbarian_party(&self, camp: Pos) -> Vec<u32> {
+    /// Whether a raid attacks the city itself: the tree's `In Difficulty Range`
+    /// admits `Operation Attack City` from Immortal up, the rungs that raise
+    /// the larger party.
+    pub(crate) fn barbarians_assault_cities(&self) -> bool {
+        self.barbarian_spec().barb_force_scale > 1.0
+    }
+
+    pub(super) fn barbarian_party(&self, camp: Pos) -> Vec<u32> {
         self.barb_raider_homes
             .iter()
             .filter_map(|(unit, home)| (*home == camp).then_some(*unit))
@@ -122,6 +129,8 @@ impl Game {
     pub(in crate::game) fn advance_barbarian_raids(&mut self) {
         let camps = &self.barb_camps;
         self.barb_boldness
+            .retain(|camp, _| camps.contains_key(camp));
+        self.barb_next_recruit
             .retain(|camp, _| camps.contains_key(camp));
         self.barb_raid_stages
             .retain(|camp, _| camps.contains_key(camp));

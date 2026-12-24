@@ -12232,6 +12232,9 @@ pub struct Game {
     pub barb_raid_stages: CowMap<Pos, BarbRaidStage>,
     /// How ready each camp is to raid (`BARBARIAN_BOLDNESS_*`).
     pub barb_boldness: CowMap<Pos, i32>,
+    /// The turn each camp next raises a unit of its own accord
+    /// (`BarbarianTribes.TurnsToWarriorSpawn`).
+    pub barb_next_recruit: CowMap<Pos, u32>,
     pub routes: Vec<TradeRoute>,
     pub world_era: usize,
     /// Turn `world_era` last changed. Shipped `Eras_XP1.GameEraMinimumTurns`
@@ -12687,6 +12690,8 @@ struct GameSer {
     barb_raid_stages: Vec<(Pos, BarbRaidStage)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     barb_boldness: Vec<(Pos, i32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_next_recruit: Vec<(Pos, u32)>,
     #[serde(default)]
     routes: Vec<TradeRoute>,
     #[serde(default)]
@@ -12877,6 +12882,7 @@ impl From<GameSer> for Game {
             barb_alerted_until: s.barb_alerted_until.into_iter().collect(),
             barb_raid_stages: s.barb_raid_stages.into_iter().collect(),
             barb_boldness: s.barb_boldness.into_iter().collect(),
+            barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
             routes: s.routes,
             world_era: s.world_era,
             world_era_since: s.world_era_since,
@@ -13258,6 +13264,7 @@ impl From<Game> for GameSer {
             barb_alerted_until: g.barb_alerted_until.into_iter().collect(),
             barb_raid_stages: g.barb_raid_stages.into_iter().collect(),
             barb_boldness: g.barb_boldness.into_iter().collect(),
+            barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
             routes: g.routes,
             world_era: g.world_era,
             world_era_since: g.world_era_since,
@@ -13743,6 +13750,7 @@ impl Game {
             barb_alerted_until: CowMap::new(),
             barb_raid_stages: CowMap::new(),
             barb_boldness: CowMap::new(),
+            barb_next_recruit: CowMap::new(),
             routes: Vec::new(),
             world_era: start_era,
             world_era_since: 0,

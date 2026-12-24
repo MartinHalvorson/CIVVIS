@@ -22,8 +22,11 @@ fn raided_board() -> (Game, Pos, Pos) {
     (game, home, target)
 }
 
+/// A turn in which no Scout reports: a camp's new one is struck off its list
+/// before it can.
 fn a_turn(game: &mut Game) {
     game.turn += 1;
+    game.barb_scout_homes.clear();
     game.barbarian_phase();
 }
 

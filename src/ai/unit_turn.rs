@@ -4128,8 +4128,16 @@ impl BasicAi {
                 return self.fortify_or_stop(g, pid, uid);
             }
         }
-        if let Some(acted) = self.healing_step(g, pid, uid) {
-            return acted;
+        // A raiding party fights on: the shipped operation asks for no
+        // advantage before it attacks (`Barbarian Raid`, `StrengthAdvantage`
+        // -1) and has no step that sends a wounded raider away.
+        let raiding = self.barb
+            && self.barbarian_tactics
+            && Self::barbarian_assigned_target(g, uid).is_some();
+        if !raiding {
+            if let Some(acted) = self.healing_step(g, pid, uid) {
+                return acted;
+            }
         }
         // `healing_step` already runs `retreat_step` whenever
         // `self.precise_evacuation && !g.is_arena()` and leaves `g` and
@@ -4339,8 +4347,10 @@ impl BasicAi {
                     }
                 }
             }
-            if let Some((utility, _, action)) = best {
-                if utility > 0.0 && g.apply(pid, &action).is_ok() {
+            if let Some((utility, at, action)) = best {
+                let worth_it = utility > 0.0
+                    || (raiding && (g.barbarians_assault_cities() || g.city_at(at).is_none()));
+                if worth_it && g.apply(pid, &action).is_ok() {
                     return true;
                 }
             }

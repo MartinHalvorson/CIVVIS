@@ -12,6 +12,7 @@
 
 use super::*;
 
+mod camp_recruits;
 mod raids;
 pub use raids::BarbRaidStage;
 
@@ -762,6 +763,7 @@ impl Game {
             None => return,
         };
         self.advance_barbarian_raids();
+        self.barbarian_camps_recruit(bpid);
         self.barb_naval_camps
             .retain(|camp| self.barb_camps.contains_key(camp));
         self.barb_camp_guards.retain(|camp, guard| {
