@@ -22,9 +22,18 @@ MAJOR = re.compile(rf"!(?P<seat>{SEAT})\.{FLAG}(?:\s*&&\s*!(?P=seat)\.{FLAG})+")
 #: `p.is_minor || p.is_barbarian`, the same question asked the other way round.
 NOT_MAJOR = re.compile(rf"(?<![\w.\])!])(?P<seat>{SEAT})\.{FLAG}(?:\s*\|\|\s*(?P=seat)\.{FLAG})+")
 
-#: The definition itself, and two copies in lines an open pull request rewrites
-#: (#8346 and #8984). A file may have fewer than this, never more.
-ALLOWED = {"src/game.rs": 1, "src/ai/barbarians.rs": 1, "src/ai/advanced/contact_fleet.rs": 1}
+#: The definition itself in `src/game.rs`, and copies in lines an open pull
+#: request was rewriting on 2026-12-24. A file may have fewer, never more.
+ALLOWED = {
+    "src/ai/advanced/contact_fleet.rs": 1,  # #8984
+    "src/ai/advanced/science_road_builds.rs": 1,  # #8051
+    "src/ai/advanced/units/native_apostle_foothold/coverage.rs": 1,  # #8042
+    "src/ai/barbarians.rs": 1,  # #8346
+    "src/game.rs": 4,  # and #8980, #8984, #9101
+    "src/game/actions/legal.rs": 1,  # #8047
+    "src/game/barbarians.rs": 1,  # #9332
+    "src/game/espionage.rs": 1,  # #7304
+}
 
 
 def spelled_out(text: str) -> list[int]:
