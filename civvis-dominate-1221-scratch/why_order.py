@@ -21,7 +21,7 @@ for r,s in(('124449','p1'),('124449','p5'),('140811','p3'),('124449','p3')):
                 if '"kind":"state"' in l:
                     e=json.loads(l)
                     if e['turn']==t and (e.get('frame') or 0)>=fr: break
-        cmd=['nice','-n','15',B,'--mirror',q,'--turn',str(t),'--players','6','--victory','diplomatic','--explain']
+        cmd=['nice','-n','15',B,'--mirror',q,'--turn',str(t),'--players','6','--victory','civvis','--explain']
         for g in force: cmd+=['--with',g]
         p=subprocess.run(cmd,capture_output=True,text=True,timeout=300); out=p.stdout+p.stderr
         print('==',r,s,cid,'t%s frame %s'%(t,fr),'exit',p.returncode,len(out)); open(SC+'why-%s-%s-%s.out'%(r,s,cid),'w').write(out)
