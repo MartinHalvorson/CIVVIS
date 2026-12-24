@@ -294,11 +294,8 @@ impl OneSeat {
             name.push('+');
             name.push_str(tag);
         }
-        let (mut seat, _) =
+        let (seat, _) =
             strategies::planner_named(&name).expect("a planner of the roster and registered rules");
-        // With a victory of its own to win, an agent sits out the World
-        // Congress unless told otherwise. The live seat votes in all of it.
-        seat.enable_tournament_ballots();
         Box::new(seat)
     }
 
@@ -1234,10 +1231,11 @@ mod tests {
         }
     }
 
-    /// Until 2026-12-23 19:00Z the seat sat out every session: an agent with a
-    /// victory of its own votes only when told to, and nothing told it.
+    /// Until 2026-12-23 19:00Z the seat sat out every session, and until
+    /// 2026-12-24 every agent with a victory of its own did at every rated
+    /// table: one votes only when told to, and nothing told it.
     #[test]
-    fn the_one_seat_votes_in_the_world_congress_as_the_live_seat_does() {
+    fn every_agent_votes_in_the_world_congress_as_the_live_seat_does() {
         let mut options = options(Some(&SETUPS[0]));
         options.one_seat = Some(OneSeat {
             id: "moonshot".to_string(),
@@ -1259,16 +1257,25 @@ mod tests {
                 ballots: Default::default(),
             }],
         });
-        // The agent as the roster builds it says nothing; the one seat votes.
-        for (mut seat, votes) in [
-            (strategies::find("moonshot").unwrap().build(), false),
-            (options.one_seat.as_ref().unwrap().build(), true),
-        ] {
+        let planners = ROSTER.iter().filter(|row| {
+            matches!(
+                row.chassis,
+                strategies::Chassis::Deployment | strategies::Chassis::Stock
+            )
+        });
+        let mut seats: Vec<(&str, Box<dyn Ai + Send>)> =
+            planners.map(|row| (row.id, row.build())).collect();
+        assert!(seats.iter().any(|(id, _)| *id == "holy") && seats.len() > 5);
+        let (named, written) = strategies::build_named("moonshot@culture").unwrap();
+        assert_eq!(written, "moonshot@culture");
+        seats.push(("moonshot@culture", named));
+        seats.push(("the one seat", options.one_seat.as_ref().unwrap().build()));
+        for (id, mut seat) in seats {
             let mut board = game.clone();
             board.current = 2;
             seat.take_turn(&mut board, 2);
             let session = board.congress.as_ref().unwrap();
-            assert_eq!(session.resolutions[0].ballots.contains_key(&2), votes);
+            assert!(session.resolutions[0].ballots.contains_key(&2), "{id}");
         }
     }
 

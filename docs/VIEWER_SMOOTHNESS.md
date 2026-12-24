@@ -3665,6 +3665,38 @@ one after another.
 `travellers_walk_as_they_did_a_step_at_a_time` (src/routes/tests.rs) holds the engine's half
 to the walk the page used to ask for.
 
+## A new window size was painted four times (2026-12-24)
+
+One step of dragging the window's edge painted the map and its chart four
+times, all but the last unseen: in the `resize` listener, in the refresh a
+second listener asked for in the same picture, as the live controls were placed
+beside the panels, and in one more refresh that the deck's new width asked for
+through its size observer. Now one listener does the whole of it inside
+`paintMapOnceAfter` and paints once **before the event is over**: a split's
+halves are told their size from inside a picture and are shown in that same
+picture, so nothing here may be left to a later frame. The deck's observer asks
+for a refresh only when the deck is not the size the page was last laid out
+around.
+
+A still world with the debugger bar, 59 window sizes, processor slowed four
+times, two rounds by turns:
+
+| a window size | before | after |
+|---|---|---|
+| map drawn | 4 | 1 |
+| scripts | 43-45 ms | 27 ms |
+| the page's thread | 140-143 ms | 117-121 ms |
+
+The spare drawings had been hiding two faults:
+
+- The chart kept its remembered size until its own observer spoke, a picture
+  too late, and only a later drawing put it right. `resize` forgets the size.
+- The live controls were placed before the panels had moved, and at five of
+  eight sizes were left over the chart until the next poll. They are placed last.
+
+`resize` runs twice in a size on purpose. Without the first the place in view is
+read under the old size, and the map drifts a little with every size.
+
 ## The minimap cost more than the map (2026-12-23)
 
 The minimap's ground was painted as shapes: the outline of every patch of a colour, some
