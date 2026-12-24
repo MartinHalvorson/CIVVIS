@@ -1335,11 +1335,6 @@ impl BasicAi {
             UnitDoctrine::Support | UnitDoctrine::Carrier => (2, 0.65, 1.40),
             UnitDoctrine::AirDefense | UnitDoctrine::AirStrike => (attack_range.max(1), 1.0, 1.0),
         };
-        let threat_caution = if self.barb && crate::game::barb_trial("bold") {
-            0.2 * threat_caution
-        } else {
-            threat_caution
-        };
         let movement_risk =
             (!self.legacy_movement).then(|| self.movement_risk_frame(g, pid, uid, target));
         let score = |g: &Game, tile: Pos| -> f64 {
@@ -2706,10 +2701,7 @@ impl BasicAi {
                 .iter()
                 .filter(|(_, city)| !explored.contains(city))
                 .flat_map(|(_, city)| {
-                    (1..=3)
-                        .flat_map(|ring| g.wring(*city, ring))
-                        .filter(|pos| open(*pos))
-                        .take(1)
+                    (1..=3).flat_map(|ring| g.wring(*city, ring)).filter(|pos| open(*pos)).take(1)
                 })
                 .min_by_key(|pos| (g.wdist(origin, *pos), *pos));
         }
@@ -2720,22 +2712,12 @@ impl BasicAi {
             .values()
             .map(|tile| tile.pos)
             .filter(|pos| !explored.contains(pos) && open(*pos))
-            .filter(|pos| {
-                reserved
-                    .iter()
-                    .all(|held| g.wdist(*held, *pos) > DARK_RADIUS)
-            })
+            .filter(|pos| reserved.iter().all(|held| g.wdist(*held, *pos) > DARK_RADIUS))
             .map(|pos| {
-                let dark = g
-                    .map
-                    .disk_count(pos, DARK_RADIUS, |near| !explored.contains(&near));
+                let dark = g.map.disk_count(pos, DARK_RADIUS, |near| !explored.contains(&near));
                 let away = g.wdist(origin, pos);
                 // Per-mille so the ranking stays whole-numbered.
-                (
-                    dark as i32 * 1000 / (away + 8),
-                    std::cmp::Reverse(away),
-                    pos,
-                )
+                (dark as i32 * 1000 / (away + 8), std::cmp::Reverse(away), pos)
             })
             .max()
             .map(|(_, _, pos)| pos)
@@ -3829,10 +3811,8 @@ impl BasicAi {
                     let mut last = self.explore_last.borrow_mut();
                     // Inside `settle-sooner`, a goal a charted walk reaches is
                     // measured along that walk. See `charted_fog_goal.rs`.
-                    let routed = Self::follows_the_route(g, pid, uid).then(|| {
-                        g.route_step_and_len(uid, target, 0)
-                            .map_or(i32::MAX, |(_, len)| len as i32)
-                    });
+                    let routed = Self::follows_the_route(g, pid, uid)
+                        .then(|| g.route_step_and_len(uid, target, 0).map_or(i32::MAX, |(_, len)| len as i32));
                     let distance = routed.unwrap_or_else(|| {
                         self.charted_walk_measure(g, pid, uid, target)
                             .unwrap_or_else(|| g.wdist(upos, target))

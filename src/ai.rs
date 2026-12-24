@@ -3632,12 +3632,7 @@ impl BasicAi {
         } else {
             0.0
         };
-        let boldness = if self.barb && crate::game::barb_trial("bold") {
-            20.0
-        } else {
-            0.0
-        };
-        self.w.attack_floor + role + target_adjustment - strength_drive - bargain - boldness
+        self.w.attack_floor + role + target_adjustment - strength_drive - bargain
     }
 
     /// Non-generic actions that define a unit's strategic job. Fast raiders
@@ -4893,6 +4888,51 @@ impl BasicAi {
     /// the expensive all-map candidate scan does not need to.
     pub(crate) fn begin_movement_turn(&mut self, g: &Game, pid: usize) {
         self.clear_patrol_posts_maps();
+        // Temporary trace.
+        if g.is_handicap_exempt(pid) && std::env::var("CIVVIS_SCOUT_LOG").is_ok() {
+            let known = g.players[pid].explored.iter().count();
+            for uid in g.player_unit_ids(pid) {
+                let unit = &g.units[&uid];
+                if g.rules.units[unit.kind].promotion_class != "recon" {
+                    continue;
+                }
+                let mut seen: BTreeSet<Pos> = BTreeSet::from([unit.pos]);
+                let mut queue = vec![unit.pos];
+                while let Some(at) = queue.pop() {
+                    for next in g.nbrs(at) {
+                        let walk = g.map.get(next).is_some_and(|tile| {
+                            g.rules.is_passable(tile) && !g.rules.is_water(tile)
+                        });
+                        if walk && seen.insert(next) {
+                            queue.push(next);
+                        }
+                    }
+                }
+                let hidden = g
+                    .cities
+                    .values()
+                    .filter(|city| {
+                        city.owner != pid
+                            && !g.players[city.owner].is_minor
+                            && !g.players[city.owner].is_barbarian
+                            && seen.contains(&city.pos)
+                            && !g.players[pid].explored.contains(&city.pos)
+                    })
+                    .map(|city| {
+                        (
+                            g.wdist(unit.pos, city.pos),
+                            city.pos,
+                            g.has_open_borders(pid, city.owner),
+                            g.has_met(pid, city.owner),
+                        )
+                    })
+                    .min();
+                eprintln!(
+                    "TURN t{} {} {uid} at {},{} hp {} linked {:?} known {known} hidden {hidden:?}",
+                    g.turn, unit.kind, unit.pos.0, unit.pos.1, unit.hp, unit.linked_to
+                );
+            }
+        }
         self.refresh_unit_memories(g, pid);
         self.observe_unit_motion(g, pid);
         self.judge_move_refusals(g, pid);
@@ -7326,9 +7366,7 @@ impl BasicAi {
         }
         let unit = &g.units[&uid];
         (ships && g.rules.units[unit.kind].domain.as_deref() == Some("sea"))
-            || (spreaders
-                && unit.religion.is_some()
-                && matches!(unit.kind.as_str(), "missionary" | "apostle"))
+            || (spreaders && unit.religion.is_some() && matches!(unit.kind.as_str(), "missionary" | "apostle"))
     }
 
     /// Move toward a target without insisting on entering its tile. Religious
@@ -7351,9 +7389,8 @@ impl BasicAi {
             return false;
         }
         if Self::follows_the_route(g, pid, uid) {
-            if let Some(next) = g
-                .route_step(uid, target, stop_range)
-                .filter(|next| g.can_move(uid, *next))
+            if let Some(next) =
+                g.route_step(uid, target, stop_range).filter(|next| g.can_move(uid, *next))
             {
                 if self.path_move_inner(g, pid, uid, next, true) {
                     return true;

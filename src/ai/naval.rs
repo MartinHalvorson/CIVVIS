@@ -229,6 +229,15 @@ impl BasicAi {
         if !self.recon_replacement || self.minor || self.barb {
             return false;
         }
+        // EXPERIMENT ONLY: the first turn a lost or missing Scout is trained.
+        if g.is_handicap_exempt(pid)
+            && std::env::var("CIVVIS_RECON_FROM")
+                .ok()
+                .and_then(|value| value.parse::<u32>().ok())
+                .is_some_and(|from| g.turn < from)
+        {
+            return false;
+        }
         let owned_recon = g.units.by_owner_arc().get(pid).map_or(0, |ids| {
             ids.iter()
                 .filter(|id| {
