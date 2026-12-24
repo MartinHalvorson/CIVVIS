@@ -238,7 +238,9 @@ mod tests {
     fn a_field_that_contests_the_leader_votes_its_points_away_from_the_start() {
         let mut game = session([6, 4, 3]);
         game.ai_contests_diplomacy = true;
-        for (turn, votes) in [(111, 2), (131, 4), (151, 7)] {
+        game.players[1].diplomatic_favor = 1_000.0;
+        // Standard speed: t111, t131 and t151 on Online.
+        for (turn, votes) in [(166, 2), (196, 4), (226, 7)] {
             game.turn = turn;
             assert_eq!(
                 chair().host_world_leader_ballot(&game, 1),
