@@ -16,6 +16,7 @@
 //! city by city, until it is there. A chair at the live army is left alone.
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
+use crate::shared_sort::SharedSort;
 
 use super::roll;
 
@@ -108,7 +109,7 @@ fn upgrade_the_oldest(g: &mut Game, pid: usize) {
             (spec.class == "military").then(|| (spec.strength.max(spec.ranged_strength), uid))
         })
         .collect();
-    oldest.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    oldest.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     for (_, unit) in oldest {
         if g.players[pid].gold < RESERVE {
             break;
@@ -138,7 +139,7 @@ fn soldiers(g: &Game, pid: usize, city: u32, draw: f64) -> Vec<Name> {
         .map(|(name, spec)| (*name, spec.strength.max(spec.ranged_strength)))
         .filter(|(name, _)| g.can_produce(pid, city, &Item::Unit { unit: *name }))
         .collect();
-    picks.sort_by(|a, b| {
+    picks.sort_by_shared(|a, b| {
         b.1.total_cmp(&a.1)
             .then_with(|| a.0.as_str().cmp(b.0.as_str()))
     });
