@@ -228,3 +228,44 @@ fn the_score_never_ranks_a_deposit_lower_and_leaves_other_work_alone() {
         BuilderTravel::LEGACY.score(40.0, 7)
     );
 }
+
+#[test]
+fn peaceful_science_seat_walks_to_oil_and_uranium_power_fuels() {
+    let (mut g, builder, here, far) = board((5, 5));
+    let reserved = HashSet::new();
+    let science = controller(VictoryTarget::Science, true);
+
+    // Oil revealed at Refining is wanted even at peace and without Oil military
+    // unit techs (e.g. before Steel/Combustion).
+    g.players[0].techs.insert(crate::name!("refining"));
+    g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("desert");
+    g.map.tiles.get_mut(&far).unwrap().resource = Some(crate::name!("oil"));
+    let wanted = science.builder_wanted_deposits(&g, 0);
+    assert!(wanted.contains(&crate::name!("oil")), "{wanted:?}");
+    assert!(
+        !wanted.contains(&crate::name!("iron")),
+        "peaceful Science seat still skips military-only Iron"
+    );
+    assert_eq!(
+        science
+            .builder_jobs_ranked(&g, 0, builder, GrandStrategy::Science, &reserved)
+            .first(),
+        Some(&far),
+        "Builder walks to unopened Oil deposit over nearer ordinary tile"
+    );
+
+    // Uranium revealed at Combined Arms is likewise wanted for Nuclear Power.
+    g.players[0].techs.insert(crate::name!("combined_arms"));
+    g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("grassland");
+    g.map.tiles.get_mut(&far).unwrap().resource = Some(crate::name!("uranium"));
+    let wanted = science.builder_wanted_deposits(&g, 0);
+    assert!(wanted.contains(&crate::name!("uranium")), "{wanted:?}");
+    assert_eq!(
+        science
+            .builder_jobs_ranked(&g, 0, builder, GrandStrategy::Science, &reserved)
+            .first(),
+        Some(&far),
+        "Builder walks to unopened Uranium deposit over nearer ordinary tile"
+    );
+    let _ = here;
+}

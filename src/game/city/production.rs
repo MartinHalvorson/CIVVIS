@@ -51,6 +51,8 @@ const P_REPEATABLE: u8 = 1 << 1;
 const P_REQUIRES_HOST_COMP: u8 = 1 << 2;
 const P_IS_LASER: u8 = 1 << 3;
 const P_HAS_REQ_PROJECTS: u8 = 1 << 4;
+/// The project has a `Project_ResourceCosts` row.
+const P_COSTS_RESOURCE: u8 = 1 << 5;
 
 const NO_BIT: u8 = 127;
 const FALLBACK_BIT: u8 = 254;
@@ -271,6 +273,8 @@ pub(crate) struct ProductionRuleTables {
     project_slot_by_id: Vec<u16>,
     project_alt_district_fams: Box<[Name]>,
     project_req_buildings: Box<[Name]>,
+    /// `(requires_resource, resource_cost)` of every project that has them.
+    project_resource_costs: Box<[(Name, f64)]>,
     /// For each base building `id`, pre-resolved `(unique_to_civ, required_society)` of replacers.
     building_replaced_by_meta: Vec<Box<[BuildingReplacementMeta]>>,
     /// True when `rules.civs.len() <= 128` and every replacing unit/building/district
@@ -798,6 +802,7 @@ impl ProductionRuleTables {
         let mut project_slot_by_id: Vec<u16> = Vec::new();
         let mut project_alt_district_fams: Vec<Name> = Vec::new();
         let mut project_req_buildings: Vec<Name> = Vec::new();
+        let mut project_resource_costs: Vec<(Name, f64)> = Vec::new();
         for (&pname, spec) in &rules.projects {
             let mut flags = 0u8;
             if pname == names.repair_outer_defenses || pname == names.repair_encampment {
@@ -814,6 +819,10 @@ impl ProductionRuleTables {
             }
             if !spec.requires.is_empty() {
                 flags |= P_HAS_REQ_PROJECTS;
+            }
+            if let Some(resource) = spec.requires_resource.filter(|_| spec.resource_cost > 0.0) {
+                flags |= P_COSTS_RESOURCE;
+                project_resource_costs.push((resource, spec.resource_cost));
             }
             let alt_start = project_alt_district_fams.len() as u16;
             for alt in &spec.alternate_districts {
@@ -1140,6 +1149,7 @@ impl ProductionRuleTables {
             project_slot_by_id,
             project_alt_district_fams: project_alt_district_fams.into_boxed_slice(),
             project_req_buildings: project_req_buildings.into_boxed_slice(),
+            project_resource_costs: project_resource_costs.into_boxed_slice(),
             building_replaced_by_meta: building_replaced_meta_lists
                 .into_iter()
                 .map(Vec::into_boxed_slice)
@@ -1564,7 +1574,7 @@ impl Game {
                     .map(|district| self.district_family(district))
                     .unwrap_or(crate::name!("city_center"));
                 if self.congress_effect_active("urban_development_treaty", "B", district.as_str())
-                    || self.congress_effect_active("global_energy_treaty", "B", building)
+                    || self.congress_effect_active("global_energy_treaty", "A", building)
                 {
                     return f64::INFINITY;
                 }
@@ -1612,7 +1622,7 @@ impl Game {
             }
         }
         if let Item::Building { building } = item {
-            if self.congress_effect_active("global_energy_treaty", "A", building) {
+            if self.congress_effect_active("global_energy_treaty", "B", building) {
                 cost *= 0.5;
             }
         }
@@ -1731,10 +1741,32 @@ impl Game {
     /// halves 20 to 10 and 5 to 2, but even a one-resource bill stays one.
     /// ResourceMaintenanceAmount is a separate per-turn expense.
     pub fn unit_resource_base_cost(&self, spec: &crate::rules::UnitSpec) -> f64 {
-        if spec.resource_cost <= 0.0 {
+        self.starting_resource_cost(spec.resource_cost)
+    }
+
+    /// A one-time strategic bill at this game's speed, from its Standard one.
+    #[inline]
+    fn starting_resource_cost(&self, standard: f64) -> f64 {
+        if standard <= 0.0 {
             return 0.0;
         }
-        self.game_speed.scale(spec.resource_cost).floor().max(1.0)
+        self.game_speed.scale(standard).floor().max(1.0)
+    }
+
+    /// Whether the empire can open a project that has a
+    /// `Project_ResourceCosts` row: the resource is already committed to it
+    /// here, or the stockpile covers it. Where the host sent the city's menu,
+    /// the menu has answered that (`can_produce_host_gated`), and it still
+    /// lists a project whose resource it has taken.
+    fn project_resource_ready(&self, pid: usize, cid: u32, project: Name) -> bool {
+        let Some(resource) = self.rules.projects[project].requires_resource else {
+            return true;
+        };
+        let item = Item::Project { project };
+        self.strategic_stockpile(pid, resource) + f64::EPSILON
+            >= self.unit_resource_cost(cid, &item)
+            || self.unit_resource_is_committed(cid, &item)
+            || self.host_buildable.contains_key(&cid)
     }
 
     pub(in crate::game) fn formation_discount_pct(&self, city: &City, naval: bool) -> f64 {
@@ -1750,6 +1782,9 @@ impl Game {
         .clamp(0.0, 100.0)
     }
 
+    /// The strategic resource that starting `item` takes from the stockpile:
+    /// `Units_XP2.ResourceCost` for a unit, and for a project
+    /// `Project_ResourceCosts.StartProductionCost`, which no discount names.
     pub(crate) fn unit_resource_cost(&self, cid: u32, item: &Item) -> f64 {
         // The host prices the exact city/tier after all modifiers. Preserve
         // explicit zero prices and do not discount or multiply them again.
@@ -1769,6 +1804,13 @@ impl Game {
             Item::Formation {
                 unit, formation, ..
             } => (unit, if *formation >= 2 { 3.0 } else { 2.0 }),
+            Item::Project { project } => {
+                return self
+                    .rules
+                    .projects
+                    .get(project)
+                    .map_or(0.0, |spec| self.starting_resource_cost(spec.resource_cost));
+            }
             _ => return 0.0,
         };
         let Some(spec) = self.rules.units.get(unit) else {
@@ -2977,7 +3019,7 @@ impl Game {
                 "urban_development_treaty",
                 "B",
                 congress_district.as_str(),
-            ) || self.congress_effect_active("global_energy_treaty", "B", &building))
+            ) || self.congress_effect_active("global_energy_treaty", "A", &building))
         {
             return false;
         }
@@ -3449,7 +3491,6 @@ impl Game {
 
     #[inline(never)]
     fn can_produce_project(&self, pid: usize, cid: u32, city: &City, project: Name) -> bool {
-        let _ = cid;
         // `GameOptions::ai_space_tech_floor`: true unless set.
         if self.ai_space_tech_floor.is_some()
             && !self.space_project_tech_floor_met(pid, project.as_str())
@@ -3543,6 +3584,9 @@ impl Game {
                 .iter()
                 .all(|required| player.science_projects.contains(required.as_str()))
         {
+            return false;
+        }
+        if (meta.flags & P_COSTS_RESOURCE) != 0 && !self.project_resource_ready(pid, cid, project) {
             return false;
         }
         let (rb_start, rb_len) = meta.req_building_range;
@@ -4177,6 +4221,18 @@ impl Game {
             }
         }
         mix(&mut sig, pos_res_count);
+        // Which of the projects that take a strategic resource it covers.
+        let mut covered_projects = 0u64;
+        if pos_res_count > 0 {
+            for (i, &(resource, standard)) in tables.project_resource_costs.iter().enumerate() {
+                if self.strategic_stockpile(pid, resource) + f64::EPSILON
+                    >= self.starting_resource_cost(standard)
+                {
+                    covered_projects |= 1u64 << (i & 63);
+                }
+            }
+        }
+        mix(&mut sig, covered_projects);
         if city.owner != pid {
             if let Some((ctb, ccb)) = self.player_tech_civic_bits(city.owner) {
                 mix(&mut sig, ctb as u64);
@@ -5811,7 +5867,7 @@ impl Game {
                             congress_district.as_str(),
                         ) || self.congress_effect_active(
                             "global_energy_treaty",
-                            "B",
+                            "A",
                             name.as_str(),
                         ))
                     {
@@ -5848,21 +5904,26 @@ impl Game {
                         return;
                     }
                     if (flags & B_REQUIRES_FRESH_WATER_CITY) != 0 {
-                        let fresh =
-                            *has_fresh_water.get_or_insert_with(|| {
-                                city_has_river
-                                    || self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                                        let tiles = self.map.tiles.values().as_slice();
-                                        let lake = crate::name!("lake");
-                                        let oasis = crate::name!("oasis");
-                                        self.map.neighbor_indices(index).as_slice().iter().any(
-                                            |&nb| {
-                                                let tile = &tiles[nb as usize];
-                                                tile.terrain == lake || tile.feature == Some(oasis)
-                                            },
-                                        )
+                        let fresh = *has_fresh_water.get_or_insert_with(|| {
+                            city_has_river
+                                || self.map.tiles.index_of(city.pos).is_some_and(|index| {
+                                    let tiles = self.map.tiles.values().as_slice();
+                                    let lake = crate::name!("lake");
+                                    let oasis = crate::name!("oasis");
+                                    let nbrs;
+                                    let slice: &[u32] = match self.map.cached_neighbor_indices() {
+                                        Some(adj) => adj[index].as_slice(),
+                                        None => {
+                                            nbrs = self.map.neighbor_indices(index);
+                                            nbrs.as_slice()
+                                        }
+                                    };
+                                    slice.iter().any(|&nb| {
+                                        let tile = &tiles[nb as usize];
+                                        tile.terrain == lake || tile.feature == Some(oasis)
                                     })
-                            });
+                                })
+                        });
                         if !fresh {
                             return;
                         }
@@ -5968,7 +6029,7 @@ impl Game {
                             congress_district.as_str(),
                         ) || self.congress_effect_active(
                             "global_energy_treaty",
-                            "B",
+                            "A",
                             name.as_str(),
                         ))
                     {
@@ -6036,21 +6097,26 @@ impl Game {
                         return;
                     }
                     if needs_fresh {
-                        let fresh =
-                            *has_fresh_water.get_or_insert_with(|| {
-                                city_has_river
-                                    || self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                                        let tiles = self.map.tiles.values().as_slice();
-                                        let lake = crate::name!("lake");
-                                        let oasis = crate::name!("oasis");
-                                        self.map.neighbor_indices(index).as_slice().iter().any(
-                                            |&nb| {
-                                                let tile = &tiles[nb as usize];
-                                                tile.terrain == lake || tile.feature == Some(oasis)
-                                            },
-                                        )
+                        let fresh = *has_fresh_water.get_or_insert_with(|| {
+                            city_has_river
+                                || self.map.tiles.index_of(city.pos).is_some_and(|index| {
+                                    let tiles = self.map.tiles.values().as_slice();
+                                    let lake = crate::name!("lake");
+                                    let oasis = crate::name!("oasis");
+                                    let nbrs;
+                                    let slice: &[u32] = match self.map.cached_neighbor_indices() {
+                                        Some(adj) => adj[index].as_slice(),
+                                        None => {
+                                            nbrs = self.map.neighbor_indices(index);
+                                            nbrs.as_slice()
+                                        }
+                                    };
+                                    slice.iter().any(|&nb| {
+                                        let tile = &tiles[nb as usize];
+                                        tile.terrain == lake || tile.feature == Some(oasis)
                                     })
-                            });
+                                })
+                        });
                         if !fresh {
                             return;
                         }
@@ -6377,6 +6443,11 @@ impl Game {
                     {
                         continue;
                     }
+                    if (pflags & P_COSTS_RESOURCE) != 0
+                        && !self.project_resource_ready(pid, cid, name)
+                    {
+                        continue;
+                    }
                     let (rstart, rlen) = meta.req_building_range;
                     if rlen > 0
                         && !req_bldgs[rstart as usize..(rstart + rlen) as usize]
@@ -6483,6 +6554,9 @@ impl Game {
                         .iter()
                         .all(|required| player.science_projects.contains(required.as_str()))
                     {
+                        continue;
+                    }
+                    if !self.project_resource_ready(pid, cid, name) {
                         continue;
                     }
                     if !spec

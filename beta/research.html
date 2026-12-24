@@ -508,6 +508,7 @@
      AI the key to its own colours: each victory's share of its games. The
      one legend is a screen above them. */
   .res-say { margin: 2px 0 6px; color: var(--text); font-size: 13.5px; line-height: 1.45; }
+  #res-say-tourney { margin: 0 3px 10px; }
   .res-say[hidden], .res-mix[hidden] { display: none; }
   .res-say b { color: #fff; font-weight: 700; }
   .res-mix { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0 0; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
@@ -845,6 +846,11 @@
             <p class="res-counted" id="res-counted-tourney">Tournament games against Civilization VI&#8217;s own AI.</p>
           </div>
         </header>
+        <!-- What the cells say of the two kinds of game most are of: the
+             levels CIVVIS beats, and how it stands at the top one. The operator
+             allowed the one line here on 2026-12-24 ("sure"), where nothing
+             had stood since the par's note went. -->
+        <p class="res-say" id="res-say-tourney" hidden></p>
         <!-- Each table's title names the games it counts (operator
              2026-11-26: "drop the expected win rate thing warning message
              and just add to the title: 6P Continents Online for the first.
@@ -1022,6 +1028,15 @@
             </div>
           </header>
           <div class="res-section">
+            <div class="res-control res-allowed" id="res-allowed-ai-control" role="group" aria-label="Victories the games against the AI allowed" hidden>
+              <span>Victories allowed</span>
+              <div class="res-seg" id="res-allowed-ai">
+                <button type="button" data-allowed="any" aria-pressed="true">All games <small></small></button>
+                <button type="button" data-allowed="none" aria-pressed="false">Every victory <small></small></button>
+                <button type="button" data-allowed="diplomatic" aria-pressed="false">Diplomatic off <small></small></button>
+                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false">Diplomatic and Religious off <small></small></button>
+              </div>
+            </div>
             <p class="res-say" id="res-say-ai" hidden></p>
             <div class="res-kind" id="res-kind-ai">
               <h3 class="res-kind-title"><span data-title>Turn Length and Victory Type Histogram of All Games</span> <small data-count></small></h3>
@@ -1105,6 +1120,7 @@
     // The benchmark's two tables have no window to choose: each lists its
     // four side by side.
     const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };
+    let aiAllowed = "any";
     let onlyVictory = null;
     // A sentence for the level chosen: `{level}` is "Lv 4 Prince" and
     // `{rung}` is "Prince".
@@ -1157,9 +1173,11 @@
 
     // Self-play's windows of one set of victories allowed: `{none: {"7": …}}`.
     const SETS = (data.self_play && data.self_play.allowed) || {};
+    const aiSets = () => ((LEVELS[state.level] && LEVELS[state.level].allowed) || {});
     const win = (kind) => {
       const games = kind === "ai" ? LEVELS[state.level] : data[kind];
       if (kind === "self_play" && SETS[state.allowed]) return SETS[state.allowed][state.windows[kind]] || null;
+      if (kind === "ai" && aiSets()[aiAllowed]) return aiSets()[aiAllowed][state.windows[kind]] || null;
       return games && games.windows ? games.windows[state.windows[kind]] : null;
     };
     // A victory's counts grouped into spans of the chosen width: span i is
@@ -1407,16 +1425,31 @@
       const { top, then, was, moved } = said[0];
       // The day self-play's games began to end by Diplomacy, and how the same
       // deals end without what changed that day (Civ AI Interpretability).
-      const votes = data.congress_votes, why = votes && said[0].off === "none" && top.v === "diplomatic" && at(votes.since) > first && at(votes.since) <= last ? votes : null;
+      // Since 2026-12-24 the votes stay put again: a second line closes the
+      // days they moved.
+      const votes = said[0].off === "none" && data.congress_votes || null, within = (d) => Boolean(d) && at(d) > first && at(d) <= last;
+      const why = votes && (votes.until ? within(votes.until) : top.v === "diplomatic" && within(votes.since)) ? votes : null;
+      const between = why && why.until ? ruleSets[0][1].filter(([d]) => d >= why.since && d < why.until).map(([, ...won]) => won) : [];
+      // The day a seat with no victory to play for turned from Science to
+      // Culture where Diplomacy is off, marked in each chart whose Culture has
+      // gained a tenth of the games since.
+      const turned = data.culture_turn, when = turned ? Date.parse(turned.since) / 864e5 : 0;
+      const free = when > first && when < last + 1 ? ruleSets.slice(1).map(([off]) => [off, ...(turned.sets[off] || [])])
+        .filter(([, was, now]) => now && now[0] / now[1] - was[0] / was[1] >= 0.1) : [];
       node.replaceChildren(el("b", "", "With " + (said[0].off === "none" ? "every victory allowed" : RULES[said[0].off]) + ", " + pct(top.share) + " now end in a " + NAMES[top.v] + " victory"
         + (moved ? "; on " + day(then) + " it was " + pct(was) : "") + "."),
-        why ? " Since " + day(why.since) + ", the dashed line, every seat moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
-        said.slice(1).map((one) => " With " + RULES[one.off] + ", " + pct(one.top.share) + " end in " + NAMES[one.top.v] + ".").join(""));
+        why && why.until ? (within(why.since) ? " Between the dashed lines, " + days({ from: why.since, to: iso(at(why.until) - 1) }) + "," : " Until " + day(why.until) + ", the dashed line,")
+          + " every seat moved its World Congress votes to the winning side, and " + pct(plus(between.map((won) => won[VICTORIES.indexOf("diplomatic")])) / plus(between.map(plus))) + " ended in a Diplomatic victory."
+          : why ? " Since " + day(why.since) + ", the dashed line, every seat moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
+        free.map(([off, was, now], i) => (i ? "; with Religious off too, " : " With " + RULES[off] + ", Culture wins ") + pct(now[0] / now[1])
+          + (i ? "" : " since " + day(turned.since.slice(0, 10))) + ", up from " + pct(was[0] / was[1])).join("")
+          + (free.length ? ". A seat with no victory to play for now opens on Culture, not Science." : ""),
+        said.slice(1).filter((one) => !free.some(([off]) => off === one.off)).map((one) => " With " + RULES[one.off] + ", " + pct(one.top.share) + " end in " + NAMES[one.top.v] + ".").join(""));
       charts.replaceChildren(...ruleSets.map(() => el("div")));
       ruleSets.forEach(([off, held], place) => {
         const root = charts.children[place], width = Math.max(200, root.clientWidth), height = 170, m = { l: 38, r: 4, t: 8, b: 22 };
         const each = (width - m.l - m.r) / (last - first + 1), x = (n) => m.l + (n - first) * each, y = (v) => height - m.b - v * (height - m.t - m.b);
-        const art = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", "aria-label": RULES[off] + ": share of games by the victory that ended them, a day at a time" });
+        const art = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", tabindex: "0", "aria-label": RULES[off] + ": share of games by the victory that ended them, a day at a time. Use left and right arrow keys to inspect days." });
         const grid = svg("g", { class: "res-grid" });
         for (const v of [0, 0.5, 1]) {
           if (v) grid.append(svg("line", { x1: m.l, x2: width - m.r, y1: Math.round(y(v)) + 0.5, y2: Math.round(y(v)) + 0.5 }));
@@ -1430,7 +1463,20 @@
           label.textContent = day(iso(n));
           art.append(label);
         }
-        for (const [d, ...won] of held) {
+        const dayHover = svg("rect", { class: "res-hover", y: m.t, height: height - m.t - m.b, width: each, visibility: "hidden" });
+        art.append(dayHover);
+        let keyDay = -1;
+        const showDay = (idx, event) => {
+          const entry = held[idx];
+          if (!entry) return;
+          const [d, ...won] = entry, games = plus(won);
+          dayHover.setAttribute("x", x(at(d)));
+          dayHover.setAttribute("visibility", "visible");
+          showTip(event, RULES[off] + " · " + day(d) + " · " + fmt(games) + " games",
+            VICTORIES.map((v, i) => ({ colour: colour(v), value: pct(won[i] / games), name: NAMES[v], n: fmt(won[i]), won: won[i] })).filter((r) => r.won && (!onlyVictory || NAMES[onlyVictory] === r.name)));
+        };
+        const clearDay = () => { keyDay = -1; dayHover.setAttribute("visibility", "hidden"); hideTip(); };
+        held.forEach(([d, ...won], idx) => {
           const games = plus(won), column = svg("g", {});
           let foot = 0;
           VICTORIES.forEach((v, i) => {
@@ -1440,14 +1486,27 @@
             foot += share;
           });
           const hit = svg("rect", { x: x(at(d)), width: each, y: m.t, height: height - m.t - m.b, fill: "transparent" });
-          hit.addEventListener("pointermove", (event) => showTip(event, RULES[off] + " · " + day(d) + " · " + fmt(games) + " games",
-            VICTORIES.map((v, i) => ({ colour: colour(v), value: pct(won[i] / games), name: NAMES[v], n: fmt(won[i]), won: won[i] })).filter((r) => r.won && (!onlyVictory || NAMES[onlyVictory] === r.name))));
-          hit.addEventListener("pointerleave", hideTip);
+          hit.addEventListener("pointermove", (event) => showDay(idx, event));
+          hit.addEventListener("pointerleave", clearDay);
           column.append(hit);
           art.append(column);
-        }
+        });
+        art.addEventListener("keydown", (event) => {
+          if (!held.length) return;
+          if (event.key === "Escape") { clearDay(); return; }
+          if (event.key === "ArrowRight") keyDay = keyDay < 0 ? 0 : Math.min(held.length - 1, keyDay + 1);
+          else if (event.key === "ArrowLeft") keyDay = keyDay < 0 ? held.length - 1 : Math.max(0, keyDay - 1);
+          else if (event.key === "Home") keyDay = 0;
+          else if (event.key === "End") keyDay = held.length - 1;
+          else return;
+          event.preventDefault();
+          const r = art.getBoundingClientRect();
+          showDay(keyDay, { pageX: r.left + window.scrollX + x(at(held[keyDay][0])) + each / 2, pageY: r.top + window.scrollY + m.t + 16 });
+        });
+        art.addEventListener("blur", clearDay);
         art.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
-        if (why && off === "none") art.append(svg("line", { class: "res-since", x1: Math.round(x(at(why.since))) + 0.5, x2: Math.round(x(at(why.since))) + 0.5, y1: m.t - 6, y2: height - m.b }));
+        const marks = why && off === "none" ? [why.since, why.until].filter(within).map(at) : free.some(([one]) => one === off) ? [when] : [];
+        for (const mark of marks) art.append(svg("line", { class: "res-since", x1: Math.round(x(mark)) + 0.5, x2: Math.round(x(mark)) + 0.5, y1: m.t - 6, y2: height - m.b }));
         root.append(el("h4", "", RULES[off]), art);
       });
     };
@@ -1471,7 +1530,7 @@
       const box = document.getElementById("res-kind-" + chart.id);
       const plot = box.querySelector("[data-plot]");
       const sig = [
-        chart.kind === "ai" ? state.level : state.allowed,
+        chart.kind === "ai" ? state.level + "/" + aiAllowed : state.allowed,
         state.windows[chart.kind],
         state.span,
         onlyVictory || "",
@@ -1646,6 +1705,28 @@
         : "the " + fmt(games) + " games since were of other kinds";
       return Number.isFinite(hours) && hours >= 2 ? " (" + ago + " ago: " + played + ")" : "";
     };
+    // The answer over the tables: the highest level CIVVIS won most of its
+    // games at, and at every one under it, and its win rate at the top one,
+    // with every victory allowed and with the Diplomatic off. "Most" is a 95%
+    // range over half. Of the last 30 days where each level has the games to
+    // rate, and of every game where one has not: one window for a sentence.
+    const sayRates = () => {
+      const node = document.getElementById("res-say-tourney"), days = Array.isArray(BENCH.days) ? BENCH.days : [];
+      const kinds = ["on", "off"].map((name) => ((BENCH.tables[name] || {}).levels || []).slice().sort((a, b) => a.level - b.level)).filter((rows) => rows.length);
+      const cell = (row, at) => (Array.isArray(row.windows) && row.windows[at]) || { games: 0, wins: 0 };
+      const full = (at) => at >= 0 && kinds.every((rows) => rows.every((row) => cell(row, at).games >= MIN_GAMES));
+      const at = [days.indexOf(30), days.length - 1].find(full);
+      node.hidden = at === undefined || kinds.length < 2;
+      if (node.hidden) return;
+      const said = kinds.map((rows) => {
+        const beaten = rows.findIndex((row) => wilson(cell(row, at).wins, cell(row, at).games)[0] <= 0.5);
+        const best = rows[(beaten < 0 ? rows.length : beaten) - 1], top = rows[rows.length - 1], c = cell(top, at);
+        const named = ({ level }) => "Lv " + level + (RUNGS[level] ? " " + RUNGS[level] : "");
+        return { most: !best ? "most at no level" : best === top ? "most at every level" : "most up to " + named(best), top: pct(c.wins / c.games) + " against " + named(top) };
+      });
+      node.replaceChildren(el("b", "", (days[at] ? "In the last " + days[at] + " days" : "In all its games") + ", CIVVIS won " + said[0].most.replace("most", "most games") + ", and " + said[0].top + "."),
+        " With the Diplomatic victory off: " + said[1].most + ", and " + said[1].top.split(" ")[0] + ".");
+    };
     const drawRates = () => {
       document.getElementById("res-side-tourney").hidden = !BENCH;
       if (!BENCH) return;
@@ -1657,6 +1738,7 @@
       document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament and benchmark game", "tournament and benchmark games")
         + " against Civilization VI\u2019s own AI" + (widest ? " in the last " + widest + " days" : "") + " · to " + day(date) + ", " + String(time).replace("Z", " UTC");
       document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now(), BENCH.since);
+      sayRates();
       for (const name of ["on", "off", "religion_off", "duel"]) {
         const table = BENCH.tables[name] || {};
         document.getElementById("res-rates-count-" + name).textContent = count(Number(table.games) || 0, "game", "games");
@@ -1701,8 +1783,10 @@
       if (!w || !w.games) rate.textContent = "No games yet";
       else {
         const won = VICTORIES.reduce((sum, v) => sum + ((w.victories[v] || {}).won || 0), 0);
+        const extra = Number(w.other_losses) || 0;
         rate.append(el("b", "", "CIVVIS won " + fmt(won) + " (" + pct(won / w.games) + ")"),
-          worded(", {rung} AI won ") + fmt(w.games - won) + " (" + pct((w.games - won) / w.games) + ") · victory endings only");
+          worded(", {rung} AI won ") + fmt(w.games - won) + " (" + pct((w.games - won) / w.games) + ") · victory endings only"
+          + (extra > 0 ? "; " + fmt(extra) + (extra === 1 ? " more was" : " more were") + " lost by elimination or conceded" : ""));
         rate.title = "Victory-ending games only (eliminations and early concessions have no victory turn and are counted in the benchmark tables above, not these histograms).";
       }
     };
@@ -1749,6 +1833,23 @@
         const med = w ? medianTurn(w, "all", VICTORIES) : null;
         button.querySelector("small").textContent = med == null ? "" : "med t" + med;
         button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
+      }
+      // Sync the Civ 6 AI "Victories allowed" control for the selected level.
+      const aiAllowedSets = aiSets(), aiKeys = Object.keys(aiAllowedSets);
+      if (aiAllowed !== "any" && !aiAllowedSets[aiAllowed]) aiAllowed = "any";
+      const aiAllowedCtl = document.getElementById("res-allowed-ai-control");
+      if (aiAllowedCtl) {
+        aiAllowedCtl.hidden = aiKeys.length < 2;
+        for (const button of document.querySelectorAll("#res-allowed-ai button")) {
+          const key = button.dataset.allowed;
+          button.hidden = key !== "any" && !aiAllowedSets[key];
+          button.setAttribute("aria-pressed", String(key === aiAllowed));
+          const held = (key === "any" ? LEVELS[state.level] && LEVELS[state.level].windows : aiAllowedSets[key]) || {};
+          const w = held[state.windows.ai];
+          const med = w ? medianTurn(w, "all", VICTORIES) : null;
+          button.querySelector("small").textContent = med == null ? "" : "med t" + med;
+          button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
+        }
       }
       // The legend stands in self-play's panel: beside each name, its share there.
       const own = win("self_play");
@@ -1808,6 +1909,7 @@
       button.hidden = button.dataset.allowed !== "any" && !SETS[button.dataset.allowed];
     }
     choose("res-allowed-self_play", "data-allowed", (value) => { state.allowed = value; });
+    choose("res-allowed-ai", "data-allowed", (value) => { aiAllowed = value; });
     choose("res-span", "data-span", (value) => { state.span = Number(value) || 5; });
     let queued = 0, lastWidth = document.documentElement.clientWidth;
     window.addEventListener("resize", () => {

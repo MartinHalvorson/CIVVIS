@@ -62,6 +62,22 @@ def page_scripts() -> list[str]:
     return re.findall(r'<script (?:src|data-lazy-script)="/assets/([A-Za-z0-9_.-]+\.js)"', html)
 
 
+def worker_scripts() -> list[str]:
+    """`/assets/*_worker.js` scripts spawned via `new Worker(...)` by client scripts,
+    and the `*_shared.js` one a page fetches when it is asked to use the worker."""
+    found: set[str] = set()
+    for name in page_scripts():
+        path = ASSETS / name
+        if path.is_file():
+            found.update(re.findall(r'"/assets/([A-Za-z0-9_.-]+_(?:worker|shared)\.js)"',
+                                    path.read_text(encoding="utf-8")))
+    return sorted(found)
+
+
+def all_client_scripts() -> list[str]:
+    return [*page_scripts(), *(name for name in worker_scripts() if name not in set(page_scripts()))]
+
+
 def embedded_scripts() -> set[str]:
     text = SERVER.read_text(encoding="utf-8")
     return set(re.findall(r'include_str!\("\.\./web/assets/([A-Za-z0-9_.-]+\.js)"\)', text))
@@ -87,27 +103,27 @@ class TheScriptChainAgrees(unittest.TestCase):
         self.assertIn("app.js", scripts, "the page stopped loading the renderer")
 
     def test_every_script_the_page_loads_exists_on_disk(self):
-        for name in page_scripts():
+        for name in all_client_scripts():
             self.assertTrue(
                 (ASSETS / name).is_file(),
-                f"index.html loads /assets/{name}, which is not in web/assets/",
+                f"client references /assets/{name}, which is not in web/assets/",
             )
 
     def test_every_script_the_page_loads_is_embedded_in_the_binary(self):
-        missing = [n for n in page_scripts() if n not in embedded_scripts()]
+        missing = [n for n in all_client_scripts() if n not in embedded_scripts()]
         self.assertEqual(
             missing,
             [],
-            f"index.html loads {missing} but server.rs does not include_str! them, "
+            f"client references {missing} but server.rs does not include_str! them, "
             f"so a published build ships a page that cannot find its own script.",
         )
 
     def test_every_script_the_page_loads_has_a_route(self):
-        missing = [n for n in page_scripts() if n not in served_scripts()]
+        missing = [n for n in all_client_scripts() if n not in served_scripts()]
         self.assertEqual(
             missing,
             [],
-            f"index.html loads {missing} but server.rs has no "
+            f"client references {missing} but server.rs has no "
             f'("GET", "/assets/NAME") arm, so the browser gets a 404 and the page '
             f"paints without them.",
         )
@@ -120,11 +136,11 @@ class TheScriptChainAgrees(unittest.TestCase):
     def test_nothing_is_embedded_that_the_page_never_loads(self):
         # Dead weight in the binary, and a sign a script was removed from the
         # page without being removed from the server.
-        orphans = sorted(embedded_scripts() - set(page_scripts()))
+        orphans = sorted(embedded_scripts() - set(all_client_scripts()))
         self.assertEqual(
             orphans,
             [],
-            f"server.rs embeds {orphans}, which index.html never loads",
+            f"server.rs embeds {orphans}, which neither index.html nor any client script loads",
         )
 
 
@@ -258,7 +274,7 @@ class EveryScriptParses(unittest.TestCase):
     """`node --check` is the cheapest real check this client has ever had."""
 
     def test_each_script_the_page_loads_parses(self):
-        for name in page_scripts():
+        for name in all_client_scripts():
             done = subprocess.run(
                 [NODE, "--check", str(ASSETS / name)],
                 capture_output=True,
@@ -1505,6 +1521,60 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         self.assertNotIn("Played by", self.app)
         self.assertNotIn("winner-player", self.app)
 
+    def test_always_on_stands_right_of_one_more_turn_and_starts_off(self):
+        """Operator, 2026-12-24: "lets add a "Always on" checkbox to the right
+        of one more turn", "default off but can be turned on"."""
+        self.assertIn("One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}`\n", self.app)
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        block = standings[standings.index("const ALWAYS_PLAY_ON_KEY = "):standings.index("// The figures of the standings the table carries")]
+        script = r"""
+const kept = new Map(), sent = [];
+const localStorage = {getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key)};
+let box = null, painted = 0, answer = async () => ({});
+const document = {getElementById: id => id === "always-one-more-turn" ? box : null};
+const paintExhibitionCountdown = () => { painted++; };
+const fetchJSON = (path, options) => { sent.push([path, JSON.parse(options.body)]); return answer(); };
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+const page = () => new Function("localStorage", "document", "paintExhibitionCountdown", "fetchJSON",
+  __BLOCK__ + "; return {playsOnByItself, alwaysPlayOnMarkup, chooseAlwaysPlayOn, syncAlwaysPlayOn, on: () => alwaysPlayOn};")(
+  localStorage, document, paintExhibitionCountdown, fetchJSON);
+const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({always_play_on: on, server_instance: server});
+(async () => {
+  let p = page();
+  check(!p.on() && !p.playsOnByItself(won), "it starts off");
+  check(p.alwaysPlayOnMarkup().includes(">Always on</label>") && !p.alwaysPlayOnMarkup().includes(" checked"), "and its box is empty");
+  p.syncAlwaysPlayOn(says(false));
+  check(sent.length === 0, "a visitor who never ticked it says nothing");
+  // Ticked: kept in this browser, told to the server, and the count's words change at once.
+  let told; answer = () => new Promise(done => { told = done; });
+  const telling = p.chooseAlwaysPlayOn(true);
+  check(p.playsOnByItself(won) && painted === 1 && kept.get("civvis-always-one-more-turn") === "1", "ticked");
+  check(JSON.stringify(sent) === '[["/pace",{"always_play_on":true}]]', JSON.stringify(sent));
+  p.syncAlwaysPlayOn(says(false));
+  check(p.on(), "an answer that left before the server heard does not untick it");
+  told({}); await telling; answer = async () => ({});
+  check(!p.playsOnByItself({winner: null, last_civ_standing: null}), "a world still in play is not a result");
+  check(!p.playsOnByItself({winner: 1, last_civ_standing: 1}), "the last civilization has no further turn");
+  // The next visit opens with it on, and tells a server that has not heard, once.
+  p = page(); sent.length = 0;
+  check(p.on() && p.alwaysPlayOnMarkup().includes(" checked"), "it is kept");
+  p.syncAlwaysPlayOn(says(false)); await null; await null;
+  check(sent.length === 1 && p.on(), "a fresh server is told");
+  // After that the server is what is shown: somebody else watching it turned it off.
+  box = {checked: true}; await new Promise(done => setTimeout(done));
+  p.syncAlwaysPlayOn(says(false));
+  check(!p.on() && box.checked === false && sent.length === 1, "the server's setting is the one shown");
+  p.syncAlwaysPlayOn({server_instance: 1});
+  check(!p.on(), "a state that does not say changes nothing");
+  await p.chooseAlwaysPlayOn(false);
+  check(!kept.has("civvis-always-one-more-turn") && !page().on(), "unticked, it is off for the next visit too");
+})().catch(error => { console.error(error); process.exit(1); });
+""".replace("__BLOCK__", json.dumps(block))
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        # The count says what it ends in.
+        self.assertIn('words = playsOn ? "One more turn in" : "Next game in";', self.app)
+
     def test_the_line_and_the_band(self):
         # The turn and the time are a line of their own over the winner.
         self.assertIn("  .winner-title .winner-turn { display: block;", self.page)
@@ -2420,6 +2490,85 @@ def live_standings_block() -> str:
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ALostCapitalWearsItsCrossInTheMasthead(unittest.TestCase):
+    """Operator, 2026-12-23: "we should use the X notation in the player hud for
+    when players lose their capital", the final standings' red cross."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        cls.standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        cls.page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+
+    def rule(self, selector: str) -> str:
+        self.assertEqual(self.page.count(selector), 1, selector)
+        body = self.page[self.page.index(selector) + len(selector):]
+        return body[:body.index("}")]
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_the_count_of_a_civilization_without_its_capital_wears_it(self):
+        index = self.app[self.app.index("function capitalIndex() {"):]
+        index = index[:index.index("\n}\n") + 3]
+        shared = self.standings[self.standings.index("function lostItsCapital("):]
+        shared = shared[:shared.index("\n}\n") + 3]
+        cell = self.app[self.app.index('        if (kind === "cities") {'):]
+        cell = cell[:cell.index('        if (kind === "p10_happiness")')]
+        script = r"""
+const escapeAttr = text => String(text), ribbonStat = String, kind = "cities", isLeader = false;
+let hudOpenCityList = null, state = null;
+__INDEX__
+__SHARED__
+const draw = (p, capitals, value = 3, label = `Cities controlled: ${value}`) => { __CELL__ };
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+const city = (owner, original_owner, is_capital = true) => ({owner, original_owner, is_capital});
+const civ = (id, name) => ({id, civ:name});
+// Rome took Egypt's capital, Egypt holds Nubia's, and China has founded none.
+state = {cities:[city(0, 0), city(0, 1), city(1, 2), city(1, 1, false)]};
+let capitals = capitalIndex();
+for (const [id, name] of [[1, "Egypt"], [2, "Nubia"]]) {
+  const html = draw(civ(id, name), capitals);
+  check(html.includes('<b>3</b><span class="lost-capital-marker" aria-hidden="true">✕</span></button>'), `${name} wears the cross after its count`);
+  check(!html.includes("hud-city-caret"), `${name}'s cross has the caret's place`);
+  check(html.includes("· ✕ Lost its capital ·") && html.includes("; lost its capital;"), `${name}'s cell says so in words`);
+  check(html.includes('data-hud-action="cities"') && html.includes("List the cities of"), `${name}'s count still opens its cities`);
+}
+for (const [id, name] of [[0, "Rome"], [3, "China"]]) {
+  const html = draw(civ(id, name), capitals);
+  check(!html.includes("lost-capital-marker") && !/lost its capital/i.test(html), `${name} lost none`);
+  check(html.includes('<span class="hud-city-caret" aria-hidden="true">▸</span></button>'), `${name} keeps the caret`);
+}
+// Retaken, the cross goes.
+state.cities[1].owner = 1;
+check(!draw(civ(1, "Egypt"), capitalIndex()).includes("lost-capital-marker"), "a capital retaken");
+console.log("masthead cross checks passed");
+""".replace("__INDEX__", index).replace("__SHARED__", shared).replace("__CELL__", cell)
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("masthead cross checks passed", done.stdout)
+
+    def test_it_is_the_final_standings_cross(self):
+        masthead = self.rule("  #playerhud .lost-capital-marker {")
+        table = self.rule("  .final-stat .lost-capital-marker {")
+        for shared in ("color: #ff5148;", "font-weight: 900;"):
+            self.assertIn(shared, masthead)
+            self.assertIn(shared, table)
+        # One rule says who lost a capital, and one line explains the mark at
+        # the head of both columns.
+        self.assertIn("lostItsCapital({founded, seat}, player.id)", self.standings)
+        self.assertIn("lostItsCapital(capitals, p.id)", self.app)
+        self.assertEqual(self.standings.count("✕ means it lost its capital."), 1)
+
+    def test_the_count_keeps_its_line(self):
+        # Out of flow, with a spring at the left as wide as the extra room at
+        # the right: one digit stands where the other rows' do.
+        self.assertIn("position: absolute; inset-inline-end: 1px;",
+                      self.rule("  #playerhud .lost-capital-marker {"))
+        self.assertIn("padding-inline: 3px 12px;",
+                      self.rule("  #playerhud .hud-city-toggle:has(.lost-capital-marker) {"))
+        self.assertIn("flex: 0 1 9px;",
+                      self.rule("  #playerhud .hud-city-toggle:has(.lost-capital-marker)::before {"))
+
+
 class ALiveGameShowsItsStandings(unittest.TestCase):
     """Operator, 2026-12-11: "please show player hud and victory tracker by
     default in testing mode". The window beside a live game on the M4 Max
@@ -3226,6 +3375,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
         opening = (cut(shim, "  const WATCH_PACE_KEY", "\n")
                    + cut(shim, "  const WATCH_PACES_MS", "\n") + cut(shim, "  const PUBLISHED_SITE_PACE_MS", "\n")
                    + cut(shim, "  const FINALE_KEY", "\n") + cut(shim, "  const DEFAULT_FINALE_MS", "\n")
+                   + cut(shim, "  const ALWAYS_PLAY_ON_KEY", "\n")
                    + cut(shim, "  function openingSettings() {", "\n  }\n"))
         script = r"""
 const offered = JSON.parse(process.argv[1]);

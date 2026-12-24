@@ -29,7 +29,7 @@ const CU_MELEE: u8 = 1 << 1;
 const CU_RANGED: u8 = 1 << 2;
 const CU_AIR: u8 = 1 << 3;
 const CU_SEA: u8 = 1 << 4;
-const CU_SIEGE: u8 = 1 << 5;
+const CU_SETS_UP: u8 = 1 << 5;
 const CU_SIEGE_PROMO: u8 = 1 << 6;
 const CU_GDR: u8 = 1 << 7;
 
@@ -72,8 +72,8 @@ impl CombatRuleTables {
             } else if spec.domain.as_deref() == Some("sea") {
                 flags |= CU_SEA;
             }
-            if spec.siege {
-                flags |= CU_SIEGE;
+            if spec.sets_up() {
+                flags |= CU_SETS_UP;
             }
             if spec.promotion_class == "siege" {
                 flags |= CU_SIEGE_PROMO;
@@ -311,14 +311,16 @@ impl Game {
             + self.ground_strength(unit, ground)
             + self.vs_bonus(unit.owner, owner)
             + self.matchup_bonus_against_player(unit.owner, owner)
-            + if unit.kind == "gaesatae" { 5.0 } else { 0.0 }
+            + self.ability_against_district(unit)
+            - self.enemy_beside_penalty(unit)
     }
 
     /// Charge one bout of fighting. `WAR_WEARINESS_PER_COMBAT_IN_FOREIGN_LANDS`
     /// is 2 and `_IN_ALLIED_LANDS` is 1; fighting on your own soil is the
     /// cheapest case. Policy and government reductions apply here, which is
     /// what makes `war_weariness_multiplier` mean anything.
-    pub(super) fn accrue_combat_weariness(&mut self, pid: usize, at: Pos) {
+    /// `foe` is what the side fought against makes of it, 1.0 as a rule.
+    pub(super) fn accrue_combat_weariness(&mut self, pid: usize, at: Pos, foe: f64) {
         if !self.at_war_with_any_civilization(pid) {
             return;
         }
@@ -334,7 +336,7 @@ impl Game {
             Some(other) if self.are_allied(pid, other) || self.same_team(pid, other) => 1.0,
             _ => 2.0,
         };
-        self.add_war_weariness(pid, points * self.war_weariness_multiplier(pid, home));
+        self.add_war_weariness(pid, points * foe * self.war_weariness_multiplier(pid, home));
     }
 
     /// Whether a siege unit may still attack after moving this turn.
@@ -345,12 +347,19 @@ impl Game {
     /// siege shots, the host refused 75 of 76, and the exemption left guns
     /// marched into a city's reach to fire shots that never came.
     ///
+    /// The Domrey is `CLASS_SIEGE` without `CLASS_SIEGE_SETUP`, so it may; the
+    /// Hwacha is no siege unit and is `CLASS_FIELD_SETUP`, so it may not
+    /// (`UnitSpec::sets_up`).
+    ///
     /// A player attachment can lift it for every siege unit the player owns:
     /// RHAI v5's AI-only Siege Move-and-Shoot
     /// (`MODIFIER_PLAYER_UNIT_ADJUST_MOVE_AND_ATTACK`; `data/modifiers.json`,
     /// `rhai5`).
     pub(crate) fn siege_may_attack_after_moving(&self, unit: &Unit) -> bool {
-        self.promotion_effect(unit, crate::name!("attack_after_move")) > 0.0
+        let lifted = crate::name!("attack_after_move");
+        let effects = &self.rules.units[unit.kind].effects;
+        (!effects.is_empty() && effects.get_name(lifted).unwrap_or(0.0) > 0.0)
+            || self.promotion_effect(unit, lifted) > 0.0
             || self.policy_effect(unit.owner, crate::name!("siege_attack_after_move")) > 0.0
     }
 
@@ -509,12 +518,13 @@ impl Game {
     }
 
     /// What a shooter has of itself: its leader's trait, a general or admiral
-    /// beside it, and the Garrison
+    /// beside it, its own ability, and the Garrison
     /// promotion while it stands in a district that is not pillaged. (Ten logged
     /// shots from a pillaged one went without it, 1,014 from others had it.)
     fn shooter_position_strength(&self, u: &Unit) -> f64 {
         self.leader_unit_strength(u)
             + self.commander_strength(u)
+            + self.ability_strength(u)
             + if !u.promotions.is_empty()
                 && (self.city_at(u.pos).is_some()
                     || self
@@ -727,6 +737,7 @@ impl Game {
             .city_at(target)
             .filter(|city| self.cities[city].owner != pid);
         let exposed: Vec<u32> = self.units_at(target);
+        let stood = self.owners_of(&exposed);
         for defender in exposed
             .iter()
             .filter_map(|uid| self.units.get(uid))
@@ -789,6 +800,7 @@ impl Game {
         // Throwing rocks at people from orbit is not free at home either,
         // though it is nothing like the price of a detonation.
         self.add_war_weariness(pid, 2.0);
+        self.lost_among(stood);
         Ok(())
     }
 
@@ -1394,7 +1406,7 @@ impl Game {
                     continue;
                 }
                 if fast_road_land && tile.road > 0 {
-                    let route: f64 = match tile.road {
+                    let route: f64 = match cur_road.min(tile.road) {
                         5 => 0.25,
                         4 => 0.5,
                         3 => 0.75,
@@ -1507,8 +1519,8 @@ impl Game {
             } else if spec.domain.as_deref() == Some("sea") {
                 flags |= CU_SEA;
             }
-            if spec.siege {
-                flags |= CU_SIEGE;
+            if spec.sets_up() {
+                flags |= CU_SETS_UP;
             }
             if unit.kind == "giant_death_robot" {
                 flags |= CU_GDR;
@@ -1539,7 +1551,7 @@ impl Game {
         let has_ranged = (meta_flags & CU_RANGED) != 0;
         let is_melee = (meta_flags & CU_MELEE) != 0;
         let siege_after_move =
-            (meta_flags & CU_SIEGE) == 0 || self.siege_may_attack_after_moving(unit);
+            (meta_flags & CU_SETS_UP) == 0 || self.siege_may_attack_after_moving(unit);
         // `targets` is sorted below and the sensitivity cache turns `flood`
         // into a set, so neither consumer observes the ordered-map contract of
         // `flow_past`. Borrow one TLS scratch struct for flood, target bitset,
@@ -1762,6 +1774,19 @@ impl Game {
             multiplier += 0.5;
         }
         multiplier += self.civ_effect(owner, crate::name!("unit_xp_pct")) / 100.0;
+        // `IMPI_FASTER_COMBAT_XP`, `MUSTANG_MORE_EXPERIENCE`.
+        multiplier += spec
+            .effects
+            .get_name(crate::name!("unit_xp_pct"))
+            .unwrap_or(0.0)
+            / 100.0;
+        // `COMMEMORATION_AERONAUTICAL_GA_AIR`.
+        if spec.domain.as_deref() == Some("air")
+            && !self.players[owner].dedications.is_empty()
+            && self.dedication_active(owner, "sky_and_stars")
+        {
+            multiplier += 1.0;
+        }
         (amt * multiplier).round() as i64
     }
 

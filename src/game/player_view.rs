@@ -1319,6 +1319,10 @@ impl Game {
         }
         self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
+        let closed_to_bands = self.hosts_closed_to_bands(pid, &view);
+        if !closed_to_bands.is_empty() {
+            view.rock_band_barred_hosts = closed_to_bands;
+        }
         view.deal_quotes = self.quoted_deals(pid);
         view.treaty_terms = self.shown_treaty_terms(pid);
         view
@@ -1387,6 +1391,7 @@ impl Game {
             ai_leaves_the_statue: self.ai_leaves_the_statue,
             ai_statue_opens: self.ai_statue_opens,
             ai_contests_diplomacy: self.ai_contests_diplomacy,
+            ai_theological_attack_pct: self.ai_theological_attack_pct,
             base_ruleset: self.base_ruleset,
             start_era: self.start_era,
             future_era: self.future_era,
@@ -3571,6 +3576,9 @@ impl Game {
         let has_spec_locks = !owner_player.specialist_locks.is_empty();
         let has_cit_focus = !owner_player.citizen_focus.is_empty();
         let has_city_power = !owner_player.city_power.is_empty();
+        // India's cities follow every religion with a follower, not only the
+        // majority: an Amenity from each, and each one's follower belief.
+        let reads_every_faith = self.gains_every_follower_belief(other);
         let cache = self.query_memo.public_city_rates.borrow();
         out_city_sigs.clear();
         self.cities.with_ids_for_owner(other, |cids| {
@@ -3680,6 +3688,11 @@ impl Game {
                     ch.bytes(rel.as_bytes());
                 } else {
                     ch.u64(0);
+                }
+                if reads_every_faith {
+                    for religion in self.religions_followed_in(c) {
+                        ch.bytes(religion.as_bytes());
+                    }
                 }
                 if matches!(c.queue.first(), Some(Item::Unit { unit }) if *unit == settler_name) {
                     ch.u64(c.food.to_bits());
@@ -6417,6 +6430,12 @@ impl Game {
             h.bytes(rel.as_bytes());
         } else {
             h.u64(0);
+        }
+        // As in `public_city_rates_cities_stamp`.
+        if view.gains_every_follower_belief(c.owner) {
+            for religion in view.religions_followed_in(c) {
+                h.bytes(religion.as_bytes());
+            }
         }
     }
 

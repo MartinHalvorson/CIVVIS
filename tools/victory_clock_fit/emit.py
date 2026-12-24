@@ -11,7 +11,7 @@ import subprocess
 
 # `Regime::ALL` in src/ai/advanced/victory_portfolio/learned_clock.rs, in its order.
 REGIMES = ["science_flight", "science_build", "culture", "religion", "religion_open",
-           "diplomacy", "diplomacy_open", "domination"]
+           "diplomacy", "diplomacy_open", "domination", "science_unseen"]
 DIGITS = 6
 
 
@@ -157,6 +157,13 @@ def rust(record):
                        "setup among its readings speaks for: games played so read closer by it than",
                        "by the forecaster, each by a fit made without it, and so did every value on",
                        "the way."])
+    apart = own.get("apart", [])
+    lines += ["/// Two things of the player's own that fit does not speak for together, though it",
+              "/// does for each: games played with both read no closer by it than by the",
+              "/// forecaster.",
+              f"pub(super) static SET_UP_APART: [(Setting, Setting); {len(apart)}] = ["]
+    lines += [f"    (Setting::{SETTINGS[one]}, Setting::{SETTINGS[other]})," for one, other in apart]
+    lines += ["];", ""]
     lines += ["/// How many of those a game can have at once and that fit still speak for it:",
               "/// games played with several together read closer by it that many at a time.",
               f"pub(super) static SET_UP_TOGETHER: usize = {max(1, int(own.get('together', 1)))};",

@@ -186,7 +186,8 @@
      turn gauge once turns fall below `turns-quick`'s 675 ms threshold). Lean
      pages keep the static meridian icon and step the gauge and leader cells. */
   html.lean-fx #spin[aria-pressed="true"]:not(:disabled) #spin-globe::after,
-  html.lean-fx .notice.blocking { animation: none; }
+  html.lean-fx .notice.blocking::before { animation: none; }
+  html.lean-fx .notice.blocking::after { display: none; }
   html.lean-fx .turn-gauge,
   html.lean-fx #playerhud .ribbon-stat { transition: none; }
   /* Slow CPUs/GPUs also skip Blink's complex HarfBuzz shaping override, dead-row
@@ -2339,13 +2340,17 @@
   .notice.tone-bad { border-color: #6b3f3c; color: var(--danger); }
   .notice.tone-action { border-color: var(--gold-deep); color: var(--gold-bright); }
   .notice.blocking {
-    border-color: var(--gold); box-shadow: 0 8px 22px #0007, 0 0 0 2px #d7b66a3d;
-    animation: noticePulse 2.4s ease-in-out infinite;
+    border-color: var(--gold);
   }
-  @keyframes noticePulse {
-    0%, 100% { box-shadow: 0 8px 22px #0007, 0 0 0 2px #d7b66a30; }
-    50% { box-shadow: 0 8px 22px #0007, 0 0 0 5px #d7b66a14; }
+  /* Two rings, each fading as the other comes: fading is the compositor's to
+     do, where a shadow that changed had the page styled and painted again for
+     every picture. */
+  .notice.blocking::before, .notice.blocking::after {
+    content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+    box-shadow: 0 0 0 2px #d7b66a30; animation: noticePulse 2.4s ease-in-out infinite;
   }
+  .notice.blocking::after { box-shadow: 0 0 0 5px #d7b66a14; animation-delay: -1.2s; }
+  @keyframes noticePulse { 50% { opacity: 0; } }
   .notice-count {
     position: absolute; right: -4px; top: -4px; min-width: 17px; height: 17px;
     display: grid; place-items: center; padding: 0 4px; border-radius: 9px;
@@ -2940,6 +2945,27 @@
   .winner-actions .primary { grid-column: 1 / -1; justify-self: center; }
   .winner-content > .winner-actions.winner-actions-sim {
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 260px); justify-content: center;
+  }
+  /* Always on, to the right of One more turn (alwaysPlayOnMarkup,
+     app_standings.js). The two answers stay where they stand without it, one
+     each side of the card's centre line: the empty first column is as wide as
+     the box's own while the card has the room, and gives way to it after. */
+  .winner-always {
+    display: inline-flex; align-items: center; align-self: center; justify-self: start; gap: 7px; min-height: 44px; margin: 0;
+    color: #cbd3ce; font: 700 var(--type-small)/1.2 var(--font-ui); letter-spacing: .03em; text-transform: none;
+    white-space: nowrap; cursor: pointer;
+  }
+  .winner-always input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+  #winner:not(:has(.game-stats)) .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 260px) minmax(0, 260px) minmax(max-content, 1fr);
+  }
+  #winner:not(:has(.game-stats)) .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn)::before { content: ""; }
+  #winner .winner-actions-sim:has(> #play-on-one-more-turn:first-child) { grid-template-columns: minmax(0, 260px) max-content; }
+  /* No room to centre on a phone: Charts keeps to its word there, and One more
+     turn has what the box leaves. */
+  @media (max-width: 760px) {
+    #winner .winner-content > .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn) { grid-template-columns: auto minmax(0, 260px) max-content; }
+    #winner .winner-content > .winner-actions-sim:has(> #finale-charts + #play-on-one-more-turn)::before { content: none; }
   }
   /* Playing on is quieter than replacing the world, while both continuation
      rules remain equally legible choices. */
@@ -4988,6 +5014,20 @@
     position: absolute; inset-inline-end: 1px; top: 50%; transform: translateY(-50%);
     color: var(--stat-color); font-size: var(--type-caption); line-height: 1; opacity: .8;
     text-shadow: 0 1px 2px #000;
+  }
+  /* The final standings' red cross, for a civilization whose capital stands
+     under somebody else. The cell is as narrow as 28px, so the cross takes the
+     caret's place. The spring at the left is as wide as the cross's extra room
+     at the right, which keeps the count on the line the other rows' counts sit
+     on, and it gives way when two digits need the room. */
+  #playerhud .hud-city-toggle:has(.lost-capital-marker) {
+    display: flex; align-items: center; padding-inline: 3px 12px;
+  }
+  #playerhud .hud-city-toggle:has(.lost-capital-marker)::before { content: ""; flex: 0 1 9px; }
+  #playerhud .lost-capital-marker {
+    position: absolute; inset-inline-end: 1px; top: 50%; transform: translateY(-50%);
+    color: #ff5148; font-size: clamp(11px, .8vw, 13px); font-weight: 900; line-height: 1;
+    text-shadow: 0 1px 2px #000c;
   }
   #playerhud .watch-as-link {
     width: calc(100% - 2px); height: 22px; margin: 0 1px; font-size: var(--type-micro);
@@ -7044,6 +7084,9 @@
   html.phone-stage body:not(.playing-solo) #maparea #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore) { display: none; }
   html.phone-stage body:not(.playing-solo) #maparea #playerhud > .player-standings { grid-column: 1; }
   html.phone-stage body:not(.playing-solo) #maparea #playerhud .watch-as-link { height: calc(var(--hud-row-height) - 6px); }
+  /* A watched table has no leader's opinion to mark, and the place kept for
+     the mark is a sixth of the room a phone has for a civ's name. */
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud:not(:has(.agenda-mark:is(.up, .down))) .agenda-mark { display: none; }
   /* Every road at once, in as many columns as its own fitter picks. */
   html.phone-stage body:not(.playing-solo) #maparea #victoryhud { height: 264px; }
   html.phone-stage body:not(.playing-solo) #maparea #victoryhud .hud-rail { overflow: hidden auto; }
@@ -7137,7 +7180,7 @@
     <nav class="fd-nav" aria-label="Main menu">
       <button type="button" class="fd-entry" id="fd-continue" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
       <button type="button" class="fd-entry fd-primary" id="fd-play"><b>AI Debugger</b><small>Pick a civilization and take your first turn</small></button>
-      <button type="button" class="fd-entry" id="fd-watch"><b>Watch the AIs</b><small>This game is live: four AIs playing right now</small></button>
+      <button type="button" class="fd-entry" id="fd-watch"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
       <a class="fd-entry" href="/home"><b>About CIVVIS</b><small>What this is and how it was built</small></a>
     </nav>
   </section>

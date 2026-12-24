@@ -1149,6 +1149,8 @@ impl BasicAi {
             format!("population {} is below the Settler floor", city.pop)
         } else if !gates.in_window {
             "the expansion window is closed".to_string()
+        } else if !self.city_trains_settlers(g, pid, cid) {
+            "the city cannot train a Settler".to_string()
         } else if !self.has_practical_settle_site(g, pid) {
             "no practical settle site".to_string()
         } else {
@@ -1175,6 +1177,34 @@ impl BasicAi {
             && gates.none_in_flight
             && gates.grown
             && gates.in_window
+            && self.city_trains_settlers(g, pid, cid)
             && self.has_practical_settle_site(g, pid)
     }
+
+    /// Whether this city can train a Settler at all: the Settler step's last
+    /// question, which it did not ask.
+    ///
+    /// Isolationism, a Dark Age card the deck picks once expansion looks
+    /// complete, forbids training Settlers. The step went on answering
+    /// "Settler", the board refused the order, and the governor does not ask
+    /// twice, so the city built nothing. On the live Deity seat of run
+    /// `civvis-20261222T183345Z` the card was in the deck from t95 to t118 and
+    /// one city was idle for thirteen turns of it, with nineteen items on its
+    /// menu. The steps that stand aside for a due Settler (Campus, Commercial
+    /// Hub, Factory, Granary, Aqueduct, Trader) also waited, in every city, for
+    /// one that could not come. The host's own menu refuses a Settler for
+    /// other reasons too: 1,976 of 38,076 city-turns over 60 live games.
+    pub(super) fn city_trains_settlers(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        !self.settler_due_asks_the_city
+            || g.can_produce(
+                pid,
+                cid,
+                &Item::Unit {
+                    unit: crate::name!("settler"),
+                },
+            )
+    }
 }
+
+#[cfg(test)]
+mod due_tests;

@@ -1640,6 +1640,49 @@ fn paths_to_matches_each_individual_path_query() {
     }
 }
 
+/// What a religious unit has left on arriving beside a rival faith's spreader.
+/// Live, over 28 games: a Missionary 0 (428 of 443), an Apostle or Inquisitor
+/// its own remainder (168 of 180).
+#[test]
+fn only_a_religious_unit_that_can_open_a_fight_keeps_its_movement_in_a_rival_zone() {
+    for (seed, kind, keeps) in [
+        (3122, "missionary", false),
+        (3123, "guru", false),
+        (3124, "apostle", true),
+        (3125, "inquisitor", true),
+    ] {
+        let (mut g, rival_pos, ring) = controlled_game(seed);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        g.spawn_unit("missionary", 1, rival_pos);
+        let entry = ring[0];
+        let start = g
+            .nbrs(entry)
+            .into_iter()
+            .find(|p| g.wdist(*p, rival_pos) == 2)
+            .unwrap();
+        let mover = g.spawn_unit(kind, 0, start);
+        g.apply(
+            0,
+            &Action::Move {
+                unit: mover,
+                to: entry,
+            },
+        )
+        .unwrap();
+        assert!(g.units[&mover].zoc_stopped, "{kind}");
+        assert_eq!(g.units[&mover].moves_left > 0.0, keeps, "{kind}");
+        let strikes = g.legal_actions(0).iter().any(
+            |action| matches!(action, Action::TheologicalAttack { unit, .. } if *unit == mover),
+        );
+        assert_eq!(strikes, keeps, "{kind}");
+        g.apply(0, &Action::EndTurn).unwrap();
+        g.apply(1, &Action::EndTurn).unwrap();
+        assert!(g.units[&mover].moves_left > 0.0, "{kind} starts fresh");
+    }
+}
+
 #[test]
 fn civilian_support_religious_and_district_zoc_follow_civ6_behavior() {
     for (seed, kind) in [(310, "builder"), (311, "battering_ram")] {
@@ -1705,7 +1748,7 @@ fn civilian_support_religious_and_district_zoc_follow_civ6_behavior() {
     )
     .unwrap();
     assert!(g.units[&missionary].zoc_stopped);
-    assert!(g.units[&missionary].moves_left > 0.0);
+    assert_eq!(g.units[&missionary].moves_left, 0.0);
 
     let (mut g, enemy_pos, ring) = controlled_game(3121);
     g.at_war.clear();
@@ -4072,6 +4115,87 @@ fn an_embarked_apostle_fights_onto_land_but_not_on_the_water() {
     assert!(!fight_offered(true), "the host has no path on the water");
 }
 
+/// `GameOptions::ai_theological_attack_pct`: over 400 turns a calibrated rival
+/// Apostle takes its share of the chances at the tested seat's unit, by that
+/// unit's health, and every chance at anyone else's.
+#[test]
+fn a_calibrated_rival_apostle_takes_its_share_of_chances() {
+    let chances = |shares: Option<(u8, u8)>, exempt: &[usize], hp: i32| {
+        let (mut g, center, ring) = controlled_game(3163);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        g.handicap_exempt = exempt.iter().copied().collect();
+        g.ai_theological_attack_pct = shares;
+        let rival = g.spawn_unit("apostle", 1, ring[0]);
+        let ours = g.spawn_unit("missionary", 0, center);
+        g.units.get_mut(&ours).unwrap().hp = hp;
+        (0..400)
+            .filter(|turn| {
+                g.turn = *turn;
+                g.theological_target_open(rival, center)
+            })
+            .count()
+    };
+    let half = 160..=240;
+    assert_eq!(chances(None, &[0], 100), 400, "unset: every chance");
+    assert!(half.contains(&chances(Some((50, 100)), &[0], 100)));
+    assert_eq!(chances(Some((50, 100)), &[0], 69), 400, "a hurt unit");
+    assert_eq!(chances(Some((0, 0)), &[0], 100), 0);
+    assert_eq!(chances(Some((0, 0)), &[], 100), 400, "not the tested seat");
+    assert_eq!(
+        chances(Some((0, 0)), &[0, 1], 100),
+        400,
+        "not a rival chair"
+    );
+}
+
+#[test]
+fn a_theological_kill_moves_pressure_six_tiles_and_no_farther() {
+    let (mut g, center, ring) = controlled_game(3163);
+    g.at_war.clear();
+    g.players[0].religion = Some("A".to_string());
+    g.players[1].religion = Some("B".to_string());
+    let at = |g: &Game, distance: i32| {
+        let mut land: Vec<Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                g.wdist(**pos, center) == distance
+                    && g.rules.is_passable(tile)
+                    && !g.rules.is_water(tile)
+            })
+            .map(|(pos, _)| *pos)
+            .collect();
+        land.sort();
+        land[0]
+    };
+    let (inside, outside) = (at(&g, 6), at(&g, 7));
+    let mut cities = Vec::new();
+    for pos in [inside, outside] {
+        let cid = g.found_city_for(1, pos, None);
+        let pressure = &mut g.cities.get_mut(&cid).unwrap().pressure;
+        pressure.insert("A".to_string(), 500.0);
+        pressure.insert("B".to_string(), 500.0);
+        cities.push(cid);
+    }
+    let apostle = g.spawn_unit("apostle", 0, ring[0]);
+    let rival = g.spawn_unit("apostle", 1, center);
+    g.units.get_mut(&rival).unwrap().hp = 1;
+    g.apply(
+        0,
+        &Action::TheologicalAttack {
+            unit: apostle,
+            target: center,
+        },
+    )
+    .unwrap();
+    let read = |cid: &u32| (g.cities[cid].pressure["A"], g.cities[cid].pressure["B"]);
+    assert_eq!(read(&cities[0]), (750.0, 250.0), "six tiles away");
+    assert_eq!(read(&cities[1]), (500.0, 500.0), "seven tiles away");
+}
+
 #[test]
 fn theological_combat_and_condemnation_change_nearby_pressure() {
     let (mut g, center, ring) = controlled_game(3163);
@@ -4662,6 +4786,26 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
         "the client must render the unit as a transport instead of a land sprite"
     );
     assert_eq!(g.unit_base_max_moves(horse), 2.0);
+    // Civ VI pre-clamps to the destination domain's max allowance (2 MP embarked)
+    // before deducting the 3-MP embark cost (`min(4, 2) - 3 = 0`).
+    assert_eq!(g.units[&horse].moves_left, 0.0);
+
+    // With higher embarked speed (4 MP via Square Rigging + Steam Power),
+    // embarking 4/4 -> coast (cost 3) retains `min(4, 4) - 3 = 1.0` MP.
+    g.remove_unit(horse);
+    g.players[0].techs.insert(Name::new("square_rigging"));
+    g.players[0].techs.insert(Name::new("steam_power"));
+    let horse = g.spawn_unit("horseman", 0, land);
+    assert_eq!(g.unit_base_max_moves(horse), 4.0);
+    g.apply(
+        0,
+        &Action::Move {
+            unit: horse,
+            to: coast,
+        },
+    )
+    .unwrap();
+    assert!(g.is_embarked(&g.units[&horse]));
     assert_eq!(g.units[&horse].moves_left, 1.0);
     g.apply(
         0,
@@ -4695,8 +4839,8 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
     .unwrap();
     assert!(!g.is_embarked(&g.units[&warrior]));
     assert_eq!(
-        g.units[&warrior].moves_left, 2.0,
-        "disembarking cannot leave more MP than the land unit's maximum"
+        g.units[&warrior].moves_left, 0.0,
+        "disembarking pre-clamps to the land unit's 2-MP max before deducting the 3-MP shore cost"
     );
 }
 
@@ -4714,17 +4858,23 @@ fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
         "an ordinary cliff blocks embarkation"
     );
     g.map.tiles.get_mut(&coast).unwrap().district = Some(crate::name!("harbor"));
-    assert_eq!(g.unit_step_cost(warrior, land, coast), 1.0);
+    // A working Harbor opens its cliff edge on entry, and removes the
+    // disembarkation surcharge when leaving the Harbor onto land (embarking
+    // from open land into a water Harbor still pays the +2 embark surcharge).
+    assert_eq!(g.unit_step_cost(warrior, land, coast), 3.0);
     assert!(
         g.can_move(warrior, coast),
         "a working Harbor opens its cliff edge"
     );
+    let disembarking = g.spawn_unit("warrior", 0, coast);
+    assert_eq!(g.unit_step_cost(disembarking, coast, land), 1.0);
     g.map.tiles.get_mut(&coast).unwrap().pillaged = true;
-    assert_eq!(g.unit_step_cost(warrior, land, coast), 3.0);
+    assert_eq!(g.unit_step_cost(disembarking, coast, land), 3.0);
     assert!(
         !g.can_move(warrior, coast),
         "a pillaged Harbor loses both benefits"
     );
+    g.remove_unit(disembarking);
 
     g.map.set_cliff_edge(land, coast, false);
     g.map.tiles.get_mut(&coast).unwrap().district = None;
@@ -5124,12 +5274,12 @@ fn every_religious_unit_carries_its_shipped_strength_and_eviction() {
 }
 
 #[test]
-fn proselytizer_evicts_the_half_its_row_ships() {
-    // APOSTLE_EVICT_ALL is 50, and CIVVIS takes the greater of the unit's
-    // own eviction and the promotion's. A bare Apostle evicts a quarter;
-    // Proselytizer takes half instead, not the three quarters CIVVIS used
-    // to pay. El Escorial's inquisitor trait is 25 on the same effect, so
-    // the scale is real rather than nominal.
+fn proselytizer_adds_its_half_to_the_apostles_quarter() {
+    // APOSTLE_EVICT_ALL is 50, on top of the 25 every Apostle evicts. The
+    // game's text says 75%, and all 41 such spreads in 9 live games of
+    // 2026-12-23 left the other religion a quarter of its pressure. El
+    // Escorial's inquisitor trait is 25 on the same effect, which takes an
+    // Inquisitor's 75 to the 100% its text names.
     let (mut g, city_pos, ring) = controlled_game(318);
     let cid = g.found_city_for(1, city_pos, None);
     let evicted = |g: &mut Game, ring_index: usize, promotion: Option<&str>| {
@@ -5148,7 +5298,7 @@ fn proselytizer_evicts_the_half_its_row_ships() {
         g.cities[&cid].pressure["Rival"]
     };
     assert_eq!(evicted(&mut g, 0, None), 300.0);
-    assert_eq!(evicted(&mut g, 1, Some("proselytizer")), 200.0);
+    assert_eq!(evicted(&mut g, 1, Some("proselytizer")), 100.0);
 }
 
 #[test]

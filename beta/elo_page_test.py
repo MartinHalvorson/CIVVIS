@@ -619,10 +619,17 @@ class Scoreboard(unittest.TestCase):
         ratings, _ = elo_page.fit_tables(tables, prince, apart=apart)
         lead = elo_page.leading(ratings, apart)
         self.assertEqual((lead["id"], sorted(lead["gaps"])), ("holy", ["moonshot", "swing"]))
-        self.assertAlmostEqual(lead["gaps"]["moonshot"], 2.2414 * apart[holy, moon], delta=0.51)
+        self.assertAlmostEqual(lead["gaps"]["moonshot"], 2.3940 * apart[holy, moon], delta=0.51)
         self.assertGreater(lead["gaps"]["swing"], 2 * lead["gaps"]["moonshot"])
         self.assertIsNone(elo_page.leading({prince: (1000.0, 0.0), holy: (1500.0, 90.0)}, apart))
         self.assertIsNone(elo_page.leading(ratings, {}))
+        # Propagating held-opponent SE widens placed-entrant margins relative to zero SE.
+        person = ("person", "dev")
+        person_tables = [([(person, 1), (deity, 5)], person if k < 10 else deity) for k in range(30)]
+        fixed, _ = elo_page.fit_tables(person_tables, prince, held={prince: 1000.0, deity: 1600.0})
+        uncertain, _ = elo_page.fit_tables(person_tables, prince, held={prince: 1000.0, deity: 1600.0}, held_se={deity: 120.0})
+        self.assertAlmostEqual(fixed[person][0], uncertain[person][0], places=4)
+        self.assertGreater(uncertain[person][1], fixed[person][1] + 50.0)
 
     def test_one_seat_against_k_of_another_is_the_fit_the_benchmark_always_had(self):
         # 1 / (1 + k * 10^((them - us) / 400)): a seat that wins 2 in 7
@@ -1143,7 +1150,7 @@ class Testable(unittest.TestCase):
         # ELO Rankings says it over everything as well.
         self.assertIn("Only the strategies Civilization VI can test are listed.", (BETA / "scoreboard" / "table.js").read_text(encoding="utf-8"))
         self.assertIn("The CIVVIS strategies that <cite>Civilization VI</cite> can test, and the game&#8217;s own AI, on one Elo scale.", PAGE)
-        self.assertIn("CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI.</p>", PAGE)
+        self.assertIn("Two scales, not to be compared: CIVVIS AI by self-play, and the Firaxis AI by 6P Continents games in Civilization VI.</p>", PAGE)
         self.assertNotIn("top 10", PAGE)
 
 
@@ -1652,8 +1659,8 @@ class TheLevelsAreToldApart(unittest.TestCase):
     def test_the_graph_says_its_scale_is_not_the_table_s(self):
         # The table holds Lv 4 Prince at 1000 and the graph places each level
         # by our agents' self-play ratings, so one player has two figures.
-        said = "; the table above has a scale of its own, Lv 4 Prince at 1000."
-        self.assertEqual(PAGE.count(said), 1)
+        self.assertEqual(PAGE.count(". The table above has its own."), 1)
+        self.assertEqual(PAGE.count("Two scales, not to be compared: "), 2)
 
 
 if __name__ == "__main__":

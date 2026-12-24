@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 Z_BAR = 2.0
@@ -68,17 +68,26 @@ def pooled(readings: list[tuple[float, float]]) -> tuple[float, float] | None:
     return sum(effect * w for effect, w in kept) / weight, math.sqrt(1.0 / weight)
 
 
-def published_reports(folder: Path, like: dict) -> Iterator[dict]:
+def published_reports(folder: Path, like: dict, absent: Iterable[Path] = (),
+                      bring: Callable[[], None] | None = None) -> Iterator[dict]:
     """The continuous batches in `folder` played under the contract of `like`,
-    the newest played first, each read only when it is asked for."""
+    the newest played first, each read only when it is asked for.
+
+    `absent` are the ones a sparse checkout left out, which `bring` puts there
+    (`tools/checkout_reports.py`): when the turn of one comes it is brought and
+    read, because a window that passed over it would be another window. The
+    caller hands them in, and this imports nothing for it: the site's builders
+    load this file by its path, with `tools/` on no path."""
     def contract(report: dict) -> tuple:
         profile = report.get("profile") or {}
         return (profile.get("player_contract", ""), profile.get("target_mix", ""),
                 profile.get("native_competitions", False))
 
-    dated = [(found.group(1), path) for path in folder.glob("*.json")
+    dated = [(found.group(1), path) for path in {*folder.glob("*.json"), *absent}
              if (found := BATCH_START.search(path.name))]
     for _, path in sorted(dated, reverse=True):
+        if bring is not None and not path.exists():
+            bring()
         report = json.loads(path.read_text(encoding="utf-8"))
         if contract(report) == contract(like):
             yield report

@@ -35,6 +35,9 @@ local function constant(value) return function() return value end end
 local function group(items)
     return {Members=function() return ipairs(items) end}
 end
+-- Rich, and cities that make enough: workshop_focus_test.lua has the other cases.
+local treasury = {GetGoldBalance=constant(500), GetGoldYield=constant(50), GetTotalMaintenance=constant(20)}
+local citizens = {IsYieldFavored=constant(false), SetFavoredYield=function() error("no button needed") end}
 local function player(id, human, minor)
     local p = {id=id, properties={}, cities={}, units={}, districts={}, met={}, atWar={}, opinions={}, stats={}, tech={}, culture={}}
     p.GetID, p.IsHuman, p.IsMajor, p.IsAlive = constant(id), constant(human), constant(not minor), constant(true)
@@ -51,6 +54,7 @@ local function player(id, human, minor)
     function p:GetStats() return self.stats end
     function p:GetTechs() return self.tech end
     function p:GetCulture() return self.culture end
+    function p:GetTreasury() return treasury end
     return p
 end
 
@@ -97,7 +101,7 @@ local function world(mode, multiplayer, hotseat)
     function game:GetProperty(key) return h.properties[key] end
     local env = setmetatable({Players=players, PlayerConfigurations=configs, PlayerManager={GetAliveMajors=constant(majors)},
         GameInfo=info, GameConfiguration=gc, Game=game, GlobalParameters={}, DefenseTypes={DISTRICT_GARRISON=0},
-        ExposedMembers={}, Map={GetMapSize=constant(1), GetPlot=function() return {IsCoastalLand=constant(true)} end},
+        ExposedMembers={}, YieldTypes={PRODUCTION=1, GOLD=2}, Map={GetMapSize=constant(1), GetPlot=function() return {IsCoastalLand=constant(true)} end},
         print=function(...) error(table.concat({...}," ")) end}, {__index=_G})
     h.env, h.p, h.players, h.info = env, players[1], players, info
     function h:load()
@@ -115,7 +119,8 @@ local function world(mode, multiplayer, hotseat)
     function h:next() self.turn = self.turn + 1 self:start(1) end
     function h:addCity(queue)
         local city = {GetPopulation=constant(3), GetX=constant(1), GetY=constant(1),
-              GetBuildQueue=constant({GetCurrentProductionTypeHash=constant(queue)})}
+              GetBuildQueue=constant({GetCurrentProductionTypeHash=constant(queue)}),
+              GetCitizens=constant(citizens), GetYield=constant(30)}
         table.insert(self.p.cities,city)
         return city
     end
@@ -367,6 +372,26 @@ end
 duel:next()
 for key in pairs(ids) do duel:active(1,key) end
 assert(scans==1, "one observation across every SQL callback")
+
+-- A plan that fails leaves the same record as an order that fails. A condition only
+-- reads, so the start of the turn writes it, once.
+do
+    local row, said = world("jack"), {}
+    local kept = row.p.properties
+    row.env.print=function(...) said[#said+1]=table.concat({...}," ") end
+    row.env.ExposedMembers.CivvisRivalsObserve=function() error("no such look\nstack traceback: ...") end
+    assert(row:active(1,"SCORE") or row:active(1,"CAMPUS") or row:active(1,"FOUND") or row:active(1,"WORKS"))
+    assert(kept.CivvisRivalsFault1==nil and #said==0,"a condition writes nothing")
+    row:start(1)
+    assert(kept.CivvisRivalsFault1:match("^%d+: could not observe from the interface: [^\n]*no such look$"),kept.CivvisRivalsFault1)
+    assert(kept.CivvisRivalsMemory1,"it plans from what the game script sees")
+    row:start(1)
+    assert(#said==1,"said once a turn")
+    row.env.ExposedMembers.CivvisRivalsObserve=function() return {} end
+    row:next()
+    assert(kept.CivvisRivalsFault1:match("^%d+: could not plan: "),kept.CivvisRivalsFault1)
+    assert(#said==2 and said[2]:find("could not plan 1",1,true))
+end
 
 -- A rival's cities get their orders once a turn, from the interface, with its plan.
 do

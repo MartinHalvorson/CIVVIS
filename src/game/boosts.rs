@@ -76,18 +76,13 @@ const UF_MILITARY: u8 = 1 << 0;
 const UF_LAND_MILITARY: u8 = 1 << 1;
 
 struct CachedBoostRules {
-    rules: std::sync::Weak<crate::rules::Rules>,
     techs: Vec<ParsedNodeBoost>,
     civics: Vec<ParsedNodeBoost>,
     by_trigger: crate::fast_map::FastMap<Box<str>, ParsedBoostTrigger>,
     unit_flags: Vec<u8>,
 }
 
-type BoostRulesSlot = Option<std::sync::Arc<CachedBoostRules>>;
-
 thread_local! {
-    static BOOST_RULES_CACHE: std::cell::RefCell<[BoostRulesSlot; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
     static BOOST_TURN_SCRATCH: std::cell::RefCell<BoostTurnCache> =
         std::cell::RefCell::new(BoostTurnCache::new());
 }
@@ -202,7 +197,7 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
 
 #[cold]
 #[inline(never)]
-fn build_cached_boost_rules(rules: &Arc<crate::rules::Rules>) -> Arc<CachedBoostRules> {
+fn build_cached_boost_rules(rules: &crate::rules::Rules) -> CachedBoostRules {
     let mut by_trigger: crate::fast_map::FastMap<Box<str>, ParsedBoostTrigger> =
         crate::fast_map::FastMap::default();
     let mut techs = Vec::new();
@@ -255,64 +250,27 @@ fn build_cached_boost_rules(rules: &Arc<crate::rules::Rules>) -> Arc<CachedBoost
             unit_flags[u.id() as usize] = f;
         }
     }
-    Arc::new(CachedBoostRules {
-        rules: Arc::downgrade(rules),
+    CachedBoostRules {
         techs,
         civics,
         by_trigger,
         unit_flags,
-    })
+    }
 }
 
-fn cached_boost_rules(rules: &Arc<crate::rules::Rules>) -> Arc<CachedBoostRules> {
-    if Arc::strong_count(rules) > 1 {
-        let ptr = Arc::as_ptr(rules);
-        return BOOST_RULES_CACHE.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
-            }) {
-                if idx > 0 {
-                    slots[..=idx].rotate_right(1);
-                }
-                return Arc::clone(slots[0].as_ref().unwrap());
-            }
-            let built = build_cached_boost_rules(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(Arc::clone(&built));
-            built
-        });
-    }
-    build_cached_boost_rules(rules)
+#[inline]
+fn cached_boost_rules(rules: &crate::rules::Rules) -> &CachedBoostRules {
+    rules
+        .cached_boost_rules
+        .get_or_init(|| build_cached_boost_rules(rules))
 }
 
 #[inline]
 fn with_cached_boost_rules<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&CachedBoostRules) -> R,
 ) -> R {
-    if Arc::strong_count(rules) > 1 {
-        let ptr = Arc::as_ptr(rules);
-        return BOOST_RULES_CACHE.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
-            }) {
-                if idx > 0 {
-                    slots[..=idx].rotate_right(1);
-                }
-                return f(slots[0].as_ref().unwrap());
-            }
-            let built = build_cached_boost_rules(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(built);
-            f(slots[0].as_ref().unwrap())
-        });
-    }
-    let built = build_cached_boost_rules(rules);
-    f(&built)
+    f(cached_boost_rules(rules))
 }
 
 #[inline]
@@ -553,6 +511,8 @@ mod babylon_tests;
 mod eureka_tests;
 #[cfg(test)]
 mod inspiration_tests;
+#[cfg(test)]
+mod random_node_tests;
 
 impl Game {
     /// Pay a Eureka at the price in force when the trigger fires.
@@ -909,7 +869,8 @@ impl Game {
         if self.players[pid].is_minor {
             return;
         }
-        let parsed = cached_boost_rules(&self.rules);
+        let rules = Arc::clone(&self.rules);
+        let parsed = cached_boost_rules(&rules);
         BOOST_TURN_SCRATCH.with(|cell| {
             let mut turn_cache = cell.borrow_mut();
             turn_cache.reset();
@@ -1829,23 +1790,26 @@ impl Game {
         self.share_team_technology_boost(pid, &node);
     }
 
+    /// Learn random technologies (or civics) for free: the Oxford University,
+    /// the Bolshoi Theatre, a tribal village, Nalanda, Grace Hopper and Paula
+    /// Santander all use `MODIFIER_PLAYER_GRANT_RANDOM_TECHNOLOGY` or its civic
+    /// twin.
+    ///
+    /// The draw is among the nodes the player could research now, asked again
+    /// for each one. In 592 live games (to 2026-12-24) the turns that finished
+    /// 23 Oxford Universities and 35 Bolshoi Theatres brought 105 nodes, none
+    /// missing a prerequisite, when about half of the unknown nodes were.
+    /// Drawn from the whole tree, as it was, a village taught Guidance Systems
+    /// on turn 53.
     pub(super) fn complete_random_nodes(&mut self, pid: usize, amount: usize, technologies: bool) {
         for _ in 0..amount {
-            let candidates: Vec<Name> = if technologies {
-                self.rules
-                    .techs
-                    .keys()
-                    .filter(|node| !self.players[pid].techs.contains(*node))
-                    .cloned()
-                    .collect()
+            let (mut candidates, known) = if technologies {
+                (self.available_techs(pid), &self.players[pid].techs)
             } else {
-                self.rules
-                    .civics
-                    .keys()
-                    .filter(|node| !self.players[pid].civics.contains(*node))
-                    .cloned()
-                    .collect()
+                (self.available_civics(pid), &self.players[pid].civics)
             };
+            // A repeatable node stays available once it is known.
+            candidates.retain(|node| !known.contains(node));
             if candidates.is_empty() {
                 break;
             }

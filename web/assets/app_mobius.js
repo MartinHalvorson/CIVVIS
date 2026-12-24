@@ -369,6 +369,51 @@ function mobiusDrawMark(entry, radius, detail) {
   else drawStrategicTerrainMark(tile, 0, 0);
   cx.restore();
 }
+// Contaminated land in the colours the flat map gives it (app_launches.js), on
+// the hex just painted: burnt, glowing, and rimmed where it is big enough.
+function mobiusPaintFallout(context, presence, light, size) {
+  context.globalAlpha = .55 * presence;
+  context.fillStyle = mobiusShade(FALLOUT_CHAR, light); context.fill();
+  context.globalAlpha = .62 * presence;
+  context.fillStyle = mobiusShade(FALLOUT_ACID, Math.min(1, light + .25)); context.fill();
+  if (size >= 5) {
+    context.globalAlpha = .8 * presence;
+    context.strokeStyle = FALLOUT_RIM; context.lineWidth = Math.min(2, size * .1); context.stroke();
+  }
+  context.globalAlpha = 1;
+}
+// Strikes on the band: the film the other maps play, at the places that face
+// the viewer with no nearer part of the band in front of them. A missile with
+// one end round the back would have to fly through the band, so it is left to
+// its blast.
+function mobiusDrawBlasts(now) {
+  if (!anim.blasts.length) return;
+  const mainHits = mobiusStripHits.main;
+  if (!mainHits) return;
+  const cells = mainHits.byKey || (mainHits.byKey = new Map(mainHits.drawn.map(entry => [entry.cell.k, entry])));
+  const shown = pos => {
+    const entry = pos && cells.get(key(pos));
+    return entry && mobiusStripCellAt("main", entry.x, entry.y) === entry.cell ? entry : null;
+  };
+  for (const b of anim.blasts) {
+    const to = shown(b.pos), e = (now - b.t0) / b.dur;
+    b.screen = null; b.screenReach = null;
+    if (!to) continue;
+    const inradius = Math.max(1, (to.maxX - to.minX + to.maxY - to.minY) / 4.4);
+    cx.save();
+    if (e < 0) {
+      const from = shown(b.from);
+      if (from) drawMissileArc({x: from.x, y: from.y}, {x: to.x, y: to.y}, 1 - (b.t0 - now) / b.flight, b.thermo, 1,
+                               Math.max(.5, Math.min(1.4, inradius / 8)));
+    } else {
+      const reach = 2 * inradius * (b.radius + .5);
+      b.screen = [to.x * DPR, to.y * DPR]; b.screenReach = reach * DPR;
+      drawPlanetStrategicBlast(b, to.x, to.y, reach, e, inradius);
+    }
+    cx.restore();
+  }
+  drawNuclearFlash(now);
+}
 // Paint the strip. `into` is "mini" or "main": the cells are kept for a click
 // or the pointer to be read against.
 function mobiusStripPaint(context, width, height, into, zoom = 1,
@@ -406,6 +451,8 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
       units: cachedUnits,
       cities: cachedCities,
       camps: new Set((state.camps || []).map(key)),
+      worked: null,
+      buildings: null,
     };
   }
   const units = mapLens === "empire" ? MOBIUS_EMPTY_MAP : mobiusStateCache.units;
@@ -429,10 +476,13 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   const thematic = lens && !empire && !sites ? mapLensContext(state.map.tiles) : null;
   const matches = main && mapSearchMatches();
   const pins = main && !empire && tacks.length ? new Set(tacks.map(key)) : null;
-  const worked = main && SHOW_YIELDS ? planetWorkedTileSet(state.cities) : null;
+  const worked = main && SHOW_YIELDS
+    ? (mobiusStateCache.worked || (mobiusStateCache.worked = planetWorkedTileSet(state.cities)))
+    : null;
   const labels = [];
   const detail = main && size >= 12 && !lens ? {
-    cities, camps: mobiusStateCache.camps, buildings:districtBuildingsByTile(),
+    cities, camps: mobiusStateCache.camps,
+    buildings: mobiusStateCache.buildings || (mobiusStateCache.buildings = districtBuildingsByTile()),
   } : null;
   context.save();
   context.lineJoin = "round";
@@ -460,6 +510,8 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
       context.fill();
       context.globalAlpha = 1;
     }
+    const fallout = tile.fallout_until && !empire ? falloutStrength(tile) : 0;
+    if (fallout) mobiusPaintFallout(context, falloutPresence(fallout), light, size);
     if (main && size >= 5) {
       const style = thematic && lensTileStyle(tile, thematic);
       if (style) {
@@ -528,7 +580,30 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
     }
   }
   context.restore();
-  mobiusStripHits[into] = {drawn, width, height};
+  // Spatial screen-space grid bucket so `mobiusStripCellAt` (called 48× per
+  // minimap frame by `mobiusStripFootprint` plus every hover/click) checks
+  // only the few cells overlapping `(sx, sy)` instead of scanning all ~1,125.
+  const cellPx = 16;
+  const cols = Math.max(1, Math.ceil(width / cellPx));
+  const rows = Math.max(1, Math.ceil(height / cellPx));
+  const buckets = new Array(cols * rows);
+  for (let idx = 0; idx < drawn.length; idx++) {
+    const entry = drawn[idx];
+    const c0 = Math.max(0, Math.min(cols - 1, Math.floor(entry.minX / cellPx)));
+    const c1 = Math.max(0, Math.min(cols - 1, Math.floor(entry.maxX / cellPx)));
+    const r0 = Math.max(0, Math.min(rows - 1, Math.floor(entry.minY / cellPx)));
+    const r1 = Math.max(0, Math.min(rows - 1, Math.floor(entry.maxY / cellPx)));
+    for (let r = r0; r <= r1; r++) {
+      const base = r * cols;
+      for (let c = c0; c <= c1; c++) {
+        const bi = base + c;
+        let list = buckets[bi];
+        if (!list) { list = []; buckets[bi] = list; }
+        list.push(entry);
+      }
+    }
+  }
+  mobiusStripHits[into] = {drawn, width, height, cellPx, cols, rows, buckets, byKey: null};
   for (const {city, x, y, radius, depth} of labels) {
     const pos = mobiusStripHit(into, x, y, depth + 1e-6);
     if (pos && key(pos) === key(city.pos)) drawCityNameplate(city, x, y, radius + 11);
@@ -537,13 +612,21 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
 }
 // The cell of the strip under a point of the canvas it was last painted on,
 // nearest the viewer first. `maxDepth` stops scanning once cells lie behind
-// the queried surface (drawn is sorted back-to-front by descending depth).
+// the queried surface (drawn — and each spatial bucket — is sorted
+// back-to-front by descending depth).
 function mobiusStripCellAt(into, sx, sy, maxDepth = Infinity) {
   const hits = mobiusStripHits[into];
   if (!hits) return null;
-  const drawn = hits.drawn;
-  for (let index = drawn.length - 1; index >= 0; index--) {
-    const entry = drawn[index];
+  let candidates = hits.drawn;
+  if (hits.buckets) {
+    if (sx < 0 || sy < 0 || sx >= hits.width || sy >= hits.height) return null;
+    const c = Math.min(hits.cols - 1, Math.floor(sx / hits.cellPx));
+    const r = Math.min(hits.rows - 1, Math.floor(sy / hits.cellPx));
+    candidates = hits.buckets[r * hits.cols + c];
+    if (!candidates) return null;
+  }
+  for (let index = candidates.length - 1; index >= 0; index--) {
+    const entry = candidates[index];
     if (entry.depth > maxDepth) break;
     if (sx < entry.minX || sx > entry.maxX || sy < entry.minY || sy > entry.maxY) continue;
     const points = entry.points;
@@ -683,9 +766,8 @@ function mobiusDrawMain() {
   cx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const now = performance.now();
   retirePlanetEffects(now);
-  for (let i = anim.blasts.length - 1; i >= 0; i--)
-    if (now - anim.blasts[i].t0 >= anim.blasts[i].dur) anim.blasts.splice(i, 1);
   mobiusStripPaint(cx, MAPW, MAPH, "main", mobiusZoom);
+  mobiusDrawBlasts(now);
   cx.globalAlpha = 1;
   return true;
 }

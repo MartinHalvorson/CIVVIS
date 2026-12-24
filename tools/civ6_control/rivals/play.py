@@ -1,0 +1,317 @@
+"""Play a built AI fix through whole games outside Civilization VI.
+
+`workshop.py verify OUT --play` loads the rules of each ruleset from the installed
+game's own files, adds OUT the way its manifest says, and runs the scripts of OUT
+turn by turn against `play.lua`, a strict stand-in for the game. It finds what a
+suite with a made-up rulebook cannot: a name one ruleset does not have, an order
+the rules refuse, a script error in a rare situation, a strategy that a saved game
+loses. The pace is invented, so it says nothing about strength, and it does not
+replace a game.
+
+It needs the game installed and the `lupa` package (it bundles Lua 5.1).
+"""
+
+from __future__ import annotations
+
+import os
+import random
+import re
+import sqlite3
+import xml.etree.ElementTree as ET
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
+from pathlib import Path
+
+RULESETS = {"RULESET_STANDARD": "Base", "RULESET_EXPANSION_1": "Expansion1", "RULESET_EXPANSION_2": "Expansion2"}
+PLAYERS = {"RULESET_STANDARD": "Players:StandardPlayers", "RULESET_EXPANSION_1": "Players:Expansion1_Players",
+           "RULESET_EXPANSION_2": "Players:Expansion2_Players"}
+LINEUPS = ("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege", "split")
+SPEEDS = ("GAMESPEED_ONLINE", "GAMESPEED_QUICK", "GAMESPEED_STANDARD", "GAMESPEED_EPIC", "GAMESPEED_MARATHON")
+VICTORIES = ("VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_CONQUEST", "VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC")
+# The game modes a player can add, and the first ruleset that offers each.
+MODES = {"GAMEMODE_HEROES": 0, "GAMEMODE_SECRETSOCIETIES": 0, "GAMEMODE_MONOPOLIES": 0, "GAMEMODE_BARBARIAN_CLANS": 0,
+         "GAMEMODE_TOWERDEFENSE": 0, "GAMEMODE_TREE_RANDOMIZER": 0, "GAMEMODE_DRAMATICAGES": 1, "GAMEMODE_APOCALYPSE": 2}
+# What the scripts and the stand-in read. One that a ruleset lacks stays nil, as in the game.
+TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Government_SlotCounts GovernmentSlots
+    Policies ObsoletePolicies Buildings BuildingReplaces BuildingPrereqs MutuallyExclusiveBuildings
+    Building_YieldChanges Districts DistrictReplaces Projects ProjectPrereqs Units Improvements
+    Improvement_ValidTerrains Improvement_ValidFeatures Terrains Features Yields Religions Victories Modifiers
+    GameSpeeds Maps Map_GreatPersonClasses LeaderTraits CivilizationTraits ExcludedGreatPersonClasses
+    GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders""".split()
+# Every game must have given each of these orders somewhere, or the check proves nothing.
+ORDERS = ("research", "civic", "government", "card", "build", "focus", "war", "launch", "reload")
+
+
+def _find(path: Path) -> Path | None:
+    """The file a manifest names. Some shipped names differ in case."""
+    if path.exists():
+        return path
+    here = Path(path.anchor)
+    for part in path.parts[1:]:
+        if not (here / part).exists():
+            part = next((c.name for c in here.iterdir() if c.name.lower() == part.lower()), None) if here.is_dir() else None
+            if part is None:
+                return None
+        here /= part
+    return here
+
+
+class Rules:
+    """One ruleset's gameplay database, loaded in the game's own order."""
+
+    def __init__(self) -> None:
+        self.db = sqlite3.connect(":memory:", isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.hashes: dict[str, int] = {}
+        # The game's hash function is not in SQLite. Unique numbers do the same work.
+        self.db.create_function("Make_Hash", 1, self.hash)
+        self._columns: dict[str, dict[str, str]] = {}
+
+    def hash(self, name: str) -> int:
+        return self.hashes.setdefault(name, (1 << 32) + len(self.hashes))
+
+    def columns(self, table: str) -> dict[str, str]:
+        if table not in self._columns:
+            self._columns[table] = {r[1].lower(): (r[2] or "").upper()
+                                    for r in self.db.execute(f'PRAGMA table_info("{table}")')}
+        return self._columns[table]
+
+    def _values(self, table: str, row: ET.Element) -> dict[str, str | int]:
+        values = dict(row.attrib) | {c.tag: (c.text or "").strip() for c in row}
+        for key, value in values.items():
+            kind = self.columns(table).get(key.lower(), "")
+            if ("BOOL" in kind or kind.startswith("INT")) and value.lower() in ("true", "false"):
+                values[key] = int(value.lower() == "true")
+        return values
+
+    def _xml(self, path: Path) -> None:
+        for table in ET.parse(path).getroot():
+            if table.tag == "Table" or not self.columns(table.tag):
+                self._columns.pop(table.tag, None)
+                continue
+            for row in table:
+                name, where = table.tag, lambda keys: " AND ".join(f'"{k}"=?' for k in keys)
+                if row.tag in ("Row", "Replace", "InsertOrIgnore"):
+                    values = self._values(name, row)
+                    verb = {"Row": "INSERT", "Replace": "INSERT OR REPLACE"}.get(row.tag, "INSERT OR IGNORE")
+                    query = (f'{verb} INTO "{name}" ({",".join(f"{chr(34)}{k}{chr(34)}" for k in values)}) '
+                             f'VALUES ({",".join("?" * len(values))})')
+                    given = list(values.values())
+                elif row.tag == "Update":
+                    new = self._values(name, row.find("Set"))
+                    old = self._values(name, row.find("Where")) if row.find("Where") is not None else {}
+                    query = f'UPDATE "{name}" SET {",".join(f"{chr(34)}{k}{chr(34)}=?" for k in new)}'
+                    query += f" WHERE {where(old)}" if old else ""
+                    given = [*new.values(), *old.values()]
+                elif row.tag == "Delete":
+                    old = self._values(name, row)
+                    query, given = f'DELETE FROM "{name}"' + (f" WHERE {where(old)}" if old else ""), list(old.values())
+                else:
+                    continue
+                try:
+                    # Rows that hang from a deleted one go with it.
+                    self.db.execute(f"PRAGMA foreign_keys={'ON' if row.tag == 'Delete' else 'OFF'}")
+                    self.db.execute(query, given)
+                except sqlite3.Error:
+                    pass  # The game logs such a row of its own files and goes on.
+        self.db.execute("PRAGMA foreign_keys=OFF")
+
+    def load(self, path: Path, strict: bool = False) -> None:
+        found = _find(path)
+        if found is None:
+            if strict:
+                raise ValueError(f"{path.name} is in the manifest but not in the build")
+            return
+        if found.suffix.lower() == ".sql":
+            try:
+                self.db.executescript(found.read_text(encoding="utf-8-sig", errors="replace"))
+            except sqlite3.Error as error:
+                if strict:
+                    raise ValueError(f"{path.name} does not load: {error}") from error
+            self._columns.clear()
+        elif found.suffix.lower() == ".xml":
+            self._xml(found)
+
+    def dangling(self) -> set[tuple]:
+        return {tuple(row) for row in self.db.execute("PRAGMA foreign_key_check")}
+
+
+def _met(criteria: ET.Element, ruleset: str, modes: tuple[str, ...] = ()) -> bool:
+    tests = []
+    for test in criteria:
+        text = (test.text or "").strip()
+        wanted = [part.strip() for part in text.split(",")]
+        if test.tag == "GameCoreInUse":
+            tests.append(text == RULESETS[ruleset])
+        elif test.tag == "RuleSetInUse":
+            tests.append(ruleset in wanted)
+        elif test.tag == "LeaderPlayable":
+            tests.append(any("::" not in part or part.split("::")[0] == PLAYERS[ruleset] for part in wanted))
+        elif test.tag == "ConfigurationValueMatches":
+            chosen = {"CIVVIS_LINEUP": "mixed", **dict.fromkeys(modes, "1")}
+            tests.append(chosen.get(test.findtext("ConfigurationId")) == test.findtext("Value"))
+        else:
+            tests.append(test.tag == "ModInUse")
+    met = not tests or (any if criteria.get("any") in ("1", "true") else all)(tests)
+    return met != (criteria.get("inverse") in ("1", "true"))
+
+
+def _database_files(manifest: Path, ruleset: str, modes: tuple[str, ...] = ()) -> list[tuple[int, list[Path]]]:
+    root = ET.parse(manifest).getroot()
+    criteria = {c.get("id"): c for c in root.iter("Criteria") if c.get("id")}
+    found = []
+    for action in root.findall("./InGameActions/UpdateDatabase"):
+        names = [action.get("criteria"), *((c.text or "").strip() for c in action.findall("Criteria"))]
+        if all(_met(criteria[name], ruleset, modes) for name in names if name in criteria):
+            paths = sorted(action.findall("File"), key=lambda f: -int(f.get("Priority") or f.get("priority") or 0))
+            found.append((int(action.findtext("Properties/LoadOrder") or 0),
+                          [manifest.parent / f.text.strip() for f in paths]))
+    return found
+
+
+def rules(assets: Path, ruleset: str, content: Path, dlc: bool = True, modes: tuple[str, ...] = ()) -> Rules:
+    """`ruleset` and `modes` with the build in `content`, and with every civilization pack or none."""
+    result = Rules()
+    base = assets / "Base/Assets/Gameplay/Data"
+    for path in [*sorted((base / "Schema").iterdir()), *sorted(base.glob("*.xml"))]:
+        result.load(path)
+    actions = []
+    for manifest in sorted((assets / "DLC").glob("*/*.modinfo")):
+        pack = manifest.parent.name
+        expansion = {"Expansion1": 1, "Expansion2": 2}.get(pack)
+        # Scenarios have rules of their own. A sideloaded copy of ours would count twice.
+        if re.search("scenario|civvis", pack, re.I) or not (dlc or expansion):
+            continue
+        if expansion and expansion > list(RULESETS).index(ruleset):
+            continue
+        actions += [(order, expansion or 3, pack, files)
+                    for order, files in _database_files(manifest, ruleset, modes)]
+    for _, _, _, files in sorted(actions, key=lambda a: a[:3]):
+        for path in files:
+            result.load(path)
+    before = result.dangling()
+    for _, files in sorted(_database_files(next(content.glob("*.modinfo")), ruleset, modes), key=lambda a: a[0]):
+        for path in files:
+            result.load(path, strict=True)
+    if added := result.dangling() - before:
+        raise ValueError(f"{' '.join((ruleset, *modes))}: rows of this build name something that is not there: {sorted(added, key=str)[:3]}")
+    return result
+
+
+@lru_cache(maxsize=2)
+def _rules(*key) -> Rules:
+    return rules(*key)
+
+
+def _table(lua, source: Rules, name: str):
+    """`GameInfo.<name>`: rows by index, by type name and by hash."""
+    info = list(source.db.execute(f'PRAGMA table_info("{name}")'))
+    if not info:
+        return None
+    key = next((column[1] for column in info if column[5] == 1), None)
+    flags = {column[1] for column in info if "BOOL" in (column[2] or "").upper()}
+    rows, names, hashes = lua.table(), lua.table(), lua.table()
+    for index, found in enumerate(source.db.execute(f'SELECT * FROM "{name}" ORDER BY rowid')):
+        values = {k: (found[k] not in (0, "0", "false") if k in flags else found[k])
+                  for k in found.keys() if found[k] is not None}
+        kind = found[key] if key and isinstance(found[key], str) else None
+        values["Index"] = index
+        if kind:
+            values["Hash"] = source.hash(kind)
+        row = lua.table_from(values)
+        rows[index] = row
+        if kind:
+            hashes[values["Hash"]] = row
+            if names[kind] is None:
+                names[kind] = row
+    return lua.table_from({"rows": rows, "names": names, "hashes": hashes})
+
+
+def _scripts(content: Path) -> dict[str, str]:
+    report = (content / "CivvisReport.lua").read_text(encoding="utf-8")
+    return {"CivvisRivals": (content / "CivvisRivals.lua").read_text(encoding="utf-8"),
+            # The rest of the report draws its window.
+            "CivvisReport": report[:report.index("\nlocal books = {")]}
+
+
+def _game(job: dict) -> tuple[dict, dict]:
+    from lupa.lua51 import LuaError, LuaRuntime
+
+    content, source = job["content"], _rules(
+        job["assets"], job["ruleset"], job["content"], job["dlc"], job["modes"])
+    lua = LuaRuntime()
+    tables = lua.table()
+    for name in TABLES:
+        if (table := _table(lua, source, name)) is not None:
+            tables[name] = table
+    seats = []
+    for leader, civ in job["seats"]:
+        traits = [r[0] for r in source.db.execute("""
+            SELECT TraitType FROM LeaderTraits WHERE LeaderType=?
+            UNION SELECT TraitType FROM CivilizationTraits WHERE CivilizationType=?""", (leader, civ))]
+        seats.append(lua.table_from({"leader": leader, "civ": civ, "traits": lua.table_from({t: True for t in traits})}))
+    conditions = [r[0] for r in source.db.execute(
+        "SELECT ThresholdValue FROM StrategyConditions WHERE StringValue='CivvisRivalsActive'")]
+    options = {**{k: job[k] for k in ("ruleset", "lineup", "speed", "seed", "turns", "blind", "reload")},
+               "off": lua.table_from({name: True for name in job["off"]}),
+               "modes": lua.table_from(dict.fromkeys(job["modes"], 1)), "seats": lua.table_from(seats),
+               "conditions": lua.table_from(conditions),
+               "scripts": lua.table_from(_scripts(content)),
+               "before": lua.table_from(_scripts(job["before"])) if job["before"] else None}
+    try:
+        stand_in = lua.eval("function(text) return assert(loadstring(text, '=play.lua')) end")(
+            Path(__file__).with_name("play.lua").read_text(encoding="utf-8"))
+        counts, problems = stand_in(tables, lua.table_from(options))
+        return job, {"counts": dict(counts), "problems": list(problems.values())}
+    except LuaError as error:
+        return job, {"counts": {}, "problems": [f"0 the game stopped: {str(error).splitlines()[0]}"]}
+
+
+def games(assets: Path, content: Path, extra: int = 60, before: Path | None = None) -> list[dict]:
+    """Every civilization of every ruleset, two a game, `extra` games without the packs,
+    and every specialty in each game mode and in all of them at once. Half are saved and
+    loaded again on the way, from the scripts of `before` when it is given."""
+    pick, jobs = random.Random(6), []
+    for ruleset in RULESETS:
+        civs = [tuple(r) for r in _rules(assets, ruleset, content, True).db.execute("""
+            SELECT min(LeaderType), CivilizationType FROM CivilizationLeaders JOIN Civilizations USING(CivilizationType)
+            WHERE StartingCivilizationLevelType='CIVILIZATION_LEVEL_FULL_CIV' GROUP BY 2 ORDER BY 2""")]
+        plain = [("LEADER_TRAJAN", "CIVILIZATION_ROME"), ("LEADER_CLEOPATRA", "CIVILIZATION_EGYPT")]
+        packs = [(lineup, [civ, civs[(i + 1 + j) % len(civs)]], True)
+                 for j, lineup in enumerate(LINEUPS) for i, civ in enumerate(civs) if (i + j) % 2 == 0]
+        packs += [(LINEUPS[i % len(LINEUPS)], plain, False) for i in range(extra // len(RULESETS))]
+        packs = [(*pack, ()) for pack in packs]
+        offered = tuple(mode for mode, first in MODES.items() if first <= list(RULESETS).index(ruleset))
+        packs += [(lineup, pick.sample(civs, 2), True, modes)
+                  for modes in (*((mode,) for mode in offered), offered) for lineup in LINEUPS]
+        for lineup, seats, dlc, modes in packs:
+            jobs.append({"assets": assets, "content": content, "ruleset": ruleset, "dlc": dlc, "modes": modes, "lineup": lineup,
+                         "seats": seats, "seed": len(jobs) + 1, "turns": 120, "speed": pick.choice(SPEEDS),
+                         "off": pick.sample(VICTORIES, pick.choice((0, 0, 0, 1, 2, 5))),
+                         # The interface may be missing: the game script then observes by itself.
+                         "blind": pick.random() < 0.15,
+                         "reload": len(jobs) % 2 * pick.randint(2, 119), "before": before})
+    return jobs
+
+
+def play(content: Path, assets: Path | None = None, before: Path | None = None) -> dict:
+    """Raise ValueError with the first faults, or say what was played."""
+    import civ6_env as env
+
+    assets, content = assets or env.assets_dir(), content.resolve()
+    jobs, counts, problems, first = games(assets, content, before=before), Counter(), Counter(), {}
+    with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+        for job, result in pool.map(_game, jobs, chunksize=8):
+            counts.update(result["counts"])
+            for problem in result["problems"]:
+                turn, _, what = problem.partition(" ")
+                problems[what] += 1
+                first.setdefault(what, f"{' '.join((job['ruleset'], *job['modes']))}, {job['lineup']}, {job['seats'][0][1]}, "
+                                       f"seed {job['seed']}, turn {turn}")
+    if problems:
+        raise ValueError("\n".join([f"{sum(problems.values())} faults in {len(jobs)} games outside the game:"]
+                                   + [f"  {n}x {what} (first: {first[what]})" for what, n in problems.most_common(8)]))
+    if idle := [order for order in ORDERS if not counts[order]]:
+        raise ValueError(f"no game gave these orders, so this check proves nothing: {', '.join(idle)}")
+    return {"games": len(jobs), "orders": {order: counts[order] for order in ORDERS}}

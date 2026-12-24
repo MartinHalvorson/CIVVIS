@@ -229,7 +229,7 @@ PREBUILD_NICENESS = 10
 # before 2026-12-11T16:00Z, 42 of 61 merges to main touched a build input,
 # and a random 25-minute window held none of them about 3 times in 4.
 BUILD_INPUT_FILES = ("Cargo.toml", "Cargo.lock", "build.rs")
-BUILD_INPUT_PREFIXES = ("src/", "data/", ".cargo/", "rust-toolchain")
+BUILD_INPUT_PREFIXES = ("src/", "crates/", "data/", ".cargo/", "rust-toolchain")
 _INCLUDE_ANY = re.compile(r"include_(?:str|bytes)!\s*\(")
 _INCLUDE_RELATIVE = re.compile(r'include_(?:str|bytes)!\s*\(\s*"([^"]+)"\s*\)')
 _INCLUDE_FROM_MANIFEST = re.compile(
@@ -450,6 +450,51 @@ def report_text(report: dict[str, Any]) -> str:
 
     return "{\n" + ",\n".join(
         f"{json.dumps(key)}:{entry(report[key])}" for key in sorted(report)) + "\n}\n"
+
+
+#: What the analyzer writes for one reading of a gene: the seats' difference
+#: with the gene and without, its error, and three things the report has twice.
+READING = frozenset({"diff", "se", "z", "n_on", "n_off"})
+
+
+def said_once(report: dict[str, Any]) -> dict[str, Any]:
+    """The report with each gene's readings written as `{diff, se}`.
+
+    ★ A THIRD OF A REPORT WAS SAID TWICE. A gene has about sixty
+    readings (`unit_ledger`, `edge_ledger`, `science_pace` and four more), and
+    each carried `n_on` and `n_off`, which are the gene's own, `z`, which is
+    `diff / se`, and seventeen digits of all of them: 181,680 readings of three
+    reports read on 2026-12-24, without an exception. A batch ends every 50
+    minutes, so 1.1 GB of the tree was these reports, and the CI jobs that read
+    them took 45 s to check out where the others take 13.
+
+    What a reader could not work out again stays: a count that is not the
+    gene's, a `z` that is not the quotient. `diff` and `se` keep six digits.
+    The analysis the scheduler froze is not touched, only the published copy,
+    and the gene's own columns, which the ledger is built from, are exact.
+    """
+    def short(value: Any, gene: dict[str, Any]) -> Any:
+        if not isinstance(value, dict):
+            return value
+        if value.keys() != READING:
+            return {key: short(held, gene) for key, held in value.items()}
+        diff, se, z = value["diff"], value["se"], value["z"]
+        kept = {key: held if held is None else float(f"{held:.6g}")
+                for key, held in (("diff", diff), ("se", se))}
+        if not (diff is not None and se and z is not None
+                and math.isclose(diff / se, z, rel_tol=1e-9, abs_tol=1e-12)):
+            kept["z"] = z
+        for key in ("n_on", "n_off"):
+            if value[key] != gene.get(key):
+                kept[key] = value[key]
+        return kept
+
+    genes = report.get("genes")
+    if not isinstance(genes, list):
+        return report
+    return {**report, "genes": [
+        {key: short(value, gene) for key, value in gene.items()} if isinstance(gene, dict) else gene
+        for gene in genes]}
 
 
 def logical_cores() -> int:
@@ -3313,7 +3358,7 @@ def write_reporting_artifact(source: Path, target: Path, batch: dict[str, Any]) 
     deadline = deadline_reporting_metadata(batch)
     if deadline is not None:
         analysis["continuous_batch_deadline"] = deadline
-    atomic_json(target, analysis, text=report_text(analysis))
+    atomic_json(target, analysis, text=report_text(said_once(analysis)))
 
 
 def freeze_analysis(state_root: Path, state: dict[str, Any], *,

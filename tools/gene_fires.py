@@ -80,6 +80,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import checkout_reports  # noqa: E402
+import evidence_floor  # noqa: E402
 import genes  # noqa: E402
 
 REGISTRY = ROOT / genes.REGISTRY
@@ -164,6 +166,8 @@ def captured_action_pair_fired(artifact: dict[str, Any]) -> bool:
         require(not relative.is_absolute() and ".." not in relative.parts)
         path = (ROOT / relative).resolve()
         require(path.is_relative_to(ROOT.resolve()))
+        if not path.exists() and spec["path"] in checkout_reports.left_out(ROOT, checkout_reports.ARCHIVES):
+            checkout_reports.bring(ROOT, [spec["path"]])
         raw = path.read_bytes()
         require(hashlib.sha256(raw).hexdigest() == spec["sha256"])
         names = artifact["members"]
@@ -276,22 +280,63 @@ def _screen_evidence(path: Path) -> list[tuple[bool, str]]:
     return found
 
 
-def firing_evidence() -> tuple[dict[str, list[str]], list[tuple[str, str]]]:
+def _likeliest_first(files: list[Path], wanted: set[str]) -> list[Path]:
+    """The newest batch, then the probes of the genes asked for (a new gene
+    brings one of its own name), then every other screen that is not a batch,
+    then the older batches from the newest back."""
+    def begun(path: Path) -> str:
+        found = evidence_floor.BATCH_START.search(path.name)
+        return found.group(1) if found else ""
+
+    batches = sorted((path for path in files if begun(path)), key=begun, reverse=True)
+    others = sorted((path for path in files if not begun(path)), key=lambda path: path.stem not in wanted)
+    return batches[:1] + others + batches[1:]
+
+
+def _bring_the_rest() -> bool:
+    """Check out the screens a sparse checkout left out. True when there were
+    any, so that nothing is called unproven on a tree that is not all here."""
+    if SCREENS != ROOT / "docs" / "gene_screens":
+        return False
+    missing = checkout_reports.left_out(ROOT)
+    if missing:
+        checkout_reports.bring(ROOT, missing)
+    return bool(missing)
+
+
+def firing_evidence(wanted: set[str] | None = None) -> tuple[dict[str, list[str]], list[tuple[str, str]]]:
     """(tag -> screens whose row for it is non-zero, [(screen, tag) zero-width]).
 
     A row missing every statistic is not evidence either way and is ignored;
     a row carrying them and reading exactly zero on all five is the never-fired
     signature and is reported.
+
+    ★ WITH `wanted`, ONLY AS FAR AS IT TAKES. The ratchet asks whether each
+    gene has fired once, and it read every screen of the repository for it: 902
+    files and 1.2 GB on 2026-12-24, twice a pull request, when the newest batch
+    alone proves all 830 genes. So the reading starts there and ends when every
+    tag of `wanted` is proven. A tag nothing proves is only known after the
+    last screen, those a sparse checkout left out included, so the verdict is
+    the one a full reading gives.
     """
     fired: dict[str, list[str]] = {}
     flat: list[tuple[str, str]] = []
-    for path in _screen_files():
-        name = str(path.relative_to(SCREENS))
-        for moved, tag in _screen_evidence(path):
-            if moved:
-                fired.setdefault(tag, []).append(name)
-            else:
-                flat.append((name, tag))
+
+    def read(files: list[Path]) -> bool:
+        for path in files:
+            if wanted is not None and wanted <= fired.keys():
+                return True
+            name = str(path.relative_to(SCREENS))
+            for moved, tag in _screen_evidence(path):
+                if moved:
+                    fired.setdefault(tag, []).append(name)
+                else:
+                    flat.append((name, tag))
+        return wanted is not None and wanted <= fired.keys()
+
+    files = _screen_files()
+    if not read(files if wanted is None else _likeliest_first(files, wanted)) and _bring_the_rest():
+        read(sorted(set(_screen_files()) - set(files), reverse=True))
     return fired, flat
 
 
@@ -301,10 +346,15 @@ def waivers() -> dict[str, str]:
     return json.loads(WAIVERS.read_text(encoding="utf-8"))["waivers"]
 
 
-def survey() -> dict[str, Any]:
+def survey(whole: bool = True) -> dict[str, Any]:
+    """What the committed screens say of every gene. Without `whole` the same
+    genes are unproven and the same waivers stale, read no further than that
+    takes; `whole` is for the lists: every screen that proves a gene, every
+    zero-width row. (A waiver for a tag that is not a gene is stale whatever
+    the screens say, so no screen is read for it.)"""
     genes = gene_tables()
-    fired, flat = firing_evidence()
     waived = waivers()
+    fired, flat = firing_evidence(None if whole else set(genes))
 
     unproven = sorted(tag for tag in genes if tag not in fired and tag not in waived)
     # A waiver outlives its reason two ways, and both are failures: the gene has
@@ -366,7 +416,8 @@ def main() -> int:
               + (": " + ", ".join(pruned) if pruned else ""))
         return 0
 
-    found = survey()
+    # The ratchet needs the verdicts and no list; the report wants them all.
+    found = survey(whole=args.max is None or args.json)
     if args.json:
         print(json.dumps({key: value for key, value in found.items()
                           if key != "tables"}, indent=2, sort_keys=True))

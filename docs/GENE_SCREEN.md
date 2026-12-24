@@ -107,6 +107,16 @@ draws from, and `native_competitions` whether the World Congress
 competitions play natively. None of them puts a Firaxis-level rival at the
 table.
 
+Every seat votes in the World Congress. From 2026-12-15 to 12-24 every seat
+also moved its votes onto the winning side once the others' were cast, as the
+live host does for our one seat (`Game::congress_host_joiners`). Since
+2026-12-24 only a measured seat facing rival chairs does (`host_joiners`; the
+operator's decision): six seats that all move end on the winning side of every
+resolution and are all paid for it. Of the same 160 deals with every victory
+on, 140 ended by Diplomacy with it and 53 without
+(`data/interpretability/congress_votes.json`). Screens of the two spells price
+Diplomacy differently.
+
 **What the Elo table's `civ6:<level>` rows are.** `strategy_elo` seats the
 `stock` agent (`CIV6_REFERENCE`, `AdvancedAi::new()`: the production genes,
 every opt-in off) with the level's AI handicap at a four-seat table. The
@@ -1390,8 +1400,8 @@ reader tells "not recorded" from "lost none". `--trace` writes the first five
 at each mark. `--analyze` prints a **unit ledger** table — the on−off Δ of
 `cities_taken`, `cities_lost`, `units_killed` and `units_lost`, then
 `units_lost_to_majors`, `units_lost_to_barbarians` and `civilians_lost`, then
-the cities held at two marks — and the `--json` summary carries them all under
-each gene's `unit_ledger`.
+the cities held at two marks and what they had built by the second — and the
+`--json` summary carries them all under each gene's `unit_ledger`.
 
 **The cities held** (2026-12-23). `cities_60` and `cities_150` are the seat's
 cities at the start of the turns equivalent to Standard turns 60 and 150:
@@ -1401,6 +1411,12 @@ a game that ended before a mark records its final count. Nine cities by turn
 no gene's effect on cities, so whether adding them wins could not be asked.
 Over 134,484 seats of 2026-12-11, 27 genes moved `cities_60` by more than four
 standard errors and 39 the final count.
+
+**What they built** (2026-12-24). `districts_150` and `production_150` are the
+seat's finished districts, City Centers and wonders not counted, and its
+Production a turn at the second of those marks. Twelve districts by turn 100
+goes with more Deity wins than nine cities do, and at the same number of cities
+the games that held more made a third more Production.
 
 `last_orders` comes from the agent (`src/ai/advanced/last_orders.rs`): a
 pre-pass of the unit pass is followed by one line that credits the orders it
@@ -1548,6 +1564,12 @@ that researched nothing reads zero; a file whose rows all lack the census reads
 zero; one row without it is enough. The printed analysis adds a `science pace` block after
 the decisiveness block, sorted by |z| of `techs@150Δ`, and a `boosted share`
 block after that, each only when the rows carry it.
+
+**In a published batch** (`docs/gene_screens/*-standard-continuous-*.json`)
+each of these blocks, and each reading of `unit_ledger` and `edge_ledger`, is
+`{diff, se}` alone: `n_on` and `n_off` are the gene's own, on the same row, and
+`z` is `diff / se`. One that differs from those is written out
+(`said_once` in `tools/continuous_batch_scheduler.py`).
 
 **The ranking.** `GENE_HEURISTIC_RANKING.md` does not display a science-pace
 column. The `science_pace` JSON block and the printed analysis remain available
@@ -1978,6 +2000,11 @@ ledger turns it on when its native win columns clear the rule, provisionally
 including a first reading above +20.
 
 ## Removing a gene
+
+`python3 tools/silent_genes.py` lists the genes that are on and can never act,
+because the gene they live inside is off (`--default` for the default genome
+alone). A reselection that turns a parent off leaves its children on: they are
+the first candidates here, or a reason to look at the parent again.
 
 The batch rule's one action the tool cannot take itself: a gene that reads
 below −10 in all three batch columns leaves the gene pool. `python3

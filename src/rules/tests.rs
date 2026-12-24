@@ -449,15 +449,47 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // game ships for them.
     // 2026-12-23: the Inca's note says their Mountains are worked; the rule is in
     // `game/city/great_mountains.rs`.
+    // 2026-12-23: Nubia's, Korea's, the Khmer's and the Maya's notes say what
+    // their land now pays; the rules are in `game/city/leader_land.rs`.
+    // 2026-12-23: the Maori note says what their standing Woods pay; the rule is
+    // in `game/city/leader_land.rs`.
     // 2026-12-24: expand the imported modifier catalog to 70 bundles across 15
     // effects (Phoenicia embarked settler sight, Portugal Porta do Cerco sight,
     // Rock Band district/improvement level and Tourism Bomb selectors, and
     // GRANT_SPY including France's Castles-gated Flying Squadron), and remove
     // duplicate spy_capacity and near_future_governance governor_titles rows
     // from tree_effects.json.
+    // 2026-12-23: Kongo's and Poland's notes say what their Great Works, policy
+    // slots and borders now do; the rules are in `game/leader_great_works.rs`.
+    // 2026-12-24: the Proselytizer's note says 75%, as its text does; the sum
+    // is in `Game::religious_spread_effect`.
+    // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
+    // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
+    // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: a Tank and Modern Armor start faster on open ground, an
+    // Inquisitor has 35 at home, the Hwacha sets up, the Domrey does not, and
+    // the Basilikoi Paides teaches Hetairoi and siege units.
+    // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
+    // fighters; the rules are in `game/leader_great_works.rs` and
+    // `game/completion.rs`.
+    // 2026-12-24: fourteen unique units carry the part of their ability that is
+    // only a number (experience, Flanking, a free promotion, pay for a kill).
+    // Their Combat Strength is in `game/unit_abilities.rs`, which this does not
+    // hash.
+    // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
+    // and war now do; the rules are in `game/leader_india.rs`.
+    // 2026-12-24: what a running project does and what starting one takes.
+    // Bread and Circuses' IdentityPerCitizenChange is 1.0 (0.5 was its
+    // Civilopedia text), Holy Site Prayers carry ReligiousPressureModifier
+    // 100, and Project_ResourceCosts charges the Orbital Laser 30 Aluminum
+    // and the two nuclear devices 10 and 20 Uranium. Sky and Stars' text
+    // names its +2 Aluminum a mine.
+    // 2026-12-24: India's note says its cities have every religion's follower
+    // belief; the rule is in `game/follower_beliefs.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:04ff8608dc1e8d8d"
+        "fnv1a64:934a580cd16ed15a"
     );
 }
 

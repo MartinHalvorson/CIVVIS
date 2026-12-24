@@ -353,17 +353,21 @@ def median(turns: dict[int, int]) -> int | None:
     return None
 
 
-def window(groups: list[dict], days: int | None) -> dict | None:
+def window(groups: list[dict], days: int | None, until: str | None = None) -> dict | None:
     """One window of one kind, from its groups (a batch or a day each, with a
     `day`, a `games` count and per victory a turn -> count map in `turns`,
-    and CIVVIS wins the same way in `won`)."""
+    and CIVVIS wins the same way in `won`). It counts back from the newest of
+    them, or from the day `until` where they are a part of a whole: `None`
+    when the part then has no games."""
     if not groups:
         return None
     newest = max(g["day"] for g in groups)
     since = None
     if days is not None:
-        since = (datetime.date.fromisoformat(newest) - datetime.timedelta(days=days - 1)).isoformat()
+        since = (datetime.date.fromisoformat(until or newest) - datetime.timedelta(days=days - 1)).isoformat()
     kept = [g for g in groups if since is None or g["day"] >= since]
+    if not kept:
+        return None
     games = sum(g["games"] for g in kept)
     victories = {}
     for victory in VICTORIES:
@@ -452,10 +456,12 @@ _SUMMARY_KEEP_KEYS = frozenset((
     "launch_marks",
     "space_person_marks",
     "tech_marks",
+    "culture_marks",
     "boosts",
     "reach_marks",
     "raid_marks",
     "production_spent",
+    "rival_turns",
     "forced",
     "finished_utc",
 ))
@@ -835,6 +841,21 @@ BATCH_TABLE = {"players": 6, "map": "continents", "turns": 250, "speed": "online
 RULE_DAYS = 30
 
 
+def rule_batches(found: list[tuple[str, dict]]):
+    """When each batch of `BATCH_TABLE` began, and how its games ended:
+    `(YYYY-MM-DD HH:MM, {the victories off, or "none": {victory: games}})`."""
+    for name, report in found:
+        profile, endings = report["profile"], report.get("endings") or {}
+        began = self_play_page.began(name, report)
+        if not began or any(profile.get(key) != value for key, value in BATCH_TABLE.items()):
+            continue
+        if profile.get("victory_mask") == "":
+            yield began, {"none": {v: (row or {}).get("games", 0) for v, row in (endings.get("by_kind") or {}).items()}}
+        else:
+            yield began, {off: {v: sum((row.get("won_by") or {}).get(v, 0) for row in kinds.values()) for v in VICTORIES}
+                          for off, kinds in (endings.get("by_mask_target") or {}).items()}
+
+
 def self_play_rules(found: list[tuple[str, dict]]) -> list | None:
     """How self-play's games ended, a day of batches at a time, apart for the
     victories they allowed: `[the victories off, or "none", [[day, games by
@@ -845,17 +866,7 @@ def self_play_rules(found: list[tuple[str, dict]]) -> list | None:
     of the games in the week to 2026-12-22; it won nine in ten of those that
     allowed it, up from three in ten at the start of the month."""
     sets: dict[str, dict[str, list[int]]] = {}
-    for name, report in found:
-        profile, endings = report["profile"], report.get("endings") or {}
-        began = self_play_page.began(name, report)
-        if not began or any(profile.get(key) != value for key, value in BATCH_TABLE.items()):
-            continue
-        if profile.get("victory_mask") == "":
-            ends = {"none": {v: (row or {}).get("games", 0) for v, row in (endings.get("by_kind") or {}).items()}}
-        else:
-            ends = {}
-            for off, kinds in (endings.get("by_mask_target") or {}).items():
-                ends[off] = {v: sum((row.get("won_by") or {}).get(v, 0) for row in kinds.values()) for v in VICTORIES}
+    for began, ends in rule_batches(found):
         for off, won in ends.items():
             day = sets.setdefault(off, {}).setdefault(began[:10], [0] * len(VICTORIES))
             for place, victory in enumerate(VICTORIES):
@@ -866,6 +877,24 @@ def self_play_rules(found: list[tuple[str, dict]]) -> list | None:
     since = (newest - datetime.timedelta(days=RULE_DAYS - 1)).isoformat()
     kept = [[off, [[day, *won] for day, won in sorted(days.items()) if day >= since and sum(won)]] for off, days in sets.items()]
     return sorted(([off, days] for off, days in kept if days), key=lambda held: (held[0] != "none", len(held[0]))) or None
+
+
+def culture_turn(found: list[tuple[str, dict]]) -> dict | None:
+    """What the free seats' turn to Culture did (`interpretability_page.
+    CULTURE_SINCE`): the moment of the first batch with it, and for each set
+    with Diplomatic off the games Culture won and all games, in the week of
+    batches before it and in those since. `None` until a batch of each is in."""
+    since = interpretability_page.CULTURE_SINCE
+    week = (datetime.datetime.strptime(since, "%Y-%m-%d %H:%M") - datetime.timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
+    sets: dict[str, list[list[int]]] = {}
+    for began, ends in rule_batches(found):
+        for off, won in ends.items():
+            if off != "none" and began >= week:
+                held = sets.setdefault(off, [[0, 0], [0, 0]])[began >= since]
+                held[0] += won.get("culture", 0)
+                held[1] += sum(won.values())
+    told = {off: held for off, held in sets.items() if held[0][1] and held[1][1]}
+    return {"since": since.replace(" ", "T") + "Z", "sets": told} if told else None
 
 
 def self_play_groups(snapshot: dict) -> list[dict]:
@@ -1772,7 +1801,113 @@ def _research_cache_path(source: pathlib.Path) -> pathlib.Path | None:
     return pathlib.Path(cache_dir) / f"research_record_{h}.json"
 
 
-def research(source: pathlib.Path) -> dict | None:
+def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[dict[int, dict[str, dict]], dict[int, list[tuple[str, str | None]]]]:
+    """Split full-length single-seat Civ 6 victory games by victory-ruleset mask
+    (`"none"`, `"diplomatic"`, `"diplomatic+religious"`) and collect full-length
+    non-victory losses (`defeat` / `abandoned`) per level so Win Analytics can
+    filter the AI histograms by ruleset and say how many games they leave out.
+
+    ⭐ A rule set's window counts back from the level's newest victory, as the
+    one with every game does, not from the set's own (2026-12-24):
+    the last 30 days with Diplomatic and Religious off ended on Dec 16 here
+    and on Dec 22 in the table, and had 318 games to its 229. The tables hold
+    the tournaments' games alone, so the two may still differ."""
+    games: dict[str, list[dict]] = {}
+    modded_games = {ranks.game_key(row) for row in rows if row.get("rival_mods")}
+    for row in rows:
+        if ranks.level(row.get("difficulty")) not in LEVELS or "+" in str(row.get("civ") or ""):
+            continue
+        if any(row.get(key) != value for key, value in TABLE.items()):
+            continue
+        if isinstance(row.get("max_turns"), int) and row["max_turns"] < TURNS:
+            continue
+        key = ranks.game_key(row)
+        if key and key not in modded_games and row.get("outcome") in ranks.OUTCOMES:
+            games.setdefault(key, []).append(row)
+    finished_rows: dict[str, dict] = {}
+    for key, runs in games.items():
+        ending = min(runs, key=lambda row: ranks.OUTCOMES.index(row["outcome"]))
+        if ending["outcome"] in ("win", "rival_victory", "defeat", "abandoned"):
+            finished_rows[key] = ending
+    if not finished_rows:
+        return {}, {}
+    tags = sorted({ending.get("tag") or key for key, ending in finished_rows.items()})
+    meta = summaries(
+        source,
+        tags,
+        lambda s: None if s.get("rival_mods") else (s.get("speed"), s.get("max_turns"), diplomatic(s), religious(s)),
+    )
+    by_level_mask: dict[int, dict[str, dict[str, dict]]] = {}
+    losses_by_level: dict[int, list[tuple[str, str | None]]] = {}
+    newest: dict[int, str] = {}  # each level's newest victory, whatever it allowed
+    for key, ending in finished_rows.items():
+        info = meta.get(ending.get("tag") or key)
+        if not info or not full_length((info[0], info[1])):
+            continue
+        diplo_on, relig_on = info[2], info[3]
+        if diplo_on is True and relig_on is not False:
+            mask = "none"
+        elif diplo_on is False and relig_on is False:
+            mask = "diplomatic+religious"
+        elif diplo_on is False:
+            mask = "diplomatic"
+        else:
+            mask = None
+        lv = ranks.level(ending.get("difficulty"))
+        day = ranks.began(key, games[key])
+        victory = LEDGER.get(ending.get("victory"))
+        turn = ending.get("turns")
+        if ending["outcome"] in ("win", "rival_victory") and victory and isinstance(turn, int) and 1 <= turn <= TURNS:
+            newest[lv] = max(day, newest.get(lv, day))
+            if mask:
+                days = by_level_mask.setdefault(lv, {}).setdefault(mask, {})
+                group = days.setdefault(day, {"day": day, "games": 0, "turns": {}, "won": {}})
+                group["games"] += 1
+                tally = group["turns"].setdefault(victory, {})
+                tally[turn] = tally.get(turn, 0) + 1
+                if ending["outcome"] == "win":
+                    tally = group["won"].setdefault(victory, {})
+                    tally[turn] = tally.get(turn, 0) + 1
+        elif ending["outcome"] in ("defeat", "abandoned"):
+            losses_by_level.setdefault(lv, []).append((day, mask))
+    allowed_out: dict[int, dict[str, dict]] = {}
+    for lv, masks in by_level_mask.items():
+        lv_allowed = {}
+        for mask in ("none", "diplomatic", "diplomatic+religious"):
+            days = masks.get(mask)
+            if not days:
+                continue
+            groups = sorted(days.values(), key=lambda g: g["day"])
+            built = {label: window(groups, span, newest[lv]) for label, span in WINDOWS}
+            if any(built.values()):
+                lv_allowed[mask] = built
+        if lv_allowed:
+            allowed_out[lv] = lv_allowed
+    return allowed_out, losses_by_level
+
+
+def _attach_other_losses(windows: dict[str, dict | None], losses: list[tuple[str, str | None]], mask: str | None = None,
+                         until: str | None = None) -> None:
+    """Attach `other_losses` (eliminations and early concessions in the same
+    window and ruleset) to each populated window dict. The window counts back
+    from the day `until`, or from its own newest."""
+    if not losses:
+        return
+    scoped = [day for day, m in losses if mask is None or m == mask]
+    if not scoped:
+        return
+    for label, span in WINDOWS:
+        win = windows.get(label)
+        if not win or not win.get("to"):
+            continue
+        newest = until or win["to"]
+        since = None if span is None else (datetime.date.fromisoformat(newest) - datetime.timedelta(days=span - 1)).isoformat()
+        count = sum(1 for day in scoped if day <= newest and (since is None or day >= since))
+        if count > 0:
+            win["other_losses"] = count
+
+
+def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict | None:
     """The record, or `None` when neither kind of game can be read."""
     cache_path = _research_cache_path(source)
     if cache_path and cache_path.is_file():
@@ -1798,14 +1933,16 @@ def research(source: pathlib.Path) -> dict | None:
     # Every game by the victories it allowed, off the batches' published
     # reports: the hours are a sample, and say so from 2026-12-23 only.
     try:
-        out["self_play_rules"] = self_play_rules(self_play_page.reports(source))
+        batches = self_play_page.reports(source)
+        out["self_play_rules"], out["culture_turn"] = self_play_rules(batches), culture_turn(batches)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no endings by the victories allowed ({error})", file=sys.stderr)
-        out["self_play_rules"] = None
-    # Why nine in ten that allow the Diplomatic victory end by it: the trial
-    # Civ AI Interpretability tells of, once a day drawn is from after it.
-    drawn = [day for _, days in out["self_play_rules"] or [] for day, *_ in days]
-    out["congress_votes"] = interpretability_page.votes(source, max(drawn)) if drawn else None
+        out["self_play_rules"] = out["culture_turn"] = None
+    # Why nine in ten that allow the Diplomatic victory ended by it from
+    # 2026-12-15: the trial Civ AI Interpretability tells of, and the first day
+    # drawn whose games no longer do.
+    drawn = dict(out["self_play_rules"] or []).get("none") or []
+    out["congress_votes"] = interpretability_page.votes(source, [(day, dict(zip(VICTORIES, won))) for day, *won in drawn])
     # The games against the AI, a kind per level under the level's number;
     # the page opens on `level`, or on the highest level played when nobody
     # has played that one.
@@ -1813,9 +1950,15 @@ def research(source: pathlib.Path) -> dict | None:
     rows = ranks.results(source)
     try:
         played = level_groups(rows, lambda tags: unmodded_limits(source, tags)) if rows else {}
+        ai_allowed, ai_losses = level_allowed_and_losses(source, rows) if rows else ({}, {})
         for level, groups in played.items():
             games = kind(f"CIVVIS vs {level_name(level)} AI", groups)
             if games:
+                _attach_other_losses(games["windows"], ai_losses.get(level) or [])
+                if level in ai_allowed:
+                    for mask, m_windows in ai_allowed[level].items():
+                        _attach_other_losses(m_windows, ai_losses.get(level) or [], mask, games["windows"]["all"]["to"])
+                    games["allowed"] = ai_allowed[level]
                 out["levels"][str(level)] = games
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no figures against the game's AI ({error})", file=sys.stderr)
@@ -1836,12 +1979,13 @@ def research(source: pathlib.Path) -> dict | None:
     # opening from the snapshot, from its run's summary for a game the
     # snapshot does not hold (a game played since the harness began writing
     # it the way the reader reads now), and off its log for the few neither
-    # holds.
+    # holds. Skip when the caller's target page has no build-order tree slot.
     out["build_orders"] = None
-    try:
-        out["build_orders"] = build_orders_record(source, rows)
-    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
-        print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
+    if include_build_orders or not (out["self_play"] or out["levels"] or out["tournament_rates"]):
+        try:
+            out["build_orders"] = build_orders_record(source, rows)
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
+            print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
     if not out["self_play"] and not out["levels"] and not out["tournament_rates"] and not out["build_orders"]:
         result = None
     else:
@@ -2185,6 +2329,9 @@ def for_page(page: str, data: dict | None) -> dict | None:
     # Self-play's sets apart go only to a page that offers them.
     if "allowed" in (data.get("self_play") or {}) and 'id="res-allowed-self_play"' not in page:
         data = {**data, "self_play": {key: value for key, value in data["self_play"].items() if key != "allowed"}}
+    # And the benchmark's: 200 KB that Unreviewed was sent and never read.
+    if any("allowed" in level for level in (data.get("levels") or {}).values()) and 'id="res-allowed-ai"' not in page:
+        data = {**data, "levels": {name: {key: value for key, value in level.items() if key != "allowed"} for name, level in data["levels"].items()}}
     if LEVELS_BESIDE not in page and "simulated_levels" in data:
         data = {key: value for key, value in data.items() if key != "simulated_levels"}
     if LEVEL_PICKER in page:
@@ -2194,9 +2341,9 @@ def for_page(page: str, data: dict | None) -> dict | None:
         if 'id="res-side-tourney"' not in page:
             drop.add("tournament_rates")
         if 'id="res-rules"' not in page:
-            drop.update(("self_play_rules", "congress_votes"))
+            drop.update(("self_play_rules", "congress_votes", "culture_turn"))
         return data if not drop else {key: value for key, value in data.items() if key not in drop}
-    out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders", "self_play_rules", "congress_votes")}
+    out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders", "self_play_rules", "congress_votes", "culture_turn")}
     deity = data.get("levels", {}).get(str(ranks.CIV6_RUNGS.index("deity") + 1))
     out["deity"] = {**deity, "name": "CIVVIS vs Deity AI"} if deity else None
     return out
@@ -2256,17 +2403,19 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"research_page: {page} has no research slot; left as it is", file=sys.stderr)
         return 0
+    needs_builds = BUILD_TREE in text
     cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
     data = None
     if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "research_page.json"
+        cache_name = "research_page_with_builds.json" if needs_builds else "research_page.json"
+        cache_path = pathlib.Path(cache_dir) / cache_name
         if cache_path.is_file():
             try:
                 data = json.loads(cache_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 pass
         if data is None:
-            data = research(pathlib.Path(argv[1]))
+            data = research(pathlib.Path(argv[1]), include_build_orders=needs_builds)
             try:
                 cache_path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = cache_path.with_suffix(".tmp")
@@ -2275,7 +2424,7 @@ def main(argv: list[str]) -> int:
             except OSError:
                 pass
     else:
-        data = research(pathlib.Path(argv[1]))
+        data = research(pathlib.Path(argv[1]), include_build_orders=needs_builds)
     data = for_page(text, data)
     filled = fill(text, data)
     if filled is None:

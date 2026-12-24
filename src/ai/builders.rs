@@ -110,11 +110,40 @@ impl BasicAi {
         // stock ones. See `ai/prod_tiles_call_the_builders.rs`.
         let (wanted, production) = self.worked_backlog_charges_wanted(g, pid, backlog);
         let cover = Self::builder_charge_cover(g, pid);
+        // A peaceful empire with zero Builder charges in hand or queued that
+        // already owns a revealed, unimproved power-grid strategic deposit
+        // (Coal, Oil, or Uranium — e.g., Tundra/Desert Oil no citizen works
+        // yet) needs a Builder even when worked tiles are already improved.
+        // Scoped to power fuels at peace so early wartime Horses/Iron never
+        // divert military production.
+        let at_major_war = g.at_war.iter().any(|&(a, b)| {
+            let other = if a == pid {
+                b
+            } else if b == pid {
+                a
+            } else {
+                return false;
+            };
+            let p = &g.players[other];
+            p.alive && !p.is_minor && !p.is_barbarian
+        });
+        let unworked_strategic_need = cover == 0
+            && !at_major_war
+            && g.player_city_ids(pid).into_iter().any(|other_cid| {
+                g.cities[&other_cid].owned_tiles.iter().any(|&pos| {
+                    g.map.get(pos).is_some_and(|t| {
+                        t.resource
+                            .as_deref()
+                            .is_some_and(|r| matches!(r, "coal" | "oil" | "uranium"))
+                    }) && Self::unopened_strategic_source(g, pos)
+                        && g.has_valid_builder_improvement(pid, pos)
+                })
+            });
         // `the-worked-backlog-gets-its-builder-first`: a backlog two or more
         // tiles ahead of the charges wants a Builder whatever the quota below
         // says. Always false with the gene off, which leaves the stock gates.
         // See `ai/advanced/the_worked_backlog_gets_its_builder_first.rs`.
-        if !self.worked_backlog_runs_ahead(backlog, cover) {
+        if !self.worked_backlog_runs_ahead(backlog, cover) && !unworked_strategic_need {
             if production.is_none() && backlog < Self::WORKED_BACKLOG_MIN_TILES {
                 return None;
             }
@@ -202,29 +231,26 @@ impl BasicAi {
         let resource = g.map.get(pos).and_then(|tile| tile.resource);
         options
             .iter()
-            .max_by(|a, b| {
-                let score = |name: &Name| {
-                    let spec = &g.rules.improvements[name];
-                    let works_resource = resource
-                        .as_ref()
-                        .is_some_and(|resource| spec.resources.iter().any(|r| r == resource));
-                    let yields = spec.yields.production * 3.0
-                        + spec.yields.food * 2.0
-                        + spec.yields.science * 3.0
-                        + spec.yields.culture * 3.0
-                        + spec.yields.gold * 2.0
-                        + spec.yields.faith
-                        + spec.housing * 2.0;
-                    (works_resource, yields)
-                };
-                let (a_resource, a_yield) = score(a);
-                let (b_resource, b_yield) = score(b);
-                a_resource
-                    .cmp(&b_resource)
-                    .then(a_yield.partial_cmp(&b_yield).unwrap_or(Ordering::Equal))
+            .map(|&name| {
+                let spec = &g.rules.improvements[name];
+                let works_resource = resource
+                    .as_ref()
+                    .is_some_and(|resource| spec.resources.iter().any(|r| r == resource));
+                let yields = spec.yields.production * 3.0
+                    + spec.yields.food * 2.0
+                    + spec.yields.science * 3.0
+                    + spec.yields.culture * 3.0
+                    + spec.yields.gold * 2.0
+                    + spec.yields.faith
+                    + spec.housing * 2.0;
+                (works_resource, yields, name)
+            })
+            .max_by(|(ar, ay, a), (br, by, b)| {
+                ar.cmp(br)
+                    .then(ay.partial_cmp(by).unwrap_or(Ordering::Equal))
                     .then_with(|| b.cmp(a))
             })
-            .cloned()
+            .map(|(_, _, name)| name)
     }
 
     /// A nearby owned district can turn an Aztec charge into a genuine turn
@@ -336,7 +362,7 @@ impl BasicAi {
                     pid,
                     &Action::Improve {
                         unit: uid,
-                        improvement: Name::new(&improvement),
+                        improvement,
                     },
                 )
                 .is_ok();
@@ -371,6 +397,12 @@ impl BasicAi {
                     // work. A pillaged tile also earns nothing until it is
                     // repaired, so it is the one kind of work with a running
                     // cost.
+                    let urgent = Self::unopened_strategic_source(g, pos);
+                    let d = g.wdist(upos, pos);
+                    let candidate = (!urgent, d, pos);
+                    if best.is_some_and(|b| candidate >= b) {
+                        continue;
+                    }
                     let repairable = g.map.get(pos).is_some_and(|tile| {
                         tile.pillaged
                             && tile.improvement.is_some()
@@ -380,12 +412,7 @@ impl BasicAi {
                                 .is_some_and(|city| city.owner == pid)
                     });
                     if repairable || g.has_valid_builder_improvement(pid, pos) {
-                        let urgent = Self::unopened_strategic_source(g, pos);
-                        let d = g.wdist(upos, pos);
-                        let candidate = (!urgent, d, pos);
-                        if best.map(|b| candidate < b).unwrap_or(true) {
-                            best = Some(candidate);
-                        }
+                        best = Some(candidate);
                     }
                 }
             }

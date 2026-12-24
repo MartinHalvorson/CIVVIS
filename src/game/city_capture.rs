@@ -609,6 +609,9 @@ impl Game {
         if original_owner == pid || original_owner == defeated {
             return Err("this city cannot be liberated".into());
         }
+        if self.stays_out(original_owner) {
+            return Err("a civilization out of the last war stays out".into());
+        }
         let relief = if self.players[original_owner].is_minor {
             CITY_STATE_CONQUEST_GRIEVANCES
         } else {

@@ -10556,7 +10556,7 @@ fn a_host_accepted_edge_replays_from_its_reported_source() {
     };
 
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &observed),
+        audit_host_move(&snapshot, &state, 2, 250, 0, &observed, false),
         HostMoveAuditVerdict::ModelAllowed,
         "the host source, not the old state position, is replayed"
     );
@@ -10570,9 +10570,35 @@ fn a_host_accepted_edge_replays_from_its_reported_source() {
         ..StateUnit::default()
     });
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &observed),
+        audit_host_move(&snapshot, &state, 2, 250, 0, &observed, false),
         HostMoveAuditVerdict::ModelRefused("own_unit".to_string()),
         "a host-accepted edge exposes a model stacking disagreement"
+    );
+    assert_eq!(
+        audit_host_move(&snapshot, &state, 2, 250, 0, &observed, true),
+        HostMoveAuditVerdict::ModelAllowed,
+        "a unit that walked on only crossed its friend's tile"
+    );
+}
+
+#[test]
+fn a_host_move_is_a_crossing_only_when_its_unit_leaves_again_that_turn() {
+    let step = |turn: u32, unit: i64, from: (i32, i32), to: (i32, i32)| {
+        serde_json::json!({"kind": "host_move", "turn": turn, "unit": unit,
+            "from_x": from.0, "from_y": from.1, "x": to.0, "y": to.1})
+        .to_string()
+    };
+    let raw = [
+        step(7, 42, (3, 3), (4, 3)),
+        step(7, 43, (4, 3), (5, 3)),
+        step(7, 42, (4, 3), (5, 4)),
+        step(8, 42, (5, 4), (6, 4)),
+    ]
+    .join("\n");
+    assert_eq!(
+        host_moves_walked_on(&raw).into_iter().collect::<Vec<_>>(),
+        vec![0],
+        "another unit's step, and the next turn's, do not make a crossing"
     );
 }
 
@@ -10625,7 +10651,7 @@ fn successive_host_moves_do_not_leave_vacated_units_as_audit_blockers() {
         to: (3, 3),
     };
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &first),
+        audit_host_move(&snapshot, &state, 2, 250, 0, &first, false),
         HostMoveAuditVerdict::ModelAllowed
     );
     assert!(advance_observed_host_position(&mut state, &first));
@@ -10637,7 +10663,7 @@ fn successive_host_moves_do_not_leave_vacated_units_as_audit_blockers() {
         to: (2, 3),
     };
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &second),
+        audit_host_move(&snapshot, &state, 2, 250, 0, &second, false),
         HostMoveAuditVerdict::ModelAllowed,
         "the first mover has already vacated this destination in the shadow"
     );
@@ -12692,4 +12718,226 @@ fn suppress_same_turn_replays_dedups_spread_religion_and_condemn_heretic() {
         0
     );
     assert_eq!(f2.len(), 2);
+}
+
+#[test]
+fn suppress_same_turn_replays_holds_stale_move_after_builder_improve_unless_refused() {
+    let mut refusals = HostMoveRefusals::default();
+    let mut ours = std::collections::BTreeMap::new();
+    let mut state = StateSnapshot {
+        turn: 51,
+        frame: 0,
+        units: vec![
+            StateUnit {
+                id: 1_179_654,
+                kind: "UNIT_BUILDER".into(),
+                x: 21,
+                y: 20,
+                moves: 2.0,
+                build_charges: Some(3),
+                ..StateUnit::default()
+            },
+            StateUnit {
+                id: 3_932_185,
+                kind: "UNIT_BUILDER".into(),
+                x: 9,
+                y: 30,
+                moves: 2.0,
+                build_charges: Some(4),
+                ..StateUnit::default()
+            },
+        ],
+        ..StateSnapshot::default()
+    };
+
+    // Frame 0: Builder 1179654 walks onto (20,20) and queues IMPROVE:MINE;
+    // Builder 3932185 tries IMPROVE:FARM on (9,30).
+    let mut f0 = vec![
+        unit_order(1_179_654, "MOVE_TO", Some((20, 20))),
+        unit_order(1_179_654, "IMPROVE:IMPROVEMENT_MINE", Some((20, 20))),
+        unit_order(3_932_185, "IMPROVE:IMPROVEMENT_FARM", Some((9, 30))),
+    ];
+    assert_eq!(
+        refusals.suppress_same_turn_replays(&mut f0, &state, &mut ours),
+        0
+    );
+    assert_eq!(f0.len(), 3);
+
+    // Frame 1:
+    // - 1179654 reached (20,20) with 1 MP left while its frame-0 IMPROVE is
+    //   still pending; a stale replan MOVE_TO (20,19) must be suppressed.
+    // - 3932185's IMPROVE:FARM at (9,30) was explicitly refused by the host, so
+    //   its frame-1 MOVE_TO (8,31) MUST survive.
+    state.frame = 1;
+    state.units[0].x = 20;
+    state.units[0].y = 20;
+    state.units[0].moves = 1.0;
+    state
+        .refused_improvement_names
+        .entry(civvis::hex::offset_to_axial(9, 30))
+        .or_default()
+        .insert(civvis::name::Name::new("farm"));
+    let mut f1 = vec![
+        unit_order(1_179_654, "MOVE_TO", Some((20, 19))),
+        unit_order(3_932_185, "MOVE_TO", Some((8, 31))),
+    ];
+    assert_eq!(
+        refusals.suppress_same_turn_replays(&mut f1, &state, &mut ours),
+        1
+    );
+    assert_eq!(f1.len(), 1);
+    assert_eq!(f1[0].subject, Some(3_932_185));
+}
+
+#[test]
+fn unowned_same_frame_improve_is_deferred_while_outside_territory_fort_passes() {
+    // Live Phoenicia t113 (SEND_ENVOY + IMPROVE:FARM on o=-1) and t121
+    // (FOUND_CITY + IMPROVE:FISHING_BOATS on o=-1): improvements requiring
+    // owned territory wait when opening `tiles` has `o < 0`, while any
+    // preceding MOVE_TO and outside-territory Forts pass through.
+    let chunk: civvis::mirror::TilesChunk = serde_json::from_value(serde_json::json!({
+        "kind": "tiles",
+        "turn": 121,
+        "width": 50,
+        "height": 50,
+        "plots": [
+            {"x": 7, "y": 40, "t": "TERRAIN_COAST", "r": "RESOURCE_WHALES", "o": -1, "vis": true},
+            {"x": 9, "y": 30, "t": "TERRAIN_GRASS", "o": -1, "vis": true},
+            {"x": 10, "y": 30, "t": "TERRAIN_GRASS", "o": 0, "vis": true}
+        ]
+    }))
+    .unwrap();
+    let tiles = Snapshot::from_chunks(&[chunk]);
+    let state = StateSnapshot {
+        turn: 121,
+        frame: 0,
+        units: vec![
+            StateUnit {
+                id: 1,
+                kind: "UNIT_BUILDER".into(),
+                x: 7,
+                y: 40,
+                moves: 5.0,
+                ..StateUnit::default()
+            },
+            StateUnit {
+                id: 2,
+                kind: "UNIT_BUILDER".into(),
+                x: 8,
+                y: 30,
+                moves: 2.0,
+                ..StateUnit::default()
+            },
+            StateUnit {
+                id: 3,
+                kind: "UNIT_MILITARY_ENGINEER".into(),
+                x: 9,
+                y: 30,
+                moves: 2.0,
+                ..StateUnit::default()
+            },
+            StateUnit {
+                id: 4,
+                kind: "UNIT_BUILDER".into(),
+                x: 10,
+                y: 30,
+                moves: 2.0,
+                ..StateUnit::default()
+            },
+        ],
+        ..StateSnapshot::default()
+    };
+    let rules = civvis::rules::Rules::embedded();
+    let mut orders = vec![
+        unit_order(1, "IMPROVE:IMPROVEMENT_FISHING_BOATS", Some((7, 40))),
+        unit_order(2, "MOVE_TO", Some((9, 30))),
+        unit_order(2, "IMPROVE:IMPROVEMENT_FARM", Some((9, 30))),
+        unit_order(3, "IMPROVE:IMPROVEMENT_FORT", Some((9, 30))),
+        unit_order(4, "IMPROVE:IMPROVEMENT_FARM", Some((10, 30))),
+    ];
+    let deferred = defer_unowned_same_frame_improvements(&mut orders, &tiles, &state, &rules);
+    assert_eq!(deferred, 2);
+    let kept: Vec<_> = orders
+        .iter()
+        .map(|o| (o.subject.unwrap(), o.verb.as_deref().unwrap()))
+        .collect();
+    assert_eq!(
+        kept,
+        vec![
+            (2, "MOVE_TO"),
+            (3, "IMPROVE:IMPROVEMENT_FORT"),
+            (4, "IMPROVE:IMPROVEMENT_FARM"),
+        ]
+    );
+}
+
+#[test]
+fn great_person_with_zero_moves_does_not_emit_move_to_when_moves_trusted() {
+    let mut state = StateSnapshot {
+        turn: 120,
+        frame: 1,
+        seat: civvis::mirror::Seat {
+            local_player: 0,
+            players: 8,
+            moves_at_turn_start: true,
+            ..civvis::mirror::Seat::default()
+        },
+        units: vec![
+            StateUnit {
+                id: 7001,
+                kind: "UNIT_GREAT_ARTIST".into(),
+                x: 10,
+                y: 10,
+                moves: 0.0,
+                max_moves: Some(4.0),
+                great_person: Some(StateGreatPerson {
+                    class: Some("GREAT_PERSON_CLASS_ARTIST".into()),
+                    individual: Some("GREAT_PERSON_INDIVIDUAL_MICHELANGELO".into()),
+                    can_activate: false,
+                    charges: 3,
+                    activation_plots: vec![civvis::mirror::StateActivationPlot {
+                        x: 12,
+                        y: 10,
+                        distance: 2,
+                        slot_open: Some(true),
+                    }],
+                    ..StateGreatPerson::default()
+                }),
+                ..StateUnit::default()
+            },
+            StateUnit {
+                id: 7002,
+                kind: "UNIT_GREAT_WRITER".into(),
+                x: 10,
+                y: 11,
+                moves: 4.0,
+                max_moves: Some(4.0),
+                great_person: Some(StateGreatPerson {
+                    class: Some("GREAT_PERSON_CLASS_WRITER".into()),
+                    individual: Some("GREAT_PERSON_INDIVIDUAL_HOMER".into()),
+                    can_activate: false,
+                    charges: 2,
+                    activation_plots: vec![civvis::mirror::StateActivationPlot {
+                        x: 12,
+                        y: 11,
+                        distance: 2,
+                        slot_open: Some(true),
+                    }],
+                    ..StateGreatPerson::default()
+                }),
+                ..StateUnit::default()
+            },
+        ],
+        ..StateSnapshot::default()
+    };
+
+    let (orders, _) = great_person_orders(&state);
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].subject, Some(7002));
+    assert_eq!(orders[0].verb.as_deref(), Some("MOVE_TO"));
+
+    // Legacy exports without `moves_at_turn_start` keep the original behavior.
+    state.seat.moves_at_turn_start = false;
+    let (legacy_orders, _) = great_person_orders(&state);
+    assert_eq!(legacy_orders.len(), 2);
 }

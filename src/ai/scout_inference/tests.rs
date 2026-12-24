@@ -65,6 +65,8 @@ fn charted_habitable_land_beats_ocean_and_polar_terrain() {
 fn hidden_terrain_and_cities_do_not_change_the_prior() {
     let (mut g, scout, target) = board();
     let before = BasicAi::rival_frontier_prior(&g, 0, scout, target, None);
+    // They have met: a first meeting would show us the city.
+    g.record_contact(0, 1);
     g.found_city_for(1, target, None);
     assert!(!g.cities.is_empty());
     for tile in g.map.tiles.values_mut() {
@@ -89,6 +91,8 @@ fn spacing_encourages_search_beyond_home_without_claiming_certainty() {
 #[test]
 fn charted_rival_reduces_search_interest_and_observed_edge_discourages_pole() {
     let (mut g, scout, target) = board();
+    // They have met: a first meeting would show us the city.
+    g.record_contact(0, 1);
     g.found_city_for(1, target, None);
     let unknown = BasicAi::rival_frontier_prior(&g, 0, scout, target, None);
     g.players[0].explored.insert(target);

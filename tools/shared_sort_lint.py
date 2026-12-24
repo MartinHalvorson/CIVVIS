@@ -24,7 +24,7 @@ form that runs in a second or two:
 tools/run_tool_tests.py` before a push) says so first.
 
 ⚠ TWO COPIES OF ONE RULE. Every function here follows its namesake in
-`src/shared_sort.rs` step for step, byte for byte. The test pins the text of
+`crates/civvis-foundation/src/shared_sort.rs` step for step, byte for byte. The test pins the text of
 the Rust side: whoever changes the rule there changes it here in the same
 pull request, and the test says so until they do. Where the two ever
 disagree the Rust test is right and this file is wrong.
@@ -38,7 +38,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
-#: `STD_COMPARATOR_SORTS` in `src/shared_sort.rs`.
+#: `STD_COMPARATOR_SORTS` in `crates/civvis-foundation/src/shared_sort.rs`.
 STD_COMPARATOR_SORTS = (
     b".sort_by(",
     b".sort_by_key(",
@@ -216,9 +216,11 @@ def hits(text: str) -> list[int]:
     ]
 
 
-def offenders(src: Path, only: list[Path] | None = None) -> list[str]:
-    """`src/<file>:<line>` for every offending line, as the Rust test names
-    them."""
+def offenders(
+    src: Path, only: list[Path] | None = None, *, prefix: str = "src"
+) -> list[str]:
+    """`<prefix>/<file>:<line>` for every offending line, as the Rust test
+    names them."""
     files = sorted(src.rglob("*.rs")) if only is None else only
     found = []
     for path in files:
@@ -229,7 +231,25 @@ def offenders(src: Path, only: list[Path] | None = None) -> list[str]:
         if path.suffix != ".rs" or not is_shipping(relative):
             continue
         text = path.read_text(encoding="utf-8")
-        found += [f"src/{relative.as_posix()}:{number}" for number in hits(text)]
+        found += [f"{prefix}/{relative.as_posix()}:{number}" for number in hits(text)]
+    return found
+
+
+def workspace_offenders(repo: Path, only: list[Path] | None = None) -> list[str]:
+    """Every offending line across `src/` and workspace member crates under
+    `crates/*/src/`."""
+    roots: list[tuple[Path, str]] = []
+    src = repo / "src"
+    if src.is_dir():
+        roots.append((src, "src"))
+    crates_dir = repo / "crates"
+    if crates_dir.is_dir():
+        for crate_src in sorted(crates_dir.glob("*/src")):
+            if crate_src.is_dir():
+                roots.append((crate_src, crate_src.relative_to(repo).as_posix()))
+    found: list[str] = []
+    for root, prefix in roots:
+        found.extend(offenders(root, only, prefix=prefix))
     return found
 
 
@@ -246,13 +266,12 @@ ADVICE = (
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument("files", nargs="*", type=Path,
-                        help="Rust files to read (default: all of src/)")
+                        help="Rust files to read (default: all of src/ and crates/*/src/)")
     parser.add_argument("--repo", type=Path, default=REPO)
     args = parser.parse_args(argv)
-    src = args.repo / "src"
     only = [path if path.is_absolute() else Path.cwd() / path
             for path in args.files] or None
-    found = offenders(src, only)
+    found = workspace_offenders(args.repo, only)
     if found:
         print(ADVICE, file=sys.stderr)
         print("\n".join(found), file=sys.stderr)

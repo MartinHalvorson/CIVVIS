@@ -156,12 +156,72 @@ _SKIP_INDENTED = ((b'\n  "genes": [', b"\n  ]"), (b'\n  "genes_by_mask": {', b"\
 _SKIP_COMPACT = ((b'\n"genes":[', b"\n]"), (b'\n"genes_by_mask":{', None), (b'\n"families":[', b"\n]"))
 
 
+_SEEK_THRESHOLD = 512 * 1024
+_SEEK_HEAD = 300 * 1024
+_SEEK_TAIL = 160 * 1024
+_GENES_OPENS = (b'\n  "genes": [', b'\n"genes":[')
+
+
+def _read_report_metadata_fast(path: pathlib.Path, size: int) -> dict | None:
+    """For large reports (>512 KB), read only the metadata head and tail
+    instead of pulling the ~3.5-8 MB middle `genes` + `genes_by_mask` payload
+    off disk. Returns None if the layout is unexpected so caller falls back
+    to a full read."""
+    with path.open("rb") as handle:
+        head = handle.read(_SEEK_HEAD)
+        handle.seek(max(0, size - _SEEK_TAIL))
+        tail = handle.read(_SEEK_TAIL)
+    indented = head.startswith(b"{\n  ")
+    genes_open = _GENES_OPENS[0] if indented else _GENES_OPENS[1]
+    at = head.find(genes_open)
+    if at < 0:
+        return None
+    # Keep everything before the contents of `"genes": [`, stripping `"families"`
+    # from the small head buffer when present.
+    head_prefix = _without_tables(head[:at + len(genes_open)])
+    # In the tail buffer, find `"kind"` (always immediately after `"genes"` or
+    # `"genes_by_mask"`). A closing `}` before the comma means `"genes_by_mask"`
+    # followed `"genes"`.
+    kind_tok = b'\n  "kind":' if indented else b'\n"kind":'
+    kind_at = tail.find(kind_tok)
+    if kind_at < 0:
+        return None
+    comma_at = tail.rfind(b",", 0, kind_at)
+    if comma_at < 0:
+        return None
+    before_comma = tail[:comma_at].rstrip()
+    if before_comma.endswith(b"}"):
+        mid = b'],"genes_by_mask":{}'
+    elif before_comma.endswith(b'"genes_by_mask":null') or before_comma.endswith(b'"genes_by_mask": null'):
+        mid = b'],"genes_by_mask":null'
+    else:
+        mid = b"]"
+    stitched = head_prefix + mid + tail[comma_at:]
+    try:
+        report = json.loads(_without_tables(stitched))
+    except ValueError:
+        return None
+    if not isinstance(report, dict) or report.get("kind") != "gene_screen_analysis":
+        return None
+    for table in _TABLES:
+        if table in report and report[table]:
+            report[table] = type(report[table])()
+    return report
+
+
 def _read_report_metadata(path: pathlib.Path) -> dict:
     """One gene-screen report without its per-gene tables, which are left
-    empty. They are cut out of the text before it is parsed, 2 ms a report and
-    not 25. A report laid out in another way is parsed whole and loses them
-    after: 72 that kept them made the publish's cache 307 MB, read again by
-    every page (2026-12-23)."""
+    empty. Large reports seek past the ~3.5 MB middle `genes`/`genes_by_mask`
+    payload instead of reading ~1.1 GB across all reports; unexpected layouts
+    fall back to a full read."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = 0
+    if size > _SEEK_THRESHOLD:
+        fast = _read_report_metadata_fast(path, size)
+        if fast is not None:
+            return fast
     raw = path.read_bytes()
     try:
         report = json.loads(_without_tables(raw))

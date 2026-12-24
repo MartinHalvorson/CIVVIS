@@ -202,10 +202,10 @@ fn a_wounded_apostle_takes_only_the_kill() {
 }
 
 #[test]
-fn two_rivals_in_reach_make_a_tile_unsafe_together() {
+fn two_rivals_beside_a_hurt_apostle_make_its_tile_unsafe_together() {
     let (mut g, _, _, _) = field();
-    let ours = spawn(&mut g, "missionary", 0, (16, 8), 100, 3);
-    spawn(&mut g, "apostle", 1, (18, 8), 100, 3);
+    let ours = spawn(&mut g, "apostle", 0, (16, 8), 69, 3);
+    spawn(&mut g, "apostle", 1, (17, 8), 100, 3);
     let reaching = |ai: &AdvancedAi, g: &Game| {
         let threats = ai.theological_threats(g, 0, ours);
         AdvancedAi::theological_threats_reaching(g, ours, g.units[&ours].pos, &threats)
@@ -215,36 +215,43 @@ fn two_rivals_in_reach_make_a_tile_unsafe_together() {
     pressing.enable_religion_seat_presses_the_campaign();
     let mut careful = pressing.clone();
     careful.enable_corps_comes_home_alive();
-    assert_eq!(reaching(&careful, &g), 0, "one blow does not kill at 100");
-    spawn(&mut g, "apostle", 1, (18, 9), 100, 3);
+    assert_eq!(reaching(&careful, &g), 0, "one blow does not kill at 69");
+    spawn(&mut g, "apostle", 1, (15, 8), 100, 3);
     assert_eq!(reaching(&pressing, &g), 0, "neither blow is lethal alone");
-    assert_eq!(reaching(&careful, &g), 2);
+    assert_eq!(reaching(&careful, &g), 2, "two blows at the quartile do");
 }
 
 #[test]
-fn one_rival_does_not_hold_a_healthy_apostle_and_two_do() {
+fn a_religion_seat_minds_only_the_rivals_beside_a_hurt_unit() {
     let (mut g, _, _, _) = field();
-    let ours = spawn(&mut g, "apostle", 0, (16, 8), 100, 3);
-    spawn(&mut g, "apostle", 1, (18, 8), 100, 3);
-    let mut careful = AdvancedAi::targeting(VictoryTarget::Religion);
-    careful.enable_spreader_steps_out_of_the_apostle();
-    careful.enable_religion_seat_presses_the_campaign();
-    careful.enable_corps_comes_home_alive();
-    let reaching = |g: &Game| {
-        let threats = careful.theological_threats(g, 0, ours);
+    let ours = spawn(&mut g, "missionary", 0, (16, 8), 100, 3);
+    for at in [(18, 8), (18, 9), (14, 8)] {
+        spawn(&mut g, "apostle", 1, at, 100, 3);
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_spreader_steps_out_of_the_apostle();
+    ai.enable_corps_comes_home_alive();
+    let reaching = |ai: &AdvancedAi, g: &Game| {
+        let threats = ai.theological_threats(g, 0, ours);
         AdvancedAi::theological_threats_reaching(g, ours, g.units[&ours].pos, &threats)
     };
-    assert_eq!(reaching(&g), 0, "one blow does not kill an Apostle at 100");
-    spawn(&mut g, "apostle", 1, (18, 9), 100, 3);
-    assert_eq!(reaching(&g), 2, "two blows at the quartile do");
+    assert_eq!(reaching(&ai, &g), 3, "every rival that could walk to it");
+    ai.enable_religion_seat_presses_the_campaign();
+    assert_eq!(reaching(&ai, &g), 0, "healthy");
+    g.units.get_mut(&ours).unwrap().hp = 40;
+    assert_eq!(reaching(&ai, &g), 0, "hurt, and nobody beside it");
+    spawn(&mut g, "apostle", 1, (17, 8), 100, 3);
+    assert_eq!(reaching(&ai, &g), 1, "hurt, and one beside it");
+    g.units.get_mut(&ours).unwrap().hp = 70;
+    assert_eq!(reaching(&ai, &g), 0, "fit to stand beside it");
 }
 
 #[test]
 fn a_unit_refused_every_step_runs_for_home() {
     let (mut g, _, site, _) = field();
     let ours = spawn(&mut g, "missionary", 0, (16, 8), 50, 3);
-    spawn(&mut g, "apostle", 1, (18, 8), 100, 3);
-    spawn(&mut g, "apostle", 1, (18, 9), 100, 3);
+    spawn(&mut g, "apostle", 1, (17, 8), 100, 3);
+    spawn(&mut g, "apostle", 1, (16, 9), 100, 3);
     let mut pressing = AdvancedAi::targeting(VictoryTarget::Religion);
     pressing.enable_spreader_steps_out_of_the_apostle();
     pressing.enable_religion_seat_presses_the_campaign();

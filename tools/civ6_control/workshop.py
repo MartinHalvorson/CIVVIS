@@ -425,6 +425,10 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("content", type=Path)
     check.add_argument("--cache", type=Path, help="Civ VI Cache folder with both debug databases")
     check.add_argument("--logs", type=Path, help="Civ VI Logs folder from a game with this item")
+    check.add_argument("--play", action="store_true",
+                       help="play the build through whole games of each ruleset outside the game (needs lupa)")
+    check.add_argument("--after", type=Path, metavar="BUILD",
+                       help="with --play: continue games that were saved with this older build")
     live = sub.add_parser("check-subscription", help="verify the AI fix item Civ VI loaded from Steam")
     live.add_argument("--logs", type=Path, help="Civ VI Logs folder (default: this game's Logs folder)")
     live.add_argument("--item", help="require this Workshop item ID")
@@ -441,7 +445,10 @@ def main(argv: list[str] | None = None) -> int:
         from civ6_control.rivals.verify import verify
         if args.expect_ai != "civvis" and not args.logs:
             ap.error("verify --expect-ai needs --logs")
-        print(json.dumps(verify(args.content, args.cache, args.logs, expect_ai=args.expect_ai), indent=2))
+        if args.after and not args.play:
+            ap.error("verify --after needs --play")
+        print(json.dumps(verify(args.content, args.cache, args.logs, expect_ai=args.expect_ai, play=args.play,
+                                after=args.after), indent=2))
     elif args.cmd == "check-subscription":
         from civ6_control.rivals.verify import subscription
         try:

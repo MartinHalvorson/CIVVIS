@@ -196,6 +196,7 @@ impl Game {
                         .players
                         .get(city.original_owner)
                         .is_some_and(|founder| !founder.is_barbarian)
+                    && !self.stays_out(city.original_owner)
                 {
                     actions.push(Action::LiberateCity { city: city.id });
                 }
@@ -397,7 +398,7 @@ impl Game {
         spec.domain.as_deref() != Some("air")
             && spec.has_ranged_attack()
             && !self.is_embarked(unit)
-            && (!spec.siege || !unit.moved || self.siege_may_attack_after_moving(unit))
+            && (!spec.sets_up() || !unit.moved || self.siege_may_attack_after_moving(unit))
             && !self.shooter_stacked_in_city(uid)
             && unit.moves_left > 0.0
             && unit.attacks_left > 0
@@ -1438,12 +1439,16 @@ impl Game {
             Action::Move { unit, to } => self.do_move(pid, *unit, *to),
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
             Action::Swap { unit, other } => self.do_swap(pid, *unit, *other),
-            Action::Attack { unit, target } => self
-                .do_attack(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
-            Action::Ranged { unit, target } => self
-                .do_ranged(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::Attack { unit, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_attack(pid, *unit, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
+            Action::Ranged { unit, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_ranged(pid, *unit, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
             Action::FoundCity { unit } => self.do_found_city(pid, *unit),
             Action::Improve { unit, improvement } => self.do_improve(pid, *unit, improvement),
             Action::FoundCorporation { pos } => self.do_found_corporation(pid, *pos),
@@ -1462,9 +1467,11 @@ impl Game {
             Action::ClearContamination { unit } => self.do_clear_contamination(pid, *unit),
             Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
             Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
-            Action::AirStrike { unit, target } => self
-                .do_air_strike(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::AirStrike { unit, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_air_strike(pid, *unit, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
             Action::AirPillage { unit, target } => self.do_air_pillage(pid, *unit, *target),
             Action::PriorityTarget { unit, target } => self.do_priority_target(pid, *unit, *target),
             Action::AirPatrol { unit, to } => self.do_air_patrol(pid, *unit, *to),
@@ -1593,9 +1600,11 @@ impl Game {
                 self.do_evangelize_belief(pid, *unit, belief)
             }
             Action::ConvertBarbarians { unit } => self.do_convert_barbarians(pid, *unit),
-            Action::CityStrike { city, target } => self
-                .do_city_strike(pid, *city, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::CityStrike { city, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_city_strike(pid, *city, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
             Action::WmdStrike {
                 city,
                 target,
@@ -1847,6 +1856,12 @@ impl Game {
         } else {
             Vec::new()
         };
+        let was_embarked = self.is_embarked(&self.units[&uid]);
+        let peer_was_embarked = linked.map(|peer| self.is_embarked(&self.units[&peer]));
+        let old_unit_sight = (pid == super::MIRRORED_SEAT
+            && self.observed_by == Some(pid)
+            && !self.host_observed.is_empty())
+        .then(|| self.unit_visible_tiles(uid));
         self.units.update_in_place(&uid, |mu| {
             mu.fortified = false;
             mu.fortify_turns = 0;
@@ -1865,11 +1880,19 @@ impl Game {
             } else {
                 self.unit_step_cost(peer, from, to)
             };
-            let peer_rem = (self.units[&peer].moves_left - peer_cost).max(0.0);
-            let peer_moves = if peer_rem > 0.0 || !self.unit_max_moves_positive_fast(peer) {
-                peer_rem.min(self.unit_max_moves(peer))
+            let peer_now_embarked = self.is_embarked(&self.units[&peer]);
+            let peer_preclamp = peer_was_embarked.is_some_and(|was| was != peer_now_embarked)
+                && !self.unit_ignores_embark_disembark_cost(&self.units[&peer]);
+            let peer_moves = if peer_preclamp {
+                let dest_max = self.unit_max_moves(peer);
+                (self.units[&peer].moves_left.min(dest_max) - peer_cost).max(0.0)
             } else {
-                0.0
+                let peer_rem = (self.units[&peer].moves_left - peer_cost).max(0.0);
+                if peer_rem > 0.0 || !self.unit_max_moves_positive_fast(peer) {
+                    peer_rem.min(self.unit_max_moves(peer))
+                } else {
+                    0.0
+                }
             };
             self.units.update_in_place(&peer, |passenger| {
                 passenger.moves_left = peer_moves;
@@ -1877,11 +1900,70 @@ impl Game {
                 passenger.moved = true;
             });
         }
-        let rem = (self.units[&uid].moves_left - cost).max(0.0);
-        let new_moves = if rem > 0.0 || !self.unit_max_moves_positive_fast(uid) {
-            rem.min(self.unit_max_moves(uid))
+        if let Some(old_sight) = old_unit_sight {
+            // `host_observed` holds the frame-opening `IsVisible` union. Once a
+            // unit sails or marches away from ground only it was spotting (e.g.
+            // a Battleship moving from dist 1 to dist 3 with BaseSightRange=2,
+            // `Base/Assets/Gameplay/Data/Units.xml`), those tiles fall back into
+            // fog of war and cannot remain valid ranged targets in this frame.
+            let new_sight = self.unit_visible_tiles(uid);
+            let candidates: Vec<Pos> = old_sight
+                .into_iter()
+                .filter(|pos| !new_sight.contains(pos) && self.host_observed.contains(pos))
+                .collect();
+            if !candidates.is_empty() {
+                let derived = self.with_tls_height_field(None, |heights| {
+                    self.with_visibility_viewers(pid, |viewers| {
+                        let mut iter = viewers.iter().copied();
+                        let Some(first) = iter.next() else {
+                            return TileBits::with_capacity(self.map.tiles.len());
+                        };
+                        let mut vis = self.base_player_visibility(heights, first);
+                        for viewer in iter {
+                            self.union_base_player_visibility(&mut vis, heights, viewer);
+                        }
+                        vis
+                    })
+                });
+                let lost: Vec<Pos> = candidates
+                    .into_iter()
+                    .filter(|pos| {
+                        self.map
+                            .tiles
+                            .index_of(*pos)
+                            .is_none_or(|idx| !derived.contains(idx))
+                    })
+                    .collect();
+                if !lost.is_empty() {
+                    let observed = Arc::make_mut(&mut self.host_observed);
+                    // Keep the unit's current tile in `host_observed` so live-board
+                    // checks (`!g.host_observed.is_empty()`) never flip to false.
+                    observed.insert(to);
+                    for pos in lost {
+                        if pos != to {
+                            observed.remove(&pos);
+                        }
+                    }
+                }
+            }
+        }
+        let now_embarked = self.is_embarked(&self.units[&uid]);
+        let preclamp_embark = was_embarked != now_embarked
+            && !self.unit_ignores_embark_disembark_cost(&self.units[&uid]);
+        let new_moves = if preclamp_embark {
+            // Civ VI clamps a unit's remaining movement to the destination
+            // domain's max allowance before deducting embark/disembark cost
+            // (measured 327/327 embarks, 274/278 disembarks across 5 live games;
+            // `GlobalParameters.xml:402` `MOVEMENT_EMBARK_COST = 2`).
+            let dest_max = self.unit_max_moves(uid);
+            (self.units[&uid].moves_left.min(dest_max) - cost).max(0.0)
         } else {
-            0.0
+            let rem = (self.units[&uid].moves_left - cost).max(0.0);
+            if rem > 0.0 || !self.unit_max_moves_positive_fast(uid) {
+                rem.min(self.unit_max_moves(uid))
+            } else {
+                0.0
+            }
         };
         self.units.update_in_place(&uid, |mu| {
             mu.moves_left = new_moves;
@@ -2105,8 +2187,7 @@ impl Game {
     }
 
     pub(super) fn consume_unit_attack(&mut self, uid: u32) {
-        let move_after =
-            self.promotion_effect(&self.units[&uid], crate::name!("move_after_attack")) > 0.0;
+        let move_after = self.moves_after_attacking(&self.units[&uid]);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.attacks_left = (unit.attacks_left - 1).max(0);
         if unit.attacks_left == 0 && !move_after {
@@ -2228,6 +2309,8 @@ impl Game {
     /// their owner's nearest friendly city; Traders and support units are
     /// destroyed. Religious units are neither automatically captured nor
     /// destroyed (they use theological combat/Condemn Heretic instead).
+    /// Only units we are at war with are taken: a peaceful one may be crossed,
+    /// and a peaceful Trader's tile shared.
     pub(super) fn resolve_entered_units(&mut self, uid: u32, pos: Pos) {
         if self.unit_ids_at(pos).is_empty() {
             return;
@@ -2263,7 +2346,7 @@ impl Game {
             self.players[owner].is_barbarian && !self.players[owner].is_free_city;
         let mut affected_owners = BTreeSet::new();
         for oid in self.units_at(pos) {
-            if oid == uid || self.units[&oid].owner == owner {
+            if oid == uid || !self.is_at_war(owner, self.units[&oid].owner) {
                 continue;
             }
             let kind = self.units[&oid].kind;
@@ -2654,19 +2737,19 @@ impl Game {
         match tile.feature.as_deref() {
             Some("forest")
                 if self.tree_effect(pid, "chop_woods") > 0.0
-                    && !self.congress_effect_active("deforestation_treaty", "B", "forest") =>
+                    && !self.congress_effect_active("deforestation_treaty", "A", "forest") =>
             {
                 operations.push("chop_woods".to_string())
             }
             Some("jungle")
                 if self.tree_effect(pid, "chop_rainforest") > 0.0
-                    && !self.congress_effect_active("deforestation_treaty", "B", "jungle") =>
+                    && !self.congress_effect_active("deforestation_treaty", "A", "jungle") =>
             {
                 operations.push("chop_rainforest".to_string())
             }
             Some("marsh")
                 if self.tree_effect(pid, "clear_marsh") > 0.0
-                    && !self.congress_effect_active("deforestation_treaty", "B", "marsh") =>
+                    && !self.congress_effect_active("deforestation_treaty", "A", "marsh") =>
             {
                 operations.push("clear_marsh".to_string())
             }
@@ -2685,6 +2768,8 @@ impl Game {
                     .tech
                     .as_deref()
                     .is_none_or(|tech| self.players[pid].techs.contains(&Name::new(tech)))
+                    // Mana: `TRAIT_MAORI_PREVENT_HARVEST`.
+                    && !self.has_ability(pid, "mana")
                 {
                     operations.push("harvest_resource".to_string());
                 }
@@ -2859,7 +2944,7 @@ impl Game {
             }
         }
         if removed_feature.as_deref().is_some_and(|feature| {
-            self.congress_effect_active("deforestation_treaty", "A", feature)
+            self.congress_effect_active("deforestation_treaty", "B", feature)
         }) && matches!(operation, "chop_woods" | "chop_rainforest" | "clear_marsh")
         {
             self.players[pid].gold += payouts_total;
@@ -2968,6 +3053,12 @@ impl Game {
         mu.moves_left = 0.0;
         mu.acted = true;
         bump(&mut self.players[pid], "improvements");
+        if self.leader_claims_land_around(pid, imp) {
+            let city = self.map.tiles[&improvement_position].owner_city;
+            if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
+                self.culture_bomb(cid, improvement_position);
+            }
+        }
         if first_mahavihara {
             let technologies = self.rules.improvements[imp]
                 .effects
@@ -4424,7 +4515,10 @@ impl Game {
 
     pub(super) fn air_matchup_bonus(&self, unit: &Unit, opponent: &Unit) -> f64 {
         match self.rules.units[opponent.kind].promotion_class.as_str() {
-            "air_fighter" => self.promotion_effect(unit, crate::name!("vs_air_fighter")),
+            "air_fighter" => {
+                self.promotion_effect(unit, crate::name!("vs_air_fighter"))
+                    + self.ability_against_fighter(unit)
+            }
             "air_bomber" => self.promotion_effect(unit, crate::name!("vs_air_bomber")),
             _ => 0.0,
         }
@@ -5490,7 +5584,7 @@ impl Game {
         {
             return Err("World Congress prohibits buildings in that district".into());
         }
-        if self.congress_effect_active("global_energy_treaty", "B", building) {
+        if self.congress_effect_active("global_energy_treaty", "A", building) {
             return Err("World Congress prohibits that power plant".into());
         }
         if self.cities[&cid]
@@ -5640,12 +5734,11 @@ impl Game {
         // society and exclusion checks. Georgia could buy both a Madrasa
         // and an Alchemical Society in the same Campus.
         let jesuit = matches!(district.as_str(), "campus" | "theater_square")
-            && religion.is_some_and(|religion| {
-                self.religion_belief_effect(
-                    religion,
-                    crate::name!("faith_purchase_science_culture_buildings"),
-                ) > 0.0
-            })
+            && {
+                let effect = crate::name!("faith_purchase_science_culture_buildings");
+                religion.is_some_and(|religion| self.religion_belief_effect(religion, effect) > 0.0)
+                    || self.minority_follower_belief_effect(city, effect) > 0.0
+            }
             && self.can_produce(pid, cid, &item);
         let worship = worship
             && spec
@@ -5829,6 +5922,7 @@ impl Game {
             return Err("a wounded unit cannot be disbanded".into());
         }
         self.remove_unit(unit);
+        self.on_unit_lost(pid);
         Ok(())
     }
 
@@ -5993,7 +6087,7 @@ impl Game {
                 }
                 Action::Attack { unit, .. } | Action::Ranged { unit, .. } => {
                     if let Some(u) = self.units.get(unit) {
-                        if self.promotion_effect(u, crate::name!("move_after_attack")) <= 0.0 {
+                        if !self.moves_after_attacking(u) {
                             sim_moves.insert(*unit, 0.0);
                         }
                     }
@@ -6433,7 +6527,8 @@ impl Game {
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
         let defense = effective_strength(
-            self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false),
+            self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false)
+                - self.enemy_beside_penalty(&defender),
             defender.hp,
         ) + self.tile_defense_bonus(target);
         let emergency_bonus = self.players[pid]

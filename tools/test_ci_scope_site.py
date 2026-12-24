@@ -41,7 +41,8 @@ class TheSiteInTheFastLane(unittest.TestCase):
         is not listed could be changed with no test that reads it run."""
         root = Path(__file__).resolve().parent.parent
         sources = [root / "build.rs"] + [
-            source for folder in ("src", "tests", "benches", "examples")
+            source for folder in ("src", "crates", "tests", "benches", "examples")
+            if (root / folder).is_dir()
             for source in sorted((root / folder).rglob("*.rs"))]
         found: dict[str, set[str]] = {}
         for source in sources:
@@ -77,7 +78,12 @@ class TheSiteInTheFastLane(unittest.TestCase):
         told = {name for record in records for name in (Path(record).name, record[len("data/"):-len(".json")])}
         told |= {folder.rstrip("/") for folder in ci_scope.SITE_DATA}
         named = re.compile(rb'"[^"\\\n]*(?:' + b"|".join(re.escape(name.encode()) for name in sorted(told) if "/" in name or "." in name) + rb')[^"\\\n]*"')
-        for source in [root / "build.rs", *sorted((root / "src").rglob("*.rs")), *sorted((root / "tests").rglob("*.rs"))]:
+        for source in [
+            root / "build.rs",
+            *sorted((root / "src").rglob("*.rs")),
+            *(sorted((root / "crates").rglob("*.rs")) if (root / "crates").is_dir() else []),
+            *sorted((root / "tests").rglob("*.rs")),
+        ]:
             text = source.read_bytes()
             self.assertIsNone(named.search(text), source.relative_to(root))
             if source.name == "build.rs":
@@ -86,13 +92,18 @@ class TheSiteInTheFastLane(unittest.TestCase):
                 self.assertFalse(embedded & {name.encode() for name in told})
 
     def test_the_sites_tests_run_whatever_lane_a_pull_request_takes(self):
-        """What makes the lane safe for a page: the job that tests the pages
-        does not ask this script anything."""
+        """What makes the lane safe for a page: the step that tests the pages
+        does not wait on this script's answer. (The job does ask it, for the
+        browser's build of the library: `tools/test_ci_gate.py`.)"""
         root = Path(__file__).resolve().parent.parent
         workflow = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         job = workflow.split("\n  published-build:\n", 1)[1].split("\n  control-mod:\n", 1)[0]
         self.assertIn("run: python3 beta/run_tests.py\n", job)
-        self.assertNotIn("rust_gate", "\n".join(line.partition("#")[0] for line in job.splitlines()))
+        [tests] = [step for step in job.split("\n      - ") if "run: python3 beta/run_tests.py\n" in step]
+        said = "\n".join(line.partition("#")[0] for line in tests.splitlines())
+        self.assertNotIn("rust_gate", said)
+        self.assertNotIn(" if:", said)
+        self.assertNotIn("continue-on-error", job)
 
 
 if __name__ == "__main__":

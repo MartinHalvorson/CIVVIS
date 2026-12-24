@@ -1,0 +1,118 @@
+//! What two civilizations' traits make of Great Works, Great People, policy
+//! slots and borders, row by row from the shipped database.
+//!
+//! Kongo (`TRAIT_CIVILIZATION_NKISI`, both of its leaders): every Relic,
+//! Artifact and Sculpture pays 2 Food, 2 Production, 4 Gold and 1 Faith beside
+//! what its kind pays; the Palace has four more slots for any Great Work; and
+//! Great Artist, Merchant and Musician points come 50% faster.
+//!
+//! Poland (`TRAIT_LEADER_LITHUANIAN_UNION`,
+//! `TRAIT_CIVILIZATION_GOLDEN_LIBERTY`): every Relic pays 2 Culture, 2 Faith and
+//! 4 Gold more; one Military policy slot is a Wildcard slot; and an Encampment
+//! or a Fort claims the unowned land around it, as Fishing Boats do for the
+//! Maori, a Pasture for Australia and a Mine for Gaul.
+
+use super::*;
+
+/// `TRAIT_EXTRA_PALACE_SLOTS`.
+const NKISI_PALACE_SLOTS: usize = 4;
+/// `TRAIT_DOUBLE_*_POINTS`, whose amount is 50 and not 100.
+const NKISI_POINTS_PCT: f64 = 50.0;
+
+impl Game {
+    fn nkisi(&self, pid: usize) -> bool {
+        self.has_ability(pid, "nkisi")
+    }
+
+    /// Poland. Jadwiga is its one leader, so her trait goes with the
+    /// civilization's.
+    fn golden_liberty(&self, pid: usize) -> bool {
+        self.has_ability(pid, "golden_liberty")
+    }
+
+    /// Slots for any Great Work the Palace has beyond its own.
+    pub(super) fn leader_palace_slots(&self, pid: usize) -> usize {
+        if self.nkisi(pid) {
+            NKISI_PALACE_SLOTS
+        } else {
+            0
+        }
+    }
+
+    /// The percentage `kind`'s Great Person points gain from the trait.
+    pub(super) fn leader_great_person_pct(&self, pid: usize, kind: &str) -> f64 {
+        if matches!(kind, "artist" | "merchant" | "musician") && self.nkisi(pid) {
+            NKISI_POINTS_PCT
+        } else {
+            0.0
+        }
+    }
+
+    /// What the traits add to the yields of the Great Works city `cid` houses,
+    /// counted by kind in `works`.
+    pub(super) fn leader_great_work_yields(
+        &self,
+        pid: usize,
+        cid: u32,
+        works: &BTreeMap<String, usize>,
+    ) -> Yields {
+        let of = |kind: &str| works.get(kind).copied().unwrap_or(0);
+        let mut pays = Yields::default();
+        if self.nkisi(pid) {
+            let sculptures = if of("art") == 0 {
+                0
+            } else {
+                let sculpture = crate::name!("sculpture");
+                self.housed_great_work_pieces(pid)
+                    .get(&cid)
+                    .map_or(0, |pieces| {
+                        pieces
+                            .iter()
+                            .filter(|piece| piece.object == Some(sculpture))
+                            .count()
+                    })
+            };
+            let count = (of("relic") + of("artifact") + sculptures) as f64;
+            pays.food += 2.0 * count;
+            pays.production += 2.0 * count;
+            pays.gold += 4.0 * count;
+            pays.faith += count;
+        }
+        if of("relic") > 0 && self.golden_liberty(pid) {
+            let relics = of("relic") as f64;
+            pays.culture += 2.0 * relics;
+            pays.faith += 2.0 * relics;
+            pays.gold += 4.0 * relics;
+        }
+        pays
+    }
+
+    /// `TRAIT_REPLACE_MILITARY_SLOT_WITH_WILDCARD`: one slot, where America's
+    /// row beside it (`ReplacesAll`) turns every Diplomatic one.
+    pub(super) fn leader_replaces_a_policy_slot(
+        &self,
+        pid: usize,
+        slots: &mut crate::rules::PolicySlots,
+    ) {
+        if slots.military > 0 && self.golden_liberty(pid) {
+            slots.military -= 1;
+            slots.wildcard += 1;
+        }
+    }
+
+    /// Whether finishing `what`, a district or an improvement, claims the
+    /// unowned land around it for `pid`: the `MODIFIER_PLAYER_ADD_CULTURE_BOMB_TRIGGER`
+    /// rows of a trait. `GAUL_MINE_CULTURE_BOMB` names the Mine and nothing else.
+    pub(super) fn leader_claims_land_around(&self, pid: usize, what: &str) -> bool {
+        match what {
+            "encampment" | "fort" => self.golden_liberty(pid),
+            "fishing_boats" => self.has_ability(pid, "mana"),
+            "pasture" => self.has_ability(pid, "outback_stations"),
+            "mine" => self.has_ability(pid, "hallstatt_culture"),
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

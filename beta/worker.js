@@ -178,6 +178,8 @@ async function downloadOnce(wasmUrl, attempt) {
       // again. One that arrived whole and does not compile is.
       if (await whole) throw error;
       throw retryable(stalled ? new Error("the engine's download stopped") : error);
+    } finally {
+      counter.cancel().catch(() => {});
     }
   } finally {
     clearTimeout(timer);
@@ -359,6 +361,30 @@ async function patched(wasmUrl, from) {
   return WebAssembly.instantiate(bytes, {});
 }
 
+// ------------------------------------------- compiled code, for the next visit
+//
+// Chrome keeps the code it compiled for a module beside that module in its
+// cache, and the next visit takes it up. Only for a response out of that cache,
+// though: an engine patched here is run from its bytes, so the visit after an
+// update left nothing, and the one after that, which has the whole engine in the
+// cache, compiled all of it again.
+//
+// Once the whole engine has arrived (`keepWholeEngine` in shim.js) it is
+// compiled from the cache too. A browser process has one copy of the code of a
+// module, whoever asked for it, so this takes up what the running engine has
+// (20 ms, nothing compiled twice), and what is compiled from then on is kept
+// as well. Read out of the cache or not at all. Not in Safari or Firefox: they
+// would compile it a second time, and neither has `userAgentData`.
+let codeKept = null;
+async function keepCode(wasmUrl) {
+  if (codeKept || !compiled || !self.navigator.userAgentData) return;
+  try {
+    codeKept = await WebAssembly.compileStreaming(
+      fetch(wasmUrl, { cache: "only-if-cached", mode: "same-origin" }));
+    self.postMessage({ loading: { codeKept: true } });
+  } catch (_) {}   // The next visit compiles it, as it always did.
+}
+
 // ---------------------------------------------------------------------- forks
 //
 // The module imports nothing and keeps everything it knows in its own memory:
@@ -456,6 +482,10 @@ function metered(answer) {
 self.onmessage = async (event) => {
   if (event.data.engineFrom) {
     engineFrom = event.data.engineFrom;
+    return;
+  }
+  if (event.data.engineHeld) {
+    keepCode(event.data.engineHeld);
     return;
   }
   const { id, method, path, body, wasmUrl, seed, fork } = event.data;

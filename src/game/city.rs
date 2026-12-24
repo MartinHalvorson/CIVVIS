@@ -31,8 +31,10 @@ pub(crate) use districts::CachedDistrictAdj;
 pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 mod great_mountains;
 mod last_best_west;
+mod leader_land;
 mod mining_civilizations;
 mod mother_russia;
+mod natural_wonder_gifts;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
@@ -524,6 +526,7 @@ enum ImpYieldKind {
     IceHockeyRink,
     Kampung,
     Mission,
+    NubianPyramid,
     OpenAirMuseum,
     OutbackStation,
     Polder,
@@ -564,6 +567,7 @@ impl ImpYieldKind {
             "ice_hockey_rink" => Self::IceHockeyRink,
             "kampung" => Self::Kampung,
             "mission" => Self::Mission,
+            "nubian_pyramid" => Self::NubianPyramid,
             "open_air_museum" => Self::OpenAirMuseum,
             "outback_station" => Self::OutbackStation,
             "polder" => Self::Polder,
@@ -2230,6 +2234,7 @@ pub(super) struct CityTileYieldContext {
     mother_russia: bool,
     last_best_west: bool,
     great_mountains: bool,
+    leader_land: Option<leader_land::LeaderLand>,
     empire_marsh_science: f64,
     empire_marsh_production: f64,
     empire_lake_food: f64,
@@ -3202,10 +3207,12 @@ impl Game {
         ctx.mother_russia = self.has_mother_russia(pid);
         ctx.last_best_west = self.has_last_best_west(pid);
         ctx.great_mountains = self.has_great_mountains(pid);
+        ctx.leader_land = self.leader_land(pid);
         ctx.has_any_city_tile_bonus = ctx.reeds_production != 0.0
             || ctx.mother_russia
             || ctx.last_best_west
             || ctx.great_mountains
+            || ctx.leader_land.is_some()
             || ctx.pantheon_plots.is_some()
             || ctx.volcanic_geothermal_faith != 0.0
             || ctx.breathtaking_faith.to_bits() != 0
@@ -3860,6 +3867,7 @@ impl Game {
                 | ImpYieldKind::IceHockeyRink
                 | ImpYieldKind::Kampung
                 | ImpYieldKind::Mission
+                | ImpYieldKind::NubianPyramid
                 | ImpYieldKind::OpenAirMuseum
                 | ImpYieldKind::OutbackStation
                 | ImpYieldKind::Polder
@@ -4118,6 +4126,14 @@ impl Game {
             {
                 yields.add(Self::last_best_west_plot(tile.terrain, imp));
             }
+            if let (Some(land), false, Some(imp)) =
+                (ctx.leader_land, tile.pillaged, tile.improvement)
+            {
+                yields.add(self.leader_land_plot(land, pos, tile.resource, imp));
+            }
+            if let Some(land) = ctx.leader_land {
+                yields.production += Self::standing_wood_production(land, tile);
+            }
             if ctx.great_mountains {
                 self.add_great_mountains_plot(pos, tile, &mut yields);
             }
@@ -4151,6 +4167,10 @@ impl Game {
         }
         if let (false, Some(imp)) = (tile.pillaged, tile.improvement) {
             yields.add(self.last_best_west_yields(pid, tile.terrain, imp));
+            yields.add(self.leader_land_yields(pid, pos, tile.resource, imp));
+        }
+        if let Some(land) = self.leader_land(pid) {
+            yields.production += Self::standing_wood_production(land, tile);
         }
         if self.has_great_mountains(pid) {
             self.add_great_mountains_plot(pos, tile, &mut yields);
@@ -4322,6 +4342,7 @@ impl Game {
                         .unwrap_or(0.0);
                 }
             }
+            ImpYieldKind::NubianPyramid => self.add_nubian_pyramid_districts(pos, yields),
             ImpYieldKind::Sphinx => {
                 let effects = &self.rules.improvements["sphinx"].effects;
                 yields.culture += self.tree_effect(pid, crate::name!("sphinx_culture"));
@@ -6932,6 +6953,7 @@ impl Game {
                     ys.culture += self.great_work_extras(city.owner, cid, pieces).culture;
                 }
             }
+            ys.add(self.leader_great_work_yields(city.owner, cid, works));
         }
     }
 
@@ -7304,14 +7326,12 @@ impl Game {
         names: &CityYieldNames,
         ys: &mut Yields,
     ) {
-        let Some(religion) = self.city_religion(city) else {
-            return;
-        };
-        let Some(founder) = self.religion_founder(religion) else {
-            return;
-        };
-        let beliefs = &self.players[founder].religion_beliefs;
-        if beliefs.is_empty() {
+        let beliefs = self
+            .city_religion(city)
+            .and_then(|religion| self.religion_founder(religion))
+            .map_or(&[][..], |founder| &self.players[founder].religion_beliefs);
+        let dharma = self.gains_every_follower_belief(city.owner);
+        if beliefs.is_empty() && !dharma {
             return;
         }
         let need_buildings = !city.buildings.is_empty();
@@ -7322,7 +7342,7 @@ impl Game {
         let mut temple_food = 0.0;
         let mut wonder_faith = 0.0;
         let mut work_ethic = 0.0;
-        for &belief in beliefs {
+        let mut add = |belief: Name| {
             if let Some(row) = tables.belief_city_yield(belief) {
                 if need_buildings {
                     choral_music += row[0];
@@ -7336,6 +7356,12 @@ impl Game {
                     work_ethic += row[4];
                 }
             }
+        };
+        for &belief in beliefs {
+            add(belief);
+        }
+        if dharma {
+            self.each_minority_follower_belief(city, |belief, _| add(belief));
         }
         if need_buildings && (choral_music != 0.0 || shrine_food != 0.0 || temple_food != 0.0) {
             for building in &city.buildings {
@@ -9394,15 +9420,18 @@ impl Game {
                 .is_some_and(|amount| amount >= cost)
     }
 
-    /// Commit a unit's one-time strategic material at construction start.
-    /// Pausing and later resuming the same unit retains that commitment.
+    /// Commit a unit's or a project's one-time strategic material at
+    /// construction start. Pausing and later resuming the same item retains
+    /// that commitment.
     pub(super) fn commit_unit_resource(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
-        let unit = match item {
-            Item::Unit { unit } | Item::Formation { unit, .. } => unit,
-            _ => return true,
+        let resource = match item {
+            Item::Unit { unit } | Item::Formation { unit, .. } => {
+                self.rules.units[unit].requires_resource
+            }
+            Item::Project { project } => self.rules.projects[project].requires_resource,
+            _ => None,
         };
-        let spec = &self.rules.units[unit];
-        let Some(resource) = spec.requires_resource else {
+        let Some(resource) = resource else {
             return true;
         };
         let cost = self.unit_resource_cost(cid, item);
@@ -9411,7 +9440,9 @@ impl Game {
         }
         let stock = self.strategic_stockpile(pid, resource);
         if stock + f64::EPSILON < cost {
-            return false;
+            // A project the host's menu still lists has been paid for there
+            // (`project_resource_ready`).
+            return matches!(item, Item::Project { .. }) && self.host_buildable.contains_key(&cid);
         }
         self.players[pid]
             .strategic_resources

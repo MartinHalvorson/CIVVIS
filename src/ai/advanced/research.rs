@@ -12,6 +12,82 @@
 
 use super::*;
 
+#[derive(Clone)]
+struct TechChildUnlockSummary {
+    base_unlocks: usize,
+    unique_unit_owners: Box<[Box<str>]>,
+}
+
+struct ResearchTechLookahead {
+    /// Indexed by `tech.id() as usize` -> direct child unlock summaries in
+    /// `rules.techs` iteration order so `f64` accumulation is bit-identical.
+    children_by_tech: Vec<Vec<TechChildUnlockSummary>>,
+}
+
+impl ResearchTechLookahead {
+    fn build(rules: &crate::rules::Rules) -> Self {
+        let mut max_id = 0usize;
+        for &tech in rules.techs.keys() {
+            max_id = max_id.max(tech.id() as usize + 1);
+        }
+        let mut child_base = vec![0usize; max_id];
+        let mut child_uniques: Vec<Vec<Box<str>>> = vec![Vec::new(); max_id];
+        for u in rules.units.values() {
+            if let Some(t) = u.tech {
+                let id = t.id() as usize;
+                if id < max_id {
+                    if let Some(owner) = u.unique_to.as_deref() {
+                        child_uniques[id].push(owner.into());
+                    } else {
+                        child_base[id] += 1;
+                    }
+                }
+            }
+        }
+        for b in rules.buildings.values() {
+            if let Some(t) = b.tech {
+                let id = t.id() as usize;
+                if id < max_id {
+                    child_base[id] += 1;
+                }
+            }
+        }
+        for d in rules.districts.values() {
+            if let Some(t) = d.tech {
+                let id = t.id() as usize;
+                if id < max_id {
+                    child_base[id] += 1;
+                }
+            }
+        }
+        for p in rules.projects.values() {
+            if let Some(t) = p.tech {
+                let id = t.id() as usize;
+                if id < max_id {
+                    child_base[id] += 1;
+                }
+            }
+        }
+        let mut children_by_tech: Vec<Vec<TechChildUnlockSummary>> =
+            (0..max_id).map(|_| Vec::new()).collect();
+        for (&future, child) in &rules.techs {
+            let fid = future.id() as usize;
+            let base_unlocks = child_base[fid];
+            let unique_unit_owners: Box<[Box<str>]> = child_uniques[fid].clone().into_boxed_slice();
+            for &req in &child.requires {
+                let rid = req.id() as usize;
+                if rid < max_id {
+                    children_by_tech[rid].push(TechChildUnlockSummary {
+                        base_unlocks,
+                        unique_unit_owners: unique_unit_owners.clone(),
+                    });
+                }
+            }
+        }
+        Self { children_by_tech }
+    }
+}
+
 mod culture_education;
 mod domination_education;
 mod duel_ground_recovery;
@@ -84,7 +160,7 @@ impl AdvancedAi {
         if equipped.is_empty() {
             return None;
         }
-        let mut best: Option<(f64, &str)> = None;
+        let mut best: Option<(f64, Name)> = None;
         for spec in g.rules.buildings.values() {
             if spec.wonder || spec.yields.science <= 0.0 {
                 continue;
@@ -92,10 +168,10 @@ impl AdvancedAi {
             if spec.district.map(|d| g.district_family(d)) != Some(campus) {
                 continue;
             }
-            let Some(tech) = spec.tech.as_deref() else {
+            let Some(tech) = spec.tech else {
                 continue;
             };
-            if g.players[pid].techs.contains(&Name::new(tech)) {
+            if g.players[pid].techs.contains(&tech) {
                 continue;
             }
             // Every prerequisite building must already stand somewhere the
@@ -112,7 +188,7 @@ impl AdvancedAi {
                 best = Some((spec.yields.science, tech));
             }
         }
-        best.map(|(_, tech)| Box::leak(tech.to_string().into_boxed_str()) as &'static str)
+        best.map(|(_, tech)| tech.as_str())
     }
 
     /// A quality gap alone does not make a barbarian tech an emergency for a
@@ -1488,13 +1564,9 @@ impl AdvancedAi {
             let pick = goal_pick.or_else(|| {
                 available
                     .iter()
-                    .max_by(|a, b| {
-                        self.civic_value(g, pid, a, civic_objective)
-                            .partial_cmp(&self.civic_value(g, pid, b, civic_objective))
-                            .unwrap()
-                            .then_with(|| b.cmp(a))
-                    })
-                    .cloned()
+                    .map(|c| (self.civic_value(g, pid, c, civic_objective), c))
+                    .max_by(|(va, a), (vb, b)| va.partial_cmp(vb).unwrap().then_with(|| b.cmp(a)))
+                    .map(|(_, c)| *c)
             });
             // `civic-awaits-its-inspiration`: a civic that would finish before
             // its near inspiration lands gives way. See
@@ -1539,13 +1611,13 @@ impl AdvancedAi {
                             let runner_up = available
                                 .iter()
                                 .filter(|other| **other != civic)
-                                .max_by(|a, b| {
-                                    self.civic_value(g, pid, a, civic_objective)
-                                        .partial_cmp(&self.civic_value(g, pid, b, civic_objective))
-                                        .unwrap()
-                                        .then_with(|| b.cmp(a))
-                                })
                                 .map(|other| {
+                                    (self.civic_value(g, pid, other, civic_objective), other)
+                                })
+                                .max_by(|(va, a), (vb, b)| {
+                                    va.partial_cmp(vb).unwrap().then_with(|| b.cmp(a))
+                                })
+                                .map(|(_, other)| {
                                     format!(
                                         "ahead of {} at {:.0}",
                                         plain(other),
@@ -1922,20 +1994,26 @@ impl AdvancedAi {
         // — Archery, Iron Working, Machinery — while empires holding ten to
         // thirty technologies still fielded the Slingers and Warriors those
         // nodes would have retired.
-        let stranded: f64 = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid)
-            .filter_map(|unit| {
+        let tech_name = Name::new(tech);
+        let stranded: f64 = g.units.with_owner_ids(pid, |uids| {
+            let mut sum = 0.0;
+            for &uid in uids {
+                let unit = &g.units[&uid];
                 let held = &g.rules.units[unit.kind];
-                let successor = g.rules.units.get(held.upgrade_to.as_deref()?)?;
-                (successor.tech.as_deref() == Some(tech)).then(|| {
-                    (successor.strength.max(successor.ranged_attack_strength())
+                let Some(up) = held.upgrade_to else {
+                    continue;
+                };
+                let Some(successor) = g.rules.units.get_interned(up) else {
+                    continue;
+                };
+                if successor.tech == Some(tech_name) {
+                    sum += (successor.strength.max(successor.ranged_attack_strength())
                         - held.strength.max(held.ranged_attack_strength()))
-                    .max(0.0)
-                })
-            })
-            .sum();
+                    .max(0.0);
+                }
+            }
+            sum
+        });
         // Capped so a large stale army nudges the order rather than dictating
         // it: at the ceiling this is worth about as much as an embarkation
         // prerequisite, which is the largest bonus already in this function.
@@ -2095,32 +2173,18 @@ impl AdvancedAi {
         // shipped roster Military Tactics alone carries the Impi, the
         // Berserker and the Khevsureti — +24 on Mathematics for everyone.
         let civ = g.players[pid].civ.as_str();
-        for (future, child) in &g.rules.techs {
-            if child.requires.iter().any(|r| r == tech) {
-                let unlocks = g
-                    .rules
-                    .units
-                    .values()
-                    .filter(|u| {
-                        u.tech.as_deref() == Some(future)
-                            && u.unique_to.as_deref().is_none_or(|owner| owner == civ)
-                    })
-                    .count()
-                    + g.rules
-                        .buildings
-                        .values()
-                        .filter(|b| b.tech.as_deref() == Some(future))
-                        .count()
-                    + g.rules
-                        .districts
-                        .values()
-                        .filter(|d| d.tech.as_deref() == Some(future))
-                        .count()
-                    + g.rules
-                        .projects
-                        .values()
-                        .filter(|p| p.tech.as_deref() == Some(future))
-                        .count();
+        let lookahead = g
+            .rules
+            .research_tech_lookahead
+            .get_or_init(|| ResearchTechLookahead::build(&g.rules));
+        if let Some(children) = lookahead.children_by_tech.get(tech_name.id() as usize) {
+            for child in children {
+                let mut unlocks = child.base_unlocks;
+                for owner in child.unique_unit_owners.iter() {
+                    if owner.as_ref() == civ {
+                        unlocks += 1;
+                    }
+                }
                 value += unlocks as f64 * 8.0;
             }
         }

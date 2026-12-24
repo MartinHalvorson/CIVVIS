@@ -14,6 +14,8 @@
 use std::sync::OnceLock;
 
 use super::*;
+
+mod first_meeting;
 use crate::shared_sort::SharedSort;
 
 type TurnVisStamp = (u64, u64, u64, u32, u8, bool);
@@ -483,6 +485,7 @@ struct VisibilityNames {
     see_through_woods: Name,
     camouflage: Name,
     destroyer: Name,
+    scout: Name,
 }
 
 impl VisibilityNames {
@@ -498,6 +501,7 @@ impl VisibilityNames {
             see_through_woods: crate::name!("see_through_woods"),
             camouflage: crate::name!("camouflage"),
             destroyer: crate::name!("destroyer"),
+            scout: crate::name!("scout"),
         })
     }
 }
@@ -3165,6 +3169,7 @@ impl Game {
         pid: usize,
     ) -> TileBits {
         let mut visible = TileBits::with_capacity(self.map.tiles.len());
+        let cached_adj = self.map.cached_neighbor_indices();
         // Civ VI grants unconditional visibility to every owned border tile
         // and the one-tile ring beyond it, regardless of terrain blockers.
         self.cities.with_ids_for_owner(pid, |cids| {
@@ -3173,8 +3178,14 @@ impl Game {
                 for &position in &city.owned_tiles {
                     if let Some(index) = self.map.tiles.index_of(position) {
                         visible.insert(index);
-                        for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                            visible.insert(neighbor as usize);
+                        if let Some(adj) = cached_adj {
+                            for &neighbor in adj[index].as_slice() {
+                                visible.insert(neighbor as usize);
+                            }
+                        } else {
+                            for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                                visible.insert(neighbor as usize);
+                            }
                         }
                     }
                 }
@@ -4971,7 +4982,7 @@ impl Game {
         while found_mask != 0 {
             let other = found_mask.trailing_zeros() as usize;
             found_mask &= found_mask - 1;
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
         true
     }
@@ -5287,7 +5298,7 @@ impl Game {
         while found_mask != 0 {
             let other = found_mask.trailing_zeros() as usize;
             found_mask &= found_mask - 1;
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
     }
 
@@ -5385,7 +5396,7 @@ impl Game {
             }
         }
         for other in (0..seats).filter(|other| found[*other]) {
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
     }
 
@@ -6402,7 +6413,8 @@ impl Game {
     }
 
     /// Camouflaged recon and Naval Raider units are hidden unless an
-    /// adjacent unit, Naval Raider, or Destroyer detects them.
+    /// adjacent unit detects them. `CLASS_REVEAL_STEALTH` (a Destroyer, a Scout
+    /// or a Naval Raider) detects a raider as far as it sees.
     pub fn unit_visible_to(&self, uid: u32, viewer: usize) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
@@ -6447,11 +6459,13 @@ impl Game {
             };
             let origin = other.air_patrol_pos.unwrap_or(other.pos);
             let distance = self.wdist_capped(origin, target, 1);
-            // The hull test comes before the sight disk: only Destroyers and
-            // other raiders spot a raider, and most units are neither.
+            // The hull test comes before the sight disk: only Destroyers, Scouts
+            // and other raiders spot a raider, and most units are none of them.
             distance <= 1
                 || (raider
-                    && (other.kind == names.destroyer || unit_vis.is_naval_raider(other.kind))
+                    && (other.kind == names.destroyer
+                        || other.kind == names.scout
+                        || unit_vis.is_naval_raider(other.kind))
                     && self.unit_visible_tiles(other.id).contains(&target))
         })
     }
