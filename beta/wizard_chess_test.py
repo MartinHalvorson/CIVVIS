@@ -43,7 +43,6 @@ from __future__ import annotations
 import functools
 import hashlib
 import http.server
-import json
 import pathlib
 import re
 import shutil
@@ -53,13 +52,12 @@ import sys
 import threading
 import time
 import unittest
-import urllib.request
 
 BETA = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BETA))
 
 from changed_paths import untouched  # noqa: E402
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether  # noqa: E402
+from headless import Chrome, chrome_installed  # noqa: E402
 
 PAGE = (BETA / "chess.html").read_text(encoding="utf-8")
 PARTS = BETA / "chess"
@@ -86,7 +84,7 @@ INPUTS = (
     "beta/chess.html",
     "beta/chess/",
     "beta/wizard_chess_test.py",
-    "beta/verify.py",
+    "beta/headless.py",
     "beta/changed_paths.py",
     ".github/workflows/tests.yml",
 )
@@ -241,33 +239,14 @@ class Played(unittest.TestCase):
         cls.server.daemon_threads = True
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.address = f"http://127.0.0.1:{cls.server.server_address[1]}/chess.html"
-        cls.profile = fresh_profile("civvis-wizard-chess-profile-")
-        port = free_port()
         cls.chrome = None
-        chrome = find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             return
         # A headless browser has no graphics card: these ask it to draw in
         # software, which is slow and enough.
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}", "--no-first-run",
-             "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist", "--window-size=1440,900",
-             "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            return
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.chrome = Chrome("wizard-chess", "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
+                            "--ignore-gpu-blocklist", "--window-size=1440,900")
+        cls.dev = cls.chrome.dev
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
         # Width and height 0 leave the window as it is: only the ratio changes.
@@ -278,9 +257,8 @@ class Played(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         if cls.chrome:
-            cls.chrome.terminate()
+            cls.chrome.close()
         cls.server.shutdown()
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
     def until(self, expression: str, what: str, seconds: float = 60):
         deadline = time.time() + seconds

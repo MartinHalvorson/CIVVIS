@@ -5,12 +5,9 @@ import gzip
 import json
 import os
 import pathlib
-import queue
 import re
 import shutil
-import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -207,67 +204,6 @@ class ShimTablesTests(unittest.TestCase):
             json.JSONDecoder().raw_decode(printed, declared.end())
 
 
-class DevtoolsTransportTests(unittest.TestCase):
-    HANDSHAKE = b"HTTP/1.1 101 Switching Protocols\r\n\r\n"
-
-    def test_idle_reads_do_not_discard_a_split_frame(self):
-        transport = mock.Mock()
-        transport.recv.side_effect = [
-            self.HANDSHAKE,
-            socket.timeout("idle before a frame"),
-            b"\x81\x04a",
-            socket.timeout("idle within a frame"),
-            b"bcd",
-        ]
-        with mock.patch.object(verify.socket, "create_connection", return_value=transport) as connect:
-            connection = verify.WebSocket("ws://127.0.0.1:9222/devtools/test")
-        connect.assert_called_once_with(("127.0.0.1", 9222), timeout=30)
-        self.assertEqual(connection.recv(), "abcd")
-
-    def connect(self):
-        client, peer = socket.socketpair()
-        self.addCleanup(client.close)
-        self.addCleanup(peer.close)
-        peer.settimeout(2)
-        peer.sendall(self.HANDSHAKE)
-        with mock.patch.object(verify.socket, "create_connection", return_value=client):
-            connection = verify.Devtools("ws://127.0.0.1/devtools/test")
-        self.assertIn(b"Upgrade: websocket", peer.recv(4096))
-        return connection, peer
-
-    def test_eof_wakes_a_pending_call_and_future_calls_fail_immediately(self):
-        connection, peer = self.connect()
-        completed = queue.Queue()
-
-        def evaluate():
-            try:
-                completed.put(connection.call("Runtime.evaluate"))
-            except Exception as error:
-                completed.put(error)
-
-        threading.Thread(target=evaluate, daemon=True).start()
-        self.assertTrue(peer.recv(4096))
-        peer.shutdown(socket.SHUT_RDWR)
-        error = completed.get(timeout=2)
-        self.assertIsInstance(error, RuntimeError)
-        self.assertIn("Runtime.evaluate: debugging connection closed", str(error))
-        self.assertIn("closed the debugging socket", str(error.__cause__))
-        self.assertFalse(connection.answers)
-        with self.assertRaisesRegex(RuntimeError, "Page.screencastFrameAck.*closed"):
-            connection.call("Page.screencastFrameAck", wait=False)
-
-    def test_deadline_drops_the_pending_command_without_breaking_the_socket(self):
-        connection, _ = self.connect()
-        box = mock.Mock()
-        box.get.side_effect = queue.Empty
-        with mock.patch.object(verify.queue, "Queue", return_value=box):
-            with self.assertRaisesRegex(RuntimeError, "Runtime.evaluate never answered"):
-                connection.call("Runtime.evaluate")
-        box.get.assert_called_once_with(timeout=60)
-        self.assertFalse(connection.answers)
-        self.assertTrue(connection.alive)
-
-
 def map_report(
     *, full_frames=1, patch_frames=1, full_tiles=100, patch_tiles=5,
     full_bytes=1_000, patch_bytes=100,
@@ -354,24 +290,6 @@ class MapDeliveryTests(unittest.TestCase):
         self.assertEqual(verify.map_delivery_problems(map_report()), [])
 
 
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
-def gone_within(pid: int, seconds: float) -> bool:
-    deadline = time.time() + seconds
-    while alive(pid) and time.time() < deadline:
-        time.sleep(0.2)
-    return not alive(pid)
-
-
-@unittest.skipIf(sys.platform == "win32", "Windows ties a child to us with a job object instead")
 class ScriptAheadTests(unittest.TestCase):
     """A simulator page's own script is asked for from the page's head by
     the address its loader asks for, or the gate says why not."""
@@ -598,56 +516,6 @@ class RestFileTests(unittest.TestCase):
             self.assertIn("is empty", verify.rest_problem(lane, pages))
             details.write_text('{"genes":[]}', encoding="utf-8")
             self.assertIsNone(verify.rest_problem(lane, pages))
-
-
-class TetherTests(unittest.TestCase):
-    """A child is tethered to the process that started it, however that
-    process ends (operator 2026-11-29, of the headless browsers four killed
-    checks had left running for days: "please invsetigate all the magnifying
-    glassres appearing in the menu bar up top")."""
-
-    HOLDER = (
-        "import subprocess, sys, time; sys.path.insert(0, sys.argv[1]); import verify; "
-        "child = subprocess.Popen(['sleep', '300']); dog = verify.tether(child); "
-        "print(child.pid, dog, flush=True); child.wait(); time.sleep(300)"
-    )
-
-    def holder(self):
-        here = pathlib.Path(__file__).resolve().parent
-        process = subprocess.Popen([sys.executable, "-c", self.HOLDER, str(here)], stdout=subprocess.PIPE, text=True)
-        child, dog = (int(part) for part in process.stdout.readline().split())
-        process.stdout.close()
-        self.addCleanup(lambda: [os.kill(pid, 9) for pid in (child, dog, process.pid) if alive(pid)])
-        return process, child, dog
-
-    def test_a_child_outlives_no_process_killed_outright(self):
-        process, child, dog = self.holder()
-        self.assertTrue(alive(child) and alive(dog))
-        # SIGKILL: no finally, no atexit, nothing of ours runs.
-        process.kill()
-        process.wait()
-        self.assertTrue(gone_within(child, 10), "the child outlived the process that tethered it")
-        self.assertTrue(gone_within(dog, 5), "the watchdog stayed after its work was done")
-
-    def test_a_child_that_ends_first_ends_its_watchdog_and_nothing_else(self):
-        # The process that started it waits for it, as a check does once it
-        # has ended its browser.
-        process, child, dog = self.holder()
-        os.kill(child, 15)
-        self.assertTrue(gone_within(dog, 5), "the watchdog stayed after its child ended")
-        self.assertTrue(alive(process.pid))
-        process.kill()
-        process.wait()
-
-    def test_a_pid_handed_to_another_program_is_left_alone(self):
-        # The watchdog ends only a process that is still the program it was
-        # given: here the name it holds is not the child's.
-        child = subprocess.Popen(["sleep", "300"])
-        self.addCleanup(lambda: (child.kill(), child.wait()))
-        dog = subprocess.Popen(["/bin/sh", "-c", verify._WATCH, "tether", "999999", str(child.pid), "nothing-of-that-name"],
-                               start_new_session=True)
-        dog.wait(timeout=10)
-        self.assertTrue(alive(child.pid))
 
 
 class BankCopiesTests(unittest.TestCase):

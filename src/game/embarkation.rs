@@ -1195,7 +1195,8 @@ impl Game {
             } else {
                 0.0
             }
-            + self.handicap_combat_strength_with_tables(u.owner, tables);
+            + self.handicap_combat_strength_with_tables(u.owner, tables)
+            + self.seafarer_combat_strength(u);
         let tracing_policies = self.query_memo.policy_reads_on.get();
         let has_policies = !owner.policies.is_empty();
         let no_attached = owner.attached_modifiers.is_empty();

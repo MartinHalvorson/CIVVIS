@@ -9165,6 +9165,9 @@ const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
 const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
 const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
+/// Leif Erikson and Rajendra Chola, whose effects ships ask about each time
+/// they move, look around or fight.
+const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
 const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
@@ -9205,6 +9208,9 @@ fn rule_hot_bit(key: &str) -> u16 {
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold" => RULE_HOT_GP_STRAT_ROUTE,
+                    b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
+                        RULE_HOT_GP_SEAFARER
+                    }
                     _ => 0,
                 }
             } else {
@@ -9343,6 +9349,12 @@ impl Counters {
     #[inline]
     pub(crate) fn has_gp_building_yield_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_GP_BUILDING_YIELD_MASK) != 0
+    }
+
+    /// True if a Great Person may have changed this seat's ships.
+    #[inline]
+    pub(crate) fn has_seafarer_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_GP_SEAFARER) != 0
     }
 
     /// True if any `great_work:*` rule counter may exist.
@@ -17193,9 +17205,11 @@ impl Game {
                             / 100.0;
                     }
                 }
+                if spec.class == "military" {
+                    bonus += f64::from(city.keepsakes.military_unit_production_pct) / 100.0;
+                }
                 if spec.class == "military" && !player.counters.is_empty() {
                     let of = |key: &str| self.great_person_bonus(pid, key) / 100.0;
-                    bonus += of("great_person:military_unit_production_pct");
                     match spec.promotion_class.as_str() {
                         "naval_ranged" => {
                             bonus += of("great_person:naval_ranged_production_pct");

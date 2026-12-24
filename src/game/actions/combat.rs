@@ -514,18 +514,14 @@ impl Game {
         }
         let multiplier =
             self.percent_multiplier(&self.units[&uid], crate::name!("flanking_multiplier"));
-        let naval_multiplier =
-            if self.rules.units[self.units[&uid].kind].domain.as_deref() == Some("sea") {
-                1.0 + self.players[owner]
-                    .counters
-                    .get("great_person:naval_flanking_bonus_pct")
-                    .copied()
-                    .unwrap_or(0) as f64
-                    / 100.0
-            } else {
-                1.0
-            };
-        2.0 * additional as f64 * multiplier * naval_multiplier + tegh
+        // Horatio Nelson's ships and Georgy Zhukov's land units.
+        let taught = match self.rules.units[self.units[&uid].kind].domain.as_deref() {
+            Some("sea") => self.great_person_bonus(owner, "great_person:naval_flanking_bonus_pct"),
+            Some("air") => 0.0,
+            _ => self.great_person_bonus(owner, "great_person:land_flanking_bonus_pct"),
+        };
+        let person_multiplier = 1.0 + taught / 100.0;
+        2.0 * additional as f64 * multiplier * person_multiplier + tegh
     }
 
     pub(in crate::game) fn support_bonus(&self, defender: &Unit) -> f64 {

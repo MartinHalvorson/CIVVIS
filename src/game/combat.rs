@@ -408,6 +408,18 @@ impl Game {
             }
     }
 
+    /// Rajendra Chola, `ABILITY_CHOLA_NAVAL_COMBAT`: his nation's warships
+    /// have 3 more, whichever way they fight.
+    #[inline]
+    pub(super) fn seafarer_combat_strength(&self, u: &Unit) -> f64 {
+        if !self.players[u.owner].counters.has_seafarer_rules()
+            || self.rules.units[u.kind].domain.as_deref() != Some("sea")
+        {
+            return 0.0;
+        }
+        self.great_person_bonus(u.owner, "great_person:naval_combat_strength")
+    }
+
     /// Garrison Commander: +5 for the owner's units in a fight inside the
     /// city's borders, whichever side they are on.
     pub(super) fn governor_unit_bonus(&self, owner: usize, ground: Pos) -> f64 {
@@ -474,6 +486,7 @@ impl Game {
             // Leaders.xml:1463-1465 adjusts unit combat, with no weapon-class
             // restriction. The same difficulty bonus already reaches melee.
             + self.handicap_combat_strength(u.owner)
+            + self.seafarer_combat_strength(u)
             + self.mongolian_cavalry_strength(u)
             + self.shooter_position_strength(u)
             + self.levied_unit_combat_strength(u)
