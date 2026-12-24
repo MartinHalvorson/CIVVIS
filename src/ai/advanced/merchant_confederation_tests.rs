@@ -34,7 +34,6 @@ fn monarchy_with_envoys(envoys: i64) -> (Game, AdvancedAi) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     });
     (game, ai)
 }

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _common  # noqa: E402
 import genes  # noqa: E402
 
 
@@ -56,12 +57,6 @@ ARRAY_RE = re.compile(
 STRING_RE = re.compile(r'"((?:\\.|[^"\\])*)"')
 
 
-def _strip_comments(text: str) -> str:
-    """Remove Rust comments from a registry body before reading literals."""
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    return re.sub(r"//[^\n]*", "", text)
-
-
 def _rust_string(value: str) -> str:
     # The registry strings are ordinary Rust strings.  JSON's decoder handles
     # the same escapes and keeps this parser independent of a Rust toolchain.
@@ -80,7 +75,7 @@ def read_registry(repo: Path) -> dict[str, dict[str, Any]]:
         name = match.group("name")
         if name not in REGISTRY_NAMES:
             continue
-        body = _strip_comments(match.group("body"))
+        body = _common.strip_rust_comments(match.group("body"))
         items = [_rust_string(value) for value in STRING_RE.findall(body)]
         # A hand-typed length is the thing that used to go stale; where one is
         # still present it is still checked, and where the declaration counts
@@ -330,7 +325,7 @@ def genome_coverage(repo: Path) -> dict[str, Any]:
       by the binary rather than by a list somebody kept in step.
     * `docs/gene_ledger.json` — which of those genes a screen has measured.
     """
-    flags_source = _strip_comments(
+    flags_source = _common.strip_rust_comments(
         (repo / "src" / "ai" / "advanced" / "treatment_flags.rs").read_text(
             encoding="utf-8"))
     toggles = set(re.findall(r"pub fn (?:enable|disable)_([a-z0-9_]+)\s*\(",

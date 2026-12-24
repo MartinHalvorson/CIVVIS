@@ -14,63 +14,50 @@
 
 use super::*;
 
-struct CachedImpFortification {
-    rules: std::sync::Weak<crate::rules::Rules>,
+/// Turns of fortification a unit gets at once for standing on an improvement
+/// or a Wonder (`GrantFortification`), by the id of its name.
+pub(crate) struct ImpFortificationTable {
     fort_by_id: Vec<i32>,
 }
 
-type ImpFortificationSlot = Option<CachedImpFortification>;
-
-thread_local! {
-    static IMP_FORTIFICATION_CACHE: std::cell::RefCell<[ImpFortificationSlot; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
+impl ImpFortificationTable {
+    fn build(rules: &crate::rules::Rules) -> Self {
+        let grant = "grant_fortification";
+        let improvements = rules
+            .improvements
+            .iter()
+            .filter_map(|(&name, spec)| Some((name, *spec.effects.get(grant)?)));
+        let wonders = rules
+            .wonders
+            .iter()
+            .filter_map(|(&name, spec)| Some((name, *spec.effects.get(grant)?)));
+        let mut fort_by_id = Vec::new();
+        for (name, turns) in improvements.chain(wonders) {
+            let id = name.id() as usize;
+            if id >= fort_by_id.len() {
+                fort_by_id.resize(id + 1, 0);
+            }
+            fort_by_id[id] = turns.round().clamp(0.0, 2.0) as i32;
+        }
+        Self { fort_by_id }
+    }
 }
 
+/// Turns of fortification `tile` gives the unit standing on it. Pillaging takes
+/// them from an improvement; a Wonder is never pillaged.
 #[inline]
-fn improvement_fortification_cached(rules: &Arc<crate::rules::Rules>, imp: Name) -> Option<i32> {
-    if Arc::strong_count(rules) <= 1 {
-        return None;
-    }
-    let ptr = Arc::as_ptr(rules);
-    IMP_FORTIFICATION_CACHE.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(idx) = slots.iter().position(|slot| {
-            slot.as_ref()
-                .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
-        }) {
-            if idx > 0 {
-                slots[..=idx].rotate_right(1);
-            }
-            let table = slots[0].as_ref().unwrap();
-            return Some(
-                table
-                    .fort_by_id
-                    .get(imp.id() as usize)
-                    .copied()
-                    .unwrap_or(0),
-            );
-        }
-        let mut fort_by_id = Vec::new();
-        for (&name, spec) in &rules.improvements {
-            if let Some(&val) = spec.effects.get("grant_fortification") {
-                let f = val.round().clamp(0.0, 2.0) as i32;
-                if f != 0 {
-                    let id = name.id() as usize;
-                    if id >= fort_by_id.len() {
-                        fort_by_id.resize(id + 1, 0);
-                    }
-                    fort_by_id[id] = f;
-                }
-            }
-        }
-        let ans = fort_by_id.get(imp.id() as usize).copied().unwrap_or(0);
-        slots.rotate_right(1);
-        slots[0] = Some(CachedImpFortification {
-            rules: Arc::downgrade(rules),
-            fort_by_id,
-        });
-        Some(ans)
-    })
+pub(super) fn tile_fortification(rules: &Rules, tile: &crate::world::Tile) -> i32 {
+    let improvement = tile.improvement.filter(|_| !tile.pillaged);
+    let Some(name) = improvement.or(tile.wonder) else {
+        return 0;
+    };
+    rules
+        .imp_fortification_table
+        .get_or_init(|| ImpFortificationTable::build(rules))
+        .fort_by_id
+        .get(name.id() as usize)
+        .copied()
+        .unwrap_or(0)
 }
 
 impl Game {
@@ -128,6 +115,10 @@ impl Game {
         } else {
             spec.charges
         };
+        // TRAIT_ADJUST_MILITARY_ENGINEER_BUILDCHARGES.
+        if kind == "military_engineer" && self.players[owner].civ == "England" {
+            charges += 2;
+        }
         if spec.religious_spread > 0.0 {
             charges +=
                 self.empire_wonder_effect(owner, crate::name!("religious_spread_charges")) as i32;
@@ -142,6 +133,7 @@ impl Game {
             if self.dedication_active(owner, "exodus_of_the_evangelists") {
                 charges += 2;
             }
+            charges += self.leader_spread_charges(owner, kind);
         }
         let religion = if spec.class == "religious" {
             // Stock rule: purchased religious units belong to the majority
@@ -203,15 +195,22 @@ impl Game {
             // purchase instead of first earning combat experience.
             u.xp = Self::promotion_threshold(1);
         }
+        // `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability.
+        if spec
+            .effects
+            .get_name(crate::name!("free_promotion"))
+            .unwrap_or(0.0)
+            > 0.0
+        {
+            u.xp = u.xp.max(Self::promotion_threshold(u.level));
+        }
         if spec.class == "military"
             && !spec.promotion_class.is_empty()
             && self.alliance_partner(owner, "military", 3).is_some()
         {
             u.xp = u.xp.max(Self::promotion_threshold(u.level));
         }
-        if kind == "apostle"
-            && self.empire_wonder_effect(owner, crate::name!("apostles_gain_martyr")) > 0.0
-        {
+        if kind == "apostle" && self.unit_modifier_grants_promotion(&u, "martyr") {
             u.promotions.insert(crate::name!("martyr"));
         }
         self.next_id += 1;
@@ -284,6 +283,7 @@ impl Game {
     }
 
     fn remove_unit_recording_lifetime(&mut self, uid: u32, record_lifetime: bool) {
+        self.note_barbarian_loss(uid);
         self.barb_scout_homes.remove(&uid);
         self.barb_raider_homes.remove(&uid);
         self.barb_scout_targets.remove(&uid);
@@ -305,7 +305,8 @@ impl Game {
                     .collect()
             })
             .unwrap_or_default();
-        if record_lifetime {
+        if record_lifetime && !self.visibility_suppressed && self.planning_role == PlanningRole::Off
+        {
             if let Some(unit) = self
                 .units
                 .get(&uid)
@@ -414,12 +415,7 @@ impl Game {
             .tiles
             .index_of(pos)
             .map(|idx| &self.map.tiles.values().as_slice()[idx])
-            .filter(|tile| !tile.pillaged)
-            .and_then(|tile| tile.improvement)
-            .map_or(0, |imp| {
-                improvement_fortification_cached(&self.rules, imp)
-                    .unwrap_or_else(|| self.improvement_fortification_at(pos))
-            });
+            .map_or(0, |tile| tile_fortification(&self.rules, tile));
         let (old, owner) = self
             .units
             .update_in_place(&uid, |unit| {

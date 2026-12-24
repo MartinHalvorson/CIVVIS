@@ -15,7 +15,9 @@ Interpretability""), and `/charts/ai-interpretability` forwards to where it
 is now. On 2026-11-25 Tournaments was named Experiments (operator: "rename
 tournaments to experiments"), at `/experiments`, and on 2026-11-26 it took
 its name and `/tournaments` back (operator: "change experiments back to
-tournaments"); `/experiments` forwards there.
+tournaments"); `/experiments` forwards there. On 2026-12-20 Tournaments
+became a page of Charts/ (operator: "lets move tournaments under charts/"),
+and its address went into the folder with it; `/tournaments` forwards there.
 
 The rule, for every page the site list names: the address is the name as the
 list shows it, in lower case with a hyphen for anything that is not a letter
@@ -23,12 +25,13 @@ or a digit, and a page listed under a folder (Charts/) sits in that folder.
 
     Home                       /home/
     Charts/
-      Civ AI Interpretability  /charts/civ-ai-interpretability/
-      Civ Analytics            /charts/civ-analytics/
-      Win Analytics            /charts/win-analytics/
+      General                  /charts/general/
       ELO Rankings             /charts/elo-rankings/
+      Tournaments              /charts/tournaments/
+      Win Analytics            /charts/win-analytics/
+      Civ Analytics            /charts/civ-analytics/
+      Civ AI Interpretability  /charts/civ-ai-interpretability/
       CIVVIS Performance       /charts/civvis-performance/
-    Tournaments                /tournaments/
 
 The simulator's own pages are the exception, at the short addresses the
 operator gave them (below, `SIMULATOR`), and they kept those when the three
@@ -266,9 +269,11 @@ class Addresses(unittest.TestCase):
         # moneyball...").
         # Since 2026-12-10 Civ AI Interpretability stands under ELO Rankings
         # (operator: "lets move civ ai interpreability under elo rankings in the
-        # list"), and Charts/ opens Civ Analytics, the first now.
-        self.assertEqual(opens, {"Charts/": {"charts/civ-analytics"}, "Thought exercises/": {"edge-of-tomorrow"}})
-        self.assertIn('href="/charts/civ-analytics" target="_top">Charts/</a>', VIEWER)
+        # list"), and Charts/ opened Civ Analytics, the first then. Since
+        # 2026-12-20 General is the first (operator: "please reorder:
+        # general, elo rankings, tournaments, ..."), and Charts/ opens it.
+        self.assertEqual(opens, {"Charts/": {"charts/general"}, "Thought exercises/": {"edge-of-tomorrow"}})
+        self.assertIn('href="/charts/general" target="_top">Charts/</a>', VIEWER)
         self.assertRegex(VIEWER, r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Thought exercises/</a>')
 
     def test_the_games_under_thought_exercises_keep_their_addresses(self):
@@ -389,12 +394,13 @@ class Moved(unittest.TestCase):
         # and at /experiments/ from 2026-11-25 to 2026-11-26. A lane pinned
         # to a revision of those days still has it there, and /tournaments/
         # forwards to it, as it did then; in a lane from after them both
-        # forward to /tournaments/.
+        # forward to /tournaments/, and on to /charts/tournaments/ in one
+        # from after 2026-12-20, when the page went there.
         for back, between in verify.BETWEEN.items():
             self.assertIn(back, verify.ADDRESSES)
             for away in between:
                 self.assertEqual(verify.FORMER[away], back)
-        self.assertIn("Object.hasOwn(BETWEEN, now)", WORKER)
+        self.assertIn("way.find((address) => Object.hasOwn(BETWEEN, address))", WORKER)
 
     def test_a_page_renamed_again_is_found_from_every_address_it_had(self):
         # Operator, 2026-11-25: "rename tournaments to experiments", and
@@ -402,33 +408,46 @@ class Moved(unittest.TestCase):
         # been at /tournaments/, /auto-tourneys/, /tournaments/ again,
         # /experiments/ and /tournaments/ once more, and a lane has it
         # wherever its revision did.
-        self.assertEqual(ADDRESS["tournaments.html"], "tournaments")
+        # Operator, 2026-12-20: "lets move tournaments under charts/". The
+        # page went into the folder, to /charts/tournaments/, and
+        # /tournaments/ is one more address it has left.
+        self.assertEqual(ADDRESS["tournaments.html"], "charts/tournaments")
         self.assertEqual(verify.FORMER["experiments"], "tournaments")
         self.assertEqual(verify.FORMER["auto-tourneys"], "tournaments")
-        self.assertNotIn("tournaments", verify.FORMER)
-        self.assertEqual(verify.left_by("tournaments"), ["experiments", "auto-tourneys"])
-        back = ["home", "tournaments"]           # a lane with the name back, or one from before either
-        named = ["home", "experiments"]          # one pinned while it was Experiments: the front page, until a promotion
+        self.assertEqual(verify.FORMER["tournaments"], "charts/tournaments")
+        self.assertNotIn("charts/tournaments", verify.FORMER)
+        self.assertEqual(verify.left_by("charts/tournaments"), ["tournaments", "experiments", "auto-tourneys"])
+        under = ["home", "charts/tournaments"]   # a lane from after it went under Charts/
+        back = ["home", "tournaments"]           # one with the name back, or from before either rename
+        named = ["home", "experiments"]          # one pinned while it was Experiments
         between = ["home", "auto-tourneys"]      # one pinned to the days it was Auto-Tourneys
         asked = {address: [verify.forwards_to(address, lane) if address not in lane else address
-                           for lane in (back, named, between)]
-                 for address in ("tournaments", "experiments", "auto-tourneys")}
+                           for lane in (under, back, named, between)]
+                 for address in ("charts/tournaments", "tournaments", "experiments", "auto-tourneys")}
         self.assertEqual(asked, {
-            "tournaments": ["tournaments", "experiments", "auto-tourneys"],
-            "experiments": ["tournaments", "experiments", "auto-tourneys"],
-            "auto-tourneys": ["tournaments", "experiments", "auto-tourneys"],
+            # Its address in the folder is no address at all in a lane from
+            # before it went there, like any page a lane does not have yet.
+            "charts/tournaments": ["charts/tournaments", None, None, None],
+            "tournaments": ["charts/tournaments", "tournaments", "experiments", "auto-tourneys"],
+            "experiments": ["charts/tournaments", "tournaments", "experiments", "auto-tourneys"],
+            "auto-tourneys": ["charts/tournaments", "tournaments", "experiments", "auto-tourneys"],
         })
         # The router asks the same way: an address that has moved on is
         # followed first, and where the lane has the page at none of those,
-        # an address the page had in between two stays where they end is.
+        # an address the page had in between two stays at one on the way is.
+        # Until 2026-12-20 only the address the moves end at was asked, and
+        # that was /tournaments/, which the page has moved on from since.
         walk = WORKER[WORKER.index("  if (Object.hasOwn(MOVED, name)) {"):]
         walk = walk[:walk.index("  if (now !== name) return { absent: true };")]
-        self.assertIn("  if (Object.hasOwn(BETWEEN, now)) {\n"
-                      "    const away = BETWEEN[now].find((page) => pages.includes(page));\n", walk)
-        self.assertLess(walk.index("now = MOVED[now];"), walk.index("Object.hasOwn(BETWEEN, now)"))
+        self.assertIn("      way.push(now);\n", walk)
+        self.assertIn("  const back = way.find((address) => Object.hasOwn(BETWEEN, address));\n"
+                      "  if (back !== undefined) {\n"
+                      "    const away = BETWEEN[back].find((page) => pages.includes(page));\n", walk)
+        self.assertLess(walk.index("now = MOVED[now];"), walk.index("Object.hasOwn(BETWEEN, address)"))
+        self.assertIn("  const way = [name];\n  if (Object.hasOwn(MOVED, name)) {", WORKER)
         # A bundle from before lanes listed their pages had it at its first
-        # address, which is where it is again.
-        self.assertEqual(verify.first_address("tournaments"), "tournaments")
+        # address, which is where it was until 2026-12-20.
+        self.assertEqual(verify.first_address("charts/tournaments"), "tournaments")
         self.assertIn("tournaments", verify.lane_pages({}))
         self.assertNotIn("auto-tourneys", verify.lane_pages({}))
         self.assertNotIn("experiments", verify.lane_pages({}))

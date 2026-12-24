@@ -13,12 +13,11 @@
 //!   t80, but a Theater Square holds no Culture until its buildings and
 //!   Great Works arrive; a Monument is two Culture a turn from the turn it is
 //!   finished, for the cheapest building on the menu.
-//! - `capital-monument-after-the-second-city` covers only the capital, and on
-//!   the live seat the early Settler floor takes that queue first.
+//! - On the live seat the early Settler floor takes the capital's queue first.
 //!
 //! **What the gene does.** For a Culture seat with two cities or more and no
 //! major at war with us, a city with no Monument that can finish one within
-//! `CAPITAL_MONUMENT_MAX_STANDARD` standard turns claims it: an idle queue,
+//! `MONUMENT_MAX_STANDARD` standard turns claims it: an idle queue,
 //! or one over a deferrable head that keeps its progress (the Theater
 //! claim's rule: a Settler, Walls, a wonder, a project, the faith defence's
 //! buildings and anything finishing this turn keep their place). The heads
@@ -28,7 +27,7 @@
 //!
 //! Off, or for a seat not aiming at Culture, nothing changes.
 //!
-//! **Version two, `culture-seat-monuments-2` (live Deity Pericles and
+//! **Version two, `culture-seat-monuments` (live Deity Pericles and
 //! Kristina, 28 Culture games since 2026-11-10T19:00Z).** A non-capital city
 //! founded by t60 waited a median 48 turns for its Monument, and only 42% of
 //! our cities held one at t60. Of 4,810 city-turns with no Monument, the two
@@ -44,8 +43,7 @@
 //! - The war holds the claim only for a city that is itself threatened: the
 //!   plan's threatened city, a city attacked within four turns, or one with an
 //!   at-war major's land or naval soldier within
-//!   [`MONUMENT_THREAT_RADIUS`] tiles. `threatened-war-holds-the-claims`
-//!   no longer holds this claim (`advanced/hint_runs_the_claims.rs`).
+//!   [`MONUMENT_THREAT_RADIUS`] tiles.
 //! - A Monument within [`MONUMENT_FINISH_STANDARD`] standard turns of done,
 //!   or with half its cost invested, goes before any head except a Settler
 //!   under the early floor, Walls, a live Great Person commitment, and
@@ -91,22 +89,22 @@
 //! Off, or for any other victory target, nothing changes; a Culture seat
 //! plays as before with the gene on.
 
-use super::capital_monument::{CAPITAL_MONUMENT_MAX_STANDARD, CAPITAL_MONUMENT_MIN_CITIES};
 use super::*;
+
+/// The longest a claimed Monument may take, in standard turns (ten live turns
+/// at Online).
+pub(crate) const MONUMENT_MAX_STANDARD: u32 = 20;
+
+/// Cities standing (not settlers on the road) before a city stops for its
+/// Monument.
+pub(crate) const MONUMENT_MIN_CITIES: usize = 2;
 
 /// Version two: an at-war major's soldier this close to a city holds its
 /// Monument claim.
 pub(crate) const MONUMENT_THREAT_RADIUS: i32 = 6;
 
-/// Version two: a Monument this many standard turns from done (three Online
-/// turns: Online durations are 66% of Standard, rounded up) is finished
-/// before the city's other heads.
-pub(crate) const MONUMENT_FINISH_STANDARD: u32 = 4;
-
 /// `science-seat-monuments`: the city count from which a Science seat claims.
-/// The early Settler floor and the first Campus come first in the opening,
-/// and `capital-monument-after-the-second-city` already covers the capital at
-/// two.
+/// The early Settler floor and the first Campus come first in the opening.
 pub(crate) const SCIENCE_MONUMENT_MIN_CITIES: usize = 3;
 
 /// Which Monument claim contract applies to this seat.
@@ -124,16 +122,13 @@ impl AdvancedAi {
     /// `adaptive-and-diplomat-monuments`. `None` otherwise.
     fn culture_monument_lane(&self, g: &Game) -> Option<MonumentClaimLane> {
         if !(self.culture_seat_monuments
-            || self.culture_seat_monuments_2
             || self.science_seat_monuments
             || self.adaptive_and_diplomat_monuments)
         {
             return None;
         }
         match self.active_victory_target(g) {
-            Some(VictoryTarget::Culture)
-                if self.culture_seat_monuments || self.culture_seat_monuments_2 =>
-            {
+            Some(VictoryTarget::Culture) if self.culture_seat_monuments => {
                 Some(MonumentClaimLane::Culture)
             }
             Some(VictoryTarget::Science) if self.science_seat_monuments => {
@@ -144,17 +139,6 @@ impl AdvancedAi {
             }
             _ => None,
         }
-    }
-
-    /// Whether the claim holds at war only in a threatened city (version
-    /// two's gate): version two, Science, or adaptive/Diplomatic. Under it the
-    /// claim also runs through `threatened-war-holds-the-claims`.
-    pub(super) fn culture_monuments_hold_locally(&self, g: &Game) -> bool {
-        self.culture_seat_monuments_2
-            || matches!(
-                self.culture_monument_lane(g),
-                Some(MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat)
-            )
     }
 
     /// The Monument `cid` would claim and its build turns: a Culture seat's
@@ -175,15 +159,14 @@ impl AdvancedAi {
         let min_cities = if science_like {
             SCIENCE_MONUMENT_MIN_CITIES
         } else {
-            CAPITAL_MONUMENT_MIN_CITIES
+            MONUMENT_MIN_CITIES
         };
         let city = g.cities.get(&cid)?;
         if city.owner != pid
             || g.player_city_ids(pid).len() < min_cities
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || ((science_like || self.culture_seat_monuments_2)
-                && Self::monument_city_under_arms(g, pid, city.pos))
+            || (science_like && Self::monument_city_under_arms(g, pid, city.pos))
         {
             return None;
         }
@@ -193,8 +176,7 @@ impl AdvancedAi {
                 - g.item_invested_production(cid, &monument);
             remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
         });
-        (turns <= g.standard_duration(CAPITAL_MONUMENT_MAX_STANDARD) as f64)
-            .then_some((monument, turns))
+        (turns <= g.standard_duration(MONUMENT_MAX_STANDARD) as f64).then_some((monument, turns))
     }
 
     /// Whether `item` at the head of `cid` is the Monument this gene claims
@@ -219,77 +201,13 @@ impl AdvancedAi {
             unit.owner != pid
                 && g.players
                     .get(unit.owner)
-                    .is_some_and(|owner| !owner.is_minor && !owner.is_barbarian)
+                    .is_some_and(|owner| owner.is_major())
                 && g.is_at_war(pid, unit.owner)
                 && g.rules.units.get(&unit.kind).is_some_and(|spec| {
                     spec.class == "military" && spec.domain.as_deref() != Some("air")
                 })
                 && g.wdist(pos, unit.pos) <= MONUMENT_THREAT_RADIUS
         })
-    }
-
-    /// Version two: whether a Monument this city may claim is near done:
-    /// within [`MONUMENT_FINISH_STANDARD`] standard turns, or with half its
-    /// cost invested.
-    fn culture_monument_near_done(
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        monument: &Item,
-        turns: f64,
-    ) -> bool {
-        let invested = g.item_invested_production(cid, monument);
-        turns <= g.standard_duration(MONUMENT_FINISH_STANDARD) as f64
-            || (invested > 0.0 && invested * 2.0 >= g.item_cost_for_city(pid, cid, monument))
-    }
-
-    /// Version two: whether `item` at the head of `cid` is a near-done
-    /// Monument this gene claims, so a claim that runs before this one leaves
-    /// it there. Always false with version two off, and on a Science seat.
-    pub(super) fn culture_monument_finishes_first(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        item: &Item,
-    ) -> bool {
-        self.culture_seat_monuments_2
-            && self.culture_monument_lane(g) == Some(MonumentClaimLane::Culture)
-            && self
-                .culture_monument_item(g, pid, cid, plan)
-                .is_some_and(|(monument, turns)| {
-                    monument == *item && Self::culture_monument_near_done(g, pid, cid, item, turns)
-                })
-    }
-
-    /// Version two: whether the head `item` keeps its place ahead of a
-    /// near-done Monument `monument_turns` from done: a Settler under the
-    /// early floor, Walls, a live Great Person commitment, or anything
-    /// finishing this turn or no later than the Monument (a paused district
-    /// two turns from done is put back by `paused-district-finishes`).
-    fn culture_monument_near_done_yields_to(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        item: &Item,
-        monument_turns: f64,
-    ) -> bool {
-        let production = g.city_yields(cid).production;
-        let remaining =
-            g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
-        let turns = g
-            .host_production_turns(cid, item)
-            .filter(|turns| turns.is_finite() && *turns > 0.0)
-            .unwrap_or_else(|| remaining.max(0.0) / production.max(0.5));
-        self.early_settler_floor_holds(g, pid, cid, plan)
-            || matches!(item, Item::Building { building } if matches!(
-                building.as_str(), "walls" | "medieval_walls" | "renaissance_walls"))
-            || Self::live_gp_cultural_building_commitment(g, pid, cid, item)
-            || remaining <= production
-            || turns <= monument_turns
     }
 
     /// See the module: every eligible city of a Culture seat (or, with
@@ -303,16 +221,8 @@ impl AdvancedAi {
             lane,
             MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat
         );
-        // Version two's near-done pass is the Culture seat's alone.
-        let version_two = self.culture_seat_monuments_2 && !science_like;
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
-        if at_major_war && !(self.culture_seat_monuments_2 || science_like) {
+        let at_major_war = g.at_war_with_a_major(pid);
+        if at_major_war && !science_like {
             return;
         }
         for cid in g.player_city_ids(pid) {
@@ -323,18 +233,10 @@ impl AdvancedAi {
             if head.as_ref() == Some(&monument) {
                 continue;
             }
-            let near_done =
-                version_two && Self::culture_monument_near_done(g, pid, cid, &monument, turns);
             if let Some(item) = &head {
-                if near_done {
-                    if self.culture_monument_near_done_yields_to(g, pid, cid, plan, item, turns) {
-                        continue;
-                    }
-                } else if self.early_settler_floor_holds(g, pid, cid, plan)
+                if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
-                    || self.capital_monument_holds(g, pid, cid, plan, item)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
-                    || self.science_culture_engine_holds(g, pid, cid, plan, item)
                     || self.deterrent_holds_against_culture(g, pid, item)
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)
                     || self.backlog_builder_holds(g, pid, cid, plan, item)
@@ -363,11 +265,7 @@ impl AdvancedAi {
                     || "an idle queue".to_string(),
                     |item| format!("{} (it keeps its progress)", Self::plain_item(&item)),
                 );
-                if near_done {
-                    think!(self.journal(), Cities, Decision,
-                           "{name} finishes its Monument first";
-                           "culture-seat-monuments-2: {turns:.1} turns left, ahead of {ahead}");
-                } else if lane == MonumentClaimLane::AdaptiveOrDiplomat {
+                if lane == MonumentClaimLane::AdaptiveOrDiplomat {
                     think!(self.journal(), Cities, Decision,
                            "{name} claims its Monument for civic tempo";
                            "adaptive-and-diplomat-monuments: {turns:.1} turns, ahead of {ahead}");

@@ -23,7 +23,10 @@ fn strained_launch(city: &StateCity) -> bool {
         "PROJECT_TERRESTRIAL_LASER",
         "PROJECT_ORBITAL_LASER",
     ];
-    let deficit = city.amenities_needed - city.amenities;
+    let Some((amenities, needed)) = city.amenity_ledger() else {
+        return false;
+    };
+    let deficit = needed - amenities;
     // One turn of work is not the case this buys. Unknown values, including
     // native -1 sentinels, must not masquerade as a material yield penalty.
     city.producing
@@ -31,9 +34,6 @@ fn strained_launch(city: &StateCity) -> bool {
         .is_some_and(|name| LAUNCH_PROJECTS.contains(&name))
         && city.production_turns.is_finite()
         && city.production_turns > 1.0
-        && city.amenities.is_finite()
-        && city.amenities >= 0.0
-        && city.amenities_needed.is_finite()
         && deficit >= 2.0
         && city.amenities_war_weariness.is_finite()
         && city.amenities_war_weariness >= deficit
@@ -88,58 +88,6 @@ fn refused_white(
                 .get(&key)
                 .is_some_and(|record| record.reason == "peace_declined")
     })
-}
-
-/// Keep a white offer free. If the AI counters, authorize a modest rate
-/// only where ending this war can lift weariness or close a second front.
-/// In 20261215T160525Z Mali was fighting Norway and Poland at t133. Norway
-/// asked for 4 Gold per turn, against income of 52 and a treasury of 145.
-/// The order's y=1 requests a city. Values 2..=5 instead limit the price
-/// of a 30-turn peace counter, inspected again in the live session.
-pub(super) fn authorize_counter(
-    orders: &mut [Order],
-    state: &StateSnapshot,
-    retries: &HostPeaceRetries,
-    refusals: &HostOrderRefusals,
-) -> Option<(i64, i32)> {
-    if !orders.iter().any(|o| o.kind == "peace") {
-        return None;
-    }
-    let income = state.gold_per_turn.filter(|v| v.is_finite())?;
-    let cap = 5_i64
-        .min(state.gold / 30)
-        .min((income / 10.0).floor() as i64);
-    if cap < 2 {
-        return None;
-    }
-    let fronts = state.rivals.iter().filter(|r| r.at_war);
-    if fronts.clone().count() < 2
-        && !state.cities.iter().any(|c| {
-            c.amenities_war_weariness.is_finite()
-                && c.amenities_war_weariness >= 1.0
-                && (-100.0..=0.0).contains(&c.happiness_yield_mult)
-        })
-    {
-        return None;
-    }
-    for order in orders {
-        if order.kind != "peace"
-            || order.verb.as_deref() != Some("MAKE_PEACE")
-            || order.pos != Some((0, 0))
-        {
-            continue;
-        }
-        let Some(target) = order.subject else {
-            continue;
-        };
-        if fronts.clone().any(|r| r.player as i64 == target)
-            && refused_white(target, state.turn, retries, refusals)
-        {
-            order.pos = Some((0, cap as i32));
-            return Some((target, cap as i32));
-        }
-    }
-    None
 }
 
 /// A changed package consumes its own outbound identity. Require the most
@@ -226,110 +174,6 @@ mod tests {
     }
 
     #[test]
-    fn a_second_front_can_authorize_one_affordable_counter_without_offering_gold() {
-        let mut state = board();
-        state.cities[0].amenities_war_weariness = 0.0;
-        state.gold = 145;
-        state.gold_per_turn = Some(52.41);
-        let (retries, refusals) = refusal(5, Some((0, 0)), "peace_declined");
-        let mut orders = [peace(), peace()];
-        assert!(authorize_counter(&mut orders, &state, &retries, &refusals).is_none());
-        let mut rival = state.rivals[0].clone();
-        rival.player = 1;
-        state.rivals.push(rival);
-        assert_eq!(
-            authorize_counter(&mut orders, &state, &retries, &refusals),
-            Some((5, 4))
-        );
-        assert_eq!(orders[0].pos, Some((0, 4)));
-        assert_eq!(orders[1].pos, Some((0, 0)));
-        state.gold = 2_000;
-        state.gold_per_turn = Some(35.0);
-        assert_eq!(
-            authorize_counter(&mut [peace()], &state, &retries, &refusals),
-            Some((5, 3))
-        );
-    }
-
-    #[test]
-    fn weariness_needs_a_current_refusal_and_a_live_budget() {
-        let mut state = board();
-        state.gold_per_turn = Some(300.0);
-        let (retries, refusals) = refusal(5, Some((0, 0)), "peace_declined");
-        assert_eq!(
-            authorize_counter(&mut [peace()], &state, &retries, &refusals),
-            Some((5, 5))
-        );
-        for variation in [
-            "expired",
-            "early",
-            "at peace",
-            "no income",
-            "invalid",
-            "poor",
-            "no strain",
-            "unpriced",
-        ] {
-            let mut s = state.clone();
-            let mut o = peace();
-            match variation {
-                "expired" => s.turn = 172,
-                "early" => s.turn = 166,
-                "at peace" => s.rivals[0].at_war = false,
-                "no income" => s.gold_per_turn = None,
-                "invalid" => s.gold_per_turn = Some(f64::NAN),
-                "poor" => s.gold = 59,
-                "no strain" => s.cities[0].happiness_yield_mult = 10.0,
-                "unpriced" => o.pos = None,
-                _ => unreachable!(),
-            }
-            assert!(
-                authorize_counter(&mut [o], &s, &retries, &refusals).is_none(),
-                "{variation}"
-            );
-        }
-        for pos in [(0, 1), (74, 0), (0, 4)] {
-            let mut o = peace();
-            o.pos = Some(pos);
-            assert!(authorize_counter(&mut [o], &state, &retries, &refusals).is_none());
-        }
-        for reason in ["no_peace_response", "still_at_war"] {
-            let (retries, refusals) = refusal(5, Some((0, 0)), reason);
-            assert!(authorize_counter(&mut [peace()], &state, &retries, &refusals).is_none());
-        }
-    }
-
-    #[test]
-    fn reply_permissions_keep_the_white_offers_refusal_cooldown() {
-        let (_, mut history) = refusal(5, Some((0, 0)), "peace_declined");
-        for (turn, rate) in [(167, 4), (172, 3)] {
-            history.observe(
-                &[OrderCheck {
-                    order: IssuedOrder {
-                        kind: "peace".into(),
-                        verb: Some("MAKE_PEACE".into()),
-                        subject: Some(5),
-                        pos: Some((0, rate)),
-                    },
-                    verdict: Verdict::Failed("peace_declined".into()),
-                }],
-                turn,
-            );
-        }
-        for pos in [(0, 0), (0, 2), (0, 5)] {
-            let mut o = peace();
-            o.pos = Some(pos);
-            assert_eq!(history.withheld(&o, 177), Some("peace_declined"));
-            assert!(history.withheld(&o, 182).is_none());
-        }
-        for pos in [(0, 1), (74, 0)] {
-            let mut o = peace();
-            o.pos = Some(pos);
-            assert!(history.withheld(&o, 177).is_none());
-        }
-    }
-
-    #[test]
     fn prices_a_refused_white_retry_on_seouls_quoted_launch_without_adding_an_order() {
         let state = board();
         let (retries, refusals) = refusal(5, Some((0, 0)), "peace_declined");
@@ -374,6 +218,16 @@ mod tests {
     }
 
     #[test]
+    fn amenities_below_zero_still_measure_the_strain() {
+        let (retries, refusals) = refusal(5, None, "peace_declined");
+        let mut state = board();
+        state.cities[0].amenities = -1.0;
+        state.cities[0].amenities_war_weariness = 8.0;
+        state.cities[0].happiness_yield_mult = -40.0;
+        assert!(price_retry(&mut [peace()], &state, &retries, &refusals).is_some());
+    }
+
+    #[test]
     fn requires_measured_recoverable_weariness_rather_than_any_bad_happiness() {
         let (retries, refusals) = refusal(5, None, "peace_declined");
         let baseline = board();
@@ -391,6 +245,7 @@ mod tests {
             {
                 let mut s = baseline.clone();
                 s.cities[0].amenities = -1.0;
+                s.cities[0].amenities_needed = -1.0;
                 s
             },
             {

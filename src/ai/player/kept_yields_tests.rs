@@ -10,10 +10,18 @@ const TURNS: u32 = 60;
 /// One native game of four production players and three city-states, every
 /// major's views answering for yields as `mode` says.
 fn played(seed: u64, mode: ViewYields) -> (Game, Vec<AdvancedAi>) {
+    played_by(seed, mode, &[])
+}
+
+/// [`played`] with the first seats given to `civs`.
+fn played_by(seed: u64, mode: ViewYields, civs: &[&str]) -> (Game, Vec<AdvancedAi>) {
     let mut game = Game::new_with(GameOptions {
         speed: "online".to_string(),
         ..GameOptions::new(4, 44, 28, seed, TURNS, 3)
     });
+    for (player, civ) in game.players.iter_mut().zip(civs) {
+        player.civ = civ.to_string();
+    }
     let mut ais: Vec<AdvancedAi> = (0..game.players.len())
         .map(|_| {
             let mut ai = AdvancedAi::new();
@@ -72,6 +80,21 @@ fn every_yield_a_view_keeps_is_what_the_view_gives() {
     let (reused, derived) = reads(&seats);
     assert!(reused > 0, "an audit of nothing proves nothing");
     assert!(derived > 0);
+    assert!(audited.turn > TURNS || audited.winner.is_some());
+}
+
+/// The leaders whose yields read past the city itself: the capital's place, a
+/// Governor's post, the improvements on every owned tile, a Holy Site's
+/// neighbors (`game/city/leader_yields.rs`).
+#[test]
+fn a_leaders_own_yields_are_kept_no_longer_than_they_hold() {
+    let civs = ["Maya", "Mapuche", "Ethiopia", "Khmer"];
+    let (audited, seats) = played_by(3_750_004, ViewYields::Audited, &civs);
+    assert!(reads(&seats).0 > 0, "an audit of nothing proves nothing");
+    assert!(civs
+        .iter()
+        .zip(&audited.players)
+        .all(|(civ, player)| player.civ == *civ));
     assert!(audited.turn > TURNS || audited.winner.is_some());
 }
 

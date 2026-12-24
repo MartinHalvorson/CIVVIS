@@ -351,6 +351,40 @@ class RoundTrip(unittest.TestCase):
             # A live runs directory reads the same way as the cache.
             self.assertIn("civvis-a", live_ledger.runs_table(runs, last=5))
 
+    def test_a_pull_can_take_only_new_summaries_and_never_fills_the_repo(self):
+        """Read one `git show` at a time, a pull left thousands of packs in the
+        development clone; now the cache has a store of its own."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            origin, work = make_origin_and_clone(root)
+            git(origin, "config", "uploadpack.allowFilter", "true")
+            git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+            git(work, "remote", "set-url", "origin", origin.as_uri())
+            reader = root / "reader"
+            subprocess.run(["git", "init", "-q", str(reader)], check=True)
+            git(reader, "remote", "add", "origin", origin.as_uri())
+            runs = root / "runs"
+            tags = ["civvis-20261219T235959Z", "civvis-20261220T000000Z", "civvis-t7-20261221T000000Z"]
+            for tag in tags:
+                write_run(runs, tag, score=500, finished="2026-12-22T10:00:00Z")
+                civ6_ladder.publish_run(tag, runs, repo=work, env=PROBE)
+            cache = root / "cache"
+            fresh = live_ledger.pull(cache, repo=reader, env=PROBE, since="2026-12-20", summaries_only=True)
+            self.assertEqual(sorted(fresh), tags[1:])
+            self.assertEqual(sorted(str(path.relative_to(cache / "runs")) for path in cache.glob("runs/*/*")),
+                             [f"{tag}/summary.json" for tag in tags[1:]])
+            self.assertEqual(git(reader, "count-objects", "-v").splitlines()[0], "count: 0")
+            self.assertEqual(git(reader, "for-each-ref"), "")
+            # The logs left behind, and the older run, come with a later full pull.
+            self.assertEqual(live_ledger.pull(cache, repo=reader, env=PROBE), tags[:1])
+            self.assertEqual(len(list(cache.glob("runs/*/events.jsonl.gz"))), 3)
+
+    def test_every_rule_a_game_was_dealt_has_its_arm(self):
+        game = live_ledger.join_game([{"tag": "civvis-20261223T000000Z", "screen_gene": "a", "screen_arm": "on",
+                                       "screen_arms": {"a": "on", "b": "off"}, "forced": ["c"],
+                                       "_dir": Path("/nowhere")}])
+        self.assertEqual([live_ledger.arm_of(game, rule) for rule in "abcd"], ["on", "off", "on", None])
+
     def test_pull_without_a_ledger_says_so(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

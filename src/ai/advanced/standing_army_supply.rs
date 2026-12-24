@@ -8,13 +8,7 @@ impl AdvancedAi {
     pub(super) fn standing_army_fuel_goal(&self, g: &Game, pid: usize) -> Option<Name> {
         if !self.victory_planning
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
+            || !g.at_war_with_a_major(pid)
         {
             return None;
         }

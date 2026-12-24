@@ -25,6 +25,7 @@ use super::answer::{margin, REFUSED_TERMS_TURNS};
 use super::board::{BoardItem, DealBoard, Terms};
 use super::value::{Position, DEAL_TURNS};
 use super::Item;
+use crate::ai::VictoryTarget;
 use crate::mirror::StateRival;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -98,6 +99,36 @@ fn luxury(name: &str) -> BoardItem {
         class: Some("luxury".to_string()),
         ..BoardItem::default()
     }
+}
+
+fn open_borders() -> BoardItem {
+    BoardItem {
+        kind: "AGREEMENT".to_string(),
+        name: Some("OPEN_BORDERS".to_string()),
+        duration: i64::from(DEAL_TURNS),
+        ..BoardItem::default()
+    }
+}
+
+/// Whether `terms` are passage for passage and nothing else.
+fn passage_swap(terms: &Terms) -> bool {
+    terms.give == [open_borders()] && terms.get == [open_borders()]
+}
+
+/// ★★ A CULTURE SEAT ASKS ITS FELLOW SEATS FOR PASSAGE FIRST. Passage is
+/// worth about 70 Gold to a Culture seat by its own price, and its other
+/// asks claim far more: in rhai5-match-20261218T054224Z the Culture seat's
+/// 37 proposals to its two fellow seats from turn 120 to 185 claimed gains
+/// of 45 to 1951 Gold, mostly luxuries; of the 12 whose outcome was read, 9
+/// were countered or refused. Ranked by gain, passage would never be the one
+/// proposal of a turn: a replay of the table's 193 seat-turns with the
+/// candidate in changed not one. So
+/// toward a `civvis` seat, a Culture seat that clears the margin with the
+/// swap sends it ahead of anything else: one proposal per partner for every
+/// thirty turns of passage, refused terms not sent again (the usual
+/// [`History::refused`] rule), and its other asks resume after the cooldown.
+fn passage_first(position: &Position, kind: Option<&str>, terms: &Terms) -> bool {
+    kind == Some("civvis") && position.lane == Some(VictoryTarget::Culture) && passage_swap(terms)
 }
 
 fn strategic(name: &str, amount: i64) -> BoardItem {
@@ -249,6 +280,15 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
     }
     // Strategics: our surplus sold, theirs bought where we need it.
     for name in position.strategics.keys() {
+        // A surplus can still be unavailable to this buyer. The host may
+        // refuse the item or trim the quantity while we ask full price.
+        if partner
+            .our_tradeable_resources
+            .as_ref()
+            .is_some_and(|offers| offers.get(name).copied().unwrap_or(0) < STRATEGIC_LOT)
+        {
+            continue;
+        }
         let lot = strategic(name, STRATEGIC_LOT);
         let cost =
             position.cost_of_giving(&Item::Strategic(name.clone(), STRATEGIC_LOT), Some(partner));
@@ -258,6 +298,39 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
                 out.push(Terms {
                     give: vec![lot],
                     get: pay,
+                });
+            }
+        }
+    }
+    // ★★ OPEN BORDERS, ASKED OF A SEAT THAT DOES NOT GRANT THEM. The engine
+    // adds a quarter to our Tourism toward a civilization whose borders are
+    // open to us (`TOURISM_OPEN_BORDERS_BONUS` 25), and the valuation already
+    // prices passage both ways ([`Item::OpenBorders`]), but no candidate ever
+    // asked for it: in rhai5-match-20261218T054224Z the Culture seat held Open
+    // Borders with nobody at turn 182, its two fellow seats included, while
+    // they supplied 37 of its 90 foreign tourists. A seat that does not
+    // already have passage from `partner` asks for it, for passage of ours
+    // when we do not grant it yet (each side's own price answers), and for
+    // Gold at the usual opening share.
+    //
+    // Borders close with Early Empire. Before `partner` has it we may walk in
+    // anyway, and the host does not let it promise passage: on the seat logs
+    // of 2026-12-24, 50 such proposals were refused and none was sent, against
+    // 4 refused and 28 sent where the borders were closed.
+    if partner.open_borders != Some(true) && partner.enforces_borders != Some(false) {
+        let worth = position.value_of_getting(&Item::OpenBorders, Some(partner));
+        if worth > 0.0 {
+            if partner.open_borders_granted != Some(true) {
+                out.push(Terms {
+                    give: vec![open_borders()],
+                    get: vec![open_borders()],
+                });
+            }
+            let offer = worth * history.share("OPEN_BORDERS");
+            if let Some(pay) = payment(offer, annuity, our_gold, our_income) {
+                out.push(Terms {
+                    give: pay,
+                    get: vec![open_borders()],
                 });
             }
         }
@@ -286,7 +359,9 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
 /// candidates also rank that much lower, so a CIVVIS seat is asked first) and
 /// was not refused before. The person is a candidate only when
 /// `person_window` says this turn is this seat's to ask them
-/// ([`person_slot_open`]). `None` when there is none: most turns.
+/// ([`person_slot_open`]). A Culture seat's passage swap with a CIVVIS seat
+/// goes ahead of every other candidate ([`passage_first`]). `None` when
+/// there is none: most turns.
 pub fn propose(
     position: &Position,
     rivals: &[StateRival],
@@ -294,8 +369,23 @@ pub fn propose(
     own_works: &BTreeMap<String, String>,
     person_window: bool,
 ) -> Option<Proposal> {
+    propose_where(position, rivals, board, own_works, person_window, |_, _| {
+        true
+    })
+}
+
+/// Apply the host's item restrictions before ranking. A blocked offer
+/// leaves room for another proposal on the same opening frame.
+pub fn propose_where(
+    position: &Position,
+    rivals: &[StateRival],
+    board: &DealBoard,
+    own_works: &BTreeMap<String, String>,
+    person_window: bool,
+    eligible: impl Fn(&StateRival, &Terms) -> bool,
+) -> Option<Proposal> {
     let turn = i64::from(position.turn);
-    let mut best: Option<(Proposal, f64)> = None;
+    let mut best: Option<(Proposal, (bool, f64))> = None;
     for partner in rivals {
         let kind = board.counterparts.get(&partner.player).map(String::as_str);
         if !matches!(kind, Some("person") | Some("civvis")) || partner.at_war {
@@ -326,6 +416,9 @@ pub fn propose(
             continue;
         }
         for terms in candidates(position, partner, &history) {
+            if !eligible(partner, &terms) {
+                continue;
+            }
             let Some(key) = terms.key() else { continue };
             if history.refused.contains(&key) {
                 continue;
@@ -343,8 +436,12 @@ pub fn propose(
                 continue;
             }
             // The person is asked only when a seat's deal is clearly better:
-            // ranked by the gain less what asking the person costs us.
-            let rank = if person { gain - PERSON_MIN_GAIN } else { gain };
+            // ranked by the gain less what asking the person costs us. A
+            // Culture seat's passage swap with a seat goes first.
+            let rank = (
+                passage_first(position, kind, &terms),
+                if person { gain - PERSON_MIN_GAIN } else { gain },
+            );
             if best.as_ref().is_none_or(|(_, current)| rank > *current) {
                 best = Some((
                     Proposal {

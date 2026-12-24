@@ -26,7 +26,7 @@
 //! army took three outlying cities (turns 162-181) before the capital at 185.
 //!
 //! **What the gene does.** When the finishing capital (from
-//! `domination_finish_front` or `the-last-two-capitals-come-first`, never a
+//! `domination_finish_front`, never a
 //! launched racer's) stands at full health behind full walls, and
 //! `breakers-match-the-walls` finds no count of guns that breaches and takes
 //! it within the train's endurance, the campaign aims instead at the same
@@ -63,8 +63,7 @@ impl AdvancedAi {
         let owner = capital.owner;
         if owner == pid
             || !g.is_at_war(pid, owner)
-            || g.players[owner].is_minor
-            || g.players[owner].is_barbarian
+            || !g.players[owner].is_major()
             || capital.hp < CITY_MAX_HP
             || capital.wall_hp <= 0
             || capital.wall_hp < g.city_max_wall_hp(capital)

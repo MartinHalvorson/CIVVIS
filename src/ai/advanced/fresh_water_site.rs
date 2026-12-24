@@ -26,15 +26,12 @@ use crate::game::Game;
 use crate::Pos;
 
 const DEFAULT_FRESH_WATER_SITE_BONUS: f64 = 4.0;
-const TREATMENT_FRESH_WATER_SITE_BONUS: f64 = 12.0;
 
 impl AdvancedAi {
     /// Extra credit beyond the base housing or prefilter water term.
     pub(super) fn fresh_water_site_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
         if !g.city_site_water(pid, pos).0 {
             0.0
-        } else if self.fresh_water_prices_the_site {
-            TREATMENT_FRESH_WATER_SITE_BONUS
         } else {
             DEFAULT_FRESH_WATER_SITE_BONUS
         }

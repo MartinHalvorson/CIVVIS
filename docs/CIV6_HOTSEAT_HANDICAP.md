@@ -32,16 +32,16 @@ simulator for their amounts, but apply the effects in the real game.
 | Level | Preset | Science, culture, faith | Production, gold | XP | Combat strength | Extra warriors | Extra settlers, builders at first city |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0 | Prince | — | — | — | — | — | — |
-| 1 | King | +8% | +20% | +10% | 0 | 1 | 0, 1 |
-| 2 | Emperor | +16% | +40% | +20% | +1 | 2 | 1, 1 |
-| 3 | Immortal | +24% | +60% | +30% | +2 | 3 | 1, 2 |
+| 1 | King | +8% | +20% | +10% | +1 | 1 | 0, 1 |
+| 2 | Emperor | +16% | +40% | +20% | +2 | 2 | 1, 1 |
+| 3 | Immortal | +24% | +60% | +30% | +3 | 3 | 1, 2 |
 | 4 | Deity | +32% | +80% | +40% | +4 | 4 | 2, 2 |
 | 5 | Lv 9 | +40% | +100% | +50% | +5 | 5 | 2, 3 |
 | 6 | Lv 10 | +48% | +120% | +60% | +6 | 6 | 3, 3 |
 
-The live Deity combat value comes from the game's own preview, preserved
-in [the native combat readback](fidelity/native-deity-combat-2026-11-05.json).
-The other three combat values follow the projected stock ladder. Lv 9 and
+The four combat values come from the game's own previews, preserved in the
+native readbacks for [Deity](fidelity/native-deity-combat-2026-11-05.json) and
+for [every rung](fidelity/native-difficulty-combat-2026-12-23.json). Lv 9 and
 Lv 10 are not in the game: each shipped per-step amount is carried one and two
 steps past Deity (`data/cheat_scale.json`, the same numbers the simulator
 plays by). The engine

@@ -56,6 +56,15 @@ impl AdvancedAi {
         uid: u32,
     ) -> Option<(Pos, f64)> {
         let here = g.units[&uid].pos;
+        // Unknown terrain on the mirror can be ocean. A plausible walk
+        // through fog is still a fallback, behind any confirmed site that
+        // passes the ordinary founding, route, threat and Loyalty checks.
+        let prefer_seen = self.overdue_prefers_seen_ground(g, pid);
+        let confirmed = |pos| {
+            prefer_seen
+                && !Self::plot_is_unseen(g, pos)
+                && !self.named_site_spaced_out(g, pid, uid, pos)
+        };
         self.settler_legal_sites_within(g, pid, uid, OVERDUE_SETTLER_RADIUS)
             .into_iter()
             .filter(|pos| *pos != here || g.can_found_city(uid))
@@ -66,7 +75,18 @@ impl AdvancedAi {
                     self.settle_value(g, pid, pos) - SETTLER_WALK_DEADLINE_STEP_MARGIN * walk,
                 )
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| {
+                confirmed(a.0)
+                    .cmp(&confirmed(b.0))
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| b.0.cmp(&a.0))
+            })
+    }
+
+    fn overdue_prefers_seen_ground(&self, g: &Game, pid: usize) -> bool {
+        pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && self.exhaustion_prefers_seen_ground(g, pid)
     }
 
     /// The overdue turn: `Some(acted)` when the Settler founded, stepped or
@@ -111,6 +131,30 @@ impl AdvancedAi {
                        if expired { "held to its limit without arriving" }
                        else { "the site stopped passing the founding guards" }; site);
                 held = None;
+            }
+        }
+        // The ordinary walk runs while embarked and can replace a fog
+        // target with known ground. Do not restore the old guess on every
+        // landing. Allow one extra tile only for that existing target:
+        // an Australian Settler alternated between shore and sea for a
+        // five-tile island. Fresh searches still stop at four tiles.
+        if let Some((old, _)) = held {
+            if self.overdue_prefers_seen_ground(g, pid) && Self::plot_is_unseen(g, old) {
+                if let Some(site) = self.settler_targets.get(&uid).copied().filter(|site| {
+                    !Self::plot_is_unseen(g, *site)
+                        && g.wdist(here, *site) <= OVERDUE_SETTLER_RADIUS + 1
+                        && (*site != here || g.can_found_city(uid))
+                        && !self.named_site_spaced_out(g, pid, uid, *site)
+                        && !self
+                            .settler_legal_among(g, pid, uid, vec![*site])
+                            .is_empty()
+                }) {
+                    self.overdue_settler_sites.insert(uid, (site, g.turn));
+                    held = Some((site, g.turn));
+                    think!(self.journal(), Expansion, Detail,
+                           "Overdue settler keeps the confirmed site at {site:?}";
+                           "The previous destination {old:?} is still unseen."; site);
+                }
             }
         }
         let (site, worth) = match held {
@@ -224,3 +268,7 @@ impl AdvancedAi {
         founded
     }
 }
+
+#[cfg(test)]
+#[path = "overdue_tests.rs"]
+mod tests;

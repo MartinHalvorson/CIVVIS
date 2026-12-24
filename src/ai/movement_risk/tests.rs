@@ -81,10 +81,13 @@ fn movement_risk_hazards_hurt_garrisons_and_expire() {
     assert!(BasicAi::anything_can_reach(&g, 0, pos, &envelopes));
     assert_eq!(
         BasicAi::incoming_damage(&g, 0, ours, pos, &envelopes).total,
-        20.0
+        f64::from(Game::FALLOUT_UNIT_DAMAGE)
     );
     g.map.tiles.get_mut(&pos).unwrap().feature = Some(crate::name!("burning_forest"));
-    assert_eq!(BasicAi::movement_hazard_damage(&g, 0, pos), 95.0);
+    assert_eq!(
+        BasicAi::movement_hazard_damage(&g, 0, pos),
+        f64::from(Game::FALLOUT_UNIT_DAMAGE) + 75.0
+    );
     g.map.tiles.get_mut(&pos).unwrap().feature = None;
     g.turn += 5;
     assert_eq!(BasicAi::movement_hazard_damage(&g, 0, pos), 0.0);
@@ -103,7 +106,11 @@ fn movement_risk_forecasts_a_visible_storm_without_foreseeing_random_events() {
         severity: 1,
         ends: g.turn + 3,
     });
-    assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 30.0);
+    // A tornado family harms no land unit (no `UNIT_DAMAGE_LAND` row); an
+    // outbreak takes 40 to 60 HP from every one.
+    assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 0.0);
+    g.storms[0].severity = 2;
+    assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 50.0);
     g.storms[0].ends = g.turn + 1;
     assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 0.0);
     g.storms.clear();

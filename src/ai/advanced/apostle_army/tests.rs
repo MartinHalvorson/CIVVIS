@@ -202,10 +202,10 @@ fn a_wounded_apostle_takes_only_the_kill() {
 }
 
 #[test]
-fn two_rivals_in_reach_make_a_tile_unsafe_together() {
+fn two_rivals_beside_a_hurt_apostle_make_its_tile_unsafe_together() {
     let (mut g, _, _, _) = field();
-    let ours = spawn(&mut g, "missionary", 0, (16, 8), 100, 3);
-    spawn(&mut g, "apostle", 1, (18, 8), 100, 3);
+    let ours = spawn(&mut g, "apostle", 0, (16, 8), 69, 3);
+    spawn(&mut g, "apostle", 1, (17, 8), 100, 3);
     let reaching = |ai: &AdvancedAi, g: &Game| {
         let threats = ai.theological_threats(g, 0, ours);
         AdvancedAi::theological_threats_reaching(g, ours, g.units[&ours].pos, &threats)
@@ -215,36 +215,43 @@ fn two_rivals_in_reach_make_a_tile_unsafe_together() {
     pressing.enable_religion_seat_presses_the_campaign();
     let mut careful = pressing.clone();
     careful.enable_corps_comes_home_alive();
-    assert_eq!(reaching(&careful, &g), 0, "one blow does not kill at 100");
-    spawn(&mut g, "apostle", 1, (18, 9), 100, 3);
+    assert_eq!(reaching(&careful, &g), 0, "one blow does not kill at 69");
+    spawn(&mut g, "apostle", 1, (15, 8), 100, 3);
     assert_eq!(reaching(&pressing, &g), 0, "neither blow is lethal alone");
-    assert_eq!(reaching(&careful, &g), 2);
+    assert_eq!(reaching(&careful, &g), 2, "two blows at the quartile do");
 }
 
 #[test]
-fn one_rival_does_not_hold_a_healthy_apostle_and_two_do() {
+fn a_religion_seat_minds_only_the_rivals_beside_a_hurt_unit() {
     let (mut g, _, _, _) = field();
-    let ours = spawn(&mut g, "apostle", 0, (16, 8), 100, 3);
-    spawn(&mut g, "apostle", 1, (18, 8), 100, 3);
-    let mut careful = AdvancedAi::targeting(VictoryTarget::Religion);
-    careful.enable_spreader_steps_out_of_the_apostle();
-    careful.enable_religion_seat_presses_the_campaign();
-    careful.enable_corps_comes_home_alive();
-    let reaching = |g: &Game| {
-        let threats = careful.theological_threats(g, 0, ours);
+    let ours = spawn(&mut g, "missionary", 0, (16, 8), 100, 3);
+    for at in [(18, 8), (18, 9), (14, 8)] {
+        spawn(&mut g, "apostle", 1, at, 100, 3);
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_spreader_steps_out_of_the_apostle();
+    ai.enable_corps_comes_home_alive();
+    let reaching = |ai: &AdvancedAi, g: &Game| {
+        let threats = ai.theological_threats(g, 0, ours);
         AdvancedAi::theological_threats_reaching(g, ours, g.units[&ours].pos, &threats)
     };
-    assert_eq!(reaching(&g), 0, "one blow does not kill an Apostle at 100");
-    spawn(&mut g, "apostle", 1, (18, 9), 100, 3);
-    assert_eq!(reaching(&g), 2, "two blows at the quartile do");
+    assert_eq!(reaching(&ai, &g), 3, "every rival that could walk to it");
+    ai.enable_religion_seat_presses_the_campaign();
+    assert_eq!(reaching(&ai, &g), 0, "healthy");
+    g.units.get_mut(&ours).unwrap().hp = 40;
+    assert_eq!(reaching(&ai, &g), 0, "hurt, and nobody beside it");
+    spawn(&mut g, "apostle", 1, (17, 8), 100, 3);
+    assert_eq!(reaching(&ai, &g), 1, "hurt, and one beside it");
+    g.units.get_mut(&ours).unwrap().hp = 70;
+    assert_eq!(reaching(&ai, &g), 0, "fit to stand beside it");
 }
 
 #[test]
 fn a_unit_refused_every_step_runs_for_home() {
     let (mut g, _, site, _) = field();
     let ours = spawn(&mut g, "missionary", 0, (16, 8), 50, 3);
-    spawn(&mut g, "apostle", 1, (18, 8), 100, 3);
-    spawn(&mut g, "apostle", 1, (18, 9), 100, 3);
+    spawn(&mut g, "apostle", 1, (17, 8), 100, 3);
+    spawn(&mut g, "apostle", 1, (16, 9), 100, 3);
     let mut pressing = AdvancedAi::targeting(VictoryTarget::Religion);
     pressing.enable_spreader_steps_out_of_the_apostle();
     pressing.enable_religion_seat_presses_the_campaign();
@@ -320,7 +327,7 @@ fn with_no_prey_the_kept_apostle_never_spends_the_charge() {
 }
 
 #[test]
-fn a_debater_hunts_with_prey_and_spreads_without() {
+fn a_debater_fights_what_stands_beside_it_and_walks_after_nothing() {
     let (mut g, _, _, _) = field();
     let debater = spawn(&mut g, "apostle", 0, (16, 8), 100, 3);
     g.units
@@ -330,8 +337,52 @@ fn a_debater_hunts_with_prey_and_spreads_without() {
         .insert(crate::name!("debater"));
     let ai = army();
     assert_eq!(ai.army_apostle_step(&mut g, 0, debater), None);
-    spawn(&mut g, "apostle", 1, (19, 8), 100, 3);
+    let far = spawn(&mut g, "missionary", 1, (19, 8), 100, 3);
+    assert_eq!(
+        ai.army_apostle_step(&mut g, 0, debater),
+        None,
+        "a walk away"
+    );
+    g.remove_unit(far);
+    let beside = g.nbrs((16, 8))[0];
+    spawn(&mut g, "missionary", 1, beside, 100, 3);
     assert_eq!(ai.army_apostle_step(&mut g, 0, debater), Some(true));
+}
+
+#[test]
+fn a_rival_inside_its_own_city_is_no_prey_and_the_city_is_converted() {
+    let (mut g, home, _, abroad) = field();
+    let center = g.cities[&abroad].pos;
+    let beside = g.nbrs(center)[0];
+    spawn(&mut g, "missionary", 1, center, 100, 3);
+    let ai = army();
+    let debater = spawn(&mut g, "apostle", 0, beside, 100, 3);
+    g.units
+        .get_mut(&debater)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("debater"));
+    assert!(
+        ai.theology_fight_is_winnable(&g, debater, center),
+        "it would win"
+    );
+    assert_eq!(ai.army_apostle_step(&mut g, 0, debater), None);
+    assert!(ai.advanced_missionary_step(&mut g, 0, debater, true));
+    assert_eq!(g.units[&debater].charges, 2, "it spreads instead");
+    g.remove_unit(debater);
+    // The kept charge does not walk to that city either.
+    let kept = spawn(&mut g, "apostle", 0, (24, 8), 100, 1);
+    let before = g.wdist((24, 8), center);
+    ai.army_apostle_step(&mut g, 0, kept);
+    assert!(g.wdist(g.units[&kept].pos, center) >= before);
+    // A raider in a city of ours is one it can reach.
+    g.remove_unit(kept);
+    let hall = g.cities[&home].pos;
+    let raider = spawn(&mut g, "missionary", 1, hall, 100, 3);
+    let gate = g.nbrs(hall)[0];
+    let guard = spawn(&mut g, "apostle", 0, gate, 100, 3);
+    assert_eq!(ai.army_apostle_step(&mut g, 0, guard), Some(true));
+    assert!(g.units.get(&raider).is_none_or(|unit| unit.hp < 100));
 }
 
 #[test]
@@ -343,15 +394,20 @@ fn a_plain_apostle_with_charges_is_not_held() {
 }
 
 #[test]
-fn any_apostle_hunts_a_raider_on_home_ground() {
+fn any_apostle_strikes_a_raider_beside_it_on_home_ground() {
     let (mut g, _, _, _) = field();
     let guard = spawn(&mut g, "apostle", 0, (9, 8), 100, 3);
-    let raider = spawn(&mut g, "missionary", 1, (11, 8), 100, 3);
-    let before = g.wdist(g.units[&guard].pos, g.units[&raider].pos);
+    let far = spawn(&mut g, "missionary", 1, (11, 8), 100, 3);
+    assert_eq!(
+        army().army_apostle_step(&mut g, 0, guard),
+        None,
+        "charges to spend: it does not walk after the raider"
+    );
+    g.remove_unit(far);
+    let beside = g.nbrs((9, 8))[0];
+    let raider = spawn(&mut g, "missionary", 1, beside, 100, 3);
     assert_eq!(army().army_apostle_step(&mut g, 0, guard), Some(true));
-    let closed = g.wdist(g.units[&guard].pos, g.units[&raider].pos) < before;
-    let struck = g.units.get(&raider).is_none_or(|unit| unit.hp < 100);
-    assert!(closed || struck);
+    assert!(g.units.get(&raider).is_none_or(|unit| unit.hp < 100));
     assert_eq!(g.units[&guard].charges, 3);
     assert_eq!(
         spender().army_apostle_step(&mut g, 0, guard),

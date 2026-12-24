@@ -396,10 +396,173 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Units now carry `GameplayDB.Units` `Cost` for all MustPurchase units
     // (`missionary` 75, `naturalist`/`rock_band` 300) and `cost_per_copy` /
     // `cost_progression_max_pct` from `CostProgressionModel`/`Param1`.
+    // `data/modifiers.json` gains the `rhai5*` bundles `gene_screen
+    // --rival-mod rhai-5` attaches to rival chairs. Nothing attaches them
+    // otherwise, so no shipped rule changed.
+    // 2026-12-17: Seastead and Vampire Castle cannot touch their own kind.
+    // 2026-12-18: Floodplains and Volcanic Soil stay under districts and
+    // wonders (`Features_XP2.ValidDistrictPlacement`), and a river floods as
+    // often as the three flood rows of `RandomEvent_Frequencies` say.
+    // 2026-12-18: every disaster class follows its `RandomEvent_Frequencies`
+    // rows severity by severity, and every class damages a tile by its
+    // shipped `RandomEvent_Damages` rows, each rolled on its own. Then the
+    // Vampire Castle builds outside borders, as its shipped row says.
+    // 2026-12-23: the Government Plaza's ten buildings carry their
+    // `GovernmentTierRequirement` as `government_tier`.
+    // Then the Diplomatic Quarter pays 1 Favor for each foreign mission
+    // (`DIPLOMATIC_QUARTER_EMBASSY_FAVOR` and `_DELEGATION_FAVOR`).
+    // 2026-12-23: Goddard and Kwolek join the roster, and von Braun adds Space
+    // Race production where he had carried a Wonder's.
+    // 2026-12-23: Provision, Divine Architect and Connoisseur keep the one
+    // modifier each has in `GovernorPromotionModifiers`; none adds Production.
+    // 2026-12-23: England hurries Industrial Zone buildings and Military
+    // Engineers (`TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION`), not every building.
+    // Babylon's cities make 50% less Science (`TRAIT_CIVILIZATION_BABYLON`)
+    // in place of an invented +1 a city.
+    // 2026-12-23: ten Scientists take the named technologies and era windows of
+    // their shipped actions, and Omar Khayyam gives up Hypatia's Library.
+    // The Spy has no PrereqCivic in Units.xml. Diplomatic Service
+    // and the Intelligence Agency can each provide a slot.
+    // 2026-12-23: 31 Great People join the roster, and eleven Merchants,
+    // Generals, Admirals and Scientists give what they ship instead of a
+    // substitute.
+    // 2026-12-23: the thirty Civilization VI civilizations that carried an
+    // invented flat yield in every city no longer do.
+    // 2026-12-23: seven more join, and five who were there leave what they
+    // ship in one city (`keeps`): Tesla and Roebling had hurried a Wonder.
+    // 2026-12-23: seven civilizations lose an invented flat Combat Strength,
+    // and the AI's own is 1 at King, 2 at Emperor and 3 at Immortal, as the
+    // host's combat previews name it.
+    // 2026-12-23: Russia's note says what its Tundra now pays; the rule is in
+    // `game/city/mother_russia.rs`.
+    // 2026-12-23: seven civilizations lose stand-ins for production bonuses the
+    // host does not pay, and two Dedications pay its percentages; the leaders'
+    // own are in `game/leader_production.rs`.
+    // 2026-12-23: no rung hands out free Eurekas and Inspirations at a new
+    // era: both expansions delete them (`Expansion1_Leaders.xml:136-137`).
+    // Prince had none, so its games do not move.
+    // 2026-12-23: a Lighthouse gives a coastal city 3 Housing in all, and six
+    // civilizations' notes name the comforts `game/leader_comforts.rs` pays.
+    // 2026-12-23: Canada's note says what its Tundra now pays; the rule is in
+    // `game/city/last_best_west.rs`.
+    // 2026-12-23: twenty more civilizations carry the `StartBias*` rows the
+    // game ships for them.
+    // 2026-12-23: the Inca's note says their Mountains are worked; the rule is in
+    // `game/city/great_mountains.rs`.
+    // 2026-12-23: Nubia's, Korea's, the Khmer's and the Maya's notes say what
+    // their land now pays; the rules are in `game/city/leader_land.rs`.
+    // 2026-12-23: the Maori note says what their standing Woods pay; the rule is
+    // in `game/city/leader_land.rs`.
+    // 2026-12-24: expand the imported modifier catalog to 70 bundles across 15
+    // effects (Phoenicia embarked settler sight, Portugal Porta do Cerco sight,
+    // Rock Band district/improvement level and Tourism Bomb selectors, and
+    // GRANT_SPY including France's Castles-gated Flying Squadron), and remove
+    // duplicate spy_capacity and near_future_governance governor_titles rows
+    // from tree_effects.json.
+    // 2026-12-23: Kongo's and Poland's notes say what their Great Works, policy
+    // slots and borders now do; the rules are in `game/leader_great_works.rs`.
+    // 2026-12-24: the Proselytizer's note says 75%, as its text does; the sum
+    // is in `Game::religious_spread_effect`.
+    // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
+    // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: Rome's, Norway's and England's notes say what Caesar, the
+    // Varangian Harald and Victoria are paid; the rules are in
+    // `game/leader_spoils.rs`.
+    // 2026-12-24: the Mapuche, Ottoman and Persian notes say what Governors,
+    // conquest, Gunpowder and Political Philosophy bring them; the rules are in
+    // `game/loyalty/captured_and_governed.rs` and
+    // `game/trade_routes/leader_routes.rs`.
+    // 2026-12-23: the Cree note says what Nihithaw does; the rules are in
+    // `game/trade_routes/nihithaw.rs`.
+    // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
+    // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: a Tank and Modern Armor start faster on open ground, an
+    // Inquisitor has 35 at home, the Hwacha sets up, the Domrey does not, and
+    // the Basilikoi Paides teaches Hetairoi and siege units.
+    // 2026-12-24: Mongolia's, Kongo's and France's notes say what Trading
+    // Posts, Mvemba and Eleanor do; the rules are in `game/leader_reach.rs`.
+    // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
+    // fighters; the rules are in `game/leader_great_works.rs` and
+    // `game/completion.rs`.
+    // 2026-12-24: fourteen unique units carry the part of their ability that is
+    // only a number (experience, Flanking, a free promotion, pay for a kill).
+    // Their Combat Strength is in `game/unit_abilities.rs`, which this does not
+    // hash.
+    // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
+    // and war now do; the rules are in `game/leader_india.rs`.
+    // 2026-12-24: what a running project does and what starting one takes.
+    // Bread and Circuses' IdentityPerCitizenChange is 1.0 (0.5 was its
+    // Civilopedia text), Holy Site Prayers carry ReligiousPressureModifier
+    // 100, and Project_ResourceCosts charges the Orbital Laser 30 Aluminum
+    // and the two nuclear devices 10 and 20 Uranium. Sky and Stars' text
+    // names its +2 Aluminum a mine.
+    // 2026-12-24: India's note says its cities have every religion's follower
+    // belief; the rule is in `game/follower_beliefs.rs`.
+    // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
+    // abilities do; the rules are in `game/leader_learning.rs` and
+    // `game/city/districts/leader_adjacency.rs`.
+    // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
+    // say what `game/leader_grants.rs` now gives them.
+    // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
+    // defense, and Forts, the Great Wall, the Alhambra and Mont St. Michel
+    // fortify whoever stands on them.
+    // 2026-12-24: eight more governments leave the card `Governments.PolicyToUnlock`
+    // names, and Finest Hour loses the air Production Gathering Storm deletes;
+    // the rule is in `game/government_legacies.rs`.
+    // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
+    // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
+    // removes them.
+    // 2026-12-24: Charles Darwin pays Science for Natural Wonder tiles; his
+    // free University was a stand-in.
+    // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
+    // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
+    // removes them.
+    // 2026-12-24: six village rewards say they need a unit there (the shipped
+    // `RequiresUnit`), for villages that borders take.
+    // 2026-12-24: Scripture presses 25% harder again once its founder has
+    // Printing, and Alfred Nobel pays 100 points toward every Great Person.
+    // 2026-12-24: four Merchants leave their luxury in a city instead of Gold, two
+    // of them new to the roster.
+    // 2026-12-24: Chocolate Hills and Gobustan block sight and Piopiotahi is no
+    // taller than Woods, nine improvements pay their own plunder, and the Toa
+    // comes with Construction and needs no Iron.
+    // 2026-12-24: museums, Zoos, Aquariums and Thermal Baths are no concert
+    // venues, and Kurgans and Kampungs pay Tourism for their Faith and Food.
+    // 2026-12-24: New Deal, Finest Hour, Martial Law, Third Alternative,
+    // Collectivization and Defense of the Motherland name their government.
+    // 2026-12-24: Terrace Farms name their own kind as the neighbour that feeds
+    // them, and an Outback Station names what it pays a Pasture.
+    // 2026-12-24: Hildegard's Holy Site pays its Faith adjacency in Science too.
+    // 2026-12-24: GRANT_PROMOTION (4 GDR tech upgrades + Mont St. Michel),
+    // ADJUST_UNIT_IGNORE_TERRAIN_COST (6 promotion & innate-unit bundles), and
+    // ADJUST_UNIT_IGNORE_SHORES (5 promotion, unit & civ contextual bundles)
+    // flow from data/modifiers.json.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:c5c5532ef0621be4"
+        "fnv1a64:89b08982893fe45d"
     );
+}
+
+/// No Civilization VI civilization or leader pays a flat yield in every city.
+///
+/// The shipped `TraitModifiers` rows have no `MODIFIER_PLAYER_CITIES_*` effect
+/// that adds a fixed yield to each city, and the live host paid none in the
+/// second cities of 22 affected civilizations (346 six-player games since
+/// 2026-12-11). Thirty of the fifty carried one here, so a simulated Poland or
+/// Inca made one more Production a city than the real one.
+#[test]
+fn no_civ6_civilization_pays_a_flat_yield_in_every_city() {
+    let rules = Rules::shipped();
+    for civ in crate::game::CIV6_LEADER_POOL {
+        for yields in ["food", "production", "gold", "science", "culture", "faith"] {
+            assert!(
+                !rules.civs[civ]
+                    .effects
+                    .contains_key(format!("city_{yields}").as_str()),
+                "{civ} pays a flat city_{yields}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -686,6 +849,7 @@ fn modifier_requirements_support_all_any_none_and_player_collections() {
         policies: Some(&policies),
         technologies: Some(&technologies),
         civics: Some(&civics),
+        ..ModifierContext::default()
     };
     assert!(requirements.matches(&context));
 
@@ -694,6 +858,44 @@ fn modifier_requirements_support_all_any_none_and_player_collections() {
         ..context
     };
     assert!(!requirements.matches(&dark));
+
+    let unit_requirements: ModifierRequirements = serde_json::from_value(json!({
+        "all": [
+            {"unit_embarked": true},
+            {"unit_tag": "class_settler"}
+        ],
+        "none": [{"unit_wounded": true}]
+    }))
+    .unwrap();
+    assert!(!unit_requirements.matches(&context));
+    let embarked_settler = ModifierContext {
+        unit_embarked: Some(true),
+        unit_wounded: Some(false),
+        unit_kind: Some("settler"),
+        unit_tag: Some("class_settler"),
+        ..context
+    };
+    assert!(unit_requirements.matches(&embarked_settler));
+    assert!(!unit_requirements.matches(&ModifierContext {
+        unit_embarked: Some(false),
+        ..embarked_settler
+    }));
+    assert!(!unit_requirements.matches(&ModifierContext {
+        unit_wounded: Some(true),
+        ..embarked_settler
+    }));
+    assert!(!unit_requirements.matches(&ModifierContext {
+        unit_kind: Some("warrior"),
+        unit_tag: Some("class_melee"),
+        ..embarked_settler
+    }));
+
+    let all_units_req: ModifierRequirements = serde_json::from_value(json!({
+        "all": [{"unit_tag": "class_all_units"}]
+    }))
+    .unwrap();
+    assert!(!all_units_req.matches(&context));
+    assert!(all_units_req.matches(&embarked_settler));
 
     let files = Rules::shipped_values_with(json!({
         "city_bundle": {
@@ -772,6 +974,139 @@ fn rules_objects_cannot_attach_an_unknown_modifier() {
         error.contains("policies.json.urban_planning attaches missing modifier missing"),
         "{error}"
     );
+
+    let mut bad_civ = Rules::shipped_values();
+    bad_civ.get_mut("civs").unwrap()["Phoenicia"]["contextual_modifiers"] = json!(["missing"]);
+    let error = Rules::from_values(bad_civ).err().unwrap();
+    assert!(
+        error.contains("civs.json.Phoenicia attaches missing contextual modifier missing"),
+        "{error}"
+    );
+
+    let mut bad_tech = Rules::shipped_values();
+    bad_tech.get_mut("techs").unwrap()["cybernetics"]["contextual_modifiers"] = json!(["missing"]);
+    let error = Rules::from_values(bad_tech).err().unwrap();
+    assert!(
+        error.contains("techs.json.cybernetics attaches missing contextual modifier missing"),
+        "{error}"
+    );
+
+    let mut bad_wonder = Rules::shipped_values();
+    bad_wonder.get_mut("wonders").unwrap()["mont_st_michel"]["contextual_modifiers"] =
+        json!(["missing"]);
+    let error = Rules::from_values(bad_wonder).err().unwrap();
+    assert!(
+        error.contains("wonders.json.mont_st_michel attaches missing contextual modifier missing"),
+        "{error}"
+    );
+}
+
+#[test]
+fn grant_promotion_and_movement_modifiers_compile_and_match_unit_class_tags() {
+    let rules = Rules::shipped();
+    // GRANT_PROMOTION bundles compile into grant_promotion:<name> keys.
+    assert_eq!(
+        rules.modifiers["gdr_armor_upgrade"].effects
+            [&grant_promotion_effect_key("gdr_armor_upgrade")],
+        1.0
+    );
+    assert!(rules.modifiers["gdr_armor_upgrade"].promotions.is_empty());
+    assert_eq!(
+        rules.modifiers["gdr_armor_upgrade"].collection,
+        ModifierCollection::PlayerUnits
+    );
+    assert_eq!(
+        rules.modifiers["mont_st_michel_grant_martyr"].effects
+            [&grant_promotion_effect_key("martyr")],
+        1.0
+    );
+    // ADJUST_UNIT_IGNORE_TERRAIN_COST and ADJUST_UNIT_IGNORE_SHORES expand onto units & promotions.
+    assert_eq!(rules.promotions["alpine"].effects["hills_move_cost"], 1.0);
+    assert_eq!(rules.promotions["ranger"].effects["woods_move_cost"], 1.0);
+    assert_eq!(rules.promotions["amphibious"].effects["ignore_shores"], 1.0);
+    assert_eq!(rules.units["khevsureti"].effects["hills_move_cost"], 1.0);
+    assert_eq!(rules.units["oromo_cavalry"].effects["hills_move_cost"], 1.0);
+    assert_eq!(
+        rules.units["kongo_shield_bearer"].effects["woods_move_cost"],
+        1.0
+    );
+    assert_eq!(
+        rules.units["helicopter"].effects["ignore_terrain_cost"],
+        1.0
+    );
+    assert_eq!(rules.units["redcoat"].effects["ignore_shores"], 1.0);
+    // Class-level unit tags match Norway (Knarr), Phoenicia (Settler), and Indonesia (Religious).
+    let knarr = &rules.modifiers["knarr_ignore_embark_disembark_cost"].requirements;
+    assert!(knarr.matches(&ModifierContext {
+        unit_kind: Some("warrior"),
+        unit_class: Some("military"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(knarr.matches(&ModifierContext {
+        unit_kind: Some("settler"),
+        unit_class: Some("civilian"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(knarr.matches(&ModifierContext {
+        unit_kind: Some("battering_ram"),
+        unit_class: Some("support"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(!knarr.matches(&ModifierContext {
+        unit_kind: Some("spy"),
+        unit_class: Some("espionage"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    let gitarja = &rules.modifiers["gitarja_religious_no_embark_disembark_cost"].requirements;
+    assert!(gitarja.matches(&ModifierContext {
+        unit_kind: Some("missionary"),
+        unit_class: Some("religious"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+    assert!(!gitarja.matches(&ModifierContext {
+        unit_kind: Some("warrior"),
+        unit_class: Some("military"),
+        unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+}
+
+#[test]
+fn rock_band_district_and_improvement_selectors_compile_cleanly() {
+    let rules = Rules::shipped();
+    assert_eq!(
+        rules.promotions["album_cover_art"].effects[&rock_band_level_district_effect_key("wonder")],
+        1.0
+    );
+    assert_eq!(
+        rules.promotions["arena_rock"].effects[&rock_band_level_district_effect_key("hippodrome")],
+        2.0
+    );
+    assert_eq!(
+        rules.promotions["space_rock"].effects[&tourism_bomb_district_effect_key("seowon")],
+        500.0
+    );
+    assert_eq!(
+        rules.promotions["surf_band"].effects
+            [&tourism_bomb_improvement_effect_key("seaside_resort")],
+        500.0
+    );
+    assert_eq!(
+        rules.promotions["surf_band"].effects
+            [&rock_band_level_improvement_effect_key("seaside_resort")],
+        1.0
+    );
+    assert!(rules.modifiers["rockband_space_rock_campus"]
+        .rock_band_level_district
+        .is_empty());
+    assert!(rules.modifiers["rockband_surf_rock_tourism_bomb"]
+        .tourism_bomb_improvement
+        .is_empty());
 }
 
 fn assert_complete_tree(tree: &SpecMap<TechSpec>, expected: &str, era_counts: [usize; 9]) {
@@ -1269,9 +1604,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, eleven Dark Age cards and one legacy card.
+    // The 118 civic unlocks, eleven Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 130);
+    assert_eq!(rules.policies.len(), 138);
     assert_eq!(
         rules
             .policies
@@ -1279,7 +1614,17 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
             .filter(|(_, spec)| spec.civic.is_none() && !spec.dark_age)
             .map(|(id, _)| id.as_str())
             .collect::<Vec<_>>(),
-        ["gov_classical_republic"]
+        [
+            "gov_autocracy",
+            "gov_classical_republic",
+            "gov_communism",
+            "gov_democracy",
+            "gov_fascism",
+            "gov_merchant_republic",
+            "gov_monarchy",
+            "gov_oligarchy",
+            "gov_theocracy",
+        ]
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
@@ -1433,8 +1778,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
             "{id} has invalid slot {}",
             spec.slot
         );
+        // A card a government leaves behind acts through `legacy_effects`.
         assert!(
-            !spec.effects.is_empty(),
+            !spec.effects.is_empty() || spec.legacy_effects.is_some(),
             "policy {id} has no runtime effect"
         );
         for replaced in &spec.replaces {
@@ -2197,4 +2543,56 @@ fn historic_moment_catalogue_is_complete_positive_and_windowed() {
             "New Frontier Moment {id} is missing"
         );
     }
+}
+
+/// `Improvements.SameAdjacentValid = 0` in the shipped gameplay database, every
+/// row. A Seastead without it had 251 live Builder orders refused in 60 games.
+#[test]
+fn improvements_that_cannot_touch_their_own_kind_match_the_shipped_database() {
+    let rules = Rules::shipped();
+    let mut apart: Vec<&str> = rules
+        .improvements
+        .iter()
+        .filter(|(_, spec)| !spec.same_adjacent_valid)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    apart.sort_unstable();
+    assert_eq!(
+        apart,
+        [
+            "alcazar",
+            "batey",
+            "chateau",
+            "city_park",
+            "feitoria",
+            "mahavihara",
+            "mekewap",
+            "monastery",
+            "mound",
+            "pairidaeza",
+            "rock_hewn_church",
+            "seastead",
+            "ski_resort",
+            "sphinx",
+            "stepwell",
+            "trading_dome",
+            "vampire_castle",
+        ]
+    );
+}
+
+#[test]
+fn the_rocketry_path_is_rocketry_and_everything_before_it() {
+    let rules = Rules::shared();
+    let mut path: BTreeSet<String> = rules.tech_ancestors["rocketry"].clone();
+    path.insert("rocketry".into());
+    let named: BTreeSet<String> = rules.rocketry_path.iter().map(Name::to_string).collect();
+    assert_eq!(named, path);
+    assert_eq!(rules.rocketry_path.len(), path.len(), "each once");
+
+    // A tree whose rows changed is read again, not remembered.
+    let mut shorter = (*rules).clone();
+    shorter.techs.get_mut("rocketry").unwrap().requires.clear();
+    shorter.index_tech_ancestors();
+    assert_eq!(shorter.rocketry_path, vec![Name::new("rocketry")]);
 }

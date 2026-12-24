@@ -344,3 +344,86 @@ fn science_trader_relocates_to_active_spaceport_city() {
     ));
     assert_eq!(apply(&ai, &g, &units, &BTreeSet::new(), &mut orders), 0);
 }
+
+#[test]
+fn an_idle_trader_relocates_to_the_city_building_a_points_wonder() {
+    let (_, mut g, units, mut orders, uid, origin, wonder_city, dest) = fixture();
+    g.players[0].techs.insert(Name::new("astronomy"));
+    g.players[0].civics.insert(Name::new("foreign_trade"));
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 10.0;
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        wonder_city,
+        Yields {
+            production: 40.0,
+            ..Default::default()
+        },
+    );
+    // The Potala Palace pays Diplomatic points and needs only a hill beside a
+    // mountain.
+    let home = g.cities[&wonder_city].pos;
+    let site = g.cities[&wonder_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| *pos != home)
+        .unwrap();
+    let peak = g.nbrs(site).into_iter().find(|pos| *pos != home).unwrap();
+    let tile = g.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = Name::new("plains");
+    tile.hills = true;
+    tile.feature = None;
+    tile.resource = None;
+    tile.improvement = None;
+    tile.district = None;
+    g.map.tiles.get_mut(&peak).unwrap().terrain = Name::new("mountain");
+    g.apply(
+        0,
+        &Action::Produce {
+            city: wonder_city,
+            item: civvis::game::Item::Wonder {
+                wonder: Name::new("potala_palace"),
+                pos: site,
+            },
+        },
+    )
+    .unwrap();
+    let offers = Arc::make_mut(&mut g.observed_route_options);
+    offers.clear();
+    offers.insert(
+        (origin, dest),
+        Yields {
+            gold: 4.0,
+            ..Default::default()
+        },
+    );
+    offers.insert(
+        (wonder_city, origin),
+        Yields {
+            production: 8.0,
+            food: 4.0,
+            ..Default::default()
+        },
+    );
+    let place = |g: &Game, city: u32| {
+        let pos = g.cities[&city].pos;
+        Some(axial_to_offset(pos.0, pos.1))
+    };
+    orders[0].pos = place(&g, dest);
+    let before = copy_orders(&orders);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    assert_eq!(apply(&ai, &g, &units, &BTreeSet::new(), &mut orders), 0);
+    assert_eq!(orders[0].verb, before[0].verb, "off, the order stands");
+
+    ai.enable_statue_city_starts_the_routes();
+    assert_eq!(apply(&ai, &g, &units, &BTreeSet::new(), &mut orders), 1);
+    assert_eq!(orders[0].verb.as_deref(), Some("TELEPORT_TO_CITY"));
+    assert_eq!(orders[0].pos, place(&g, wonder_city));
+
+    // Standing there already, it starts its route.
+    g.units.get_mut(&uid).unwrap().pos = home;
+    orders[0].verb = Some("TRADE_ROUTE".into());
+    orders[0].pos = place(&g, origin);
+    assert_eq!(apply(&ai, &g, &units, &BTreeSet::new(), &mut orders), 0);
+}

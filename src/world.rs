@@ -8,6 +8,12 @@ use crate::name::Name;
 use crate::sphere::trig;
 use crate::{hex, Pos};
 
+mod portals;
+use portals::PortalMap;
+pub(crate) use portals::Zone as PortalZone;
+
+type WriteLogSlice<'a> = &'a [(u64, u64, Option<Pos>)];
+
 /// A district site that has been placed but has not finished construction.
 /// Placement locks both the chosen district and its production cost.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -155,33 +161,60 @@ impl Tile {
             fallout_until,
             storm,
         } = self;
-        (*terrain == other.terrain)
-            & (*feature == other.feature)
-            & (*resource == other.resource)
-            & (*improvement == other.improvement)
-            & (*district == other.district)
-            & (*wonder == other.wonder)
-            & (*owner_city == other.owner_city)
-            & (*storm == other.storm)
-            & (*road == other.road)
-            & (*coastal_lowland == other.coastal_lowland)
-            & (*fallout_until == other.fallout_until)
-            & (*hills == other.hills)
-            & (*pillaged == other.pillaged)
-            & (*riverside == other.riverside)
-            & (*drought == other.drought)
-            & (*flooded == other.flooded)
-            & (*submerged == other.submerged)
-            & (*assumed_traversable == other.assumed_traversable)
-            & (*assumed_navigable == other.assumed_navigable)
-            & (*improvement_owner == other.improvement_owner)
-            & (*continent == other.continent)
-            & (*river_edges == other.river_edges)
-            & (*cliff_edges == other.cliff_edges)
-            & (*disaster_faith == other.disaster_faith)
-            & (*disaster_food == other.disaster_food)
-            & (*disaster_production == other.disaster_production)
-            & (*district_foundation == other.district_foundation)
+        #[inline]
+        fn opt_u32(v: Option<u32>) -> u64 {
+            v.map_or(u64::MAX, u64::from)
+        }
+        #[inline]
+        fn opt_usize(v: Option<usize>) -> usize {
+            v.unwrap_or(usize::MAX)
+        }
+        #[inline]
+        fn opt_name(v: Option<Name>) -> u64 {
+            v.map_or(0, |n| n.slot() as u64)
+        }
+        let diff = (opt_u32(*owner_city) ^ opt_u32(other.owner_city))
+            | ((opt_usize(*continent) ^ opt_usize(other.continent)) as u64)
+            | ((opt_usize(*improvement_owner) ^ opt_usize(other.improvement_owner)) as u64)
+            | ((terrain.slot() ^ other.terrain.slot()) as u64)
+            | (opt_name(*feature) ^ opt_name(other.feature))
+            | (opt_name(*resource) ^ opt_name(other.resource))
+            | (opt_name(*improvement) ^ opt_name(other.improvement))
+            | (opt_name(*district) ^ opt_name(other.district))
+            | (opt_name(*wonder) ^ opt_name(other.wonder))
+            | (opt_name(*storm) ^ opt_name(other.storm))
+            | u64::from(*fallout_until ^ other.fallout_until)
+            | u64::from(*road ^ other.road)
+            | u64::from(*coastal_lowland ^ other.coastal_lowland)
+            | u64::from(*hills ^ other.hills)
+            | u64::from(*pillaged ^ other.pillaged)
+            | u64::from(*riverside ^ other.riverside)
+            | u64::from(*drought ^ other.drought)
+            | u64::from(*flooded ^ other.flooded)
+            | u64::from(*submerged ^ other.submerged)
+            | u64::from(*assumed_traversable ^ other.assumed_traversable)
+            | u64::from(*assumed_navigable ^ other.assumed_navigable);
+        if diff != 0 || *river_edges != other.river_edges || *cliff_edges != other.cliff_edges {
+            return false;
+        }
+        let float_bits_diff = (disaster_faith.to_bits() ^ other.disaster_faith.to_bits())
+            | (disaster_food.to_bits() ^ other.disaster_food.to_bits())
+            | (disaster_production.to_bits() ^ other.disaster_production.to_bits());
+        if float_bits_diff != 0
+            && !(*disaster_faith == other.disaster_faith
+                && *disaster_food == other.disaster_food
+                && *disaster_production == other.disaster_production)
+        {
+            return false;
+        }
+        match (district_foundation, &other.district_foundation) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                a.district == b.district
+                    && (a.cost.to_bits() == b.cost.to_bits() || a.cost == b.cost)
+            }
+            _ => false,
+        }
     }
 }
 
@@ -338,19 +371,25 @@ impl TileMemory {
 
     #[inline]
     pub fn contains_key(&self, pos: &Pos) -> bool {
-        self.tiles.contains_key(pos)
-            || (self.overrides_new_count > 0
-                && self
-                    .overrides
-                    .as_deref()
-                    .is_some_and(|ov| ov.binary_search_by_key(pos, |&(p, _)| p).is_ok()))
+        // Every remembered position is tracked in `stamps` or `stamp_overrides`
+        // (and entries are never individually removed), so querying the O(1)
+        // stamp index avoids walking `BTreeMap<Pos, RememberedTile>`.
+        self.stamps.contains_key(pos)
+            || self.stamp_overrides.as_deref().is_some_and(|ov| {
+                !ov.is_empty()
+                    && *pos >= ov[0].0
+                    && *pos <= ov[ov.len() - 1].0
+                    && ov.binary_search_by_key(pos, |&(p, _)| p).is_ok()
+            })
     }
 
     #[inline]
     pub fn get(&self, pos: &Pos) -> Option<&RememberedTile> {
         if let Some(ov) = self.overrides.as_deref() {
-            if let Ok(i) = ov.binary_search_by_key(pos, |&(p, _)| p) {
-                return Some(&ov[i].1);
+            if !ov.is_empty() && *pos >= ov[0].0 && *pos <= ov[ov.len() - 1].0 {
+                if let Ok(i) = ov.binary_search_by_key(pos, |&(p, _)| p) {
+                    return Some(&ov[i].1);
+                }
             }
         }
         self.tiles.get(pos)
@@ -402,16 +441,23 @@ impl TileMemory {
             return;
         }
         let mut redacted: Vec<(Pos, RememberedTile)> = Vec::new();
+        let has_overrides = self.overrides.is_some();
         for &(pos, res) in self.resource_positions.iter() {
             if !is_hidden(res) {
                 continue;
             }
-            if let Some(&entry) = self.get(&pos) {
-                if entry.tile.resource.is_some_and(&mut is_hidden) {
-                    let mut copy = entry;
-                    copy.tile.resource = None;
-                    redacted.push((pos, copy));
+            if has_overrides {
+                if let Some(&entry) = self.get(&pos) {
+                    if entry.tile.resource.is_some_and(&mut is_hidden) {
+                        let mut copy = entry;
+                        copy.tile.resource = None;
+                        redacted.push((pos, copy));
+                    }
                 }
+            } else if let Some(&entry) = self.tiles.get(&pos) {
+                let mut copy = entry;
+                copy.tile.resource = None;
+                redacted.push((pos, copy));
             }
         }
         if redacted.is_empty() {
@@ -468,10 +514,18 @@ impl TileMemory {
     fn record_content_write(&mut self, at: Option<Pos>) {
         let epoch = next_tile_memory_epoch();
         self.content_epoch = epoch;
-        let log = std::sync::Arc::make_mut(&mut self.writes);
         if at.is_none() {
-            log.clear();
-        } else if log.len() >= TILE_MEMORY_WRITE_LOG {
+            if std::sync::Arc::strong_count(&self.writes) > 1 {
+                self.writes = std::sync::Arc::new(vec![(epoch, None)]);
+            } else {
+                let log = std::sync::Arc::make_mut(&mut self.writes);
+                log.clear();
+                log.push((epoch, None));
+            }
+            return;
+        }
+        let log = std::sync::Arc::make_mut(&mut self.writes);
+        if log.len() >= TILE_MEMORY_WRITE_LOG {
             log.drain(..TILE_MEMORY_WRITE_LOG / 2);
         }
         log.push((epoch, at));
@@ -582,8 +636,10 @@ impl TileMemory {
     #[inline]
     pub fn seen_turn(&self, position: &Pos) -> u32 {
         if let Some(ov) = self.stamp_overrides.as_deref() {
-            if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
-                return ov[i].1;
+            if !ov.is_empty() && *position >= ov[0].0 && *position <= ov[ov.len() - 1].0 {
+                if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
+                    return ov[i].1;
+                }
             }
         }
         self.stamps.get(position).copied().unwrap_or_default()
@@ -592,8 +648,10 @@ impl TileMemory {
     #[inline]
     fn stamp_for_save(&self, position: &Pos) -> Option<u32> {
         if let Some(ov) = self.stamp_overrides.as_deref() {
-            if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
-                return Some(ov[i].1);
+            if !ov.is_empty() && *position >= ov[0].0 && *position <= ov[ov.len() - 1].0 {
+                if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
+                    return Some(ov[i].1);
+                }
             }
         }
         self.stamps.get(position).copied()
@@ -603,7 +661,10 @@ impl TileMemory {
     /// touch the shared map, and avoids cloning `stamps` when already stamped.
     #[inline]
     pub fn mark_seen(&mut self, position: Pos, turn: u32) {
-        if self.contains_key(&position) && self.seen_turn(&position) != turn {
+        if self
+            .stamp_for_save(&position)
+            .is_some_and(|last| last != turn)
+        {
             self.apply_sorted_stamp_updates(&[(position, turn)]);
         }
     }
@@ -613,28 +674,61 @@ impl TileMemory {
     /// `stamp_overrides` when `stamps` is shared.
     pub fn mark_seen_many(&mut self, positions: impl Iterator<Item = Pos>, turn: u32) {
         if std::sync::Arc::strong_count(&self.stamps) > 1 {
-            let mut dirty: Vec<(Pos, u32)> = Vec::new();
-            for pos in positions {
-                if self.contains_key(&pos) && self.seen_turn(&pos) != turn {
-                    dirty.push((pos, turn));
+            thread_local! {
+                static MARK_SEEN_DIRTY: std::cell::RefCell<Vec<(Pos, u32)>> =
+                    const { std::cell::RefCell::new(Vec::new()) };
+            }
+            let mut dirty = MARK_SEEN_DIRTY.with(|cell| {
+                let mut v = std::mem::take(&mut *cell.borrow_mut());
+                v.clear();
+                v
+            });
+            // `keys(tiles ∪ overrides) == keys(stamps ∪ stamp_overrides)` holds
+            // as an invariant across every `TileMemory` mutation, so probing
+            // `stamp_overrides` + `stamps` checks both membership and current
+            // turn in O(1) without ever walking `BTreeMap<Pos, RememberedTile>`.
+            if let Some(ov) = self.stamp_overrides.as_deref().filter(|ov| !ov.is_empty()) {
+                let ov_lo = ov[0].0;
+                let ov_hi = ov[ov.len() - 1].0;
+                for pos in positions {
+                    if pos >= ov_lo && pos <= ov_hi {
+                        if let Ok(i) = ov.binary_search_by_key(&pos, |&(p, _)| p) {
+                            if ov[i].1 != turn {
+                                dirty.push((pos, turn));
+                            }
+                            continue;
+                        }
+                    }
+                    if self.stamps.get(&pos).is_some_and(|&last| last != turn) {
+                        dirty.push((pos, turn));
+                    }
+                }
+            } else {
+                for pos in positions {
+                    if self.stamps.get(&pos).is_some_and(|&last| last != turn) {
+                        dirty.push((pos, turn));
+                    }
                 }
             }
-            if dirty.is_empty() {
-                return;
+            if !dirty.is_empty() {
+                if self.stamp_overrides.as_deref().map_or(0, Vec::len) + dirty.len()
+                    <= MAX_TILE_STAMP_OVERRIDES
+                {
+                    if !dirty.windows(2).all(|w| w[0].0 < w[1].0) {
+                        dirty.sort_unstable_by_key_shared(|&(p, _)| p);
+                        dirty.dedup_by_key(|&mut (p, _)| p);
+                    }
+                    self.apply_sorted_stamp_updates(&dirty);
+                } else {
+                    self.materialize_stamp_overrides();
+                    let stamps = std::sync::Arc::make_mut(&mut self.stamps);
+                    for &(pos, t) in &dirty {
+                        stamps.insert(pos, t);
+                    }
+                }
             }
-            if self.stamp_overrides.as_deref().map_or(0, Vec::len) + dirty.len()
-                <= MAX_TILE_STAMP_OVERRIDES
-            {
-                dirty.sort_unstable_by_key_shared(|&(p, _)| p);
-                dirty.dedup_by_key(|&mut (p, _)| p);
-                self.apply_sorted_stamp_updates(&dirty);
-                return;
-            }
-            self.materialize_stamp_overrides();
-            let stamps = std::sync::Arc::make_mut(&mut self.stamps);
-            for (pos, t) in dirty {
-                stamps.insert(pos, t);
-            }
+            dirty.clear();
+            MARK_SEEN_DIRTY.with(|cell| *cell.borrow_mut() = dirty);
             return;
         }
         self.materialize_stamp_overrides();
@@ -703,29 +797,57 @@ impl TileMemory {
         if std::sync::Arc::strong_count(&self.tiles) > 1
             && existing_ov_len + tiles.len() <= MAX_TILE_MEMORY_OVERRIDES
         {
-            let track_positions = tiles.len() <= TILE_MEMORY_WRITE_LOG / 2;
-            let mut written_positions: Vec<Pos> = if track_positions {
-                tiles.iter().map(|&(p, _)| p).collect()
-            } else {
-                Vec::new()
-            };
-            // Sort stably so any duplicate position keeps its last entry
-            // (matching `BTreeMap::insert`).
-            tiles.sort_by_key_shared(|&(p, _)| p);
-            let mut deduped: Vec<(Pos, RememberedTile)> = Vec::with_capacity(tiles.len());
-            for entry in tiles {
-                if let Some(last) = deduped.last_mut() {
-                    if last.0 == entry.0 {
-                        *last = entry;
-                        continue;
-                    }
-                }
-                deduped.push(entry);
+            type RememberScratch = (Vec<Pos>, Vec<(Pos, u32)>);
+            thread_local! {
+                static REMEMBER_SCRATCH: std::cell::RefCell<RememberScratch> =
+                    const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
             }
+            let (mut written_positions, mut stamp_updates) = REMEMBER_SCRATCH.with(|cell| {
+                let (mut wp, mut su) = std::mem::take(&mut *cell.borrow_mut());
+                wp.clear();
+                su.clear();
+                (wp, su)
+            });
+            let track_positions = tiles.len() <= TILE_MEMORY_WRITE_LOG / 2;
+            if track_positions {
+                written_positions.extend(tiles.iter().map(|&(p, _)| p));
+            }
+            // Fast-path already-strictly-sorted unique batches (the common case
+            // from `refresh_visibility_snapshot_inner`) without sorting or
+            // copying every 176-byte `RememberedTile`.
+            let deduped = if tiles.windows(2).all(|w| w[0].0 < w[1].0) {
+                tiles
+            } else {
+                // Sort stably so any duplicate position keeps its last entry
+                // (matching `BTreeMap::insert`).
+                tiles.sort_by_key_shared(|&(p, _)| p);
+                let mut out: Vec<(Pos, RememberedTile)> = Vec::with_capacity(tiles.len());
+                for entry in tiles {
+                    if let Some(last) = out.last_mut() {
+                        if last.0 == entry.0 {
+                            *last = entry;
+                            continue;
+                        }
+                    }
+                    out.push(entry);
+                }
+                out
+            };
             let mut res_changes: Vec<(Pos, Option<Name>)> = Vec::new();
-            let mut stamp_updates: Vec<(Pos, u32)> = Vec::with_capacity(deduped.len());
+            stamp_updates.reserve(deduped.len());
+            let mut added_new_no_prev = 0usize;
+            let has_prev_overrides = self.overrides.is_some();
             for &(pos, tile) in &deduped {
-                let old_res = self.get(&pos).and_then(|prev| prev.tile.resource);
+                let prev_entry = if has_prev_overrides {
+                    self.get(&pos)
+                } else {
+                    let hit = self.tiles.get(&pos);
+                    if hit.is_none() {
+                        added_new_no_prev += 1;
+                    }
+                    hit
+                };
+                let old_res = prev_entry.and_then(|prev| prev.tile.resource);
                 let new_res = tile.tile.resource;
                 if old_res != new_res {
                     res_changes.push((pos, new_res));
@@ -766,14 +888,8 @@ impl TileMemory {
                 self.overrides = Some(std::sync::Arc::new(merged));
                 self.overrides_new_count += added_new;
             } else {
-                let mut added_new = 0usize;
-                for &(pos, _) in &deduped {
-                    if !self.tiles.contains_key(&pos) {
-                        added_new += 1;
-                    }
-                }
                 self.overrides = Some(std::sync::Arc::new(deduped));
-                self.overrides_new_count = added_new;
+                self.overrides_new_count = added_new_no_prev;
             }
             if !res_changes.is_empty() {
                 let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
@@ -795,10 +911,12 @@ impl TileMemory {
             self.apply_sorted_stamp_updates(&stamp_updates);
             if track_positions {
                 self.record_content_write_batch(&written_positions);
-                written_positions.clear();
             } else {
                 self.record_content_write(None);
             }
+            written_positions.clear();
+            stamp_updates.clear();
+            REMEMBER_SCRATCH.with(|cell| *cell.borrow_mut() = (written_positions, stamp_updates));
             return;
         }
         self.materialize_overrides();
@@ -993,6 +1111,21 @@ impl Tile {
 /// `tiles` is kept sorted by `Pos` so iteration matches the ordering the map
 /// has always had — saves, observations, and per-seed determinism all depend
 /// on it — while `slot` indexes that vector by offset coordinates.
+/// Tile buffer and per-64-tile chunk version vector co-located behind one
+/// `Arc` so cloning/dropping a [`TileGrid`] performs no extra refcount atomic
+/// and copy-on-write unshares both in a single check.
+#[derive(Clone, Default)]
+struct TileData {
+    tiles: Vec<Tile>,
+    /// Per-64-tile chunk version stamped with `state_id` whenever any tile in
+    /// that chunk is opened for writing (or all chunks on a bulk write).
+    /// Equal nonzero chunk versions across two grids sharing `slot` prove all
+    /// 64 tiles in that chunk are identical even after `WRITE_LOG` drains.
+    chunk_ver: Vec<u64>,
+}
+
+/// A flat tile storage kept sorted by `Pos` for deterministic iteration while
+/// indexing by offset coordinates.
 #[derive(Clone, Default)]
 pub struct TileGrid {
     width: i32,
@@ -1004,7 +1137,7 @@ pub struct TileGrid {
     /// Shared until written to. A game cloned to look ahead usually never
     /// touches the map at all — units move, tiles do not — so the hexes are
     /// copied only when something actually changes one.
-    tiles: std::sync::Arc<Vec<Tile>>,
+    tiles: std::sync::Arc<TileData>,
     /// `row * width + col` -> index into `tiles`, or `u32::MAX` when a save
     /// omitted that hex.
     ///
@@ -1024,15 +1157,14 @@ pub struct TileGrid {
     /// epochs on the two can name different maps, and equal chains cannot
     /// unless the two wrote the same tiles in the same order.
     write_chain: u64,
-    /// Process-unique state identifier that additionally mixes a fresh nonce
-    /// whenever a shared `TileGrid` forks on write. Unlike `write_chain`, two
-    /// clones that write the same tiles with different values never share a
-    /// `state_id`, so `differing_positions` can safely use the write log only
-    /// along a single unbranched lineage.
+    /// Process-unique monotonic state identifier advanced on every write.
+    /// Two grids share a nonzero `state_id` only if neither has been written
+    /// since they shared the exact same tile vector.
     state_id: u64,
-    /// Pending fork nonce saved when `indexed_edits` unshares `writes` before
-    /// any tile is opened, consumed on the next actual write.
-    pending_fork: u64,
+    /// `state_id` immediately before `writes[0]` (or equal to `state_id` when
+    /// `writes` is empty), updated whenever `writes` drains old entries so
+    /// ancestry checks and common-ancestor diffs remain exact at the log head.
+    base_state_id: u64,
     /// The most recent writes, each with `(write_chain, state_id, pos)` just
     /// after it, and `None` for a route that opened the whole map. See
     /// [`TileGrid::writes_since`]. Shared until written, like `tiles`.
@@ -1063,7 +1195,19 @@ impl TileGridWeak {
             && self.state_id == grid.state_id
             && self.epoch == grid.epoch
             && self.write_chain == grid.write_chain
-            && self.tiles_len == grid.tiles.len()
+            && self.tiles_len == grid.tiles.tiles.len()
+            && self.width == grid.width
+            && self.height == grid.height
+    }
+
+    #[inline]
+    pub(crate) fn state_id(&self) -> u64 {
+        self.state_id
+    }
+
+    #[inline]
+    pub(crate) fn same_shape(&self, grid: &TileGrid) -> bool {
+        self.tiles_len == grid.tiles.tiles.len()
             && self.width == grid.width
             && self.height == grid.height
     }
@@ -1080,7 +1224,64 @@ const EMPTY_SLOT: u32 = u32::MAX;
 /// How many writes [`TileGrid::writes_since`] can look back over. A reader
 /// that has fallen further behind is told nothing is known, which is what
 /// every reader of the bare epoch is told about any write at all.
-const WRITE_LOG: usize = 256;
+const WRITE_LOG: usize = 1024;
+const TILE_DIFF_CACHE_SLOTS: usize = 16;
+
+struct TileDiffCacheEntry {
+    a_sid: u64,
+    b_sid: u64,
+    diff: Option<Vec<Pos>>,
+}
+
+struct TileDiffCache {
+    entries: Vec<TileDiffCacheEntry>,
+    next_evict: usize,
+}
+
+impl TileDiffCache {
+    const fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            next_evict: 0,
+        }
+    }
+
+    fn get(&self, a_sid: u64, b_sid: u64) -> Option<Option<Vec<Pos>>> {
+        for e in &self.entries {
+            if e.a_sid == a_sid && e.b_sid == b_sid {
+                return Some(e.diff.clone());
+            }
+        }
+        None
+    }
+
+    fn put(&mut self, a_sid: u64, b_sid: u64, diff: Option<Vec<Pos>>) {
+        for e in &mut self.entries {
+            if e.a_sid == a_sid && e.b_sid == b_sid {
+                e.diff = diff;
+                return;
+            }
+        }
+        let entry = TileDiffCacheEntry { a_sid, b_sid, diff };
+        if self.entries.len() < TILE_DIFF_CACHE_SLOTS {
+            self.entries.push(entry);
+        } else {
+            self.entries[self.next_evict] = entry;
+            self.next_evict = (self.next_evict + 1) % TILE_DIFF_CACHE_SLOTS;
+        }
+    }
+}
+
+thread_local! {
+    static TILE_DIFF_CACHE: std::cell::RefCell<TileDiffCache> =
+        const { std::cell::RefCell::new(TileDiffCache::new()) };
+}
+
+#[inline]
+fn world_diff_audit_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_WORLD_DIFF_AUDIT").is_some())
+}
 
 /// Tile-vector indices for one tile's in-map neighbors. The position form is
 /// retained separately for public callers; movement floods already need these
@@ -1111,7 +1312,8 @@ pub(crate) struct IndexedTileEdits<'a> {
     epoch: &'a mut u64,
     chain: &'a mut u64,
     state_id: &'a mut u64,
-    pending_fork: &'a mut u64,
+    base_state_id: &'a mut u64,
+    chunk_ver: &'a mut [u64],
     log: &'a mut Vec<(u64, u64, Option<Pos>)>,
 }
 
@@ -1123,15 +1325,17 @@ impl IndexedTileEdits<'_> {
     #[inline]
     pub(crate) fn open(&mut self, index: usize) -> &mut Tile {
         let tile = &mut self.tiles[index];
-        let fork = std::mem::take(self.pending_fork);
         TileGrid::record_write(
             self.epoch,
             self.chain,
             self.state_id,
+            self.base_state_id,
             self.log,
-            fork,
             Some(tile.pos),
         );
+        if let Some(ver) = self.chunk_ver.get_mut(index >> 6) {
+            *ver = *self.state_id;
+        }
         tile
     }
 }
@@ -1148,20 +1352,30 @@ impl TileGrid {
     }
 
     fn from_tiles(width: i32, height: i32, tiles: Vec<Tile>) -> TileGrid {
+        let init_state = next_tile_state_nonce();
         let mut grid = TileGrid {
             width,
             height,
             epoch: 0,
-            tiles: std::sync::Arc::new(Vec::new()),
+            tiles: std::sync::Arc::new(TileData::default()),
             slot: std::sync::Arc::new(Vec::new()),
             complete: false,
             write_chain: 0,
-            state_id: next_tile_state_nonce(),
-            pending_fork: 0,
+            state_id: init_state,
+            base_state_id: init_state,
             writes: std::sync::Arc::new(Vec::new()),
         };
         grid.rebuild(tiles);
         grid
+    }
+
+    #[inline]
+    fn make_tiles_mut_bulk(&mut self) -> &mut Vec<Tile> {
+        let data = std::sync::Arc::make_mut(&mut self.tiles);
+        let chunks = data.tiles.len().div_ceil(64);
+        data.chunk_ver.resize(chunks, self.state_id);
+        data.chunk_ver.fill(self.state_id);
+        &mut data.tiles
     }
 
     fn rebuild(&mut self, mut tiles: Vec<Tile>) {
@@ -1176,13 +1390,15 @@ impl TileGrid {
             }
         }
         self.complete = !slot.is_empty() && !slot.contains(&EMPTY_SLOT);
+        let chunks = tiles.len().div_ceil(64);
+        let chunk_ver = vec![self.state_id; chunks];
         self.slot = std::sync::Arc::new(slot);
-        self.tiles = std::sync::Arc::new(tiles);
+        self.tiles = std::sync::Arc::new(TileData { tiles, chunk_ver });
     }
 
     #[inline]
     pub(crate) fn is_complete_dense(&self) -> bool {
-        self.complete && self.tiles.len() == self.slot.len()
+        self.complete && self.tiles.tiles.len() == self.slot.len()
     }
 
     #[inline]
@@ -1219,14 +1435,19 @@ impl TileGrid {
 
     #[inline]
     pub fn get(&self, pos: &Pos) -> Option<&Tile> {
-        self.index_of(*pos).map(|index| &self.tiles[index])
+        self.index_of(*pos).map(|index| &self.tiles.tiles[index])
     }
 
     #[inline]
     pub fn get_mut(&mut self, pos: &Pos) -> Option<&mut Tile> {
         self.note_write(Some(*pos));
         let index = self.index_of(*pos)?;
-        Some(&mut std::sync::Arc::make_mut(&mut self.tiles)[index])
+        let data = std::sync::Arc::make_mut(&mut self.tiles);
+        let chunk = index >> 6;
+        if chunk < data.chunk_ver.len() {
+            data.chunk_ver[chunk] = self.state_id;
+        }
+        Some(&mut data.tiles[index])
     }
 
     /// How many times this map has been opened for writing. Only compare on
@@ -1238,18 +1459,12 @@ impl TileGrid {
 
     #[inline]
     fn note_write(&mut self, at: Option<Pos>) {
-        let pending = std::mem::take(&mut self.pending_fork);
-        let fork = if std::sync::Arc::strong_count(&self.writes) > 1 {
-            next_tile_state_nonce()
-        } else {
-            pending
-        };
         Self::record_write(
             &mut self.epoch,
             &mut self.write_chain,
             &mut self.state_id,
+            &mut self.base_state_id,
             std::sync::Arc::make_mut(&mut self.writes),
-            fork,
             at,
         );
     }
@@ -1261,8 +1476,8 @@ impl TileGrid {
         epoch: &mut u64,
         write_chain: &mut u64,
         state_id: &mut u64,
+        base_state_id: &mut u64,
         log: &mut Vec<(u64, u64, Option<Pos>)>,
-        fork: u64,
         at: Option<Pos>,
     ) {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -1272,12 +1487,26 @@ impl TileGrid {
         });
         let mut chain = (*write_chain ^ *epoch).wrapping_mul(SEED);
         chain = (chain ^ tile).wrapping_mul(SEED);
+        *state_id = next_tile_state_nonce();
+        // ★ A WHOLE-MAP WRITE IS A HISTORY OF ITS OWN. The chain names the
+        // tiles written, never what was written to them, so two clones of one
+        // board that each rewrote the whole map (a decision view rebuilt from
+        // an unchanged board, with more of it explored the second time) came
+        // to the same chain over different tiles. A reader holding the first
+        // view's chain was told nothing had been written on the second: an
+        // enemy's envelope kept from before two coast tiles were explored
+        // still walked a Spearman across them (`CIVVIS_DANGER_FIELD_AUDIT`,
+        // 8-player Deity small continents, turn 126). The nonce makes every
+        // whole-map write a new history. On its own grid nothing changes: a
+        // whole-map write already cannot be told (`writes_since` is `None`).
+        if at.is_none() {
+            chain = (chain ^ *state_id).wrapping_mul(SEED);
+        }
         *write_chain = chain ^ (chain >> 29);
-        let mut sid = (*state_id ^ *epoch ^ fork).wrapping_mul(SEED);
-        sid = (sid ^ tile).wrapping_mul(SEED);
-        *state_id = (sid ^ (sid >> 29)).max(1);
         if log.len() >= WRITE_LOG {
-            log.drain(..WRITE_LOG / 2);
+            let drain = WRITE_LOG / 2;
+            *base_state_id = log[drain - 1].1;
+            log.drain(..drain);
         }
         log.push((*write_chain, *state_id, at));
     }
@@ -1311,6 +1540,25 @@ impl TileGrid {
             .collect()
     }
 
+    /// Single-tile write entries since `chain` when every write in that suffix
+    /// named a specific `Pos` (no bulk write), avoiding a `Vec<Pos>` allocation
+    /// on hot visibility reconciliation paths.
+    #[inline]
+    pub(crate) fn single_writes_since_chain(&self, chain: u64) -> Option<WriteLogSlice<'_>> {
+        if chain == self.write_chain {
+            return Some(&[]);
+        }
+        let at = self
+            .writes
+            .iter()
+            .rposition(|&(seen, _, _)| seen == chain)?;
+        let slice = &self.writes[at + 1..];
+        slice
+            .iter()
+            .all(|&(_, _, tile)| tile.is_some())
+            .then_some(slice)
+    }
+
     /// An in-process cache key for the tile state, including writes on
     /// different branches at the same positions. Never persist this nonce
     /// or include it in a game decision.
@@ -1319,22 +1567,97 @@ impl TileGrid {
         self.state_id
     }
 
-    /// Like `writes_since`, but require this exact state in the ancestry.
-    pub(crate) fn writes_since_state(&self, state_id: u64) -> Option<Vec<Pos>> {
+    /// Single-tile write entries since `state_id` when every write in that
+    /// suffix named a specific `Pos` (no bulk write), avoiding a `Vec<Pos>`
+    /// allocation on hot cache reconciliation paths.
+    #[inline]
+    pub(crate) fn single_writes_since_state(&self, state_id: u64) -> Option<WriteLogSlice<'_>> {
         if state_id == 0 || self.state_id == 0 {
             return None;
         }
         if state_id == self.state_id {
-            return Some(Vec::new());
+            return Some(&[]);
         }
-        let at = self
+        let slice = if let Some(at) = self
             .writes
             .iter()
-            .rposition(|&(_, seen, _)| seen == state_id)?;
-        self.writes[at + 1..]
+            .rposition(|&(_, seen, _)| seen == state_id)
+        {
+            &self.writes[at + 1..]
+        } else if self.base_state_id == state_id {
+            self.writes.as_slice()
+        } else {
+            return None;
+        };
+        slice
             .iter()
-            .map(|&(_, _, tile)| tile)
-            .collect()
+            .all(|&(_, _, tile)| tile.is_some())
+            .then_some(slice)
+    }
+
+    /// Epoch of the earliest state in `self`'s write log from which every
+    /// subsequent entry is a single-tile write (`Some(pos)`), so the suffix
+    /// after any state at or above this epoch names every possibly-mutated tile.
+    #[inline]
+    fn min_single_tile_ancestor_epoch(&self) -> Option<u64> {
+        if self.state_id == 0 {
+            return None;
+        }
+        let len = self.writes.len();
+        if len as u64 > self.epoch {
+            return None;
+        }
+        let base_epoch = self.epoch - len as u64;
+        if let Some(last_whole) = self.writes.iter().rposition(|&(_, _, pos)| pos.is_none()) {
+            Some(base_epoch + (last_whole + 1) as u64)
+        } else {
+            Some(base_epoch)
+        }
+    }
+
+    /// The `state_id` at `target_epoch` within `[epoch - writes.len(), epoch]`.
+    #[inline]
+    fn state_id_at_epoch(&self, target_epoch: u64) -> u64 {
+        let len = self.writes.len();
+        let base_epoch = self.epoch - len as u64;
+        if target_epoch == base_epoch {
+            self.base_state_id
+        } else {
+            self.writes[(target_epoch - base_epoch - 1) as usize].1
+        }
+    }
+
+    /// Find the latest common ancestor in `self` and `other`'s write logs where
+    /// all subsequent writes on both branches are single-tile writes, returning
+    /// the write slices `(self_after, other_after)` in `O(delta)` time via
+    /// epoch alignment.
+    fn common_ancestor_write_slices<'a>(
+        &'a self,
+        other: &'a TileGrid,
+    ) -> Option<(WriteLogSlice<'a>, WriteLogSlice<'a>)> {
+        let min_self = self.min_single_tile_ancestor_epoch()?;
+        let min_other = other.min_single_tile_ancestor_epoch()?;
+        let lo = min_self.max(min_other);
+        let hi = self.epoch.min(other.epoch);
+        if lo > hi {
+            return None;
+        }
+        let self_base = self.epoch - self.writes.len() as u64;
+        let other_base = other.epoch - other.writes.len() as u64;
+        let mut e = hi;
+        loop {
+            let sid_self = self.state_id_at_epoch(e);
+            if sid_self != 0 && sid_self == other.state_id_at_epoch(e) {
+                let self_after = (e - self_base) as usize;
+                let other_after = (e - other_base) as usize;
+                return Some((&self.writes[self_after..], &other.writes[other_after..]));
+            }
+            if e == lo {
+                break;
+            }
+            e -= 1;
+        }
+        None
     }
 
     #[inline]
@@ -1343,7 +1666,7 @@ impl TileGrid {
     }
 
     pub fn len(&self) -> usize {
-        self.tiles.len()
+        self.tiles.tiles.len()
     }
 
     /// `positions` in ascending order without repeats: what `sort_unstable`
@@ -1360,7 +1683,7 @@ impl TileGrid {
         if positions.len() < BITS_FROM {
             return fallback(positions);
         }
-        let mut bits = vec![0u64; self.tiles.len().div_ceil(64)];
+        let mut bits = vec![0u64; self.tiles.tiles.len().div_ceil(64)];
         for pos in positions.iter() {
             let Some(index) = self.index_of(*pos) else {
                 return fallback(positions);
@@ -1372,21 +1695,21 @@ impl TileGrid {
             while word != 0 {
                 let bit = word.trailing_zeros() as usize;
                 word &= word - 1;
-                positions.push(self.tiles[word_index * 64 + bit].pos);
+                positions.push(self.tiles.tiles[word_index * 64 + bit].pos);
             }
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tiles.is_empty()
+        self.tiles.tiles.is_empty()
     }
 
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &Pos> + ExactSizeIterator + '_ {
-        self.tiles.iter().map(|tile| &tile.pos)
+        self.tiles.tiles.iter().map(|tile| &tile.pos)
     }
 
     pub fn values(&self) -> std::slice::Iter<'_, Tile> {
-        self.tiles.iter()
+        self.tiles.tiles.iter()
     }
 
     /// Whether this grid and `other` still share one tile allocation, which
@@ -1406,10 +1729,23 @@ impl TileGrid {
             state_id: self.state_id,
             epoch: self.epoch,
             write_chain: self.write_chain,
-            tiles_len: self.tiles.len(),
+            tiles_len: self.tiles.tiles.len(),
             width: self.width,
             height: self.height,
         }
+    }
+
+    fn differing_positions_brute(&self, other: &TileGrid) -> Option<Vec<Pos>> {
+        let mut changed = Vec::new();
+        for (tile, before) in self.tiles.tiles.iter().zip(other.tiles.tiles.iter()) {
+            if tile.pos != before.pos {
+                return None;
+            }
+            if !tile.same_contents(before) {
+                changed.push(tile.pos);
+            }
+        }
+        Some(changed)
     }
 
     /// Every position whose tile differs between this grid and `other`, in
@@ -1424,86 +1760,150 @@ impl TileGrid {
         }
         if self.width != other.width
             || self.height != other.height
-            || self.tiles.len() != other.tiles.len()
+            || self.tiles.tiles.len() != other.tiles.tiles.len()
         {
             return None;
         }
-        if std::sync::Arc::ptr_eq(&self.slot, &other.slot) {
-            if let Some(written) = self
-                .writes_since_state(other.state_id)
-                .or_else(|| other.writes_since_state(self.state_id))
-            {
-                if written.is_empty() {
-                    return Some(Vec::new());
+        if self.state_id != 0 && self.state_id == other.state_id {
+            return Some(Vec::new());
+        }
+        let shared_slot = std::sync::Arc::ptr_eq(&self.slot, &other.slot);
+        let cache_key = if shared_slot && self.state_id != 0 && other.state_id != 0 {
+            Some(if self.state_id <= other.state_id {
+                (self.state_id, other.state_id)
+            } else {
+                (other.state_id, self.state_id)
+            })
+        } else {
+            None
+        };
+        if let Some((a_sid, b_sid)) = cache_key {
+            if let Ok(Some(cached)) = TILE_DIFF_CACHE.try_with(|c| c.borrow().get(a_sid, b_sid)) {
+                if world_diff_audit_enabled() {
+                    let expected = self.differing_positions_brute(other);
+                    assert_eq!(cached, expected, "TileGrid diff cache mismatch");
                 }
-                let mut indices: Vec<usize> = written
-                    .into_iter()
-                    .filter_map(|pos| self.index_of(pos))
-                    .collect();
-                indices.sort_unstable();
-                indices.dedup();
-                let mut changed = Vec::with_capacity(indices.len());
-                for idx in indices {
-                    let tile = &self.tiles[idx];
-                    let before = &other.tiles[idx];
-                    if tile.pos != before.pos {
-                        return None;
-                    }
-                    if !tile.same_contents(before) {
-                        changed.push(tile.pos);
-                    }
-                }
-                return Some(changed);
+                return cached;
             }
         }
-        let mut changed = Vec::new();
-        for (tile, before) in self.tiles.iter().zip(other.tiles.iter()) {
-            if tile.pos != before.pos {
-                return None;
+        let result = if shared_slot {
+            if let Some((self_after, other_after)) = self.common_ancestor_write_slices(other) {
+                let total = self_after.len() + other_after.len();
+                if total == 0 {
+                    Some(Vec::new())
+                } else {
+                    let mut indices = Vec::with_capacity(total);
+                    for &(_, _, pos) in self_after.iter().chain(other_after.iter()) {
+                        if let Some(pos) = pos {
+                            if let Some(idx) = self.index_of(pos) {
+                                indices.push(idx);
+                            }
+                        }
+                    }
+                    if indices.len() > 1 {
+                        indices.sort_unstable();
+                        indices.dedup();
+                    }
+                    let mut changed = Vec::with_capacity(indices.len());
+                    let mut ok = true;
+                    for idx in indices {
+                        let tile = &self.tiles.tiles[idx];
+                        let before = &other.tiles.tiles[idx];
+                        if tile.pos != before.pos {
+                            ok = false;
+                            break;
+                        }
+                        if !tile.same_contents(before) {
+                            changed.push(tile.pos);
+                        }
+                    }
+                    ok.then_some(changed)
+                }
+            } else {
+                let a_tiles = self.tiles.tiles.as_slice();
+                let b_tiles = other.tiles.tiles.as_slice();
+                let a_cv = self.tiles.chunk_ver.as_slice();
+                let b_cv = other.tiles.chunk_ver.as_slice();
+                let n = a_tiles.len();
+                let chunks = n.div_ceil(64);
+                if a_cv.len() == chunks && b_cv.len() == chunks {
+                    let mut changed = Vec::new();
+                    let mut ok = true;
+                    for c in 0..chunks {
+                        let av = a_cv[c];
+                        if av != 0 && av == b_cv[c] {
+                            continue;
+                        }
+                        let start = c * 64;
+                        let end = (start + 64).min(n);
+                        for (tile, before) in a_tiles[start..end].iter().zip(&b_tiles[start..end]) {
+                            if tile.pos != before.pos {
+                                ok = false;
+                                break;
+                            }
+                            if !tile.same_contents(before) {
+                                changed.push(tile.pos);
+                            }
+                        }
+                        if !ok {
+                            break;
+                        }
+                    }
+                    ok.then_some(changed)
+                } else {
+                    self.differing_positions_brute(other)
+                }
             }
-            if !tile.same_contents(before) {
-                changed.push(tile.pos);
+        } else {
+            self.differing_positions_brute(other)
+        };
+        if world_diff_audit_enabled() {
+            let expected = self.differing_positions_brute(other);
+            assert_eq!(result, expected, "TileGrid differing_positions mismatch");
+        }
+        if let Some((a_sid, b_sid)) = cache_key {
+            if result.as_ref().is_none_or(|v| v.len() <= 256) {
+                let _ =
+                    TILE_DIFF_CACHE.try_with(|c| c.borrow_mut().put(a_sid, b_sid, result.clone()));
             }
         }
-        Some(changed)
+        result
     }
 
     pub fn values_mut(&mut self) -> std::slice::IterMut<'_, Tile> {
         self.note_write(None);
-        std::sync::Arc::make_mut(&mut self.tiles).iter_mut()
+        self.make_tiles_mut_bulk().iter_mut()
     }
 
     /// Replace every tile in the grid with a freshly built vector in identical
-    /// `Pos` order without first cloning the previously shared `Arc<Vec<Tile>>`
+    /// `Pos` order without first cloning the previously shared `Arc<TileData>`
     /// or its write-history ring buffer.
     pub(crate) fn replace_tiles_in_order(&mut self, tiles: Vec<Tile>) {
-        debug_assert_eq!(tiles.len(), self.tiles.len());
-        let fork = if std::sync::Arc::strong_count(&self.writes) > 1 {
-            next_tile_state_nonce()
-        } else {
-            std::mem::take(&mut self.pending_fork)
-        };
+        debug_assert_eq!(tiles.len(), self.tiles.tiles.len());
         let mut log = Vec::with_capacity(1);
+        self.base_state_id = self.state_id;
         Self::record_write(
             &mut self.epoch,
             &mut self.write_chain,
             &mut self.state_id,
+            &mut self.base_state_id,
             &mut log,
-            fork,
             None,
         );
+        let chunks = tiles.len().div_ceil(64);
+        let chunk_ver = vec![self.state_id; chunks];
         self.writes = std::sync::Arc::new(log);
-        self.tiles = std::sync::Arc::new(tiles);
+        self.tiles = std::sync::Arc::new(TileData { tiles, chunk_ver });
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&Pos, &Tile)> + '_ {
-        self.tiles.iter().map(|tile| (&tile.pos, tile))
+        self.tiles.tiles.iter().map(|tile| (&tile.pos, tile))
     }
 
     pub fn into_values(self) -> std::vec::IntoIter<Tile> {
         match std::sync::Arc::try_unwrap(self.tiles) {
-            Ok(tiles) => tiles.into_iter(),
-            Err(shared) => shared.as_slice().to_vec().into_iter(),
+            Ok(data) => data.tiles.into_iter(),
+            Err(shared) => shared.tiles.as_slice().to_vec().into_iter(),
         }
     }
 }
@@ -1744,7 +2144,7 @@ impl<'a> IntoIterator for &'a TileGrid {
     type IntoIter = std::iter::Map<std::slice::Iter<'a, Tile>, fn(&'a Tile) -> (&'a Pos, &'a Tile)>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.tiles.iter().map(|tile| (&tile.pos, tile))
+        self.tiles.tiles.iter().map(|tile| (&tile.pos, tile))
     }
 }
 
@@ -1758,7 +2158,7 @@ impl<'a> IntoIterator for &'a mut TileGrid {
 
     fn into_iter(self) -> Self::IntoIter {
         self.note_write(None);
-        std::sync::Arc::make_mut(&mut self.tiles)
+        self.make_tiles_mut_bulk()
             .iter_mut()
             .map(|tile| (tile.pos, tile))
     }
@@ -1775,7 +2175,11 @@ impl std::ops::Index<&Pos> for TileGrid {
 
 impl PartialEq for TileGrid {
     fn eq(&self, other: &Self) -> bool {
-        self.width == other.width && self.height == other.height && self.tiles == other.tiles
+        self.width == other.width
+            && self.height == other.height
+            && (std::sync::Arc::ptr_eq(&self.tiles, &other.tiles)
+                || (self.state_id != 0 && self.state_id == other.state_id)
+                || self.tiles.tiles == other.tiles.tiles)
     }
 }
 
@@ -1808,16 +2212,21 @@ pub enum Topology {
     /// who is adjacent, how far apart, which way is that — this shape answers
     /// by stopping at the wall.
     Rectangle,
-    /// A Möbius strip: a sheet walled north and south whose east edge is its
-    /// own west edge, turned over.
+    /// A Möbius strip with ground on both its faces.
     ///
-    /// Walking off the east side arrives at the west side upside down: the
-    /// north-east corner meets the south-west one. The seam is not a
-    /// cylinder's, so every helper that asks whether the world wraps east to
-    /// west is told no, and the seam is the one [`WorldMap::fold`] closes
-    /// ([`hex::mobius_canon`]). The sheet has an odd number of rows, which is
-    /// what lets its mirror image be the same hex grid.
+    /// A band with a half twist in it has two faces over every spot, and they
+    /// are one face: go once round and you are on the back of the band behind
+    /// where you began, go twice and you are home. So the ground is a sheet
+    /// two laps long, walled north and south at the band's edge, whose east
+    /// edge is its west edge, the same way up: a cylinder. Every question
+    /// about steps, distance and sight is a cylinder's
+    /// ([`Self::wraps_east_west`]), and the name says how the world is drawn:
+    /// column `c` has column `c + width / 2` behind it, upside down, and
+    /// nothing crosses from one to the other but the way round. The sheet has
+    /// an odd number of rows, which puts each tile exactly behind another.
     Mobius,
+    /// Disjoint disks with numbered, reciprocal edges on their rims.
+    Portals { zones: u16, radius: u16 },
 }
 
 impl Topology {
@@ -1828,14 +2237,14 @@ impl Topology {
     /// and every wrap-aware helper checks for the sphere first.
     #[inline]
     pub const fn wraps_east_west(self) -> bool {
-        matches!(self, Self::Cylinder)
+        matches!(self, Self::Cylinder | Self::Mobius)
     }
 
     /// The lattice a closed world is laid out on, as its solid and its
     /// frequency. `None` for the two shapes that are a rectangle.
     pub const fn lattice(self) -> Option<(crate::sphere::Solid, i32)> {
         match self {
-            Self::Cylinder | Self::Rectangle | Self::Mobius => None,
+            Self::Cylinder | Self::Rectangle | Self::Mobius | Self::Portals { .. } => None,
             Self::Globe(frequency) => Some((crate::sphere::Solid::Icosahedron, frequency)),
             Self::Solid(solid, frequency) => Some((solid, frequency)),
         }
@@ -1849,6 +2258,7 @@ pub struct WorldMap {
     pub height: i32,
     pub tiles: TileGrid,
     pub topology: Topology,
+    portals: Option<std::sync::Arc<PortalMap>>,
     /// The globe this map is laid out on, when it is one. Geometry is a pure
     /// function of the frequency, so it is shared rather than saved.
     globe: Option<std::sync::Arc<crate::sphere::Sphere>>,
@@ -1916,17 +2326,16 @@ impl WorldMap {
         {
             return None;
         }
-        if std::sync::Arc::strong_count(&grid.writes) > 1 {
-            grid.pending_fork = next_tile_state_nonce();
-        }
+        let data = std::sync::Arc::make_mut(&mut grid.tiles);
         Some((
             &self.adjacency_indices,
             IndexedTileEdits {
-                tiles: std::sync::Arc::make_mut(&mut grid.tiles).as_mut_slice(),
+                tiles: data.tiles.as_mut_slice(),
                 epoch: &mut grid.epoch,
                 chain: &mut grid.write_chain,
                 state_id: &mut grid.state_id,
-                pending_fork: &mut grid.pending_fork,
+                base_state_id: &mut grid.base_state_id,
+                chunk_ver: data.chunk_ver.as_mut_slice(),
                 log: std::sync::Arc::make_mut(&mut grid.writes),
             },
         ))
@@ -1950,7 +2359,7 @@ impl WorldMap {
         grid.note_write(None);
         Some((
             &self.adjacency_indices,
-            std::sync::Arc::make_mut(&mut grid.tiles).as_mut_slice(),
+            grid.make_tiles_mut_bulk().as_mut_slice(),
         ))
     }
 
@@ -1964,10 +2373,10 @@ impl WorldMap {
         WorldMap::from_parts(TileGrid::new(width, height), Topology::Rectangle, None)
     }
 
-    /// A Möbius strip: the same rectangle of tiles, walled north and south,
-    /// whose east edge is its west edge turned over. A strip has an odd
-    /// number of rows (see [`Topology::Mobius`]); an even `height` is built
-    /// one row taller.
+    /// A Möbius strip: `width` columns are both faces of the band, end to end,
+    /// and wrap east to west as [`Self::new`]'s do. A strip has an odd number
+    /// of rows (see [`Topology::Mobius`]); an even `height` is built one row
+    /// taller.
     pub fn mobius(width: i32, height: i32) -> WorldMap {
         WorldMap::from_parts(
             TileGrid::new(width, height + (height + 1) % 2),
@@ -2002,11 +2411,13 @@ impl WorldMap {
         topology: Topology,
         globe: Option<std::sync::Arc<crate::sphere::Sphere>>,
     ) -> WorldMap {
+        let portals = PortalMap::build(&tiles, topology);
         let (adjacency, adjacency_indices) =
-            Self::build_adjacency(&tiles, topology, globe.as_deref());
+            Self::build_adjacency(&tiles, topology, globe.as_deref(), portals.as_deref());
         WorldMap {
             width: tiles.width,
             height: tiles.height,
+            portals,
             adjacency_slot: std::sync::Arc::clone(&tiles.slot),
             adjacency,
             adjacency_indices,
@@ -2021,6 +2432,7 @@ impl WorldMap {
         tiles: &TileGrid,
         topology: Topology,
         globe: Option<&crate::sphere::Sphere>,
+        portals: Option<&PortalMap>,
     ) -> (
         std::sync::Arc<Vec<hex::Neighbors>>,
         std::sync::Arc<Vec<NeighborIndices>>,
@@ -2032,11 +2444,14 @@ impl WorldMap {
                 if let Some(globe) = globe {
                     globe.neighbors(tile.pos)
                 } else {
-                    hex::neighbors(tile.pos)
+                    let mut steps = hex::neighbors(tile.pos);
+                    if let Some((heading, dest)) = portals.and_then(|p| p.link(tile.pos)) {
+                        steps[heading] = dest;
+                    }
+                    steps
                         .into_iter()
                         .filter_map(|neighbor| {
-                            let neighbor =
-                                Self::fold_on(topology, tiles.width, tiles.height, neighbor);
+                            let neighbor = Self::fold_on(topology, tiles.width, neighbor);
                             tiles.contains_key(&neighbor).then_some(neighbor)
                         })
                         .collect()
@@ -2067,9 +2482,7 @@ impl WorldMap {
     ///
     /// A cylinder's two longitudes are one longitude and a globe closes on
     /// itself through its own geometry; a bounded arena has a wall there
-    /// instead. A Möbius strip comes back round upside down, which is not
-    /// where it began, so it answers `false` too and its seam is drawn and
-    /// measured by the code that knows it is a strip. The browser needs
+    /// instead. A Möbius strip comes back round after both its faces. The browser needs
     /// this to know whether the chart it draws may be unrolled at all, so it
     /// is read off the built map rather than off the setup — a loaded save
     /// answers too.
@@ -2089,52 +2502,27 @@ impl WorldMap {
     /// arrives at the other. A bounded rectangle has a wall there instead:
     /// the position stays outside the grid, and the tile lookup that every
     /// caller does next is what turns it into "there is nothing that way".
-    ///
-    /// A Möbius strip closes east to west as a cylinder does, but turned
-    /// over: a step past the east side arrives at the west side, upside down.
     #[inline]
     fn fold(&self, pos: Pos) -> Pos {
-        Self::fold_on(self.topology, self.width, self.height, pos)
+        Self::fold_on(self.topology, self.width, pos)
     }
 
     #[inline]
-    fn fold_on(topology: Topology, width: i32, height: i32, pos: Pos) -> Pos {
-        match topology {
-            Topology::Cylinder => hex::canon(pos, width),
-            Topology::Mobius => hex::mobius_canon(pos, width, height),
-            _ => pos,
+    fn fold_on(topology: Topology, width: i32, pos: Pos) -> Pos {
+        if topology.wraps_east_west() {
+            hex::canon(pos, width)
+        } else {
+            pos
         }
     }
 
-    /// Whether this is a Möbius strip: a sheet whose east edge is its west
-    /// edge, turned over.
-    #[inline]
-    pub fn turns_over(&self) -> bool {
-        self.topology == Topology::Mobius
-    }
-
     /// A position on the unrolled world read back onto the map: across the
-    /// seam of a cylinder or of a Möbius strip, and left alone anywhere else.
+    /// seam of a world that wraps, and left alone anywhere else.
     /// For whoever draws a straight line in plain hex arithmetic and needs to
     /// know which tiles it crossed.
     #[inline]
     pub(crate) fn folded(&self, pos: Pos) -> Pos {
         self.fold(pos)
-    }
-
-    /// On a Möbius strip, the copy of `to` nearest `from` on the unrolled
-    /// strip and its distance, so a straight line to it is the short way
-    /// round. `to` itself wins a tie.
-    pub(crate) fn mobius_toward(&self, from: Pos, to: Pos) -> (Pos, i32) {
-        let [west, east] = hex::mobius_images(to, self.width, self.height);
-        let mut best = (to, hex::distance(from, to));
-        for copy in [west, east] {
-            let distance = hex::distance(from, copy);
-            if distance < best.1 {
-                best = (copy, distance);
-            }
-        }
-        best
     }
 
     /// The tiles that share an edge with this one, and are on the map.
@@ -2147,8 +2535,19 @@ impl WorldMap {
                 return self.adjacency[index];
             }
         }
+        self.neighbors_slow(pos)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn neighbors_slow(&self, pos: Pos) -> hex::Neighbors {
         if let Some(sphere) = self.sphere() {
             return sphere.neighbors(pos);
+        }
+        if self.portals.is_some() {
+            return (0..6)
+                .filter_map(|heading| self.step(pos, heading))
+                .collect();
         }
         let mut out = hex::Neighbors::new();
         for neighbor in hex::neighbors(pos) {
@@ -2173,6 +2572,17 @@ impl WorldMap {
             }
         }
         self.neighbor_indices_slow(index)
+    }
+
+    /// Direct slice of cached in-map neighbor tables when the adjacency table
+    /// matches the current topology and tile slot layout, letting hot loops
+    /// hoist the validity check once and borrow `&adj[index]` without copying.
+    #[inline]
+    pub(crate) fn cached_neighbor_indices(&self) -> Option<&[NeighborIndices]> {
+        (self.adjacency_topology == self.topology
+            && std::sync::Arc::ptr_eq(&self.adjacency_slot, &self.tiles.slot)
+            && self.adjacency_indices.len() == self.tiles.len())
+        .then_some(self.adjacency_indices.as_slice())
     }
 
     #[cold]
@@ -2200,7 +2610,11 @@ impl WorldMap {
         if self.sphere().is_some() {
             return self.neighbors(pos);
         }
-        hex::neighbors(pos)
+        let mut steps = hex::neighbors(pos);
+        if let Some((heading, dest)) = self.portals.as_ref().and_then(|p| p.link(pos)) {
+            steps[heading] = dest;
+        }
+        steps
             .into_iter()
             .map(|neighbor| self.fold(neighbor))
             .collect()
@@ -2211,10 +2625,10 @@ impl WorldMap {
     fn distance_non_planar(&self, a: Pos, b: Pos) -> i32 {
         match self.sphere() {
             Some(sphere) => sphere.distance(a, b),
-            None if self.topology == Topology::Mobius => {
-                hex::mobius_distance(a, b, self.width, self.height)
-            }
-            None => hex::distance(a, b),
+            None => self
+                .portals
+                .as_ref()
+                .map_or_else(|| hex::distance(a, b), |p| p.distance(self, a, b)),
         }
     }
 
@@ -2231,7 +2645,7 @@ impl WorldMap {
     pub fn distance(&self, a: Pos, b: Pos) -> i32 {
         if self.globe.is_none() {
             match self.topology {
-                Topology::Cylinder => return hex::wdistance(a, b, self.width),
+                Topology::Cylinder | Topology::Mobius => return hex::wdistance(a, b, self.width),
                 Topology::Rectangle => return hex::distance(a, b),
                 _ => {}
             }
@@ -2271,6 +2685,9 @@ impl WorldMap {
         if let Some(sphere) = self.sphere() {
             return sphere.disk(center, radius);
         }
+        if let Some(portals) = &self.portals {
+            return portals.disk(self, center, radius, false);
+        }
         if self.interior_disk(center, radius) {
             return hex::disk(center, radius);
         }
@@ -2298,7 +2715,6 @@ impl WorldMap {
         // dropping off-map cells keeps that order. Only a wrap fold on an
         // in-map cell can move it out of order or onto another, so only then
         // is the sort and de-duplication needed.
-        let clamp_rows = self.topology != Topology::Mobius;
         let row_lo = -center.1;
         let row_hi = self.height - 1 - center.1;
         let cap = (hex_disk_cells(radius) as usize).min(self.tiles.len());
@@ -2307,10 +2723,8 @@ impl WorldMap {
         for dq in -radius..=radius {
             let mut lo = (-radius).max(-dq - radius);
             let mut hi = radius.min(-dq + radius);
-            if clamp_rows {
-                lo = lo.max(row_lo);
-                hi = hi.min(row_hi);
-            }
+            lo = lo.max(row_lo);
+            hi = hi.min(row_hi);
             if lo > hi {
                 continue;
             }
@@ -2375,6 +2789,13 @@ impl WorldMap {
             sphere.for_each_disk_with_distance(center, radius, visit);
             return;
         }
+        if let Some(portals) = &self.portals {
+            portals.visit(self, center, radius, |p, d| {
+                visit(p, Some(d));
+                false
+            });
+            return;
+        }
         self.for_each_disk(center, radius, |pos| visit(pos, None));
     }
 
@@ -2409,14 +2830,16 @@ impl WorldMap {
         if radius < 0 {
             return false;
         }
+        if let Some(portals) = &self.portals {
+            return portals.visit(self, center, radius, |p, _| wanted(p));
+        }
         let interior = self.interior_disk(center, radius);
-        let clamp_rows = !interior && self.topology != Topology::Mobius;
         let row_lo = -center.1;
         let row_hi = self.height - 1 - center.1;
         for dq in -radius..=radius {
             let mut lo = (-radius).max(-dq - radius);
             let mut hi = radius.min(-dq + radius);
-            if clamp_rows {
+            if !interior {
                 lo = lo.max(row_lo);
                 hi = hi.min(row_hi);
             }
@@ -2450,10 +2873,7 @@ impl WorldMap {
         radius: i32,
         mut wanted: impl FnMut(Pos) -> bool,
     ) -> usize {
-        if self.sphere().is_none()
-            && (self.topology.wraps_east_west() || self.topology == Topology::Mobius)
-            && 2 * radius >= self.width
-        {
+        if self.sphere().is_none() && self.topology.wraps_east_west() && 2 * radius >= self.width {
             return self
                 .disk(center, radius)
                 .into_iter()
@@ -2480,6 +2900,9 @@ impl WorldMap {
     pub fn ring(&self, center: Pos, radius: i32) -> Vec<Pos> {
         if let Some(sphere) = self.sphere() {
             return sphere.ring(center, radius);
+        }
+        if let Some(portals) = &self.portals {
+            return portals.disk(self, center, radius.max(0), true);
         }
         let radius = radius.max(0);
         if radius == 0 {
@@ -2509,19 +2932,18 @@ impl WorldMap {
             }
             return out;
         }
-        let clamp_rows = self.topology != Topology::Mobius;
         let row_lo = -center.1;
         let row_hi = self.height - 1 - center.1;
         let mut folded = false;
         let mut out = Vec::with_capacity(((6 * radius) as usize).min(self.tiles.len()));
-        let complete_cylinder = self.topology == Topology::Cylinder
+        let complete_cylinder = self.topology.wraps_east_west()
             && self.tiles.complete
             && self.width == self.tiles.width
             && self.height == self.tiles.height;
         let width = self.width;
         let height = self.height;
         let mut push_cell = |pos: Pos| {
-            if clamp_rows && (pos.1 < 0 || pos.1 >= height) {
+            if pos.1 < 0 || pos.1 >= height {
                 return;
             }
             if complete_cylinder {
@@ -2536,12 +2958,8 @@ impl WorldMap {
                 out.push(canonical);
             }
         };
-        let left_lo = if clamp_rows { 0_i32.max(row_lo) } else { 0 };
-        let left_hi = if clamp_rows {
-            radius.min(row_hi)
-        } else {
-            radius
-        };
+        let left_lo = 0_i32.max(row_lo);
+        let left_hi = radius.min(row_hi);
         let q_left = center.0 - radius;
         for dr in left_lo..=left_hi {
             push_cell((q_left, center.1 + dr));
@@ -2553,12 +2971,8 @@ impl WorldMap {
             push_cell((q, center.1 + lo));
             push_cell((q, center.1 + hi));
         }
-        let right_lo = if clamp_rows {
-            (-radius).max(row_lo)
-        } else {
-            -radius
-        };
-        let right_hi = if clamp_rows { 0_i32.min(row_hi) } else { 0 };
+        let right_lo = (-radius).max(row_lo);
+        let right_hi = 0_i32.min(row_hi);
         let q_right = center.0 + radius;
         for dr in right_lo..=right_hi {
             push_cell((q_right, center.1 + dr));
@@ -2566,12 +2980,6 @@ impl WorldMap {
         if folded {
             out.sort_unstable();
             out.dedup();
-            // A ring half a strip's length across meets itself coming back
-            // round the far side: a cell that folds onto a tile nearer than
-            // `radius` by the other way round is not on the ring.
-            if self.topology == Topology::Mobius {
-                out.retain(|pos| self.distance(center, *pos) == radius);
-            }
         }
         out
     }
@@ -2640,6 +3048,11 @@ impl WorldMap {
             let neighbors = self.neighbors(pos);
             return neighbors.get(heading % neighbors.len().max(1)).copied();
         }
+        if let Some((outward, dest)) = self.portals.as_ref().and_then(|p| p.link(pos)) {
+            if heading % 6 == outward {
+                return Some(dest);
+            }
+        }
         let step = hex::DIRS[heading % 6];
         let next = self.fold((pos.0 + step.0, pos.1 + step.1));
         self.tiles.contains_key(&next).then_some(next)
@@ -2648,17 +3061,57 @@ impl WorldMap {
     /// Direction index from one adjacent tile to another, accounting for the
     /// east-west cylindrical seam or, on a globe, for the tile's own outline.
     /// An arena has no seam to account for.
+    #[inline]
     pub fn direction_to(&self, from: Pos, to: Pos) -> Option<usize> {
+        #[inline]
+        fn direct_dir(dq: i32, dr: i32) -> Option<usize> {
+            match (dq, dr) {
+                (1, 0) => Some(0),
+                (1, -1) => Some(1),
+                (0, -1) => Some(2),
+                (-1, 0) => Some(3),
+                (-1, 1) => Some(4),
+                (0, 1) => Some(5),
+                _ => None,
+            }
+        }
         if let Some(sphere) = self.sphere() {
             return sphere.direction_to(from, to);
         }
+        if let Some(portals) = &self.portals {
+            return direct_dir(to.0 - from.0, to.1 - from.1).or_else(|| {
+                portals
+                    .link(from)
+                    .and_then(|(heading, dest)| (dest == to).then_some(heading))
+            });
+        }
+        let dq = to.0 - from.0;
+        let dr = to.1 - from.1;
         // A step changes the offset column by at most one. Away from
         // the seam, every neighbour is already in its own column. Keep
-        // the folded walk at either edge, including on narrow maps where
-        // several directions can lead to the same tile.
+        // the folded walk at either edge on narrow maps where several
+        // directions can lead to the same tile.
         let (col, _) = hex::axial_to_offset(from.0, from.1);
         if self.topology == Topology::Rectangle || (col > 0 && col < self.width - 1) {
-            return hex::neighbors(from).into_iter().position(|p| p == to);
+            return direct_dir(dq, dr);
+        }
+        if self.topology.wraps_east_west() && self.width > 2 && (col == 0 || col == self.width - 1)
+        {
+            if !(-1..=1).contains(&dr) {
+                return None;
+            }
+            let (to_col, _) = hex::axial_to_offset(to.0, to.1);
+            if to_col < 0 || to_col >= self.width {
+                return None;
+            }
+            if let Some(d) = direct_dir(dq, dr) {
+                return Some(d);
+            }
+            return if col == 0 {
+                direct_dir(dq - self.width, dr)
+            } else {
+                direct_dir(dq + self.width, dr)
+            };
         }
         hex::neighbors(from)
             .into_iter()
@@ -2797,6 +3250,29 @@ impl SharedSight {
     }
 
     #[inline]
+    pub(crate) fn word_span(&self) -> (usize, usize) {
+        (self.start as usize, self.end as usize)
+    }
+
+    /// Reclaim and zero the underlying `TileBits` buffer when this sight is
+    /// uniquely owned, avoiding `Vec<u64>` reallocation and `Arc` drop churn
+    /// when rotating TLS vision caches.
+    #[inline]
+    pub(crate) fn into_reusable_bits(self, tiles_len: usize) -> Option<TileBits> {
+        let mut bits = std::sync::Arc::try_unwrap(self.bits).ok()?;
+        let words_len = tiles_len.div_ceil(64);
+        let start = (self.start as usize).min(bits.words.len());
+        let end = (self.end as usize).min(bits.words.len());
+        if start < end {
+            bits.words[start..end].fill(0);
+        }
+        if bits.words.len() != words_len {
+            bits.words.resize(words_len, 0);
+        }
+        Some(bits)
+    }
+
+    #[inline]
     pub(crate) fn add_to(&self, into: &mut TileBits) {
         let src_words = &self.bits.words;
         if into.words.len() < src_words.len() {
@@ -2859,12 +3335,34 @@ impl TileBits {
         &self.words
     }
 
+    #[inline]
+    pub(crate) fn words_mut(&mut self) -> &mut Vec<u64> {
+        &mut self.words
+    }
+
     pub fn union_with(&mut self, other: &TileBits) {
         if self.words.len() < other.words.len() {
             self.words.resize(other.words.len(), 0);
         }
         for (into, from) in self.words.iter_mut().zip(&other.words) {
             *into |= *from;
+        }
+    }
+
+    #[inline]
+    pub(crate) fn union_with_span(&mut self, other: &TileBits, start: usize, end: usize) {
+        let end = end.min(other.words.len());
+        if start >= end {
+            return;
+        }
+        if self.words.len() < end {
+            self.words.resize(end, 0);
+        }
+        for (into, &from) in self.words[start..end]
+            .iter_mut()
+            .zip(&other.words[start..end])
+        {
+            *into |= from;
         }
     }
 
@@ -2878,6 +3376,21 @@ impl TileBits {
             .iter()
             .enumerate()
             .all(|(slot, word)| word & !other.words.get(slot).copied().unwrap_or(0) == 0)
+    }
+
+    #[inline]
+    pub(crate) fn is_subset_of_span(&self, other: &TileBits, start: usize, end: usize) -> bool {
+        let end = end.min(self.words.len());
+        if start >= end {
+            return true;
+        }
+        let dst = &other.words;
+        for (offset, &word) in self.words[start..end].iter().enumerate() {
+            if word != 0 && (word & !dst.get(start + offset).copied().unwrap_or(0)) != 0 {
+                return false;
+            }
+        }
+        true
     }
 
     /// The set members in ascending index order.
@@ -2922,7 +3435,7 @@ impl TileGrid {
         covered: Option<&'a TileBits>,
     ) -> impl Iterator<Item = Pos> + 'a {
         bits.iter_except(covered)
-            .filter_map(|index| self.tiles.get(index).map(|tile| tile.pos))
+            .filter_map(|index| self.tiles.tiles.get(index).map(|tile| tile.pos))
     }
 }
 
@@ -3074,5 +3587,71 @@ mod cow_overlay_tests {
                 assert!(dst.contains(w * 64 + (w % 64)));
             }
         }
+    }
+
+    #[test]
+    fn differing_positions_uses_common_ancestor_across_diverged_branches() {
+        let mut base = TileGrid::new(10, 8);
+        base.get_mut(&(0, 0)).unwrap().road = 1;
+        base.get_mut(&(1, 0)).unwrap().hills = true;
+
+        // Fork two branches from `base` and mutate distinct, overlapping, and
+        // reverted tiles on both sides so neither is a linear ancestor of the other.
+        let mut left = base.clone();
+        let mut right = base.clone();
+
+        left.get_mut(&(2, 0)).unwrap().road = 2;
+        left.get_mut(&(3, 0)).unwrap().hills = true;
+        left.get_mut(&(4, 0)).unwrap().road = 3;
+        left.get_mut(&(4, 0)).unwrap().road = 0; // reverted back to base
+
+        right.get_mut(&(3, 0)).unwrap().hills = true; // identical mutation on both
+        right.get_mut(&(5, 0)).unwrap().road = 1;
+        right.get_mut(&(0, 0)).unwrap().road = 2;
+
+        // Verify common-ancestor fast path actually engages.
+        assert!(left.common_ancestor_write_slices(&right).is_some());
+        let expected: Vec<Pos> = left
+            .values()
+            .zip(right.values())
+            .filter(|(a, b)| !a.same_contents(b))
+            .map(|(a, _)| a.pos)
+            .collect();
+        assert_eq!(left.differing_positions(&right), Some(expected.clone()));
+        assert_eq!(right.differing_positions(&left), Some(expected));
+
+        // Verify `base_state_id` remains exact even after a branch drains WRITE_LOG.
+        let mut drained = base.clone();
+        let mut sibling = base.clone();
+        sibling.get_mut(&(1, 1)).unwrap().road = 2;
+        for step in 0..(WRITE_LOG + 16) {
+            drained.get_mut(&(2, 2)).unwrap().road = (step % 3) as u8;
+        }
+        // `base` is older than `drained`'s drained log window, so common-ancestor
+        // safely falls back to the full comparison and still returns exact diffs.
+        let expected_drained: Vec<Pos> = drained
+            .values()
+            .zip(sibling.values())
+            .filter(|(a, b)| !a.same_contents(b))
+            .map(|(a, _)| a.pos)
+            .collect();
+        assert_eq!(
+            drained.differing_positions(&sibling),
+            Some(expected_drained.clone())
+        );
+        // Repeated queries hit the TLS diff cache symmetrically and stay exact
+        // after further mutations advance `state_id`.
+        assert_eq!(
+            sibling.differing_positions(&drained),
+            Some(expected_drained)
+        );
+        sibling.get_mut(&(3, 3)).unwrap().hills = true;
+        let expected_after: Vec<Pos> = drained
+            .values()
+            .zip(sibling.values())
+            .filter(|(a, b)| !a.same_contents(b))
+            .map(|(a, _)| a.pos)
+            .collect();
+        assert_eq!(drained.differing_positions(&sibling), Some(expected_after));
     }
 }

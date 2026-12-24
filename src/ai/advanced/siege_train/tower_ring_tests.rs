@@ -97,61 +97,89 @@ fn cavalry_beside_a_tower_gets_no_bypass() {
     assert!(!ai.tower_bypasses(&g, 0, knight, &city));
 }
 
-/// An Archer two tiles from walled `city_behind`, a hostile Warrior it can
-/// reach, and nothing it can kill.
-fn archer_and_warrior(g: &mut Game, cid: u32) -> (u32, u32) {
-    let post = at_distance(g, cid, 2)[0];
-    let archer = g.spawn_unit("archer", 0, post);
-    let enemy_at = g
-        .nbrs(post)
-        .into_iter()
-        .find(|pos| g.wdist(*pos, g.cities[&cid].pos) >= 2 && g.unit_ids_at(*pos).is_empty())
-        .unwrap();
-    let warrior = g.spawn_unit("warrior", 1, enemy_at);
-    (archer, warrior)
-}
-
 #[test]
-fn a_ring_shooter_fires_on_the_city_rather_than_a_unit_under_the_gene() {
-    for gene in [false, true] {
-        let (mut g, cid) = city_behind(&["walls"]);
-        let (archer, warrior) = archer_and_warrior(&mut g, cid);
-        let before = (g.cities[&cid].hp, g.cities[&cid].wall_hp);
-        let mut ai = AdvancedAi::new();
-        ai.enable_siege_train();
-        if gene {
-            ai.enable_ring_fires_on_the_city();
-        }
-        let city = CityView::of(&g, cid).unwrap();
-        assert!(ai.siege_shooter_step(&mut g, 0, archer, &city));
-        let after = (g.cities[&cid].hp, g.cities[&cid].wall_hp);
-        let hit_unit = g.units.get(&warrior).is_none_or(|unit| unit.hp < 100);
-        if gene {
-            assert_ne!(after, before, "the shot went to the city");
-            assert!(!hit_unit);
-        } else {
-            assert_eq!(after, before);
-            assert!(hit_unit, "the shot went to the Warrior");
-        }
-    }
-}
-
-#[test]
-fn a_hostile_beside_a_wounded_friend_still_draws_the_shot() {
+fn relief_army_contests_yields_siege_train_and_releases_taker() {
     let (mut g, cid) = city_behind(&["walls"]);
-    let (archer, warrior) = archer_and_warrior(&mut g, cid);
-    let beside = g
-        .nbrs(g.units[&warrior].pos)
-        .into_iter()
-        .find(|pos| g.unit_ids_at(*pos).is_empty() && g.city_at(*pos).is_none())
-        .unwrap();
-    let friend = g.spawn_unit("swordsman", 0, beside);
-    g.units.get_mut(&friend).unwrap().hp = 30;
-    let mut ai = AdvancedAi::new();
+    let ring = ring_of(&g, cid);
+    let dist2 = at_distance(&g, cid, 2);
+    let dist3 = at_distance(&g, cid, 3);
+    let taker = g.spawn_unit("swordsman", 0, ring[0]);
+    let melee2 = g.spawn_unit("swordsman", 0, dist2[0]);
+    let archer = g.spawn_unit("archer", 0, dist2[1]);
+    let cat = g.spawn_unit("catapult", 0, dist3[0]);
+    // Four strong visible enemy defenders near the city form an active relief army.
+    let mut enemies = Vec::new();
+    for pos in dist2
+        .iter()
+        .skip(2)
+        .take(2)
+        .chain(dist3.iter().skip(1).take(2))
+    {
+        enemies.push(g.spawn_unit("swordsman", 1, *pos));
+    }
+    assert_eq!(enemies.len(), 4);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_siege_train();
-    ai.enable_ring_fires_on_the_city();
-    assert!(ai.ring_is_threatened(&g, 0, archer));
+    let plan = plan_against(&g, cid);
+    ai.rebuild_force_groups(&g, 0, &plan);
+    ai.sieges.insert(
+        cid,
+        Siege {
+            stage: SiegeStage::Invest,
+            taker: Some(taker),
+            entered: g.turn,
+            assessed: g.turn,
+            posts: BTreeMap::new(),
+            short_since: None,
+        },
+    );
+    ai.reserved_units.insert(taker);
+    assert!(
+        !ai.active_siege_member(&g, 0, melee2),
+        "active relief army hands siege members back to battle planner"
+    );
+    assert!(
+        ai.siege_doctrine_step(&mut g, 0, archer, &plan).is_none(),
+        "siege_train_step yields while relief army contests the city"
+    );
+    assert!(
+        !ai.unit_is_reserved(taker),
+        "reserved taker is released to fight the relief army"
+    );
+    // Once the relief army is broken down to 2 defenders, siege_train resumes.
+    g.remove_unit(enemies[0]);
+    g.remove_unit(enemies[1]);
+    assert!(
+        ai.active_siege_member(&g, 0, cat),
+        "siege_train resumes once relief army is broken"
+    );
+}
+
+#[test]
+fn non_domination_seat_executes_breach_assault_on_unwalled_city() {
+    let (mut g, cid) = city_behind(&["walls"]);
+    {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.wall_hp = 0;
+        city.hp = 120;
+    }
+    let ring = ring_of(&g, cid);
+    let mut attackers = Vec::new();
+    for pos in ring.iter().take(4) {
+        attackers.push(g.spawn_unit("swordsman", 0, *pos));
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_siege_train();
+    ai.enable_breach_assault();
+    let plan = plan_against(&g, cid);
+    ai.rebuild_force_groups(&g, 0, &plan);
+    let group = ai.force_groups[0].clone();
     let city = CityView::of(&g, cid).unwrap();
-    assert!(ai.siege_shooter_step(&mut g, 0, archer, &city));
-    assert!(g.units.get(&warrior).is_none_or(|unit| unit.hp < 100));
+    let acted = ai.breach_assault_blow(&mut g, 0, attackers[0], &city, &plan, &group);
+    assert_eq!(
+        acted,
+        Some(true),
+        "Science seat should breach-assault unwalled enemy city"
+    );
+    assert!(g.cities[&cid].hp < 120);
 }

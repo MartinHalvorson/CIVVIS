@@ -32,15 +32,8 @@ import subprocess
 import sys
 import time
 
+from _common import sha256_file
 from civ6_decision_trace import exact_fact
-
-
-def digest(path: Path) -> str:
-    sha = hashlib.sha256()
-    with path.open("rb") as source:
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            sha.update(block)
-    return sha.hexdigest()
 
 
 def actionable_orders(reply: dict) -> list[dict]:
@@ -224,18 +217,18 @@ def main() -> int:
     metadata = {
         "scope": "Recorded-history route decisions; no survival or win estimate",
         "source": str(source),
-        "source_sha256": digest(source),
-        "binary_sha256": {name: digest(path) for name, path in binaries.items()},
-        "force_file_sha256": digest(args.force_file),
+        "source_sha256": sha256_file(source),
+        "binary_sha256": {name: sha256_file(path) for name, path in binaries.items()},
+        "force_file_sha256": sha256_file(args.force_file),
         "forced_policies": policies,
         "through_turn": args.through_turn,
         "recorded_decisions": str(recorded),
-        "recorded_decisions_sha256": digest(recorded),
+        "recorded_decisions_sha256": sha256_file(recorded),
         "request_boundary": "first-matching-controller-poll",
     }
     inputs = {"events": source, "recorded_decisions": recorded,
               "force_file": args.force_file.resolve(), **binaries}
-    input_hashes = {name: digest(path) for name, path in inputs.items()}
+    input_hashes = {name: sha256_file(path) for name, path in inputs.items()}
     args.out.mkdir(parents=True, exist_ok=False)
     started = time.monotonic()
     processes = {}
@@ -355,7 +348,7 @@ def main() -> int:
                                    for name, process in processes.items()}
         metadata["elapsed_seconds"] = round(time.monotonic() - started, 3)
         metadata["inputs_unchanged"] = {
-            name: digest(path) == input_hashes[name] if path.is_file() else False
+            name: sha256_file(path) == input_hashes[name] if path.is_file() else False
             for name, path in inputs.items()}
         native_control = control.result()
         (args.out / "native-control.json").write_text(json.dumps(native_control, indent=2) + "\n")

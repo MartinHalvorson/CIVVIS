@@ -21,6 +21,9 @@
     },
     "completion_gpp": {
       "prophet": 10
+    },
+    "effects": {
+      "religious_pressure_pct": 100
     }
   },
   "commercial_hub_investment": {
@@ -92,7 +95,7 @@
     "repeatable": true,
     "cost_progression_max_pct": 1500,
     "effects": {
-      "citizen_loyalty_pressure": 0.5,
+      "citizen_loyalty_pressure": 1,
       "completion_loyalty": 20
     }
   },
@@ -158,6 +161,8 @@
   },
   "lagrange_laser_station": {
     "cost": 600,
+    "requires_resource": "aluminum",
+    "resource_cost": 30,
     "tech": "offworld_mission",
     "district": "spaceport",
     "requires": [
@@ -217,6 +222,8 @@
   },
   "build_nuclear_device": {
     "cost": 800,
+    "requires_resource": "uranium",
+    "resource_cost": 10,
     "tech": "nuclear_fission",
     "district": "industrial_zone",
     "requires": [
@@ -279,6 +286,8 @@
   },
   "build_thermonuclear_device": {
     "cost": 1000,
+    "requires_resource": "uranium",
+    "resource_cost": 20,
     "tech": "nuclear_fusion",
     "district": "industrial_zone",
     "requires": [

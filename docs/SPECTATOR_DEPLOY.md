@@ -115,12 +115,12 @@ systemd unit or a `while` wrapper works the same way.
 
 **Operator-requested simulation requirement:** every turn the exhibition plays
 must be shown in at least one complete frame before the simulation advances.
-At Max Speed caps of **2 turns/s and slower** (2, 1, 0.5, 0.25 and 0.1 turns/s;
-these were Blitz, Fast, Standard and Slow), “turn” here means each
+At Max Speed caps of **2 turns/s and slower** (2 and 1 turns/s, then 2, 5 and
+10 s/turn; these were Blitz, Fast, Standard and Slow), “turn” here means each
 living player's completed turn: major players in seat order, then city-states,
 then Free Cities/barbarians. That makes each civilization's unit movement
 visible before the next civilization acts. **Max** (once Lightning) and
-**5 turns/s** retain one frame at
+**10 and 5 turns/s** retain one frame at
 the completed round boundary so its unlimited-throughput contract remains
 intact. On a simultaneous world (a research regime — the product rolls only
 sequential worlds, and no request can select the regime), Lightning also
@@ -134,6 +134,12 @@ stats, victory tracker, world map, minimap, units, sidebars, controls,
 overlays, and every other turn-bound surface. A partial update, a state merely
 delivered to a socket, or two published boundaries composited into one visible
 refresh does not satisfy the requirement.
+
+A page may draw a turn in two pictures, its map a refresh before its panels, or a heavy
+one in three, so that the globe keeps moving on a slow computer. All but the last are
+partial updates and count for nothing. The last is the turn's complete frame: it alone
+is acknowledged, and the next turn is asked for after it
+([VIEWER_SMOOTHNESS.md](VIEWER_SMOOTHNESS.md), "A turn in two pictures").
 
 The server enforces the requirement by holding a finished turn until every
 active viewer acknowledges painting that exact snapshot — at **every** pace,

@@ -55,7 +55,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: 179,
-        rush: false,
     };
     (g, ai, plan)
 }
@@ -122,20 +121,6 @@ fn off_missing_hidden_and_prerequisite_cases_keep_the_incumbent() {
         );
         assert_eq!(g.players[0].research_progress, 383.773);
     }
-}
-
-#[test]
-fn earlier_research_priorities_cannot_turn_the_reconsideration_into_another_switch() {
-    let (mut g, ai, mut plan) = fixture();
-    g.players[0].techs.remove(&crate::name!("horseback_riding"));
-    plan.rush = true;
-    assert_eq!(
-        ai.revealed_launch_research_switch(&g, 0),
-        Some(("smart_materials", crate::name!("smart_materials")))
-    );
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("advanced_ai"));
-    assert_eq!(g.players[0].research_progress, 383.773);
 }
 
 fn last_branch(parents: &[Name]) -> (Game, AdvancedAi, StrategicPlan) {
@@ -219,8 +204,8 @@ fn a_revealed_branch_needs_one_missing_parent_and_both_permission_and_progress()
     assert_eq!(ai.revealed_launch_research_switch(&g, 0), None);
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("advanced_ai"));
-    for case in 0..6 {
-        let (mut g, ai, mut plan) = last_branch(&[cells]);
+    for case in 0..5 {
+        let (mut g, ai, plan) = last_branch(&[cells]);
         match case {
             0 => {
                 Arc::make_mut(&mut g.host_research_eligibility)
@@ -246,14 +231,9 @@ fn a_revealed_branch_needs_one_missing_parent_and_both_permission_and_progress()
             4 => {
                 Arc::make_mut(&mut g.host_revealed_research).remove(&cells);
             }
-            _ => {
-                g.players[0].techs.remove(&crate::name!("horseback_riding"));
-                plan.rush = true;
-            }
+            _ => unreachable!(),
         }
-        if !plan.rush {
-            assert_eq!(ai.revealed_launch_research_switch(&g, 0), None, "{case}");
-        }
+        assert_eq!(ai.revealed_launch_research_switch(&g, 0), None, "{case}");
         ai.advanced_research(&mut g, 0, &plan);
         assert_eq!(
             g.players[0].research.as_deref(),

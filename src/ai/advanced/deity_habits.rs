@@ -16,13 +16,8 @@
 //!   sixth farm for Feudalism. `improvement_value_with_appeal` now adds the
 //!   research a boost would grant, spread over the steps the trigger still
 //!   needs, wherever this improvement on this tile is one of them.
-//! - **`eureka-chasing-production`.** The same table read by the production
-//!   queue: two Galleys for Shipbuilding, three Archers for Machinery, Walls
-//!   for Engineering, a Water Mill for Construction, an Aqueduct for Military
-//!   Engineering, two Markets for Guilds. `production_value` adds the boost's
-//!   research to the item's raw value, spread the same way.
 //!
-//! Both read the shipped `BoostSpec` rows (`data/techs.json`,
+//! It reads the shipped `BoostSpec` rows (`data/techs.json`,
 //! `data/civics.json`) through the same trigger vocabulary
 //! `Game::boost_met` checks, so a trigger the engine cannot detect is never
 //! chased. Off, every path is byte-identical to before.
@@ -30,7 +25,7 @@
 use std::cell::RefCell;
 
 use super::AdvancedAi;
-use crate::game::{Game, Item};
+use crate::game::Game;
 use crate::name::Name;
 use crate::Pos;
 
@@ -49,13 +44,6 @@ pub(super) const EUREKA_BUILDER_VALUE_CAP: f64 = 40.0;
 /// break a close Builder tie. The improvement's own yields remain the reason
 /// to spend a charge there; the boost is the tiebreaker that lands now.
 pub(super) const EUREKA_BUILDER_V2_OWN_VALUE_FRACTION: f64 = 0.75;
-/// `eureka_chasing_production`: what one point of granted research is worth
-/// on `production_value`'s raw scale (a Settler or a district sits in the
-/// hundreds to low thousands before the turns divisor). Machinery's 120
-/// points over three Archers add +160 raw each.
-pub(super) const EUREKA_PRODUCTION_VALUE_PER_POINT: f64 = 4.0;
-/// `eureka_chasing_production`: the ceiling on one item's premium.
-pub(super) const EUREKA_PRODUCTION_VALUE_CAP: f64 = 400.0;
 
 /// One boost the empire can still earn by building something: the trigger as
 /// the rules spell it, how many more of the thing it takes, and the research
@@ -135,10 +123,7 @@ impl AdvancedAi {
                 // single-value arm with nothing to measure reads `i64::MIN`;
                 // clamped to zero it is "none yet". See
                 // `advanced/chase_every_boost.rs`.
-                let (have, need) = if self.chase_every_boost {
-                    let (have, need) = g.boost_progress(pid, boost);
-                    (have.max(0), need.max(1))
-                } else {
+                let (have, need) = {
                     let Some(have) = self.eureka_trigger_progress(g, pid, &boost.trigger) else {
                         continue;
                     };
@@ -240,43 +225,6 @@ impl AdvancedAi {
                 .is_some_and(|spec| spec.resources.iter().any(|named| named == resource))
     }
 
-    /// `eureka_chasing_builder`: the research this improvement on this tile
-    /// earns toward a boost, on the improvement-value scale. Zero when the
-    /// gene is off or nothing is chased.
-    pub(super) fn eureka_builder_premium(&self, g: &Game, pos: Pos, improvement: &str) -> f64 {
-        // `chase-every-boost` carries this premium as part of its union; see
-        // `advanced/chase_every_boost.rs`.
-        if !(self.eureka_chasing_builder || self.chase_every_boost) {
-            return 0.0;
-        }
-        let tile = &g.map.tiles[&pos];
-        let Some(pid) = tile
-            .owner_city
-            .and_then(|cid| g.cities.get(&cid))
-            .map(|city| city.owner)
-        else {
-            return 0.0;
-        };
-        let premium: f64 = self
-            .eureka_chases(g, pid)
-            .iter()
-            .filter(|chase| {
-                if let Some(named) = chase.trigger.strip_prefix("improvement:") {
-                    named == improvement
-                } else if let Some(named) = chase.trigger.strip_prefix("improvement_on_resource:") {
-                    named == improvement && tile.resource.is_some()
-                } else if let Some(resource) = chase.trigger.strip_prefix("improve_resource:") {
-                    tile.resource.as_deref() == Some(resource)
-                        && Self::improvement_connects(g, improvement, resource)
-                } else {
-                    false
-                }
-            })
-            .map(|chase| chase.per_step() * EUREKA_BUILDER_VALUE_PER_POINT)
-            .sum();
-        premium.min(EUREKA_BUILDER_VALUE_CAP)
-    }
-
     /// `eureka_chasing_builder_2`: a Builder may break a close improvement
     /// tie only for the final step of the technology or civic the empire is
     /// researching *now*. V1 offered every future boost in both trees at
@@ -335,30 +283,6 @@ impl AdvancedAi {
             .min(EUREKA_BUILDER_VALUE_CAP)
             .min(base_value.max(0.0) * EUREKA_BUILDER_V2_OWN_VALUE_FRACTION)
     }
-
-    /// `eureka_chasing_production`: the research this queue item earns toward
-    /// a boost, on `production_value`'s raw scale. Zero when the gene is off
-    /// or nothing is chased.
-    pub(super) fn eureka_production_premium(&self, g: &Game, pid: usize, item: &Item) -> f64 {
-        if !self.eureka_chasing_production {
-            return 0.0;
-        }
-        let key = match item {
-            Item::Unit { unit } => format!("units_of:{unit}"),
-            Item::Building { building } => format!("building:{building}"),
-            Item::District { district, .. } => {
-                format!("district:{}", g.district_family(*district))
-            }
-            _ => return 0.0,
-        };
-        let premium: f64 = self
-            .eureka_chases(g, pid)
-            .iter()
-            .filter(|chase| chase.trigger == key)
-            .map(|chase| chase.per_step() * EUREKA_PRODUCTION_VALUE_PER_POINT)
-            .sum();
-        premium.min(EUREKA_PRODUCTION_VALUE_CAP)
-    }
 }
 
 #[cfg(test)]
@@ -366,25 +290,13 @@ mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
     use super::super::{AdvancedAi, GrandStrategy};
     use super::*;
-    use crate::game::{Action, Game, Item};
+    use crate::game::{Action, Game};
     use crate::name;
-
-    #[test]
-    fn eureka_chasing_builder_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("eureka-chasing-builder", |ai| ai.eureka_chasing_builder);
-    }
 
     #[test]
     fn eureka_chasing_builder_v2_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("eureka-chasing-builder-2", |ai| {
             ai.eureka_chasing_builder_2
-        });
-    }
-
-    #[test]
-    fn eureka_chasing_production_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("eureka-chasing-production", |ai| {
-            ai.eureka_chasing_production
         });
     }
 
@@ -461,54 +373,6 @@ mod tests {
             .all(|chase| chase.node != "masonry"));
     }
 
-    /// The Builder's half: a quarry on stone is worth Masonry's boost more
-    /// under the gene, exactly the per-point rate, and nothing once the boost
-    /// is in hand.
-    #[test]
-    fn eureka_chasing_builder_pays_the_quarry_that_earns_masonry() {
-        let (mut game, cid, home) = capital_board(41_004);
-        let pos = bare_ring_tile(&game, cid, home);
-        {
-            let tile = game.map.tiles.get_mut(&pos).unwrap();
-            tile.feature = None;
-            tile.improvement = None;
-            tile.hills = true;
-            tile.resource = Some(name!("stone"));
-        }
-        game.players[0].techs.insert(name!("mining"));
-        let strategy = GrandStrategy::Expansion;
-        let plain = AdvancedAi::new();
-        let mut chasing = AdvancedAi::new();
-        chasing.enable_eureka_chasing_builder();
-        let off = plain.improvement_value(&game, 0, pos, "quarry", strategy);
-        let on = chasing.improvement_value(&game, 0, pos, "quarry", strategy);
-        let expected = game.game_speed.scale(game.rules.techs["masonry"].cost)
-            * 0.4
-            * EUREKA_BUILDER_VALUE_PER_POINT;
-        assert!(
-            (on - off - expected).abs() < 1e-9,
-            "the quarry earns Masonry's boost: on {on} off {off} expected +{expected}"
-        );
-        // A farm on the stone is itself a step: Irrigation's farm-on-a-resource
-        // and one of Feudalism's six farms — the gene prices both, nothing else.
-        let farm = chasing.improvement_value(&game, 0, pos, "farm", strategy)
-            - plain.improvement_value(&game, 0, pos, "farm", strategy);
-        let farm_expected = (game.game_speed.scale(game.rules.techs["irrigation"].cost) * 0.4
-            + game.game_speed.scale(game.rules.civics["feudalism"].cost) * 0.4 / 6.0)
-            * EUREKA_BUILDER_VALUE_PER_POINT;
-        assert!(
-            (farm - farm_expected).abs() < 1e-9,
-            "a farm on the stone is a step toward Irrigation and Feudalism: {farm} v {farm_expected}"
-        );
-        game.players[0].boosted_techs.insert(name!("masonry"));
-        game.turn += 1;
-        assert_eq!(
-            chasing.improvement_value(&game, 0, pos, "quarry", strategy),
-            plain.improvement_value(&game, 0, pos, "quarry", strategy),
-            "a boost in hand is not chased"
-        );
-    }
-
     /// V2 only pays where the boost changes the active research immediately,
     /// and cannot turn a weak quarry into the entire reason to spend a Builder
     /// charge there. V1 remains the broad historical control.
@@ -526,15 +390,11 @@ mod tests {
         game.players[0].techs.insert(name!("mining"));
         let strategy = GrandStrategy::Expansion;
         let plain = AdvancedAi::new();
-        let mut v1 = AdvancedAi::new();
-        v1.enable_eureka_chasing_builder();
         let mut v2 = AdvancedAi::new();
         v2.enable_eureka_chasing_builder_2();
 
         let off = plain.improvement_value(&game, 0, pos, "quarry", strategy);
-        let v1_idle = v1.improvement_value(&game, 0, pos, "quarry", strategy);
         let v2_idle = v2.improvement_value(&game, 0, pos, "quarry", strategy);
-        assert!(v1_idle > off, "v1 still prices the future Masonry boost");
         assert_eq!(
             v2_idle, off,
             "v2 ignores an inactive Masonry boost rather than steering every Builder toward it"
@@ -559,58 +419,6 @@ mod tests {
         assert_eq!(
             v2_partial, 0.0,
             "one of six Feudalism farms is not paid before it can actually trigger the boost"
-        );
-    }
-
-    #[test]
-    fn eureka_chasing_builder_versions_are_mutually_exclusive() {
-        let mut ai = AdvancedAi::new();
-        ai.enable_eureka_chasing_builder();
-        assert!(ai.eureka_chasing_builder);
-        assert!(!ai.eureka_chasing_builder_2);
-        ai.enable_eureka_chasing_builder_2();
-        assert!(!ai.eureka_chasing_builder);
-        assert!(ai.eureka_chasing_builder_2);
-        ai.enable_eureka_chasing_builder();
-        assert!(ai.eureka_chasing_builder);
-        assert!(!ai.eureka_chasing_builder_2);
-    }
-
-    /// The production half: with Archery known and no Archer alive, each of
-    /// Machinery's three Archers is worth a third of its boost; a Warrior is
-    /// worth nothing extra; a completed trigger pays nothing.
-    #[test]
-    fn eureka_chasing_production_pays_the_archers_that_earn_machinery() {
-        let (mut game, _cid, home) = capital_board(41_005);
-        game.players[0].techs.insert(name!("archery"));
-        let mut ai = AdvancedAi::new();
-        ai.enable_eureka_chasing_production();
-        let archer = Item::Unit {
-            unit: name!("archer"),
-        };
-        let warrior = Item::Unit {
-            unit: name!("warrior"),
-        };
-        let expected = game.game_speed.scale(game.rules.techs["machinery"].cost) * 0.4 / 3.0
-            * EUREKA_PRODUCTION_VALUE_PER_POINT;
-        let premium = ai.eureka_production_premium(&game, 0, &archer);
-        assert!(
-            (premium - expected).abs() < 1e-9,
-            "one of three Archers: {premium} v {expected}"
-        );
-        assert_eq!(ai.eureka_production_premium(&game, 0, &warrior), 0.0);
-        assert_eq!(
-            AdvancedAi::new().eureka_production_premium(&game, 0, &archer),
-            0.0
-        );
-        for _ in 0..3 {
-            game.spawn_unit("archer", 0, home);
-        }
-        game.turn += 1;
-        assert_eq!(
-            ai.eureka_production_premium(&game, 0, &archer),
-            0.0,
-            "three Archers alive complete the trigger; a fourth earns nothing"
         );
     }
 }

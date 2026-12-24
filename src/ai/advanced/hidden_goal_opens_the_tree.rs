@@ -281,6 +281,30 @@ impl AdvancedAi {
         if !enabled {
             return None;
         }
+        self.hidden_goal_step_for(g, pid, goal)
+    }
+
+    /// Fallback when a Diplomatic seat's own lane specialization already chose
+    /// Seasteads below match point, but the ordinary beeline found no
+    /// host-offered step because the simulator's guessed gateway finished
+    /// while Seasteads stayed hidden on the host's real Future tree.
+    pub(super) fn hidden_seasteads_fallback_step(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> Option<HiddenGoalStep> {
+        if !self.diplo_match_point_beelines
+            || !g.victory_conditions.diplomatic
+            || self.victory_target != Some(VictoryTarget::Diplomacy)
+            || self.lane_lost
+            || g.players[pid].techs.contains(&crate::name!("seasteads"))
+        {
+            return None;
+        }
+        self.hidden_goal_step_for(g, pid, "seasteads")
+    }
+
+    fn hidden_goal_step_for(&self, g: &Game, pid: usize, goal: &str) -> Option<HiddenGoalStep> {
         let goal_name = Name::new(goal);
         let spec = g.rules.techs.get(goal)?;
         let known = &g.players[pid].techs;

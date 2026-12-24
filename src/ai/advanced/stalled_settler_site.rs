@@ -130,9 +130,23 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<(Pos, f64)> {
+        self.stalled_settler_site_with_arrival(g, pid, uid, false)
+    }
+
+    /// Prefer an accepted site only after it clears the same guards and
+    /// value floor as every other candidate on this board.
+    pub(super) fn stalled_settler_site_with_arrival(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        arrived: bool,
+    ) -> Option<(Pos, f64)> {
         let here = g.units[&uid].pos;
         let visible = self.battlefront_visibility(g, pid);
-        self.settler_legal_sites_within(g, pid, uid, STALLED_SETTLER_RADIUS)
+        let mut underfoot = None;
+        let best = self
+            .settler_legal_sites_within(g, pid, uid, STALLED_SETTLER_RADIUS)
             .into_iter()
             .filter(|pos| self.stalled_settler_clears_floor(g, pid, uid, *pos))
             .filter_map(|pos| {
@@ -163,12 +177,40 @@ impl AdvancedAi {
                 if walk > STALLED_SETTLER_RADIUS + 1 {
                     return None;
                 }
-                Some((
-                    pos,
-                    self.settle_value(g, pid, pos) - STALLED_SETTLER_TILE_PRICE * walk as f64,
-                ))
+                let worth =
+                    self.settle_value(g, pid, pos) - STALLED_SETTLER_TILE_PRICE * walk as f64;
+                if arrived && pos == here {
+                    underfoot = Some(worth);
+                }
+                Some((pos, worth))
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))?;
+        // A better site need not cost another turn. On t33 (141023Z)
+        // the Settler moved from (11,17) to (10,17) and founded there.
+        // Keep the better offer when the walk leaves movement to found.
+        if let Some(worth) = underfoot {
+            // Keep a substantial upgrade even when it needs another
+            // turn. Compare both sites on this board, using the margin
+            // already charged for walking to a better site.
+            if self.settler_walks_to_the_better_site
+                && best.1 > worth + super::far_settle_site::FAR_SITE_MARGIN
+            {
+                return Some(best);
+            }
+            let can_finish = g.path_to(uid, best.0).is_some_and(|path| {
+                let mut from = here;
+                let mut left = g.units[&uid].moves_left;
+                for step in path {
+                    left -= g.step_cost_for(uid, from, step);
+                    from = step;
+                }
+                left > 1e-9
+            });
+            if !can_finish {
+                return Some((here, worth));
+            }
+        }
+        Some(best)
     }
 
     /// The stalled walk's turn, when it has come: `Some(acted)` when the

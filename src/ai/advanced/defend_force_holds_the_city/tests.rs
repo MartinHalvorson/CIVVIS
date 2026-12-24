@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::advanced::objective_board::TaskForce;
 use crate::ai::Ai;
 use crate::game::Game;
 use crate::name;
@@ -64,7 +65,7 @@ fn spawn(g: &mut Game, kind: &str, pid: usize, pos: Pos) -> u32 {
 
 fn gene_on() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_defend_force_holds_the_city();
+    ai.enable_defend_force_holds_the_city_2();
     ai
 }
 
@@ -76,47 +77,12 @@ fn front() -> (Game, Pos) {
     (g, city)
 }
 
-/// Every unit's (id, position, health, owner) and every city's: what a pass
-/// that did nothing leaves unchanged.
-fn board_print(g: &Game) -> Vec<(u32, Pos, i32, usize)> {
-    let mut out: Vec<(u32, Pos, i32, usize)> = g
-        .units
-        .values()
-        .map(|unit| (unit.id, unit.pos, unit.hp, unit.owner))
-        .collect();
-    out.extend(
-        g.cities
-            .values()
-            .map(|city| (city.id, city.pos, city.hp, city.owner)),
-    );
-    out.sort();
-    out
-}
-
 /// A free ring tile of `city` on the side of `toward`.
 fn ring_tile_toward(g: &Game, city: Pos, toward: Pos) -> Pos {
     g.nbrs(city)
         .into_iter()
         .min_by_key(|tile| (g.wdist(*tile, toward), *tile))
         .unwrap()
-}
-
-#[test]
-fn off_draws_nothing_and_leaves_the_board() {
-    let (mut g, city) = front();
-    let warrior = spawn(&mut g, "warrior", 0, city);
-    spawn(&mut g, "archer", 0, at(9, 9));
-    spawn(&mut g, "spearman", 0, at(7, 9));
-    spawn(&mut g, "swordsman", 1, at(11, 8));
-    let mut ai = AdvancedAi::new();
-    ai.disable_defend_force_holds_the_city();
-    let before = board_print(&g);
-    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
-    assert_eq!(ai.defend_hold_plan, HoldPlan::default());
-    assert_eq!(board_print(&g), before, "the gene off touches nothing");
-    assert_eq!(ai.defend_hold_step(&mut g, 0, warrior), None);
-    let cid = g.city_at(city).unwrap();
-    assert!(!ai.defend_hold_holds(cid));
 }
 
 #[test]
@@ -334,31 +300,11 @@ fn an_approaching_galley_only_binds_an_exposed_damaged_centre_in_reach() {
         (cid, centre, HoldRole::Centre)
     );
     assert_eq!(ai.coastal_garrison_post(&g, 0, spare), None);
-    assert_eq!(gene_on().coastal_garrison_post(&g, 0, warrior), None);
     g.cities.get_mut(&cid).unwrap().wall_hp = 50;
     assert_eq!(ai.coastal_garrison_post(&g, 0, warrior), None);
     g.cities.get_mut(&cid).unwrap().wall_hp = 0;
     g.map.tiles.get_mut(&beside).unwrap().terrain = name!("grassland");
     assert_eq!(ai.coastal_garrison_post(&g, 0, warrior), None);
-}
-
-#[test]
-fn version_two_turns_version_one_off_and_carries_its_reads() {
-    let mut ai = AdvancedAi::new();
-    ai.enable_defend_force_holds_the_city();
-    ai.enable_defend_force_holds_the_city_2();
-    assert!(!ai.defend_force_holds_the_city);
-    assert!(ai.defend_force_holds_the_city_2);
-    assert!(ai.defend_hold_on());
-    let (mut g, city) = front();
-    let warrior = spawn(&mut g, "warrior", 0, city);
-    {
-        let beside = ring_tile_toward(&g, city, at(12, 8));
-        spawn(&mut g, "swordsman", 1, beside)
-    };
-    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
-    assert_eq!(ai.defend_hold_plan.posts[&warrior].role, HoldRole::Centre);
-    assert!(ai.defend_hold_holds(g.city_at(city).unwrap()));
 }
 
 #[test]
@@ -383,11 +329,6 @@ fn barbarians_form_no_hold_under_version_two() {
         "a raider is no capturer"
     );
     assert!(ai.defend_hold_plan.posts.is_empty());
-    // Version one held it.
-    let mut g = build();
-    let mut ai = gene_on();
-    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
-    assert_eq!(ai.defend_hold_plan.cities.len(), 1);
 }
 
 #[test]
@@ -512,14 +453,67 @@ fn the_positions_plan_leaves_this_turns_posts_alone() {
     assert!(ai.defend_hold_member_v2(warrior));
     // Version one leaves the planner as it was.
     let mut ai = gene_on();
+    ai.disable_defend_force_holds_the_city_2();
     ai.preview_hold_members(&g, 0);
     assert!(!ai.defend_hold_member_v2(warrior));
     assert!(ai.defend_hold_members.is_empty());
 }
 
+/// A Defend task force for our city, holding `units`.
+fn defended_by(ai: &mut AdvancedAi, g: &Game, city: Pos, units: Vec<u32>) {
+    let cid = g.city_at(city).expect("our city");
+    ai.objective_board_state.forces.push(TaskForce {
+        id: 1,
+        objective_key: ObjectiveKey::Defend(cid),
+        domain: ForceDomain::Land,
+        units,
+        rally: city,
+        doctrine_state: ForcePosture::Engage,
+        aimed_at: city,
+        formed: g.turn,
+    });
+}
+
+#[test]
+fn a_soldier_turns_away_marches_to_the_threatened_city() {
+    // civvis-t12-20261221T055338Z, turns 74-79: a force of eleven was drawn to
+    // Mbanza Mbata, none within a turn's walk, and stood five to nine tiles
+    // off until the city fell.
+    let (mut g, city) = front();
+    spawn(&mut g, "archer", 0, city);
+    let far = at(15, 8);
+    let spear = spawn(&mut g, "spearman", 0, far);
+    let bow = spawn(&mut g, "archer", 0, at(15, 10));
+    let bow_far = g.units[&bow].pos;
+    let beside = ring_tile_toward(&g, city, at(4, 8));
+    spawn(&mut g, "swordsman", 1, beside);
+    let mut ai = v2_on();
+    defended_by(&mut ai, &g, city, vec![spear, bow]);
+    let mut before = [g.wdist(far, city), g.wdist(bow_far, city)];
+    assert!(
+        before.iter().all(|tiles| *tiles > 4),
+        "neither can arrive now"
+    );
+    for _ in 0..2 {
+        ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+        let after = [spear, bow].map(|uid| g.wdist(g.units[&uid].pos, city));
+        for (was, now) in before.iter().zip(after) {
+            assert!(now < *was, "it walks towards the city: {was} then {now}");
+        }
+        assert_eq!(ai.defend_hold_plan.posts[&spear].at, g.units[&spear].pos);
+        before = after;
+        g.turn += 1;
+        for uid in [spear, bow] {
+            let moves = g.unit_max_moves(uid);
+            let unit = g.units.get_mut(&uid).unwrap();
+            unit.moves_left = moves;
+            unit.acted = false;
+        }
+    }
+}
+
 // ----------------------------------------------------------------------
-// Paired posed defences: off, version one, version two, and version two
-// with `centre-keeps-its-garrison`, on the same boards.
+// Paired posed defences: off, version one and version two, on the same boards.
 // ----------------------------------------------------------------------
 
 /// The defence genes the live Gran Colombia seat armed on 2026-11-12
@@ -557,16 +551,14 @@ const LIVE_DEFENCE: &[&str] = &[
 struct Arm {
     v1: bool,
     v2: bool,
-    keep: bool,
 }
 
-const ARMS: [(&str, Arm); 4] = [
+const ARMS: [(&str, Arm); 3] = [
     (
         "off",
         Arm {
             v1: false,
             v2: false,
-            keep: false,
         },
     ),
     (
@@ -574,7 +566,6 @@ const ARMS: [(&str, Arm); 4] = [
         Arm {
             v1: true,
             v2: false,
-            keep: false,
         },
     ),
     (
@@ -582,15 +573,6 @@ const ARMS: [(&str, Arm); 4] = [
         Arm {
             v1: false,
             v2: true,
-            keep: false,
-        },
-    ),
-    (
-        "v2+keep",
-        Arm {
-            v1: false,
-            v2: true,
-            keep: true,
         },
     ),
 ];
@@ -603,15 +585,7 @@ fn our_seat(arm: Arm) -> AdvancedAi {
             (gene.enable)(&mut ai);
         }
     }
-    ai.disable_centre_keeps_its_garrison();
-    ai.disable_defend_force_holds_the_city();
     ai.disable_defend_force_holds_the_city_2();
-    if arm.keep {
-        ai.enable_centre_keeps_its_garrison();
-    }
-    if arm.v1 {
-        ai.enable_defend_force_holds_the_city();
-    }
     if arm.v2 {
         ai.enable_defend_force_holds_the_city_2();
     }
@@ -1021,8 +995,7 @@ fn add(total: &mut Held, one: &Held) {
     total.shared_tiles += one.shared_tiles;
 }
 
-/// Off, version one, version two, and version two with
-/// `centre-keeps-its-garrison`, over the same posed boards, ten turns each:
+/// Off, version one and version two over the same posed boards, ten turns each:
 /// #5198's 96 light boards, 64 boards where the defender has a real force,
 /// 32 boards of barbarian raiders about a city at peace, and 32 boards of
 /// medieval defenders against industrial and modern attackers. Prints the
@@ -1030,7 +1003,7 @@ fn add(total: &mut Held, one: &Held) {
 /// only the mechanism: posts are held, no tile is posted twice, the genes
 /// off draw nothing, and version two forms no hold against raiders.
 #[test]
-fn paired_posed_defences_four_arms() {
+fn paired_posed_defences_three_arms() {
     // `CIVVIS_FIXTURE_SEED_POSEDDEFENCES` moves every board on by that many.
     let shift = crate::rng::fixture_seed("POSEDDEFENCES", 200);
     let boards: Vec<(Set, u64)> = (1..=96)
@@ -1041,7 +1014,7 @@ fn paired_posed_defences_four_arms() {
         .map(|(set, seed)| (set, seed + shift))
         .collect();
     let workers = 4;
-    let rows: Vec<(Set, u64, [Held; 4])> = std::thread::scope(|scope| {
+    let rows: Vec<(Set, u64, [Held; 3])> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|w| {
                 let chunk: Vec<(Set, u64)> =
@@ -1065,16 +1038,16 @@ fn paired_posed_defences_four_arms() {
         rows
     });
     let mut report = String::from(
-        "defend-force-holds-the-city-2 paired posed defences (10 turns; arms off | v1 | v2 | v2+keep)\n",
+        "defend-force-holds-the-city-2 paired posed defences (10 turns; arms off | v1 | v2)\n",
     );
     let mut broken = 0;
     let mut shared = 0;
     let mut posts = 0;
     let mut raider_posts_v2 = 0;
     for set in [Set::Light, Set::Force, Set::Raiders, Set::Outclassed] {
-        let mut totals = [Held::default(); 4];
-        let mut better = [0usize; 4];
-        let mut worse = [0usize; 4];
+        let mut totals = [Held::default(); 3];
+        let mut better = [0usize; 3];
+        let mut worse = [0usize; 3];
         let mut n = 0;
         for (_, _, arms) in rows.iter().filter(|row| row.0 == set) {
             n += 1;
@@ -1089,11 +1062,10 @@ fn paired_posed_defences_four_arms() {
         }
         let line = |name: &str, read: &dyn Fn(&Held) -> usize| -> String {
             format!(
-                "  {name:<28} {:>5} | {:>5} | {:>5} | {:>5}\n",
+                "  {name:<28} {:>5} | {:>5} | {:>5}\n",
                 read(&totals[0]),
                 read(&totals[1]),
-                read(&totals[2]),
-                read(&totals[3])
+                read(&totals[2])
             )
         };
         report.push_str(&format!("{set:?} boards: {n}, {} cities\n", 2 * n));
@@ -1106,12 +1078,11 @@ fn paired_posed_defences_four_arms() {
         report.push_str(&line("posts drawn", &|h| h.posts));
         report.push_str(&line("ring posts drawn", &|h| h.ring_posts));
         report.push_str(&format!(
-            "  {:<28} {:>5} | {:>5} | {:>5} | {:>5}\n",
+            "  {:<28} {:>5} | {:>5} | {:>5}\n",
             "boards better/worse vs off",
             "-",
             format!("{}/{}", better[1], worse[1]),
-            format!("{}/{}", better[2], worse[2]),
-            format!("{}/{}", better[3], worse[3])
+            format!("{}/{}", better[2], worse[2])
         ));
         for held in &totals {
             broken += held.posts_broken;
@@ -1119,7 +1090,7 @@ fn paired_posed_defences_four_arms() {
             posts += held.posts;
         }
         if set == Set::Raiders {
-            raider_posts_v2 = totals[2].posts + totals[3].posts;
+            raider_posts_v2 = totals[2].posts;
         }
     }
     eprintln!("{report}");
@@ -1130,4 +1101,348 @@ fn paired_posed_defences_four_arms() {
         raider_posts_v2, 0,
         "version two formed a hold against raiders\n{report}"
     );
+}
+
+#[test]
+fn terrain_and_river_defence_lower_post_death_chance() {
+    let (mut g, city) = front();
+    let flat_tile = at(9, 8);
+    let hill_tile = at(9, 7);
+    let unit = spawn(&mut g, "warrior", 0, flat_tile);
+    g.units.get_mut(&unit).unwrap().hp = 55;
+    // Two swordsmen that can hit both tiles.
+    spawn(&mut g, "swordsman", 1, at(10, 8));
+    spawn(&mut g, "swordsman", 1, at(10, 7));
+
+    let ai = v2_on();
+    let threats = ai.hold_threats(&g, 0, city, true);
+    let p_flat = post_death_chance(&g, unit, flat_tile, &threats);
+
+    // Give hill_tile hills + forest (+6 CS) and river edges against both threats (+5 CS).
+    let t = g.map.tiles.get_mut(&hill_tile).unwrap();
+    t.hills = true;
+    t.feature = Some(name!("forest"));
+    let _ = g.map.set_river_edge(at(10, 7), hill_tile, true);
+    let _ = g.map.set_river_edge(at(10, 8), hill_tile, true);
+    let threats_after = ai.hold_threats(&g, 0, city, true);
+    let p_hill_river = post_death_chance(&g, unit, hill_tile, &threats_after);
+    assert!(
+        p_hill_river < p_flat,
+        "hills/forest + river should cut death chance: {p_hill_river:.4} vs {p_flat:.4}"
+    );
+
+    // Fortified on flat_tile: staying keeps fortify_turns (+6 CS), while moving
+    // onto an otherwise identical flat tile drops fortify_turns.
+    let other_flat = at(9, 9);
+    g.units.get_mut(&unit).unwrap().fortify_turns = 2;
+    let d_stay = defence_at_tile(&g, &g.units[&unit], flat_tile, false);
+    let d_move = defence_at_tile(&g, &g.units[&unit], other_flat, false);
+    assert!(
+        (d_stay - d_move - 6.0).abs() < 1e-6,
+        "moving off a fortified tile should drop +6 fortify: stay={d_stay}, move={d_move}"
+    );
+}
+
+#[test]
+fn standby_defender_prefers_forested_hill_over_flat_ground() {
+    let (mut g, city) = front();
+    spawn(&mut g, "archer", 0, city);
+    // Threat three tiles east: city won't fall in 2 turns, so Step 3 places the
+    // spare spearman on the safest tile within 2 tiles of the city.
+    let threat = at(11, 8);
+    spawn(&mut g, "warrior", 1, threat);
+    let standby = spawn(&mut g, "spearman", 0, at(7, 8));
+    // Pick a ring tile adjacent to both the spearman and the city (outside
+    // enemy reach so death chance is 0.0 on every candidate).
+    let cover = g
+        .nbrs(g.units[&standby].pos)
+        .into_iter()
+        .filter(|tile| *tile != city && g.wdist(*tile, city) == 1 && g.wdist(*tile, threat) >= 4)
+        .max()
+        .expect("a safe ring tile adjacent to the standby spearman");
+    let tile = g.map.tiles.get_mut(&cover).unwrap();
+    tile.hills = true;
+    tile.feature = Some(name!("forest"));
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(
+        g.units[&standby].pos, cover,
+        "safe standby defender should step onto the forested hill"
+    );
+}
+
+#[test]
+fn ranged_hold_blow_prioritizes_siege_engine_threatening_walls() {
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+    let archer = spawn(&mut g, "archer", 0, city);
+    let beside = ring_tile_toward(&g, city, at(12, 8));
+    let warrior = spawn(&mut g, "warrior", 1, beside);
+    let catapult = spawn(&mut g, "catapult", 1, at(10, 8));
+
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(ai.defend_hold_step(&mut g, 0, archer), Some(true));
+    assert!(
+        g.units[&catapult].hp < 100,
+        "walled city shooter should prioritize the siege engine shelling the walls"
+    );
+    assert_eq!(
+        g.units[&warrior].hp, 100,
+        "full-HP warrior beside the city waits behind the siege engine"
+    );
+
+    // If the warrior beside the city is killable, finishing the immediate
+    // capturer still outranks damaging the catapult.
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+    let archer = spawn(&mut g, "archer", 0, city);
+    let beside = ring_tile_toward(&g, city, at(12, 8));
+    let warrior = spawn(&mut g, "warrior", 1, beside);
+    g.units.get_mut(&warrior).unwrap().hp = 10;
+    let catapult = spawn(&mut g, "catapult", 1, at(10, 8));
+
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(ai.defend_hold_step(&mut g, 0, archer), Some(true));
+    assert!(
+        !g.units.contains_key(&warrior),
+        "killable enemy beside the city should be finished first"
+    );
+    assert_eq!(g.units[&catapult].hp, 100);
+}
+
+#[test]
+fn ring_melee_skips_off_ring_kill_into_lethal_crossfire() {
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    spawn(&mut g, "archer", 0, city);
+    let ring_tile = ring_tile_toward(&g, city, at(12, 8));
+    let blocker = spawn(&mut g, "spearman", 0, ring_tile);
+    g.units.get_mut(&blocker).unwrap().hp = 50;
+    // Wounded scout 2 tiles from the city (off-ring advance if killed),
+    // backed by three tanks that would obliterate the spearman on that tile.
+    let bait = spawn(&mut g, "scout", 1, at(10, 8));
+    g.units.get_mut(&bait).unwrap().hp = 5;
+    spawn(&mut g, "tank", 1, at(11, 8));
+    spawn(&mut g, "tank", 1, at(10, 7));
+    spawn(&mut g, "tank", 1, at(10, 9));
+
+    let mut ai = v2_on();
+    ai.defend_hold_plan.turn = g.turn;
+    ai.defend_hold_plan.cities.push(cid);
+    ai.defend_hold_plan.posts.insert(
+        blocker,
+        HoldPost {
+            city: cid,
+            at: ring_tile,
+            role: HoldRole::Ring,
+        },
+    );
+    let _ = ai.defend_hold_step(&mut g, 0, blocker);
+    assert_eq!(
+        g.units[&blocker].pos, ring_tile,
+        "ring defender must not step off the ring into lethal tank crossfire"
+    );
+    assert!(g.units.contains_key(&bait));
+}
+
+#[test]
+fn safe_defending_shooter_keeps_its_shot_over_two_move_cover() {
+    let (mut g, city) = front();
+    // Garrison the centre so the second Archer is placed by Step 3.
+    spawn(&mut g, "archer", 0, city);
+    // City is at (8, 8). Place the field Archer at (9, 8) (distance 1) and an
+    // enemy Warrior at (11, 8) (distance 3 from the city, inside
+    // CENTRE_THREAT_REACH, and distance 2 from the Archer with clear LOS across
+    // flat (10, 8)). A full-HP Archer has 0% death chance against a single
+    // Warrior on (9, 8).
+    let shooter_pos = at(9, 8);
+    let mid_pos = at(10, 8);
+    let enemy_pos = at(11, 8);
+    let archer = spawn(&mut g, "archer", 0, shooter_pos);
+    let warrior = spawn(&mut g, "warrior", 1, enemy_pos);
+    // Turn adjacent tiles that do not sit on the line of sight into forested
+    // hills (costing 2 moves -> 0 moves left after stepping, which would
+    // sacrifice this turn's shot if Step 3 chased +6 terrain defence first).
+    for tile in g.nbrs(shooter_pos) {
+        if tile != city && tile != mid_pos && tile != enemy_pos && g.wdist(tile, city) <= 2 {
+            let t = g.map.tiles.get_mut(&tile).unwrap();
+            t.hills = true;
+            t.feature = Some(name!("forest"));
+        }
+    }
+    assert_eq!(g.wdist(city, enemy_pos), 3);
+    assert_eq!(g.wdist(shooter_pos, enemy_pos), 2);
+    assert!(g.unit_has_line_of_sight_from(archer, shooter_pos, enemy_pos));
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(
+        g.units[&archer].pos, shooter_pos,
+        "safe shooter with a live shot must not spend all moves climbing onto cover"
+    );
+    assert!(
+        g.units[&archer].moves_left > 0.0,
+        "shooter keeps movement to fire this turn"
+    );
+    assert_eq!(ai.defend_hold_step(&mut g, 0, archer), Some(true));
+    assert!(
+        g.units[&warrior].hp < 100,
+        "shooter fires at the enemy in range on the same turn"
+    );
+}
+
+#[test]
+fn breach_imminent_walled_hold_posts_one_healthy_ring_blocker_without_premature_sally() {
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(name!("walls"));
+    g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+    g.cities.get_mut(&cid).unwrap().hp = 200;
+
+    // Make the eastern ring-1 approach tile a forested hill so the ring
+    // blocker prefers it cleanly and has low death chance.
+    let approach_tile = ring_tile_toward(&g, city, at(12, 8));
+    {
+        let tile = g.map.tiles.get_mut(&approach_tile).unwrap();
+        tile.hills = true;
+        tile.feature = Some(name!("forest"));
+    }
+
+    // Garrison archer in the centre, a second field archer safely behind the
+    // city in range of the enemy wave, and two healthy swordsmen beside the
+    // city (one within a single turn's step of the forested-hill approach tile).
+    spawn(&mut g, "archer", 0, city);
+    let field_archer = spawn(&mut g, "archer", 0, at(7, 8));
+    let blocker_a = spawn(&mut g, "swordsman", 0, at(8, 7));
+    let blocker_b = spawn(&mut g, "swordsman", 0, at(7, 9));
+
+    // Enemy wave: two catapults at actual hex distance 2 (in firing range,
+    // able to collapse ~50 wall HP in one enemy turn) plus an approaching
+    // melee swordsman at distance 2 directly behind `approach_tile`.
+    let enemy_melee = spawn(&mut g, "swordsman", 1, at(10, 8));
+    let cat_n = at(9, 6);
+    let cat_s = at(9, 10);
+    spawn(&mut g, "catapult", 1, cat_n);
+    spawn(&mut g, "catapult", 1, cat_s);
+    assert_eq!(g.wdist(at(10, 8), city), 2);
+    assert_eq!(g.wdist(cat_n, city), 2);
+    assert_eq!(g.wdist(cat_s, city), 2);
+    assert_eq!(g.wdist(approach_tile, at(10, 8)), 1);
+    assert!(can_reach(&g, blocker_a, approach_tile));
+
+    // Part 1: healthy full walls (100/100) must NOT sally prematurely.
+    {
+        let mut board = g.clone();
+        let mut ai = v2_on();
+        ai.hold_the_cities(&mut board, 0, &BTreeSet::new());
+        let ring_posts = [blocker_a, blocker_b]
+            .iter()
+            .filter(|uid| {
+                ai.defend_hold_plan
+                    .posts
+                    .get(uid)
+                    .is_some_and(|p| p.role == HoldRole::Ring)
+            })
+            .count();
+        assert_eq!(
+            ring_posts, 0,
+            "healthy full walls (100/100) must not sally a melee unit onto the ring"
+        );
+    }
+
+    // Part 2: damaged walls (50/100, city hp 190) — capture_soon is still false,
+    // yet two catapults drop wall_hp 50 -> 0 in a single enemy turn while a
+    // melee swordsman stands at dist 2 ready to walk in.
+    g.cities.get_mut(&cid).unwrap().wall_hp = 50;
+    g.cities.get_mut(&cid).unwrap().hp = 190;
+    {
+        let mut board = g.clone();
+        let mut ai = v2_on();
+        assert!(
+            !ai.city_capture_soon(&board, 0, cid),
+            "fixture isolates the breach-imminent trigger ahead of capture_soon"
+        );
+        ai.hold_the_cities(&mut board, 0, &BTreeSet::new());
+        let ring_blockers: Vec<(u32, Pos)> = [blocker_a, blocker_b]
+            .into_iter()
+            .filter_map(|uid| {
+                ai.defend_hold_plan
+                    .posts
+                    .get(&uid)
+                    .filter(|p| p.role == HoldRole::Ring)
+                    .map(|p| (uid, p.at))
+            })
+            .collect();
+        assert_eq!(
+            ring_blockers.len(),
+            1,
+            "breach-imminent walls should post exactly one healthy melee ring blocker: {:?}",
+            ai.defend_hold_plan.posts
+        );
+        assert_eq!(
+            ring_blockers[0].1, approach_tile,
+            "ring blocker must step onto the forested-hill capture approach tile"
+        );
+        assert_eq!(
+            ai.defend_hold_plan.posts[&field_archer].role,
+            HoldRole::Shooter,
+            "field shooter must remain a Shooter and never be pulled into ring blocking"
+        );
+        assert!(
+            board.units[&field_archer].moves_left > 0.0,
+            "field shooter keeps movement to fire on the same turn"
+        );
+    }
+
+    // Part 3: without a melee capturer able to reach ring 1, catapults alone
+    // must not pull a melee blocker out onto the ring.
+    {
+        let mut board = g.clone();
+        board.remove_unit(enemy_melee);
+        let mut ai = v2_on();
+        ai.hold_the_cities(&mut board, 0, &BTreeSet::new());
+        let ring_posts = [blocker_a, blocker_b]
+            .iter()
+            .filter(|uid| {
+                ai.defend_hold_plan
+                    .posts
+                    .get(uid)
+                    .is_some_and(|p| p.role == HoldRole::Ring)
+            })
+            .count();
+        assert_eq!(
+            ring_posts, 0,
+            "catapults alone with no melee capturer must not trigger breach ring blocking"
+        );
+    }
+
+    // Part 4: battered melee below BREACH_BLOCKER_MIN_HP must not be thrown
+    // onto the breach ring.
+    {
+        let mut board = g.clone();
+        board.units.get_mut(&blocker_a).unwrap().hp = BREACH_BLOCKER_MIN_HP - 10;
+        board.units.get_mut(&blocker_b).unwrap().hp = BREACH_BLOCKER_MIN_HP - 10;
+        let mut ai = v2_on();
+        ai.hold_the_cities(&mut board, 0, &BTreeSet::new());
+        let ring_posts = [blocker_a, blocker_b]
+            .iter()
+            .filter(|uid| {
+                ai.defend_hold_plan
+                    .posts
+                    .get(uid)
+                    .is_some_and(|p| p.role == HoldRole::Ring)
+            })
+            .count();
+        assert_eq!(
+            ring_posts, 0,
+            "unhealthy melee defenders must not step onto the breach ring"
+        );
+    }
 }

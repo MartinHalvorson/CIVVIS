@@ -112,7 +112,7 @@ impl BasicAi {
         let Some(rival) = g
             .players
             .iter()
-            .find(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city)
+            .find(|p| p.id != pid && p.alive && p.is_major())
         else {
             return false;
         };
@@ -315,8 +315,7 @@ impl BasicAi {
         g.players.iter().any(|enemy| {
             enemy.id != pid
                 && enemy.alive
-                && !enemy.is_minor
-                && (!enemy.is_barbarian || self.sea_answers)
+                && enemy.is_major()
                 && g.is_at_war(pid, enemy.id)
                 && (by_owner.get(enemy.id).is_some_and(|ids| {
                     ids.iter().any(|id| {
@@ -349,11 +348,15 @@ impl BasicAi {
     pub(super) fn city_pos_is_coastal(g: &Game, pos: Pos) -> bool {
         if let Some(idx) = g.map.tiles.index_of(pos) {
             let tiles = g.map.tiles.values().as_slice();
-            g.map
-                .neighbor_indices(idx)
-                .as_slice()
-                .iter()
-                .any(|&nb| g.rules.is_water(&tiles[nb as usize]))
+            let fallback;
+            let nbrs = match g.map.cached_neighbor_indices() {
+                Some(adj) => adj[idx].as_slice(),
+                None => {
+                    fallback = g.map.neighbor_indices(idx);
+                    fallback.as_slice()
+                }
+            };
+            nbrs.iter().any(|&nb| g.rules.is_water(&tiles[nb as usize]))
         } else {
             g.nbrs(pos)
                 .into_iter()
@@ -401,11 +404,15 @@ impl BasicAi {
             |tile: &crate::world::Tile| tile.terrain == coast || tile.terrain == ocean;
         let adjacent_open = if let Some(idx) = g.map.tiles.index_of(city.pos) {
             let tiles = g.map.tiles.values().as_slice();
-            g.map
-                .neighbor_indices(idx)
-                .as_slice()
-                .iter()
-                .any(|&nb| is_open_tile(&tiles[nb as usize]))
+            let fallback;
+            let nbrs = match g.map.cached_neighbor_indices() {
+                Some(adj) => adj[idx].as_slice(),
+                None => {
+                    fallback = g.map.neighbor_indices(idx);
+                    fallback.as_slice()
+                }
+            };
+            nbrs.iter().any(|&nb| is_open_tile(&tiles[nb as usize]))
         } else {
             g.nbrs(city.pos)
                 .into_iter()
@@ -917,7 +924,6 @@ const WATERWAY_FLAG_PASSABLE: u8 = 1 << 1;
 const WATERWAY_FLAG_UNKNOWN: u8 = 1 << 2;
 
 struct WaterwayRulesInfo {
-    rules: std::sync::Weak<crate::rules::Rules>,
     standard_water_terrains: bool,
     unknown_check: UnknownTerrainCheck,
     ocean: Name,
@@ -928,7 +934,7 @@ struct WaterwayRulesInfo {
 }
 
 impl WaterwayRulesInfo {
-    fn build(rules: &std::sync::Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let ocean = crate::name!("ocean");
         let coast = crate::name!("coast");
         let lake = crate::name!("lake");
@@ -979,7 +985,6 @@ impl WaterwayRulesInfo {
             }
         }
         Self {
-            rules: std::sync::Arc::downgrade(rules),
             standard_water_terrains,
             unknown_check,
             ocean,
@@ -1007,40 +1012,20 @@ impl WaterwayRulesInfo {
     }
 }
 
-type WaterwayRulesSlot = Option<WaterwayRulesInfo>;
-
 thread_local! {
     static WATERWAY_POOL: std::cell::RefCell<Option<WaterwayBuffers>> =
         const { std::cell::RefCell::new(None) };
-    static WATERWAY_RULES_CACHE: std::cell::RefCell<[WaterwayRulesSlot; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
 }
 
+#[inline]
 fn with_waterway_rules<R>(
-    rules: &std::sync::Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&WaterwayRulesInfo) -> R,
 ) -> R {
-    if std::sync::Arc::strong_count(rules) > 1 {
-        let ptr = std::sync::Arc::as_ptr(rules);
-        return WATERWAY_RULES_CACHE.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
-            }) {
-                if idx > 0 {
-                    slots[..=idx].rotate_right(1);
-                }
-                return f(slots[0].as_ref().unwrap());
-            }
-            let built = WaterwayRulesInfo::build(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(built);
-            f(slots[0].as_ref().unwrap())
-        });
-    }
-    let built = WaterwayRulesInfo::build(rules);
-    f(&built)
+    let info = rules
+        .waterway_rules_info
+        .get_or_init(|| WaterwayRulesInfo::build(rules));
+    f(info)
 }
 
 #[derive(Clone, Copy)]
@@ -1241,6 +1226,7 @@ impl WaterwayCharts {
         let ocean = self.ocean;
         let coast = self.coast;
         let lake = self.lake;
+        let adj = g.map.cached_neighbor_indices();
         let explored = &g.players[self.pid].explored;
         let buf = self.buf.as_mut().unwrap();
         buf.next_walk_gen = buf.next_walk_gen.wrapping_add(1);
@@ -1261,25 +1247,28 @@ impl WaterwayCharts {
             if !totals.reaches_open_water {
                 totals.reaches_open_water = tile.terrain == coast || tile.terrain == ocean;
             }
+            let fallback_nbrs;
+            let nbrs = match adj {
+                Some(a) => a[index].as_slice(),
+                None => {
+                    fallback_nbrs = g.map.neighbor_indices(index);
+                    fallback_nbrs.as_slice()
+                }
+            };
             if !totals.charts_something {
                 totals.charts_something = !explored.contains(&tile.pos)
                     || match unknown_check {
                         UnknownTerrainCheck::None => false,
-                        UnknownTerrainCheck::Single(unknown) => {
-                            g.map.neighbor_indices(index).as_slice().iter().any(|&nb| {
-                                let nb_tile = &grid_tiles[nb as usize];
-                                nb_tile.terrain == unknown
-                                    && (nb_tile.assumed_navigable
-                                        || (nb_tile.assumed_traversable
-                                            && nb_tile
-                                                .feature
-                                                .is_none_or(|f| !info.is_impassable_feature(f))))
-                            })
-                        }
-                        UnknownTerrainCheck::Multiple => g
-                            .map
-                            .neighbor_indices(index)
-                            .as_slice()
+                        UnknownTerrainCheck::Single(unknown) => nbrs.iter().any(|&nb| {
+                            let nb_tile = &grid_tiles[nb as usize];
+                            nb_tile.terrain == unknown
+                                && (nb_tile.assumed_navigable
+                                    || (nb_tile.assumed_traversable
+                                        && nb_tile
+                                            .feature
+                                            .is_none_or(|f| !info.is_impassable_feature(f))))
+                        }),
+                        UnknownTerrainCheck::Multiple => nbrs
                             .iter()
                             .any(|&nb| BasicAi::is_sea_frontier(g, &grid_tiles[nb as usize])),
                     };
@@ -1305,7 +1294,7 @@ impl WaterwayCharts {
                 }
                 return None;
             }
-            for &nb in g.map.neighbor_indices(index).as_slice() {
+            for &nb in nbrs {
                 let next = nb as usize;
                 if buf.queued_by[next] == walk {
                     continue;

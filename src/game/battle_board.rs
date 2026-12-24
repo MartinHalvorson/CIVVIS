@@ -1,12 +1,10 @@
-//! What the battle solver reads from the rules, said once.
+//! What `ai/advanced/fight_model` reads from the rules, said once.
 //!
-//! The solver (`ai/advanced/battle_solver`) plays fights forward on a compact
-//! model thousands of times a turn, so it cannot ask `Game` per blow. It asks
-//! here, once per snapshot, for the part of each exchange that does not change
-//! as the fight moves. What does change — where the units stand, flanks,
-//! support, fortification, wounds — the model adds back the way the engine
-//! does. `ai/advanced/battle_solver/extract_tests.rs` holds the sum to
-//! `melee_exchange_strengths` and `ranged_strike_strengths` on real positions.
+//! The model plays a fight forward thousands of times, so it cannot ask
+//! `Game` per blow. Its callers ask here, once per snapshot, for the part of
+//! each exchange that does not change as the fight moves. What does change
+//! (where the units stand, flanks, support, fortification, wounds) the model
+//! adds back the way the engine does.
 
 use super::*;
 
@@ -19,9 +17,11 @@ impl Game {
         Some((
             self.unit_unembarked_strength(attacker)
                 + self.matchup_bonus(uid, defender, true)
+                + self.ground_strength(attacker, defender.pos)
                 + self.vs_bonus(attacker.owner, defender.owner),
             self.unit_strength(defender, true) - 3.0 * defender.fortify_turns.clamp(0, 2) as f64
                 + self.matchup_bonus(did, attacker, false)
+                + self.ability_struck_in_melee(defender)
                 + self.vs_bonus(defender.owner, attacker.owner),
         ))
     }
@@ -46,6 +46,7 @@ impl Game {
                     + self.promotion_effect(shooter, crate::name!("ranged_vs_units"))
                     + self.promotion_effect(shooter, crate::name!("siege_vs_land"))
             }
+            + self.ground_strength(shooter, defender.pos)
             + self.vs_bonus(shooter.owner, defender.owner);
         if (spec.bombard_strength > 0.0 && !defender_is_sea)
             || (spec.ranged_strength > 0.0
@@ -56,9 +57,8 @@ impl Game {
         }
         let def = self.unit_strength(defender, true)
             - 3.0 * defender.fortify_turns.clamp(0, 2) as f64
-            + self.visibility_combat_bonus(defender.owner, shooter.owner)
+            + self.matchup_bonus(did, shooter, false)
             + self.ranged_defense_bonus(defender, false)
-            + self.gaesatae_unit_bonus(defender, shooter.kind)
             + self.vs_bonus(defender.owner, shooter.owner);
         Some((att, def))
     }
@@ -68,15 +68,17 @@ impl Game {
         let unit = self.units.get(&uid)?;
         let city = self.cities.get(&cid)?;
         let spec = &self.rules.units[unit.kind];
-        let melee = self.melee_strength_against_district(unit, city.owner);
+        let melee = self.melee_strength_against_district(unit, city.owner, city.pos);
         let mut ranged = self.unit_ranged_attack_strength(unit)
             + if unit.promotions.is_empty() {
                 0.0
             } else {
                 self.promotion_effect(unit, crate::name!("ranged_vs_district"))
             }
-            + self.gdr_siege_bonus(unit)
-            + self.vs_bonus(unit.owner, city.owner);
+            + self.siege_trait_bonus(unit)
+            + self.ground_strength(unit, city.pos)
+            + self.vs_bonus(unit.owner, city.owner)
+            + self.matchup_bonus_against_player(unit.owner, city.owner);
         if spec.ranged_strength > 0.0 && spec.domain.as_deref() != Some("sea") {
             ranged -= 17.0;
         }

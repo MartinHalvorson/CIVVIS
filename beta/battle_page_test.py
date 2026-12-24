@@ -12,8 +12,8 @@ Operator, 2026-12-05: Mac and Windows only (no Linux), the bare minimum
 steps in the most efficient order. The download adds the mod itself, so it is
 no step of its own.
 
-So `beta/battle.html`, at `battle-civvis-ai-in-civ-6/`, opens on a row of
-two tabs, Windows and Mac, and under each a panel of three numbered columns:
+So `beta/battle.html`, at `battle-civvis-ai-in-civ-6/`, offers the Workshop
+mod first. The desktop app has Windows and Mac tabs with three columns each:
 the game on Steam, the CIVVIS download, Play. Every page's site list and the
 simulator open it, and the README points to it rather than repeating the
 steps.
@@ -97,6 +97,52 @@ class SetupPage(unittest.TestCase):
         self.assertIn(f'<link rel="canonical" href="{URL}">', PAGE)
         self.assertIn(f'battle_at="$(address "$battle_page" {ADDRESS})"', PUBLISH)
 
+    def test_workshop_is_a_visible_choice_before_both_desktop_downloads(self):
+        # The Workshop item has one stable ID even when its title changes.
+        url = "https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201"
+        main = PAGE.split('<main class="shell" id="bt-setup">', 1)[1]
+        top = main.split('class="bt-os"', 1)[0]
+        self.assertEqual(main.count(url), 1)
+        start, stop = top.index('id="steam-workshop"'), top.index('id="desktop-app"')
+        # Only the optional lineup and troubleshooting help may collapse.
+        guide = top[start:stop].partition("<details")[0]
+        self.assertNotIn("<details", top[:start])
+        self.assertNotIn(" hidden", guide)
+        self.assertIn(f'href="{url}" target="_blank" rel="noopener"', guide)
+        for label in ("CIVVIS AI fix", "Steam Workshop", "Public beta", "Subscribe", "Single Player",
+                      "Create Game", "Computer", "above Prince", "Reports", "Global", "Connected"):
+            self.assertIn(label, said(guide))
+        self.assertIn("default CIVVIS - Mixed AI Strategies", said(guide))
+        self.assertIn("Choose AI", said(guide))
+        self.assertIn("below Game Modes", said(guide))
+        self.assertIn("Gathering Storm", said(guide))
+        self.assertIn('href="../charts/unreviewed-gen-ai-charts/#civ-fix"', guide)
+        self.assertIn("See CIVVIS vs. Firaxis results", said(guide))
+        self.assertNotIn('class="bt-copy"', top)  # reserved for the two desktop Copy buttons
+        self.assertNotIn(RELEASE, guide)
+        self.assertIn("Hot Seat", said(top[stop:]))
+        self.assertNotIn("no Steam Workshop step", said(main))
+
+    def test_workshop_help_names_the_menu_choices_and_fallback(self):
+        card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
+        extra = card.split('<details class="bt-ai-help">', 1)[1].split("</details>", 1)[0]
+        self.assertIn("<summary>", extra)
+        for label in ("Advanced Setup", "Choose AI above Game Difficulty", "Standard Rules", "Rise and Fall",
+                      "King, Emperor, Immortal and Deity", "CIVVIS and Firaxis opponents the same difficulty bonuses",
+                      "Firaxis (original AI)", "CIVVIS + Firaxis", "at least two",
+                      "Computer", "Additional Content → Mods", "CIVVIS AI fix"):
+            self.assertIn(label, said(extra))
+        self.assertNotIn(" hidden", card)
+
+    def test_extended_workshop_help_explains_the_mix_and_mode_limits(self):
+        card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
+        main, details = card.split('<details class="bt-ai-help">', 1)
+        tips = said(details.split("</details>", 1)[0])
+        for fact in ("five Computer opponents", "all victory types", "Local Hot Seat",
+                     "experimental", "Internet, LAN and Play by Cloud"):
+            self.assertIn(fact, tips)
+            self.assertNotIn(fact, said(main))
+
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
         tabs = main[main.index('<div class="bt-os" role="tablist"'):]
@@ -138,7 +184,7 @@ class SetupPage(unittest.TestCase):
                 self.assertIn("Gathering Storm", buy)
                 # Column 3: Play, and the mod is added for the player.
                 self.assertIn("Nothing else to press.", said(play))
-                self.assertIn("CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step.", said(play))
+                self.assertIn("The desktop app installs its own mod.", said(play))
 
     def test_the_downloads_are_the_hotseat_release(self):
         windows, mac = (steps(os)[1] for os, _ in SYSTEMS)
@@ -148,6 +194,9 @@ class SetupPage(unittest.TestCase):
         # that fetches cleanly without browser quarantine/Mark-of-the-Web.
         self.assertIn(
             f'Invoke-WebRequest "{RELEASE}civvis-hotseat-windows-x86_64.zip" -OutFile $z; '
+            # Before the old copy goes: Windows will not replace a running program,
+            # and the half that was replaced did not start.
+            'Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; '
             'Remove-Item "$d\\civvis-hotseat" -Recurse -Force -EA 0; '
             'Expand-Archive $z $d -Force; Remove-Item $z; '
             'Start-Process "$d\\civvis-hotseat\\CIVVIS.exe"', windows)
@@ -158,6 +207,15 @@ class SetupPage(unittest.TestCase):
             "rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app", mac)
         self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>', mac)
 
+    def test_every_archive_the_release_holds_is_offered(self):
+        """The one for Windows on ARM was not (to 2026-12-23): those PCs were
+        sent the Intel one, which runs there emulated."""
+        flow = (ROOT / ".github/workflows/hotseat-bundle.yml").read_text(encoding="utf-8")
+        built = re.findall(r"^          - os: \S+\n            name: (\S+)$", flow, re.M)
+        self.assertGreaterEqual(len(built), 3)
+        offered = set(re.findall(re.escape(f'href="{RELEASE}civvis-hotseat-') + r'([a-z0-9_-]+)\.zip"', PAGE))
+        self.assertEqual(offered, set(built))
+
     def test_setup_selections_standard_mods_and_bbs_are_described(self):
         for os_name, _ in SYSTEMS:
             with self.subTest(os=os_name):
@@ -165,7 +223,7 @@ class SetupPage(unittest.TestCase):
                 for phrase in ("Leader / Civ", "Difficulty", "Game speed", "Map", "Map size",
                                "7 standard UI mods", "Better Balanced Starts (BBS)"):
                     self.assertIn(phrase, step)
-        more = said(PAGE[PAGE.index('<details class="bt-more">'):PAGE.index("</details>")])
+        more = said(PAGE.split('<details class="bt-more">', 1)[1].split("</details>", 1)[0])
         for phrase in ("Quick Deals", "Detailed Map Tacks", "Extended Policy Cards",
                        "Better Report Screen", "Better Trade Screen",
                        "Better Builder Charges Tracking", "Sukritact's Simple UI Adjustments",
@@ -254,6 +312,11 @@ class SetupPage(unittest.TestCase):
                 self.assertIsNotNone(link)
                 self.assertTrue(link.group(1).endswith(f"{ADDRESS}/"), link.group(1))
                 self.assertNotIn("github.com", link.group(1))
+                if source != "battle.html":
+                    tip = re.search(r'title="([^"]+)"', link.group(2))
+                    self.assertIsNotNone(tip)
+                    for name in ("Steam Workshop", "Single Player", "Hot Seat"):
+                        self.assertIn(name, tip.group(1))
         self.assertRegex(VIEWER, rf'<a class="home-link" id="civ6betalink" href="/{ADDRESS}" target="_top" ')
 
     def test_the_readme_points_here_for_setup(self):
@@ -264,7 +327,15 @@ class SetupPage(unittest.TestCase):
         title = README.index("\n## ", start) + 1
         self.assertTrue(README.startswith("## Battle CIVVIS AI in Civ 6\n", title))
         section = README[start:README.index("\n## ", title)]
-        self.assertIn(f"]({URL})", section[title - start:])
+        # A link to the page, or to one of its two tabs: the page opens on
+        # the system a link names (`#windows`, `#mac`; the script at the
+        # foot of beta/battle.html).
+        tabs = "|".join(os for os, _ in SYSTEMS)
+        self.assertRegex(section[title - start:], rf"\]\({re.escape(URL)}(?:#(?:{tabs}))?\)")
+        for named in re.findall(rf"\]\({re.escape(URL)}#([^)]*)\)", section):
+            self.assertIn(named, [os for os, _ in SYSTEMS], "a link names a tab the page has not got")
+            self.assertIn(f'data-os="{named}"', PAGE)
+        self.assertIn("location.hash.slice(1).toLowerCase()", PAGE)
         # Platform commands stay on the linked setup page.
         self.assertNotIn("curl -L", section)
         self.assertNotIn("### Mac", section)

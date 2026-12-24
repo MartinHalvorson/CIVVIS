@@ -11,6 +11,8 @@
 //! anything finishing this turn keep their queue; at war with a major a
 //! military unit keeps its queue too (and the backlog gate itself stands
 //! down while the army is short). The displaced item keeps its progress.
+//! A Granary with nothing paid into it does give way while the charges cover a
+//! third of the backlog or less (`BasicAi::granary_waits_for_the_builder`).
 //!
 //! **Why (2026-10-09 eco7 census, 103 live Emperor GC runs since 10-09).**
 //! Per citizen our Production is 2.0 against the rivals' 2.7-2.9 at t50-t100,
@@ -54,12 +56,9 @@ impl AdvancedAi {
     ) -> Option<BankedFirstBacklogBuilder> {
         if !self.backlog_builder_takes_the_queue
             || !self.conquest_or_score_seat(g)
-            || plan.rush
             || plan.strategy == GrandStrategy::Recovery
             || g.max_turns.saturating_sub(g.turn) <= 12
-            || g.players.iter().any(|p| {
-                p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return None;
         }
@@ -461,13 +460,7 @@ impl AdvancedAi {
             return None;
         }
         let counts = self.counts(g, pid);
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         // ★★★ ONE SCOPE FOR THE WHOLE PASS, BECAUSE EVERY CITY ASKS THE SAME
         // EMPIRE-WIDE QUESTION. `backlog_builder_item` reaches
         // `worked_backlog_builder`, which counts the unimproved worked tiles
@@ -483,11 +476,6 @@ impl AdvancedAi {
         let _memo = g.query_memo();
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in city_ids {
-            // `rear-cities-grow-through-the-war-hold`: under the war's hold,
-            // only a rear city. Always open while the gene is off.
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             if exclude == Some(cid) {
                 continue;
             }
@@ -530,18 +518,18 @@ impl AdvancedAi {
                            "the host reports paid work and six turns or fewer behind intact walls and a local screen; the backlog may use another city's queue");
                     continue;
                 }
-                if self.deterrence_unit_holds(g, pid, item)
-                    || self.bound_granary_holds(g, pid, cid, plan, item)
-                    || self.idle_route_trader_holds(g, pid, cid, plan, item)
-                    || self.charting_hull_holds(g, pid, cid, plan, item)
-                    || self.culture_monument_finishes_first(g, pid, cid, plan, item)
-                    // `monument-first`: the Monument the city opened on
-                    // keeps its queue.
-                    || self.opening_monument_holds(g, pid, cid, plan, item)
-                    // `campus-and-library-before-the-claims`: its first
-                    // Campus, Library or University goes first.
-                    || self.campus_and_library_holds(g, pid, cid, plan, item)
-                    || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war)
+                if !BasicAi::granary_waits_for_the_builder(g, pid, cid, item, 0)
+                    && (self.deterrence_unit_holds(g, pid, item)
+                        || self.bound_granary_holds(g, pid, cid, plan, item)
+                        || self.idle_route_trader_holds(g, pid, cid, plan, item)
+                        || self.charting_hull_holds(g, pid, cid, plan, item)
+                        // `monument-first`: the Monument the city opened on
+                        // keeps its queue.
+                        || self.opening_monument_holds(g, pid, cid, plan, item)
+                        // `campus-and-library-before-the-claims`: its first
+                        // Campus, Library or University goes first.
+                        || self.campus_and_library_holds(g, pid, cid, plan, item)
+                        || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war))
                 {
                     continue;
                 }

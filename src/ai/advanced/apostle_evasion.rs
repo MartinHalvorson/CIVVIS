@@ -8,7 +8,7 @@
 //! fights (55%) were one or two tiles from one of our cities: the Missionary
 //! had walked to `stop_range` 1 of its target and spread from beside it, and
 //! a spread ends the unit's turn where it stands. Every kill hands the
-//! winner's faith 250 pressure across a ten-tile radius
+//! winner's faith 250 pressure across a six-tile radius
 //! (`religious_combat_pressure`; the host's `RELIGION_SPREAD_COMBAT_VICTORY`
 //! is 250), so a founder's bloc beside the kill drops: G231456Z (Buddhism)
 //! lost Missionaries at t90, t92 and twice at t103, went from five Buddhist
@@ -39,6 +39,19 @@
 //! target. A native Religion seat can also take a short observed side route
 //! to a safe spread tile at a city it still owes. Otherwise it holds.
 //!
+//! **A Religion seat fears less** (`religion_seat_presses_on`). Live rival
+//! Apostles rarely take the blow this file plans for. In 11 Deity games
+//! (Russia, 2026-12-23, this rule on), our Missionaries and Apostles at 70 hit
+//! points or more ended 711 turns with two or more rival Apostles or
+//! Inquisitors within five tiles and none beside them: 1.3% were attacked and
+//! 0.3% killed. With one beside them, 0.8% of 714 were killed. Under 70 and
+//! beside one, 9% to 48% were. The full-turn reach called nearly all of these
+//! unsafe, so the corps paced just short of its targets: from t143 to t158
+//! `20261224T022943Z` had 40 to 60 charges within four tiles of cities it
+//! still needed, spent about one a turn, and lost at t166 holding 148. On such
+//! a seat a unit at [`FIT_TO_STAND`] or more reads no threat, and a weaker one
+//! avoids only the tiles beside a rival it sees.
+//!
 //! Exactly the shipped behaviour with the gene off or no threat in sight.
 
 use super::{AdvancedAi, VictoryTarget};
@@ -65,6 +78,9 @@ const SPREAD_DETOUR_MAX_VISITS: usize = 120;
 pub(super) struct TheologicalThreat {
     rival: u32,
     strike_from: Vec<Pos>,
+    /// How far past `strike_from` a pair of rivals is still counted:
+    /// [`REACH_MARGIN`], or none on a Religion seat.
+    margin: i32,
     /// `stalled-spreader-braves-the-march`: only a lethal blow counts.
     lethal_only: bool,
     /// `corps-comes-home-alive`: the blows of every rival in reach are
@@ -103,6 +119,10 @@ const BLOWS_IN_A_TURN: usize = 2;
 /// seen.
 const REACH_MARGIN: i32 = 1;
 
+/// Hit points at which a Religion seat's unit ignores rival Apostles. See the
+/// module note for the live rates on either side of it.
+const FIT_TO_STAND: i32 = 70;
+
 impl AdvancedAi {
     /// The visible rival Apostles and Inquisitors of another faith within
     /// [`THREAT_HORIZON`] of `uid`. Empty with the gene off, for a
@@ -129,14 +149,17 @@ impl AdvancedAi {
         else {
             return Vec::new();
         };
+        let presses_on = self.religion_seat_presses_on(g, pid);
+        if presses_on && unit.hp >= FIT_TO_STAND {
+            return Vec::new();
+        }
         let ours = unit.pos;
         // `stalled-spreader-braves-the-march`: a stalled spreader on a
         // Religion seat yields only to a lethal blow. See
         // `advanced/stalled_spreader.rs`.
         // `religion-seat-presses-the-campaign`: from the start, on the same
         // terms. See `advanced/religion_seat_fields_apostles.rs`.
-        let lethal_only =
-            self.spreader_braves_the_march(g, uid) || self.religion_seat_presses_on(g, pid);
+        let lethal_only = presses_on || self.spreader_braves_the_march(g, uid);
         g.units
             .values()
             .filter(|rival| {
@@ -151,11 +174,16 @@ impl AdvancedAi {
                     && self.battlefront_unit_visible(g, pid, rival.id)
             })
             .map(|rival| {
-                let mut strike_from = g.threat_reach(rival.id);
+                let mut strike_from = if presses_on {
+                    Vec::new()
+                } else {
+                    g.threat_reach(rival.id)
+                };
                 strike_from.push(rival.pos);
                 TheologicalThreat {
                     rival: rival.id,
                     strike_from,
+                    margin: if presses_on { 0 } else { REACH_MARGIN },
                     lethal_only,
                     every_blow: self.corps_comes_home_alive,
                     attack: std::cell::OnceCell::new(),
@@ -184,6 +212,14 @@ impl AdvancedAi {
         ours: u32,
         at: Pos,
     ) -> Option<(f64, f64, i32)> {
+        // A theological attack must enter its target (Game::theological_target_open).
+        // Check city ownership here for both single and combined blows. The
+        // rival's movement allowance today says nothing about its next turn.
+        if let Some(city) = g.city_at(at) {
+            if g.cities[&city].owner != g.units.get(&threat.rival)?.owner {
+                return None;
+            }
+        }
         if threat.against == ours {
             let attack = *threat
                 .attack
@@ -239,7 +275,7 @@ impl AdvancedAi {
                 threat
                     .strike_from
                     .iter()
-                    .any(|from| *from != pos && g.wdist(*from, pos) <= 1 + REACH_MARGIN)
+                    .any(|from| *from != pos && g.wdist(*from, pos) <= 1 + threat.margin)
             })
             .filter_map(|threat| Self::threat_exchange_at(g, threat, ours, pos))
             .map(|(dealt, _, _)| dealt * BLOW_AT_THE_QUARTILE)
@@ -271,7 +307,7 @@ impl AdvancedAi {
     }
 
     /// `spreader-steps-out-of-the-apostle`, the flee. `None` when the gene is
-    /// off or no threat reaches the unit's tile, so the caller goes on with
+    /// off or no threat reaches the unit's tile outside a home recovery, so the caller goes on with
     /// its turn; `Some(false)` when nothing legal helps, which holds it. One
     /// step per call; the unit loop composes the rest of the turn.
     pub(super) fn religious_unit_evades_apostles(
@@ -287,6 +323,28 @@ impl AdvancedAi {
         let current = g.units.get(&uid)?.pos;
         let current_reaching = Self::theological_threats_reaching(g, uid, current, &threats);
         if current_reaching == 0 {
+            // In shelter the Apostle would otherwise hunt a rival it cannot
+            // reach. If the last home majority has fallen, keep spending
+            // charges to recover the city we are defending (Groningen, t133).
+            let unit = &g.units[&uid];
+            if unit.kind == "apostle"
+                && unit.moves_left > 0.0
+                && unit.charges > 0
+                && unit.religion == g.players[pid].religion
+                && g.city_at(current).is_some_and(|id| {
+                    let city = &g.cities[&id];
+                    unit.religion.as_deref().is_some_and(|faith| {
+                        Self::city_needs_religious_support(g, pid, city, faith)
+                            && g.city_religion(city).is_some()
+                            && !g
+                                .player_city_ids(pid)
+                                .into_iter()
+                                .any(|id| g.city_religion(&g.cities[&id]) == Some(faith))
+                    })
+                })
+            {
+                return Some(g.apply(pid, &Action::Spread { unit: uid }).is_ok());
+            }
             return None;
         }
         let kind = g.units[&uid].kind.as_str().to_string();
@@ -295,7 +353,7 @@ impl AdvancedAi {
         // scout; wounded and in a rival's reach, it is spent like any other.
         let kept = self.keeps_its_last_charge(g, pid, uid)
             && g.units[&uid].hp > super::apostle_army::RETREAT_FLOOR;
-        if Self::last_charge_spends_here(g, pid, uid) && !kept {
+        if self.last_charge_spends_here(g, pid, uid) && !kept {
             crate::think!(self.journal(), Faith, Detail,
                 "{kind} {uid} spends its last charge before a rival Apostle reaches it";
                 "spreader-steps-out-of-the-apostle: the charge removes the unit, so the \
@@ -367,7 +425,7 @@ impl AdvancedAi {
         // A kept last charge is spent here too: with every tile in a rival's
         // reach the choice is the spread or the death, and a death hands the
         // rival faith 250 pressure around it.
-        let useful = can_spread && Self::spread_helps_here(g, pid, uid);
+        let useful = can_spread && self.spread_helps_here(g, pid, uid);
         if useful {
             crate::think!(self.journal(), Faith, Detail,
                 "{kind} {uid} spreads before a rival Apostle reaches it";
@@ -388,7 +446,7 @@ impl AdvancedAi {
     /// Whether a charge spent from here lands on a city our faith wants:
     /// one of ours that needs support, or a foreign one at peace that does
     /// not follow it yet.
-    fn spread_helps_here(g: &Game, pid: usize, uid: u32) -> bool {
+    fn spread_helps_here(&self, g: &Game, pid: usize, uid: u32) -> bool {
         let unit = &g.units[&uid];
         let Some(religion) = unit
             .religion
@@ -404,7 +462,7 @@ impl AdvancedAi {
             .any(|city| {
                 Self::city_needs_religious_support(g, pid, city, &religion)
                     || (city.owner != pid
-                        && !g.is_at_war(pid, city.owner)
+                        && self.religion_target_war_allowed(g, pid, city.owner, &religion)
                         && g.city_religion(city) != Some(religion.as_str()))
             })
     }
@@ -437,9 +495,7 @@ impl AdvancedAi {
             || unit.religion.as_deref() != Some(faith)
             || owner == pid
             || !g.players[owner].alive
-            || g.players[owner].is_minor
-            || g.players[owner].is_barbarian
-            || g.players[owner].is_free_city
+            || !g.players[owner].is_major()
             || g.same_team(pid, owner)
             || g.is_at_war(pid, owner)
             || g.city_religion(&g.cities[&city]) == Some(faith)
@@ -629,6 +685,9 @@ impl AdvancedAi {
         match decision {
             None => false,
             Some(ApostleMarchDecision::Move { next, detour }) => {
+                if self.spreads_before_a_zone_ends_its_turn(g, pid, uid, next) {
+                    return true;
+                }
                 let acted = self.base.path_move(g, pid, uid, next);
                 if detour && acted {
                     crate::think!(self.journal(), Faith, Decision,

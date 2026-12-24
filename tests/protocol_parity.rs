@@ -177,6 +177,7 @@ fn the_shared_handlers_are_called_by_both_front_ends() {
         "route_step",
         "view",
         "action",
+        "travel",
         "rules",
         "pedia",
         "save",

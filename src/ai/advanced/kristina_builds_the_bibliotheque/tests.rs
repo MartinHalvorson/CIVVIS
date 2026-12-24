@@ -22,6 +22,10 @@ fn sweden(seed: u64) -> (Game, u32) {
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     g.players[0].civ = "Sweden".to_string();
     g.players[0].civics.insert(crate::name!("state_workforce"));
+    // Its buildings wait for a government of their tier.
+    g.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     let cid = g.player_city_ids(0)[0];
     g.cities.get_mut(&cid).unwrap().pop = 7;
     (g, cid)
@@ -101,45 +105,6 @@ fn swedens_plaza_takes_the_hall_then_the_bibliotheque() {
     );
 }
 
-#[test]
-fn the_prophet_race_does_not_hold_swedens_plaza() {
-    let (g, _) = sweden(61_302);
-    let mut off = BasicAi::new();
-    off.enter_prophet_race = true;
-    let mut on = off.clone();
-    on.kristina_builds_the_bibliotheque = true;
-    assert!(off.plaza_prophet_race_open(&g, 0));
-    assert!(off.plaza_waits_for_the_prophet(&g, 0));
-    assert!(!on.plaza_waits_for_the_prophet(&g, 0));
-}
-
-#[test]
-fn a_city_takes_the_plaza_when_the_capital_cannot() {
-    let (mut g, capital) = sweden(61_303);
-    let off = BasicAi::new();
-    let mut on = BasicAi::new();
-    on.kristina_builds_the_bibliotheque = true;
-    assert!(!BasicAi::capital_cannot_hold_the_plaza(&g, 0));
-    assert!(
-        on.plaza_item_for_seat(&g, 0, capital).is_some(),
-        "the capital first"
-    );
-    // The capital is lost; the city that remains is not a capital.
-    g.cities.get_mut(&capital).unwrap().is_capital = false;
-    assert!(BasicAi::capital_cannot_hold_the_plaza(&g, 0));
-    assert!(
-        off.plaza_item_for_seat(&g, 0, capital).is_none(),
-        "off, capitals only"
-    );
-    assert!(matches!(
-        on.plaza_item_for_seat(&g, 0, capital),
-        Some(Item::District { district, .. }) if g.district_family(district) == "government_plaza"
-    ));
-    // One Plaza only.
-    place_plaza(&mut g, capital);
-    assert!(on.plaza_item_for_seat(&g, 0, capital).is_none());
-}
-
 fn plan() -> StrategicPlan {
     StrategicPlan {
         strategy: crate::ai::advanced::GrandStrategy::Culture,
@@ -148,7 +113,6 @@ fn plan() -> StrategicPlan {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: 0,
-        rush: false,
     }
 }
 

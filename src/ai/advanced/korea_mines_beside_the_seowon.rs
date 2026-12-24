@@ -5,11 +5,8 @@
 //! Seowon district. Farms receive +1 Food for every adjacent Seowon
 //! district." A Seowon must be built on Hills, so the plots around it are
 //! the empire's natural Mine sites. The live host pays exactly this. The
-//! engine's `data/civs.json` still carries a flat placeholder (+1 Science
-//! and +1 Food in every city), and fixing that data moves the rules
-//! fingerprint the Elo ledger checks, which is an operator decision. So
-//! `AdvancedAi::improvement_value_with_appeal` priced a Mine beside a Seowon
-//! at its Production alone.
+//! engine does not model it yet, so `AdvancedAi::improvement_value_with_appeal`
+//! priced a Mine beside a Seowon at its Production alone.
 //!
 //! **The gene.** On Korea's own ground, a Mine is priced +1 Science and a
 //! Farm +1 Food for each adjacent Seowon district Korea owns. This is the

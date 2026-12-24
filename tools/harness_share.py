@@ -63,6 +63,22 @@ ignore), and the small test modules beside each of them:
 games.) A hundred is where it stops because beside `src/ai/advanced.rs` is
 every test of the AI.
 
+AND THE TESTS THAT READ WHAT YOUR BRANCH CHANGED OUTSIDE THE LIBRARY. A
+change to the site's script touches no file of the library, and the library
+has tests of it all the same: `src/server/tests.rs` and `src/obs/tests.rs`
+take the site's files in whole (`include_str!`) and hold their text to
+things. So `--changed` also builds every file of the library that reads a
+file the branch changed anywhere else in the tree: one it takes in with
+`include_str!` or `include_bytes!`, or names by its path from the root in a
+string. On 2026-12-15 three pull requests that changed only the site each
+failed the gate on a test like that (#7918, #7949, #7959), ten minutes after
+the push, and to `--changed` each was "no file of the library differs:
+there is nothing to build". The second went on to turn `main` red for
+thirty-nine minutes. With a line changed in `web/assets/app_setup.js` it is
+`src/server.rs`, which takes that file in, and the 385 tests beside it; for
+each of the three pull requests it is 562 to 609 tests, the ones that failed
+among them.
+
 It is the tests you wrote and the ones nearest your change, in a build of a
 minute or two. From 12-09 to 12-15 the gate failed on a unit test 70 times,
 in 52 pull requests. Counted on today's tree, in 42 of the 70 a failing
@@ -125,11 +141,19 @@ the halves 373 and 386 s to build and 57 and 76 s to run, the thirds 334 to
 ignored ones between their shares, as the one binary does, and every second
 build found the first one fresh (`Finished` in 0.02 s).
 
-Two shares and not three, for now: `paired-cost` is required of the same
-pull requests and takes a median 509 s, so a third share would shorten these
-jobs and not the gate, and the account runs forty jobs at a time (the step
-in `tests.yml` has the count). The number is the `N` the workflow's jobs give
-this tool, and a third job is all a third share needs.
+TWO SHARES. FOUR WERE TRIED FOR AN HOUR ON 2026-12-24 AND TAKEN BACK (#9311).
+These jobs do decide what a pull request with Rust waits for: they ended last
+in 13 of 15 runs. Four of them, each a run of neighbouring tests, took the
+gate from a median 553 s to 468 while runners were free. But they held runners
+for 1,500 to 1,600 s a run where two hold them for 1,000, the account runs
+forty jobs at a time, and that day a job waited more than a minute for a
+runner in 14 hours of 24: then every pull request pays for them, those without
+Rust too. What helps in every hour is a build that costs less. Of ways to cut,
+on one runner each from nothing (#9287, #9321): every third test and halves
+of neighbours save nothing over every second (348, 365 and 376 s against
+352), quarters of neighbours save a fifth to a third of a job, and the
+engine's own tests alone still compile the AI (7.1 GB). The number is the `N`
+the workflow's jobs give this tool.
 
 HOW. Every `#[test]` of the library stands alone on its line
 (`tools/test_harness_share.py` holds the tree to that). The tests are
@@ -347,6 +371,68 @@ def what_changed(root: Path) -> tuple[str, list[Path]]:
     names |= set(git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", "src").split("\0"))
     library = set(library_sources(root))
     return base, sorted(root / name for name in names if name and root / name in library)
+
+
+#: What is between two double quotes on one line of Rust.
+QUOTED = re.compile(rb'"([^"\\\n]+)"')
+
+
+def changed_outside(root: Path, base: str) -> list[str]:
+    """The files that differ from `base` and are not under `src/`, by their
+    paths from the root: changed, new (and not ignored), or gone."""
+    names = set(git(root, "diff", "--name-only", "-z", base).split("\0"))
+    names |= set(git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
+    return sorted(name for name in names if name and not name.startswith("src/"))
+
+
+def reading(root: Path, outside: Sequence[str], but: Sequence[Path] = ()) -> dict[Path, list[str]]:
+    """The library's files that read one of `outside` (files of the tree by
+    their paths from the root), each with the ones it reads; `but` are left
+    out. A file reads another when a string in it is that file's path: from
+    the directory the Rust file is in, which is how `include_str!` and
+    `include_bytes!` name a file, or from the root (with or without a
+    leading `/`), which is how a test that opens a file names it.
+
+    A file that is gone still counts: what took it in no longer builds, and
+    that is worth a minute to learn."""
+    last = {name: name.rsplit("/", 1)[-1].encode() for name in outside}
+    if not last:
+        return {}
+    endings = tuple(set(last.values()))
+    found: dict[Path, list[str]] = {}
+    for path in library_sources(root):
+        if path in but:
+            continue
+        data = path.read_bytes()
+        if not any(ending in data for ending in endings):
+            continue
+        said: set[str] = set()
+        for quoted in QUOTED.findall(data):
+            if not quoted.endswith(endings):
+                continue
+            text = quoted.decode("utf-8", "replace")
+            said.add(text.lstrip("/"))
+            beside_it = os.path.normpath(os.path.join(path.parent, text))
+            said.add(os.path.relpath(beside_it, root).replace(os.sep, "/"))
+        read = [name for name in outside if name in said]
+        if read:
+            found[path] = read
+    return found
+
+
+def with_their_tests(readers: Sequence[Path]) -> list[Path]:
+    """Each file that reads, and where its tests are when they are not in
+    it: the module's directory and its tests by name. No hundred here. What
+    holds a file's text to something is the tests of the file that takes it
+    in, however many they are: beside `src/server.rs`, which takes in the
+    site's script, are the 385 that read it."""
+    found: list[Path] = []
+    for path in readers:
+        for candidate in (path, path.with_suffix(""), path.with_name(path.stem + "_tests.rs")):
+            if candidate not in found and (candidate == path or tests_in(candidate)):
+                found.append(candidate)
+    # Once: a file under a directory that is here is here already.
+    return [path for path in found if not any(other in path.parents for other in found)]
 
 
 def tests_in(path: Path) -> int:
@@ -567,19 +653,32 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
         if by_change:
             what = "changed"
             base, changed_files = what_changed(root)
-            if not changed_files:
+            readers = reading(root, changed_outside(root, base), but=changed_files)
+            if not changed_files and not readers:
                 say(f"changed: no file of the library differs from where this branch left "
                     f"main ({base[:10]}): there is nothing to build")
                 return 0
             near = beside(root, changed_files)
-            asked = ["--only"] + [str(path.relative_to(root)) for path in changed_files + near]
-            say(f"changed: {len(changed_files)} of the library's files differ from where this "
-                f"branch left main ({base[:10]}): "
-                + " ".join(str(path.relative_to(root)) for path in changed_files))
+            here = changed_files + near  # built already, or under a directory that is
+            also = [path for path in with_their_tests(list(readers))
+                    if not any(other == path or other in path.parents for other in here)]
+            asked = ["--only"] + [str(path.relative_to(root)) for path in changed_files + near + also]
+            if changed_files:
+                say(f"changed: {len(changed_files)} of the library's files differ from where this "
+                    f"branch left main ({base[:10]}): "
+                    + " ".join(str(path.relative_to(root)) for path in changed_files))
+            else:
+                say(f"changed: no file of the library differs from where this branch left "
+                    f"main ({base[:10]})")
             if near:
                 say("changed: and the small test modules beside them: "
                     + " ".join(str(path.relative_to(root)) for path in near))
-            if not sum(tests_in(path) for path in changed_files + near):
+            if also:
+                read = sorted({name for names in readers.values() for name in names})
+                say("changed: and what reads a file this branch changed outside the library "
+                    f"({', '.join(read[:4])}{', ...' if len(read) > 4 else ''}), with its tests: "
+                    + " ".join(str(path.relative_to(root)) for path in also))
+            if not sum(tests_in(path) for path in changed_files + near + also):
                 say("changed: no test is in those files: there is nothing to build. Name "
                     "what to run with --only.")
                 return 0

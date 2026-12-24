@@ -39,6 +39,10 @@ pub(super) fn refused_operations(
                 &["chop_woods", "chop_rainforest", "clear_marsh"][..],
             ),
             (BuilderWorkVerb::PlantForest, &["plant_woods"][..]),
+            (
+                BuilderWorkVerb::ClearContamination,
+                &["clear_contamination"][..],
+            ),
         ] {
             let mut order = Order {
                 kind: "unit",

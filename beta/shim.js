@@ -81,7 +81,7 @@
   // a strategic map sprite atlas, and goes to the network untouched.
   const ENGINE_ROUTES = new Set([
     "/state", "/status", "/runtime", "/rules", "/gene-program", "/pedia", "/save", "/saves",
-    "/load", "/action", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
+    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
     "/intel", "/spectator-status", "/next-game-settings", "/new",
     "/supervisor-new", "/pace", "/next-game", "/forks", "/autosearch",
     "/machine-metrics", "/civ6", "/civ6/start", "/policy-effects", "/map-search-buildings",
@@ -112,6 +112,8 @@
   // It starts at ten seconds until the page posts its persisted preference.
   const FINALE_OPTIONS_MS = new Set([0, 3000, 5000, 10000]);
   let betweenGameCountdownMs = 10000;
+  // One more turn left Always on: a result's count ends in the same world.
+  let alwaysPlayOn = false;
   // A paused page asks for its next turn over and over, and every answer is
   // the turn it already has, which it draws again in full: map, chart,
   // standings and deck. On a socket that request is held until there is a
@@ -337,7 +339,7 @@
       fronts: {num_players: 4, map_script: "pangaea", map_topology: "planet", rival_strategy: "siege",
         victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},
       // CIVVIS: At World's End is four civilizations on the Möbius Strip
-      // world: islands on a sheet whose east side is its west side upside down
+      // world: islands on both sides of a band with a half twist in it
       // (operator, 2026-12-03: "plays a 4P game on a Mobius strip. small
       // continents / islands type map where players sail around").
       worldsend: {num_players: 4, map_script: "mobius_strip", map_topology: "mobius"},
@@ -724,7 +726,7 @@
   // Which world's scout a request names, what it wants of it, and the
   // request without that word.
   function scoutNamed(target) {
-    if (!HOMES) return null;
+    if (!HOMES || !target.includes("scout")) return null;
     const url = new URL(target, window.location.href);
     const how = url.searchParams.get("scout"), pane = url.searchParams.get("pane");
     if (how === null || !/^[a-z]-[0-9A-Za-z]{1,22}$/.test(String(pane))) return null;
@@ -917,6 +919,7 @@
 
   // Which fork a request names, if it names one, and the request without the name.
   function forkNamed(target) {
+    if (!target.includes("fork")) return null;
     const url = new URL(target, window.location.href);
     const named = url.searchParams.get("fork");
     if (named === null) return null;
@@ -986,8 +989,20 @@
   let handedCursor = null;
 
   function queryValue(target, name) {
-    const match = new RegExp(`[?&]${name}=([^&]*)`).exec(target);
-    return match ? match[1] : null;
+    const q = target.indexOf("?");
+    if (q < 0) return null;
+    const needle = name + "=", nlen = needle.length;
+    let at = q + 1;
+    while (at <= target.length) {
+      if (target.startsWith(needle, at)) {
+        const end = target.indexOf("&", at + nlen);
+        return end < 0 ? target.slice(at + nlen) : target.slice(at + nlen, end);
+      }
+      const next = target.indexOf("&", at);
+      if (next < 0) return null;
+      at = next + 1;
+    }
+    return null;
   }
 
   function dropAhead(mispredicted) {
@@ -1087,10 +1102,11 @@
   // battle opens at 2 turns/s whatever the visitor watches full games at, and the
   // viewer is the one that knows which kind of world arrived.
   const WATCH_PACE_KEY = "civvis-watch-pace";
-  const WATCH_PACES_MS = new Set([0, 200, 500, 1000, 2000, 4000, 10000]);
+  const WATCH_PACES_MS = new Set([0, 100, 200, 500, 1000, 2000, 5000, 10000]);
   const PUBLISHED_SITE_PACE_MS = 0;
   const FINALE_KEY = "civvis-between-game-countdown";
   const DEFAULT_FINALE_MS = 5000;
+  const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
   let openingSettingsSent = false;
   function openingSettings() {
     const stored = (key) => {
@@ -1103,12 +1119,16 @@
     };
     const settings = {};
     if (OPENING_PRESET === null) {
-      const picked = stored(WATCH_PACE_KEY);
+      // The four-second cap is five now, as in the viewer's `restorePace`.
+      const kept = stored(WATCH_PACE_KEY);
+      const picked = kept === 4000 ? 5000 : kept;
       if (WATCH_PACES_MS.has(picked)) settings.ms = picked;
       else if (window.CIVVIS_PUBLISHED_SITE) settings.ms = PUBLISHED_SITE_PACE_MS;
     }
     const hold = stored(FINALE_KEY);
     settings.between_game_countdown_ms = FINALE_OPTIONS_MS.has(hold) ? hold : DEFAULT_FINALE_MS;
+    // Off unless the visitor ticked it, and then not worth a word.
+    if (stored(ALWAYS_PLAY_ON_KEY) === 1) settings.always_play_on = true;
     return settings;
   }
   function sendOpeningSettings() {
@@ -1117,6 +1137,7 @@
     const settings = openingSettings();
     if (typeof settings.ms === "number") pace = settings.ms;
     betweenGameCountdownMs = settings.between_game_countdown_ms;
+    alwaysPlayOn = settings.always_play_on === true;
     // The answer is a whole state nobody reads; taken as bytes, it is never
     // parsed. Requests reach the engine in the order they are posted, so the
     // page's first read is answered at this pace without waiting here.
@@ -1398,6 +1419,13 @@
       return state;
     }
     finaleEndsAt = null;
+    // Always on: the count ends in One more turn. The engine refuses it for a
+    // draw and for a world already down to one civilization, and for one the
+    // viewer has just played on by hand; those go the ordinary way below.
+    if (alwaysPlayOn) {
+      const live = await ask("POST", "/play-on", '{"mode":"last_civ_standing"}');
+      if (live && !live.error) return live;
+    }
     const successor = await installedSuccessorBuild();
     // That check crossed the network, and One more turn or a pause can land
     // while it is out. The world as it stands now decides, never the answer
@@ -1590,6 +1618,7 @@
         betweenGameCountdownMs = parsed.between_game_countdown_ms;
         if (changed && finaleEndsAt !== null) { finaleEndsAt = performance.now() + betweenGameCountdownMs; finaleHold += 1; }
       }
+      if (typeof parsed.always_play_on === "boolean") alwaysPlayOn = parsed.always_play_on;
       if (typeof parsed.paused === "boolean") {
         paused = parsed.paused;
         // Pausing voids a running countdown, exactly as it does on a socket.
@@ -1598,7 +1627,7 @@
       // A page that changed how it watches may ask differently from here on,
       // so a read-ahead that had stopped guessing starts again.
       aheadMispredicted = 0;
-      return json(await ask("POST", "/pace", body));
+      return json(withAlwaysPlayOn(await ask("POST", "/pace", body)));
     }
 
     // A spectator asking for the next turn. On a socket this request is held
@@ -1677,7 +1706,14 @@
       // not held up by storage.
       answer.autosaved = turn;
     }
-    return json(withPublishedBuild(answer));
+    return json(withPublishedBuild(withAlwaysPlayOn(answer)));
+  }
+
+  // The count is this file's, so what it ends in is said here and not by the
+  // engine: on every state, as a socket server says its own.
+  function withAlwaysPlayOn(answer) {
+    if (answer && typeof answer.between_game_countdown_ms === "number") answer.always_play_on = alwaysPlayOn;
+    return answer;
   }
 
   function safeParse(text) {
@@ -1746,10 +1782,16 @@
     const options_ = options || {};
     const target = typeof input === "string" ? input : (input && input.url) || "";
     let path;
-    try {
-      path = new URL(target, window.location.href).pathname;
-    } catch (error) {
-      return networkFetch(input, options);
+    if (target.charCodeAt(0) === 47 && target.charCodeAt(1) !== 47 &&
+        !target.includes("#") && !target.includes("..") && !target.includes("\\")) {
+      const q = target.indexOf("?");
+      path = q < 0 ? target : target.slice(0, q);
+    } else {
+      try {
+        path = new URL(target, window.location.href).pathname;
+      } catch (error) {
+        return networkFetch(input, options);
+      }
     }
 
     if (!ENGINE_ROUTES.has(path)) return networkFetch(input, options);
@@ -1978,13 +2020,18 @@
       hint.as = "fetch";
       hint.crossOrigin = "anonymous";
       hint.href = WASM_URL;
-      hint.onload = engineHeld;
+      hint.onload = () => {
+        engineHeld();
+        // The code this visit compiled goes with it (`worker.js`, "compiled code").
+        if (worker) worker.postMessage({ engineHeld: WASM_URL });
+      };
       document.head.appendChild(hint);
     };
     if (window.requestIdleCallback) requestIdleCallback(fetchAhead, { timeout: 4000 });
     else setTimeout(fetchAhead, 1500);
   }
   function engineLoading(loading) {
+    if (loading.codeKept) { report.codeKept = true; return; }
     engineLoad = loading;
     report.download = loading;
     if (loading.held) engineHeld();

@@ -32,7 +32,8 @@
 //! 2. If none passes, the legal-site tier (tier 3) is asked over seen plots
 //!    only, with its own safety, Loyalty and route checks unchanged.
 //! 3. Only then are the ranked tier's unseen plots asked, in its order, and
-//!    after them tier 3 over every plot, exactly as before.
+//!    after them tier 3 over every plot. If the native expansion fallback
+//!    names fog facing open water, try a nearby continuation of land first.
 //!
 //! A seen site taken while an unseen plot ranked above it is journalled as
 //! "Settler takes seen ground before the fog", naming both plots.
@@ -85,6 +86,39 @@ use crate::setup::{GameSpeed, MapScript};
 use crate::think;
 use crate::Pos;
 
+#[derive(Clone, Copy)]
+pub(super) enum Ground {
+    Seen,
+    LandEdge,
+    Any,
+}
+
+impl Ground {
+    pub(super) fn accepts(self, g: &Game, pos: Pos) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Seen => !AdvancedAi::plot_is_unseen(g, pos),
+            Self::LandEdge => {
+                if !AdvancedAi::plot_is_unseen(g, pos) {
+                    return false;
+                }
+                let mut land = false;
+                for n in g.map.neighbors(pos) {
+                    let Some(tile) = g.map.get(n) else { continue };
+                    if g.rules.is_unknown(tile) {
+                        continue;
+                    }
+                    if g.rules.is_water(tile) {
+                        return false;
+                    }
+                    land |= g.rules.is_passable(tile);
+                }
+                land
+            }
+        }
+    }
+}
+
 impl AdvancedAi {
     pub(super) fn exhaustion_prefers_seen_ground(&self, g: &Game, pid: usize) -> bool {
         self.settler_fallback_takes_seen_ground
@@ -99,6 +133,73 @@ impl AdvancedAi {
     /// Whether the board marks `pos` unknown: ground this seat has never seen.
     pub(super) fn plot_is_unseen(g: &Game, pos: Pos) -> bool {
         g.map.get(pos).is_some_and(|tile| g.rules.is_unknown(tile))
+    }
+
+    /// Two stretches of Coast without any known land also suggest water.
+    fn faces_open_water(g: &Game, pos: Pos) -> bool {
+        let mut coast = 0;
+        let mut land = false;
+        for n in g.map.neighbors(pos) {
+            let Some(tile) = g.map.get(n) else { continue };
+            if g.rules.is_unknown(tile) {
+                continue;
+            }
+            if tile.terrain == "ocean" {
+                return true;
+            }
+            if tile.terrain == "coast" {
+                coast += 1;
+            } else if !g.rules.is_water(tile) {
+                land = true;
+            }
+        }
+        coast >= 2 && !land
+    }
+
+    /// Unknown plots are routes for exploration. A charted Ocean beside
+    /// the unseen site is a poor prospect for founding a city.
+    /// Search the land frontier no more than two tiles
+    /// farther away. Keep every safety and reservation check and retain
+    /// the original trip if the frontier offers nothing.
+    pub(super) fn reconsider_ocean_site(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        site: Pos,
+        avoided: Option<Pos>,
+        cache: &mut SettlerDecisionCache,
+    ) -> Pos {
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || !self.exhaustion_prefers_seen_ground(g, pid)
+            || !Self::plot_is_unseen(g, site)
+            || !g.cities.values().any(|c| c.owner == pid)
+            || !Self::faces_open_water(g, site)
+        {
+            return site;
+        }
+        let radius = (g.wdist(g.units[&uid].pos, site) + 2).min(14);
+        let Some(edge) = self.exhaustion_legal_site_with_cache(
+            g,
+            pid,
+            uid,
+            radius,
+            avoided,
+            Ground::LandEdge,
+            cache,
+        ) else {
+            return site;
+        };
+        if self.settler_capture_scars.contains_key(&edge)
+            || self.fresh_war_holds_the_ground(edge)
+            || self.lens_refuses_the_march(g, pid, uid, edge)
+        {
+            return site;
+        }
+        think!(self.journal(), Expansion, Decision, "Settler follows the land frontier";
+            "settler-fallback-takes-seen-ground: {site:?} faces open water and {edge:?} continues known land"; edge);
+        edge
     }
 
     /// A march into fog is provisional. A colony seen along the way need
@@ -122,8 +223,15 @@ impl AdvancedAi {
             return None;
         }
         let radius = (g.wdist(g.units.get(&uid)?.pos, target) + 2).min(6);
-        let site =
-            self.exhaustion_legal_site_with_cache(g, pid, uid, radius, avoided, true, cache)?;
+        let site = self.exhaustion_legal_site_with_cache(
+            g,
+            pid,
+            uid,
+            radius,
+            avoided,
+            Ground::Seen,
+            cache,
+        )?;
         if self.settler_capture_scars.contains_key(&site)
             || self.fresh_war_holds_the_ground(site)
             || self.lens_refuses_the_march(g, pid, uid, site)

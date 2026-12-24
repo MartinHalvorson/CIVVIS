@@ -1,9 +1,7 @@
 use super::super::{GrandStrategy, StrategicPlan, VictoryTarget};
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-use crate::ai::Ai;
-use crate::game::{HostMenuEntry, HostResearchQuote};
-use crate::reasoning::Journal;
+use crate::game::HostResearchQuote;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -58,7 +56,6 @@ fn walled_duel_at_peace() -> (Game, AdvancedAi, StrategicPlan, u32) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, city)
 }
@@ -97,20 +94,6 @@ fn building(name: Name) -> Item {
     Item::Building { building: name }
 }
 
-/// The host quotes `item` in the capital at `turns`.
-fn quote_build(g: &mut Game, city: u32, item: &Item, turns: f64) {
-    Arc::make_mut(&mut g.host_buildable)
-        .entry(city)
-        .or_default()
-        .insert(
-            Game::production_block_key(item),
-            HostMenuEntry {
-                cost: Some(110.0),
-                turns: Some(turns),
-            },
-        );
-}
-
 fn version_3() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_duel_war_learns_the_castle_3();
@@ -127,7 +110,6 @@ fn at_peace_the_rival_s_power_alone_calls_castles() {
     // 104831Z: Castles in reach from t100, nothing of the rival's near the
     // capital until the war at t141.
     let (mut g, mut ai, plan, _) = walled_duel_at_peace();
-    ai.enable_duel_war_learns_the_castle_2();
     assert_eq!(
         ai.native_duel_capital_wall_research(&g, 0),
         None,
@@ -196,65 +178,6 @@ fn a_weaker_rival_no_reading_or_another_board_calls_nothing() {
 }
 
 #[test]
-fn the_capital_claims_its_next_tier_at_peace_and_says_why() {
-    let (mut g, mut ai, _, city) = walled_duel_at_peace();
-    let medieval = building(crate::name!("medieval_walls"));
-    g.players[0].techs.insert(crate::name!("castles"));
-    quote_build(&mut g, city, &medieval, 4.0);
-    ai.enable_duel_war_learns_the_castle_2();
-    assert_eq!(
-        ai.claim_native_duel_capital_wall(&mut g, 0),
-        None,
-        "version 2 alone"
-    );
-    let mut ai = version_3();
-    let journal = Journal::recording();
-    ai.attach_journal(journal.handle());
-    assert_eq!(
-        ai.claim_native_duel_capital_wall(&mut g, 0),
-        Some((city, medieval.clone()))
-    );
-    assert_eq!(g.cities[&city].queue.first(), Some(&medieval));
-    assert!(journal.since(0).thoughts.iter().any(|thought| thought
-        .detail
-        .contains("duel-war-learns-the-castle-3: at peace")));
-}
-
-#[test]
-fn an_unwalled_capital_learns_masonry_and_raises_ancient_walls() {
-    // 155633Z: Masonry at t47, the capital unwalled until t147.
-    let (mut g, mut ai, plan, city) = unwalled_duel_at_peace();
-    let masonry = crate::name!("masonry");
-    g.players[0].techs.remove(&masonry);
-    quote_research(&mut g, masonry, 40.0);
-    assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None, "off");
-    ai.enable_duel_war_learns_the_castle_2();
-    assert_eq!(
-        ai.native_duel_capital_wall_research(&g, 0),
-        None,
-        "version 2"
-    );
-    let ai = version_3();
-    assert_eq!(ai.native_duel_capital_wall_research(&g, 0), Some(masonry));
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("masonry"));
-
-    g.players[0].techs.insert(masonry);
-    let walls = building(crate::name!("walls"));
-    quote_build(&mut g, city, &walls, 2.0);
-    assert_eq!(
-        AdvancedAi::targeting(VictoryTarget::Domination).claim_native_duel_capital_wall(&mut g, 0),
-        None,
-        "off"
-    );
-    assert_eq!(
-        ai.claim_native_duel_capital_wall(&mut g, 0),
-        Some((city, walls.clone()))
-    );
-    assert_eq!(g.cities[&city].queue.first(), Some(&walls));
-}
-
-#[test]
 fn the_ancient_tier_needs_a_host_reading_and_an_unwalled_centre() {
     let (g, _, _, city) = unwalled_duel_at_peace();
     let ai = version_3();
@@ -293,4 +216,47 @@ fn the_ancient_tier_needs_a_host_reading_and_an_unwalled_centre() {
     assert!(ai.duel_castle_tier_tech(crate::name!("masonry")));
     assert!(!AdvancedAi::new().duel_castle_tier_tech(crate::name!("masonry")));
     assert!(AdvancedAi::new().duel_castle_tier_tech(crate::name!("siege_tactics")));
+}
+
+/// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
+/// dealt a victory this lobby lacks holds no live target. The capital still
+/// decides the game.
+#[test]
+fn the_capital_climbs_its_walls_whatever_the_seat_aims_at() {
+    let (g, _, _, city) = walled_duel_at_peace();
+    let mut offered = g.clone();
+    offered.players[0].techs.insert(crate::name!("castles"));
+    Arc::make_mut(&mut offered.host_buildable)
+        .entry(city)
+        .or_default()
+        .insert(
+            "building:medieval_walls".into(),
+            crate::game::HostMenuEntry {
+                cost: Some(110.0),
+                turns: Some(4.0),
+            },
+        );
+    for target in [
+        Some(VictoryTarget::Score),
+        Some(VictoryTarget::Science),
+        None,
+    ] {
+        let mut ai = version_3();
+        ai.victory_target = target;
+        assert_eq!(
+            ai.native_duel_capital_wall_research(&g, 0),
+            Some(crate::name!("castles")),
+            "{target:?}"
+        );
+        assert_eq!(
+            ai.claim_native_duel_capital_wall(&mut offered.clone(), 0),
+            Some((city, building(crate::name!("medieval_walls")))),
+            "{target:?}"
+        );
+        // With a Science victory to win, the capital is not the whole game.
+        let mut open = g.clone();
+        open.victory_conditions =
+            crate::game::VictoryConditions::parse("domination,score,science").unwrap();
+        assert_eq!(ai.native_duel_capital_wall_research(&open, 0), None);
+    }
 }

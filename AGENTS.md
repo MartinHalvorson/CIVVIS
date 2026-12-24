@@ -67,7 +67,7 @@ whether it is armed live. `--turn` prints the order an AI seat plays its turn.
 It reads the source each time and writes no file, so it cannot be stale.
 Every shipping Rust module opens with a `//!` line saying what it is for, and
 `tools/test_codemap.py` fails when one does not. For what live games actually
-did, `python3 tools/civ6_events.py kinds|failures|noops|strikes|plots|stalls` reads
+did, `python3 tools/civ6_events.py kinds|failures|noops|strikes|plots|stalls|steps` reads
 their event logs and `tools/civ6_agent_errors.py` adds up the Lua errors the
 agent caught.
 
@@ -153,8 +153,9 @@ order, and read the same report on the next games to confirm it.
   the dedicated `main` management worktree to exact `origin/main`. It never
   changes task branches or their files. It refuses to overwrite a dirty `main`;
   before repairing a clean divergent `main`, it preserves the old commit under
-  `refs/civvis/recovery/main/`. `start` refuses to create a task unless this
-  synchronization has succeeded.
+  `refs/civvis/recovery/main/`. `start` refuses to create a task unless
+  `origin/main` was fetched; a dirty `main` it reports and leaves alone, since
+  the task's worktree is made from `origin/main` and not from it.
 - Do not perform broad formatting, generated-file rewrites, or unrelated
   cleanup in a feature PR. CIVVIS has several large conflict hotspots, notably
   `src/game.rs`, `src/ai.rs`, and `web/index.html`.
@@ -198,6 +199,15 @@ green; something simply asserts a fact that nothing verifies.
   green rows in `docs/MECHANICS.md` knew. `tools/civ6_scripts.py grep
   <regex>` finds the line on a fleet Mac; `check-pr` posts a notice, never a
   block, when such a PR carries no citation.
+- **A speed change is counted before it merges, and one that does not pay is
+  deleted.** Build `gene_screen` in `release` with and without the change and
+  run `python3 tools/speed_ab.py --workload tournament --baseline OLD
+  --candidate NEW --games 6` on a Mac. Its `counted, per game` line repeats to
+  about 0.1% on a busy host, where the seconds CI reads resolve about 1%. Quote
+  that line in the PR. A cache or fast path that saves less than 0.3% of the
+  instructions is not worth its lines, however good the argument for it: seven
+  that had merged on the argument alone save 0.2% between them (#8148,
+  `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-16).
 - **Discover, never list.** A hand-written list of files to check is complete
   the day it is written and silently shrinks afterwards. It has cost this
   repository three times: twenty-five ungated `tools/` suites, one of `beta/`'s
@@ -208,9 +218,12 @@ green; something simply asserts a fact that nothing verifies.
 
 - Keep tasks small and single-purpose. Split independent work into independent
   branches and PRs.
-- Before you push Rust, run `python3 tools/harness_share.py --changed`: the
+- Before you push Rust, or a change to a file under `web/` or `beta/` (the
+  library has tests that read the site's script), run
+  `python3 tools/harness_share.py --changed`: the
   tests in the files your branch changed and the small test modules beside
-  them. More than half of the gate's unit-test failures are a test in a file
+  them, and the tests that read what it changed outside `src/`. More than
+  half of the gate's unit-test failures are a test in a file
   the pull request itself changed, which nobody had run. While you work,
   `python3 tools/harness_share.py --only <files or directories>` runs the
   tests you name. Either builds those tests and no others: one to three

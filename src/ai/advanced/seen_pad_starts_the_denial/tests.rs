@@ -144,7 +144,6 @@ fn religion_plan() -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: 0,
-        rush: false,
     }
 }
 
@@ -301,17 +300,7 @@ fn the_racer_ahead_comes_first_and_one_two_behind_not_at_all() {
     let racers = ai.seen_pad_racers(&g, 0);
     let legal = g.legal_spy_actions(0, agent);
     assert_eq!(
-        AdvancedAi::seen_pad_post(
-            &g,
-            0,
-            agent,
-            Some(home),
-            &racers,
-            &BTreeSet::new(),
-            &legal,
-            0,
-            &[],
-        ),
+        AdvancedAi::seen_pad_post(&g, 0, agent, Some(home), &racers, &legal, 0, &[],),
         Some((rival, 2))
     );
 }
@@ -342,45 +331,29 @@ fn a_listening_post_gives_way_to_a_free_seen_pad() {
 }
 
 #[test]
-fn a_held_pad_and_a_culture_racers_city_keep_their_spies() {
+fn a_held_pad_keeps_its_spy() {
     let ai = seat(true);
     let (mut g, _, second, rival) = board();
     give_pad(&mut g, second);
     let first = spy(&mut g, second, true);
     let other = spy(&mut g, rival, true);
     let racers = ai.seen_pad_racers(&g, 0);
-    let none = BTreeSet::new();
     let legal = g.legal_spy_actions(0, first);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, first, Some(second), &racers, &none, &legal, 0, &[]),
+        AdvancedAi::seen_pad_post(&g, 0, first, Some(second), &racers, &legal, 0, &[]),
         None,
         "a Spy at the pad stays to disrupt it"
     );
     let legal = g.legal_spy_actions(0, other);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal, 0, &[]),
+        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &legal, 0, &[]),
         None,
         "the pad is held: no second Spy"
     );
     g.spies.remove(&first);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal, 0, &[]),
+        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &legal, 0, &[]),
         Some((second, 1))
-    );
-    assert_eq!(
-        AdvancedAi::seen_pad_post(
-            &g,
-            0,
-            other,
-            Some(rival),
-            &racers,
-            &BTreeSet::from([2]),
-            &legal,
-            0,
-            &[],
-        ),
-        None,
-        "a culture racer's city keeps its Spy for the heist"
     );
 }
 
@@ -407,19 +380,8 @@ fn native_seen_pad_posts_fill_an_uncovered_equal_racer_before_a_second_post() {
             city: other_pad,
         },
     ];
-    let none = BTreeSet::new();
     let pick = |g: &Game, legal: &[Action], cover: &[usize], min_stages| {
-        AdvancedAi::seen_pad_post(
-            g,
-            0,
-            agent,
-            Some(home),
-            &racers,
-            &none,
-            legal,
-            min_stages,
-            cover,
-        )
+        AdvancedAi::seen_pad_post(g, 0, agent, Some(home), &racers, legal, min_stages, cover)
     };
     let preferred = Some((primary_pad, 1));
     assert_eq!(pick(&g, &both, &[1, 2], 0), preferred);
@@ -571,17 +533,7 @@ fn uncovered_native_mars_leader_gets_the_ready_spy_before_a_covered_moon_racer()
         },
     ];
     let pick = |g: &Game, legal: &[Action], cover: &[usize]| {
-        AdvancedAi::seen_pad_post(
-            g,
-            0,
-            agent,
-            Some(home),
-            &racers,
-            &BTreeSet::new(),
-            legal,
-            0,
-            cover,
-        )
+        AdvancedAi::seen_pad_post(g, 0, agent, Some(home), &racers, legal, 0, cover)
     };
     let stock = Some((moon_pad, 1));
     assert_eq!(
@@ -602,129 +554,4 @@ fn uncovered_native_mars_leader_gets_the_ready_spy_before_a_covered_moon_racer()
         stock,
         "too late to stop the launch"
     );
-}
-
-fn foundation_spy_fixture(
-    parented: bool,
-    sources_success: f64,
-) -> (Game, u32, u32, StrategicPlan, AdvancedAi) {
-    let (mut g, _, city, _) = board();
-    if parented {
-        Arc::make_mut(&mut g.host_visible_spaceport_foundations).insert(city);
-    }
-    let agent = spy(&mut g, city, false);
-    g.spies.get_mut(&agent).unwrap().level = 2;
-    g.spies.get_mut(&agent).unwrap().promotions = ["linguist", "quartermaster"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-    let centre = g.cities[&city].pos;
-    let campus = g.nbrs(centre)[0];
-    let facts = HostUnitFacts {
-        spy_missions: Some(
-            ["steal_tech_boost", "gain_sources"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        ),
-        spy_targets: Some(
-            [
-                ("gain_sources", centre, sources_success),
-                ("steal_tech_boost", campus, 0.90),
-            ]
-            .into_iter()
-            .map(|(name, pos, success)| {
-                (
-                    name.to_owned(),
-                    crate::game::HostSpyTarget {
-                        observed_turn: None,
-                        turns: None,
-                        pos,
-                        success: Some(success),
-                        fail: Some(0.0),
-                    },
-                )
-            })
-            .collect(),
-        ),
-        ..Default::default()
-    };
-    Arc::make_mut(&mut g.host_unit_facts).insert(agent, facts);
-    let mut plan = religion_plan();
-    plan.strategy = GrandStrategy::Science;
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_seen_pad_starts_the_denial();
-    ai.enable_spies_steal_the_lead();
-    ai.enable_racer_keeps_the_spies();
-    ai.enable_space_denial_spies_from_rocketry();
-    (g, city, agent, plan, ai)
-}
-
-#[test]
-fn a_posted_science_spy_prepares_in_the_visible_prelaunch_window() {
-    let (mut g, city, agent, plan, mut ai) = foundation_spy_fixture(true, 1.0);
-    assert!(!g.cities[&city]
-        .districts
-        .contains_key(crate::name!("spaceport")));
-    ai.advanced_spies(&mut g, 0, &plan);
-    assert_eq!(g.spies[&agent].city, Some(city));
-    assert_eq!(mission(&g, agent).as_deref(), Some("gain_sources"));
-    assert_eq!(
-        g.players[0].counters.get("seen_foundation_preparation"),
-        Some(&1)
-    );
-}
-
-#[test]
-fn no_visible_parent_or_no_sure_quote_preserves_the_steal() {
-    for (parent, sure) in [(false, 1.0), (true, 0.95)] {
-        let (mut g, _, agent, plan, mut ai) = foundation_spy_fixture(parent, sure);
-        ai.advanced_spies(&mut g, 0, &plan);
-        assert_eq!(mission(&g, agent).as_deref(), Some("steal_tech_boost"));
-        assert!(!g.players[0]
-            .counters
-            .contains_key("seen_foundation_preparation"));
-    }
-}
-
-#[test]
-fn an_active_rocket_target_or_busy_spy_takes_no_foundation_preparation() {
-    let (mut g, city, agent, _, ai) = foundation_spy_fixture(true, 1.0);
-    let centre = g.cities[&city].pos;
-    let gain = Action::SpyMission {
-        spy: agent,
-        mission: "gain_sources".to_owned(),
-        target: centre,
-    };
-    let disrupt = Action::SpyMission {
-        spy: agent,
-        mission: "disrupt_rocketry".to_owned(),
-        target: centre,
-    };
-    assert!(ai
-        .visible_pad_foundation_preparation(&g, 0, agent, &[gain.clone(), disrupt])
-        .is_none());
-    g.spies.get_mut(&agent).unwrap().ready_turn = g.turn + 1;
-    assert!(ai
-        .visible_pad_foundation_preparation(&g, 0, agent, &[gain])
-        .is_none());
-}
-
-#[test]
-fn no_foundation_preparation_after_satellite_or_when_we_lead() {
-    let (mut g, city, agent, _, ai) = foundation_spy_fixture(true, 1.0);
-    let gain = Action::SpyMission {
-        spy: agent,
-        mission: "gain_sources".to_owned(),
-        target: g.cities[&city].pos,
-    };
-    land(&mut g, 1, 1);
-    assert!(ai
-        .visible_pad_foundation_preparation(&g, 0, agent, std::slice::from_ref(&gain))
-        .is_none());
-    g.players[1].science_projects.clear();
-    set_science(&mut g, 0, 400.0);
-    assert!(ai
-        .visible_pad_foundation_preparation(&g, 0, agent, &[gain])
-        .is_none());
 }

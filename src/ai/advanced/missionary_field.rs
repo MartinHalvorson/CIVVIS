@@ -156,7 +156,7 @@ impl AdvancedAi {
 
     /// Whether a spreader beside a city it could convert would spend its
     /// last charge on it: the exception to fleeing.
-    pub(super) fn last_charge_spends_here(g: &Game, pid: usize, uid: u32) -> bool {
+    pub(super) fn last_charge_spends_here(&self, g: &Game, pid: usize, uid: u32) -> bool {
         let unit = &g.units[&uid];
         if unit.charges != 1 || g.rules.units[unit.kind].religious_spread <= 0.0 {
             return false;
@@ -175,7 +175,7 @@ impl AdvancedAi {
             .any(|city| {
                 Self::city_needs_religious_support(g, pid, city, &religion)
                     || (city.owner != pid
-                        && !g.is_at_war(pid, city.owner)
+                        && self.religion_target_war_allowed(g, pid, city.owner, &religion)
                         && g.city_religion(city) != Some(religion.as_str()))
             })
     }
@@ -213,7 +213,7 @@ impl AdvancedAi {
             return None;
         }
         // `last-charge-joins-the-army`: a kept charge flees like any other.
-        if Self::last_charge_spends_here(g, pid, uid) && !self.keeps_its_last_charge(g, pid, uid) {
+        if self.last_charge_spends_here(g, pid, uid) && !self.keeps_its_last_charge(g, pid, uid) {
             return None;
         }
         let home_distance = |position: Pos| {
@@ -295,7 +295,10 @@ impl AdvancedAi {
             };
         }
         let threats = self.religious_field_threats(g, pid, uid);
-        if threats.is_empty() {
+        // A unit pressing the last rival (`apostle_army/last_rival.rs`) walks
+        // its route here too: the ordinary step prices soldiers as if they
+        // could attack it, and turned the wave round.
+        if threats.is_empty() && self.condemners_of(g, pid, uid, false).is_empty() {
             return ReligiousMarchContext {
                 apostle,
                 field_active: false,
@@ -380,10 +383,10 @@ impl AdvancedAi {
             return self.apply_apostle_march_decision(g, pid, uid, decision);
         }
         if !ctx.field_active {
-            return self.base.step_toward_range(g, pid, uid, target, stop_range);
+            return self.quiet_march_step(g, pid, uid, target, stop_range);
         }
         Self::pick_religious_field_step(g, uid, target, stop_range, ctx)
-            .is_some_and(|position| self.base.path_move(g, pid, uid, position))
+            .is_some_and(|position| self.field_march_step(g, pid, uid, position))
     }
 
     /// The fog tile a version-one last-charge Missionary walks toward: the
@@ -499,7 +502,6 @@ impl AdvancedAi {
         let slots = g.map.tiles.slot_slice();
         let dense_cylinder_disk = g.map.topology.wraps_east_west()
             && g.map.sphere().is_none()
-            && !g.map.turns_over()
             && g.map.tiles.is_complete_dense()
             && sight >= 0
             && width > 2 * sight
@@ -680,80 +682,6 @@ impl AdvancedAi {
                     && !Self::religious_tile_in_reach(g, pid, *goal, &threats)
             });
             let Some(goal) = held.or_else(|| Self::missionary_frontier_goal(g, pid, uid, &threats))
-            else {
-                entry.goal = None;
-                return None;
-            };
-            entry.goal = Some(goal);
-            if entry.last_turn != turn {
-                entry.last_turn = turn;
-                entry.turns += 1;
-            }
-            goal
-        };
-        if self.religious_step_toward_range(g, pid, uid, goal, 0) {
-            return Some(true);
-        }
-        None
-    }
-
-    /// `missionary_last_charge_explores_2`: a last-charge Missionary makes a
-    /// long, routeable expedition before spending the charge. Version one
-    /// stays separate so its existing screen history remains a measurement of
-    /// the original local policy.
-    pub(super) fn last_charge_missionary_expedition(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        religion: &str,
-        targets: &[Pos],
-    ) -> Option<bool> {
-        if !self.missionary_last_charge_explores_2 {
-            return None;
-        }
-        let unit = g.units.get(&uid)?;
-        if unit.kind != "missionary" || unit.charges != 1 {
-            return None;
-        }
-        let current = unit.pos;
-        if g.cities.values().any(|city| {
-            city.owner == pid && Self::city_needs_religious_support(g, pid, city, religion)
-        }) {
-            return None;
-        }
-        let untouched_beside = targets.iter().any(|target| {
-            g.wdist(current, *target) <= 1
-                && g.city_at(*target).is_some_and(|city| {
-                    g.cities[&city]
-                        .pressure
-                        .get(religion)
-                        .copied()
-                        .unwrap_or(0.0)
-                        <= 0.0
-                })
-        });
-        if untouched_beside {
-            return None;
-        }
-        let threats = self.religious_raider_threats(g, pid);
-        let turn = g.turn;
-        let goal = {
-            let mut memory = self.missionary_explore.borrow_mut();
-            memory.retain(|other, _| g.units.contains_key(other));
-            let entry = memory.entry(uid).or_default();
-            if entry.turns >= MISSIONARY_EXPLORE_TURNS {
-                return None;
-            }
-            let explored = &g.players[pid].explored;
-            let held = entry.goal.filter(|goal| {
-                !explored.contains(goal)
-                    && g.wdist(current, *goal) <= MISSIONARY_EXPEDITION_RADIUS
-                    && !Self::religious_tile_in_reach(g, pid, *goal, &threats)
-                    && g.route_step(uid, *goal, 0).is_some()
-            });
-            let Some(goal) =
-                held.or_else(|| Self::missionary_expedition_goal(g, pid, uid, &threats))
             else {
                 entry.goal = None;
                 return None;

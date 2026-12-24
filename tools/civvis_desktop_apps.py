@@ -9,6 +9,7 @@ folder. Previous bundles are archived instead of overwritten.
 """
 
 import argparse
+import ast
 import contextlib
 import dataclasses
 import datetime as dt
@@ -326,10 +327,25 @@ def verify_default_contract(source: pathlib.Path, template: pathlib.Path) -> Non
         raise DesktopAppError("desktop default contract drifted: " + ", ".join(missing))
 
 
+def supervisor_runtime_inputs(source: pathlib.Path) -> Tuple[str, ...]:
+    """The paths `source`'s supervisor hashes, read from its own
+    `RUNTIME_INPUTS`. A copy of that list kept here went stale when `crates/`
+    joined it, and an app whose stamp cannot match recompiles the engine it
+    was shipped with."""
+    script = (source / "tools/spectator_supervisor.py").read_text(encoding="utf-8")
+    for node in ast.parse(script).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "RUNTIME_INPUTS"
+            for target in node.targets
+        ):
+            return tuple(ast.literal_eval(node.value))
+    raise DesktopAppError("the supervisor no longer declares RUNTIME_INPUTS")
+
+
 def runtime_source_snapshot(source: pathlib.Path) -> str:
     """Hash the inputs the native supervisor uses to validate a promoted build."""
     files: List[pathlib.Path] = []
-    for relative in ("Cargo.toml", "Cargo.lock", "build.rs", "src", "data", "web"):
+    for relative in supervisor_runtime_inputs(source):
         path = source / relative
         if path.is_file():
             files.append(path)

@@ -620,9 +620,7 @@ impl StrategicAi {
         let rivals: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
+            .filter(|player| player.id != pid && player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         if rivals.is_empty() {
@@ -773,7 +771,7 @@ impl StrategicAi {
         let mut own = 0.0;
         let mut total = 0.0;
         for p in &g.players {
-            if p.is_minor || p.is_barbarian || !p.alive {
+            if !p.is_major() || !p.alive {
                 continue;
             }
             let s = g.score(p.id).max(0) as f64;
@@ -821,13 +819,13 @@ impl StrategicAi {
     /// leaves the rollout rival adaptive instead of pretending certainty.
     pub fn inferred_rival_target(&self, g: &Game, rival: usize) -> Option<VictoryTarget> {
         let player = g.players.get(rival)?;
-        if !player.alive || player.is_minor || player.is_barbarian || g.turn < FIRST_REVIEW_TURN {
+        if !player.alive || !player.is_major() || g.turn < FIRST_REVIEW_TURN {
             return None;
         }
         let living_majors: Vec<usize> = g
             .players
             .iter()
-            .filter(|candidate| candidate.alive && !candidate.is_minor && !candidate.is_barbarian)
+            .filter(|candidate| candidate.alive && candidate.is_major())
             .map(|candidate| candidate.id)
             .collect();
 
@@ -874,10 +872,7 @@ impl StrategicAi {
             .players
             .iter()
             .filter(|minor| {
-                minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
-                    && g.suzerain_of(minor.id) == Some(rival)
+                minor.alive && minor.is_city_state() && g.suzerain_of(minor.id) == Some(rival)
             })
             .count() as i64;
         let diplomacy = (player.dvp * 5 + suzerain * 6).clamp(0, 100) as i32;
@@ -985,7 +980,7 @@ impl StrategicAi {
         let living = g
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .count();
         if living != 2 {
             return false;
@@ -1009,7 +1004,7 @@ impl StrategicAi {
         let starting_majors: Vec<usize> = g
             .players
             .iter()
-            .filter(|candidate| !candidate.is_minor && !candidate.is_barbarian)
+            .filter(|candidate| candidate.is_major())
             .map(|candidate| candidate.id)
             .collect();
         let living_majors: Vec<usize> = starting_majors
@@ -1109,9 +1104,11 @@ impl StrategicAi {
             .max()
             .unwrap_or(0);
         let mut threat: Option<(i32, usize, VictoryTarget)> = None;
-        for rival in g.players.iter().filter(|player| {
-            player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-        }) {
+        for rival in g
+            .players
+            .iter()
+            .filter(|player| player.id != pid && player.alive && player.is_major())
+        {
             for target in VictoryTarget::ALL {
                 if !Self::target_enabled(g, target) {
                     continue;
@@ -1131,7 +1128,7 @@ impl StrategicAi {
             let living = g
                 .players
                 .iter()
-                .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+                .filter(|player| player.alive && player.is_major())
                 .count()
                 .max(1) as i32;
             let match_point = 100 * living.saturating_sub(1) / living;
@@ -1698,7 +1695,7 @@ impl StrategicAi {
 
 impl Ai for StrategicAi {
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
-        let major = !g.players[pid].is_minor && !g.players[pid].is_barbarian;
+        let major = g.players[pid].is_major();
         if major
             && (self.religious_finish_search || self.religious_checkmate_search)
             && g.winner.is_none()

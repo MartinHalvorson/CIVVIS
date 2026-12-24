@@ -23,7 +23,7 @@ impl Game {
                     .is_some_and(|tile| tile.owner_city.is_none())
             })
             .collect();
-        for position in claims {
+        for &position in &claims {
             self.map.tiles.get_mut(&position).unwrap().owner_city = Some(cid);
             if !self.cities[&cid].owned_tiles.contains(&position) {
                 self.cities
@@ -33,6 +33,7 @@ impl Game {
                     .push(position);
             }
         }
+        self.take_sites_inside(cid, &claims);
     }
 
     pub(super) fn expand_borders(&mut self, cid: u32) {
@@ -77,8 +78,11 @@ impl Game {
         let n = scored[self.rng.below(scored.len())].0;
         {
             self.map.tiles.get_mut(&n).unwrap().owner_city = Some(cid);
-            self.cities.get_mut(&cid).unwrap().owned_tiles.push(n);
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.owned_tiles.push(n);
+            city.border_tiles_grown += 1;
         }
+        self.take_sites_inside(cid, &[n]);
     }
 
     /// Lower is more attractive to Civ VI's cultural tile picker.

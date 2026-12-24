@@ -38,7 +38,6 @@ fn plan(strategy: GrandStrategy) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: 0,
-        rush: false,
     }
 }
 

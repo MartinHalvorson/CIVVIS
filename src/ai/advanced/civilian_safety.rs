@@ -95,9 +95,8 @@ use crate::reasoning::plain;
 use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
-use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 const RAIDER_U_MILITARY: u8 = 1;
 const RAIDER_U_AIR: u8 = 2;
@@ -111,12 +110,11 @@ struct RaiderUnitEntry {
 }
 
 struct RaiderUnitMetaTable {
-    rules: Weak<crate::rules::Rules>,
     entries: Vec<RaiderUnitEntry>,
 }
 
 impl RaiderUnitMetaTable {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut max_id = 0usize;
         for &name in rules.units.keys() {
             max_id = max_id.max(name.id() as usize + 1);
@@ -140,10 +138,7 @@ impl RaiderUnitMetaTable {
                 moves: spec.moves,
             };
         }
-        Self {
-            rules: Arc::downgrade(rules),
-            entries,
-        }
+        Self { entries }
     }
 
     #[inline]
@@ -176,39 +171,15 @@ impl RaiderUnitMetaTable {
     }
 }
 
-thread_local! {
-    static RAIDER_UNIT_META: RefCell<[Option<RaiderUnitMetaTable>; 2]> =
-        const { RefCell::new([None, None]) };
-}
-
 #[inline]
 fn with_raider_unit_meta<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&RaiderUnitMetaTable) -> R,
 ) -> R {
-    let ptr = Arc::as_ptr(rules);
-    RAIDER_UNIT_META.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(t) = slots[0].as_ref() {
-            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                return f(t);
-            }
-        }
-        if let Some(t) = slots[1].as_ref() {
-            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                slots.swap(0, 1);
-                return f(slots[0].as_ref().expect("raider unit meta swapped"));
-            }
-        }
-        let built = RaiderUnitMetaTable::build(rules);
-        if Arc::strong_count(rules) > 1 {
-            slots[1] = slots[0].take();
-            slots[0] = Some(built);
-            f(slots[0].as_ref().expect("raider unit meta initialized"))
-        } else {
-            f(&built)
-        }
-    })
+    let table = rules
+        .raider_unit_meta_table
+        .get_or_init(|| RaiderUnitMetaTable::build(rules));
+    f(table)
 }
 
 /// Raiders farther than this many times their movement allowance from a
@@ -248,7 +219,7 @@ enum RaiderReach {
     /// Exact reach list (`threat_reach_arc` or fallback projection). Always
     /// sorted and deduplicated when longer than 16 entries.
     Exact(Arc<[Pos]>),
-    /// Geometric disk on a non-sphere, non-Mobius map with canonical origin:
+    /// Geometric disk on a non-sphere map with canonical origin:
     /// exact equivalent of `g.wdisk(pos, radius)` filtered by `is_water == sea`.
     Projected { radius: i32 },
 }
@@ -259,7 +230,7 @@ struct Raider {
     sea: bool,
     newly_hidden: bool,
     reach: RaiderReach,
-    /// Optional geometric land-only capture floor on a non-sphere, non-Mobius
+    /// Optional geometric land-only capture floor on a non-sphere
     /// map with canonical origin: exact equivalent of unioning
     /// `g.wdisk(pos, radius)` filtered by `!is_water`.
     land_floor_radius: Option<i32>,
@@ -354,20 +325,6 @@ impl BarbarianReach {
             .count()
     }
 
-    /// A ship can move onto this water tile. Unlike civilian coastal capture,
-    /// this does not treat adjacent land as an embarked military position.
-    fn naval_covers(&self, g: &Game, pos: Pos) -> bool {
-        self.raiders
-            .iter()
-            .any(|raider| raider.sea && (raider.pos == pos || raider.reaches(g, pos)))
-    }
-
-    fn land_covers(&self, g: &Game, pos: Pos) -> bool {
-        self.raiders
-            .iter()
-            .any(|raider| !raider.sea && (raider.pos == pos || raider.reaches(g, pos)))
-    }
-
     /// Hex distance to the nearest raider, `i32::MAX` when there is none.
     pub(super) fn nearest(&self, g: &Game, pos: Pos) -> i32 {
         self.raiders
@@ -379,108 +336,13 @@ impl BarbarianReach {
 }
 
 impl AdvancedAi {
-    /// V3 revises the family's bounded forecast when its entire area is in
-    /// current sight and the unit has not been re-observed there. This is a
-    /// risk estimate, not an exhaustive path search: the family retains its
-    /// existing one-hex uncertainty growth per elapsed turn. Do not interpret
-    /// a simulated mid-turn kill as a fresh observation, or a visible tile as
-    /// proof that a unit capable of camouflage is absent.
-    pub(super) fn forget_cleared_hostile_sightings(
-        &mut self,
-        g: &Game,
-        visible: &crate::world::TileBits,
-    ) {
-        self.hostile_last_seen.retain(|_, record| {
-            let elapsed = g.turn.saturating_sub(record.when);
-            if elapsed == 0 {
-                return true;
-            }
-            let spec = &g.rules.units[record.kind];
-            if matches!(spec.promotion_class.as_str(), "recon" | "naval_raider") {
-                return true;
-            }
-            let radius = (spec.moves.ceil() as i32 + elapsed as i32).max(1);
-            g.map
-                .disk_any(record.pos, radius, |pos| !g.sees(visible, pos))
-        });
-    }
-
-    /// Keep a safe land escort out of a known fleet's reach while chasing its
-    /// settler. The ordinary follow step is tried on isolated state so this
-    /// covers its actual choice, including risk-aware routing and fallback.
-    pub(super) fn escort_naval_memory_step(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        target: Pos,
-    ) -> Option<bool> {
-        let unit = g.units.get(&uid)?;
-        let current = unit.pos;
-        if !(self.hostile_memory_2 || self.hostile_memory_3)
-            || matches!(
-                g.rules.units[unit.kind].domain.as_deref(),
-                Some("sea" | "air")
-            )
-            || g.map
-                .get(current)
-                .is_some_and(|tile| g.rules.is_water(tile))
-        {
-            return None;
-        }
-        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
-        if !g.nbrs(current).into_iter().any(|pos| {
-            g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)) && reach.naval_covers(g, pos)
-        }) || reach.land_covers(g, current)
-            || super::battle_planner::strike_danger(g, pid, current, uid) != 0.0
-        {
-            return None;
-        }
-        let mut trial = g.speculative_clone();
-        let mut trial_base = self.base.clone();
-        trial_base.journal = Default::default();
-        if !trial_base.step_toward(&mut trial, pid, uid, target) {
-            return None;
-        }
-        let chosen = trial.units.get(&uid)?.pos;
-        if !g.map.get(chosen).is_some_and(|tile| g.rules.is_water(tile))
-            || !reach.naval_covers(g, chosen)
-        {
-            return None;
-        }
-        let here = g.wdist(current, target);
-        let mut dry: Vec<_> = g
-            .nbrs(current)
-            .into_iter()
-            .filter(|pos| {
-                g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
-                    && g.wdist(*pos, target) < here
-                    && g.can_move(uid, *pos)
-                    && !reach.land_covers(g, *pos)
-                    && super::battle_planner::strike_danger(g, pid, *pos, uid) == 0.0
-            })
-            .collect();
-        dry.sort_by_key_shared(|pos| (g.wdist(*pos, target), *pos));
-        for pos in dry {
-            if self.base.path_move(g, pid, uid, pos) {
-                think!(self.journal(), Expansion, Detail, "Guard follows on land";
-                       "the ordinary step would embark into a known fleet's reach"; pos);
-                return Some(true);
-            }
-        }
-        think!(self.journal(), Expansion, Detail, "Guard waits ashore";
-               "the next escort step enters a known fleet's reach; no safe forward land step exists";
-               current);
-        Some(self.base.fortify_or_stop(g, pid, uid))
-    }
-
     /// The exact one-turn reach constraint is an opt-in on native boards,
     /// but the live bridge always carries the capture lessons.  Keeping that
     /// distinction here lets the host protect both civilian kinds without
     /// changing a screened native genome.
     #[cfg(test)]
     pub(super) fn civilian_reach_safety_on(&self) -> bool {
-        self.civilian_out_of_reach || self.live_settler_capture_lessons
+        self.live_settler_capture_lessons
     }
 
     /// The reach holds as a Builder reads them. `builders-work-through-raiders`
@@ -497,8 +359,7 @@ impl AdvancedAi {
     /// at turn 50 against the rivals' 11%. See
     /// `docs/eval/2026-09-26-ladder-proxy-immortal.md`.
     pub(super) fn builder_reach_safety_on(&self) -> bool {
-        self.civilian_out_of_reach
-            || (self.live_settler_capture_lessons && !self.builders_work_through_raiders)
+        (self.live_settler_capture_lessons && !self.builders_work_through_raiders)
             || self.builders_dodge_the_war_reach
     }
 
@@ -509,7 +370,6 @@ impl AdvancedAi {
     /// reach. See `advanced/builders_dodge_the_war_reach.rs`.
     pub(super) fn builder_reach_is_war_only(&self) -> bool {
         self.builders_dodge_the_war_reach
-            && !self.civilian_out_of_reach
             && !(self.live_settler_capture_lessons && !self.builders_work_through_raiders)
     }
 
@@ -580,20 +440,6 @@ impl AdvancedAi {
         self.raider_reach(g, pid, around, radius, true)
     }
 
-    /// Military units use terrain-aware reach for an observed raider. The
-    /// host's geometric capture fallback applies to civilian destinations;
-    /// borrowing it here makes shooters retreat through mountain barriers.
-    /// Unseen enemies still use the same last-sighting projection.
-    pub(super) fn military_raider_reach(
-        &self,
-        g: &Game,
-        pid: usize,
-        around: Pos,
-        radius: i32,
-    ) -> BarbarianReach {
-        self.raider_reach(g, pid, around, radius, false)
-    }
-
     fn raider_reach(
         &self,
         g: &Game,
@@ -621,10 +467,7 @@ impl AdvancedAi {
         // answer. The live host has proved that the same capture rule applies
         // to any visible owner at war with the seat, even when no Barbarian
         // player is present in the mirrored unit table.
-        let current_frame_includes_all_hostiles = self.hostile_memory
-            || self.hostile_memory_2
-            || self.hostile_memory_3
-            || self.live_settler_capture_lessons;
+        let current_frame_includes_all_hostiles = self.live_settler_capture_lessons;
         let uses_memory = current_frame_includes_all_hostiles;
         let has_memory = uses_memory && !self.hostile_last_seen.is_empty();
         let in_scope_slow = |owner: usize| {
@@ -638,12 +481,22 @@ impl AdvancedAi {
                     Some(owner) == g.barb_pid
                 }
         };
-        let in_scope_mask: Option<u64> = (g.players.len() <= 64).then(|| {
-            let mut mask = 0u64;
-            for owner in 0..g.players.len() {
-                if in_scope_slow(owner) {
-                    mask |= 1u64 << owner;
+        let in_scope_mask: Option<u64> = g.war_mask_cached(pid).map(|war_mask| {
+            let mut mask = war_mask;
+            if pid < 64 {
+                mask &= !(1u64 << pid);
+            }
+            if war_only {
+                for (owner, player) in g.players.iter().enumerate() {
+                    if player.is_barbarian {
+                        mask &= !(1u64 << owner);
+                    }
                 }
+            } else if !current_frame_includes_all_hostiles {
+                mask = match g.barb_pid {
+                    Some(barb) if barb < 64 => mask & (1u64 << barb),
+                    _ => 0,
+                };
             }
             mask
         });
@@ -656,8 +509,11 @@ impl AdvancedAi {
         }
         let flat_dist = super::settlement_value::FlatDist::of(&g.map);
         let tables = g.movement_tables();
-        let can_use_geometric_base =
-            g.map.sphere().is_none() && g.map.topology != crate::world::Topology::Mobius;
+        let can_use_geometric_base = g.map.sphere().is_none()
+            && matches!(
+                g.map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            );
         let mut memo_guard = None;
         let mut visible_cache: Option<Arc<crate::world::TileBits>> = None;
         with_raider_unit_meta(&g.rules, |unit_meta| {
@@ -692,7 +548,7 @@ impl AdvancedAi {
                     return;
                 }
                 if memo_guard.is_none() && unit_id.is_some() {
-                    memo_guard = Some(g.query_memo());
+                    memo_guard = Some(g.movement_query_memo());
                 }
                 let movement = unit_id
                     .map(|uid| g.unit_max_moves(uid))
@@ -791,83 +647,102 @@ impl AdvancedAi {
                 });
             };
 
+            type AddRaiderFn<'a> =
+                dyn FnMut(&crate::name::Name, usize, Option<u32>, Pos, i32, bool) + 'a;
             let host_facts_empty = g.host_unit_facts.is_empty();
             let mut current_keys = crate::fast_map::FastSet::default();
-            for unit in g.units.values() {
-                let scoped = in_scope(unit.owner);
-                if !scoped {
-                    if !has_memory || !self.hostile_memory_3 {
-                        continue;
+            let visit_scoped_unit =
+                |unit: &crate::game::Unit,
+                 visible_cache: &mut Option<Arc<crate::world::TileBits>>,
+                 current_keys: &mut crate::fast_map::FastSet<i64>,
+                 add_raider: &mut AddRaiderFn<'_>| {
+                    if !has_memory {
+                        if can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius {
+                            return;
+                        }
+                        if flat_dist.dist(g, unit.pos, around) > radius {
+                            return;
+                        }
+                        let visible = visible_cache
+                            .get_or_insert_with(|| self.battlefront_visibility(g, pid));
+                        if !(g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid)) {
+                            return;
+                        }
+                        add_raider(&unit.kind, unit.owner, Some(unit.id), unit.pos, 0, true);
+                        return;
                     }
                     let key = if host_facts_empty {
                         unit.id as i64
                     } else {
                         super::hostile_memory_key(g, unit)
                     };
-                    if !self.hostile_last_seen.contains_key(&key) {
-                        continue;
+                    let remembered_record = self.hostile_last_seen.get(&key);
+                    let unit_far = (can_use_geometric_base
+                        && (unit.pos.1 - around.1).abs() > radius)
+                        || flat_dist.dist(g, unit.pos, around) > radius;
+                    if unit_far {
+                        let record_far = match remembered_record {
+                            None => true,
+                            Some(record) => {
+                                let elapsed = g.turn.saturating_sub(record.when);
+                                elapsed > HOSTILE_MEMORY_TURNS || {
+                                    let limit = radius + elapsed as i32;
+                                    (can_use_geometric_base
+                                        && (record.pos.1 - around.1).abs() > limit)
+                                        || flat_dist.dist(g, record.pos, around) > limit
+                                }
+                            }
+                        };
+                        if record_far {
+                            return;
+                        }
                     }
                     let visible =
                         visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
-                    if g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                    let seen_now = g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid);
+                    let (from, pad) = if seen_now {
+                        if remembered_record.is_some() {
+                            current_keys.insert(key);
+                        }
+                        (unit.pos, 0)
+                    } else {
+                        let Some(record) = remembered_record else {
+                            return;
+                        };
                         current_keys.insert(key);
-                    }
-                    continue;
-                }
-                if !has_memory {
-                    if can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius {
-                        continue;
-                    }
-                    if flat_dist.dist(g, unit.pos, around) > radius {
-                        continue;
-                    }
-                    let visible =
-                        visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
-                    if !(g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid)) {
-                        continue;
-                    }
-                    add_raider(&unit.kind, unit.owner, Some(unit.id), unit.pos, 0, true);
-                    continue;
-                }
-                let key = if host_facts_empty {
-                    unit.id as i64
-                } else {
-                    super::hostile_memory_key(g, unit)
-                };
-                let remembered_record = self.hostile_last_seen.get(&key);
-                if remembered_record.is_none()
-                    && ((can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius)
-                        || flat_dist.dist(g, unit.pos, around) > radius)
-                {
-                    continue;
-                }
-                let visible =
-                    visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
-                let seen_now = g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid);
-                // V3 gives the native hidden roster the same treatment as the
-                // live visible-only export: unseen units are represented solely
-                // by their records in the second pass. Their current owner,
-                // kind and movement bonuses are not observations.
-                if self.hostile_memory_3 && !seen_now {
-                    continue;
-                }
-                let (from, pad) = if seen_now {
-                    if remembered_record.is_some() {
-                        current_keys.insert(key);
-                    }
-                    (unit.pos, 0)
-                } else {
-                    let Some(record) = remembered_record else {
-                        continue;
+                        let elapsed = g.turn.saturating_sub(record.when);
+                        if elapsed > HOSTILE_MEMORY_TURNS {
+                            return;
+                        }
+                        (record.pos, elapsed as i32)
                     };
-                    current_keys.insert(key);
-                    let elapsed = g.turn.saturating_sub(record.when);
-                    if elapsed > HOSTILE_MEMORY_TURNS {
+                    add_raider(&unit.kind, unit.owner, Some(unit.id), from, pad, seen_now);
+                };
+            if let Some(mut mask) = in_scope_mask {
+                let by_owner = g.units.by_owner_arc();
+                while mask != 0 {
+                    let owner = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    if let Some(uids) = by_owner.get(owner) {
+                        for &euid in uids {
+                            if let Some(unit) = g.units.get(&euid) {
+                                visit_scoped_unit(
+                                    unit,
+                                    &mut visible_cache,
+                                    &mut current_keys,
+                                    &mut add_raider,
+                                );
+                            }
+                        }
+                    }
+                }
+            } else {
+                for unit in g.units.values() {
+                    if !in_scope(unit.owner) {
                         continue;
                     }
-                    (record.pos, elapsed as i32)
-                };
-                add_raider(&unit.kind, unit.owner, Some(unit.id), from, pad, seen_now);
+                    visit_scoped_unit(unit, &mut visible_cache, &mut current_keys, &mut add_raider);
+                }
             }
 
             // `LiveMirror::new` rebuilds the foreign roster from the visible-only
@@ -879,11 +754,15 @@ impl AdvancedAi {
             // for a different hostile.
             if has_memory {
                 for (key, record) in &self.hostile_last_seen {
-                    if current_keys.contains(key) || !in_scope(record.owner) {
-                        continue;
-                    }
                     let elapsed = g.turn.saturating_sub(record.when);
                     if elapsed > HOSTILE_MEMORY_TURNS {
+                        continue;
+                    }
+                    let limit = radius + elapsed as i32;
+                    if can_use_geometric_base && (record.pos.1 - around.1).abs() > limit {
+                        continue;
+                    }
+                    if !in_scope(record.owner) || current_keys.contains(key) {
                         continue;
                     }
                     add_raider(
@@ -911,10 +790,7 @@ impl AdvancedAi {
         radius: i32,
     ) -> i32 {
         let mut nearest = i32::MAX;
-        let current_frame_includes_all_hostiles = self.hostile_memory
-            || self.hostile_memory_2
-            || self.hostile_memory_3
-            || self.live_settler_capture_lessons;
+        let current_frame_includes_all_hostiles = self.live_settler_capture_lessons;
         let uses_memory = current_frame_includes_all_hostiles;
         let has_memory = uses_memory && !self.hostile_last_seen.is_empty();
         let visible = self.battlefront_visibility(g, pid);
@@ -927,12 +803,16 @@ impl AdvancedAi {
                     Some(owner) == g.barb_pid
                 }
         };
-        let in_scope_mask: Option<u64> = (g.players.len() <= 64).then(|| {
-            let mut mask = 0u64;
-            for owner in 0..g.players.len() {
-                if in_scope_slow(owner) {
-                    mask |= 1u64 << owner;
-                }
+        let in_scope_mask: Option<u64> = g.war_mask_cached(pid).map(|war_mask| {
+            let mut mask = war_mask;
+            if pid < 64 {
+                mask &= !(1u64 << pid);
+            }
+            if !current_frame_includes_all_hostiles {
+                mask = match g.barb_pid {
+                    Some(barb) if barb < 64 => mask & (1u64 << barb),
+                    _ => 0,
+                };
             }
             mask
         });
@@ -973,26 +853,9 @@ impl AdvancedAi {
         for unit in g.units.values() {
             let scoped = in_scope(unit.owner);
             if !scoped {
-                if !has_memory || !self.hostile_memory_3 {
-                    continue;
-                }
-                let key = if host_facts_empty {
-                    unit.id as i64
-                } else {
-                    super::hostile_memory_key(g, unit)
-                };
-                if !self.hostile_last_seen.contains_key(&key) {
-                    continue;
-                }
-                if g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
-                    current_keys.insert(key);
-                }
                 continue;
             }
             let seen_now = g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid);
-            if self.hostile_memory_3 && !seen_now {
-                continue;
-            }
             let (from, pad) = if seen_now {
                 if has_memory {
                     let key = if host_facts_empty {
@@ -1196,9 +1059,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[hostile.kind];
             if hostile.owner == pid
                 || !owner.alive
-                || owner.is_minor
-                || owner.is_barbarian
-                || owner.is_free_city
+                || !owner.is_major()
                 || !g.is_at_war(pid, hostile.owner)
                 || spec.class != "military"
                 || spec.domain.as_deref() == Some("air")
@@ -1227,8 +1088,9 @@ impl AdvancedAi {
             };
             // As for founding for shelter, use an upper estimate for a
             // visible attack. A unit capable of either gets one blow, not two.
-            pressure +=
-                (1.2 * crate::game::expected_damage(melee_power.max(volley), defense)).min(100.0);
+            pressure += (crate::ai::COMBAT_ROLL_MAX
+                * crate::game::expected_damage(melee_power.max(volley), defense))
+            .min(100.0);
         }
         if !taker_at_the_gate || pressure < f64::from(city.hp) {
             return false;
@@ -1285,16 +1147,6 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        self.flee_or_finish_builder(g, pid, uid, None)
-    }
-
-    pub(super) fn flee_or_finish_builder(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        last_job: Option<super::GrandStrategy>,
-    ) -> Option<bool> {
         if self.settler_escapes_falling_city(g, pid, uid) {
             return Some(true);
         }
@@ -1307,7 +1159,23 @@ impl AdvancedAi {
         } else {
             self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS)
         };
-        if reach.is_empty() || self.civilian_safe_at(g, pid, uid, current, &reach) {
+        self.civilian_flee_from_reach(g, pid, uid, &reach, false)
+    }
+
+    /// The early walk has already priced the reach around this Settler.
+    /// Let it prefer an observed land escape without changing the ordinary
+    /// civilian retreat or giving up a guard that can cover the tile now.
+    pub(super) fn civilian_flee_from_reach(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        reach: &BarbarianReach,
+        prefer_land: bool,
+    ) -> Option<bool> {
+        let current = g.units[&uid].pos;
+        let kind = g.units[&uid].kind;
+        if reach.is_empty() || self.civilian_safe_at(g, pid, uid, current, reach) {
             return None;
         }
         // A settler on its own site founds: the city is protection, and it
@@ -1323,12 +1191,9 @@ impl AdvancedAi {
         if kind == "settler" && self.summon_guard_to(g, pid, uid, current) {
             return None;
         }
-        if last_job.is_some_and(|strategy| self.finish_exposed_builder(g, pid, uid, strategy)) {
-            return Some(true);
-        }
         let goal = self.civilian_goal(g, pid, uid);
         if self.live_settler_capture_lessons {
-            let fled = self.flee_under_lessons(g, pid, uid, &reach, goal);
+            let fled = self.flee_under_lessons(g, pid, uid, reach, goal, prefer_land);
             if fled {
                 if kind == "settler" {
                     self.note_capture_retreat(g, uid);
@@ -1365,7 +1230,7 @@ impl AdvancedAi {
             // order will follow instead.
             .filter(|pos| *pos != current && g.path_to(uid, *pos).is_some())
             .map(|pos| {
-                let safe = self.civilian_safe_at(g, pid, uid, pos, &reach);
+                let safe = self.civilian_safe_at(g, pid, uid, pos, reach);
                 let covering = reach.raiders_covering(g, pos);
                 let progress = goal.map_or(0, |goal| g.wdist(pos, goal));
                 (safe, covering, progress, -reach.nearest(g, pos), pos)
@@ -1691,6 +1556,19 @@ impl AdvancedAi {
     ) -> bool {
         let current = g.units[&uid].pos;
         let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        self.settler_step_with_reach(g, pid, uid, target, reach)
+    }
+
+    /// The early founding walk can already have projected the same reach.
+    pub(super) fn settler_step_with_reach(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        reach: BarbarianReach,
+    ) -> bool {
+        let current = g.units[&uid].pos;
         self.release_guard_if_quiet(g, pid, uid, &reach);
         if reach.is_empty() && !self.live_settler_capture_lessons {
             return self.settler_step_toward_safe_with_guards(g, pid, uid, target);
@@ -1784,7 +1662,6 @@ impl AdvancedAi {
             // in the same turn, the follow never landed, taken that night.
             if self.live_settler_capture_lessons
                 && self.summoned_guard_turn.get(&uid) == Some(&g.turn)
-                && !self.settler_marches_alone(g, pid, uid, 0)
             {
                 think!(self.journal(), Expansion, Detail, "Settler waits with the guard it just called";
                        "the guard spent its move reaching this tile; the pair marches next turn"; current);
@@ -1855,13 +1732,7 @@ impl AdvancedAi {
         let current = g.units[&uid].pos;
         let reach = self.builder_reach(g, pid, current, REACH_SCAN_RADIUS);
         if reach.is_empty() {
-            return self.builder_step_toward_barbarian_safe_with_routed(
-                g,
-                pid,
-                uid,
-                target,
-                precomputed_routed,
-            );
+            return self.builder_step_toward_barbarian_safe_with_routed(g, pid, uid, target);
         }
         let routed = precomputed_routed.unwrap_or_else(|| g.route_step(uid, target, 0));
         let Some(next) = routed.filter(|next| g.can_move(uid, *next)) else {
@@ -2011,6 +1882,7 @@ impl AdvancedAi {
         uid: u32,
         reach: &BarbarianReach,
         goal: Option<Pos>,
+        prefer_land: bool,
     ) -> bool {
         let current = g.units[&uid].pos;
         let kind = g.units[&uid].kind;
@@ -2054,6 +1926,23 @@ impl AdvancedAi {
                 .then_with(|| a.4.cmp(&b.4))
                 .then_with(|| a.5.cmp(&b.5))
         });
+        // Poland t70: the coast at (25,8) looked safe from land units
+        // but the host's BaseMoves check holds that leg. On the exposed
+        // early walk, take a clear shore if one is available. Keep the
+        // other exits in order in case the preferred move fails.
+        if prefer_land
+            && options
+                .first()
+                .is_some_and(|&(safe, .., to)| safe && g.rules.is_water(&g.map.tiles[&to]))
+        {
+            if let Some(index) = options.iter().position(|&(safe, .., to)| {
+                safe && g.host_observed.contains(&to)
+                    && !g.rules.is_water(&g.map.tiles[&to])
+                    && !reach.covers(g, to)
+            }) {
+                options[..=index].rotate_right(1);
+            }
+        }
         for (safe, stacked, nearest, covering, _, pos) in options {
             let better = safe
                 || stacked
@@ -2120,28 +2009,18 @@ impl AdvancedAi {
                 self.settler_vanished.push(pos);
             }
         }
-        // `capture-scar-reads-the-new-city`: only a city new since the last
-        // resolve is the founding; one that already stood there is where the
-        // Settler was taken. With no record yet, any city answers as before.
         let ours: BTreeSet<Pos> = g
             .player_city_ids(pid)
             .into_iter()
             .map(|city| g.cities[&city].pos)
             .collect();
-        let known = if self.capture_scar_reads_the_new_city {
-            self.capture_scar_city_sites.replace(ours.clone())
-        } else {
-            None
-        };
         for pos in std::mem::take(&mut self.settler_vanished) {
             let beside: Vec<Pos> = ours
                 .iter()
                 .copied()
                 .filter(|at| g.wdist(*at, pos) <= 2)
                 .collect();
-            let founded = beside
-                .iter()
-                .any(|at| known.as_ref().is_none_or(|known| !known.contains(at)));
+            let founded = !beside.is_empty();
             if founded {
                 continue;
             }
@@ -2151,27 +2030,16 @@ impl AdvancedAi {
                        "capture-scar-reads-the-new-city: the city stood there before the \
                         settler left the board, so it was taken, not spent"; pos);
             }
-            // `capture-scar-deepens-on-the-ground`: ground that took a Settler
-            // before is retired longer; 1 off the gene and on new ground.
-            let multiplier = self.capture_scar_multiplier(g, pos);
-            let avoid = SETTLER_DEAD_SITE_AVOID_TURNS * multiplier;
-            self.remember_capture_ground(pos);
+            let avoid = SETTLER_DEAD_SITE_AVOID_TURNS;
             let until = g.turn + g.standard_duration(avoid);
             for tile in g.wdisk(pos, SETTLER_CAPTURE_SCAR_RADIUS) {
                 let entry = self.settler_capture_scars.entry(tile).or_insert(until);
                 *entry = (*entry).max(until);
             }
-            if multiplier > 1 {
-                think!(self.journal(), Expansion, Decision, "A settler was lost again at {pos:?}";
-                       "capture-scar-deepens-on-the-ground: this ground has taken settlers before, \
-                        so every site within {SETTLER_CAPTURE_SCAR_RADIUS} tiles is retired for \
-                        {avoid} standard turns ({multiplier} times the first scar)"; pos);
-            } else {
-                think!(self.journal(), Expansion, Decision, "A settler was lost at {pos:?}";
+            think!(self.journal(), Expansion, Decision, "A settler was lost at {pos:?}";
                        "every site within {SETTLER_CAPTURE_SCAR_RADIUS} tiles is retired for \
                         {SETTLER_DEAD_SITE_AVOID_TURNS} standard turns for every settler — the ground \
                         that took one settler takes the next"; pos);
-            }
         }
     }
 }

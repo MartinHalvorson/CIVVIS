@@ -25,7 +25,7 @@
 //! steady military. Only elimination takes those points off the board, so
 //! `diplomatic_contender_to_eliminate` then holds the front on it.
 
-use super::one_war::{DECLARATION_EDGE_RATIO, DIPLOMATIC_CONTENDER_DVP};
+use super::one_war::DIPLOMATIC_CONTENDER_DVP;
 use super::*;
 
 /// The Diplomatic Victory points at which the leader opens a second front:
@@ -45,28 +45,6 @@ impl AdvancedAi {
         self.dvp_leader_is_the_front
             && pressure.strategy == GrandStrategy::Diplomacy
             && pressure.progress >= DVP_FRONT_PRESSURE
-    }
-
-    /// `dvp-leader-is-the-front`: the Diplomatic Victory leader at
-    /// [`DVP_FRONT_POINTS`] or more, under our military
-    /// [`DECLARATION_EDGE_RATIO`] times over its steady reading. `None` with
-    /// the gene off or outside a Domination plan.
-    pub(crate) fn dvp_leader_front(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.dvp_leader_is_the_front
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
-            return None;
-        }
-        let ours = g.military_power(pid);
-        g.players
-            .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
-            .max_by_key(|p| (p.dvp, std::cmp::Reverse(p.id)))
-            .filter(|leader| leader.dvp >= DVP_FRONT_POINTS)
-            .filter(|leader| {
-                ours >= DECLARATION_EDGE_RATIO * self.steady_rival_power(g, leader.id).max(1.0)
-            })
-            .map(|leader| leader.id)
     }
 
     /// `congress-guards-the-leader`: whether the bridge leases the Congress

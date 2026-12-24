@@ -49,8 +49,21 @@ fn fronts() -> (Game, AdvancedAi, u32, Pos, Pos) {
 
 #[test]
 fn builders_dodge_the_war_reach_is_opt_in() {
-    let (_, ai, _, _, _) = fronts();
-    assert!(!ai.builders_dodge_the_war_reach, "the gene ships off");
+    let bare = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(
+        !bare.builders_dodge_the_war_reach,
+        "the gene stays opt-in off the default genome"
+    );
+    // Each batch publication can move the gene in or out of the default
+    // genome (in at #8048, out at the 2026-12-17 batch), so the live seat is
+    // held to the generated genome rather than to one of its states.
+    let (_, mut ai, _, _, _) = fronts();
+    assert_eq!(
+        ai.builders_dodge_the_war_reach,
+        crate::ai::advanced::gene_ledger::deployment_default_on("builders-dodge-the-war-reach"),
+        "the live seat carries the gene exactly when the default genome does"
+    );
+    ai.builders_dodge_the_war_reach = false;
     assert!(
         !ai.builder_reach_safety_on(),
         "off, the live Builder answers no reach (builders-work-through-raiders)"
@@ -90,17 +103,6 @@ fn at_peace_the_builder_reach_is_empty() {
     game.at_war.remove(&(0, 1));
     game.at_war.remove(&(1, 0));
     assert!(ai.builder_reach(&game, 0, (12, 5), 10).is_empty());
-}
-
-/// Where another switch already gives the Builder the full reach, the gene
-/// does not narrow it.
-#[test]
-fn the_full_reach_is_never_narrowed() {
-    let (game, mut ai, _, _, raider) = fronts();
-    ai.enable_builders_dodge_the_war_reach();
-    ai.enable_civilian_out_of_reach();
-    assert!(!ai.builder_reach_is_war_only());
-    assert!(ai.builder_reach(&game, 0, raider, 10).covers(&game, raider));
 }
 
 /// A Builder standing inside the major's reach leaves it before it takes a

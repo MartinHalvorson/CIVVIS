@@ -2,7 +2,9 @@
 """Regression tests for the durable 5,000-completed-game rotation state."""
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import io
 import json
 import os
 import subprocess
@@ -18,6 +20,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import continuous_batch_scheduler as scheduler
+import self_play_hold
 
 # Fixtures record segments started minutes to hours ago under made-up pids:
 # a CI runner may have booted since, and on any host a made-up pid may name a
@@ -1021,6 +1024,217 @@ class MachineSharing(unittest.TestCase):
         self.assertIsNone(log.line(state, report, now=299.0))
         self.assertIsNotNone(log.line(state, report, now=300.0))
 
+    def test_governor_raises_ceiling_during_valid_reserved_hold_and_restores_on_expiry_or_clear(self):
+        import threading
+        import time
+
+        # Rest of host burns ~6 of 10 cores (60% busy):
+        # - under 65% normal ceiling: 0 workers fit (0.65 * 10 - 6 = 0.5 < 1);
+        # - under 95% reserved ceiling: up to 3 workers fit (0.95 * 10 - 6 = 3.5).
+        # Normal load ceiling of 12.0 also blocks workers at load=13.5, and lifts
+        # cleanly during the reserved window before returning to 12.0 on expiry.
+        class Host:
+            busy = 0
+            idle = 0
+
+            def ticks(self):
+                Host.busy += 6
+                Host.idle += 4
+                return (Host.busy, Host.idle)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            hold = Path(temporary) / "reserved.json"
+            clock = {"now": 1000.0}
+            pid_alive = {"ok": True}
+            load = {"now": 13.5}
+
+            governor = scheduler.CpuGovernor(
+                65, cores=10, host=Host(),
+                processes=lambda: [self.worker(pid, 100.0 * pid) for pid in (11, 12, 13)],
+                send=lambda _group, _which: None, send_one=lambda _pid, _which: None,
+                load_ceiling=12.0, loadavg=lambda: (load["now"], 0.0, 0.0),
+                reserved_hold_file=hold, reserved_ceiling_percent=95.0,
+                reserved_hold_probe=lambda: self_play_hold.active_hold(
+                    hold, now=clock["now"], alive=lambda _p: pid_alive["ok"]),
+            )
+
+            def reading(want):
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    snapshot = governor.snapshot()
+                    if snapshot and want(snapshot):
+                        return snapshot
+                    time.sleep(0.01)
+                self.fail(f"no such reading; last was {governor.snapshot()}")
+
+            with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.02):
+                governor.govern(77)
+                # 1. Normal background window: capped at 65% CPU and load 12.0 -> 0 workers.
+                normal = reading(lambda s: s["ceiling_percent"] == 65.0
+                                 and s.get("load_ceiling") == 12.0
+                                 and s["workers_running"] == 0)
+                self.assertNotIn("reserved_self_play", normal)
+
+                # 2. Valid reservation appears -> ceiling jumps to 95%, load cap lifts, workers run.
+                hold.write_text(json.dumps({
+                    "schema": self_play_hold.HOLD_SCHEMA,
+                    "pid": os.getpid(),
+                    "expires_epoch": 2000.0,
+                }), encoding="utf-8")
+                boosted = reading(lambda s: s.get("reserved_self_play") is True
+                                  and s["ceiling_percent"] == 95.0
+                                  and "load_ceiling" not in s
+                                  and s["workers_running"] >= 1)
+                self.assertEqual(boosted["ceiling_percent"], 95.0)
+
+                # 3. Reservation expires (TTL reached) -> drops immediately back to 65% / load 12.0 / 0 workers.
+                clock["now"] = 2000.0
+                expired = reading(lambda s: "reserved_self_play" not in s
+                                  and s["ceiling_percent"] == 65.0
+                                  and s.get("load_ceiling") == 12.0
+                                  and s["workers_running"] == 0)
+                self.assertEqual(expired["ceiling_percent"], 65.0)
+
+                # 4. Re-validating (fresh TTL) lifts again; dead PID drops cleanly back.
+                clock["now"] = 1500.0
+                reading(lambda s: s.get("reserved_self_play") is True
+                        and s["ceiling_percent"] == 95.0
+                        and s["workers_running"] >= 1)
+                pid_alive["ok"] = False
+                dead = reading(lambda s: "reserved_self_play" not in s
+                               and s["ceiling_percent"] == 65.0
+                               and s["workers_running"] == 0)
+                self.assertEqual(dead["ceiling_percent"], 65.0)
+                governor.release()
+
+    def test_reserved_hold_protects_running_civ6_and_clears_civ6_linger_once_civ6_exits(self):
+        import threading
+        import time
+
+        class Host:
+            busy = 0
+            idle = 0
+
+            def ticks(self):
+                Host.busy += 6
+                Host.idle += 4
+                return (Host.busy, Host.idle)
+
+        civ6_up = threading.Event()
+        civ6_up.set()
+        reserved = threading.Event()
+
+        def table():
+            rows = [self.worker(pid, 100.0 * pid) for pid in (11, 12, 13)]
+            if civ6_up.is_set():
+                rows.append(self.worker(500, 9.0, group=500, name="Civ6_Exe_Child"))
+            return rows
+
+        governor = scheduler.CpuGovernor(
+            75, cores=10, host=Host(), processes=table,
+            send=lambda _group, _which: None, send_one=lambda _pid, _which: None,
+            beside={"Civ6_Exe_Child": 55}, linger_seconds=300.0,
+            reserved_ceiling_percent=95.0,
+            reserved_hold_probe=lambda: ({"pid": os.getpid(), "expires_epoch": 9e9}
+                                         if reserved.is_set() else None),
+        )
+
+        def reading(want):
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                snapshot = governor.snapshot()
+                if snapshot and want(snapshot):
+                    return snapshot
+                time.sleep(0.01)
+            self.fail(f"no such reading; last was {governor.snapshot()}")
+
+        with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.02):
+            governor.govern(77)
+            # 1. Civ VI running + reservation written (waiting for in-flight game to finish):
+            #    Civ VI's 55% --beside cap MUST still protect the finishing game.
+            reserved.set()
+            in_flight = reading(lambda s: s.get("reserved_self_play") is True
+                                and s.get("foreground") == "Civ6_Exe_Child"
+                                and s["ceiling_percent"] == 55.0)
+            self.assertEqual(in_flight["ceiling_percent"], 55.0)
+
+            # 2. Civ VI exits while reserved hold is active: 300s linger clears IMMEDIATELY
+            #    (no 5-minute wait) and ceiling rises to 95%.
+            civ6_up.clear()
+            lifted = reading(lambda s: s.get("reserved_self_play") is True
+                             and "foreground" not in s
+                             and s["ceiling_percent"] == 95.0)
+            self.assertEqual(lifted["ceiling_percent"], 95.0)
+            governor.release()
+
+    def test_reserved_hold_respects_battery_pause_and_works_in_slice_mode_and_progress_log(self):
+        import time
+
+        class Host:
+            busy = 0
+            idle = 0
+
+            def ticks(self):
+                Host.busy += 7
+                Host.idle += 3
+                return (Host.busy, Host.idle)
+
+        # Slice mode (group_cpu only, no processes): ceiling lifts from 60% -> 95% and back.
+        reserved = {"on": False}
+        cpu = {"total": 0.0}
+        governor = scheduler.CpuGovernor(
+            60, cores=10, workers=4, host=Host(),
+            group_cpu=lambda _group: cpu["total"],
+            send=lambda _group, _which: None,
+            reserved_ceiling_percent=95.0,
+            reserved_hold_probe=lambda: ({"pid": os.getpid(), "expires_epoch": 9e9}
+                                         if reserved["on"] else None),
+        )
+
+        def reading(want):
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                snapshot = governor.snapshot()
+                if snapshot and want(snapshot):
+                    return snapshot
+                time.sleep(0.01)
+            self.fail(f"no such reading; last was {governor.snapshot()}")
+
+        with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.02), \
+                mock.patch.object(scheduler, "GOVERNOR_PERIOD_SECONDS", 0.01):
+            governor.govern(77)
+            reading(lambda s: s["mode"] == "slices" and s["ceiling_percent"] == 60.0)
+            reserved["on"] = True
+            boosted = reading(lambda s: s.get("reserved_self_play") is True
+                              and s["ceiling_percent"] == 95.0)
+            self.assertGreater(boosted["next_duty"], 0.0)
+            reserved["on"] = False
+            restored = reading(lambda s: "reserved_self_play" not in s
+                               and s["ceiling_percent"] == 60.0)
+            self.assertEqual(restored["ceiling_percent"], 60.0)
+            governor.release()
+
+        # Validation of reserved ceiling/load arguments.
+        with self.assertRaises(scheduler.SchedulerError):
+            scheduler.CpuGovernor(75, cores=10, reserved_ceiling_percent=0)
+        with self.assertRaises(scheduler.SchedulerError):
+            scheduler.CpuGovernor(75, cores=10, reserved_load_ceiling=0)
+        # Never lowers an already higher base ceiling.
+        higher = scheduler.CpuGovernor(
+            98, cores=10, reserved_hold_file=Path("/tmp/unused"), reserved_ceiling_percent=90)
+        self.assertEqual(higher.reserved_ceiling, 0.98)
+
+        # ProgressLog surfaces reserved mode cleanly.
+        state = scheduler.new_state(1000, 5000)
+        report = {"batch": state["current"]["id"], "phase": "running", "complete_games": 10,
+                  "complete_seats": 60, "goal_completed_games": 5000}
+        log = scheduler.ProgressLog(5)
+        line = log.line(state, report, {
+            "host_busy_percent": 92.0, "games_cores": 14.0, "applied_duty": 1.0,
+            "ceiling_percent": 95.0, "reserved_self_play": True,
+        }, now=0.0)
+        self.assertIn("ceiling=95.0%(reserved)", line)
+
 
 class SourcePreparation(unittest.TestCase):
     def test_pinned_gene_screen_build_enables_developer_tools(self):
@@ -1052,7 +1266,7 @@ class SourcePreparation(unittest.TestCase):
 
             with mock.patch.object(scheduler, "git_output", side_effect=git_output), \
                     mock.patch.object(scheduler, "run_checked", side_effect=run_checked), \
-                    mock.patch.object(scheduler, "sha256", return_value="b" * 64):
+                    mock.patch.object(scheduler, "sha256_file", return_value="b" * 64):
                 source = scheduler.ensure_source(root, scheduler.new_state(100, 1), root / "repo")
 
             self.assertEqual(source["commit"], commit)
@@ -1068,7 +1282,7 @@ class SourcePreparation(unittest.TestCase):
             commands.clear()
             with mock.patch.object(scheduler, "git_output", side_effect=git_output), \
                     mock.patch.object(scheduler, "run_checked", side_effect=run_checked), \
-                    mock.patch.object(scheduler, "sha256", return_value="b" * 64):
+                    mock.patch.object(scheduler, "sha256_file", return_value="b" * 64):
                 scheduler.ensure_source(root, scheduler.new_state(100, 1), root / "repo",
                                         build_jobs=9)
             self.assertIn(
@@ -1102,7 +1316,8 @@ class ProfileGuidedBuild(unittest.TestCase):
                 "build instrumented gene_screen", "play gene_screen's training games",
                 "merge gene_screen's profile", "build pinned gene_screen"])
             self.assertEqual(calls[0][0], [*self.BUILD, "--jobs", "3"])
-            self.assertEqual(calls[0][1], {"RUSTFLAGS": f"-Cprofile-generate={work / 'raw'}",
+            self.assertEqual(calls[0][1], {"CARGO_PROFILE_RELEASE_PANIC": "abort",
+                                           "RUSTFLAGS": f"-Cprofile-generate={work / 'raw'}",
                                            "CARGO_TARGET_DIR": str(work / "instrumented")})
             self.assertEqual(calls[1][0][0], str(work / "instrumented" / "release" / "gene_screen"))
             self.assertIn("--quiet", calls[1][0])
@@ -1110,7 +1325,8 @@ class ProfileGuidedBuild(unittest.TestCase):
                                            str(work / "raw")])
             # The binary the batch pins is the ordinary path, built from the profile.
             self.assertEqual(calls[3][0], [*self.BUILD, "--jobs", "3"])
-            self.assertEqual(calls[3][1], {"RUSTFLAGS": f"-Cprofile-use={work / 'merged.profdata'}"})
+            self.assertEqual(calls[3][1], {"CARGO_PROFILE_RELEASE_PANIC": "abort",
+                                           "RUSTFLAGS": f"-Cprofile-use={work / 'merged.profdata'}"})
 
     def test_a_failed_step_falls_back_to_the_plain_build(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -1126,7 +1342,7 @@ class ProfileGuidedBuild(unittest.TestCase):
                     mock.patch("builtins.print"):
                 built = scheduler.build_gene_screen(Path(raw), None, profdata=Path("/tools/llvm-profdata"))
             self.assertEqual(built, "plain")
-            self.assertEqual(calls[-1], (self.BUILD, None, "build pinned gene_screen"))
+            self.assertEqual(calls[-1], (self.BUILD, scheduler.PINNED_BUILD_ENV, "build pinned gene_screen"))
 
     def test_without_the_tool_it_is_the_plain_build(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -1143,7 +1359,8 @@ class ProfileGuidedBuild(unittest.TestCase):
                     mock.patch.object(scheduler, "llvm_profdata", return_value=None), \
                     redirect_stdout(said):
                 built = scheduler.build_gene_screen(Path(raw), 2)
-            self.assertEqual((built, calls), ("plain", [([*self.BUILD, "--jobs", "2"], None)]))
+            self.assertEqual((built, calls), (
+                "plain", [([*self.BUILD, "--jobs", "2"], scheduler.PINNED_BUILD_ENV)]))
             # A plain build is a slower batch; the log says so and how to fix it.
             self.assertIn("without a profile", said.getvalue())
             self.assertIn("rustup component add llvm-tools", said.getvalue())
@@ -1791,7 +2008,7 @@ class PublicationOverlap(unittest.TestCase):
                 raw = root / batch["rows"]
                 complete_rows(raw, seed_first=6_000, target_games=100, complete_games=2)
                 raw.write_bytes(raw.read_bytes() + b'{"kind":"game","seed":6002,"arm":0,"seat":0')
-                raw_hash = scheduler.sha256(raw)
+                raw_hash = scheduler.sha256_file(raw)
                 ident = batch["id"]
                 if resume_sealed:
                     scheduler.seal_deadline_cutoff(root, path, state, analyze=False)
@@ -1947,7 +2164,7 @@ class PrebuiltSource(unittest.TestCase):
         binary.write_bytes(b"prebuilt binary")
         record = {"schema": scheduler.PREBUILT_SOURCE_SCHEMA, "prepared_at": scheduler.utc_now(),
                   "commit": self.COMMIT, "worktree": str(worktree), "binary": str(binary),
-                  "binary_sha256": scheduler.sha256(binary), "build": "pgo", **changes}
+                  "binary_sha256": scheduler.sha256_file(binary), "build": "pgo", **changes}
         path = root / scheduler.PREBUILT_SOURCE_NAME
         scheduler.atomic_json(path, record)
         return path
@@ -2202,6 +2419,76 @@ class PrebuiltSource(unittest.TestCase):
             self.assertEqual(spawned[0][:2], [sys.executable, str(Path(scheduler.__file__).resolve())])
             self.assertIsNone(builder.poll(root, near))
             self.assertEqual(len(spawned), 1)
+
+    def test_a_prebuild_still_running_near_its_boundary_is_lifted_while_the_games_play(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            clock = {"now": 100.0}
+            held = {"lock": True}
+            with mock.patch.object(scheduler, "lock_is_held", side_effect=lambda _path: held["lock"]), \
+                    mock.patch.object(scheduler, "lift_prebuild_from_background",
+                                      return_value=3) as lift, \
+                    mock.patch.object(scheduler.time, "monotonic", side_effect=lambda: clock["now"]), \
+                    mock.patch("builtins.print") as printed:
+                # A daemon restarted under a running prebuild lifts it as well.
+                builder = scheduler.Prebuilder(repo=root, build_jobs=None, spawn=mock.Mock())
+                # 600 of 1,000 games in an hour: forty minutes out.
+                self.assertIsNone(builder.poll(root, self.playing(600, 1_000, 60)))
+                lift.assert_not_called()
+                # 800 in an hour: fifteen minutes out.
+                near = self.playing(800, 1_000, 60)
+                builder.poll(root, near)
+                builder.poll(root, near)
+                self.assertEqual(lift.call_count, 1)
+                clock["now"] += scheduler.PREBUILD_LIFT_POLL_SECONDS
+                builder.poll(root, near)
+                self.assertEqual(lift.call_count, 2)
+                # Finished: there is nothing left to lift.
+                held["lock"] = False
+                builder.started_for = near["current"]["id"]
+                clock["now"] += scheduler.PREBUILD_LIFT_POLL_SECONDS
+                builder.poll(root, near)
+                self.assertEqual(lift.call_count, 2)
+                builder.spawn.assert_not_called()
+            lines = [" ".join(map(str, call.args)) for call in printed.call_args_list]
+            self.assertEqual(sum("lifted the prebuild" in line for line in lines), 1)
+
+    def test_a_boundary_that_waited_starts_the_next_prebuild_earlier(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("builtins.print"):
+            root = Path(temporary)
+            learned, learn = scheduler.learned_prebuild_lead, scheduler.learn_prebuild_lead
+            self.assertEqual(learned(root), 3_600.0)
+            # Fourteen minutes of idle workers was forty-two in the background.
+            self.assertEqual(learn(root, waited=840.0, ready_for=0.0), 6_120.0)
+            self.assertEqual(learned(root), 6_120.0)
+            # A boundary an hour and a half out is now inside the lead.
+            spawned = []
+            builder = scheduler.Prebuilder(repo=root, build_jobs=None,
+                                           spawn=lambda command, log: spawned.append(command))
+            self.assertIsNotNone(builder.poll(root, self.playing(400, 1_000, 60)))
+            # Ready within the margin, it is right; ready long before, it gives
+            # half the excess back, and never falls below the floor.
+            self.assertEqual(learn(root, waited=0.0, ready_for=600.0), 6_120.0)
+            self.assertEqual(learn(root, waited=0.0, ready_for=2_100.0), 5_520.0)
+            self.assertEqual(learn(root, waited=0.0, ready_for=36_000.0), 3_600.0)
+            self.assertEqual(learn(root, waited=3_600.0, ready_for=0.0),
+                             scheduler.PREBUILD_LEAD_MAX_SECONDS)
+            for unreadable in ("", "[]", '{"lead_seconds": true}', '{"lead_seconds": "9"}'):
+                (root / scheduler.PREBUILD_LEAD_NAME).write_text(unreadable, encoding="utf-8")
+                self.assertEqual(learned(root), 3_600.0)
+
+    def test_the_boundary_records_the_lead_it_needed(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("builtins.print"), self.git():
+            root = Path(temporary)
+            held = iter([True, True, False])
+            clock = iter([0.0, 0.0, 840.0])
+            self.prebuilt(root)
+            with mock.patch.object(scheduler, "lock_is_held", side_effect=lambda _path: next(held)), \
+                    mock.patch.object(scheduler, "lift_prebuild_from_background", return_value=0), \
+                    mock.patch.object(scheduler.time, "monotonic", side_effect=lambda: next(clock)), \
+                    mock.patch.object(scheduler.time, "sleep"):
+                self.assertIsNotNone(scheduler.adopt_prebuilt_source(root))
+            self.assertEqual(scheduler.learned_prebuild_lead(root), 6_120.0)
 
     def test_a_wrappers_prebuild_runs_through_the_wrapper(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2616,6 +2903,7 @@ class PublicationRecovery(unittest.TestCase):
                     return SimpleNamespace(stdout="\n".join((
                         " M docs/gene_ledger.json",
                         " M tools/gene_fire_waivers.json",
+                        f" M {scheduler.PUBLICATION_PLANS_FILE}",
                         "?? docs/gene_screens/example.json",
                     )))
                 return SimpleNamespace(stdout="")
@@ -2636,6 +2924,37 @@ class PublicationRecovery(unittest.TestCase):
             prune = commands.index([sys.executable, "tools/gene_fires.py", "--prune-proven"])
             status = next(i for i, command in enumerate(commands) if command[:2] == ["git", "status"])
             self.assertLess(prune, status, "the guard must see the pruned file")
+            # The plans are counted from this batch's own rows, and seen too.
+            plans = commands.index([sys.executable, "beta/interpretability_page.py", "--self-play",
+                                    str(scheduler.batch_directory(root, state["current"]).parent),
+                                    scheduler.PUBLICATION_PLANS_FILE])
+            self.assertLess(plans, status, "the guard must see the plans")
+
+    def test_a_batch_s_plans_never_hold_up_its_publication(self):
+        # The page the plans are for is no reason to stop a ranking: a script
+        # that fails, or a count the page's tests refuse, leaves main's file.
+        count = [sys.executable, "beta/interpretability_page.py", "--self-play", "batches",
+                 scheduler.PUBLICATION_PLANS_FILE]
+        for fails in (None, "beta/interpretability_page.py", "beta/interpretability_page_test.py"):
+            with self.subTest(fails=fails), tempfile.TemporaryDirectory() as temporary:
+                plans = Path(temporary) / scheduler.PUBLICATION_PLANS_FILE
+                plans.parent.mkdir(parents=True)
+                plans.write_text("main's\n", encoding="utf-8")
+                commands = []
+
+                def run(command, **_kwargs):
+                    commands.append(command)
+                    if command[1] == count[1]:
+                        plans.write_text("the batch's\n", encoding="utf-8")
+                    if command[1] == fails:
+                        raise scheduler.SchedulerError("failed")
+
+                said = io.StringIO()
+                with mock.patch.object(scheduler, "run_checked", side_effect=run), contextlib.redirect_stdout(said):
+                    scheduler.refresh_plans(Path(temporary), Path("batches"))
+                self.assertEqual(commands[0], count)
+                self.assertEqual(plans.read_text(encoding="utf-8"), "main's\n" if fails else "the batch's\n")
+                self.assertEqual("were not refreshed: failed" in said.getvalue(), bool(fails))
 
     def test_claimed_publication_merged_by_an_operator_skips_regeneration(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2707,6 +3026,8 @@ class PublicationRecovery(unittest.TestCase):
             def run(command, **_kwargs):
                 if command[:3] == ["gh", "pr", "view"]:
                     return SimpleNamespace(stdout=json.dumps(next(views)))
+                if command[:3] == ["gh", "pr", "list"]:
+                    return SimpleNamespace(stdout="[]")
                 self.assertEqual(command, scheduler.publication_ship_command())
                 raise scheduler.SchedulerError("ship publication PR failed: PR is already merged")
 
@@ -2746,6 +3067,8 @@ class PublicationShipTimeout(unittest.TestCase):
                 if command[:3] == ["gh", "pr", "view"]:
                     return SimpleNamespace(stdout=json.dumps(
                         {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                if command[:3] == ["gh", "pr", "list"]:
+                    return SimpleNamespace(stdout="[]")
                 shipped.append(command)
                 return SimpleNamespace(stdout="")
 
@@ -2757,6 +3080,227 @@ class PublicationShipTimeout(unittest.TestCase):
                     machine="test-machine", agent="continuous-batch")
 
             self.assertEqual(shipped, [scheduler.publication_ship_command()])
+            self.assertEqual(batch["phase"], "published")
+
+
+class PublicationCollisions(unittest.TestCase):
+    """The policy check wants every pull request on the same lines named."""
+
+    OPEN = [
+        {"number": 8346, "files": [{"path": "src/ai.rs"}, {"path": "docs/gene_ledger.json"}]},
+        {"number": 8447, "files": [{"path": "tools/gene_fire_waivers.json"}]},
+        {"number": 8450, "files": [{"path": "src/ai.rs"}]},
+        {"number": 8451, "files": [{"path": "docs/gene_ledger.json"}]},
+    ]
+
+    def named(self, coordinated: str, answer) -> str:
+        with mock.patch.object(scheduler, "run_checked", side_effect=[answer]):
+            return scheduler.with_colliding_prs(coordinated, Path("."), 8451)
+
+    def test_every_other_pull_request_on_a_generated_file_is_named(self):
+        found = SimpleNamespace(stdout=json.dumps(self.OPEN))
+        self.assertEqual(self.named("#7426, #8447", found), "#7426, #8447, #8346")
+        self.assertEqual(self.named("none", found), "#8346, #8447")
+        self.assertEqual(self.named("none", SimpleNamespace(stdout="[]")), "none")
+
+    def test_a_failed_lookup_keeps_the_names_it_had(self):
+        self.assertEqual(self.named("#7426", scheduler.SchedulerError("offline")), "#7426")
+        self.assertEqual(self.named("#7426", SimpleNamespace(stdout="not json")), "#7426")
+
+    def test_a_retry_names_what_the_check_refused_before_it_ships_again(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, batch, _worktree = PublicationRecovery.pushed_publication(self, root)
+            batch["publication"].update(computer="c", coordinated="#7426")
+            did = []
+
+            def run(command, **_kwargs):
+                if command[:3] == ["gh", "pr", "view"]:
+                    return SimpleNamespace(stdout=json.dumps(
+                        {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                if command[:3] == ["gh", "pr", "list"]:
+                    return SimpleNamespace(stdout=json.dumps(self.OPEN[:1]))
+                did.append(command)
+                return SimpleNamespace(stdout="")
+
+            with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                    mock.patch.object(scheduler, "validate_analysis"), \
+                    mock.patch.object(scheduler, "check_quiet"), \
+                    mock.patch.object(scheduler, "publication_body",
+                                      side_effect=lambda *_a, **k: k["coordinated"]), \
+                    mock.patch.object(scheduler, "run_checked", side_effect=run):
+                scheduler.publish_batch(
+                    root, root / "scheduler-state.json", state, repo=root,
+                    machine="test-machine", agent="continuous-batch")
+            self.assertEqual(did, [["gh", "pr", "edit", "123", "--body", "#7426, #8346"],
+                                   scheduler.publication_ship_command()])
+
+
+class PublicationOvertaken(unittest.TestCase):
+    """Two machines publish into the same generated files."""
+
+    LEDGER = "docs/gene_ledger.json"
+
+    def conflicted(self, root: Path, *, also: str | None = None) -> Path:
+        """A publication worktree that ``ship`` left with main half merged."""
+        def git(*args: str, check: bool = True) -> None:
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                           cwd=root, check=check, capture_output=True)
+
+        generated = list(scheduler.PUBLICATION_WRITTEN_FILES)
+
+        def write(text: str) -> None:
+            for name in [*generated, *([also] if also else [])]:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.name", "t")
+        git("config", "user.email", "t@example.com")
+        for branch, text in (("main", "base\n"), ("mine", "mine\n"), ("main", "theirs\n")):
+            git("checkout", "-q", *(["-b"] if branch == "mine" else []), branch,
+                check=text != "base\n")
+            write(text)
+            git("add", "-A")
+            git("commit", "-q", "-m", text)
+        git("checkout", "-q", "mine")
+        git("merge", "main", check=False)
+        return root
+
+    def regenerate(self, root: Path) -> tuple[bool, list[str]]:
+        read, checked = [], []
+
+        def tables(worktree: Path, _report: str, _batch: dict) -> None:
+            read.append((worktree / self.LEDGER).read_text(encoding="utf-8"))
+            (worktree / self.LEDGER).write_text("theirs, then mine\n", encoding="utf-8")
+
+        real = scheduler.run_checked
+
+        def run(command, **kwargs):
+            if command[0] == sys.executable:
+                checked.append(command[1])
+                return SimpleNamespace(stdout="")
+            return real(command, **kwargs)
+
+        with mock.patch.object(scheduler, "write_publication_tables", side_effect=tables), \
+                mock.patch.object(scheduler, "run_checked", side_effect=run):
+            done = scheduler.regenerate_on_main(root, "r.json", {"publication": {"computer": "c"}}, root / "batches")
+        self.assertEqual(checked, ["beta/interpretability_page.py", "beta/interpretability_page_test.py",
+                                   "tools/genes.py", "tools/test_genes.py"] if done else [])
+        return done, read
+
+    def test_a_publication_is_redone_on_the_main_another_one_moved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.conflicted(Path(temporary))
+            done, read = self.regenerate(root)
+            self.assertTrue(done)
+            self.assertEqual(read, ["theirs\n"], "the report is rotated into main's own tables")
+            out = lambda *args: subprocess.run(  # noqa: E731
+                ["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.split()
+            self.assertEqual(out("status", "--porcelain"), [])
+            self.assertEqual(len(out("log", "-1", "--format=%P")), 2, "a merge commit")
+            self.assertEqual((root / self.LEDGER).read_text(encoding="utf-8"), "theirs, then mine\n")
+
+    def test_a_conflict_in_a_written_file_is_left_for_a_person(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.conflicted(Path(temporary), also="src/ai.rs")
+            self.assertEqual(self.regenerate(root), (False, []))
+            self.assertTrue((root / ".git/MERGE_HEAD").exists())
+            self.assertIn("<<<<<<<", (root / self.LEDGER).read_text(encoding="utf-8"))
+
+    def test_a_publication_that_failed_its_tests_is_retried_on_the_latest_main(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.conflicted(Path(temporary))
+
+            def git(*args: str) -> str:
+                return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+
+            # The task as claimed: main's older commit, the batch's tables unsaved.
+            git("merge", "--abort")
+            git("remote", "add", "origin", str(root))
+            git("checkout", "-q", "-b", "task", "main~1")
+            for name in scheduler.PUBLICATION_WRITTEN_FILES:
+                (root / name).write_text("this batch\n", encoding="utf-8")
+            publication = {"computer": "c", "rust_tests_failed": True}
+            scheduler.retry_on_latest_main(root, publication)
+            self.assertEqual(publication, {"computer": "c"})
+            self.assertEqual(git("status", "--porcelain"), "")
+            self.assertEqual(git("rev-list", "--count", "HEAD..main"), "0")
+            self.assertEqual((root / self.LEDGER).read_text(encoding="utf-8"), "theirs\n")
+
+            # Main has not moved since: nothing to take, and the tables stay.
+            (root / self.LEDGER).write_text("this batch\n", encoding="utf-8")
+            publication["rust_tests_failed"] = True
+            scheduler.retry_on_latest_main(root, publication)
+            self.assertEqual((root / self.LEDGER).read_text(encoding="utf-8"), "this batch\n")
+
+    def test_only_failed_rust_tests_send_a_retry_to_the_latest_main(self):
+        for failed in (False, True):
+            with self.subTest(failed=failed), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state, batch, _worktree = PublicationRecovery.pushed_publication(self, root)
+                batch["publication"].update(stage="claimed", **({"rust_tests_failed": True} if failed else {}))
+                reached = scheduler.SchedulerError("tables reached")
+                with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                        mock.patch.object(scheduler, "validate_analysis"), \
+                        mock.patch.object(scheduler, "mark_published_if_already_merged",
+                                          return_value=False), \
+                        mock.patch.object(scheduler, "retry_on_latest_main") as again, \
+                        mock.patch.object(scheduler, "write_reporting_artifact", side_effect=reached):
+                    with self.assertRaisesRegex(scheduler.SchedulerError, "tables reached"):
+                        scheduler.publish_batch(root, root / "scheduler-state.json", state,
+                                                repo=root, machine="m", agent="a")
+                self.assertEqual(again.call_count, int(failed))
+
+    def test_failed_rust_tests_are_remembered_for_the_retry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            state, _batch, worktree = PublicationRecovery.pushed_publication(self, root)
+            broken = scheduler.SchedulerError("a test failed")
+            with mock.patch.object(scheduler, "publication_validation_fingerprint", return_value="f"), \
+                    mock.patch.object(scheduler, "run_checked"), \
+                    mock.patch.object(scheduler, "run_rust_tests", side_effect=broken):
+                with self.assertRaisesRegex(scheduler.SchedulerError, "a test failed"):
+                    scheduler.validate_publication(root, path, state, worktree, "r.json")
+            saved = json.loads(path.read_text(encoding="utf-8"))["current"]["publication"]
+            self.assertTrue(saved["rust_tests_failed"])
+            self.assertNotIn("rust-tests", saved["validation"])
+
+    def test_an_overtaken_publication_says_so_pushes_and_ships_again(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, batch, _worktree = PublicationRecovery.pushed_publication(self, root)
+            batch["publication"]["computer"] = "c"
+            did = []
+
+            def run(command, **_kwargs):
+                if command[:3] == ["gh", "pr", "view"]:
+                    return SimpleNamespace(stdout=json.dumps(
+                        {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                if command[:3] == ["gh", "pr", "list"]:
+                    return SimpleNamespace(stdout="[]")
+                did.append(command)
+                if command == scheduler.publication_ship_command() and did.count(command) == 1:
+                    raise scheduler.SchedulerError("latest main did not merge cleanly")
+                return SimpleNamespace(stdout="")
+
+            with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                    mock.patch.object(scheduler, "validate_analysis"), \
+                    mock.patch.object(scheduler, "check_quiet"), \
+                    mock.patch.object(scheduler, "publication_body", return_value="body"), \
+                    mock.patch.object(scheduler, "regenerate_on_main", return_value=True) as again, \
+                    mock.patch.object(scheduler, "run_checked", side_effect=run):
+                scheduler.publish_batch(
+                    root, root / "scheduler-state.json", state, repo=root,
+                    machine="test-machine", agent="continuous-batch")
+
+            self.assertEqual(again.call_count, 1)
+            self.assertEqual([command[:3] for command in did], [
+                scheduler.publication_ship_command()[:3], ["gh", "pr", "edit"],
+                ["git", "push", "origin"], scheduler.publication_ship_command()[:3]])
+            self.assertEqual(batch["publication"]["regenerations"], 1)
             self.assertEqual(batch["phase"], "published")
 
 
@@ -2795,11 +3339,27 @@ class PublicationMetadata(unittest.TestCase):
             scheduler.reporting_write_command("docs/gene_screens/example.json"),
             [
                 sys.executable, "tools/genes.py", "write",
-                "--reselect-deployment-defaults",
+                "--reselect-deployment-defaults", "--evidence-floor",
                 "--reporting-batch",
                 "docs/gene_screens/example.json",
             ],
         )
+
+    def test_the_publication_body_says_what_the_default_genome_changed_to(self):
+        batch = {"id": "b", "complete_games": 1, "complete_seats": 6, "wins": 1,
+                 "source": {"commit": "c", "binary_sha256": "s"}}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.assertIsNone(scheduler.selection_note(root))
+            (root / "docs").mkdir()
+            (root / "docs/gene_ledger.json").write_text(json.dumps({"rules": {
+                "deployment_genome": ["kept", "new"], "prior_deployment_genome": ["gone", "kept", "left"],
+                "retained_selection_note": "Why."}}), encoding="utf-8")
+            note = scheduler.selection_note(root)
+        self.assertEqual(note, "**Default genome 3 -> 2** (+1/-2). Why.")
+        said = {"machine": "m", "agent": "a", "coordinated": "none", "computer": "c"}
+        self.assertIn(note, scheduler.publication_body(batch, "r.json", selection=note, **said).splitlines())
+        self.assertNotIn("Default genome", scheduler.publication_body(batch, "r.json", **said))
 
     def test_the_guard_knows_every_path_genes_py_write_records(self):
         """⭐ The allowed set is DERIVED from the writers, not restated here.
@@ -2916,6 +3476,60 @@ class PublicationTiming(unittest.TestCase):
                     "elapsed_seconds": 1_500,
                     "completed_games": 3_000,
                 })
+
+    def test_a_report_puts_one_gene_on_a_line_and_loses_nothing(self):
+        report = {"kind": "gene_screen_analysis", "empty": [], "read": "a \u00b7 b",
+                  "profile": {"players": 6, "mix": ["science", "religion"]},
+                  "genes": [{"tag": "one", "win_z": -0.5}, {"tag": "two", "win_z": None}]}
+
+        text = scheduler.report_text(report)
+
+        self.assertEqual(json.loads(text), report)
+        self.assertIn('\n{"tag":"one","win_z":-0.5},\n{"tag":"two","win_z":null}\n]', text)
+
+    def test_a_published_reading_leaves_out_only_what_its_gene_already_says(self):
+        reading = {"diff": 0.010630813553595075, "se": 0.016393091724329817,
+                   "z": 0.010630813553595075 / 0.016393091724329817, "n_on": 15, "n_off": 45}
+        gene = {"tag": "one", "n_on": 15, "n_off": 45, "win_delta_pp": 0.12345678901234,
+                "science_pace": reading, "techs_end": None,
+                "unit_ledger": {"cities_150": reading, "cities_lost": None,
+                                "other_arms": {**reading, "n_on": 14},
+                                "no_error": {**reading, "se": 0.0, "z": 0.0},
+                                "own_z": {**reading, "z": 3.0}},
+                "win_tranches": [{"position": "latest", "win_z": 0.123456789}]}
+        report = {"kind": "gene_screen_analysis", "games": 10, "genes": [gene]}
+        before = json.dumps(report)
+
+        [said] = scheduler.said_once(report)["genes"]
+
+        short = {"diff": 0.0106308, "se": 0.0163931}
+        self.assertEqual(said["science_pace"], short)
+        self.assertEqual(said["unit_ledger"], {
+            "cities_150": short, "cities_lost": None,
+            "other_arms": {**short, "n_on": 14},
+            "no_error": {"diff": 0.0106308, "se": 0.0, "z": 0.0},
+            "own_z": {**short, "z": 3.0}})
+        # Every column that is not a reading is as the analyzer wrote it, and
+        # the analysis handed in is not changed.
+        for column in ("tag", "n_on", "n_off", "win_delta_pp", "techs_end", "win_tranches"):
+            self.assertEqual(said[column], gene[column])
+        self.assertEqual(json.dumps(report), before)
+        self.assertEqual(scheduler.said_once({"kind": "x"}), {"kind": "x"})
+
+    def test_the_published_copy_is_the_short_one_and_the_frozen_analysis_is_whole(self):
+        reading = {"diff": 1.0, "se": 0.5, "z": 2.0, "n_on": 3, "n_off": 3}
+        with tempfile.TemporaryDirectory() as temporary:
+            source, target = Path(temporary) / "analysis.json", Path(temporary) / "report.json"
+            source.write_text(json.dumps({
+                "kind": "gene_screen_analysis", "games": 1,
+                "genes": [{"tag": "one", "n_on": 3, "n_off": 3, "techs_end": reading}]}), encoding="utf-8")
+            batch = scheduler.new_batch(1, 1, ident="short")
+            batch.update({"complete_games": 1})
+
+            scheduler.write_reporting_artifact(source, target, batch)
+
+            told = [json.loads(path.read_text(encoding="utf-8"))["genes"][0]["techs_end"] for path in (source, target)]
+        self.assertEqual(told, [reading, {"diff": 1.0, "se": 0.5}])
 
 
 class DeadlineRotation(unittest.TestCase):
@@ -3282,6 +3896,54 @@ class OperatorCommands(unittest.TestCase):
             self.assertTrue((root / batch["directory"] / scheduler.CUT_REQUEST_NAME).is_file())
 
 
+    def segment_command(self, root: Path, state: dict, path: Path, **options) -> list[str]:
+        """What one segment of ``state``'s batch is launched with."""
+        batch = state["current"]
+        binary = root / "fake-gene-screen"
+        binary.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {root}/command\n', encoding="utf-8")
+        binary.chmod(0o755)
+        batch["source"] = {"binary": str(binary), "worktree": str(root), "commit": "a"}
+        scheduler.run_segment(root, path, state, batch, batch["reservations"][-1], jobs=1,
+                              **options)
+        return (root / "command").read_text(encoding="utf-8").splitlines()
+
+    @staticmethod
+    def closed_by(command: list[str]) -> str | None:
+        return command[command.index("--victory-mask") + 1] if "--victory-mask" in command else None
+
+    def test_a_batch_plays_the_victory_cycle_unless_told_otherwise(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, path = self.running_state(root, seed=2_400)
+            self.assertEqual(self.closed_by(self.segment_command(root, state, path)),
+                             "cycle:none,diplomatic,diplomatic+religious")
+            self.assertEqual(state["current"]["victory_mask"], scheduler.VICTORY_MASK)
+            self.assertEqual(scheduler.status_report(root, state)["victory_mask"],
+                             scheduler.VICTORY_MASK)
+
+    def test_every_lane_open_is_a_batchs_own_choice(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, path = self.running_state(root, seed=2_500)
+            command = self.segment_command(root, state, path,
+                                           victory_mask=scheduler.ALL_LANES_OPEN)
+            self.assertIsNone(self.closed_by(command))
+            # A later segment of the same batch: one batch is one header.
+            self.assertIsNone(self.closed_by(self.segment_command(root, state, path)))
+
+    def test_a_batch_begun_before_the_mask_was_recorded_reads_it_from_its_rows(self):
+        for header, closed in ((
+                {"kind": "header", "victory_mask": "rotate:2"}, "rotate:2"),
+                ({"kind": "header", "victory_mask": ""}, None),
+                ({"kind": "header"}, None)):
+            with self.subTest(header=header), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state, path = self.running_state(root, seed=2_600)
+                rows = scheduler.rows_path(root, state["current"])
+                rows.parent.mkdir(parents=True, exist_ok=True)
+                rows.write_text(json.dumps(header) + "\n", encoding="utf-8")
+                self.assertEqual(self.closed_by(self.segment_command(root, state, path)), closed)
+
     def test_repeated_tick_outcomes_are_logged_once_with_their_count(self):
         log = scheduler.OutcomeLog()
         self.assertTrue(log.note("active_segment").endswith(" active_segment"))
@@ -3639,7 +4301,7 @@ class SerialSpeculativeBuild(unittest.TestCase):
             root = Path(temporary)
             repo, base = self.repo(root)
             with mock.patch.object(scheduler, "build_gene_screen", return_value="plain") as build, \
-                    mock.patch.object(scheduler, "sha256", return_value="e" * 64):
+                    mock.patch.object(scheduler, "sha256_file", return_value="e" * 64):
                 worktree = root / "state" / "sources" / base
                 worktree.parent.mkdir(parents=True)
                 git(repo, "worktree", "add", "-q", "--detach", str(worktree), base)
@@ -3685,6 +4347,8 @@ class SerialSpeculativeBuild(unittest.TestCase):
                     if command[:3] == ["gh", "pr", "view"]:
                         return SimpleNamespace(stdout=json.dumps(
                             {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                    if command[:3] == ["gh", "pr", "list"]:
+                        return SimpleNamespace(stdout="[]")
                     order.append("ship")
                     return SimpleNamespace(stdout="")
 
@@ -3777,7 +4441,7 @@ class SerialSpeculativeBuild(unittest.TestCase):
         scheduler.atomic_json(state_root / scheduler.PREBUILT_SOURCE_NAME, {
             "schema": scheduler.PREBUILT_SOURCE_SCHEMA, "prepared_at": scheduler.utc_now(),
             "commit": commit, "worktree": str(worktree), "binary": str(binary),
-            "binary_sha256": scheduler.sha256(binary), "build": "pgo"})
+            "binary_sha256": scheduler.sha256_file(binary), "build": "pgo"})
         return state_root, worktree
 
     def test_a_build_of_the_publication_head_is_adopted_for_a_main_that_built_the_same(self):
@@ -3894,10 +4558,18 @@ class SerialPublicationTestThreads(unittest.TestCase):
             return rust.call_args.kwargs["env"]
 
     def test_the_rust_tests_use_every_core_only_when_the_games_are_stopped(self):
-        self.assertEqual(self.validate(), {"RUST_TEST_THREADS": "1"})
-        self.assertEqual(self.validate(games_stopped=False), {"RUST_TEST_THREADS": "1"})
+        shared = {"RUST_TEST_THREADS": "1", "CARGO_BUILD_JOBS": "3",
+                  "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_CI_LTO": "off"}
+        self.assertEqual(self.validate(), shared)
+        self.assertEqual(self.validate(games_stopped=False), shared)
         self.assertEqual(self.validate(games_stopped=True), {})
-        self.assertEqual(scheduler.SHARED_HOST_RUST_TEST_ENV, {"RUST_TEST_THREADS": "1"})
+        self.assertEqual(scheduler.SHARED_HOST_RUST_TEST_ENV, shared)
+
+    def test_the_compile_beside_games_uses_the_setting_ci_builds_with(self):
+        workflow = (Path(scheduler.__file__).resolve().parents[1]
+                    / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        lto = scheduler.SHARED_HOST_RUST_TEST_ENV["CARGO_PROFILE_CI_LTO"]
+        self.assertIn(f'CARGO_PROFILE_CI_LTO: "{lto}"', workflow)
 
     def test_a_publication_passes_on_whether_its_games_are_stopped(self):
         for kwargs, expected in (({}, False), ({"games_stopped": False}, False),
@@ -3970,6 +4642,288 @@ class SerialPublicationTestThreads(unittest.TestCase):
                                 "--goal-games", "10", "--seed-floor", "1500", "--jobs", "1",
                                 "--machine", "m", *extra])
                 self.assertEqual(tick.call_args.kwargs["games_stopped"], expected)
+
+class DiskRetentionTests(unittest.TestCase):
+    """Pinned sources and retired batches must not grow disk without bound."""
+
+    def init_repo(self, root: Path) -> tuple[Path, str, str]:
+        repo = root / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        git(repo, "config", "user.name", "Test")
+        git(repo, "config", "user.email", "test@example.invalid")
+        (repo / ".gitignore").write_text("/target\n", encoding="utf-8")
+        (repo / "Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "big.json").write_bytes(b"x" * (32 * 1024))
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "base")
+        first = git(repo, "rev-parse", "HEAD")
+        (repo / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+        git(repo, "commit", "-qam", "second")
+        second = git(repo, "rev-parse", "HEAD")
+        return repo, first, second
+
+    def add_source(self, repo: Path, dest: Path, commit: str, *, age_seconds: float = 0.0) -> Path:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        git(repo, "worktree", "add", "-q", "--detach", str(dest), commit)
+        binary = dest / "target" / "release" / "gene_screen"
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_bytes(b"bin")
+        if age_seconds > 0:
+            old = scheduler.time.time() - age_seconds
+            for marker in (dest, dest / ".git", dest / "target", dest / "target" / "release", binary):
+                if marker.exists():
+                    os.utime(marker, (old, old))
+        return dest
+
+    def test_prune_pinned_build_intermediates_keeps_binary_and_profdata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary)
+            release = source / "target" / "release"
+            pgo = source / "target" / "pgo"
+            (release / "deps").mkdir(parents=True)
+            (release / "deps" / "crate.rlib").write_bytes(b"rlib")
+            (release / "incremental").mkdir()
+            (release / "build").mkdir()
+            (release / ".fingerprint").mkdir()
+            (release / "examples").mkdir()
+            (release / "gene_screen.d").write_text("deps", encoding="utf-8")
+            (pgo / "raw").mkdir(parents=True)
+            (pgo / "raw" / "0.profraw").write_bytes(b"raw")
+            (pgo / "instrumented").mkdir()
+            (pgo / "training.jsonl").write_text("{}\n", encoding="utf-8")
+            (pgo / "merged.profdata").write_bytes(b"profdata")
+            (source / "target" / "curated-screen-build.json").write_text("{}", encoding="utf-8")
+
+            # Without the built binary, nothing is touched.
+            self.assertEqual(scheduler.prune_pinned_build_intermediates(source), 0)
+            self.assertTrue((release / "deps").is_dir())
+
+            (release / "gene_screen").write_bytes(b"binary")
+            removed = scheduler.prune_pinned_build_intermediates(source)
+            self.assertGreaterEqual(removed, 8)
+            self.assertTrue((release / "gene_screen").is_file())
+            self.assertTrue((pgo / "merged.profdata").is_file())
+            self.assertTrue((source / "target" / "curated-screen-build.json").is_file())
+            for gone in (release / "deps", release / "incremental", release / "build",
+                         release / ".fingerprint", release / "examples", release / "gene_screen.d",
+                         pgo / "raw", pgo / "instrumented", pgo / "training.jsonl"):
+                self.assertFalse(gone.exists(), f"expected {gone} to be pruned")
+
+    def test_checkout_detached_source_populates_clean_worktree(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo, first, second = self.init_repo(root)
+            dest = root / "state" / "sources" / second
+            import civvis_collab
+            with mock.patch.object(civvis_collab, "populate_worktree",
+                                   wraps=civvis_collab.populate_worktree) as populate:
+                scheduler.checkout_detached_source(repo, dest, second)
+            populate.assert_called_once_with(repo, dest)
+            self.assertEqual(git(dest, "rev-parse", "HEAD"), second)
+            self.assertEqual(git(dest, "status", "--porcelain"), "")
+            self.assertEqual((dest / "docs" / "big.json").read_bytes(), b"x" * (32 * 1024))
+            # Also works for an older commit whose tracked file differs from repo HEAD.
+            older = root / "state" / "sources" / first
+            scheduler.checkout_detached_source(repo, older, first)
+            self.assertEqual(git(older, "rev-parse", "HEAD"), first)
+            self.assertEqual(git(older, "status", "--porcelain"), "")
+
+    def test_prune_unused_sources_reclaims_only_clean_old_unreferenced_worktrees(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo, first, second = self.init_repo(root)
+            state_root = root / "state"
+            state = scheduler.new_state(100, 10)
+            old_age = 10 * 3600.0
+
+            current_src = self.add_source(repo, state_root / "sources" / "curr", second, age_seconds=old_age)
+            state["current"]["source"] = {"commit": "curr", "worktree": str(current_src)}
+
+            next_src = self.add_source(repo, state_root / "sources" / "next", second, age_seconds=old_age)
+            scheduler.atomic_json(state_root / scheduler.PREBUILT_SOURCE_NAME,
+                                  {"commit": "next", "worktree": str(next_src)})
+
+            pending_src = self.add_source(repo, state_root / "sources" / "pending", first, age_seconds=old_age)
+            pending_child = scheduler.new_state(10, 10)
+            pending_child["current"]["id"] = "20261201T000000Z-aaaa"
+            pending_child["current"]["phase"] = "publishing"
+            pending_child["current"]["source"] = {"commit": "pending", "worktree": str(pending_src)}
+            scheduler.atomic_json(
+                state_root / "publications" / "20261201T000000Z-aaaa" / "scheduler-state.json",
+                pending_child,
+            )
+
+            prewarm_src = self.add_source(repo, state_root / "sources" / "prewarm", second, age_seconds=old_age)
+            scheduler.atomic_json(state_root / "prewarm" / "last-attempt.json", {"commit": "prewarm"})
+
+            dirty_src = self.add_source(repo, state_root / "sources" / "dirty", first, age_seconds=old_age)
+            (dirty_src / "Cargo.toml").write_text("modified\n", encoding="utf-8")
+
+            fresh_src = self.add_source(repo, state_root / "sources" / "fresh", first, age_seconds=60.0)
+            live_src = self.add_source(repo, state_root / "sources" / "live", first, age_seconds=old_age)
+            obsolete_src = self.add_source(repo, state_root / "sources" / "obsolete", first, age_seconds=old_age)
+
+            pub_child = scheduler.new_state(1, 10)
+            pub_child["current"]["id"] = "20261101T000000Z-bbbb"
+            pub_child["current"]["phase"] = "published"
+            pub_child_root = state_root / "publications" / "20261101T000000Z-bbbb"
+            scheduler.atomic_json(pub_child_root / "scheduler-state.json", pub_child)
+            leaked_src = self.add_source(repo, pub_child_root / "sources" / "leaked", first, age_seconds=old_age)
+
+            with mock.patch.object(scheduler, "command_lines",
+                                   return_value=[f"{live_src}/target/release/gene_screen --games 10"]):
+                dry = scheduler.prune_unused_sources(state_root, state, repo, dry_run=True)
+                self.assertEqual(set(dry), {obsolete_src, leaked_src})
+                self.assertTrue(obsolete_src.is_dir())
+                removed = scheduler.prune_unused_sources(state_root, state, repo, dry_run=False)
+            self.assertEqual(set(removed), {obsolete_src, leaked_src})
+            self.assertFalse(obsolete_src.exists())
+            self.assertFalse(leaked_src.exists())
+            for kept in (current_src, next_src, pending_src, prewarm_src, dirty_src, fresh_src, live_src):
+                self.assertTrue(kept.is_dir(), f"expected {kept.name} to be preserved")
+
+    def test_prune_unused_sources_fails_closed_on_ambiguous_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo, first, _ = self.init_repo(root)
+            state_root = root / "state"
+            state = scheduler.new_state(100, 10)
+            obsolete = self.add_source(repo, state_root / "sources" / "old", first, age_seconds=10 * 3600.0)
+
+            with mock.patch.object(scheduler, "command_lines", return_value=None):
+                self.assertEqual(scheduler.prune_unused_sources(state_root, state, repo), [])
+            with mock.patch.object(scheduler, "command_lines", return_value=[]), \
+                    mock.patch.object(scheduler, "lock_is_held", return_value=True):
+                self.assertEqual(scheduler.prune_unused_sources(state_root, state, repo), [])
+            partial = state_root / "publications" / "20261202T000000Z-cccc.partial"
+            partial.mkdir(parents=True)
+            with mock.patch.object(scheduler, "command_lines", return_value=[]):
+                self.assertEqual(scheduler.prune_unused_sources(state_root, state, repo), [])
+            partial.rmdir()
+            bad = state_root / "publications" / "20261202T000000Z-dddd" / "scheduler-state.json"
+            bad.parent.mkdir(parents=True)
+            bad.write_text("{not json", encoding="utf-8")
+            with mock.patch.object(scheduler, "command_lines", return_value=[]):
+                self.assertEqual(scheduler.prune_unused_sources(state_root, state, repo), [])
+            self.assertTrue(obsolete.is_dir())
+
+    def test_prune_published_batches_respects_retention_pending_and_live_processes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_root = Path(temporary) / "state"
+            state = scheduler.new_state(500, 10)
+            state["current"]["id"] = "20261210T000000Z-curr"
+
+            def populate_batch(batch_dir: Path) -> None:
+                (batch_dir / "parts").mkdir(parents=True, exist_ok=True)
+                (batch_dir / "parts" / "part-1.jsonl").write_text("{}\n", encoding="utf-8")
+                (batch_dir / "rows-continuous.jsonl").write_text("{}\n", encoding="utf-8")
+                (batch_dir / "rows-deadline-cutoff.jsonl").write_text("{}\n", encoding="utf-8")
+                (batch_dir / "analysis.json").write_text('{"ok": true}\n', encoding="utf-8")
+                (batch_dir / "logs").mkdir(exist_ok=True)
+                (batch_dir / "logs" / "check.log").write_text("ok\n", encoding="utf-8")
+
+            # Serial merged batch (history only, oldest)
+            b1 = "20261201T000000Z-0001"
+            state["history"].append({"id": b1, "publication": {"stage": "merged"}})
+            populate_batch(state_root / "batches" / b1)
+
+            # Pipelined confirmed-published batches (oldest -> newest)
+            b2 = "20261202T000000Z-0002"
+            b3 = "20261203T000000Z-0003"
+            b4 = "20261204T000000Z-0004"
+            for bid in (b2, b3, b4):
+                state["history"].append({"id": bid, "publication": {"stage": "handed_off"}})
+                child = scheduler.new_state(1, 10)
+                child["current"]["id"] = bid
+                child["current"]["phase"] = "published"
+                scheduler.atomic_json(state_root / "publications" / bid / "scheduler-state.json", child)
+                populate_batch(state_root / "batches" / bid)
+                populate_batch(state_root / "publications" / bid / "batches" / bid)
+
+            # Pending publication (must NEVER be pruned even if older timestamp!)
+            b_pending = "20261130T000000Z-pend"
+            state["history"].append({"id": b_pending, "publication": {"stage": "handed_off"}})
+            pending_child = scheduler.new_state(1, 10)
+            pending_child["current"]["id"] = b_pending
+            pending_child["current"]["phase"] = "publishing"
+            scheduler.atomic_json(state_root / "publications" / b_pending / "scheduler-state.json", pending_child)
+            populate_batch(state_root / "batches" / b_pending)
+            populate_batch(state_root / "publications" / b_pending / "batches" / b_pending)
+
+            # Current batch
+            populate_batch(state_root / "batches" / state["current"]["id"])
+
+            # Fail closed if command_lines() returns None
+            with mock.patch.object(scheduler, "command_lines", return_value=None):
+                self.assertEqual(scheduler.prune_published_batches(state_root, state, retain=2), [])
+            self.assertTrue((state_root / "batches" / b1 / "rows-continuous.jsonl").is_file())
+
+            # Live process referencing b2's publication copy protects that copy only
+            b2_pub_dir = state_root / "publications" / b2 / "batches" / b2
+            with mock.patch.object(scheduler, "command_lines",
+                                   return_value=[f"python3 reader.py {b2_pub_dir}/rows-continuous.jsonl"]):
+                removed = scheduler.prune_published_batches(state_root, state, retain=2)
+
+            # b1 and b2/batches/b2 pruned; b2_pub_dir kept due to live process; b3, b4, b_pending, current kept
+            self.assertFalse((state_root / "batches" / b1 / "rows-continuous.jsonl").exists())
+            self.assertFalse((state_root / "batches" / b1 / "parts").exists())
+            self.assertTrue((state_root / "batches" / b1 / "analysis.json").is_file())
+            self.assertTrue((state_root / "batches" / b1 / "logs" / "check.log").is_file())
+            self.assertFalse((state_root / "batches" / b2 / "rows-continuous.jsonl").exists())
+            self.assertTrue((b2_pub_dir / "rows-continuous.jsonl").is_file())
+            for kept_dir in (
+                state_root / "batches" / b3,
+                state_root / "publications" / b3 / "batches" / b3,
+                state_root / "batches" / b4,
+                state_root / "batches" / b_pending,
+                state_root / "publications" / b_pending / "batches" / b_pending,
+                state_root / "batches" / state["current"]["id"],
+            ):
+                self.assertTrue((kept_dir / "rows-continuous.jsonl").is_file(), str(kept_dir))
+            self.assertEqual(len(removed), 6)
+
+    def test_tick_rotate_and_cli_prune_reclaim_retired_artifacts(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo, first, _ = self.init_repo(root)
+            state_root = root / "state"
+            state_path = state_root / "scheduler-state.json"
+            state = scheduler.new_state(100, 10)
+            state["current"]["phase"] = "published"
+            state["current"]["publication"] = {"stage": "merged"}
+            scheduler.atomic_json(state_path, state)
+            with mock.patch.object(scheduler, "refresh_status", return_value=scheduler.empty_status()), \
+                    mock.patch.object(scheduler, "poll_publications"), \
+                    mock.patch.object(scheduler, "reclaim_retired_artifacts_best_effort") as reclaim:
+                outcome = scheduler.tick(state_root, state_path, state, repo=repo, jobs=1,
+                                         machine="m", agent="a", publish=True)
+            self.assertEqual(outcome, "rotated")
+            reclaim.assert_called_once_with(state_root, state, repo)
+
+            obsolete = self.add_source(repo, state_root / "sources" / "old", first, age_seconds=10 * 3600.0)
+            out = io.StringIO()
+            with mock.patch.object(scheduler, "command_lines", return_value=[]), \
+                    contextlib.redirect_stdout(out):
+                rc = scheduler.main([
+                    "prune", "--state-dir", str(state_root), "--repo", str(repo),
+                    "--min-source-age-hours", "1", "--retain-published-rows", "1", "--dry-run",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertIn("dry-run prune: 1 unused source worktree(s)", out.getvalue())
+            self.assertTrue(obsolete.is_dir())
+            with mock.patch.object(scheduler, "command_lines", return_value=[]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = scheduler.main([
+                    "prune", "--state-dir", str(state_root), "--repo", str(repo),
+                    "--min-source-age-hours", "1", "--retain-published-rows", "1",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertFalse(obsolete.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

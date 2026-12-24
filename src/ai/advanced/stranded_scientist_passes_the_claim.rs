@@ -89,13 +89,12 @@ impl AdvancedAi {
         pid: usize,
         kind: &str,
     ) -> Option<(String, bool)> {
-        let v2 = self.stranded_scientist_passes_the_claim_2;
-        if !(self.stranded_scientist_passes_the_claim || v2) {
+        if !self.stranded_scientist_passes_the_claim_2 {
             return None;
         }
         let individual = g.live_great_person_offer_individual(pid, kind)?;
         let stranded = (kind == KIND && self.stranded_scientist_offer(g, pid, individual))
-            || (v2 && Self::stranded_by_the_settings(g, pid, kind, individual));
+            || Self::stranded_by_the_settings(g, pid, kind, individual);
         if !stranded {
             return None;
         }

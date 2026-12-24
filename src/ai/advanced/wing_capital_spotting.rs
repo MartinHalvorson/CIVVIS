@@ -21,7 +21,6 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         legal: &[Action],
         racer_leader: Option<usize>,
-        culture_targets: &BTreeSet<usize>,
     ) -> Option<WingSpyOrder> {
         if !self.wing_capital_spotting
             || plan.strategy != GrandStrategy::Conquest
@@ -77,11 +76,7 @@ impl AdvancedAi {
                         .is_some_and(|city| city.owner == owner)
             })
         };
-        if racer_leader.is_some_and(|owner| !covered_by_another(owner))
-            || culture_targets
-                .iter()
-                .any(|owner| !covered_by_another(*owner))
-        {
+        if racer_leader.is_some_and(|owner| !covered_by_another(owner)) {
             return None;
         }
         let target = g
@@ -93,10 +88,10 @@ impl AdvancedAi {
                     && plan.target_player == Some(city.owner)
                     && g.players
                         .get(city.original_owner)
-                        .is_some_and(|owner| !owner.is_minor && !owner.is_barbarian)
+                        .is_some_and(|owner| owner.is_major())
                     && g.players
                         .get(city.owner)
-                        .is_some_and(|owner| !owner.is_minor && !owner.is_barbarian)
+                        .is_some_and(|owner| owner.is_major())
                     && g.is_at_war(pid, city.owner)
                     && !g.same_team(pid, city.owner)
                     && (spy.city == Some(city.id)
