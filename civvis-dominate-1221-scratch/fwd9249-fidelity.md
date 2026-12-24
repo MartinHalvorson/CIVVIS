@@ -31,7 +31,7 @@ Difficulty projection: the unchanged combat scaling row uses the native readback
 | Improvements | 59 | 0 | 0 | 17 | 0 |
 | ImprovementUpgrades | 20 | 0 | 0 | 0 | 5 |
 | Wonders | 53 | 0 | 0 | 0 | 0 |
-| Policies | 130 | 0 | 0 | 0 | 8 |
+| Policies | 138 | 0 | 0 | 0 | 0 |
 | Governments | 13 | 0 | 0 | 0 | 0 |
 | Beliefs | 59 | 0 | 0 | 0 | 0 |
 | Promotions | 136 | 0 | 0 | 7 | 9 |
