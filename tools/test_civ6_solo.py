@@ -120,6 +120,8 @@ class Record(unittest.TestCase):
 
 
 class TurnScripts(unittest.TestCase):
+    # The test workflow runs every mod/*_test.lua itself, on a machine that has Lua.
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs lua5.1")
     def test_a_seats_turn_opens_plays_and_closes(self) -> None:
         done = subprocess.run(["lua5.1", str(MOD / "solo_seat_test.lua")], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
