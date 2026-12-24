@@ -1,5 +1,5 @@
-//! A quiet war is asked for peace every second turn, and a plain "no" does not
-//! silence the asks after it.
+//! A major at war is asked for peace every second turn, whatever happens to our
+//! cities, and a plain "no" does not silence the asks after it.
 
 use super::*;
 use civvis::mirror::{StateCity, StateMinor, StateRival, StateSnapshot};
@@ -48,41 +48,29 @@ fn sent(target: i64, boards: impl Iterator<Item = StateSnapshot>) -> Vec<u32> {
 }
 
 #[test]
-fn a_quiet_war_is_asked_every_second_turn_once_it_is_eight_turns_old() {
-    assert_eq!(
-        sent(2, (50..64).map(|turn| board(turn, 0.0))),
-        [50, 55, 58, 60, 62]
-    );
+fn a_major_is_asked_every_second_turn_with_or_without_a_city_under_attack() {
+    let every_second: Vec<u32> = (50..64).step_by(2).collect();
+    assert_eq!(sent(2, (50..64).map(|turn| board(turn, 0.0))), every_second);
+    let hit_every_turn = |turn: u32| board(turn, f64::from(turn));
+    assert_eq!(sent(2, (50..64).map(hit_every_turn)), every_second);
 }
 
 #[test]
-fn a_hit_or_lost_city_brings_the_five_turn_wait_back_for_four_turns() {
-    // Hit on turn 61: the ask of 60 is followed at the full five turns, and
-    // the two-turn window opens again behind it.
-    let hit = |turn: u32| board(turn, if turn >= 61 { 40.0 } else { 0.0 });
-    assert_eq!(sent(2, (50..70).map(hit)), [50, 55, 58, 60, 65, 67, 69]);
-    // Standing damage is not a new hit, and healing is not one either.
-    let healing = |turn: u32| board(turn, 90.0 - f64::from(turn));
-    assert_eq!(sent(2, (50..61).map(healing)), [50, 55, 58, 60]);
-    let lost = |turn: u32| {
-        let mut state = board(turn, 0.0);
-        if turn >= 61 {
-            state.cities.clear();
-        }
-        state
+fn a_city_state_and_a_hotseat_table_keep_the_mods_five_turns() {
+    let five = [50, 55, 60, 65];
+    assert_eq!(sent(9, (50..66).map(|turn| board(turn, 0.0))), five);
+    let hotseat = |turn: u32| StateSnapshot {
+        deals: Some(serde_json::json!({})),
+        ..board(turn, 0.0)
     };
-    assert_eq!(sent(2, (50..70).map(lost)), [50, 55, 58, 60, 65, 67, 69]);
+    assert_eq!(sent(2, (50..66).map(hotseat)), five);
 }
 
 #[test]
-fn a_city_state_and_a_reloaded_game_keep_the_full_wait() {
-    assert_eq!(
-        sent(9, (50..66).map(|turn| board(turn, 0.0))),
-        [50, 55, 60, 65]
-    );
-    // The save of turn 52 is loaded on turn 62: the watch starts again.
-    let reloaded = (50..62).chain(52..64).map(|turn| board(turn, 0.0));
-    assert_eq!(sent(2, reloaded), [50, 55, 58, 60, 52, 57, 60, 62]);
+fn a_reloaded_game_is_asked_at_once() {
+    // The save of turn 52 is loaded on turn 55.
+    let reloaded = (50..55).chain(52..56).map(|turn| board(turn, 0.0));
+    assert_eq!(sent(2, reloaded), [50, 52, 54, 52, 54]);
 }
 
 #[test]
