@@ -726,8 +726,8 @@ every other war (`docs/SIM_DEBUGGER.md`, "CIVVIS: Three Fronts").
 strip. small continents / islands type map where players sail around"),
 the last game under Thought exercises/ until 2026-12-13 and on no list
 since: a game of four played from the first seat
-on the Möbius Strip world, where off the east side of the map is its west
-side, upside down, with a log of who has been seen going over the edge
+on the Möbius Strip world, a band with ground of its own on both sides, with
+a log of who has been seen going round to the other side
 (`docs/SIM_DEBUGGER.md`, "CIVVIS: At World's End").
 
 `/edge-of-tomorrow` is Edge of Tomorrow, the first game under Thought exercises/

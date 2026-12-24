@@ -89,14 +89,17 @@ end
 -- or nil when the rival's current government should stand.
 local function bestGovernment(culture, lane)
     if not GameInfo.Governments then return nil end
-    if read(culture, "IsInAnarchy", false) then return nil end
+    if read(culture, "IsInAnarchy") ~= false then return nil end
     if culture:CanChangeGovernmentAtAll() ~= true then return nil end
-    if read(culture, "GovernmentChangeMade", false) then return nil end
+    if read(culture, "GovernmentChangeMade") ~= false then return nil end
     local currentIndex = culture:GetCurrentGovernment()
-    local currentRow = currentIndex and currentIndex >= 0 and GameInfo.Governments[currentIndex] or nil
-    if currentRow ~= nil then
-        if culture:CivicCompletedThisTurn() ~= true then return nil end
-        if culture.GetCostToUnlockPolicies and culture:GetCostToUnlockPolicies() ~= 0 then return nil end
+    -- Only -1 means no active government (GovernmentScreen.lua:2250-2255).
+    local currentRow
+    if currentIndex ~= -1 then
+        if type(currentIndex) ~= "number" or currentIndex < 0 then return nil end
+        currentRow = GameInfo.Governments[currentIndex]
+        if not currentRow or culture:CivicCompletedThisTurn() ~= true then return nil end
+        if read(culture, "GetCostToUnlockPolicies") ~= 0 then return nil end
     end
     local scores = governmentScores[lane] or governmentScores.score
     local currentRank = governmentRank(currentRow, scores)
@@ -121,14 +124,16 @@ end
 local function chooseGovernment(id, lane)
     local player = Players[id]
     if not eligible(player) then return false end
+    -- GovernmentScreen.lua:868 checks the player whose government will change.
+    local ok, allowed = pcall(Game and Game.IsAllowStrategicCommands, id)
+    if not ok or allowed ~= true then return false end
     local culture = player:GetCulture()
     if not (culture and culture.GetCurrentGovernment and culture.IsGovernmentUnlocked
         and culture.CanChangeGovernmentAtAll and culture.CivicCompletedThisTurn
         and culture.GetAnarchyTurns and culture.RequestChangeGovernment) then return false end
     local best = bestGovernment(culture, lane)
     if not best then return false end
-    local accepted = culture:RequestChangeGovernment(best.Hash)
-    if accepted == false then return false end
+    if not culture:RequestChangeGovernment(best.Hash) then return false end
     return culture:GetCurrentGovernment() ~= best.Index, best.GovernmentType
 end
 

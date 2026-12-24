@@ -286,6 +286,9 @@
     "note": "Founder of Carthage (Dido alone): +50% production toward districts in the city with the Government Plaza",
     "agenda": "sea_lanes",
     "unique_unit": "bireme",
+    "contextual_modifiers": [
+      "mediterranean_colonies_extra_sight"
+    ],
     "traits": [
       "expansionist",
       "mediterranean"
@@ -407,6 +410,9 @@
     "ability": "grand_tour",
     "agenda": "black_queen",
     "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders",
+    "contextual_modifiers": [
+      "unique_leader_add_spy_capacity"
+    ],
     "traits": [
       "cultural_major_civ"
     ],
@@ -438,6 +444,9 @@
     "unique_unit": "nau",
     "agenda": "navigators_school",
     "note": "Casa da India: open borders with every city-state",
+    "contextual_modifiers": [
+      "porta_do_cerco_extra_sight"
+    ],
     "traits": [
       "pursue_diplomatic_victory"
     ],
