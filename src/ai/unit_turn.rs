@@ -2542,7 +2542,7 @@ impl BasicAi {
     }
 
     #[inline]
-    fn frontier_reveal_value_with_sight(g: &Game, pid: usize, sight: i32, target: Pos) -> usize {
+    pub(super) fn frontier_reveal_value_with_sight(g: &Game, pid: usize, sight: i32, target: Pos) -> usize {
         let explored = &g.players[pid].explored;
         let map = &g.map;
         if sight >= 0
@@ -2787,6 +2787,26 @@ impl BasicAi {
                 self.wonder_ring_goal(g, pid, uid, dry_only, &dead, &threats, reserved)
             };
             if let Some(goal) = wonder_goal {
+                if self.explore_commit {
+                    self.explore_goal.borrow_mut().insert(uid, (goal, g.turn));
+                }
+                return Some(goal);
+            }
+        }
+        // See `scouts_cover_new_ground.rs`: a Scout's goal by what a turn of
+        // walking uncovers, ahead of the held goal and the ring sweep.
+        {
+            let reserved =
+                reserved_cache.get_or_insert_with(|| self.reserved_explore_goals(g, pid, uid));
+            let barred = |pos: Pos| {
+                dead.contains(&pos)
+                    || threatened(pos)
+                    || (dry_only && g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)))
+                    || reserved.iter().any(|held| {
+                        g.wdist(pos, *held) <= EXPLORE_COMMIT_SEPARATION
+                    })
+            };
+            if let Some(goal) = self.new_ground_goal(g, pid, uid, home, &barred) {
                 if self.explore_commit {
                     self.explore_goal.borrow_mut().insert(uid, (goal, g.turn));
                 }
@@ -3693,6 +3713,21 @@ impl BasicAi {
         let dry_only =
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         let mut goal = self.exploration_goal(g, pid, uid, dry_only);
+        // PROBE
+        if g.rules.units[g.units[&uid].kind].promotion_class == "recon" {
+            let since = self.explore_goal.borrow().get(&uid).map(|(_, since)| *since);
+            let walk = goal.and_then(|goal| {
+                self.charted_fog_frontier(g, pid, uid)
+                    .and_then(|frontier| frontier.get(&goal).copied())
+            });
+            think!(self.journal, Military, Detail,
+                   "PROBE {uid} from {upos:?} goal {goal:?}";
+                   "since {since:?} dist {:?} walk {walk:?} reveal {:?} moves {} wonder {} commit {}",
+                   goal.map(|goal| g.wdist(upos, goal)),
+                   goal.map(|goal| Self::frontier_reveal_value(g, pid, uid, goal)),
+                   g.units[&uid].moves_left, self.wonder_ring_recon, self.explore_commit;
+                   upos);
+        }
         if self.explore_dead_targets {
             // ★★★★ A goal this unit was already sent at, from this very tile,
             // for `EXPLORE_STUCK_TURNS` turns running, is one the host will

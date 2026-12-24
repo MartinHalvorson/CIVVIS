@@ -474,6 +474,7 @@ mod retainers_garrison;
 /// `ai/retainers_prices_the_coming_garrisons.rs`.
 mod retainers_prices_the_coming_garrisons;
 mod scout_first;
+mod scouts_cover_new_ground;
 mod scout_inference;
 /// Settlers: when the empire wants one, where it goes, and walking it there.
 /// See `ai/settlers.rs`.
@@ -810,6 +811,10 @@ pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], mut observe: impl F
     let mut observed_turn = None;
     let mut keeping_active = false;
     let mut auditing_active = false;
+    // Experiment only: end the game here, for a question the opening answers.
+    let stop_at: Option<u32> = std::env::var("CIVVIS_STOP_AT")
+        .ok()
+        .and_then(|turn| turn.parse().ok());
     while g.winner.is_none() && g.turn <= g.max_turns {
         if observed_turn != Some(g.turn) {
             if keeping_active {
@@ -823,6 +828,9 @@ pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], mut observe: impl F
             }
             observed_turn = Some(g.turn);
             observe(g);
+            if stop_at.is_some_and(|turn| g.turn >= turn) {
+                break;
+            }
         }
         let pid = g.current;
         // Keep city yields across passes, replan frames, and non-wrapping
