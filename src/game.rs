@@ -14472,7 +14472,7 @@ impl Game {
         let level = *self.seat_cheat_levels.get(&pid)?;
         self.players
             .get(pid)
-            .is_some_and(|player| player.is_major())
+            .is_some_and(|player| !player.is_minor && !player.is_barbarian)
             .then_some(level)
     }
 
@@ -14762,7 +14762,7 @@ impl Game {
             && self
                 .players
                 .get(pid)
-                .is_some_and(|player| player.is_major())
+                .is_some_and(|player| !player.is_minor && !player.is_barbarian)
     }
 
     /// Whether this seat may take a new tile with its own Culture or Gold.
@@ -17046,7 +17046,7 @@ impl Game {
         let Some(player) = self.players.get(pid) else {
             return yields;
         };
-        if !player.is_major() {
+        if player.is_minor || player.is_barbarian {
             return yields;
         }
         let envoys: i64 = player.envoys.iter().map(|(_, count)| *count).sum();

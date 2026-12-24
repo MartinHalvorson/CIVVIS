@@ -528,7 +528,8 @@ impl AdvancedAi {
             .filter(|other| {
                 other.id != pid
                     && other.alive
-                    && other.is_major()
+                    && !other.is_minor
+                    && !other.is_barbarian
                     && g.has_met(pid, other.id)
                     && Some(other.id) != denied_partner
                     && !g.is_at_war(pid, other.id)
@@ -2607,7 +2608,7 @@ impl AdvancedAi {
                     let rival = g
                         .players
                         .iter()
-                        .filter(|p| p.is_major() && p.id != pid)
+                        .filter(|p| !p.is_minor && !p.is_barbarian && p.id != pid)
                         .map(|p| g.envoys_at(p.id, minor.id))
                         .max()
                         .unwrap_or(0);

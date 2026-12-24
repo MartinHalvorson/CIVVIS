@@ -66,7 +66,9 @@ impl AdvancedAi {
         let behind = g
             .players
             .iter()
-            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
+            .filter(|rival| {
+                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
+            })
             .any(|rival| rival.government.as_deref().map_or(0, &capacity) > ours);
         // Preserve v2's initiation window. The extra check below asks when the
         // path will finish, rather than treating today's date as completion.

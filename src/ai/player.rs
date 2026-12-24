@@ -194,7 +194,11 @@ impl PaceSample {
             culture: yields.culture,
             military: game.military_power(pid),
             wars: (0..game.players.len())
-                .filter(|other| game.players[*other].is_major() && game.is_at_war(pid, *other))
+                .filter(|other| {
+                    !game.players[*other].is_minor
+                        && !game.players[*other].is_barbarian
+                        && game.is_at_war(pid, *other)
+                })
                 .count(),
         }
     }

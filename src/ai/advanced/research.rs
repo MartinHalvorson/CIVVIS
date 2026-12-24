@@ -1729,7 +1729,9 @@ impl AdvancedAi {
         let behind = g
             .players
             .iter()
-            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
+            .filter(|rival| {
+                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
+            })
             .any(|rival| rival.government.as_deref().map_or(0, capacity) > ours);
         let window = if behind {
             GOVERNMENT_LADDER_BEHIND_WINDOW
@@ -2263,7 +2265,9 @@ impl AdvancedAi {
                     && g.players.iter().any(|other| {
                         other.id != pid
                             && other.alive
-                            && other.is_major()
+                            && !other.is_minor
+                            && !other.is_barbarian
+                            && !other.is_free_city
                             && g.is_at_war(pid, other.id)
                             && g.military_power(other.id) >= 1.25 * g.military_power(pid).max(1.0)
                     }) =>

@@ -1758,7 +1758,8 @@ impl TraceSample {
                     .filter(|other| {
                         *other != pid
                             && g.players[*other].alive
-                            && g.players[*other].is_major()
+                            && !g.players[*other].is_minor
+                            && !g.players[*other].is_barbarian
                             && g.civ_follows_religion(*other, faith)
                     })
                     .count()
@@ -3771,7 +3772,7 @@ fn play_game_with_target(
     let mut host_only_off: Vec<Vec<String>> = vec![Vec::new(); world.players.len()];
     let mut ais: Vec<AdvancedAi> = (0..world.players.len())
         .map(|pid| {
-            if !world.players[pid].is_major() {
+            if world.players[pid].is_minor || world.players[pid].is_barbarian {
                 AdvancedAi::new()
             } else {
                 let index = majors.len();

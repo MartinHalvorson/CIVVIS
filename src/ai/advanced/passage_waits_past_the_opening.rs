@@ -123,7 +123,11 @@ impl AdvancedAi {
         let rivals: Vec<usize> = (0..g.players.len())
             .filter(|&rival| {
                 let player = &g.players[rival];
-                rival != pid && player.alive && player.is_major() && g.has_met(pid, rival)
+                rival != pid
+                    && player.alive
+                    && !player.is_minor
+                    && !player.is_barbarian
+                    && g.has_met(pid, rival)
             })
             .collect();
         // `racer-chart-buys-the-passage`: on the seat's six-turn trade slot,

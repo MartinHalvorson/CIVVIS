@@ -1730,7 +1730,8 @@ impl Game {
         let uflags = tables.unit_flags(unit.kind);
         let is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
         let owner_player = &self.players[unit.owner];
-        let civilization_movement = if owner_player.is_major()
+        let civilization_movement = if !owner_player.is_minor
+            && !owner_player.is_barbarian
             && owner_player
                 .civ
                 .as_bytes()

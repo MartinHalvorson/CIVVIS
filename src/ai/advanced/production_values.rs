@@ -513,7 +513,9 @@ impl AdvancedAi {
             let rival = g
                 .players
                 .iter()
-                .filter(|player| player.id != pid && player.alive && player.is_major())
+                .filter(|player| {
+                    player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
+                })
                 .map(|player| player.gpp.get(&kind).copied().unwrap_or(0.0))
                 .fold(0.0_f64, f64::max);
             let useful = award.min((cost - mine).max(0.0));

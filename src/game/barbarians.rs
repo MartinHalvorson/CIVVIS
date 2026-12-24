@@ -401,7 +401,7 @@ impl Game {
                     .values()
                     .filter(|city| {
                         let owner = &self.players[city.owner];
-                        owner.alive && owner.is_major()
+                        owner.alive && !owner.is_minor && !owner.is_barbarian
                     })
                     .filter(|city| visible.contains(&city.pos))
                     .map(|city| (self.wdist(position, city.pos), city.pos));
@@ -413,7 +413,7 @@ impl Game {
                     .values()
                     .filter(|other| {
                         let owner = &self.players[other.owner];
-                        owner.alive && owner.is_major()
+                        owner.alive && !owner.is_minor && !owner.is_barbarian
                     })
                     .filter(|other| visible.contains(&other.pos))
                     .map(|other| (self.wdist(position, other.pos), other.pos));

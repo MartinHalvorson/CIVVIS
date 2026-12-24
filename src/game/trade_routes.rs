@@ -110,10 +110,9 @@ impl Game {
                 .iter()
                 .filter(|&&other| {
                     other != pid
-                        && self
-                            .players
-                            .get(other)
-                            .is_some_and(|player| player.is_major())
+                        && self.players.get(other).is_some_and(|player| {
+                            !player.is_minor && !player.is_barbarian && !player.is_free_city
+                        })
                 })
                 .count() as i64
         } else {

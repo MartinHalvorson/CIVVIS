@@ -7232,7 +7232,10 @@ impl Game {
             let Some(owner) = self.cities.owner_of(route.dest) else {
                 continue;
             };
-            if owner == city.owner || !self.players[owner].is_major() {
+            if owner == city.owner
+                || self.players[owner].is_minor
+                || self.players[owner].is_barbarian
+            {
                 continue;
             }
             if owner < 64 {

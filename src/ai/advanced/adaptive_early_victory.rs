@@ -83,7 +83,7 @@ impl AdvancedAi {
             return;
         }
         let us = &g.players[pid];
-        if !us.alive || !us.is_major() {
+        if !us.alive || us.is_minor || us.is_barbarian {
             return;
         }
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
