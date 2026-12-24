@@ -1866,6 +1866,20 @@ fn follower_beliefs_execute_building_adjacency_amenity_and_route_effects() {
             .abs()
             < 1e-9
     );
+    // The Khmer Prasat makes 6 Faith and still earns the Temple's 4 Culture
+    // (civvis-t12-20261222T152134Z, Angkor Wat from turn 142). Its half
+    // Culture a citizen is its own.
+    let mut khmer = game.clone();
+    let city = khmer.cities.get_mut(&cities[0]).unwrap();
+    let citizens = city.pop as f64;
+    for building in city.buildings.iter_mut() {
+        if *building == crate::name!("temple") {
+            *building = crate::name!("prasat");
+        }
+    }
+    assert!(khmer.rules.buildings["prasat"].yields.faith > 4.0);
+    let prasat = khmer.city_yields(cities[0]).culture - game.city_yields(cities[0]).culture;
+    assert!((prasat - 0.5 * citizens).abs() < 1e-9, "{prasat}");
 
     game.players[0].religion_beliefs = vec!["work_ethic".into()];
     let holy_site_adjacency = game

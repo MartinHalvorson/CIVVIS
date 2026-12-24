@@ -51,7 +51,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -620,7 +620,7 @@ class TheEndings(unittest.TestCase):
 
 class TheCities(unittest.TestCase):
     """How many cities win (2026-12-08): the Science and Religious seats'
-    win rate by our cities at turn 100 and each week's share holding eight or
+    win rate by our cities at turn 100 and each week's share holding nine or
     more, off Civ Analytics' rows, so each publish fills it. Every field it
     reads is one `civs_page` writes."""
 
@@ -631,18 +631,16 @@ class TheCities(unittest.TestCase):
             self.assertIn(field, civs_page.FIELDS)
         self.assertIn('const [CITIES100, CAMPUSES100, POPULATION100] = ["cities100", "campuses100", "population100"].map(F);', PAGE)
 
-    def test_bands_cover_every_count_and_the_share_is_eight_or_more(self):
+    def test_bands_cover_every_count_and_the_share_is_nine_or_more(self):
         script = PAGE[PAGE.index("const CITY_BANDS = ["):PAGE.index("// ---- Live screens, gene by gene")]
-        self.assertIn('[["Under 6", 0, 6], ["6–7", 6, 8], ["8–9", 8, 10], ["10 or more", 10, Infinity]]', script)
-        self.assertIn("const ENOUGH = 8;", script)
+        # The other charts hold games "at the same number of cities" by these.
+        self.assertIn('const CITY_BANDS = [["Under 6", 0, 6], ["6–7", 6, 8], ["8–9", 8, 10], ["10 or more", 10, Infinity]];', script)
+        self.assertIn('const WIN_BANDS = [["Under 5", 0, 5], ["5–6", 5, 7], ["7–8", 7, 9], ["9 or more", 9, Infinity]];', script)
+        # Nine is the lever of Civ Analytics' first panel.
+        self.assertIn("const ENOUGH = 9,", script)
+        self.assertIn('name: "Nine cities by turn 100", them: true, at: CITIES100, has: (n) => n > 8 }', (BETA / "civs.html").read_text(encoding="utf-8"))
         self.assertIn("r[CITIES100] >= lo && r[CITIES100] < hi", script)
         self.assertIn("(r) => r[CITIES100] >= ENOUGH", script)
-        # From turn 50 to turn 100: games no one invaded by turn 50, by our
-        # cities then, split by an invasion in turns 50-99.
-        self.assertIn('[["Up to 2", 0, 3], ["3", 3, 4], ["4", 4, 5], ["5 or more", 5, Infinity]]', script)
-        self.assertIn("(r[INVADED] === 0 || r[INVADED] >= 50)", script)
-        self.assertIn("const midInvaded = (r) => r[INVADED] >= 50 && r[INVADED] < 100;", script)
-        self.assertIn("shares: [share(held, reached), share(hit, reached)]", script)
         # A game with no turn-100 mark (-1) is in no band and no share.
         self.assertIn("&& r[CITIES100] >= 0)", script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
@@ -1422,8 +1420,80 @@ class CitiesSaid(InChrome):
             except Exception:  # noqa: BLE001 - the page may be between two documents
                 pass
             time.sleep(0.1)
-        self.assertEqual(said, ["With 8 or more cities at turn 100, the Science seat won 25% and the Religious seat won 25%;"
-                                " with under six, 5% and 5%.", "is-bare"])
+        self.assertEqual(said, ["With nine or more cities at turn 100, the Science seat won 25% and the Religious seat won 25%;"
+                                " with under five, 5% and 5%.", "is-bare"])
+
+
+class TheRoad(InChrome):
+    """The road to nine cities (2026-12-23): where the games holding so many
+    cities at turn 50 stood at turn 100."""
+
+    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "invaded", "cities50", "cities100"]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+
+        def games(level: int, start: int, end: int, n: int, invaded: int = 0) -> None:
+            rows.extend([level, 1, 1, 0, 3, 0, invaded, start, end] for _ in range(n))
+
+        games(8, 4, 9, 15)
+        games(8, 4, 7, 15)
+        games(8, 4, 5, 10, invaded=60)
+        games(8, 5, 9, 16)
+        games(8, 5, 8, 4)
+        # A game that ended before turn 100, and one with no turn-50 count.
+        games(8, 4, -1, 30)
+        games(8, -1, 9, 30)
+        # Lv 7: as many invaded, and it cost them nothing.
+        games(7, 4, 7, 20)
+        games(7, 4, 7, 20, invaded=60)
+        # Lv 6: an invasion before turn 50 is in the picture, not in its cost.
+        games(6, 4, 7, 20)
+        games(6, 4, 3, 20, invaded=30)
+        # Lv 5: too few to say.
+        games(5, 4, 14, 5)
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
+                          "finished": {"8": 120}, "level": 8, "targets": ["Science"]}, "self_play": None}
+
+    READ = """[...document.querySelectorAll('#civ-road .road-row:not(.is-head)')].length && [8, 7, 6, 5, 4].map((level) => {
+      const button = document.querySelector(`#rnd-civ-f-games [data-value="${level}"]`);
+      if (!button) return null;
+      button.click();
+      return { says: document.getElementById('civ-road-says').textContent, none: !document.getElementById('civ-road-none').hidden,
+        heads: [...document.querySelectorAll('#civ-road .is-head .road-end')].map((n) => n.textContent + (n.classList.contains('is-nine') ? '|' : '')),
+        rows: [...document.querySelectorAll('#civ-road .road-row:not(.is-head)')].map((row) => ({ name: [...row.querySelector('.road-name').childNodes].map((n) => n.textContent),
+          cells: [...row.querySelectorAll('.road-cell')].map((n) => n.textContent + (n.classList.contains('is-median') ? '*' : '')), full: [...row.querySelectorAll('.road-cell')].map((n) => Number(n.style.getPropertyValue('--full'))),
+          part: row.querySelector('.road-part').textContent, few: row.classList.contains('is-few'), tip: row.querySelectorAll('.road-cell')[7].dataset.tipValue + ' ' + row.querySelectorAll('.road-cell')[7].dataset.tipText })),
+        figures: [...document.querySelectorAll('#civ-road-figures tbody tr')].map((tr) => [...tr.children].map((n) => n.textContent)) };
+    })"""
+
+    def test_each_start_is_a_row_of_where_its_games_stood(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Page.navigate", {"url": self.address})
+        seen, deadline = None, time.time() + 20
+        while time.time() < deadline and not seen:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(self.READ)
+            time.sleep(0.1)
+        deity, immortal, emperor, king, _ = seen
+        self.assertEqual(deity["says"], "From four cities at turn 50, 38% of games reached nine by turn 100; from five, 80%."
+                                        " The median game adds four in between; an invasion then costs 3.0.")
+        self.assertEqual(deity["heads"], ["≤2", "3", "4", "5", "6", "7", "8", "9|", "10", "11", "12+"])
+        five, four = deity["rows"]
+        self.assertEqual([(row["name"], row["part"]) for row in (five, four)], [(["5", "20 games"], "80%"), (["4", "40 games"], "38%")])
+        self.assertEqual(four["cells"], ["", "", "", "25", "", "38*", "", "38", "", "", ""])
+        self.assertEqual(five["cells"], ["", "", "", "", "", "", "20", "80*", "", "", ""])
+        # The shades of every row are on one scale.
+        self.assertEqual((five["full"][7], round(four["full"][7], 2), four["full"][0]), (1, 0.47, 0))
+        self.assertEqual(four["tip"], "38% 15 games of 40 with 4 at turn 50 held 9 at turn 100")
+        self.assertEqual(deity["figures"], [["5", "20", "9", "80%", "80% of 20", "–", "0%"], ["4", "40", "7", "38%", "50% of 30", "0% of 10", "0%"]])
+        # An invasion that cost nothing, or came before turn 50, is not told.
+        self.assertEqual(immortal["says"], "From four cities at turn 50, 0% of games reached nine by turn 100. The median game adds three in between.")
+        self.assertEqual(emperor["says"], "From four cities at turn 50, 0% of games reached nine by turn 100.")
+        # Five games are drawn faint and answer nothing.
+        self.assertEqual((king["says"], king["rows"][0]["few"], king["rows"][0]["cells"][-1]), ("", True, "100*"))
 
 
 class DistrictsSaid(InChrome):
