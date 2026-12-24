@@ -515,8 +515,12 @@ pub(crate) mod defending_district_tests;
 /// Espionage: spies, missions, promotions and counterspies. See
 /// `game/espionage.rs`.
 mod espionage;
+/// Experience: what a unit earns from fights and from exploring. See
+/// `game/experience.rs`.
+mod experience;
 /// Great People: points, offers, activation, patronage and effects. See
 /// `game/great_people.rs`.
+mod government_legacies;
 mod great_people;
 mod growth;
 mod hidden_future_tree;
@@ -534,12 +538,15 @@ pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;
+pub use barbarians::BarbRaidStage;
 /// Battle board: the engine reads `ai/advanced/fight_model` takes once per fight.
 /// See `game/battle_board.rs`.
 mod battle_board;
 /// Boosts: eurekas and inspirations, their triggers and progress, and tree
 /// completion. See `game/boosts.rs`.
 mod boosts;
+/// What a city's next tile costs in Culture. See `game/border_price.rs`.
+mod border_price;
 /// Borders: border growth, its culture cost, and culture bombs. See
 /// `game/borders.rs`.
 mod borders;
@@ -549,6 +556,10 @@ mod city_capture;
 /// City-states: envoys, suzerainty, levies, and city-state bonuses. See
 /// `game/city_states.rs`.
 mod city_states;
+/// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
+mod fuel_shortage;
+/// What an Envoy costs in Influence. See `game/influence.rs`.
+mod influence;
 /// One step of a board cache key's fold. See `game/key_mix.rs`.
 mod key_mix;
 pub(crate) use city_states::CachedCityStateTypes;
@@ -566,12 +577,24 @@ mod leader_appeal;
 mod leader_combat;
 /// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
 mod leader_comforts;
+/// What China, Phoenicia, Sweden, Byzantium and Lincoln are given for what they
+/// build. See `game/leader_grants.rs`.
+mod leader_grants;
 /// Kongo's and Poland's traits on Great Works, Great People, policy slots and
 /// borders. See `game/leader_great_works.rs`.
 mod leader_great_works;
 mod leader_india;
+/// What Macedon learns from conquest, and Arabia's Prophet, Science and worship
+/// building. See `game/leader_learning.rs`.
+mod leader_learning;
 /// What leaders add toward one kind of build. See `game/leader_production.rs`.
 mod leader_production;
+/// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
+/// other civilizations' cities. See `game/leader_reach.rs`.
+mod leader_reach;
+/// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
+/// new continents. See `game/leader_spoils.rs`.
+mod leader_spoils;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;
@@ -655,9 +678,15 @@ pub use religion::ObservedCityFaith;
 /// What a Great Work pays beyond its kind's flat rate: Art Museum repeats and
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
 mod art_museum;
+/// What a city's religion presses on its neighbours each turn. See
+/// `game/passive_pressure.rs`.
+mod passive_pressure;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
+/// Villages and Barbarian Outposts that borders reach. See
+/// `game/swallowed_sites.rs`.
+mod swallowed_sites;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
@@ -692,6 +721,9 @@ mod vision_memo;
 /// The war log: war records, fronts, participants, losses and moments.
 /// See `game/war_log.rs`.
 mod war_log;
+/// What fighting costs a people, and which cities pay it. See
+/// `game/war_weariness.rs`.
+mod war_weariness;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
@@ -1222,10 +1254,13 @@ const BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING: usize = 2;
 /// Shipped `BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`: one in six eligible coastal
 /// camps is a naval outpost. The classification persists for the camp's life.
 const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
-/// A Scout that successfully returns home opens a finite raid window. During
-/// it the outpost raises the difficulty-shaped party it was told to send;
-/// after it expires the Scout goes back to looking for a new target.
-const BARBARIAN_SCOUT_ALERT_TURNS: u32 = 15;
+/// How many plots of the whole map one try for a new camp draws. Fitted to the
+/// new camps the live seat sees near its cities, not shipped data: see
+/// `Game::spawn_camp`.
+const BARBARIAN_CAMP_PLOT_DRAWS: usize = 6;
+/// A camp without a Scout raises one, one turn in this many. Fitted to the
+/// Scouts the live seat meets, not shipped data.
+const BARBARIAN_SCOUT_REPLACEMENT_ODDS: usize = 5;
 
 /// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
 /// point lost. The host's preview prints the whole number (0 at 95, 1 at 94 and
@@ -7728,6 +7763,11 @@ pub struct City {
     #[serde(default)]
     pub strategic_resource_commitments: BTreeMap<String, f64>,
     pub border_culture: f64,
+    /// Tiles this city's own Culture has taken, which set the price of the
+    /// next one. Tiles bought, bombed or founded with do not count. See
+    /// `game/border_price.rs`.
+    #[serde(default)]
+    pub border_tiles_grown: u32,
     pub hp: i32,
     pub buildings: Vec<Name>,
     /// Economic Great Works housed in Stock Exchange/Seaport Product slots.
@@ -9661,8 +9701,8 @@ pub struct Player {
     /// based and are intentionally not represented here.
     #[serde(default)]
     pub strategic_resources: BTreeMap<Name, f64>,
-    /// Unpaid per-turn fuel demand by resource, capped at Civ VI's -20
-    /// combat-strength shortage penalty.
+    /// Combat Strength each unit burning the resource loses to the last fuel
+    /// bill, 20 when none of it was paid. See `game/fuel_shortage.rs`.
     #[serde(default)]
     pub strategic_resource_shortages: CowMap<Name, i32>,
     /// Power actually allocated to each owned city at the start of this
@@ -9726,6 +9766,15 @@ pub struct Player {
     pub tier_one_government: Option<Name>,
     #[serde(default)]
     pub tier_one_legacy_unlocked: bool,
+    /// The same pair for the second and third tiers.
+    #[serde(default)]
+    pub tier_two_government: Option<Name>,
+    #[serde(default)]
+    pub tier_two_legacy_unlocked: bool,
+    #[serde(default)]
+    pub tier_three_government: Option<Name>,
+    #[serde(default)]
+    pub tier_three_legacy_unlocked: bool,
     /// The government that takes power when Anarchy ends.
     #[serde(default)]
     pub pending_government: Option<String>,
@@ -9994,6 +10043,10 @@ impl Player {
             past_governments: CowSet::new(),
             tier_one_government: None,
             tier_one_legacy_unlocked: false,
+            tier_two_government: None,
+            tier_two_legacy_unlocked: false,
+            tier_three_government: None,
+            tier_three_legacy_unlocked: false,
             pending_government: None,
             anarchy_turns: 0,
             policies: BTreeSet::new(),
@@ -12352,7 +12405,15 @@ pub struct Game {
     pub barb_raider_homes: CowMap<u32, Pos>,
     pub barb_scout_targets: CowMap<u32, Pos>,
     pub barb_camp_targets: CowMap<Pos, Pos>,
+    /// The turn each raiding camp calls its party home, whatever it achieved.
     pub barb_alerted_until: CowMap<Pos, u32>,
+    /// How far each camp's raid has got (`barbarians/raids.rs`).
+    pub barb_raid_stages: CowMap<Pos, BarbRaidStage>,
+    /// How ready each camp is to raid (`BARBARIAN_BOLDNESS_*`).
+    pub barb_boldness: CowMap<Pos, i32>,
+    /// The turn each camp next raises a unit of its own accord
+    /// (`BarbarianTribes.TurnsToWarriorSpawn`).
+    pub barb_next_recruit: CowMap<Pos, u32>,
     pub routes: Vec<TradeRoute>,
     pub world_era: usize,
     /// Turn `world_era` last changed. Shipped `Eras_XP1.GameEraMinimumTurns`
@@ -12804,6 +12865,12 @@ struct GameSer {
     barb_camp_targets: Vec<(Pos, Pos)>,
     #[serde(default)]
     barb_alerted_until: Vec<(Pos, u32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_raid_stages: Vec<(Pos, BarbRaidStage)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_boldness: Vec<(Pos, i32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_next_recruit: Vec<(Pos, u32)>,
     #[serde(default)]
     routes: Vec<TradeRoute>,
     #[serde(default)]
@@ -12992,6 +13059,9 @@ impl From<GameSer> for Game {
             barb_scout_targets: s.barb_scout_targets.into(),
             barb_camp_targets: s.barb_camp_targets.into_iter().collect(),
             barb_alerted_until: s.barb_alerted_until.into_iter().collect(),
+            barb_raid_stages: s.barb_raid_stages.into_iter().collect(),
+            barb_boldness: s.barb_boldness.into_iter().collect(),
+            barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
             routes: s.routes,
             world_era: s.world_era,
             world_era_since: s.world_era_since,
@@ -13371,6 +13441,9 @@ impl From<Game> for GameSer {
             barb_scout_targets: g.barb_scout_targets.into_inner(),
             barb_camp_targets: g.barb_camp_targets.into_iter().collect(),
             barb_alerted_until: g.barb_alerted_until.into_iter().collect(),
+            barb_raid_stages: g.barb_raid_stages.into_iter().collect(),
+            barb_boldness: g.barb_boldness.into_iter().collect(),
+            barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
             routes: g.routes,
             world_era: g.world_era,
             world_era_since: g.world_era_since,
@@ -13854,6 +13927,9 @@ impl Game {
             barb_scout_targets: CowMap::new(),
             barb_camp_targets: CowMap::new(),
             barb_alerted_until: CowMap::new(),
+            barb_raid_stages: CowMap::new(),
+            barb_boldness: CowMap::new(),
+            barb_next_recruit: CowMap::new(),
             routes: Vec::new(),
             world_era: start_era,
             world_era_since: 0,
@@ -14157,6 +14233,7 @@ impl Game {
             }
         }
         g.open_in_start_era();
+        g.open_age_thresholds();
         // Each side of an arena is studying something from its first turn:
         // the arena chooses its own research, identically for both — after
         // the start era has dealt the techs the choice is made from.
@@ -15996,33 +16073,6 @@ impl Game {
         Some(self.tile_purchase_cost(pid, base))
     }
 
-    fn add_war_weariness(&mut self, pid: usize, points: f64) {
-        self.players[pid].war_weariness = (self.players[pid].war_weariness + points).max(0.0);
-    }
-
-    /// `WAR_WEARINESS_DECAY_TURN_AT_WAR` 50 while any war is running, and
-    /// `_AT_PEACE` 200 once they are all over.
-    fn decay_war_weariness(&mut self, pid: usize) {
-        let decay = if self.at_war_with_any_civilization(pid) {
-            50.0
-        } else {
-            200.0
-        };
-        self.add_war_weariness(pid, -decay);
-    }
-
-    pub fn war_weariness_multiplier(&self, pid: usize, home_territory: bool) -> f64 {
-        let reduction = self.policy_effect(pid, crate::name!("war_weariness_reduction_pct"))
-            + self.great_person_bonus(pid, "great_person:war_weariness_reduction_pct")
-            + self.gov_effects(pid).war_weariness_reduction_pct
-            + if home_territory {
-                self.policy_effect(pid, crate::name!("home_war_weariness_reduction_pct"))
-            } else {
-                0.0
-            };
-        (1.0 - reduction / 100.0).max(0.0)
-    }
-
     /// Sum global abilities from every researched technology and civic.
     ///
     /// ★★ KEPT FOR THE MEMO SCOPE. The answer reads nothing but the ruleset
@@ -17093,30 +17143,8 @@ impl Game {
             .values()
             .filter_map(|c| {
                 self.city_religion(c).map(|r| {
-                    // `RELIGION_SPREAD_HOLY_SITE_PRESSURE_MULTIPLIER` 2 and
-                    // `RELIGION_SPREAD_HOLY_CITY_PRESSURE_MULTIPLIER` 4. Jerusalem's
-                    // Suzerain has every city with a Holy Site count as a Holy
-                    // City (`TREAT_HOLY_SITES_AS_HOLY_CITIES`).
-                    let mut boost = 1.0;
-                    let holy_site =
-                        self.city_has_active_district_family(c, crate::name!("holy_site"));
-                    if holy_site {
-                        boost *= 2.0;
-                    }
-                    let holy_city = self
-                        .religion_founder(r)
-                        .and_then(|founder| self.players[founder].holy_city)
-                        == Some(c.id);
-                    if holy_city
-                        || (holy_site && self.grants_city_state_unique_bonus(c.owner, "Jerusalem"))
-                    {
-                        boost *= 4.0;
-                    }
-                    let strength = boost
-                        * (1.0
-                            + self
-                                .religion_belief_effect(r, crate::name!("pressure_strength_pct"))
-                                / 100.0)
+                    let strength = self.passive_pressure_base(c, r)
+                        * (1.0 + self.belief_pressure_pct(r) / 100.0)
                         * (1.0
                             + (self.governor_effect(
                                 c.owner,
@@ -17954,6 +17982,7 @@ impl Game {
             {
                 s -= power.fascism_combat_strength;
             }
+            s -= self.fascist_legacy_strength(u.owner);
             // GDR_ARMOR_DEFENSES requires the defender and a non-air
             // opponent (Expansion2_UnitPromotions.xml). Ground melee,
             // ranged and city shots use this defensive value; air strikes
@@ -18520,21 +18549,6 @@ impl Game {
             .filter(|(owner, _)| !self.same_side(**owner, pid))
             .map(|(_, at)| *at)
             .min_by_key(|at| (self.wdist(from, *at), *at))
-    }
-
-    fn improvement_fortification_at(&self, pos: Pos) -> i32 {
-        let tile = &self.map.tiles[&pos];
-        if tile.pillaged {
-            return 0;
-        }
-        tile.improvement
-            .as_deref()
-            .and_then(|improvement| self.rules.improvements.get(improvement))
-            .and_then(|improvement| improvement.effects.get("grant_fortification"))
-            .copied()
-            .unwrap_or(0.0)
-            .round()
-            .clamp(0.0, 2.0) as i32
     }
 
     /// A height table sized to this map, for one visibility sweep.
@@ -19688,24 +19702,6 @@ impl Game {
         let _ = building;
     }
 
-    /// On a world-era transition, each civilization receives dynamic Normal
-    /// and Golden thresholds based on era and empire size. Climbing directly
-    /// from a Dark Age to the Golden threshold produces a Heroic Age and
-    /// three simultaneous dedication choices.
-    /// Era Score needed to avoid a Dark Age, from the shipped
-    /// `THRESHOLD_SHIFT_*` parameters: `_PER_CITY` 1, including the first
-    /// city, `_PER_PAST_DARK_AGE` -5 and
-    /// `_PER_PAST_GOLDEN_AGE` +5. The last two make ages self-correcting — a
-    /// civilization that has struggled finds Normal easier to reach next time,
-    /// one that has prospered finds it harder.
-    ///
-    /// `_PER_ANARCHY`, `_PER_INCOMPLETE_ERA_TECH`/`_CIVIC`, `_PER_INCOMPLETE_OLD_TECH`/`_CIVIC`
-    /// and `_PER_MISSING_AMENITY` all ship as 0, so there is nothing to model
-    /// for them.
-    fn normal_age_threshold(era: usize, cities: i64, past_dark: i64, past_golden: i64) -> i64 {
-        14 + if era == 0 { -3 } else { 0 } + cities - 5 * past_dark + 5 * past_golden
-    }
-
     /// Date a new warning can announce. The Online host halves both
     /// Eras_XP1 bounds and still counts 9 through 0 for the full ten turns.
     /// The first playable turn is 1 even though a fresh world stores 0 in
@@ -19740,6 +19736,10 @@ impl Game {
         (self.era_from_progress() > self.world_era).then_some(end.max(earliest))
     }
 
+    /// On a world-era transition, each civilization receives dynamic Normal
+    /// and Golden thresholds based on era and empire size. Climbing directly
+    /// from a Dark Age to the Golden threshold produces a Heroic Age and
+    /// three simultaneous dedication choices.
     pub(crate) fn process_eras(&mut self) {
         if self.world_era + 1 >= ERA_NAMES.len() {
             return;
@@ -19783,32 +19783,31 @@ impl Game {
                 self.grant_random_boosts(pid, era_boosts, false);
             }
         }
+        let speed = self.game_speed;
         for pid in majors.iter().copied() {
             let cities = self.player_city_ids(pid).len().max(1) as i64;
             let gift = seat_gift()
                 .filter(|_| self.is_handicap_exempt(pid))
                 .map_or(0, |gift| gift.era_score);
             let player = &mut self.players[pid];
-            player.era_score += gift;
-            let normal = if player.normal_age_threshold > 0 {
+            let (normal, golden) = Self::age_thresholds(
+                speed,
+                previous_world_era,
+                cities,
+                player.past_dark_ages,
+                player.past_golden_ages,
+            );
+            // 0 is a save from before thresholds were kept. Three past Dark
+            // Ages can ask for less than nothing, and that stands.
+            let normal = if player.normal_age_threshold != 0 {
                 player.normal_age_threshold
             } else {
-                Self::normal_age_threshold(
-                    previous_world_era,
-                    cities,
-                    player.past_dark_ages,
-                    player.past_golden_ages,
-                )
+                normal
             };
             let golden = if player.golden_age_threshold > normal {
                 player.golden_age_threshold
             } else {
-                Self::golden_age_threshold(
-                    previous_world_era,
-                    cities,
-                    player.past_dark_ages,
-                    player.past_golden_ages,
-                )
+                golden
             };
             let previous = player.age.clone();
             player.age = if player.era_score >= golden && previous == "dark" {
@@ -19838,13 +19837,8 @@ impl Game {
                 "golden" | "heroic" => player.past_golden_ages += 1,
                 _ => {}
             }
-            player.normal_age_threshold = Self::normal_age_threshold(
-                era,
-                cities,
-                player.past_dark_ages,
-                player.past_golden_ages,
-            );
-            player.golden_age_threshold = Self::golden_age_threshold(
+            (player.normal_age_threshold, player.golden_age_threshold) = Self::age_thresholds(
+                speed,
                 era,
                 cities,
                 player.past_dark_ages,

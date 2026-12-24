@@ -104,40 +104,271 @@ def play(job):
         say("ROW", json.dumps(row, separators=(",", ":")))
 
 
-BINS = {}
-for arm, rev in X.get("revs", {}).items():
-    tree = f"/tmp/rev-{arm}"
-    subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", rev], check=True)
-    subprocess.run(["git", "worktree", "add", "-q", "--detach", "--no-checkout", tree, rev], check=True)
-    subprocess.run(["git", "-C", tree, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/eval/", "!/docs/gene_screens/", "/docs/eval/2026-11-05-same-turn-wall-handoff.native.json"], check=True)
-    subprocess.run(["git", "-C", tree, "checkout", "-q", rev], check=True)
-    r = subprocess.run(["cargo", "build", "--profile", "ci", "--locked", "--features", "developer-tools", "--bin", "gene_screen"], cwd=tree,
-                       env=dict(os.environ, CARGO_TARGET_DIR="/tmp/rev-target"), capture_output=True, text=True)
-    if r.returncode:
-        say("FAILED build", arm, rev, r.stderr[-1500:])
-        continue
-    BINS[arm] = f"/tmp/gene_screen-{arm}"
-    subprocess.run(["cp", "/tmp/rev-target/ci/gene_screen", BINS[arm]], check=True)
-    say("REV", arm, rev, f"built after {time.time() - T0:.0f} s")
-if "EXPERIMENT_BIN" not in os.environ and not X.get("revs"):
-    subprocess.run(["cargo", "build", "--profile", "ci", "--locked", "--features", "developer-tools", "--bin", "gene_screen"], check=True)
-say(f"built after {time.time() - T0:.0f} s")
-for tag in X.get("fires", []):
-    out = f"/tmp/fires-{tag}.jsonl"
-    r = subprocess.run([BIN, "--genes", tag, "--games", str(X.get("fires_games", 12)), "--jobs", "4", "--target-mix", X["fires_lane"], "--victories", VICTORIES,
-                        "--start-seed", str(X["fires_seed"]), "--out", out], capture_output=True, text=True)
-    say("fires", tag, "exit", r.returncode, (r.stdout + r.stderr)[-300:] if r.returncode else "")
-    r = subprocess.run([BIN, "--analyze", out, "--json", out + ".json"], capture_output=True, text=True)
-    if os.path.exists(out + ".json"):
-        b = base64.b64encode(gzip.compress(open(out + ".json", "rb").read(), 9)).decode()
-        for i in range(0, len(b), 4000):
-            say("FIRES", tag, i // 4000, b[i:i + 4000])
-        say("FIRES-END", tag, len(b))
-    else:
-        say("analyze failed", (r.stdout + r.stderr)[-600:])
-jobs = [(cell, arm, X["cells"][cell]["seed"] + i * X["chunk"]) for i in range(400) for cell in X["cells"]
-        for arm in (list(X["arms"]) if not X.get("rotate") else X["rotate"][i % len(X["rotate"])])]
-with ThreadPoolExecutor(X.get("workers", 4)) as pool:
-    list(pool.map(play, jobs))
-say(f"experiment over after {time.time() - T0:.0f} s")
-sys.exit(X.get("exit", 0))
+def acknowledged(text: str | None) -> str | None:
+    """The reason a pull request body gives for accepting this cost, if any.
+
+    `paired-cost: allow <reason>`, on a line of its own. A bare `allow` is not
+    an acknowledgement — the number and the reason are the whole point, and a
+    marker anybody can paste without thinking is a gate nobody has to answer
+    to. Neither is a mention of the marker in prose, in backticks, indented or
+    fenced: writing about a switch must not flip it.
+    """
+    found = ACKNOWLEDGEMENT.search(prose(text or ""))
+    if not found:
+        return None
+    reason = found.group("reason").strip()
+    return reason or None
+
+
+def write_passed(path: Path, result: dict, budget: float) -> None:
+    """The reading of a run within its budget, for `speed.yml` to keep."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "median_pct": round(result["median_pct"], 2), "budget_pct": budget,
+        "commit": head_commit(), "run": os.environ.get("GITHUB_RUN_ID", ""),
+    }) + "\n", encoding="utf-8")
+
+
+def head_commit() -> str:
+    done = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
+                          capture_output=True, text=True, check=False)
+    return done.stdout.strip() or "unknown"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--seeds", type=int, default=GATE_SEEDS,
+                        help="first seed; games run on consecutive seeds")
+    parser.add_argument("--games", type=int, default=GATE_GAMES)
+    parser.add_argument("--interleaves", type=int, default=GATE_INTERLEAVES,
+                        help="how many times each seed's pair is repeated. More "
+                             "pairs is the answer to a loaded host, and costs "
+                             "linearly.")
+    parser.add_argument("--budget", type=float, default=None, metavar="PCT",
+                        help="fail (exit 1) when the MEDIAN pair costs more than "
+                             "PCT%% more PER COMPLETED TURN than the baseline, "
+                             "whether or not the arms played the same game. "
+                             "Without it the exit code keeps its old meaning: "
+                             "non-zero when the reports disagree.")
+    parser.add_argument("--noise-floor", type=float, default=NOISE_FLOOR_PCT,
+                        metavar="PCT",
+                        help="below this the verdict reads NOISE rather than a "
+                             "result. A hosted runner is looser than a quiet "
+                             f"desktop; the default {NOISE_FLOOR_PCT}%% is the "
+                             "quiet-desktop figure.")
+    parser.add_argument("--passed", type=Path, default=None, metavar="FILE",
+                        help="write the reading here when the run is within its budget, and only then: "
+                             "not when the cost was acknowledged or the second block cleared it")
+    parser.add_argument("--acknowledge-env", default=None, metavar="VAR",
+                        help="environment variable holding the pull request "
+                             "body. A line reading `paired-cost: allow "
+                             "<reason>` accepts a cost this run would "
+                             "otherwise fail, the way `overwrite-guard: allow` "
+                             "does. The reason is required.")
+    parser.add_argument("--no-confirm", action="store_true",
+                        help="fail on the first over-budget reading instead of "
+                             "re-measuring on a disjoint block of seeds first. "
+                             "One noisy sample can then block a merge.")
+    parser.add_argument("--ledger", type=Path, default=LEDGER)
+    parser.add_argument("--ledger-machine", default=None, metavar="NAME",
+                        help="compare the baseline arm's absolute cost per turn "
+                             "against this machine's newest recorded reading")
+    parser.add_argument("--record-ledger", action="store_true",
+                        help="append today's reading for --ledger-machine and "
+                             "write the ledger. Deliberate, like "
+                             "`census_report.py --write`; CI never does this.")
+    parser.add_argument("--ledger-cpu", type=float, default=None,
+                        help="record this CPU total instead of running games — "
+                             "for transcribing a reading taken on a machine "
+                             "this process is not running on, such as a CI "
+                             "runner, which cannot commit its own ledger row")
+    parser.add_argument("--ledger-turns", type=int, default=None,
+                        help="completed turns for --ledger-cpu")
+    parser.add_argument("--ledger-load", type=float, default=None,
+                        help="load average that reading was taken under")
+    parser.add_argument("--ledger-spread", type=float, default=None,
+                        help="pair-to-pair IQR, in percentage points, of the "
+                             "run being transcribed. Without it the row records "
+                             "an absolute with no scatter beside it, which is "
+                             "the half of the reading that says how much to "
+                             "believe the other half.")
+    parser.add_argument("--ledger-commit", default=None,
+                        help="commit the recorded reading describes "
+                             "(default: this worktree's HEAD)")
+    parser.add_argument("--note", default="",
+                        help="why this reading was taken; it is the part of a "
+                             "ledger row a later reader actually needs")
+    for name, value in DEFAULTS.items():
+        parser.add_argument(f"--{name.replace('_', '-')}",
+                            type=type(value), default=None if name == "turns" else value)
+    parser.add_argument("--workload", choices=WORKLOADS, default="screen",
+                        help="'screen' runs civvis simulate, 'site' runs civvis "
+                             "site-bench (only --turns applies). 'tournament' takes "
+                             "two gene_screen binaries and rotates victory settings "
+                             "(250 turns by default). Only 'screen' writes the ledger.")
+    return parser
+
+
+def transcribe(args: argparse.Namespace, shape: dict) -> int:
+    """Record a reading taken somewhere this process is not running.
+
+    A CI runner measures the trunk's absolute cost on every pull request and
+    cannot commit the row; this is how that number reaches the ledger without
+    anybody hand-editing JSON. The note is required because an absolute with no
+    provenance is worse than no absolute at all.
+    """
+    if not (args.record_ledger and args.ledger_machine and args.ledger_cpu
+            and args.ledger_turns and args.note):
+        raise SystemExit(
+            "--ledger-cpu/--ledger-turns transcribe a reading from another "
+            "machine and need --record-ledger, --ledger-machine and a --note "
+            "saying where the number came from")
+    ledger = load_ledger(args.ledger)
+    ledger["shape"] = shape
+    load = {"start": args.ledger_load or 0.0, "peak": args.ledger_load or 0.0,
+            "end": args.ledger_load or 0.0}
+    row = record_reading(ledger, args.ledger_machine, args.ledger_cpu,
+                         args.ledger_turns, commit=args.ledger_commit or "unknown",
+                         note=args.note, load=load, spread_pct=args.ledger_spread)
+    write_ledger(ledger, args.ledger)
+    print(f"recorded {json.dumps(row)}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.turns is None:
+        args.turns = 250 if args.workload == "tournament" else DEFAULTS["turns"]
+    opts = {name: getattr(args, name) for name in DEFAULTS}
+    shape = ledger_shape(args.seeds, args.games, args.interleaves, opts)
+    # After the ledger's shape is taken, so a screen reading's row is the row
+    # it always was.
+    opts["workload"] = args.workload
+    if args.workload != "screen" and (args.record_ledger or args.ledger_cpu is not None
+                                      or args.ledger_turns is not None
+                                      or (args.workload == "tournament" and args.ledger_machine)):
+        raise SystemExit(f"the ledger holds the screen's shape and cannot take "
+                         f"a --workload {args.workload} reading")
+
+    if args.ledger_cpu is not None or args.ledger_turns is not None:
+        return transcribe(args, shape)
+
+    for binary in (args.baseline, args.candidate):
+        if not binary.is_file():
+            raise SystemExit(f"not a binary: {binary}")
+    if args.record_ledger and not args.ledger_machine:
+        raise SystemExit("--record-ledger needs --ledger-machine: a reading "
+                         "with no machine on it cannot be compared to anything")
+
+    busy_before = civvis_processes()
+    if busy_before:
+        print(f"⚠ {busy_before} other CIVVIS process(es) are running. One seed "
+              f"has read +26.7% from contention alone; the median pair and the "
+              f"spread below are what survive that, not the absolute.",
+              file=sys.stderr)
+
+    seeds = list(range(args.seeds, args.seeds + max(1, args.games)))
+    if args.baseline.resolve() == args.candidate.resolve():
+        print("measuring one binary against itself: this reports the noise "
+              "floor on this host, not a change")
+    result = compare(args.baseline, args.candidate, seeds, opts, args.interleaves)
+
+    busy_after = civvis_processes()
+    world = (f"the site's stock opening world, {opts['turns']}t, a state "
+             f"document every frame"
+             if args.workload == "site" else
+             f"{opts['players']}p {opts['width']}x{opts['height']} "
+             f"{opts['city_states']}CS {opts['turns']}t {opts['speed']} "
+             f"{opts['map']}, --jobs 1")
+    if args.workload == "tournament":
+        world = f"gene_screen, independent genomes, {TOURNAMENT_ROTATION}, {world}"
+    print(f"seeds {seeds[0]}..{seeds[-1]} ({len(seeds)} games x "
+          f"{result['interleaves']} interleave(s) = {len(result['deltas'])} "
+          f"pairs), {world}")
+    print(f"  load average {result['load']['start']:.2f} at start, "
+          f"{result['load']['peak']:.2f} peak, {result['load']['end']:.2f} at end"
+          + (f"; {busy_before}/{busy_after} other CIVVIS process(es) before/after"
+             if busy_before or busy_after else ""))
+    for arm in ("baseline", "candidate"):
+        print(f"  {arm:<9} {result['totals'][arm]:8.2f}s user CPU / "
+              f"{result['turns'][arm]:5d} turns = "
+              f"{result['per_turn'][arm]:.6f} s/turn")
+    print(f"  {verdict(result, args.noise_floor)}")
+    print(f"  {dispersion(result, args.budget)}")
+    print(f"  {secondary(result)}")
+    if counted(result):
+        print(f"  {counted(result)}")
+    # Only where a verdict is being handed down: that is the run whose log a
+    # reviewer reads, and a by-hand reading asks for the site by name.
+    if args.budget is not None and args.workload == "screen":
+        for line in site_advisory(args.baseline, args.candidate, args.noise_floor):
+            print(f"  {line}")
+
+    if args.ledger_machine:
+        ledger = load_ledger(args.ledger)
+        print("  " + ledger_line(ledger, args.ledger_machine,
+                                 result["per_turn"]["baseline"], shape,
+                                 result["load"], args.ledger.is_file()))
+        if args.record_ledger:
+            row = record_reading(
+                ledger, args.ledger_machine, result["totals"]["baseline"],
+                result["turns"]["baseline"],
+                commit=args.ledger_commit or head_commit(),
+                note=args.note, load=result["load"],
+                spread_pct=result["spread_pct"])
+            ledger["shape"] = shape
+            write_ledger(ledger, args.ledger)
+            print(f"  recorded {json.dumps(row)} → {args.ledger}")
+
+    if args.budget is None:
+        return 1 if result["mismatched"] else 0
+
+    if not over_budget(result, args.budget):
+        print(f"  within the {args.budget:+.2f}% budget, per completed turn")
+        if args.passed:
+            write_passed(args.passed, result, args.budget)
+        return 0
+
+    print(f"  OVER BUDGET — the median pair is {result['median_pct']:+.2f}% per "
+          f"completed turn, past the {args.budget:+.2f}% this run was allowed "
+          f"to spend.")
+    reason = acknowledged(os.environ.get(args.acknowledge_env or "", ""))
+    if reason:
+        print(f"  ACKNOWLEDGED in the pull request body: {reason}\n"
+              f"  The cost stands and it is now written down, which is the "
+              f"whole ask. Passing.")
+        return 0
+    if args.no_confirm:
+        return 1
+
+    # ⚠ The confirmation is what lets this be a blocking gate at all. A budget
+    # tight enough to see a real 10% regression is loose enough that a burst of
+    # host load can trip it, and a required check that fails at random is worse
+    # than an advisory one — the fleet learns to ignore it, which is precisely
+    # the state #2289 was written to leave behind. A second pass on a DISJOINT
+    # block of seeds costs nothing on the ordinary run, because the ordinary
+    # run never reaches this line.
+    confirm_from = seeds[-1] + 1
+    print(f"  confirming on a disjoint block, seeds {confirm_from}.."
+          f"{confirm_from + len(seeds) - 1}, before failing the run")
+    second = compare(args.baseline, args.candidate,
+                     list(range(confirm_from, confirm_from + len(seeds))), opts,
+                     args.interleaves)
+    print(f"  confirmation: {verdict(second, args.noise_floor)}")
+    print(f"  confirmation {dispersion(second, args.budget)}")
+    if over_budget(second, args.budget):
+        print(f"  CONFIRMED OVER BUDGET on both blocks "
+              f"({result['median_pct']:+.2f}% then {second['median_pct']:+.2f}%). "
+              f"Either the cost is not intended, or it is and the number belongs "
+              f"in the PR body with the reason it is worth paying.")
+        return 1
+    print(f"  UNCONFIRMED — the second block read {second['median_pct']:+.2f}%, "
+          f"inside budget. One block over and one under is a host, not a "
+          f"regression; passing. Both numbers are above and both are in this log.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -64,9 +64,9 @@ What it says, and how loudly:
   - an answer that is not the engine fails the run (exit 1), by name, with
     the request that was sent it: other bytes, no file (404 or 410), or
     bytes said to be gzip or brotli that are not. Such an answer is asked
-    for again once, after a pause, before it is believed, since an edge
-    machine can go on answering from the deployment before; an answer that
-    is the engine the second time passes, and says so. The deploy has
+    for again over two minutes (`CONFIRM_SECONDS`) before it is believed,
+    since an edge machine can go on answering from the deployment before; an
+    answer that comes to be the engine passes, and says so. The deploy has
     happened by then; what failing does is say so, where `start` and `ship`
     repeat it. The same of a file asked for by its version whose bytes are
     not what the version names, and of an answer at a version the lane
@@ -129,10 +129,15 @@ NOT_NOW = (408, 425, 429)
 #: status but 200 says nothing of the engine either way.
 NOT_THERE = (404, 410)
 
-#: How long after an answer that is not the engine the same request is sent
-#: again, before the answer is believed: an edge machine can go on answering
-#: from the deployment before for a while.
-CONFIRM_SECONDS = 20.0
+#: The pauses after an answer that is not the engine, each followed by the same
+#: request again, before the answer is believed: an edge machine can go on
+#: answering from the deployment before for a while. Of the 72 publishes of
+#: December 22 to 24, 2026, 29 met such an answer and 3 met it again 20 s
+#: later, which was all that was asked then: each of those was a failed publish.
+CONFIRM_SECONDS = (20.0, 40.0, 60.0)
+
+#: What the asking after each pause is called.
+ASKING = ("second", "third", "fourth")
 
 #: The longest one request may take, from asking to its last byte, and the
 #: longest its socket may sit silent.
@@ -526,7 +531,7 @@ def file_answered(fetcher: Fetch, base: str, address: str, version: Optional[str
 
 
 def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_SECONDS, every: float = ASK_EVERY,
-          pause: float = 2.0, confirm: float = CONFIRM_SECONDS, budget: float = BUDGET_SECONDS,
+          pause: float = 2.0, confirm: Sequence[float] = CONFIRM_SECONDS, budget: float = BUDGET_SECONDS,
           decode_brotli: Callable[[bytes], Optional[bytes]] = brotli_decoded,
           sleep: Callable[[float], None] = time.sleep,
           clock: Callable[[], float] = time.monotonic, files: bool = False) -> Tuple[List[str], List[str], List[str]]:
@@ -553,6 +558,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
     except Unlearned as none:
         return right, unlearned + [str(none)], wrong
     until = clock() + budget
+    pauses = tuple(confirm)
     for lane in lanes:
         if lane["engine"] is None:
             unlearned.append(f"{lane['at'] or '/'}: the tree has neither the engine nor its gzip copy to hold the site to")
@@ -565,17 +571,21 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
             how = {"pause": pause, "decode_brotli": decode_brotli, "sleep": sleep}
             try:
                 kind, line = answered(fetcher, base, lane, address, accepts, **how)
+                # An edge machine still on the deployment before is not this
+                # one: asked again before it is believed.
+                first, waited = line, 0.0
+                for nth, seconds in enumerate(pauses):
+                    if kind != "wrong" or (nth and clock() >= until):
+                        break
+                    sleep(seconds)
+                    waited += seconds
+                    kind, line = answered(fetcher, base, lane, address, accepts, **how)
+                    if kind == "right":
+                        line = (f"{what}: the engine at the {ASKING[nth]} asking, {waited:.0f} s after an answer "
+                                f"that was not ({first[len(what) + 2:]})")
                 if kind == "wrong":
-                    # An edge machine still on the deployment before is not
-                    # this one: asked again once before it is believed.
-                    sleep(confirm)
-                    again, line_again = answered(fetcher, base, lane, address, accepts, **how)
-                    if again == "right":
-                        line = (f"{what}: the engine at the second asking, {confirm:.0f} s after an answer "
-                                f"that was not ({line[len(what) + 2:]})")
-                    else:
-                        line = line_again
-                    kind = again
+                    # The edge has had its time: the rest is asked again once.
+                    pauses = pauses[:1]
             except Exception as fault:  # this request's own: the others are still judged
                 kind, line = "unlearned", f"{what}: could not be judged ({said(fault)})"
             {"right": right, "unlearned": unlearned, "wrong": wrong}[kind].append(line)
@@ -592,7 +602,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
             else:
                 unlearned.append(line)
 
-        doubted: List[Tuple[str, Optional[str], str]] = []
+        doubted: List[Tuple[str, Optional[str], str, str]] = []  # with what it first came to, and last
         unpacked: dict = {}  # by the address asked for: the sha256 of what a gzip file holds
         for lane in lanes:
             at = lane["at"]
@@ -620,31 +630,44 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                 except Exception as fault:  # this request's own: the others are still judged
                     kind, line = "unlearned", f"{asked_as(address)[1]}: could not be judged ({said(fault)})"
                 if kind == "wrong":
-                    doubted.append((address, version, line))
+                    doubted.append((address, version, line, line))
                 else:
                     put(kind, line, version)
             if unasked:
                 unlearned.append(f"{at or '/'}: {unasked} of its {len(wanted)} versioned addresses were not asked for: "
                                  f"the check had used its {budget:.0f} s")
-        if doubted:
-            # As with an engine: an edge machine still on the deployment
-            # before is not this one. One pause for them all.
-            sleep(confirm)
-            for address, version, line in doubted:
+        # As with an engine: an edge machine still on the deployment before is
+        # not this one. One pause for them all.
+        waited = 0.0
+        for nth, seconds in enumerate(pauses):
+            if not doubted:
+                break
+            sleep(seconds)
+            waited += seconds
+            still, doubted = doubted, []
+            for address, version, first, line in still:
                 what = asked_as(address)[1]
-                if clock() >= until:  # an answer not asked for again is not believed
-                    unlearned.append(f"{what}: not asked for again: the check had used its {budget:.0f} s, after an "
-                                     f"answer that was not ({line[len(what) + 2:]})")
+                if clock() >= until:
+                    if nth:  # wrong twice and more
+                        put("wrong", line, version)
+                    else:  # an answer not asked for again is not believed
+                        unlearned.append(f"{what}: not asked for again: the check had used its {budget:.0f} s, after an "
+                                         f"answer that was not ({first[len(what) + 2:]})")
                     continue
                 try:
                     again, line_again = file_answered(fetcher, base, address, version, unpacked=unpacked.get(address), **how)
                 except Exception as fault:
                     again, line_again = "unlearned", f"{what}: could not be judged ({said(fault)})"
+                if again == "wrong":
+                    doubted.append((address, version, first, line_again))
+                    continue
                 if again in ("right", "slow"):
-                    line_again = (f"{line_again[len(what) + 2:]} at the second asking, {confirm:.0f} s after an answer "
-                                  f"that was not ({line[len(what) + 2:]})")
+                    line_again = (f"{line_again[len(what) + 2:]} at the {ASKING[nth]} asking, {waited:.0f} s after an answer "
+                                  f"that was not ({first[len(what) + 2:]})")
                     line_again = f"{what}: {line_again}"
                 put(again, line_again, version)
+        for _, version, _, line in doubted:
+            put("wrong", line, version)
         # The pages that are packed ahead. One that is not the lane's is asked
         # for again after a pause, as the files are.
         asks: List[Tuple[str, bytes, int]] = []
@@ -653,7 +676,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                 asks += pages_of(site, lane["at"].lstrip("/"))
             except Exception as fault:
                 unlearned.append(f"{lane['at'] or '/'}: the tree's copies of its pages could not be read ({said(fault)})")
-        for last in (False, True):
+        for next_pause in (*pauses, None):
             others = []
             for address, page, packed in asks:
                 what = f"{address} asked for br"
@@ -667,7 +690,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                     kind, line = "unlearned", str(fault) if isinstance(fault, Unlearned) else f"{what}: could not be judged ({said(fault)})"
                 if kind == "right":
                     right.append(line)
-                elif kind == "other" and not last:
+                elif kind == "other" and next_pause is not None:
                     others.append((address, page, packed))
                 else:
                     under = {"other": NOT_THE_PAGE, "again": PACKED_AGAIN}.get(kind)
@@ -675,7 +698,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
             asks = others
             if not asks:
                 break
-            sleep(confirm)
+            sleep(next_pause)
     if wrong:
         # A deployment that came after this run's, while it was being asked,
         # is not this run's fault.

@@ -1465,6 +1465,9 @@ impl Game {
             barb_scout_targets: CowMap::new(),
             barb_camp_targets: CowMap::new(),
             barb_alerted_until: CowMap::new(),
+            barb_raid_stages: CowMap::new(),
+            barb_boldness: CowMap::new(),
+            barb_next_recruit: CowMap::new(),
             routes: self
                 .routes
                 .iter()
@@ -3408,7 +3411,7 @@ impl Game {
             h.u64(player.mass_driver_shots as u64);
         }
         h.u64(0xdead_0005);
-        h.u64(self.war_weariness_amenity_loss(other) as u64);
+        h.u64(self.war_weariness_stamp(other));
         h.u64(player.bankruptcy_amenity_penalty as u64);
         h.u64(player.citizen_food_bias.to_bits());
         // Keep `city_directives.len()` in the shared stamp so `own_settings_stamp`
@@ -8127,6 +8130,7 @@ fn public_city(c: &RememberedCity) -> City {
         production_progress: Default::default(),
         strategic_resource_commitments: Default::default(),
         border_culture: 0.0,
+        border_tiles_grown: 0,
         hp: c.hp,
         buildings: Vec::new(),
         products: Vec::new(),

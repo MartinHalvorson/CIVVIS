@@ -59,19 +59,66 @@ class Reports(unittest.TestCase):
     def tearDown(self):
         self.holder.cleanup()
 
+    def read(self, runs: int, **choice) -> list[str]:
+        return [path.parent.name for path in ev.recent_games(self.root, runs, **choice)[0]]
+
     def test_a_fragment_is_not_a_game(self):
         game(self.root, "whole", [{"kind": "state"}])
         small = self.root / "tiny" / "events.jsonl"
         small.parent.mkdir()
         small.write_text("{}\n")
-        self.assertEqual([path.parent.name for path in ev.recent_games(self.root, 9)], ["whole"])
+        self.assertEqual(self.read(9), ["whole"])
 
     def test_newest_games_come_first(self):
         old = game(self.root, "old", [{"kind": "x"}])
         new = game(self.root, "new", [{"kind": "x"}])
         os.utime(old, (1000, 1000))
         os.utime(new, (2000, 2000))
-        self.assertEqual([path.parent.name for path in ev.recent_games(self.root, 1)], ["new"])
+        self.assertEqual(self.read(1), ["new"])
+
+    def with_newer_experiments(self) -> None:
+        """One normal game, two experiments after it, one before it."""
+        for age, name in ((1000, "older-solo"), (2000, "normal"), (3000, "solo-a"), (4000, "solo-b")):
+            log = game(self.root, name, [order("order_failed", 1, reason=name.replace("-", "_"))])
+            os.utime(log, (age, age))
+            if "solo" in name:
+                (log.parent / "native-diagnostic.json").write_text('{"label": "a trial"}')
+
+    def test_an_experiment_does_not_push_out_a_normal_game(self):
+        self.with_newer_experiments()
+        self.assertEqual(self.read(1), ["normal"])
+        self.assertEqual(ev.recent_games(self.root, 1)[1], 2, "only the newer ones were passed over")
+        self.assertEqual(self.read(2, experiments=True), ["solo-b", "solo-a"])
+
+    def report(self, *argv: str) -> str:
+        out = io.StringIO()
+        with (mock.patch("sys.argv", ["civ6_events.py", "failures", *argv]),
+              mock.patch.object(ev, "RUN_ROOT", self.root), contextlib.redirect_stdout(out)):
+            self.assertEqual(ev.main(), 0)
+        return out.getvalue()
+
+    def test_the_report_says_what_it_left_out(self):
+        self.with_newer_experiments()
+        said = self.report("--runs", "1")
+        self.assertIn("1 logs read, 1 games; 2 newer experiment logs left out", said)
+        self.assertIn("normal 1", said)
+        self.assertNotIn("solo_b", said)
+
+    def test_a_named_folder_and_the_switch_read_experiments(self):
+        self.with_newer_experiments()
+        for argv in (["--experiments"], ["--root", str(self.root)]):
+            said = self.report(*argv)
+            self.assertIn("4 logs read", said)
+            self.assertNotIn("left out", said)
+
+    def test_the_mark_is_the_one_the_ledger_reads(self):
+        import civ6_ladder
+
+        log = game(self.root, "solo", [{"kind": "state"}])
+        summary = log.parent / "summary.json"
+        self.assertNotIn("diagnostic", civ6_ladder.with_diagnostic({}, summary))
+        (log.parent / ev.EXPERIMENT_MARK).write_text('{"label": "a trial"}')
+        self.assertIn("diagnostic", civ6_ladder.with_diagnostic({}, summary))
 
     def test_kinds_count_games_and_fields(self):
         logs = [game(self.root, "a", [{"kind": "turn", "n": 1}, {"kind": "turn", "m": 2}])]
@@ -241,6 +288,52 @@ class Reports(unittest.TestCase):
     def test_a_run_with_no_order_database_is_not_guessed(self):
         rows = [standing(5, 1, 3, 4), order("order_failed", 1, verb="MOVE_TO", reason="did_not_move")]
         self.assertEqual(dict(ev.stalled_moves([game(self.root, "a", rows)])), {})
+
+    def step(self, start, end, plots, moves=(), others=()):
+        """Unit 1 told on turn 5 to step from `start` to `end`; `moves` are the host's own."""
+        units = [{"id": 1, "x": start[0], "y": start[1]}, *({"id": 9 + n, "x": x, "y": y} for n, (x, y) in enumerate(others))]
+        rows = [plot_chunk(4, [{"x": x, "y": y, **plot} for (x, y), plot in plots.items()]),
+                {"kind": "state", "turn": 5, "units": units},
+                {"kind": "host_move", "turn": 5, "unit": 77, "from_x": 0, "from_y": 0, "x": 1, "y": 0}]
+        rows += [{"kind": "host_move", "turn": 5, "unit": 1, "from_x": a[0], "from_y": a[1], "x": b[0], "y": b[1]} for a, b in moves]
+        path = game(self.root, f"g{len(list(self.root.iterdir()))}", rows)
+        order_row = {"kind": "unit", "verb": "MOVE_TO", "subject": 1, "x": end[0], "y": end[1]}
+        (path.parent / "decisions.jsonl").write_text(json.dumps({"decision": {"turn": 5, "frame": 0}, "orders": [order_row]}) + "\n")
+        return {key: dict(outcomes) for key, outcomes in ev.steps_by_ground([path]).items()}
+
+    def test_a_step_is_judged_by_where_the_host_moved_the_unit(self):
+        plots = {(3, 2): {"t": "TERRAIN_GRASS"}, (4, 2): {"t": "TERRAIN_PLAINS_HILLS"}}
+        there, beside = ((3, 2), (4, 2)), (3, 3)
+        for moves, outcome in ((([there]), "made"), ([], "stood"), ([((3, 2), beside)], "fell_short"),
+                               ([((3, 2), beside), (beside, (4, 2))], "went_round")):
+            self.assertEqual(self.step((3, 2), (4, 2), plots, moves), {("land", "-"): {outcome: 1}})
+
+    def test_a_shore_is_filed_by_its_land_side_both_ways(self):
+        plots = {(3, 2): {"t": "TERRAIN_COAST"}, (4, 2): {"t": "TERRAIN_GRASS_HILLS", "d": "DISTRICT_HARBOR"}}
+        self.assertEqual(self.step((3, 2), (4, 2), plots), {("shore, hills", "DISTRICT_HARBOR"): {"stood": 1}})
+        self.assertEqual(self.step((4, 2), (3, 2), plots), {("shore, hills", "-"): {"stood": 1}})
+
+    def test_a_marked_cliff_is_read_on_the_edge_the_host_means(self):
+        """`IsWOfCliff` (1) is a plot WEST of the cliff: the cliff is on its east edge."""
+        land, water = {"t": "TERRAIN_GRASS_HILLS", "cf": 1}, {"t": "TERRAIN_COAST"}
+        self.assertEqual(self.step((3, 2), (4, 2), {(3, 2): land, (4, 2): water}), {("shore, marked cliff", "-"): {"stood": 1}})
+        self.assertEqual(self.step((3, 2), (2, 2), {(3, 2): land, (2, 2): water}), {("shore, hills", "-"): {"stood": 1}})
+
+    def test_the_two_sides_of_an_edge_carry_opposite_bits(self):
+        opposite = {1: 8, 2: 16, 4: 32, 8: 1, 16: 2, 32: 4}
+        for start in ((4, 4), (4, 5)):
+            touching = [(x, y) for x in range(2, 7) for y in range(2, 8) if ev._edge(start, (x, y))]
+            self.assertEqual(sorted(ev._edge(start, end) for end in touching), sorted(opposite))
+            for end in touching:
+                self.assertEqual(ev._edge(end, start), opposite[ev._edge(start, end)])
+
+    def test_a_step_onto_our_own_unit_is_filed_apart(self):
+        plots = {(3, 2): {"t": "TERRAIN_GRASS"}, (4, 2): {"t": "TERRAIN_GRASS"}}
+        self.assertEqual(self.step((3, 2), (4, 2), plots, others=[(4, 2)]), {("onto our own unit", "-"): {"stood": 1}})
+
+    def test_a_walk_of_several_plots_is_not_a_step(self):
+        plots = {(3, 2): {"t": "TERRAIN_GRASS"}, (6, 2): {"t": "TERRAIN_GRASS"}}
+        self.assertEqual(self.step((3, 2), (6, 2), plots), {})
 
     def test_a_noop_is_judged_by_the_next_state(self):
         rows = [

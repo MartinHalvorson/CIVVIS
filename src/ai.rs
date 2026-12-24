@@ -8723,6 +8723,9 @@ impl BasicAi {
 mod military_purchase_tests;
 
 #[cfg(test)]
+mod gold_buys_the_right_museum_tests;
+
+#[cfg(test)]
 mod gold_spending_quote_tests;
 
 #[cfg(test)]

@@ -3002,6 +3002,45 @@ tenth of the time saved, some pixels wrong); signed instead of unsigned arrays.
 
 `beta/globe_soft_test.py` holds each pixel to the shader's arithmetic done one float
 at a time, and the squares to what was handed over.
+## Without a graphics processor the pixels are filled with vector instructions (2026-12-24)
+
+Looked up a pixel at a time, the globe still took a quarter of the page's thread
+on a computer with no graphics acceleration: 21 ms of an 89 ms picture at a
+quarter of the speed. And because one more picture cost over a third of a turn,
+`turnTakesTwoPictures` said no there, so the globe moved only as often as a turn
+was drawn.
+
+The same loop is now also written with vector instructions (tools/globe_fill.rs,
+2.7 KB, built into `PLANET_SOFT_FILL` by tools/globe_fill.py). Four pixels are
+placed at once, and a pixel's four channels are blended at once. It reads only
+its own memory, so the painted faces are kept there from the start
+(`planetSoftRoom`), which grows for a large window and moves to a smaller one
+when three quarters of it are empty (138 MB in a window of 2560x1440, and 26 once
+that was made 1366x768 again). The loop in JavaScript stays for a browser without these instructions, or with no
+more memory to give, and the test holds the two to one picture. On the live
+page's own frames at most 102 of 503,736 pixels were apart.
+
+One fill took 1.5 ms instead of 3.3 at 1366x768 and 15.2 instead of 21.9 at
+2560x1440. The front page, lean, `--disable-gpu`, medians of three by turns:
+
+| | pictures a second | 19 in 20 waits under | turns a second |
+| --- | --- | --- | --- |
+| 1366x768, a quarter of the speed | 13.0 to 24.6 | 103 to 51 ms | 11.9 to 8.6 |
+| 1366x768, a tenth | 4.9 to 9.0 | 278 to 163 ms | 3.8 to 3.5 |
+| 1920x1080, a quarter | 7.2 to 9.6 | 171 to 143 ms | 7.4 to 8.8 |
+| 2560x1440, a quarter | 5.0 to 7.1 | 229 to 168 ms | 5.1 to 7.1 |
+
+On the small screen a turn now has two or three pictures, as it has with a
+graphics processor, and that is where its turns a second go. On the larger ones
+a fill is still over a third of a turn, so all of the gain is there in both.
+
+What did not help the loop in JavaScript: working out every eighth pixel and
+stepping between them (3.9 ms against 3.8), and going down the picture in narrow
+strips to keep the painted squares at hand (24.4 against 22.2). By stage, at
+1920x1080: placing the pixels 1.0 ms, their tiles' colours 0.9, the lines 2.7,
+the marks 2.6. At 2560x1440 the six faces are 56 MB, and reading them is most of
+what is left; a face of 1024 instead of 1536 there is untried.
+
 ## Safari copies the whole canvas (2026-12-23)
 
 Every measurement above this one was made in Chrome. The first ones in WebKit (27.2,
@@ -3214,7 +3253,8 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
 - **One picture does** when the last turn took 10 ms or less, and when a moving picture
   costs more than a third of a turn. The second is a page without a graphics processor:
   split, it drew a quarter fewer turns. A new world, a change of view, a finished game,
-  a seat in play and the other pages that watch a world are also drawn whole.
+  a seat in play and the other pages that watch a world are also drawn whole (Three
+  Fronts was too, until 2026-12-24: below).
 - **The refresh after a whole turn was thrown away.** The globe's clock restarted when
   the turn's painting ended, so the next refresh always came too soon for it. It starts
   at the picture's start now, as `animTick` reads it. This is most of the gain at full speed.
@@ -3255,6 +3295,23 @@ Only the third is acknowledged. `TURN_FITS_TWO_MS` holds the limit.
   clock that counts seconds differed.
 - **A press is answered as soon as before**: 42 presses a page, 72 ms in the middle for
   both, 74 and 78 (± 3) on average.
+
+### Three Fronts as well (2026-12-24)
+
+Three Fronts drew each turn whole, because it added its own panel when `render` came
+back. At a tenth of full speed the globe then moved only as often as a turn was drawn.
+Its panel is part of `finishTurnPicture` now, so its turns are drawn in two or three
+pictures too, and the panel is in the last, the one that is acknowledged.
+
+| Three Fronts, lean, 1366×768, medians of 3 by turns | map moves, a second | 19 in 20 waits under | turns a second |
+|---|---|---|---|
+| a tenth of full speed | 5.7 → 19.4 | 253 → 101 ms | 5.7 → 6.4 |
+| quarter speed | 30.8 → 49.5 | 88 → 45 ms | 12.1 → 14.3 |
+| half speed | 57.5 → 58.6 | 38 → 32 ms | 11.0 → 11.2 |
+
+- **The panel tells the same news.** It says what changed since the last frame, so a turn
+  it did not read would be lost. One world was played to turn 140 both ways at quarter
+  speed: the same 60 lines, and at none of the 138 acknowledged turns was the panel behind.
 
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
 
@@ -3627,6 +3684,40 @@ too little left to win for a save that could come too late.
 
 `beta/order_answer_test.py` holds the page's half to the engine's.
 
+## A page held on to every turn's list of tiles (2026-12-24)
+
+A turn's list of tiles is made from the one before it and the tiles that
+changed, and keeps a link to that one, so that a part of the page can ask what
+changed since it last drew (`tilesBefore`). Each list held the one before it in
+turn, so all of them, and every tile they had replaced, stayed in memory until
+the game was over: 158 lists on turn 155 of the front page's game. A list now
+lets go of all but the two before it (`adoptTiles`, app.js). Only the one before
+is ever asked for.
+
+| Front page, lean, 1366x768, memory in use after a collection | before | after |
+| --- | --- | --- |
+| turn 41 | 19.4 MB | 18.9 MB |
+| turn 155 | 28.4 MB | 22.4 MB |
+
+A world of Doctor Strange's also described its whole deck (the seats, what can
+be read of them, the notes) each time its hidden bar was drawn, some 39 times a
+turn, and sent it to nobody: only a locked half of a split sends it. It is made
+where it is sent. At a quarter of the speed the hidden bars took 6.6 ms a turn
+and take 3.2.
+
+**Tried and dropped: sending the debugger only the tiles that changed.** Every
+step of the debugger and every turn of each world of Doctor Strange is answered
+with the whole map, where the front page and a played order get a patch. With
+patches there too, a turn of Doctor Strange sent 473 KB instead of 1,207, and
+every state was the same over 297 operations on three worlds. It was not faster:
+240 ms of the page's thread a turn against 245 at a quarter of the speed, 343 ms
+of processor time against 349 over the page and its engines (means of three runs
+each; a fourth pair, on a busier computer, went the other way), and a click in
+the debugger took as long as before (step 248 ms against 250 on turn 125). It
+took changes to ten Rust files. The engine's own answer to a step back or forward
+did fall in Doctor Strange's world, from about 7 ms to 4, which is what a later
+attempt could build on; the code is commit `feffc5de` on pull request #9291.
+
 ## A silent sound device ran for the whole visit (2026-12-24)
 
 A page opened its sound device at the first sound and never closed it. An open
@@ -3699,6 +3790,39 @@ unit is ever selected and none of this happens. Set `civvis-debugger-view-v1` to
 
 `beta/one_picture_test.py` plays the hand-over on the page's own functions.
 
+## The worlds' table was written nine times a turn (2026-12-24)
+
+Doctor Strange shows a turn on every map in one frame, but its table was written
+each time a world said something, once a frame. Eleven worlds say their next turn
+at eleven moments, so the table was written nine times for a turn, 7-8 ms each at
+quarter speed: 158 ms of every second, most of it to put a few more rows a turn
+ahead of the count.
+
+It is written once a turn now, when the maps have changed to it and every world
+has said its numbers for it (`strangeTurnWhole`). The last world shows the turn
+first and says its numbers in the message after, so writing with the change left
+that world's row a turn behind; and waiting for the next frame cost a third of the
+gain, so it is written as soon as the last numbers are in. What else is said comes
+with the next turn or half a second later (`STRANGE_REPORT_MS`); pausing,
+following, deleting and a game that ends are written at once, as before. A row is
+also of the turn on show (`strangeNumbers`): worlds not on the screen are moved on
+early, and six or seven of eleven rows were a turn ahead all the time.
+
+Turns a second over the same turns of the same game, by turns:
+
+| | before | an unchanged twin | after |
+|---|---|---|---|
+| quarter speed | 3.6, 3.7, 3.3, 3.3, 3.3 | 3.0, 3.4, 3.3, 3.7, 3.2 | 4.0, 4.0, 4.2, 4.3, 4.2 |
+| pictures a second there, mean | 29.1 | 28.2 | 33.1 |
+| full speed, mean of 8 | 12.0 | | 13.7 |
+
+**A world deleted while time runs could stop time for good.** Found here by
+deleting worlds at random moments, and older than this change. The worlds are told
+to show a turn a few a frame, and one deleted between two frames threw, so the
+worlds after it were never told; and when the deleted world was the one the rest
+were waiting for, nothing took the next step. On 44 pages with some 350 deletions
+the old page threw on 18 and stood still on 3, the new one on none.
+
 ## Units on the road held up the turn that opened (2026-12-23)
 
 A unit sent further than it can walk today is under a standing order, and at the top of
@@ -3740,6 +3864,30 @@ one after another.
 `beta/travel_test.py` plays the page's half against a stand-in for the engine;
 `travellers_walk_as_they_did_a_step_at_a_time` (src/routes/tests.rs) holds the engine's half
 to the walk the page used to ask for.
+
+## The panels blurred black for every picture (2026-12-24)
+
+The standings, the tracker and the map controls had a `backdrop-filter` on every page that is
+not lean. The browser draws such a blur again for each picture of the map, paused or not. The
+map is fitted into the room the panels leave, so on the exhibition the two large ones blurred
+the black round it; the controls blurred terrain under a ground 91% opaque.
+
+They have no blur now, on any page. Their ground is 97% opaque instead of 91-93%, so nothing
+shows through sharp where a viewer has dragged one over the map. Old and new pictures of one
+page differ by at most 5 levels of 255 in the two panels, and by at most 14 in the controls
+with terrain close under them.
+
+The graphics process, 1366 x 768, `?fx=full`, medians of six to eight by turns:
+
+| | before | after |
+|---|---|---|
+| front page paused, the globe turning | 219 ms/s | 154 ms/s |
+| Doctor Strange paused | 47 ms/s | 26 ms/s |
+| front page running, turns 20 to 90 | 19.6 ms a turn | 16.1 ms a turn |
+
+The build tag keeps its blur: it is small, 74% opaque, and leaving it out saved nothing that
+could be measured. Boxes that come and go keep theirs. `beta/lean_page_test.py` holds the
+three to no blur and a dense ground.
 
 ## A new window size was painted four times (2026-12-24)
 
@@ -3821,6 +3969,69 @@ does not pay. On a slow computer more happens between two drawings of a world,
 less than half of them could be patched at all, and the boxes were 18% of the
 picture but the ink of 80% of the tiles reached into one. A drawing took 17 ms
 as before, and Doctor Strange drew 23.5 pictures a second against 23.2.
+
+## The unknown was looked up by a key in words (2026-12-24)
+
+Under the veil a flat map lays blank chart over the whole frame and known ground over
+that, so every drawing asks of every hex in and round the frame whether it is known
+(`hiddenMapViewport`: some 2,000 hexes at the opening zoom, 4,400 zoomed out), and then of
+all six sides of every known tile, twice, where the edge of the known world runs. Each
+question made two positions and a key such as `"12,7"`, and looked the key up. It is asked
+again at every step of a drag, in single player, in the debugger and in each world of Doctor
+Strange.
+
+`hiddenMapCellAt` and `veilDrawsGroundAt` now read the known tiles by row and column, from
+the list `nbrTile` already keeps (`tileCells`, `knowsCell`); round the world a row or a
+column is numbered by `mapRow` and `mapColumn`. A world with a tile off its own rectangle is
+asked by key as before.
+
+One drawing of the map with the camera moved, at a quarter of this Mac's speed, 1366 x 768,
+the median of 24, the same world in both:
+
+| single player, turn 1 | before | after |
+|---|---|---|
+| as it opens | 4.3 ms | 3.0 ms |
+| zoomed out to 45% | 6.2 ms | 3.8 ms |
+| zoomed out to 25% | 8.7 ms | 5.0 ms |
+
+The pictures are the same to the last bit at every zoom. In Doctor Strange the question was
+14 ms of the 128 that drawing the worlds' maps cost a turn at that speed, and is 3 of 101. `TheTileOverAnEdge` in `beta/frame_budget_test.py` puts more than 100,000
+hexes to the old wording and the new in every kind of world, and holds the veil to no key at
+all.
+
+## The standings and the tracker were painted on extra sheets (2026-12-24)
+
+A resting page asked the browser's graphics process for 28 sheets and 7 flushes in two
+seconds; every turn added about 170 and 180. They came from decoration in the two panels
+whose numbers change each turn. Text under an `opacity`, a blurred inner shadow, and a
+rounded cut inside a rounded cut cannot be painted in place: each is drawn off the screen
+and laid over the panel, again for each change beside it, on the lean page too.
+
+- The meters' inner shadow is gone. It was black on `#030405`, which nobody could see.
+- The opening estimate, a flat trend and the city mark are dimmed in their colour, and so is
+  their shadow, instead of with `opacity`.
+- `#victoryhud` and its tracker section no longer cut what they hold. The rail inside does,
+  and nothing in them reaches their round corners.
+- A name cell is square until the pointer or the focus is on it: it has no ground to round.
+
+The same change of numbers with the game paused, 1366 x 768, lean page: the tracker's 27
+numbers took 53 flushes and take 13 (2.6 ms of the graphics process, now 0.6), the standings'
+98 took 29 and take 13 (2.3 ms, now 1.2). Turns 20 to 100 of one game, the same in each, the
+median of six:
+
+| graphics process, a turn | before | after |
+|---|---|---|
+| lean page | 13.7 ms | 10.8 ms |
+| full page | 28.6 ms | 24.1 ms |
+
+The page's own thread is as busy as before. Old and new pictures of one paused page, at six
+window sizes in Chrome and three in WebKit, differ by at most 11 levels of 255, in the
+dimmed figures; a phone's do not differ at all. `PanelsArePaintedInOnePass` in
+`beta/frame_budget_test.py` holds the four rules.
+
+Looked for and left: Doctor Strange's faint rows are under an `opacity` as well (88 flushes a
+change, 31 without), but five rounds did not show it in the time a turn takes. The turn
+gauge and the standings' rows keep their rounded cut, which their colours do reach.
 
 ## The minimap cost more than the map (2026-12-23)
 

@@ -531,9 +531,9 @@ notice later. Run this from the task worktree:
 python3 tools/civvis_collab.py ship
 ```
 
-`ship` is the completion boundary. It merges the latest `main` once (with a
-`cargo check` of the merged result), pushes the finished commit, marks the PR
-ready, arms squash auto-merge, and waits for `cargo-test` and
+`ship` is the completion boundary. It merges the latest `main` once (it
+compiles nothing here: `rust-warnings` says within minutes whether the merged
+result builds), pushes the finished commit, marks the PR ready, arms squash auto-merge, and waits for `cargo-test` and
 `collaboration-policy`. While the gate runs it deliberately **leaves the head
 alone**. `main` advancing in the meantime is the normal state of this trunk,
 not something to chase: protection runs with `strict: false`, so a green run
@@ -553,18 +553,18 @@ invents a summary, checks validation boxes, resolves conflicts, or accepts a
 failed gate.
 
 Before any of that, `ship` asks of the PR what `collaboration-policy` will ask
-of it once it is ready, with the same function, and refuses in a second what
+of it once it is ready, with the same function, and refuses in a few seconds what
 the check would refuse a minute and a half later: an unticked box or an
 unwritten summary, a changed path that `Claimed paths:` does not cover, an
 ownership field left unfilled or not the branch's, and a title or description
 that names a person, a personal computer, a mailbox, a home directory or the
 repository's address (write `#123`, a run's number, or a `civvis.ai/github/…`
-link). It asks `main`'s copy of the overwrite guard too, which answers in a
+link), and lines that another open PR rewrites too (agree on it in the older
+PR, then name it under `Coordinated with:`). It asks `main`'s copy of the overwrite guard too, which answers in a
 tenth of a second: a branch that deletes 25 lines another PR merged in the last
 week is refused until the body says `Supersedes: #N`. Fix the body with
-`gh pr edit` and run `ship` again. What only the checks can know is left to
-them: the overlap with other open PRs, and who GitHub would credit for the
-commits.
+`gh pr edit` and run `ship` again. Who GitHub would credit for the commits is
+left to the check.
 
 **Never fetch with `--depth` in a clone you work in.** One
 `git fetch --depth=1 origin <commit>` of a commit that is already on `main`
@@ -573,7 +573,9 @@ shares it and without a word: `git log`, `blame` and `merge-base` stop there,
 and every older line reads as that commit's. The gate's workflows fetch source
 revisions that way in a clone made for one run; copy the command without the
 `--depth`. `start` and `ship` mend a clone it has happened to when the history
-is still on disk (`mend_cut_history`), and say so.
+is still on disk (`mend_cut_history`), and say so. They look at the commits
+alone first, a fifth of a second, and read every file of the history only in a
+clone whose `main` is cut.
 
 The same rule binds every agent and person: **while a PR's checks are in
 flight, do not push to it, merge `main` into it, or edit its body.** Each of
@@ -695,7 +697,9 @@ The Rust gate is several jobs of `tests.yml` that compile side by side, and
 and `rust-unit-tests-second` run the library's unit tests, half each (below);
 `rust-target-tests` runs the binaries' own
 tests, the integration tests, the doc-tests and the developer tools' tests,
-all from one build with the `developer-tools` feature on; `rust-warnings`
+all from one build with the `developer-tools` feature on and without
+optimisation (`CARGO_PROFILE_CI_OPT_LEVEL: "0"`: 123 s against 318 on one
+runner, though the tests themselves take 32 s and not 5); `rust-warnings`
 compiles every target without that feature and holds the crate at zero
 compiler warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
@@ -758,6 +762,13 @@ on every change and answers in about a minute. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS`, `ADVISORY_CHECKS` or
 `HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py` says which it is.
+
+On a pull request without Rust, `cargo-test` runs the site's tests itself and
+`published-build` ends as soon as it knows that. (`cargo-test` had nothing to
+do there but wait for it: a mean 310 s of a second runner on each of 49 such
+pull requests on 2026-12-24.) Both jobs run them through
+`.github/actions/site-checks`, and what follows holds wherever they ran; a
+failure is read in `cargo-test`'s log then.
 
 `published-build`, the site's own check (a compile of the browser engine
 and every test in `beta/`), holds a pull request in its own way. That last
@@ -826,10 +837,16 @@ steps in a second, and `tools/test_shared_sort_lint.py` holds the tree to it,
 so `collaboration-policy` and `python3 tools/run_tool_tests.py` say so first.
 
 `paired-cost` is built the same way. `paired-cost-baseline` compiles the
-baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
+baseline while `paired-cost` compiles the candidate (each as one crate with
+only the two commands that are played, `tools/speed_program.py`), and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
 `paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
 and not again when the pull request is marked ready: a head is measured once.
+So is a change: a push that leaves the pull request's engine change as it was
+(a merge of `main`, a mended test, a document) stands on the reading that
+passed, and one that cannot reach the `civvis` program (tests, `src/bin/`) is
+not measured. `tools/engine_change.py` decides both, and says how to have a
+change measured again.
 
 Both gates compare a pull request with the `main` it is merged with: the
 first parent of the merge commit GitHub checks out, which
@@ -910,7 +927,10 @@ and compiler or clippy warnings whose spans land in a changed file fail the
 job. This is intentional incremental enforcement. The repository's older lint
 debt is still measurable with cargo clippy --all-targets --all-features
 --locked -- -D warnings, but it does not make unrelated work unmergeable;
-every new Rust change must leave its own files clean.
+every new Rust change must leave its own files clean. The first half is asked
+on your machine too, in a second or two: the pre-push hook notes a line whose
+layout the job will refuse, and lets the push go on, and `ship` refuses it.
+Both give the `rustfmt` command that puts it right.
 
 2026-08-27 (#2659): the tree is rustfmt-clean. `cargo fmt --check` and
 per-file `rustfmt --check --edition 2021` are both silent over src, tests and

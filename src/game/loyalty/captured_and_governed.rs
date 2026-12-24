@@ -1,0 +1,109 @@
+//! What a civilization's own trait does for the cities it governs and takes:
+//! rows of the shipped database about Loyalty, conquest and Governors that
+//! belong to one civilization.
+//!
+//! - **Toqui** (Mapuche), `TOQUI_DOMESTIC_LOYALTY` and `TOQUI_FOREIGN_LOYALTY`,
+//!   4 each, `OncePerCity`: "All cities within 9 tiles of a city with your
+//!   Governor gain +4 Loyalty per turn towards your civilization." The city
+//!   with the Governor is one of them, and it starts when the Governor is
+//!   assigned, not when they are established.
+//! - **Great Turkish Bombard** (Ottomans), `TRAIT_CAPTURED_LOYALTY` 4: a city
+//!   they did not found gains 4 Loyalty a turn.
+//!   `TRAIT_CAPTURED_NO_POPULATION_LOSS` 100: a conquered city keeps its
+//!   people.
+//! - **Suleiman**, `SULEIMAN_GOVERNOR_POINTS` 1: a Governor title with
+//!   Gunpowder. Not for the Suleiman of the second persona.
+//!
+//! `docs/FIDELITY.md`, "Governed and captured cities", has what the logged
+//! games showed.
+
+use super::*;
+
+/// Tiles from the Governor's city that Toqui reaches.
+const TOQUI_RANGE: i32 = 9;
+const TOQUI_LOYALTY: f64 = 4.0;
+const OTTOMAN_CAPTURED_LOYALTY: f64 = 4.0;
+
+/// The cities with a Mapuche player's Governor, and what being near one of them is
+/// worth to the city asked about: more for its own, less for another's.
+pub(super) struct ToquiReach {
+    governed: Vec<Pos>,
+    loyalty: f64,
+}
+
+impl Game {
+    /// Every Mapuche player's reach, as it bears on the cities of `pid`. Empty
+    /// in a game without them, for one comparison a player.
+    pub(super) fn toqui_reaches(&self, pid: usize) -> Vec<ToquiReach> {
+        let mut reaches = Vec::new();
+        for (owner, player) in self.players.iter().enumerate() {
+            if player.governor_roster.is_empty() || !self.owns_civ_unique(owner, "Mapuche") {
+                continue;
+            }
+            // A Governor posted to a city-state reaches from there too.
+            let governed: Vec<Pos> = player
+                .governor_roster
+                .values()
+                .filter(|state| self.turn >= state.disabled_until)
+                .filter_map(|state| Some(self.cities.get(&state.city?)?.pos))
+                .collect();
+            let loyalty = if owner == pid {
+                TOQUI_LOYALTY
+            } else {
+                -TOQUI_LOYALTY
+            };
+            reaches.push(ToquiReach { governed, loyalty });
+        }
+        reaches
+    }
+
+    /// Toqui's Loyalty for a city of `at`, one there or one planned.
+    pub(super) fn toqui_loyalty(&self, reaches: &[ToquiReach], at: Pos) -> f64 {
+        reaches
+            .iter()
+            .filter(|reach| {
+                reach
+                    .governed
+                    .iter()
+                    .any(|&city| self.wdist_capped(city, at, TOQUI_RANGE) <= TOQUI_RANGE)
+            })
+            .map(|reach| reach.loyalty)
+            .sum()
+    }
+
+    /// `TRAIT_CAPTURED_LOYALTY`.
+    pub(super) fn captured_city_loyalty(&self, pid: usize, city: &City) -> f64 {
+        if city.original_owner != pid && self.owns_civ_unique(pid, "Ottomans") {
+            OTTOMAN_CAPTURED_LOYALTY
+        } else {
+            0.0
+        }
+    }
+
+    /// The Citizens left in a city of `pop` that `conqueror` has just taken.
+    /// Gathering Storm removes approximately one quarter of the population,
+    /// retaining the ceiling of 75%, unless the Ottomans took it.
+    pub(in crate::game) fn population_after_conquest(&self, conqueror: usize, pop: i32) -> i32 {
+        if self.owns_civ_unique(conqueror, "Ottomans") {
+            pop.max(1)
+        } else {
+            ((pop * 3 + 3) / 4).max(1)
+        }
+    }
+
+    /// `SULEIMAN_GOVERNOR_POINTS`: the titles `technology` brings for the
+    /// leader's own trait.
+    pub(in crate::game) fn leader_governor_titles(&self, pid: usize, technology: &str) -> i64 {
+        i64::from(
+            technology == "gunpowder"
+                && self.owns_civ_unique(pid, "Ottomans")
+                && self
+                    .observed_leader_types
+                    .get(&pid)
+                    .is_none_or(|leader| leader == "LEADER_SULEIMAN"),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;

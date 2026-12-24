@@ -7526,6 +7526,9 @@ pub struct AdvancedAi {
     /// everywhere but a calibrated rival chair, which no gene and no measured
     /// seat sets. See `advanced/rival_prophet_race.rs`.
     rival_races_for_the_prophet: bool,
+    /// Where in the live field's spread this chair's Prophet race falls, 0 to
+    /// 1: 0 races from the first turn. Read only with the flag above.
+    rival_race_draw: f64,
     /// `prophet-race-takes-divine-spark`: while the seat runs the Prophet
     /// race, the pantheon pick ranks Divine Spark right behind Religious
     /// Settlements (`BasicAi::pantheon_for_the_prophet_race`). See
@@ -15732,6 +15735,15 @@ impl AdvancedAi {
                 if purchased_units >= unit_purchase_limit && matches!(&item, Item::Unit { .. }) {
                     continue;
                 }
+                if let Item::Building { building } = &item {
+                    let dig_wanted = self.dig_museum_bonus(g, pid, *building) > 0.0;
+                    if self
+                        .base
+                        .buys_the_wrong_museum(g, pid, city, *building, dig_wanted)
+                    {
+                        continue;
+                    }
+                }
                 purchase_options.push((action, city, item));
             }
             let score_context = PurchaseScoreContext {
@@ -19505,7 +19517,7 @@ impl AdvancedAi {
             return 0.0;
         }
         let active_turns = (remaining_turns - starts_after).max(0.0);
-        influence_per_turn * active_turns / government.influence_threshold
+        influence_per_turn * active_turns / g.influence_threshold(government)
             * government.envoys_per_threshold as f64
     }
 

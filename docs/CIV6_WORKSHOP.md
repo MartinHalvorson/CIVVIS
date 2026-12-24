@@ -11,7 +11,10 @@ need. The desktop Hot Seat controller is separate.
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
 installs entirely through Steam. Gathering Storm single-player on macOS
 has been tested in the game. Local Hot Seat is experimental. Internet,
-LAN and Play by Cloud games are outside this beta.
+LAN and Play by Cloud games are outside this beta: opponents there keep the
+original AI. Civ VI still counts the mod as part of a game you host and asks
+everyone who joins to download it, so turn it off under **Additional Content →
+Mods** before hosting one, and on again before you continue a CIVVIS save.
 
 1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
 2. Launch Civ VI and open **Single Player → Create Game**.
@@ -26,10 +29,11 @@ with five computer opponents and all victories enabled. If a leader
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead. Play Now also uses the default mix.
 
-Version 7 adjusts early production to game speed. After Rocketry,
-rivals can switch to the space race and use several cities to support
-launches. A rival one point from a diplomatic victory can pursue the
-winning technology or civic. Existing saves keep their assigned openings.
+Version 8 gives rivals new ways to handle a shortage of gold or
+production. They can also protect their religion and contest a
+diplomatic victory. Existing games keep their opening strategies.
+Version 8 also fixes a Hot Seat issue that left CIVVIS opponents
+without strategies even when **Choose AI** was set to the default.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -99,10 +103,31 @@ benchmarks.
 
 Alongside native AI priorities, CIVVIS can issue specific orders for its
 computer opponents. It can put a Library or University ahead of other
-construction, choose an available district site, or use a faster city for
-a space project. During a free policy change it can choose an unlocked
-card based on a rival’s districts, buildings and population. Cities pay
-the usual costs. Civ VI handles unit movement, combat and votes.
+construction, choose an available district site or use a faster city for
+a space project. A founder can pursue Theology and build a Temple so it
+can buy Apostles. Civ VI handles unit movement and combat.
+
+A rival can choose an unlocked government when the switch would cause
+no anarchy. While a switch is pending it leaves policy cards alone.
+A free policy change needs a complete set of legal cards. The rival can
+weigh its districts, buildings, population and city-state bonuses. With
+paid units and at most eight turns of gold left at the current deficit,
+it can take Conscription or Levée en Masse. It can give up Limes for
+the discount when it sees no siege or wall construction.
+
+After 60 turns at Standard speed, a rival with less than eight turns of
+gold left can favor gold in cities of four or more citizens. It keeps
+saving until it has a positive income and at least 150 gold. From turn
+90 it can favor production in cities with at least five citizens and
+less than 20 production per turn. That preference ends at 25 production
+or when gold takes priority. The start turns scale with game speed.
+Both settings move citizens between jobs. Cities pay the usual costs.
+
+In Gathering Storm, the mod changes how computer opponents weigh the
+World Congress votes on Diplomatic Victory and World Religion. For
+example, they can favor taking victory points away. Civ VI casts the
+votes. The change applies only to all-CIVVIS lineups. **CIVVIS + Firaxis**
+and **Firaxis (original AI)** keep the usual voting preferences.
 
 When a civilization approaches victory, a rival can develop a negative
 opinion of its leader. Look for the fear of a winning civilization in
@@ -213,16 +238,21 @@ unique test IDs for Civ VI's hash function. This proves the database
 relations. Verify in-game execution separately.
 
 `verify OUT --play` needs the game installed and `pip install lupa`. In about
-25 seconds it plays OUT through some 850 whole games outside Civ VI. It covers
+25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers
 every civilization in the three rulesets, with and without the civilization
 packs, and each of the eight game modes alone and together. Half of the games
 are saved and loaded again on the way. A script error, a name a ruleset lacks,
 an order its rules refuse or a rival that forgets its opening stops the release.
-The pace is invented, so it says nothing about strength.
+So does a CIVVIS rival without a strategy, or an order, a strategy or a note for a
+rival that belongs to the original AI: in an online game, in a game set to Firaxis
+and in every second slot of a mixed one. In every other game a city needs as long as
+its work costs. There, two rules that disagree show as a city sent back to what it was
+just taken off. The pace is invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
 published build's `content` folder to save each of those games with that build
-and continue it with OUT.
+and continue it with OUT. Step 3 below names the revision that builds it: check that
+out in a worktree of its own and run `workshop.py build BUILD` there.
 
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.
@@ -231,9 +261,14 @@ and continue it with OUT.
    new match with the default mix, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. For version 7 (build
+   from the revision that built the item. For version 8 (build
+   `a9829bfa8524`), use
+   [`2d7b4f6e7a`](https://civvis.ai/github/commit/2d7b4f6e7a5f7f3b0de6631a5ec9113d25b16bad),
+   the merge of [the Hot Seat fix](https://civvis.ai/github/pull/9244).
+   Build `1a364a4ff708` of the version 8 pull request was never published.
+   For version 7 (build
    `4c0ddfffedc8`), use the merged revision of
-   [the release change](https://civvis.ai/github/pull/9005).
+   [the version 7 release](https://civvis.ai/github/pull/9005).
    For version 6 (build
    `bec9c8c8c981`), use a clean checkout of
    [`1ac99b3108`](https://civvis.ai/github/commit/1ac99b3108b812ec62ae6480129219b54457289c).
@@ -370,6 +405,8 @@ each pair of games. Each side had 15 starts, three in each slot.
 CIVVIS opponents won all six games. Only one of the five science winners
 opened with science. These games tested three of the five openings.
 The maps differed from the version 6 tests, and no human played.
+The Steam description (`rivals/Workshop.txt`) quotes this series. Change it
+there when a newer build has finished one of its own.
 
 ### Single Player check for version 6
 

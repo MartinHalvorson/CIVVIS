@@ -445,7 +445,7 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         "for (const [id, value] of [[\"np\", String(players)], [\"mapshape\", shape], [\"maptype\", map]]) {",
         "select.dispatchEvent(new Event(\"change\", {bubbles: true}));",
         // A shape only a set world is built on does not outlive it.
-        "if (!shape && [\"tetrahedron\", \"mobius\"].includes(document.getElementById(\"mapshape\")?.value)) shape = \"planet\";",
+        "if (!shape && [\"tetrahedron\", \"mobius\", \"portals\"].includes(document.getElementById(\"mapshape\")?.value)) shape = \"planet\";",
         "button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);",
         "...document.querySelectorAll(\"#preset-games button\"),",
     ] {
@@ -4884,6 +4884,42 @@ fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
     assert_eq!((flat.width, flat.height), (size.width, size.height));
 }
 
+/// Portals is a world shape: the lobby lists it there and not under Map, it is
+/// cut for the size asked for, and it lays out whichever map is chosen.
+#[test]
+fn a_portals_request_keeps_the_map_and_the_size_it_was_asked_with() {
+    let menu = |id: &str| {
+        EMBEDDED_INDEX
+            .split(&format!("<select id=\"{id}\""))
+            .nth(1)
+            .and_then(|rest| rest.split("</select>").next())
+            .unwrap()
+    };
+    assert!(menu("mapshape").contains("<option value=\"portals\">Portals</option>"));
+    assert!(!menu("maptype").contains("portals"));
+
+    let size = MapSize::for_players(6);
+    let ask = |map: &str, shape: &str| {
+        new_game_params(
+            &current(),
+            &json!({"num_players": 6, "map_script": map, "map_topology": shape}),
+        )
+    };
+    let islands = ask("islands", "portals");
+    assert_eq!(islands.map_script, MapScript::Islands);
+    assert_eq!(islands.map_topology, MapTopology::Portals);
+    assert_eq!((islands.width, islands.height), (size.width, size.height));
+    // The old map type of that name, as the page of the day asked for it.
+    let old = ask("portals", "flat");
+    assert_eq!(old.map_script, MapScript::Lakes);
+    assert_eq!(old.map_topology, MapTopology::Portals);
+    // Homelands are places on one Earth.
+    assert_eq!(
+        ask("true_start_earth", "portals").map_topology,
+        MapTopology::Planet
+    );
+}
+
 #[test]
 fn a_tactics_globe_request_without_dimensions_gets_the_smallest_of_its_ladder() {
     let planet = new_game_params(
@@ -7107,7 +7143,9 @@ fn browser_orders_controls_interface_setup_and_logs() {
         "if ([...select.options].some(option => option.value === chosen)) select.value = chosen;"
     ));
     assert!(EMBEDDED_INDEX.contains("st.map.shape || \"planet\""));
-    assert!(EMBEDDED_INDEX.contains("shape.disabled = false"));
+    // One shape is withheld from one map: homelands are not cut into zones.
+    assert!(!EMBEDDED_INDEX.contains("shape.disabled = true"));
+    assert!(EMBEDDED_INDEX.contains("portals.disabled = type.value === \"true_start_earth\";"));
     assert!(!EMBEDDED_INDEX.contains("if (earth) shape.value = \"planet\""));
     assert!(EMBEDDED_INDEX.contains("id=\"gamespeed\""));
     for victory in [
@@ -7162,7 +7200,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX.contains(
         "sessionStorage.setItem(\"civvis-restart-paused-v1\", handoff.paused ? \"1\" : \"0\")"
     ));
-    assert!(EMBEDDED_INDEX.contains("<html>"));
+    assert!(EMBEDDED_INDEX.contains("<html lang=\"en\">"));
     assert!(!EMBEDDED_INDEX.contains("<html class=\"world-loading\">"));
     assert!(EMBEDDED_INDEX.contains("<body aria-busy=\"false\">"));
     assert!(!EMBEDDED_INDEX.contains("Joining the world"));
@@ -13569,6 +13607,52 @@ fn closest_victory_reaches_every_major_for_the_spectator_and_only_your_seat_in_p
             );
         }
     }
+}
+
+/// A road read as finishing after the turn limit is held to the limit, where
+/// the top score's own clock already stands: the two are level, and the
+/// limit's verdict is the one the standings lead with.
+#[test]
+fn the_top_scores_closest_victory_at_the_limit_is_score_ahead_of_a_road_held_there() {
+    let mut params = current();
+    params.spectate = true;
+    params.max_turns = 40;
+    let mut session = Session::new(params);
+    while session.game.turn < 10 && !session.game.is_finished() {
+        session.step();
+    }
+    // The whole tree in hand puts a clock on the space race, the launches
+    // still to build with a ten-turn economy, and the score of every
+    // technology at the top of the table.
+    let tree: Vec<_> = session
+        .game
+        .rules
+        .techs
+        .iter()
+        .map(|(tech, _)| *tech)
+        .collect();
+    for tech in tree {
+        session.game.players[0].techs.insert(tech);
+    }
+    let left = i64::from(40 - session.game.turn);
+    let read: Vec<_> = crate::ai::AdvancedAi::victory_forecasts(&session.game, 0)
+        .into_iter()
+        .filter(|forecast| forecast.target.as_str() == "science")
+        .filter_map(|forecast| forecast.finish_turn)
+        .collect();
+    assert!(
+        read.iter().all(|turn| *turn > 40.0) && !read.is_empty(),
+        "the space race is read past the limit: {read:?}"
+    );
+    let eta = session.state()["players"][0]["victory_eta"].clone();
+    assert_eq!(eta[0], json!(["score", left]), "{eta}");
+    assert!(
+        eta.as_array()
+            .unwrap()
+            .iter()
+            .any(|pair| *pair == json!(["science", left])),
+        "{eta}"
+    );
 }
 
 /// Turns to victory for a civilization that has won are 0, on the road it

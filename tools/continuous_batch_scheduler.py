@@ -85,6 +85,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+import self_play_hold
+from civ6_env import pid_alive as process_is_alive
 from continuous_screen_status import IncrementalSummary, LedgerError, summarize, validate_analysis
 
 
@@ -350,8 +352,6 @@ DEFAULT_BESIDE_LINGER_SECONDS = 300.0
 #: (or `--reserved-cpu-ceiling`) and lifts its base load ceiling so the reserved
 #: benchmark hour captures full tournament throughput, then drops cleanly back
 #: to the normal background ceiling as soon as the hold expires or clears.
-RESERVED_HOLD_SCHEMA = "civvis_self_play_reserved/v1"
-RESERVED_HOLD_FILE_ENV = "CIVVIS_SELF_PLAY_RESERVED_FILE"
 DEFAULT_RESERVED_CPU_CEILING_PERCENT = 95.0
 RESERVED_CIV6_PROCESSES = ("Civ6_Exe_Child", "Civ6_Exe")
 # macOS darwin-background: where `taskpolicy -b` (and a host guard that parks
@@ -692,68 +692,6 @@ def scripts_running(lines: Iterable[str], scripts: Iterable[str]) -> set[str]:
     for line in lines:
         found |= wanted.intersection(line.split())
     return found
-
-
-def reserved_hold_path(override: str | Path | None = None) -> Path:
-    """Path to the atomic reserved self-play hour hold file."""
-    if override is not None and str(override).strip():
-        return Path(override).expanduser()
-    configured = os.environ.get(RESERVED_HOLD_FILE_ENV, "").strip()
-    if configured:
-        return Path(configured).expanduser()
-    return Path.home() / ".civvis-self-play-reserved.json"
-
-
-def _pid_is_alive(pid: int) -> bool:
-    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
-
-
-def active_reserved_self_play_hold(
-    path: Path | None = None,
-    *,
-    now: float | None = None,
-    alive=_pid_is_alive,
-) -> dict[str, Any] | None:
-    """Return the active reserved-hour hold iff its schema, TTL, and PID are valid.
-
-    Fails open (returns `None`) when absent, unreadable, malformed, expired, or
-    owned by a dead PID so a crashed benchmark run can never keep an elevated
-    ceiling latched.
-    """
-    target = reserved_hold_path(path)
-    if not target.exists():
-        return None
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    schema = data.get("schema")
-    if schema is not None and schema != RESERVED_HOLD_SCHEMA:
-        return None
-    pid = data.get("pid")
-    expires = data.get("expires_epoch")
-    if (isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
-            or isinstance(expires, bool) or not isinstance(expires, (int, float))
-            or not math.isfinite(expires)):
-        return None
-    moment = time.time() if now is None else now
-    if moment >= float(expires):
-        return None
-    if not alive(int(pid)):
-        return None
-    return data
 
 
 def lift_from_background(pid: int) -> None:
@@ -1141,7 +1079,7 @@ class CpuGovernor:
             return self.reserved_hold_probe()
         if self.reserved_hold_file is None:
             return None
-        return active_reserved_self_play_hold(self.reserved_hold_file)
+        return self_play_hold.active_hold(self.reserved_hold_file)
 
     def _probe(self, group: int) -> tuple[tuple[int, ...] | None, float | None,
                                           list[ProcessRow], str | None]:
@@ -2619,16 +2557,6 @@ def active_reservation(batch: dict[str, Any]) -> dict[str, Any] | None:
     return active[0] if active else None
 
 
-def process_is_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
 def boot_time_from_proc_stat(text: str) -> dt.datetime | None:
     """Linux ``/proc/stat``: the ``btime <epoch seconds>`` line."""
     match = re.search(r"^btime\s+(\d+)\s*$", text, re.MULTILINE)
@@ -3633,8 +3561,8 @@ def publication_validation_fingerprint(worktree: Path, report: str) -> str:
     2026-10-25 a sibling session's fetch landed while this host's hour-long
     parked ``cargo test`` ran, so the mutation check refused the passing
     regressions ("publication files changed during validation") and launchd
-    restarted the daemon into the same race. ``ship`` merges a moved main and
-    type-checks it, and CI tests the merged tree.
+    restarted the daemon into the same race. ``ship`` merges a moved main,
+    and CI tests the merged tree.
     """
     head = git_output(worktree, "rev-parse", "HEAD")
     diff = git_output(worktree, "diff", "--binary", "HEAD", "--")
@@ -5234,7 +5162,7 @@ def main(argv: list[str] | None = None) -> int:
             load_ceiling=args.machine_load_ceiling,
             beside_loads=parse_beside_loads(args.beside),
             beside_script_loads=parse_beside_loads(args.beside_script, option="--beside-script"),
-            reserved_hold_file=(reserved_hold_path(args.reserved_hold_file)
+            reserved_hold_file=(self_play_hold.hold_path(args.reserved_hold_file)
                                 if reserved_boost else None),
             reserved_ceiling_percent=(args.reserved_cpu_ceiling if reserved_boost else None),
             reserved_load_ceiling=(args.reserved_load_ceiling if reserved_boost else None))
