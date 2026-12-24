@@ -158,7 +158,7 @@ fi
 # memory 448 -> 347 MB, the first dozen turns about a quarter faster, the
 # module 2% smaller under brotli, the same speed to turn 120 (+0.1%) and the
 # same world hash.
-inline_scale="${CIVVIS_WASM_INLINE_SCALE:-12}"
+inline_scale="${CIVVIS_WASM_INLINE_SCALE:-24}"
 inline_args=()
 if [ "$inline_scale" != 1 ]; then
   [[ "$inline_scale" =~ ^[1-9][0-9]?$ ]] \
