@@ -420,26 +420,37 @@ class TheOrderOfThePage(unittest.TestCase):
 
 
 class APageGetsItsRowsPacked(unittest.TestCase):
-    """The game rows ride as one string, -1 as nothing, to a page that
-    unpacks them (2026-12-09: the test lane stood at 99% of its bundle
-    budget, and 57% of the cells were -1)."""
+    """The game rows ride as one string, a character a figure, to a page
+    that unpacks them (2026-12-09: the test lane stood at 99% of its bundle
+    budget)."""
 
-    DATA = {"games": {"fields": ["level", "won", "flight"], "rows": [[8, 1, -1], [6, 0, 12], [-1, -1, -2]]},
+    # Figures of one character, two and three, with those that would need an
+    # escape or an "@" in the lowest place and in a higher one.
+    DATA = {"games": {"fields": ["level", "won", "army", "far"], "rows": [
+        [8, 1, -1, 88 * 88 * 25 + 88 * 57 + 28], [6, 0, 86, 0], [-1, -1, 87, 88 ** 3 - 2], [24, 56, 88 * 25 + 56, -1], [28, 86, 88 * 57 + 24, 7743]]},
             "civs": {"games": 3}}
     PAGES = [pathlib.Path(civs_page.__file__).with_name(name) for name in ("civs.html", "random.html")]
 
-    def test_a_page_that_unpacks_gets_one_string_with_nothing_for_unread(self):
+    def test_a_page_that_unpacks_gets_one_string_a_character_a_figure(self):
         out = civs_page.packed(self.DATA, civs_page.UNPACKS)
-        # A field to each ";", so like figures stand side by side.
-        self.assertEqual(out["games"]["rows"], "8,6,;1,0,;,12,-2")
-        self.assertEqual(out["games"]["fields"], ["level", "won", "flight"])
+        # A field to each "|", so like figures stand side by side: -1 is "#",
+        # and a field that passes 86 leads with "~" and takes two a game.
+        level, won, army, far = out["games"]["rows"].split("|")
+        self.assertEqual((level, won), (",*# }", "%$#!z"))
+        self.assertEqual([len(level), len(won), len(army), len(far)], [5, 5, 1 + 2 * 5, 2 + 3 * 5])
+        self.assertEqual((army[0], far[:2]), ("~", "~~"))
+        # Nothing in it is escaped, and none of it can read as an address.
+        self.assertEqual(json.dumps(out["games"]["rows"]), '"' + out["games"]["rows"] + '"')
+        self.assertFalse(set(out["games"]["rows"]) & set('<@"\\'))
+        self.assertEqual(out["games"]["fields"], ["level", "won", "army", "far"])
         self.assertEqual(out["civs"], {"games": 3})
         self.assertIsInstance(self.DATA["games"]["rows"], list)
 
     def test_a_page_that_cannot_or_rows_that_are_not_whole_numbers_stay_as_they_are(self):
         self.assertIs(civs_page.packed(self.DATA, "no unpacking here"), self.DATA)
-        odd = {"games": {"fields": ["level"], "rows": [[8], [True]]}}
-        self.assertIs(civs_page.packed(odd, civs_page.UNPACKS), odd)
+        for cell in (True, 0.5, -2):
+            odd = {"games": {"fields": ["level"], "rows": [[8], [cell]]}}
+            self.assertIs(civs_page.packed(odd, civs_page.UNPACKS), odd)
         self.assertIsNone(civs_page.packed(None, civs_page.UNPACKS))
         self.assertEqual(civs_page.packed({"civs": {}}, civs_page.UNPACKS), {"civs": {}})
 
@@ -458,7 +469,7 @@ class APageGetsItsRowsPacked(unittest.TestCase):
         for page in self.PAGES:
             text = page.read_text(encoding="utf-8")
             start = text.index(civs_page.UNPACKS)
-            define = text[start:text.index(";\n", start) + 1]
+            define = text[start:text.index("if (data.games) data.games.rows = ", start)]
             script = define + "process.stdout.write(JSON.stringify([unpackRows(%s), unpackRows(%s), unpackRows(%s)]));" % (
                 json.dumps(packed), json.dumps(""), json.dumps(self.DATA["games"]["rows"]))
             with self.subTest(page.name):
@@ -1175,7 +1186,7 @@ class TheSnapshots(unittest.TestCase):
     def test_the_filler_says_how_many_games_it_wrote_not_how_many_columns(self):
         """Packed rows run by columns since #9056, and the message counted
         the 65 columns of 2,730 games."""
-        games = {"fields": ["level", "won"], "rows": [[8, 1], [8, 0], [7, 1]], "names": [], "screens": []}
+        games = {"fields": ["level", "won"], "rows": [[8, 1], [7, 0], [6, 1]], "names": [], "screens": []}
         with tempfile.TemporaryDirectory() as scratch:
             for unpacks, how in (("", "plain"), (civs_page.UNPACKS + "0; ", "packed")):
                 page = pathlib.Path(scratch) / f"{how}.html"
