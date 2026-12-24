@@ -260,6 +260,16 @@ class HarnessWordsTest(unittest.TestCase):
                                         "--fast-turns", "--fast-animations",
                                         window.STANDARD_MODS_FLAG])
 
+    def test_a_single_player_game_is_its_own_program_with_no_hot_seat_options(self):
+        import civ6_solo  # noqa: PLC0415
+        import civvis_hotseat_app  # noqa: PLC0415
+
+        options = window.Options(setup=window.SINGLE_SETUP, bbs=True, sound="silent")
+        self.assertEqual(options.flags(), [])
+        command = window.harness_command(options, "tag-1")
+        self.assertEqual(command[-3:], [civvis_hotseat_app.SINGLE_PLAYER_COMMAND, "--tag", "tag-1"])
+        self.assertEqual(window.SINGLE_STATUS, civ6_solo.STATUS)
+
     def test_a_quick_game_is_the_first_choice_and_one_more_flag(self):
         """The player who presses Play and nothing else gets a game: the
         harness is asked for the quick game unless they chose to set it up."""
@@ -269,7 +279,7 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertEqual(mine[0], window.FRONT_LOBBY)
         self.assertNotIn(window.QUICK_GAME, mine)
         self.assertIn(f'ap.add_argument("{window.QUICK_GAME}"', HARNESS_SOURCE)
-        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "crowded", "mine", "resume"])
+        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "crowded", "single", "mine", "resume"])
         labels = dict(window.SETUPS)
         self.assertIn("starts by itself", labels["quick"])
         self.assertEqual(labels["crowded"], "Crowded 7/4P Pangaea")
@@ -1254,6 +1264,43 @@ class SessionTest(unittest.TestCase):
         deadline = time.monotonic() + 10
         while self.session.want.launched_how is None and time.monotonic() < deadline:
             time.sleep(0.01)
+
+    def test_a_single_player_game_needs_no_restart_unless_its_mod_is_new(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        self.take(civ_running=True)
+        self.assertEqual(self.started, [[]], "started beside a game that is open")
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.assertEqual(self.take(**up), "single_ready")
+        self.assertEqual(self.take(**up, single={"phase": "restart"}), "single_restart")
+        self.assertEqual(self.launched, [], "their game is never closed or started over")
+        self.assertEqual(self.take(harness_installed=True, single={"phase": "ready"}), "launching",
+                         "they quit it: it is started again for them")
+        self.wait_for_launch()
+        self.assertEqual(len(self.launched), 1)
+        playing = self.reading(**up, single={"phase": "playing", "seats": [1, 2, 3], "turn": 7})
+        self.session.take(playing)
+        said = self.session.view()
+        self.assertEqual(said.phase, "single_playing")
+        self.assertIn("Turn 7. CIVVIS plays your 3 computer rivals", said.body)
+        self.session.take(self.reading(**up, single={"phase": "playing", "seats": [], "turn": 1}))
+        self.assertEqual(self.session.view().phase, "single_none")
+        self.child.exit = 0
+        self.session.take(self.reading(harness_installed=True, ended_reason="Civ VI closed"))
+        said = self.session.view()
+        self.assertEqual(said.phase, "stopped")
+        self.assertIn("was closed", said.body)
+
+    def test_stopping_a_single_player_game_says_who_plays_on(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        self.take()
+        self.session.stop()
+        self.child.exit = 0
+        self.session.take(self.reading(harness_installed=True, civ_running=True, mod_installed=True))
+        said = self.session.view()
+        self.assertIn("own AI plays your rivals", said.body)
+        self.assertNotIn("person's again", said.body)
 
     def test_before_the_first_reading_nothing_is_said_to_be_missing(self):
         """Live 2026-12-01: every window opened on "Civilization VI was not

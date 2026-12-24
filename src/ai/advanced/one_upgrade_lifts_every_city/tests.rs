@@ -112,6 +112,27 @@ fn the_first_crossbowman_lifts_every_city_and_the_second_waits() {
     assert_eq!(crossbowmen(&g), 1);
 }
 
+/// The estimate and the engine's counters must give the same lift.
+#[test]
+fn a_corps_lifts_every_city_by_its_bonus_as_well() {
+    let Fixture {
+        mut g, ai, archers, ..
+    } = fixture(true);
+    g.units.get_mut(&archers[1]).unwrap().formation = 1;
+    g.players[0].gold = 5_000.0;
+    let (melee, ranged) = AdvancedAi::city_lift_basis(&g, 0);
+    let target = crate::name!("crossbowman");
+    let lift = CityLift::of(&g, archers[1], target, melee, ranged);
+    assert_eq!((lift.defence, lift.strike), (20.0, 25.0));
+
+    let uid = archers[1];
+    g.apply(0, &Action::UpgradeUnit { unit: uid }).unwrap();
+    assert_eq!(counter(&g, "strongest_unit_built"), 40);
+    assert_eq!(counter(&g, "strongest_ranged_built"), 50);
+    // Nothing is left for the single Archer to add.
+    assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 0);
+}
+
 #[test]
 fn it_goes_ahead_of_the_ordinary_floor() {
     // 20 Gold above the bill: under both the peacetime (120) and the wartime
