@@ -2898,6 +2898,12 @@ function debugOpenTheGame() {
   if (!two || DEBUG_SMALL_DEVICE || SOLO_UI || window.innerWidth < DEBUG_TWO_TRACKS_FROM) return;
   debugSplitOpen("row", null, null, true);
 }
+// The bar is drawn several times a turn, and words written over themselves lay
+// the whole page out again.
+function debugWords(id, text) {
+  const part = document.getElementById(id);
+  if (part.textContent !== text) part.textContent = text;
+}
 // The deck under the timeline, and the panels that open from it, drawn from
 // one account of a world (`debugDeckNow`): this page's own, or, on the host
 // of a locked split, the one half A sent.
@@ -2946,10 +2952,7 @@ function debugDrawDeck(bar, deck) {
   run.disabled = !(deck.running || idle);
   const runSign = deck.running ? (deck.stopping ? "…" : "⏹") : "▶▶";
   const runCount = !deck.running ? "" : deck.asked === null ? `${deck.played}` : `${deck.played}/${deck.asked}`;
-  for (const [id, text] of [["dbg-run-sign", runSign], ["dbg-run-word", deck.running ? "Stop" : "Auto-play"], ["dbg-run-count", runCount]]) {
-    const part = document.getElementById(id);
-    if (part.textContent !== text) part.textContent = text;
-  }
+  for (const [id, text] of [["dbg-run-sign", runSign], ["dbg-run-word", deck.running ? "Stop" : "Auto-play"], ["dbg-run-count", runCount]]) debugWords(id, text);
   run.classList.toggle("on", deck.running);
   const agent = document.getElementById("dbg-agent");
   // While the box asks what to do with another Civ AI, the picker shows it.
@@ -2963,7 +2966,7 @@ function debugDrawDeck(bar, deck) {
   // A number being typed is left alone, unless the turn moved under it.
   if (document.activeElement !== turnBox || turnBox.dataset.turn !== String(deck.turn)) turnBox.value = deck.turn;
   turnBox.dataset.turn = String(deck.turn);
-  setTextIfChanged(document.getElementById("dbg-limit"), deck.limit === null ? "" : `/ ${deck.limit}`);
+  debugWords("dbg-limit", deck.limit === null ? "" : `/ ${deck.limit}`);
   const points = [...(timeline.saves || [])].sort((a, b) => a.turn - b.turn || a.id - b.id);
   const breaks = timeline.breakpoints;
   const kept = timeline.turns || [], thinned = kept.length < last - first + 1;
@@ -2974,7 +2977,7 @@ function debugDrawDeck(bar, deck) {
   const turnTitle = `${played}. Type a turn to go to it: one already played is put back as it stood` +
     `${thinned ? " (a turn no longer kept answers with the nearest before it)" : ""}, one still ahead is played to by the Civ AI`;
   if (turnLabel.title !== turnTitle) { turnLabel.title = turnTitle; turnLabel.dataset.played = played; }
-  setTextIfChanged(document.getElementById("dbg-point-count"), points.length ? `${points.length}` : "");
+  debugWords("dbg-point-count", points.length ? `${points.length}` : "");
   debugDrawn(document.getElementById("dbg-point-list"), points.length ? points.map(point =>
     `<div class="dbg-line"><span style="flex:1;width:auto;color:inherit">${point.auto ? "" : "<b>"}${escapeAttr(point.name)}${point.auto ? "" : "</b>"}` +
     ` · turn ${point.turn}${point.acted ? `, ${point.acted} action${point.acted === 1 ? "" : "s"} in` : ""}</span>` +
@@ -2989,11 +2992,11 @@ function debugDrawDeck(bar, deck) {
   if (DEBUG_PANE !== null && idle) strangePaneRoom(timeline);
 
   const layersOn = timeline.layers.filter(layer => layer.on).length;
-  setTextIfChanged(document.getElementById("dbg-layer-count"), layersOn ? `${layersOn}` : "");
+  debugWords("dbg-layer-count", layersOn ? `${layersOn}` : "");
   const conditions = breaks.conditions || [];
   const breakCount = breaks.turns.length + breaks.categories.length + breaks.phrases.length +
     conditions.length + (breaks.important ? 1 : 0) + (breaks.eras ? 1 : 0) + (breaks.nuclear ? 1 : 0);
-  setTextIfChanged(document.getElementById("dbg-break-count"), breakCount ? `${breakCount}` : "");
+  debugWords("dbg-break-count", breakCount ? `${breakCount}` : "");
   // A pane is already one half of a split, and a split does not split again.
   const split = bar.querySelector('[data-dbg="split"]');
   split.hidden = DEBUG_PANE !== null || debugSplit !== null;
