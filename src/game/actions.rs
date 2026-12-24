@@ -6508,19 +6508,21 @@ impl Game {
         if !self.policies_fit(pid, &next) {
             return Err("no free slot for that card".into());
         }
+        self.open_policy_deck(pid)?;
         self.players[pid].policies = next;
         Ok(())
     }
 
     pub(super) fn do_unslot_policy(&mut self, pid: usize, policy: &str) -> Result<(), String> {
-        if self.host_policy_change_blocked(pid)
-            && self.players[pid].policies.contains(&Name::new(policy))
-        {
-            return Err("host policy change window closed".into());
-        }
-        if !self.players[pid].policies.remove(&Name::new(policy)) {
+        let policy = Name::new(policy);
+        if !self.players[pid].policies.contains(&policy) {
             return Err("policy not slotted".into());
         }
+        if self.host_policy_change_blocked(pid) {
+            return Err("host policy change window closed".into());
+        }
+        self.open_policy_deck(pid)?;
+        self.players[pid].policies.remove(&policy);
         Ok(())
     }
 

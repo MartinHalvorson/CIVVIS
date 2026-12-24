@@ -3176,7 +3176,7 @@ impl Game {
                 });
             }
         }
-        if !self.host_policy_change_blocked(pid) {
+        if self.can_change_policies(pid) {
             for card in self.available_policies(pid) {
                 let mut next = p.policies.clone();
                 next.insert(Name::new(&card));

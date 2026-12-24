@@ -2140,6 +2140,18 @@ impl GameSpeed {
         }
     }
 
+    /// `GameSpeeds.CivicUnlockMaxCost`, `CivicUnlockPerTurnDrop` and
+    /// `CivicUnlockMinCost`: Gold to change policy cards between civics.
+    pub const fn policy_unlock_gold(self) -> (u32, u32, u32) {
+        match self {
+            Self::Online => (50, 5, 10),
+            Self::Quick => (75, 10, 15),
+            Self::Standard => (100, 10, 20),
+            Self::Epic => (150, 15, 30),
+            Self::Marathon => (300, 30, 60),
+        }
+    }
+
     pub const fn turn_limit(self) -> u32 {
         match self {
             Self::Online => 250,

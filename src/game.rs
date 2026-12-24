@@ -657,6 +657,8 @@ mod pathfinding;
 /// Policy cards: government slots, fitting and pruning a deck, and the cards
 /// available. See `game/policy_cards.rs`.
 mod policy_cards;
+mod policy_unlock;
+pub use policy_unlock::PolicyClock;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
@@ -9633,6 +9635,9 @@ pub struct Player {
     pub anarchy_turns: u32,
     #[serde(default)]
     pub policies: BTreeSet<Name>,
+    /// What prices the next change of policy cards.
+    #[serde(default, skip_serializing_if = "PolicyClock::is_unset")]
+    pub policy_clock: PolicyClock,
     /// Runtime modifier bundles attached directly to this player. World
     /// Congress and mod-defined systems use this for Civ VI's
     /// `ATTACH_MODIFIER_TO_PLAYERTYPE`; the IDs resolve through
@@ -9918,6 +9923,7 @@ impl Player {
             pending_government: None,
             anarchy_turns: 0,
             policies: BTreeSet::new(),
+            policy_clock: PolicyClock::default(),
             attached_modifiers: CowSet::new(),
             influence: 0.0,
             envoys_free: 0,
