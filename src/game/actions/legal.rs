@@ -3669,9 +3669,6 @@ impl Game {
                     }
                     if self.can_ally(pid, o.id) && !self.are_allied(pid, o.id) {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
-                            if kind == "research" && !self.can_ally_in_research(pid, o.id) {
-                                continue;
-                            }
                             acts.push(Action::ProposeDeal {
                                 player: o.id,
                                 give_gold: 0.0,
