@@ -430,6 +430,29 @@ impl AdvancedAi {
         true
     }
 
+    /// What a district placed at `site` yields there, with what it gives the
+    /// owner's districts beside it: a Government Plaza has no yield but that.
+    pub(super) fn placed_district_worth(g: &Game, cid: u32, district: Name, site: Pos) -> f64 {
+        let pid = g.cities[&cid].owner;
+        let mut placed = g.speculative_clone();
+        Self::reserve_plan_foundation(&mut placed, pid, cid, site, district);
+        let given: f64 = g
+            .nbrs(site)
+            .into_iter()
+            .filter_map(|pos| {
+                let tile = g.map.get(pos)?;
+                let beside = tile
+                    .district
+                    .or_else(|| tile.district_foundation.map(|f| f.district))?;
+                (g.cities.get(&tile.owner_city?)?.owner == pid).then(|| {
+                    Self::projected_district_yields(&placed, beside, pos).total()
+                        - Self::projected_district_yields(g, beside, pos).total()
+                })
+            })
+            .sum();
+        Self::projected_district_yields(&placed, district, site).total() + given
+    }
+
     /// `districts-price-the-improvement`: flood-exposure rank of a tile
     /// (0 dry, 1 = 3m lowland, 2 = 2m lowland, 3 = 1m lowland, 4 flooded,
     /// 5 submerged).
