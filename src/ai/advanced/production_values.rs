@@ -515,9 +515,7 @@ impl AdvancedAi {
             let rival = g
                 .players
                 .iter()
-                .filter(|player| {
-                    player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-                })
+                .filter(|player| player.id != pid && player.alive && player.is_major())
                 .map(|player| player.gpp.get(&kind).copied().unwrap_or(0.0))
                 .fold(0.0_f64, f64::max);
             let useful = award.min((cost - mine).max(0.0));
@@ -1447,13 +1445,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         city_ids: &[u32],
     ) {
-        let active_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         if self.base.minor
             || self.base.barb
             || active_major_war

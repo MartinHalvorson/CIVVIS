@@ -1769,13 +1769,7 @@ impl AdvancedAi {
         let science_seat = objective == GrandStrategy::Science
             || (self.victory_target == Some(VictoryTarget::Science) && !self.lane_lost);
         let player = &g.players[pid];
-        let active_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         if !science_seat
             || self.base.minor
             || self.base.barb
@@ -1823,9 +1817,7 @@ impl AdvancedAi {
         let behind = g
             .players
             .iter()
-            .filter(|rival| {
-                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
-            })
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .any(|rival| rival.government.as_deref().map_or(0, capacity) > ours);
         let science_tier3 = (6..8).contains(&ours)
             && (objective == GrandStrategy::Science
@@ -2392,9 +2384,7 @@ impl AdvancedAi {
                     && g.players.iter().any(|other| {
                         other.id != pid
                             && other.alive
-                            && !other.is_minor
-                            && !other.is_barbarian
-                            && !other.is_free_city
+                            && other.is_major()
                             && g.is_at_war(pid, other.id)
                             && g.military_power(other.id) >= 1.25 * g.military_power(pid).max(1.0)
                     }) =>
