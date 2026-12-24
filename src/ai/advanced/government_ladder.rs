@@ -66,9 +66,7 @@ impl AdvancedAi {
         let behind = g
             .players
             .iter()
-            .filter(|rival| {
-                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
-            })
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .any(|rival| rival.government.as_deref().map_or(0, &capacity) > ours);
         // A Science seat already on a tier-2 government (6 slots) still climbs
         // to tier-3 Communism (`class_struggle`, 8 slots + 10% Science + 0.6
