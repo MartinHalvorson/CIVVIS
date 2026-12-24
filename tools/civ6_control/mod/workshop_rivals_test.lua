@@ -574,6 +574,8 @@ local function spaceMilestones()
     row.info.Projects.PROJECT_LAUNCH_EARTH_SATELLITE = {Index=8}
     row.info.Projects.PROJECT_LAUNCH_MARS_BASE = {Index=10}
     row.info.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION = {Index=11}
+    local cards
+    row.env.ExposedMembers.CivvisRivalsCards = function(id, job) if id == 1 then cards = job end end
     row.info.Districts[4] = {DistrictType="DISTRICT_SPACEPORT"}
     row.p.districts = {{GetType=constant(4)}}
     row:addCity()
@@ -583,10 +585,12 @@ local function spaceMilestones()
         row.tech, row.project = i-1,i
         row:next()
         assert(row:active(1,"RESEARCH") and not row:active(1,"DENY_SPACE"))
+        assert(cards == "RESEARCH")
         assert(not row:active(1,"LASER") and not row:active(1,"LAUNCH"))
         row.tech = i
         row:next()
         assert(row:active(1,i==11 and "LASER" or "LAUNCH") and not row:active(1,"RESEARCH"))
+        assert(cards == (i==11 and "LASER" or "LAUNCH"))
     end
     row.p.stats.GetDiplomaticVictoryPoints=constant(18)
     row:addCity(202)

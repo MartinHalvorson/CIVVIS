@@ -236,7 +236,7 @@ pub fn run_with(seed: u64, turns: u32, options: Options) -> Report {
             let finished_before = session.game.is_finished();
             let acting = session.game.current;
             let seat = &session.game.players[acting];
-            let minor = seat.is_minor || seat.is_barbarian;
+            let minor = !seat.is_major();
             let started = Instant::now();
             session.step_quietly();
             let spent = started.elapsed().as_secs_f64();
@@ -456,7 +456,7 @@ mod tests {
         // Every major took its turns. A seat that never acts — a roster slot
         // kept for Free Cities, say — has nothing to time.
         for (seat, player) in plain.session.game.players.iter().enumerate() {
-            if !player.is_minor && !player.is_barbarian {
+            if player.is_major() {
                 assert!(plain.seat_seconds[seat] > 0.0, "seat {seat}");
             }
         }

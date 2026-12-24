@@ -129,6 +129,8 @@ class Corpus:
         self.shown = []          # per sample: the clocks the exporting build would show; None
                                  # from a build that did not write them
         self.enabled = []        # per sample: road enabled in this game
+        self.crowned = []        # per sample: the seat's score is the top of the table, every
+                                 # living rival counted (`last_turn::tops_the_table`)
         self.done = []           # per sample: by road, the turn the seat finished it short of
                                  # winning (a game that asks more than one of its winner); -1
         self.rows = {name: {"sample": [], "x": []} for name in REGIME_ROAD}
@@ -283,6 +285,15 @@ class Corpus:
                 self.sample["won"].append(majors[seat] in winners)
                 self.sample["alive"].append(bool(probe["alive"]))
                 self.enabled.append(enabled)
+                # The top score of the table: the seat's own against the best of every
+                # living rival's. A build from before the probe wrote the two is read by
+                # the forecaster's own Score clock, which the top score has once it has
+                # met every rival.
+                standing = probe.get("score")
+                top = (standing[0] >= max(standing[1], 1) if standing else
+                       any(road == "score" and remaining is not None
+                           for road, remaining, _ in probe["published"]))
+                self.crowned.append(bool(probe["alive"]) and bool(top))
                 self.done.append(banked[seat])
                 clocks = np.full(len(ROADS), np.nan)
                 for road, remaining, _ in probe["published"]:
@@ -342,6 +353,7 @@ class Corpus:
         self.fitted = np.array(self.fitted)
         self.shown = None if any(row is None for row in self.shown) else np.array(self.shown)
         self.enabled = np.array(self.enabled)
+        self.crowned = np.array(self.crowned, dtype=bool)
         self.done = np.array(self.done).reshape(-1, len(ROADS))
         self.victory = np.array([ROAD.get(g["victory"], -1) for g in self.games])
         self.field = np.array([g["field"] for g in self.games])

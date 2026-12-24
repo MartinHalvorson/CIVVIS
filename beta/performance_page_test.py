@@ -983,6 +983,14 @@ class WhereATurnGoes(unittest.TestCase):
         shown = performance_page.performance(ROOT)["turn"]
         self.assertEqual([row["from"] for row in shown["stretches"]], [1 + 25 * n for n in range(len(shown["stretches"]))])
         self.assertLessEqual(max(row["games"] for row in shown["stretches"]), shown["games"])
+        self.assertIn("", [row["name"] for row in shown["rivals"]])
+        self.assertGreater(shown["rival_turns"], 0)
+        # A reading from before the rivals were told apart is still drawn, and
+        # a mod the ELO Rankings stopped rating is not named.
+        self.assertEqual(self.read(self.READING)["rivals"], [])
+        rival = {"games": 50, "levels": [4, 8], "a_turn": [2.0, 1.0, 0.5]}
+        self.assertEqual([row["name"] for row in self.read({**self.READING, "rivals": [{**rival, "mod": ""}, {**rival, "mod": "gone"}, {**rival, "mod": "ai-plus"}]})["rivals"]],
+                         ["", "AI+ (2019-03-15)"])
 
     def test_it_says_who_takes_the_time_and_draws_a_column_a_stretch(self):
         control = {"days": [{"day": "2026-12-22", "games": 3, "p": [600, 700, 800], "a_turn": [3, 4, 5]}], "week": {"from": "2026-12-22", "to": "2026-12-22", "games": 3, "p": [600, 700, 800]}}
@@ -1012,6 +1020,15 @@ class WhereATurnGoes(unittest.TestCase):
             self.assertAlmostEqual(tall[6] / tall[3], 4.0 / 1.2, delta=0.2)
             self.assertEqual(ends, ["1.5 s", "6.6 s"])
             self.assertEqual(table[2], ["51–75", "21", "4.00 s", "2.00 s", "0.60 s", "6.60 s"])
+        # Whose seats they are is said where it matters, the slowest mod beside
+        # the game's own AI, and not where every rival takes about as long.
+        rival = lambda name, others: {"name": name, "games": 50, "levels": [4, 8], "a_turn": [others, 0.8, 0.3]}
+        both = {**self.READING, "rivals": [rival("", 1.9), rival("RHAI v5", 3.2), rival("AI+", 2.0)], "rival_turns": 150}
+        self.assertTrue(look(both, 1280)[1].endswith(" CIVVIS decides in 0.50 s. With RHAI v5 the other seats take 3.2 s, not 1.9."))
+        self.assertIn("The other seats took 1.90 s with Civilization VI’s own AI, 3.20 s with RHAI v5, 2.00 s with AI+; CIVVIS decided in 0.30 s to 0.30 s.",
+                      dev.evaluate('document.getElementById("perf-turn-note").textContent'))
+        for rivals in ([rival("", 1.9), rival("AI+", 2.0)], [rival("RHAI v5", 3.2)], []):
+            self.assertTrue(look({**both, "rivals": rivals}, 1280)[1].endswith(" CIVVIS decides in 0.50 s."), rivals)
         self.assertEqual((look(None, 1280)[0], look({**self.READING, "stretches": self.READING["stretches"][:1]}, 1280)[0]), (True, True))
 
 
@@ -1158,6 +1175,10 @@ class ThePage(unittest.TestCase):
         random = (pathlib.Path(performance_page.__file__).resolve().parent / "random.html").read_text(encoding="utf-8")
         self.assertEqual(performance_page.for_page(record, random), {"days": days, "hour": {"p": [1, 2, 3]}, "windows": {}})
         self.assertEqual(performance_page.for_page(record, PAGE), {key: value for key, value in record.items() if key != "days"})
+        # Of where a turn goes it draws each rival's, and is sent no more.
+        turn = {"games": 69, "a_turn": [2.4, 1.0, 0.4], "stretches": [1, 2], "rivals": [3], "rival_turns": 150}
+        self.assertEqual(performance_page.for_page({**record, "turn": turn}, random)["turn"], {"rivals": [3], "rival_turns": 150})
+        self.assertEqual(performance_page.for_page({**record, "turn": turn}, PAGE)["turn"], turn)
 
     def test_a_chart_is_drawn_from_its_second_reading(self):
         self.assertIn('<div class="res-kind perf-path-pair" id="perf-path-kind" hidden>', PAGE)
@@ -1169,7 +1190,7 @@ class ThePage(unittest.TestCase):
 
     def test_keyboard_tooltip_busy_only_days_and_hour_only_tiles_are_handled(self):
         self.assertIn("event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX", PAGE)
-        self.assertIn("const inspectable = [...new Set([...points.map((d) => d.day), ...busy.map((d) => d.day)])].sort()", PAGE)
+        self.assertIn("const inspectable = [...new Set([...points, ...busy, ...faced].map((d) => d.day))].sort()", PAGE)
         self.assertIn("if (win() && (HOUR || BATCHES.length)) drawTiles();", PAGE)
 
 

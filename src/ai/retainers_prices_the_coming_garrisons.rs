@@ -36,17 +36,6 @@ use std::collections::BTreeSet;
 const RETAINERS: &str = "retainers";
 
 impl BasicAi {
-    /// Whether `pid` is at war with a living major.
-    fn coming_garrisons_at_war(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        })
-    }
-
     /// The garrisons Retainers would draw: one `(soldier, city)` pair per
     /// short city that holds no soldier, the nearest eligible soldier within
     /// [`RETAINERS_GARRISON_RANGE`] that is not standing in one of our cities,
@@ -140,7 +129,7 @@ impl BasicAi {
         if !g.players[pid].policies.contains(&card) && !g.available_policies(pid).contains(&card) {
             return None;
         }
-        if Self::coming_garrisons_at_war(g, pid) {
+        if g.at_war_with_a_major(pid) {
             return None;
         }
         let coming = Self::coming_retainers_garrisons(g, pid);

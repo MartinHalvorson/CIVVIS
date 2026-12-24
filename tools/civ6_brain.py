@@ -25,7 +25,6 @@ import argparse
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import hashlib
 import json
 import os
 import queue
@@ -40,6 +39,7 @@ import threading
 import time
 from pathlib import Path
 
+from _common import sha256_file
 from civ6_control.orders import orders_db_path
 # One list, three launchers. `civ6_civvis_climb.py` forwards `--victory` to
 # `civ6_play.py --civvis-victory`, which forwards it here, which forwards it to
@@ -1187,11 +1187,7 @@ def local_revision(repo: Path) -> str | None:
 def binary_sha256(binary: Path) -> str | None:
     """Return the digest of the executable image that will make decisions."""
     try:
-        digest = hashlib.sha256()
-        with binary.expanduser().resolve().open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
+        return sha256_file(binary.expanduser().resolve())
     except (OSError, ValueError):
         return None
 

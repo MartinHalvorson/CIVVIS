@@ -167,7 +167,7 @@ fn leaves_damaged_capital(
         return false;
     };
     let rival = &g.players[victim.owner];
-    if rival.is_minor || rival.is_barbarian || rival.is_free_city {
+    if !rival.is_major() {
         return false;
     }
     g.player_city_ids(pid).into_iter().any(|cid| {

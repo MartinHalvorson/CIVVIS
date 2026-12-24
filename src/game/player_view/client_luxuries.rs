@@ -17,10 +17,7 @@ impl Game {
         view: &Game,
     ) -> Option<(usize, Arc<BTreeSet<Name>>)> {
         let player = &self.players[pid];
-        if player.is_minor
-            || player.is_barbarian
-            || (player.envoys.is_empty() && player.governor_roster.is_empty())
-        {
+        if !player.is_major() || (player.envoys.is_empty() && player.governor_roster.is_empty()) {
             return None;
         }
         let enjoyed = self.empire_luxury_names(pid);

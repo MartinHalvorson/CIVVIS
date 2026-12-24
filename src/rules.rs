@@ -675,6 +675,14 @@ impl UnitSpec {
                 && !self.has_ranged_attack()
         })
     }
+
+    /// A land unit that can fight and is not a scout.
+    pub fn is_land_soldier(&self) -> bool {
+        self.class == "military"
+            && self.domain.as_deref().is_none_or(|domain| domain == "land")
+            && self.promotion_class != "recon"
+            && (self.is_melee_capable() || self.has_ranged_attack())
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -897,6 +905,11 @@ pub struct WonderSpec {
     pub placement: String,
     #[serde(default)]
     pub effects: crate::effect_map::EffectMap,
+    /// Named modifier bundles whose collection or requirements cannot be
+    /// flattened statically (e.g. Mont St. Michel's `player_units` Martyr
+    /// promotion grant). Evaluated dynamically against [`ModifierContext`].
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
 }
 
 /// A named entry in the global Great Person market. Effects deliberately use
@@ -971,10 +984,17 @@ pub struct CityKeepsakes {
     /// provides, and how many tiles farther those reach.
     pub entertainment_amenities: i16,
     pub entertainment_reach: i16,
+    /// Copies of a luxury no map holds, which a Great Merchant left here.
+    pub jeans: i16,
+    pub perfume: i16,
+    pub cosmetics: i16,
+    pub toys: i16,
+    /// Its Holy Site's Faith adjacency is paid in Science too.
+    pub holy_site_science: i16,
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 9] {
+    fn fields(&self) -> [i16; 14] {
         [
             self.housing,
             self.amenities,
@@ -985,7 +1005,25 @@ impl CityKeepsakes {
             self.industry_reach,
             self.entertainment_amenities,
             self.entertainment_reach,
+            self.jeans,
+            self.perfume,
+            self.cosmetics,
+            self.toys,
+            self.holy_site_science,
         ]
+    }
+
+    /// The luxuries kept here, with the copies of each.
+    pub fn luxuries(&self) -> impl Iterator<Item = (Name, i32)> {
+        [
+            (crate::name!("jeans"), self.jeans),
+            (crate::name!("perfume"), self.perfume),
+            (crate::name!("cosmetics"), self.cosmetics),
+            (crate::name!("toys"), self.toys),
+        ]
+        .into_iter()
+        .filter(|(_, copies)| *copies > 0)
+        .map(|(luxury, copies)| (luxury, i32::from(copies)))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1002,6 +1040,11 @@ impl CityKeepsakes {
         self.industry_reach += other.industry_reach;
         self.entertainment_amenities += other.entertainment_amenities;
         self.entertainment_reach += other.entertainment_reach;
+        self.jeans += other.jeans;
+        self.perfume += other.perfume;
+        self.cosmetics += other.cosmetics;
+        self.toys += other.toys;
+        self.holy_site_science += other.holy_site_science;
     }
 
     /// For the keys of kept answers: 0 for a city nobody retired in.
@@ -1172,6 +1215,11 @@ pub struct TechSpec {
     /// Global abilities unlocked by the node. Every key has an engine handler.
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Named modifier bundles whose collection or requirements cannot be
+    /// flattened statically (e.g. Giant Death Robot technology promotion
+    /// upgrades gated on `UNIT_TAG_MATCHES(CLASS_GIANT_DEATH_ROBOT)`).
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
     #[serde(default)]
     pub repeatable: bool,
     /// Governor titles the node awards on completion. Fourteen civics carry
@@ -1488,6 +1536,10 @@ pub struct PolicySpec {
     /// it, and it cannot sit beside the government itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_of: Option<Name>,
+    /// `Policy_GovernmentExclusives_XP2`: the one government the card may be
+    /// slotted under. It is not offered under another, and leaves with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_under: Option<Name>,
     /// What the card keeps of its government's own bonuses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_effects: Option<Box<GovEffects>>,
@@ -1643,6 +1695,22 @@ impl ModifierRequirement {
             if expected.eq_ignore_ascii_case("class_all_units") {
                 return context.unit_kind.is_some() || context.unit_tag.is_some();
             }
+            if expected.eq_ignore_ascii_case("class_all_combat_units") {
+                return context.unit_class == Some("military");
+            }
+            if expected.eq_ignore_ascii_case("class_landcivilian") {
+                return matches!(context.unit_class, Some("civilian" | "religious"))
+                    && context.unit_domain.unwrap_or("land") == "land";
+            }
+            if expected.eq_ignore_ascii_case("class_support") {
+                return context.unit_class == Some("support");
+            }
+            if expected.eq_ignore_ascii_case("class_religious_all") {
+                return context.unit_class == Some("religious")
+                    || context
+                        .unit_tag
+                        .is_some_and(|actual| expected.eq_ignore_ascii_case(actual));
+            }
             context
                 .unit_tag
                 .is_some_and(|actual| expected.eq_ignore_ascii_case(actual))
@@ -1689,6 +1757,7 @@ pub struct ModifierContext<'a> {
     pub unit_embarked: Option<bool>,
     pub unit_wounded: Option<bool>,
     pub unit_kind: Option<&'a str>,
+    pub unit_class: Option<&'a str>,
     pub unit_tag: Option<&'a str>,
     pub unit_promotion_class: Option<&'a str>,
     pub unit_domain: Option<&'a str>,
@@ -1783,6 +1852,10 @@ pub struct ModifierSpec {
     /// fixed owner list from `GRANT_ABILITY` itself.
     #[serde(default)]
     pub abilities: BTreeSet<String>,
+    /// Promotions granted to matching units while this modifier is active,
+    /// matching Civ VI's `GRANT_PROMOTION` (`PromotionType`).
+    #[serde(default)]
+    pub promotions: BTreeSet<String>,
     /// Other named bundles this modifier attaches, in application order.
     #[serde(default)]
     pub modifiers: Vec<String>,
@@ -1798,6 +1871,7 @@ pub struct ModifierSpec {
 const BUILDING_YIELD_EFFECT_PREFIX: &str = "building_yield:";
 const UNIT_PURCHASE_EFFECT_PREFIX: &str = "unit_purchase_discount_pct:";
 const GRANT_ABILITY_EFFECT_PREFIX: &str = "grant_ability:";
+const GRANT_PROMOTION_EFFECT_PREFIX: &str = "grant_promotion:";
 pub const ROCK_BAND_LEVEL_DISTRICT_PREFIX: &str = "rock_band_level_district:";
 pub const TOURISM_BOMB_DISTRICT_PREFIX: &str = "tourism_bomb_district:";
 pub const ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX: &str = "rock_band_level_improvement:";
@@ -1813,6 +1887,10 @@ pub fn unit_purchase_discount_effect_key(unit: &str) -> String {
 
 pub fn grant_ability_effect_key(ability: &str) -> String {
     format!("{GRANT_ABILITY_EFFECT_PREFIX}{ability}")
+}
+
+pub fn grant_promotion_effect_key(promotion: &str) -> String {
+    format!("{GRANT_PROMOTION_EFFECT_PREFIX}{promotion}")
 }
 
 pub fn rock_band_level_district_effect_key(district: &str) -> String {
@@ -1913,6 +1991,16 @@ fn compile_modifier_selectors(
         }
         *effects
             .entry(grant_ability_effect_key(ability))
+            .or_insert(0.0) += 1.0;
+    }
+    for promotion in &spec.promotions {
+        if promotion.is_empty() || promotion.contains(':') {
+            return Err(format!(
+                "modifier {name} has invalid promotion {promotion:?}"
+            ));
+        }
+        *effects
+            .entry(grant_promotion_effect_key(promotion))
             .or_insert(0.0) += 1.0;
     }
     Ok(())
@@ -2911,6 +2999,9 @@ pub struct GoodyRewardSpec {
     pub min_turn: u32,
     #[serde(default)]
     pub requires_city: bool,
+    /// Shipped `RequiresUnit`: only for a village a unit walked into.
+    #[serde(default)]
+    pub requires_unit: bool,
     #[serde(default)]
     pub reward: BTreeMap<String, f64>,
 }
@@ -3384,6 +3475,7 @@ fn resolve_modifiers(source: &SpecMap<ModifierSpec>) -> Result<SpecMap<ModifierS
             rock_band_level_improvement: BTreeMap::new(),
             tourism_bomb_improvement: BTreeMap::new(),
             abilities: BTreeSet::new(),
+            promotions: BTreeSet::new(),
             modifiers: Vec::new(),
             collection: spec.collection,
             requirements: spec.requirements.clone(),
@@ -3856,6 +3948,24 @@ impl Rules {
                 if !rules.modifiers.contains_key(name) {
                     return Err(format!(
                         "civs.json.{civ} attaches missing contextual modifier {name}"
+                    ));
+                }
+            }
+        }
+        for (tech, spec) in &rules.techs {
+            for name in &spec.contextual_modifiers {
+                if !rules.modifiers.contains_key(name) {
+                    return Err(format!(
+                        "techs.json.{tech} attaches missing contextual modifier {name}"
+                    ));
+                }
+            }
+        }
+        for (wonder, spec) in &rules.wonders {
+            for name in &spec.contextual_modifiers {
+                if !rules.modifiers.contains_key(name) {
+                    return Err(format!(
+                        "wonders.json.{wonder} attaches missing contextual modifier {name}"
                     ));
                 }
             }

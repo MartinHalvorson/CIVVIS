@@ -32,11 +32,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        let living = g
-            .players
-            .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
-            .count() as i32;
+        let living = g.players.iter().filter(|p| p.alive && p.is_major()).count() as i32;
         if living <= 2 {
             return false;
         }
@@ -45,11 +41,7 @@ impl AdvancedAi {
         g.players
             .iter()
             .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && rival.religion.is_some()
+                rival.id != pid && rival.alive && rival.is_major() && rival.religion.is_some()
             })
             .any(|rival| self.lane_progress_table(g, rival.id)[2] >= early_warning)
     }

@@ -368,7 +368,7 @@ hold:
 
 `ship` then marks the pull request ready as it stands, and waits for the two
 checks that the transition starts again (`collaboration-policy` and
-`overwrite-guard`, about two minutes) instead of for the gate. Anything else,
+`overwrite-guard`, each well under a minute) instead of for the gate. Anything else,
 including a run that does not say what it tested, is the old path.
 `ship --merge-main` takes the old path regardless. A pull request already
 marked ready is resumed on the head it has, unless a required check failed on
@@ -553,18 +553,18 @@ invents a summary, checks validation boxes, resolves conflicts, or accepts a
 failed gate.
 
 Before any of that, `ship` asks of the PR what `collaboration-policy` will ask
-of it once it is ready, with the same function, and refuses in a second what
+of it once it is ready, with the same function, and refuses in a few seconds what
 the check would refuse a minute and a half later: an unticked box or an
 unwritten summary, a changed path that `Claimed paths:` does not cover, an
 ownership field left unfilled or not the branch's, and a title or description
 that names a person, a personal computer, a mailbox, a home directory or the
 repository's address (write `#123`, a run's number, or a `civvis.ai/github/…`
-link). It asks `main`'s copy of the overwrite guard too, which answers in a
+link), and lines that another open PR rewrites too (agree on it in the older
+PR, then name it under `Coordinated with:`). It asks `main`'s copy of the overwrite guard too, which answers in a
 tenth of a second: a branch that deletes 25 lines another PR merged in the last
 week is refused until the body says `Supersedes: #N`. Fix the body with
-`gh pr edit` and run `ship` again. What only the checks can know is left to
-them: the overlap with other open PRs, and who GitHub would credit for the
-commits.
+`gh pr edit` and run `ship` again. Who GitHub would credit for the commits is
+left to the check.
 
 **Never fetch with `--depth` in a clone you work in.** One
 `git fetch --depth=1 origin <commit>` of a commit that is already on `main`
@@ -758,7 +758,8 @@ checks failed". `why --pr N` answers for another pull request and
 The repository's ratchets (the
 gene ledger, the fires gate, the rules and trajectory fidelity checks and the
 rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
-on every change and answers in about a minute. A new job added to `tests.yml`
+on every change, runs the tooling's own tests last, and answers in about two
+minutes. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS`, `ADVISORY_CHECKS` or
 `HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py` says which it is.
@@ -834,10 +835,11 @@ test and that test is the authority, but it was also the test the gate failed
 on most, 11 branches in ten days, each learning of it at the end of the
 build. `python3 tools/shared_sort_lint.py` reads the same source by the same
 steps in a second, and `tools/test_shared_sort_lint.py` holds the tree to it,
-so `collaboration-policy` and `python3 tools/run_tool_tests.py` say so first.
+so `repository-ratchets` and `python3 tools/run_tool_tests.py` say so first.
 
 `paired-cost` is built the same way. `paired-cost-baseline` compiles the
-baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
+baseline while `paired-cost` compiles the candidate (each as one crate with
+only the two commands that are played, `tools/speed_program.py`), and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
 `paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
 and not again when the pull request is marked ready: a head is measured once.
@@ -902,8 +904,8 @@ merged:
   `Experiment (not for merge): <the question>` and leave it a draft.
 - A pull request that changes nothing else does not start the Rust suite
   (`tools/ci_scope.py`), and it cannot merge: `tools/test_ci_scope.py` fails on
-  a tree that holds such a file, so its `collaboration-policy` is red. That is
-  expected. If the experiment also needs a change outside `docs/` and `tools/`,
+  a tree that holds such a file, so its `repository-ratchets` is red, and
+  `cargo-test` with it. That is expected. If the experiment also needs a change outside `docs/` and `tools/`,
   the Rust suite starts as for any pull request; cancel that run by hand when
   it tells you nothing.
 - Use **one runner**, with the arms one after the other on it. Runners differ
@@ -965,8 +967,10 @@ locally at any time:
 python3 tools/civvis_collab.py audit
 ```
 
-`collaboration-policy` also runs every test file under `tools/`. Run the same
-suite locally before you push a tooling change; it runs six files at a time
+It reads the description, so it starts again at every edit of one, and it does
+nothing else. Every test file under `tools/` runs in `repository-ratchets`, once
+for each commit (until 2026-12-24 at every edit too). Run the same suite
+locally before you push a tooling change; it runs six files at a time
 (every core on a hosted runner), and takes file names or globs when you want
 only part of it:
 

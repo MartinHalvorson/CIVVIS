@@ -721,10 +721,14 @@ impl Game {
             // the Food and keep its Forest, or lose its Forest and take nothing.
             if can_leave_soil && fertilized {
                 let tile = self.map.tiles.get_mut(&position).unwrap();
+                let buried = tile.feature;
                 // Volcanic Soil ships both ValidWonderPlacement and
                 // ValidDistrictPlacement, so an eruption may deposit it under
                 // either kind of built site.
                 tile.feature = Some(crate::name!("volcanic_soil"));
+                if let Some(buried) = buried {
+                    self.drop_improvement_off_its_ground(position, buried);
+                }
             }
         }
         self.tally_disaster("volcanic_eruption");
@@ -1163,6 +1167,8 @@ impl Game {
                         .unwrap()
                         .wonders
                         .remove(&Name::new(&wonder));
+                    // The card in the place the Wonder gave goes with it.
+                    self.trim_policies_to_slots(self.cities[&city_id].owner);
                 }
                 self.drop_drowned_work(city_id, position, foundation);
             }

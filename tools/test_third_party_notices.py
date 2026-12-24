@@ -63,7 +63,7 @@ README_SAYS = (
 #: What a pull request has to change for the README's notice to be its doing.
 README_INPUTS = ("README.md", "tools/test_third_party_notices.py")
 #: Where the policy job lists what a pull request changes, NUL-separated
-#: (`collaboration-policy.yml`, "List what this pull request changes").
+#: (`tests.yml`, "List what this pull request changes").
 CHANGED_FILES = "CIVVIS_CHANGED_FILES"
 #: The title of the warning a run gives when it lets a pull request through
 #: a fault that is on `main`.
@@ -313,8 +313,8 @@ class TheReadmePinHoldsWhoeverChangedTheReadme(unittest.TestCase):
                 if outcome == "failed":
                     self.assertIn("README.md ends with `## Play`", result.failures[0][1])
 
-    def test_the_list_is_the_one_the_policy_job_writes(self):
-        workflow = (ROOT / ".github" / "workflows" / "collaboration-policy.yml").read_text(encoding="utf-8")
+    def test_the_list_is_the_one_the_gate_writes(self):
+        workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
         self.assertIn(f'echo "{CHANGED_FILES}=$RUNNER_TEMP/changed-files" >> "$GITHUB_ENV"', workflow)
         self.assertIn("git diff --name-only -z ", workflow)
         # And only for a pull request: a push to main has no list, so main

@@ -29,13 +29,7 @@ impl AdvancedAi {
             || incumbent.siege
             || incumbent.promotion_class == "recon"
             || matches!(incumbent.domain.as_deref(), Some("sea" | "air"))
-            || !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
+            || !g.at_war_with_a_major(pid)
         {
             return None;
         }

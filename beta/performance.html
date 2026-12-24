@@ -401,6 +401,14 @@
      list folded. */
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
+  /* Under a finger the names stand taller and further apart: 24px high and
+     5px from the next is easy to miss on a phone. A mouse keeps the row as
+     it is. */
+  @media (pointer: coarse) {
+    .site-nav { gap: 8px 6px; }
+    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
+    .site-menu { gap: 8px; }
+  }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
   .intro a { color: var(--accent); }
@@ -1533,6 +1541,7 @@
         <p class="perf-facts" id="perf-control-split" hidden></p>
         <ul class="res-legend" aria-label="What is drawn">
           <li id="perf-control-lately" hidden><span class="res-linekey" style="background: var(--series-3)"></span>Median of seven days or more</li>
+          <li id="perf-control-mods" hidden><span class="res-linekey" style="background: var(--series-2)"></span>The same, against AI mods</li>
           <li><span class="res-linekey"></span>The day&#8217;s median</li>
           <li><span class="res-swatch" style="opacity: 0.42"></span><span>Eight games in ten<span id="perf-control-cut" hidden>, cut at the chart&#8217;s edge</span></span></li>
           <li id="perf-control-busy" hidden><span class="res-swatch" style="width: 10px; height: 10px; background: none; border: 1.5px solid var(--muted); border-radius: 50%"></span>Games on a busy computer, not counted</li>
@@ -3461,6 +3470,11 @@
     // The games of a computer with too much other work, by the day
     // (`control_times.BUSY`): drawn, and in none of the figures.
     const CBUSY = (control && Array.isArray(control.busy) ? control.busy : []).filter((d) => d && DAY_ISO.test(String(d.day)) && three(d.p));
+    // The games against an AI mod, by the day, apart: the mod decides how
+    // long Civilization VI takes over the other seats
+    // (`control_times.record` `mods`). Their reading is drawn, not their days.
+    const CMODS = (control && control.mods && Array.isArray(control.mods.days) ? control.mods.days : [])
+      .filter((d) => d && DAY_ISO.test(String(d.day)) && three(d.p) && Array.isArray(d.lately));
     let drawControl = null;
     if (CDAYS.length && control.week && three(control.week.p)) {
       const week = control.week, first = control.first && three(control.first.p) ? control.first : null, newest = CDAYS[CDAYS.length - 1];
@@ -3470,6 +3484,10 @@
       const held = DAY_ISO.test(String(week.from)) && DAY_ISO.test(String(week.to))
         ? Math.round((Date.parse(week.to + "T00:00:00Z") - Date.parse(week.from + "T00:00:00Z")) / 86400000) + 1 : 0;
       const lately = held || counted ? "last " + Math.max(held, counted) + " days" : "lately";
+      // The games against AI mods, where they are the ones now played: the
+      // tiles would else read as today's (2026-12-24, no game against the
+      // game's own AI for two days and few in the ten before).
+      const modded = control.mods && control.mods.week && three(control.mods.week.p) && String(control.mods.week.to) > String(week.to) ? control.mods.week : null;
       // A time as this part words it: seconds under a hundred of them, then
       // minutes to a tenth, then hours.
       const span = (x) => (x < 99.5 ? secs(x) : x < 5970 ? (x / 60).toFixed(1) + " min" : (x / 3600).toFixed(1) + " h");
@@ -3495,10 +3513,12 @@
         document.getElementById("perf-control-say").textContent = held && DAY_ISO.test(String(held.since)) && Number(held.low) > 0
           ? "No faster since " + day(held.since) + ": each week’s median " + one + " has taken " + apart(of.words(held.low), of.words(held.high)) + "."
           : then && now && then[1] > now[1] ? "The median " + one + " is " + faster(then[1] / now[1]) + " as fast as when the record began." : "";
+        if (modded && of.p(modded)) document.getElementById("perf-control-say").textContent += " Against AI mods it now takes " + of.words(of.p(modded)[1]) + ".";
       };
 
       // The tiles: the benchmark's reading, the same per turn, the newest
-      // day, and where the record began.
+      // day or the games against AI mods where those are newer, and where
+      // the record began.
       const tiles = document.getElementById("perf-control-tiles");
       const tile = (label, value, clockText, say, cls) => {
         const node = el("div", "perf-tile" + (cls ? " " + cls : ""));
@@ -3506,12 +3526,15 @@
         tiles.append(node);
       };
       tile("A game, " + lately, span(week.p[1]), hand ? faster(hand / week.p[1]) + " faster than by hand" : "",
-        count(week.games) + " · " + days(week.from, week.to), "is-measured");
+        count(week.games) + " · " + days(week.from, week.to) + (modded ? ", none since" : ""), "is-measured");
       if (three(week.a_turn)) {
         tile("A turn, " + lately, turnTime(week.a_turn[1]), week.turns ? "the median game runs " + fmt(week.turns) + " turns" : "",
           "eight in ten between " + turnTime(week.a_turn[0]) + " and " + turnTime(week.a_turn[2]));
       }
-      tile("Newest day", span(newest.p[1]), day(newest.day), count(newest.games) + (levels(newest) ? " · " + levels(newest) : ""));
+      if (modded) {
+        tile("Against AI mods", span(modded.p[1]), three(modded.a_turn) ? turnTime(modded.a_turn[1]) + " a turn" : "",
+          count(modded.games) + " · " + days(modded.from, modded.to) + (levels(modded) ? " · " + levels(modded) : ""));
+      } else tile("Newest day", span(newest.p[1]), day(newest.day), count(newest.games) + (levels(newest) ? " · " + levels(newest) : ""));
       if (first) {
         // The games are shorter now as well, so a turn's own gain is beside it.
         const turned = three(first.a_turn) && three(week.a_turn) ? first.a_turn[1] / week.a_turn[1] : 0;
@@ -3540,6 +3563,7 @@
       const all = control.all && typeof control.all === "object" ? control.all : {};
       document.getElementById("perf-control-note").textContent = "The blue line is each day’s median game and the band holds eight of its games in ten. "
         + (counted ? "The green line is the median of the " + fmt(counted) + " days to each day" + (least ? ", or of the days it takes to hold " + fmt(least) + " games, four weeks at most" : "") + ": the first tile’s figure as it stood then. Neither is drawn over a stretch with no games. " : "")
+        + (CMODS.length ? "The orange line is the same median for the games against an AI mod ELO Rankings rates, " + days(CMODS[0].day, CMODS[CMODS.length - 1].day) + "; no other figure counts them. " : "")
         + "The scale goes by multiples, so the same drop anywhere on it is the same share of the time saved. "
         + "A game counts when it was played to a victory, ours or a rival’s"
         + (all.games ? ": " + count(all.games) + (all.from && all.to ? ", " + days(all.from, all.to) : "") : "") + ". "
@@ -3554,11 +3578,12 @@
       const tableRows = [
         ...CDAYS.map((d) => ({ d, busyOnly: false })),
         ...CBUSY.filter((b) => !CDAYS.some((d) => d.day === b.day)).map((d) => ({ d, busyOnly: true })),
+        ...CMODS.map((d) => ({ d, mods: true })),
       ].sort((a, b) => String(b.d.day).localeCompare(String(a.d.day)));
-      for (const { d, busyOnly } of tableRows) {
+      for (const { d, busyOnly, mods } of tableRows) {
         const tr = el("tr");
         const lv = levels(d);
-        const noteCell = busyOnly ? (lv ? lv + " · busy computer (not counted)" : "busy computer (not counted)") : (lv || "—");
+        const noteCell = mods ? (lv ? lv + " · AI mods" : "AI mods") : busyOnly ? (lv ? lv + " · busy computer (not counted)" : "busy computer (not counted)") : (lv || "—");
         tr.append(el("td", "", String(d.day)), el("td", "", fmt(d.games)), el("td", "", span(d.p[0])), el("td", "", span(d.p[1])), el("td", "", span(d.p[2])),
           el("td", "", d.turns ? fmt(d.turns) : "—"), el("td", "", three(d.a_turn) ? turnTime(d.a_turn[1]) : "—"), el("td", "", noteCell));
         body.append(tr);
@@ -3579,7 +3604,9 @@
         const width = Math.max(240, plot.clientWidth), height = 310, m = { l: 48, r: 64, t: 14, b: 44 };
         const inner = width - m.l - m.r, bottom = height - m.b;
         const busy = CBUSY.filter((d) => measure.p(d) && d.day >= points[0].day);
-        const t0 = at(points[0].day), reach = Math.max(DAY_MS, at(points[n - 1].day) - t0, ...busy.map((d) => at(d.day) - t0));
+        const lately = (d) => (Array.isArray(d.lately) && Number(d.lately[measure.lately]) > 0 ? Number(d.lately[measure.lately]) : null);
+        const faced = CMODS.filter((d) => lately(d) && d.day >= points[0].day);
+        const t0 = at(points[0].day), reach = Math.max(DAY_MS, at(points[n - 1].day) - t0, ...busy.concat(faced).map((d) => at(d.day) - t0));
         const across = (when) => m.l + ((when - t0) / reach) * inner;
         const x = (d) => across(at(d.day));
         // The axis holds every day's middle game with room to spare, and as
@@ -3659,22 +3686,26 @@
         // tile's figure. Until 2026-12-22 it was a middle of the days'
         // middles, a day of three games and one of forty alike, drawn
         // straight over seven weeks with no games.
-        const lately = (d) => (Array.isArray(d.lately) && Number(d.lately[measure.lately]) > 0 ? Number(d.lately[measure.lately]) : null);
         document.getElementById("perf-control-lately").hidden = !points.some(lately);
-        for (const run of runs) {
-          const held = run.filter(lately);
+        document.getElementById("perf-control-mods").hidden = !faced.length;
+        const trends = runs.map((run) => ({ held: run.filter(lately), cls: "perf-lately", colour: "var(--series-3)" }));
+        faced.forEach((d, i) => {
+          if (i && at(d.day) - at(faced[i - 1].day) <= JOINED) trends[trends.length - 1].held.push(d);
+          else trends.push({ held: [d], cls: "perf-mods", colour: "var(--series-2)" });
+        });
+        for (const { held, cls, colour } of trends) {
           if (!held.length) continue;
           // One day alone is a dot, as it is in the days' line: the newest
           // stood five days from the last, and its label at nothing.
           if (held.length < 2) {
-            const dot = svg("circle", { class: "perf-lately", cx: x(held[0]), cy: y(lately(held[0])), r: 3 });
-            dot.style.fill = "var(--series-3)";
+            const dot = svg("circle", { class: cls, cx: x(held[0]), cy: y(lately(held[0])), r: 3 });
+            dot.style.fill = colour;
             root.append(dot);
             continue;
           }
-          const trend = svg("path", { class: "perf-lately", d: "M" + held.map((d) => x(d).toFixed(1) + "," + y(lately(d)).toFixed(1)).join("L"),
+          const trend = svg("path", { class: cls, d: "M" + held.map((d) => x(d).toFixed(1) + "," + y(lately(d)).toFixed(1)).join("L"),
             fill: "none", "stroke-width": 2.6, "stroke-linejoin": "round", "stroke-linecap": "round" });
-          trend.style.stroke = "var(--series-3)";
+          trend.style.stroke = colour;
           root.append(trend);
         }
         const loVal = Math.pow(10, lo), hiVal = Math.pow(10, hi);
@@ -3705,6 +3736,18 @@
           now.style.fill = "var(--muted)";
           if (Math.abs(end - mine) < 14) now.setAttribute("y", end + 4 + (mine < end ? -14 : 14));
           root.append(week);
+          // The line against AI mods ends days later, so its figure has the
+          // margin and the day's own goes.
+          const newest = faced[faced.length - 1];
+          if (newest && newest.day > last.day) {
+            const over = y(lately(newest)), spare = Math.max(0, 14 - Math.abs(over - end)) / 2, side = over <= end ? -1 : 1;
+            const mods = svg("text", { class: "perf-now", x: x(newest) + 9, y: over + 4 + side * spare });
+            mods.textContent = measure.words(lately(newest));
+            week.setAttribute("x", x(newest) + 9);
+            week.setAttribute("y", end + 4 - side * spare);
+            now.remove();
+            root.append(mods);
+          }
         }
         const cross = svg("line", { class: "res-cross", y1: m.t, y2: bottom, visibility: "hidden" });
         const held = marker(last, 4.5);
@@ -3715,20 +3758,26 @@
         document.getElementById("perf-control-cut").hidden = !clippedAny;
         const busyByDay = new Map(busy.map((d) => [d.day, d]));
         const normalByDay = new Map(points.map((d) => [d.day, d]));
-        const inspectable = [...new Set([...points.map((d) => d.day), ...busy.map((d) => d.day)])].sort()
-          .map((iso) => ({ day: iso, normal: normalByDay.get(iso) || null, busy: busyByDay.get(iso) || null }));
+        const modsByDay = new Map(faced.map((d) => [d.day, d]));
+        const inspectable = [...new Set([...points, ...busy, ...faced].map((d) => d.day))].sort()
+          .map((iso) => ({ day: iso, normal: normalByDay.get(iso) || null, busy: busyByDay.get(iso) || null, mods: modsByDay.get(iso) || null }));
+        const drawnOf = (entry) => entry.normal || entry.busy || entry.mods;
+        const modsRow = (d) => ({ colour: "var(--series-2)", value: measure.words(lately(d)), name: "the median of " + count(d.lately[0]) + " against AI mods" + (Number(d.lately[3]) ? ", " + fmt(Math.max(d.lately[3], counted)) + " days" : "") });
         const hit = svg("rect", { x: m.l - 6, y: m.t, width: inner + 12, height: bottom - m.t, fill: "transparent" });
         let keyIdx = -1;
         const inspectControl = (idx, event) => {
           const entry = inspectable[idx];
-          const d = entry.normal, slowed = entry.busy, active = d || slowed;
-          const p = measure.p(active), cx = Math.round(x(active)) + 0.5;
+          const d = entry.normal, slowed = entry.busy, active = drawnOf(entry);
+          const p = d || slowed ? measure.p(active) : [0, lately(active), 0], cx = Math.round(x(active)) + 0.5;
           cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
           held.setAttribute("cx", x(active)); held.setAttribute("cy", y(p[1]));
-          held.style.fill = d ? "var(--series)" : "var(--panel)";
-          held.style.stroke = d ? "var(--panel)" : "var(--muted)";
+          held.style.fill = d ? "var(--series)" : slowed ? "var(--panel)" : "var(--series-2)";
+          held.style.stroke = d || !slowed ? "var(--panel)" : "var(--muted)";
           held.setAttribute("visibility", "visible");
-          if (d) {
+          if (!d && !slowed) {
+            showTip(event, day(entry.day) + " · " + count(entry.mods.games) + " against AI mods", [modsRow(entry.mods), { value: measure.words(measure.p(entry.mods)[1]), name: "the day’s median" },
+              ...(levels(entry.mods) ? [{ value: levels(entry.mods), name: "" }] : [])]);
+          } else if (d) {
             const rows = [
               { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[2]), name: "one in ten slower" + (p[2] > hiVal ? " (clipped)" : "") },
               { colour: "var(--series)", value: measure.words(p[1]), name: "the median" },
@@ -3739,6 +3788,7 @@
               const sm = measure.p(slowed)[1];
               rows.push({ colour: "var(--muted)", value: measure.words(sm), name: count(slowed.games) + " on a busy computer, not counted" + (sm > hiVal || sm < loVal ? " (clipped)" : "") });
             }
+            if (entry.mods) rows.push(modsRow(entry.mods));
             if (cstate.measure === "turn") rows.push({ value: span(d.p[1]), name: "a game" });
             else if (three(d.a_turn)) rows.push({ value: turnTime(d.a_turn[1]), name: "a turn" });
             if (d.turns) rows.push({ value: fmt(d.turns), name: "turns in the median game" });
@@ -3761,9 +3811,7 @@
           const px = event.clientX - root.getBoundingClientRect().left;
           let bestIdx = 0;
           for (let i = 1; i < inspectable.length; i++) {
-            const a = inspectable[i].normal || inspectable[i].busy;
-            const b = inspectable[bestIdx].normal || inspectable[bestIdx].busy;
-            if (Math.abs(x(a) - px) < Math.abs(x(b) - px)) bestIdx = i;
+            if (Math.abs(x(inspectable[i]) - px) < Math.abs(x(inspectable[bestIdx]) - px)) bestIdx = i;
           }
           inspectControl(bestIdx, event);
         });
@@ -3776,7 +3824,7 @@
           else if (event.key === "End") keyIdx = inspectable.length - 1;
           else return;
           event.preventDefault();
-          const entry = inspectable[keyIdx], active = entry.normal || entry.busy;
+          const entry = inspectable[keyIdx], active = drawnOf(entry);
           const box = root.getBoundingClientRect();
           inspectControl(keyIdx, { clientX: box.left + x(active), clientY: box.top + y(measure.p(active)[1]) });
         });
@@ -3815,6 +3863,12 @@
         const all = whole(goes), share = (i) => Math.round(100 * goes.a_turn[i] / all);
         document.getElementById("perf-turn-say").textContent = "Civilization VI takes " + (share(0) + share(1)) + "% of a turn: "
           + share(0) + "% to play the other seats and " + share(1) + "% to carry out CIVVIS’s orders. CIVVIS decides in " + turnTime(goes.a_turn[2]) + ".";
+        // Whose seats they are is most of how long they take, and none of how
+        // long CIVVIS does (`tools/turn_split.py` `by_rival`).
+        const rivals = Array.isArray(goes.rivals) ? goes.rivals : [], plain = rivals.find((r) => !r.name), slowest = rivals.filter((r) => r.name).sort((a, b) => b.a_turn[0] - a.a_turn[0])[0];
+        if (plain && slowest && slowest.a_turn[0] > 1.15 * plain.a_turn[0]) {
+          document.getElementById("perf-turn-say").textContent += " With " + slowest.name + " the other seats take " + slowest.a_turn[0].toFixed(1) + " s, not " + plain.a_turn[0].toFixed(1) + ".";
+        }
         for (const [name, , , cls] of PARTS) {
           const item = el("li");
           item.append(el("i", "is-block" + (cls ? " " + cls : "")), name);
@@ -3828,7 +3882,9 @@
         }
         const note = document.getElementById("perf-turn-note");
         note.textContent = "Where a turn goes is measured on " + count(goes.games) + " of " + days(goes.from, goes.to) + ", from their recordings: the mean over games of each game’s own mean. "
-          + "It leaves out the launch and the ending, which the tile’s turn has in it. CIVVIS decides from the moment it has the board to the moment its orders are back.";
+          + "It leaves out the launch and the ending, which the tile’s turn has in it. CIVVIS decides from the moment it has the board to the moment its orders are back."
+          + (plain && slowest ? " Against each AI it is measured over turns 1 to " + fmt(goes.rival_turns) + ", on up to ten games at each of Lv " + plain.levels[0] + " to " + plain.levels[1] + ", the levels counting alike. The other seats took "
+            + rivals.map((r) => turnTime(r.a_turn[0]) + " with " + (r.name || "Civilization VI’s own AI")).join(", ") + "; CIVVIS decided in " + turnTime(Math.min(...rivals.map((r) => r.a_turn[2]))) + " to " + turnTime(Math.max(...rivals.map((r) => r.a_turn[2]))) + "." : "");
         note.hidden = false;
         document.getElementById("perf-turn").hidden = false;
         const plot = document.getElementById("perf-turn-plot");

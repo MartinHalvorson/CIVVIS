@@ -657,8 +657,8 @@ the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **188 of Gathering Storm's 212 individuals**
-(181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **190 of Gathering Storm's 212 individuals**
+(188 before #9249, 181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -701,6 +701,22 @@ into Faith. Where only part of a kit is modelled, the missing part is a row in
 the triage table below — Ferdinand Magellan pays his 300 Gold but not the
 luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
 his 100 Great Person points.
+
+### Four Merchants with a luxury of their own
+
+Read against the game's loaded database on 2026-12-24 (#9249):
+
+| Individual | Shipped rows | Before |
+| --- | --- | --- |
+| John Spilsbury | `GREATPERSON_GRANT_TOYS`: 1 copy of Toys | not on the roster |
+| Levi Strauss | `GREATPERSON_GRANT_JEANS`: 2 copies of Jeans | 960 Gold, which no row pays |
+| Helena Rubinstein | `GREATPERSON_GRANT_COSMETICS`: 2 copies of Cosmetics | not on the roster |
+| Estée Lauder | `GREATPERSON_GRANT_PERFUME`: 2 copies of Perfume | 1,320 Gold, which no row pays |
+
+`EFFECT_SINGLE_CITY_GRANT_RESOURCE_IN_CITY` puts the copies in one city, so
+they are `CityKeepsakes`: they go with the city, can be traded, and serve the
+empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
+Cinnamon and Cloves, and 4 for the other three.
 
 ### How a Great Scientist picks Eurekas
 
@@ -786,6 +802,7 @@ reading below adds it.
 | Bi Sheng, Ada Lovelace | one specialty district beyond the population limit | a city |
 | Æthelflæd, Simón Bolívar, Sudirman | 2, 4 and 6 Loyalty a turn | a city |
 | Togo Heihachiro | 6 Loyalty a turn | a city with a Harbor |
+| Hildegard of Bingen | her Holy Site pays its Faith adjacency in Science too | the city with the best Holy Site |
 
 Tesla and Roebling had paid 750 and 1,000 Production toward a Wonder, and Togo
 had made an Armada. No shipped row does either.
@@ -872,9 +889,8 @@ fire at once here, where a player would carry the second to another Wonder.
 Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
 seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
 unit its owner can train, without the +1 Movement; bonus-experience abilities
-are not modelled. Also missing are Colaeus' luxury, Hildegard's Science from
-her Holy Site, Mary Leakey's Artifact Tourism, the Medici Bank's Great Work
-slots, and the district slot of Bi Sheng and Ada Lovelace.
+are not modelled. Also missing are Colaeus' luxury, Mary Leakey's Artifact
+Tourism and the Medici Bank's Great Work slots.
 
 ### What a Great Person costs ahead of the era (2026-12-24)
 
@@ -932,7 +948,8 @@ Grouped by the one thing each would need.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
-(Loyalty), Levi Strauss and Estee Lauder (products).
+(Loyalty). Levi Strauss and Estee Lauder (products) were on that list until
+#9249, and John Spilsbury and Helena Rubinstein in the table above.
 
 Charles Darwin was on that list until 2026-12-24, paid a free University and +2
 Science on every University. He now pays the shipped 500 Science for each
@@ -1314,6 +1331,35 @@ against 2, and the Knight and the Cuirassier none. The others follow the rows.
 
 "Home" for the Inquisitor is its owner's land. Whether the host counts an ally's
 is not known.
+
+## Movement from where a turn starts (2026-12-24)
+
+`live_divergence` pairs the full Movement the game reports for each of our units
+that has not moved with `Game::unit_turn_moves_model`. On 24 Online games
+(56,016 unit-turns) they agree for 98.6%.
+
+| Rule | Shipped row | Live turns that had it |
+|---|---|---|
+| Vietnam's land units in Woods, Rainforest and Marsh, own land: 2 | `TRIEU_FRIENDLY_MOVEMENT` | 2,239 of 2,284 |
+| The same elsewhere: 1 | `TRIEU_UNFRIENDLY_MOVEMENT` | 482 of 483 |
+| Longship on the coast: 1 | `LONGSHIP_FASTER_COAST` | 110 of 110 |
+| Phoenicia's Settlers embarked: 2 | `MEDITERRANEAN_COLONIES_EXTRA_MOVEMENT` | 26 of 26 |
+| Berserker on an enemy's land: 2 | `BERSERKER_FASTER_ENEMY_TERRITORY` | 11 of 14; the other 3 are one unit under which the tile changed hands |
+| Logistics in the land of a city-state we lead: 1 | `LOGISTICS_FRIENDLYTERRITORYMOVEMENTBONUS` | 1,157 of 1,323 |
+| Heavy Chariot, Tank and Modern Armor in a city on Hills: 1 | `HEAVYCHARIOT_FASTER_CLEAR_TERRAIN` | 691 of 691 |
+
+A Supply Convoy's 1 is for land units, embarked ones too
+(`SUPPLY_CONVOY_MOVEMENT_REQUIREMENTS`): 11 of 110 ships beside one had it. The
+row leaves out aircraft as well, but 9 of 9 beside one had it, so they keep it.
+
+The class `CLASS_ALL_COMBAT_UNITS` has no unit in `TypeTags`, and the game gives
+its abilities to every combat unit all the same: Menelik's Hills bonus is one.
+Norway's free boarding (`KNARR_IGNORE_EMBARK_DISEMBARK_COST`) is another, so it
+is for soldiers too.
+
+Not in the simulator: 1 for a ship that has entered the Bermuda Triangle, and
+the 2 that Cyrus, Chandragupta and Robert the Bruce get for ten turns after
+declaring a surprise, territorial or liberation war.
 
 ## What a unit brings against a city (2026-12-23)
 
@@ -2196,12 +2242,91 @@ that `Improvement_ValidFeatures` allows, so camp placement now requires both.
 
 Still not modelled, because the rules live in the compiled game:
 
-- `TurnsToWarriorSpawn` (10 naval, 15 melee, 25 cavalry). A CIVVIS camp raises
-  nothing until its Scout reports.
-- Boldness (`BARBARIAN_BOLDNESS_*`, `RaidingBoldness` 10, `CityAttackBoldness`
-  25), and with it the *Attack* bands of `BarbarianAttackForces` and the
-  `Barbarian City Assault` operation. Rare live: 5 siege units and 3 Battering
-  Rams among the 1,186.
+- `CityAttackBoldness` (25), and with it the *Attack* bands of
+  `BarbarianAttackForces` and the `Barbarian City Assault` operation. Rare live:
+  5 siege units and 3 Battering Rams among the 1,186.
+
+## Closed: Barbarian camps are as sparse, and raids as small, as in live games
+
+Counted on 120 live King games to turn 80 and on 246 simulated ones (six
+players, Small, Online, our Religion seat), each unit only on the turns our seat
+sees it:
+
+| King, turns 1 to 80 | Live | Before | After |
+|---|---:|---:|---:|
+| Different Barbarian soldiers within 5 tiles of our cities | 10.0 | 25.8 | 11.0 |
+| Turns 10 to 45 with one within 3 tiles | 37% | 65% | 39% |
+| Waves, and soldiers in each | 4.5 of 2.7 | 4.4 of 5.9 | 3.4 of 3.2 |
+| Different Scouts within 6 tiles | 3.2 | 3.2 | 2.4 |
+| Camps known per 100 explored land tiles, turn 20 | 0.49 | 0.78 | 0.38 |
+| turn 40 | 0.39 | 1.04 | 0.37 |
+| turn 60 | 0.29 | 0.93 | 0.31 |
+
+The two draws, one party and one-in-eight Scout were fitted at King and then
+held at Deity, on 89 maps they had not seen: 8.7 different soldiers against 9.7
+live, one within 3 tiles on 30% of turns 10 to 45 against 32%.
+
+The Barbarians had been costing our seat a quarter of its economy. On the same
+maps before and after, a Deity Religion seat won 13 and then 29 of 89, a Deity
+Science seat 2 and then 7 of 89, a King Religion seat 72 and then 80 of 88. At
+turn 50 the seat's cities and Science are nearer to live than before, and its
+Production is now 14% to 27% above it, where the two errors had partly hidden
+each other.
+
+Three rules changed, all in `src/game/barbarians.rs` and all fitted to those
+counts, because the shipped rules live in the compiled game:
+
+- A try for a new camp draws plots from the whole map
+  (`BARBARIAN_CAMP_PLOT_DRAWS`) and gives up when none can hold one. It used to
+  search on for a legal plot, which kept 17.8 camps standing.
+- One Scout's report raises one party. A camp used to replace its dead raiders
+  for the whole fifteen-turn alert.
+- A camp without a Scout raises another, one turn in a few
+  (`BARBARIAN_SCOUT_REPLACEMENT_ODDS`). It used to go without for good.
+
+The "After" column is two draws and one turn in eight, with raids that had no
+end. The next section gives raids theirs and sets six draws and one in five.
+
+## Closed: a Barbarian raid ends
+
+A raid that nobody called home kept a raider near our cities for 9.0 turns, live
+5.4. The shipped raid is one operation with an end. `BehaviorTrees.xml`, "Raid
+City", runs in this order: the party recruits at the camp (`Turn Limiter` 10),
+marches while fighting what it meets, pillages at the target for at least 10
+turns, goes home, and tells its owner it is over.
+
+| Rule | Shipped source | Where |
+|---|---|---|
+| gather, march, ten turns at the target, go home | `BehaviorTrees.xml`, "Raid City" | `barbarians/raids.rs` |
+| boldness: +2 a turn, -10 a lost raider, -5 a lost Scout, +15 a kill, -30 a blow on the camp; a raid needs 10 | `BARBARIAN_BOLDNESS_*`, `RaidingBoldness` | `barbarians/raids.rs` |
+| a spare soldier every 10, 15 or 25 turns, up to one party | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
+| a party asks for no advantage before it attacks, and a city only from Immortal | `Operations.xml`, `Barbarian Raid`, `StrengthAdvantage` -1; "Raid City", `In Difficulty Range` | `ai/unit_turn.rs` |
+
+Two parts are not shipped data. A party still on the road after 15 turns is
+called home, because the files give the march no limit and a target nobody can
+reach needs one. And the two constants of the section above are read again: with
+raiders that go home, two draws leave our cities too quiet.
+
+Per game, live against 192 simulated games on maps the constants were not fitted
+to. Live is the Deity Russia seat (11 games; 28 for camps):
+
+| | Live | Before | Now |
+|---|---:|---:|---:|
+| New camps seen within 12 tiles of a city, turns 1-20, 21-40, 41-60, 61-80, 81-100 | 0.58, 0.46, 0.50, 0.38, 0.21 | 0.35, 0.22, 0.32, 0.23, 0.15 | 0.46, 0.40, 0.39, 0.39, 0.27 |
+| Barbarian soldiers within 3 tiles of a city, a turn, turns 21 to 60 | 1.25 | 1.18 | 1.24 |
+| New ones within 3 tiles, every 10 turns, turns 21 to 60 | 2.2 | 1.3 | 1.9 |
+| Turns a raider is seen near a city | 5.1 | 7.9 | 6.0 |
+| Blows on our units, turns 21-40 and 41-60 | 4.5, 3.6 | 2.5, 2.1 | 6.3, 6.3 |
+| Our blows on them, turns 21-40 and 41-60 | 8.3, 9.9 | 6.8, 8.5 | 8.3, 10.4 |
+| Different Scouts and soldiers seen by turn 60 | 3.6, 12.2 | 1.7, 9.9 | 2.7, 11.9 |
+| Turn of the first raid | 18 | 28 | 28 |
+
+**Camps known is the wrong count to fit.** It asks for two draws, but simulated
+camps stand too long: of the camps first seen near our cities by turn 80, live
+games know 56% gone 20 turns later (50 camps) and simulated ones 24%. The same
+number of camps on the map therefore takes more new ones. Why our own units clear
+them later (median 36 turns after first sight, live 14) is still open, and so is
+the first raid, which comes at turn 28 against 18.
 
 ## Closed: Barbarians know what half the majors know
 
@@ -3834,8 +3959,8 @@ Known simplifications not yet expressed in data: civic-gated valid terrain
 rows (CIVVIS is the permissive side there), theming (complete: an Art
 Museum themes on three works of one type by three artists, an Archaeological
 Museum on three artifacts of one era and three origins, each at +100%; the
-section on what an Art Museum pays has the measurement), the DLL-side details of barbarian camp spawn cadence and
-boldness (placement floors, outpost roles, and naval production are modeled),
+section on what an Art Museum pays has the measurement), the DLL-side details of barbarian camp spawn cadence
+(placement floors, outpost roles, naval production and boldness are modeled),
 and WMD delivery detail
 (the `WmdStrike` action launches on the shipped ranges, radii and fallout;
 and the per-ring unit damage is the one number the database does not carry).
@@ -5461,6 +5586,38 @@ None of those had a Terrace Farm beside it, so the Food is from the shipped rows
 alone. The live board already took each worked Mountain's pay from the host. What
 changes there is a plan that looks ahead, across an era or a new Terrace Farm.
 
+## What an improvement is paid for its neighbours (2026-12-24)
+
+All 90 rows of `Improvement_Adjacencies` were read against the engine. Four
+improvements were paid for the wrong neighbours:
+
+- **Terrace Farm.** Its two Food rows name the Terrace Farm, with Feudalism for
+  the pair and Replaceable Parts for each. The engine counted Farms, from the
+  start. In `civvis-t12-20261222T134952Z` one kept its 3 Food when a Farm rose
+  beside it. Each Aqueduct pays 2 Production; the engine paid once.
+- **Pasture.** Each Outback Station beside it pays 1 Production after Steam
+  Power. The engine had no such rule. In `single-20261224T124449Z` the Pasture
+  beside a station went from 3 to 4 and the one without stayed at 2. A rival's
+  Pasture gained the same from Australia's station, so the row asks nobody's
+  civilization.
+- **Mound.** `OtherDistrictAdjacent` takes the City Center, as the Monastery's
+  row does. After Replaceable Parts in `civvis-t12-20261222T123730Z-cont1`, plots
+  with no feature:
+
+  | Beside it | Food over the bare plot | Plot-turns |
+  |---|---:|---:|
+  | nothing | 0 | 44 |
+  | City Center | 1 | 2 |
+  | City Center and one district | 2 | 14 |
+  | City Center and two districts | 3 | 18 |
+
+- **Colossal Head.** Woods and Rainforest are two rows, so before Humanism one of
+  each makes no pair. No seat of ours owned one; this follows the rows alone.
+
+Not settled: whether a row that names a district also takes its unique
+replacement. The game has rows of its own for the Lavra and the Observatory beside
+a Mahavihara and none for the Seowon. The engine pays all three.
+
 ## Canada's Tundra (2026-12-23)
 
 `TRAIT_LEADER_LAST_BEST_WEST` opens flat Tundra to Farms, and Tundra Hills with
@@ -5694,10 +5851,30 @@ from what the host's world total grew by between two boards
 our own emissions read off the
 host, the charge is exact on 57% of 843 turns that way against 18% with clean
 rivals, and within 1 Favor on 74% against 41%. The world's total also holds
-emissions that are no living civilization's, which is most of the rest.
+emissions that are no living civilization's: the surcharge below.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+**The surcharge for lost forest (2026-12-24).** The host lifts the world's
+total, and nobody's own, by -20% to +50% for the Woods, Rainforest and Marsh
+the world has lost (`DeforestationEffects`). Its own event log
+(`Game_RandomEvents.csv`) shows it: over turns 80 to 93 of one game buildings
+and units emitted 1,709 points and the total grew by 2,562, with the surcharge
+column at 50. In two of the 60 games nobody but us burned fuel for a while, and
+the total grew by 1.5 times our own emissions; in a third by exactly ours.
+
+We took the whole growth less our own for the rivals' smoke. On the 38 turns
+where nobody else can have emitted, the charge read that way is exact on 18, and
+on 30 with the surcharge taken off. Over all 853 turns we emitted, the best
+single surcharge for each game is exact on 686 against 593 with none, which
+flatters it, since it is picked after the fact. The bridge now exports the
+host's own figure (`GetCO2FootprintModifier`), so nothing has to be guessed.
+
+Still open: how the host averages forest lost into a surcharge. A game with 29%
+of the forest in our sight gone paid 0% and one with 20% gone paid 50%. The
+bridge also exports `GetDeforestationType` each turn, to settle it. Until then a
+simulated world pays no surcharge, so its climate warms too slowly.
 
 ## How often Influence earns Envoys (2026-12-24)
 
@@ -5810,6 +5987,50 @@ Two things are taken, not measured: the ring around a shown city is seen with
 it, and every seat accepts the offer. Our live seat declines to show a guest its
 own city, so a rival that meets it there may know less than the engine says. A
 contact the World Congress makes shows nothing.
+
+## Experience: how an award rounds, and where it stops (2026-12-24)
+
+`GlobalParameters` gives the amounts (`EXPERIENCE_COMBAT_RANGED` 1,
+`EXPERIENCE_NOT_COMBAT_RANGED` 2, `EXPERIENCE_COMBAT_ATTACKER_BONUS` 1,
+`EXPERIENCE_KILL_BONUS` 2, `EXPERIENCE_MAXIMUM_ONE_COMBAT` 8) and leaves the
+arithmetic to the game's own code. 342 live games log our units' experience every
+turn, with 40,761 turns on which a unit fought once and had no promotion waiting.
+The engine paid the logged amount on 47% of them, and pays it on 75% now
+(`src/game/experience.rs`). Most of the rest are units trained beside a Barracks or
+Lighthouse, whose bonus the log does not record.
+
+| | Live | The engine before |
+|---|---|---|
+| Rounding | up, the base first and then the product with the bonuses | once, to the nearest |
+| Strength compared | the one the attacker used: Ranged Strength for a shot | melee Strength on both sides |
+| A kill doubles the Strength part | for the attacker | for both sides |
+| Surviving a city's shot | 2, whatever the unit's bonuses | 2 with the bonuses |
+| Experience past the next promotion | lost: 5,159 of 5,159 stopped exactly on it | kept |
+| A scout entering a tribal village | 5, no bonus | nothing |
+| A scout revealing a natural wonder | 10, no bonus | nothing |
+| A unit that has been upgraded | the next whole number, even when the award is whole | as any other |
+
+The last row is odd and well attested. Of 5,814 fights by upgraded units, 69% to
+74% paid exactly one more than the table says, against 5% to 7% for units that
+were trained as they are. It is not a percentage: under Oligarchy a base of 4
+(4.8) pays both kinds 5, while a base of 5 (6.0) pays a trained unit 6 and an
+upgraded one 7. A second or third upgrade adds nothing. That is what a tiny
+remainder in the unit's bonus would do before the game rounds up, so the engine
+keeps one (`UPGRADE_REMAINDER_PCT`).
+
+Healing was measured over the same games and needed no change: 5, 10, 15 and 20
+in enemy, neutral, own and city ground, 20 for ships at home and none elsewhere,
+and nothing for a unit that moved.
+
+Not measured: whether Kabul's double award joins the other bonuses or multiplies
+them, and how a rival's difficulty bonus rounds.
+
+## Two bonuses that were half there (2026-12-24)
+
+| | Shipped | The engine before |
+|---|---|---|
+| Scripture | religious pressure +25%, and +50% once the religion's founder has Printing (`SCRIPTURE_SPEAD_STRENGTH`, `TechEnabledSpreadMultiplier`) | +25% |
+| Alfred Nobel | a Eureka, and 100 Great Person points by game speed toward every class (`GREATPERSON_GREAT_PERSON_FREE_POINTS`) | the Eureka |
 
 ## Mongolian posts, Eleanor's court and Lautaro's kills (2026-12-24)
 
@@ -6099,3 +6320,83 @@ Republic's only.
 **Finest Hour** paid 50% Production toward Modern and Atomic air units.
 `Expansion2_RemoveData.xml` deletes those four rows, and the game's loaded
 database has only the +5 Combat Strength.
+
+## Cliffs: which ones there are, and what opens them (2026-12-24)
+
+A cliff stands on one edge between a Hills plot and the sea
+(`MountainsCliffs.lua:276`), and no unit embarks or lands across it.
+
+**The live board had none.** `src/mirror/board.rs` cleared the generated map's
+cliffs and said the game offers no way to read the real ones. It does: the
+shipped `PlotToolTip` prints its "Cliff" line from `Plot:IsWOfCliff`,
+`IsNWOfCliff` and `IsNEOfCliff`. They are now exported as `cf`, in the bits of
+the river mask `rv`, and written by `apply_cliffs`.
+
+Ordered steps between land and water, first frame of the turn, in 56 logged
+seats of 2026-12-22, and whether the host walked straight across:
+
+| Land side | Water side | Crossed | Did not |
+|---|---|---:|---:|
+| flat, open | open | 2,231 | 218 |
+| flat, own City Center | open | 527 | 63 |
+| flat, open | Harbor | 80 | 8 |
+| Hills, open | open | 683 | 762 |
+| Hills, own City Center | open | 169 | 19 |
+| Hills, open | Harbor | 24 | 51 |
+
+**A City Center opens the cliffs it stands on; a Harbor opens none.** Hills with
+a city cross as flat ground does (90%), and Hills beside a Harbor as rarely as
+any other Hills (32% v 47%). The engine had it the other way round: a Harbor
+opened its edge, and a ship built in a Hills city could not cross its cliff.
+Commando units and the Golden Gate Bridge still cross, as before.
+`embarkation_facility_at`, the shore's Movement cost, is unchanged.
+
+## City yields read on the same turn (2026-12-24)
+
+`live_divergence` had compared a city's yields one turn on, with growth and moved
+Citizens in every error. Its `board_*` rows compare the game's figure with ours
+on the same board, no turn played. Over 40 Online games, 29,786 city-turns, the
+share that matched to 0.05:
+
+| Yield | before | after |
+|---|---:|---:|
+| Food | 99.5% | 99.5% |
+| Culture | 99.1% | 99.1% |
+| Gold | 99.1% | 99.1% |
+| Faith | 98.2% | 99.1% |
+| Science | 97.7% | 98.0% |
+| Production | 95.3% | 97.6% |
+
+What changed in between:
+
+- **A Governor governs a city once established**, not on arrival.
+  `REQUIREMENT_CITY_HAS_GOVERNOR` asks for it unless its row says
+  `Established` 0, and only Praetorium's does. Theocracy's Faith per Citizen was
+  paid on 0 of 51 arrivals and on 52 of 52 turns of establishment, Communism's
+  Production on 0 of 28 and 27 of 27. The Audience Chamber and the Casa de
+  Contratación read the same requirement. The 8 Loyalty does come on arrival
+  (415 of 415).
+- **Civil Prestige wants two titles.** Its Housing came with 19 of 19 Governors of
+  two titles or more and with 0 of 12 of one title. Its Amenity followed the same
+  line, 25 paid and 12 not.
+- **James Watt's 2 Production stay in the Factory's own city.** A city takes the
+  better of its own Factory with them and the best other one in reach without
+  them. We had added them after that choice.
+- **Johannesburg** counts improved, unpillaged resource types. The one under the
+  City Center is not improved: left out on 158 of 158 city-turns.
+- **Hildegard of Bingen's Holy Site** pays its Faith adjacency in Science too, with
+  Scripture's doubling: equal on 78 of 78 turns.
+- **The live board's first turn** dropped cards. It trimmed the deck to the
+  government's slots before any city stood, so the slot of a Potala Palace, an
+  Alhambra, a Big Ben or a Forbidden City counted as none.
+
+What is left is mostly in the reading:
+
+- A log that resumes a game (`-cont`) does not hold the people retired before it,
+  such as Isaac Newton with 2 Science on each University.
+- Kilwa Kisiwani's 15% toward the item in production is inside the game's
+  Production figure. We apply it to the item.
+- **Not modelled: overflow in a district project.** The game pays a project's rate
+  on all the Production banked that turn, what the last item left over included,
+  and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
+  Production and was paid 2.9, then 2.0 a turn. We pay on the 14.

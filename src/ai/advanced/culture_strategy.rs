@@ -151,15 +151,7 @@ impl AdvancedAi {
                 g.players.get(rival).is_some_and(|p| p.alive && p.is_minor)
                     && g.is_at_war(pid, rival)
             });
-            if !city_state_front
-                || g.players.iter().any(|p| {
-                    p.id != pid
-                        && p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
-                        && g.is_at_war(pid, p.id)
-                })
-            {
+            if !city_state_front || g.at_war_with_a_major(pid) {
                 return None;
             }
         }
@@ -253,9 +245,7 @@ impl AdvancedAi {
             let global_bar = g
                 .players
                 .iter()
-                .filter(|other| {
-                    other.alive && !other.is_minor && !other.is_barbarian && other.id != unit.owner
-                })
+                .filter(|other| other.alive && other.is_major() && other.id != unit.owner)
                 .map(|other| g.domestic_tourists(other.id))
                 .max()
                 .unwrap_or(0)
@@ -291,7 +281,7 @@ impl AdvancedAi {
                     .unwrap_or_else(|| {
                         g.players
                             .iter()
-                            .filter(|p| p.id != rival && p.alive && !p.is_minor && !p.is_barbarian)
+                            .filter(|p| p.id != rival && p.alive && p.is_major())
                             .map(|p| g.domestic_tourists(p.id))
                             .max()
                             .unwrap_or(1)
@@ -411,8 +401,7 @@ impl AdvancedAi {
             || !g.victory_conditions.culture
             || target == pid
             || !other.alive
-            || other.is_minor
-            || other.is_barbarian
+            || !other.is_major()
             || g.same_team(pid, target)
             || g.has_tourism_trade_route(pid, target)
         {
@@ -421,9 +410,7 @@ impl AdvancedAi {
         let bar = g
             .players
             .iter()
-            .filter(|p| {
-                p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && !g.same_team(pid, p.id)
-            })
+            .filter(|p| p.id != pid && p.alive && p.is_major() && !g.same_team(pid, p.id))
             .map(|p| g.domestic_tourists(p.id))
             .max()
             .unwrap_or(1)

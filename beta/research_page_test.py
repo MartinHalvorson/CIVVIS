@@ -2327,6 +2327,30 @@ class Page(unittest.TestCase):
                                            " (28 hours ago: the 4 games since were of other kinds)"])
         self.assertIn('document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now(), BENCH.since);', PAGE)
 
+    def test_the_win_rate_over_the_charts_counts_every_loss(self):
+        # 2026-12-24: it counted the games that ended in a victory alone, so
+        # "Every game" at Lv 5 King read 50% where CIVVIS had won 28%.
+        late = lambda n: [0] * 179 + [n]  # noqa: E731
+        held = {"games": 60, "from": "2026-12-01", "to": "2026-12-20", "victories": {
+            v: {"games": 0, "won": 0, "turns": []} for v in research_page.VICTORIES}}
+        held["victories"]["science"] = {"games": 50, "won": 10, "turns": late(50), "won_turns": late(10)}
+        held["victories"]["religious"] = {"games": 10, "won": 5, "turns": late(10), "won_turns": late(5)}
+        windows = {"7": held, "30": {**held, "other_losses": 40}, "all": {**held, "other_losses": 1}}
+        record = {"turns": 250, "victories": research_page.VICTORIES, "levels": {"8": {"name": "CIVVIS vs Lv 8 Deity AI", "windows": windows}}}
+        read = """((days) => { document.querySelector(`#res-window-ai [data-window="${days}"]`).click();
+          return [document.getElementById("res-counted-ai").textContent, ...["ai", "ai-rival", "ai-civvis"].map((id) => document.querySelector(`#res-kind-${id} [data-count]`).textContent.split(" · ").filter((s) => !/^(Dec|med)/.test(s)).join(" · "))]; })(%s)"""
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(research_page.fill(PAGE, record), encoding="utf-8")
+            opened(dev, page.as_uri(), 1280)
+            for days, said in (("30", "CIVVIS won 15 of 100 games (15%) · Deity AI won 45 · 40 lost by elimination or conceded"),
+                               ("all", "CIVVIS won 15 of 61 games (25%) · Deity AI won 45 · 1 lost by elimination or conceded"),
+                               ("7", "CIVVIS won 15 of 60 games (25%) · Deity AI won 45")):
+                with self.subTest(days=days):
+                    self.assertEqual(dev.evaluate(read % json.dumps(days)), [
+                        said, "60 games ended in a victory", "45 of 60 games", "15 of 60 games · on its own scale"])
+
     def test_civvis_wins_are_drawn_on_their_own_scale_and_say_so(self):
         # Operator 2026-12-23, asked which change would help the three charts
         # against the AI: "Own scale for CIVVIS wins". On the shared scale
@@ -2708,11 +2732,12 @@ class Page(unittest.TestCase):
             PAGE,
         )
         self.assertIn('for (const node of document.querySelectorAll("[data-say]")) node.textContent = worded(node.dataset.say);', PAGE)
-        # The win rate: CIVVIS's wins as a share of the level's games, on the
-        # line under the side's name.
+        # The win rate: CIVVIS's wins as a share of the level's finished
+        # games, the ones that ended in no victory too, on the line under the
+        # side's name (`test_the_win_rate_over_the_charts_counts_every_loss`).
         self.assertIn('<h2 class="res-side-title" id="res-title-ai" data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 8 Deity AI</h2>', PAGE)
         self.assertIn('const rate = document.getElementById("res-counted-ai"), w = win("ai");', PAGE)
-        self.assertIn('el("b", "", "CIVVIS won " + fmt(won) + " (" + pct(won / w.games) + ")")', PAGE)
+        self.assertNotIn("pct(won / w.games)", PAGE)
         # No name of one level is left where the level chosen belongs: the
         # charts' script names Deity only in the operator's own words. (The
         # script of the two lists, after it, is not about a level chosen.)
