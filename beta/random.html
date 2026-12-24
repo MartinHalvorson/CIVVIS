@@ -695,14 +695,19 @@
   .rnd-civs .car-axis span { position: absolute; left: var(--at); transform: translateX(-50%); white-space: nowrap; }
   .rnd-civs .car-row .scr-track i.is-all { width: 0; border-left: 1px dashed var(--gold); background: none; opacity: 0.8; }
   .rnd-civs .car-value { color: var(--text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
-  .rnd-civs .car-row.is-better { --ink: #7fb8f5; }
-  .rnd-civs .car-row.is-worse { --ink: #e8906a; }
+  .rnd-civs .car-row.is-better, .rnd-civs .sci-row .is-better { --ink: #7fb8f5; }
+  .rnd-civs .car-row.is-worse, .rnd-civs .sci-row .is-worse { --ink: #e8906a; }
+  .rnd-civs .sci-row { display: grid; grid-template-columns: minmax(130px, 170px) minmax(0, 1fr) 40px minmax(0, 1fr) 40px; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+  .rnd-civs .sci-row.is-head { align-items: end; padding: 0 0 6px; border-top: 0; }
+  .rnd-civs .sci-set { grid-column: span 2; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
+  .rnd-civs .sci-set small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; }
   .rnd-civs .win-row { padding: 5px 0; }
   .rnd-civs .win-row .scr-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
   @media (min-width: 521px) { .rnd-civs .win-row { grid-template-columns: minmax(190px, 340px) minmax(0, 1fr) 40px; } }
   .rnd-civs .car-row .scr-track em.is-ring { box-sizing: border-box; top: 4px; width: 10px; height: 10px; margin-left: -5px; border: 2px solid var(--ring, #93a3b5); background: var(--panel); }
   .rnd-civs .car-row .scr-track em.is-ring.is-clear { --ring: var(--gold); }
   @media (max-width: 520px) { .rnd-civs .car-row { grid-template-columns: minmax(0, 1fr) 48px; } .rnd-civs .car-row .scr-name { grid-column: 1 / -1; } .rnd-civs .car-row.is-head > span:first-child { display: none; } }
+  @media (max-width: 520px) { .rnd-civs .sci-row { grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr) 34px; gap: 4px 8px; } .rnd-civs .sci-row .scr-name { grid-column: 1 / -1; } .rnd-civs .sci-row.is-head > span:first-child { display: none; } }
   .rnd-civs .scr-few { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
   .rnd-civs .scr-few b { color: var(--text); font-weight: 600; }
   .rnd-civs .scr-all { display: none; margin: 10px 0 0; padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px/1.2 var(--sans); cursor: pointer; }
@@ -1214,6 +1219,25 @@
             <p class="rank-note">
               A choice&#8217;s edge is its odds of winning in self-play. Each game against Lv 8 Deity AI is set beside those begun the same week with the same victories on and the same one aimed for.
               Cities and religion read all of self-play, civs its newest week. These are what winners did, which does not prove it won them the game.
+            </p>
+          </details>
+        </section>
+        <!-- Whether to work on science. An agent added it on 2026-12-23:
+             half the leader's science at turn 100 is one of the biggest
+             leads a Deity game can hold (Civ Analytics' levers), and a lead
+             a game held is no proof that adding it wins. Here the rules of
+             the AI were dealt on and off at random, so it is
+             (`beta/science_rules.py`). -->
+        <section class="res-section" id="civ-science" aria-labelledby="civ-science-title" hidden>
+          <h3 class="rank-title" id="civ-science-title">Does adding science win more?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-science-says"></b> Self-play rules, by the science a turn they add; the points each adds to the win rate. Bar: 95% range.</p>
+          <div id="civ-science-rows"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Each seat of a self-play game is dealt every rule of the AI on or off at random, so the seats with a rule and those without differ by it alone. <span id="civ-science-over"></span>
+              Science is a turn&#8217;s, at the end of the game. A rule&#8217;s science is read off half the batches and its wins off the other half, both ways round, so a lucky seat cannot count as both.
+              A row is the mean of its rules; one near an edge can be in two rows. A rule can win games by more than the science it adds.
             </p>
           </details>
         </section>
@@ -2380,6 +2404,57 @@
         return row;
       }));
       document.getElementById("civ-carried").hidden = false;
+    }
+
+    // ---- The rules by the science they add, and the wins of each lot under
+    // two sets of victories: `sets[set][lot]` is `[rules, points, margin]`,
+    // or null for a lot of too few, and `cuts` where the lots part.
+    const adds = data.science_rules, CUTS = (adds && adds.cuts) || [];
+    if (adds && adds.sets && adds.sets.off && adds.sets.all) {
+      const SETS = [["off", "Diplomatic victory off"], ["all", "Every victory on"]];
+      const lots = adds.sets.off.map((_, i) => i).filter((i) => adds.sets.off[i] || adds.sets.all[i]).reverse();
+      const span = (i) => CUTS[i - 1] + (i < CUTS.length ? " to " + CUTS[i] : " or more");
+      const called = (i) => !i ? "Takes " + -CUTS[0] + " or more" : CUTS[i - 1] < 0 ? "Within " + CUTS[i] + " either way" : "Adds " + span(i);
+      const points = (v) => (Math.abs(v) < 0.05 ? "0" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1));
+      const both = lots.flatMap((i) => SETS.map(([set]) => adds.sets[set][i])).filter(Boolean);
+      const low = Math.min(-0.5, ...both.map(([, v, m]) => v - m)) - 0.2, high = Math.max(1, ...both.map(([, v, m]) => v + m)) + 0.2;
+      const at = (v) => (100 * (v - low) / (high - low)) + "%";
+      const clear = (lot) => lot && lot[1] - lot[2] > 0;
+      // The answer is told on the most science that enough rules add.
+      const told = lots.find((i) => CUTS[i - 1] > 0 && adds.sets.off[i] && adds.sets.off[i][0] >= 20 && clear(adds.sets.off[i]) && adds.sets.all[i]);
+      const [off, all] = told ? SETS.map(([set]) => adds.sets[set][told]) : [], more = (lot) => Math.abs(lot[1]).toFixed(1);
+      document.getElementById("civ-science-says").textContent = !told ? "Not shown: no rules that add science clearly win more."
+        : (off[1] - all[1] > Math.hypot(off[2], all[2]) ? "Mostly with the Diplomatic victory off" : "Yes") + ": rules adding " + span(told) + " science a turn win " + more(off) + " points more there, and "
+          + (clear(all) ? more(all) : "no more that is clear") + " with every victory on.";
+      const head = el("div", "sci-row is-head");
+      head.append(el("span"));
+      for (const [set, name] of SETS) {
+        const label = el("span", "sci-set", name);
+        if (set === "all" && adds.diplomatic) label.append(el("small", "", Math.round(100 * adds.diplomatic) + "% end in a Diplomatic win"));
+        head.append(label);
+      }
+      document.getElementById("civ-science-rows").replaceChildren(head, ...lots.map((i) => {
+        const row = el("div", "sci-row"), name = el("div", "scr-name", called(i));
+        name.append(el("small", "", plural((adds.sets.off[i] || adds.sets.all[i])[0], "rule", "rules")));
+        row.append(name);
+        for (const [set, title] of SETS) {
+          const lot = adds.sets[set][i], track = el("div", "scr-track" + (clear(lot) ? " is-better" : lot && lot[1] + lot[2] < 0 ? " is-worse" : "")), none = el("i");
+          none.style.left = at(0);
+          track.append(none);
+          row.append(track, el("span", "car-value", lot ? points(lot[1]) : "\u2013"));
+          if (!lot) continue;
+          const [rules, worth, margin] = lot, range = el("u"), dot = el("em");
+          range.style.setProperty("--from", at(worth - margin));
+          range.style.setProperty("--wide", (100 * 2 * margin / (high - low)) + "%");
+          dot.style.setProperty("--at", at(worth));
+          track.append(range, dot);
+          tipped(track, points(worth) + " points (" + points(worth - margin) + " to " + points(worth + margin) + ")",
+            called(i) + ", " + title.toLowerCase().replace("diplomatic", "Diplomatic") + ": the mean of " + plural(rules, "rule", "rules") + " on the win rate, where 16.7% is an even share.");
+        }
+        return row;
+      }));
+      document.getElementById("civ-science-over").textContent = "Read over " + plural(adds.games, "game", "games") + (adds.from && adds.to ? ", " + day(adds.from) + " to " + day(adds.to) : "") + ".";
+      document.getElementById("civ-science").hidden = false;
     }
 
     // ---- The games the filters pick, counted.
