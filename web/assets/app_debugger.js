@@ -9805,6 +9805,7 @@ function strangePaint(time) {
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   };
   const seriesKey = `${key}|${first}|${end}|${open.map(l => `${l}:${worlds[l].parent ?? ""}:${worlds[l].parted ? 1 : 0}:${worlds[l].fork ?? 0}:${turnOf(l)}:${worlds[l].last}:${split.history[l]?.size || 0}:${split.panes[l].ahead?.size || 0}`).join(";")}`;
+  const begins = letter => worlds[letter].parent === null ? first : worlds[letter].fork;
   let lined, points, top, bottom, maxTo;
   if (strange._seriesCache && strange._seriesCache.key === seriesKey) {
     ({lined, points, top, bottom, maxTo} = strange._seriesCache);
@@ -9813,7 +9814,6 @@ function strangePaint(time) {
     // parted from the line it branches from.
     lined = open.filter(letter => worlds[letter].parent === null || worlds[letter].parted);
     const linedSet = new Set(lined);
-    const begins = letter => worlds[letter].parent === null ? first : worlds[letter].fork;
     points = {};
     top = -Infinity; bottom = Infinity; maxTo = -Infinity;
     for (const letter of open) {
