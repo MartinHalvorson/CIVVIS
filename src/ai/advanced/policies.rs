@@ -2245,10 +2245,7 @@ impl AdvancedAi {
                 g.players
                     .iter()
                     .filter(|player| {
-                        player.alive
-                            && player.is_minor
-                            && !player.is_barbarian
-                            && !g.is_at_war(pid, player.id)
+                        player.alive && player.is_city_state() && !g.is_at_war(pid, player.id)
                     })
                     .flat_map(|player| g.player_city_ids(player.id))
                     .filter(|city| !occupied.contains(city)),

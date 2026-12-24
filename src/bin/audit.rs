@@ -1631,7 +1631,7 @@ mod tests {
         let minor = g
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .map(|player| player.id)
             .unwrap();
         let units = vec![
