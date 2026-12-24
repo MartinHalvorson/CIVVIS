@@ -210,7 +210,7 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
         put(
             "board_amenities_without_luxuries",
             key(),
-            (held.amenities_luxuries >= 0.0).then(|| held.amenities - held.amenities_luxuries),
+            (held.amenities_luxuries >= 0.0).then_some(held.amenities - held.amenities_luxuries),
             game.city_local_amenities(city) as f64,
         );
         put(
