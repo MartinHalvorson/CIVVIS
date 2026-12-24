@@ -298,14 +298,7 @@ impl AdvancedAi {
             || !self.base.contact_fleet
             || unit.hp < CHARTING_SHIP_MIN_HP
             || !BasicAi::naval_recon_can_cross_ocean(g, pid)
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.is_at_war(pid, other.id)
-            })
+            || g.at_war_with_a_major(pid)
             || g.player_city_ids(pid)
                 .into_iter()
                 .any(|city| g.wdist(unit.pos, g.cities[&city].pos) <= 3)
@@ -387,7 +380,7 @@ impl AdvancedAi {
         let player = &g.players[pid];
         if !self.religion_seat_charts_the_rivals_active(g, pid)
             || player.techs.contains(&crate::name!("cartography"))
-            || Self::at_war_with_a_major(g, pid)
+            || g.at_war_with_a_major(pid)
             || BasicAi::contact_fleet_missing_majors(g, pid).0 == 0
         {
             return false;

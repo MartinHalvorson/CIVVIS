@@ -62,13 +62,7 @@ struct Anchor {
 /// This seat's strategy and the board conditions behind it, or `None` when the
 /// agent reports no plan at all.
 fn posture(g: &Game, pid: usize, ai: &dyn Ai) -> Option<(&'static str, Anchor)> {
-    let at_major_war = g.players.iter().any(|player| {
-        player.id != pid
-            && player.alive
-            && !player.is_minor
-            && !player.is_barbarian
-            && g.is_at_war(pid, player.id)
-    });
+    let at_major_war = g.at_war_with_a_major(pid);
     ai.plan_report().map(|plan| {
         (
             plan.strategy,

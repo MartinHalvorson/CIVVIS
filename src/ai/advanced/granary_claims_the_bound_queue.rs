@@ -230,13 +230,7 @@ impl AdvancedAi {
         if !self.granary_claims_the_bound_queue {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let settlers = self.counts(g, pid).settlers;
@@ -261,6 +255,16 @@ impl AdvancedAi {
                         // `monument-first`: so does the Monument the city
                         // opened on.
                         || self.opening_monument_holds(g, pid, cid, plan, item)
+                        // `backlog-builder-takes-the-queue`: so does the
+                        // Builder this Granary has just waited for.
+                        || (self.backlog_builder_holds(g, pid, cid, plan, item)
+                            && BasicAi::granary_waits_for_the_builder(
+                                g,
+                                pid,
+                                cid,
+                                &granary,
+                                g.builder_charges(pid).max(1),
+                            ))
                         || !Self::bound_granary_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;

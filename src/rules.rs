@@ -675,6 +675,14 @@ impl UnitSpec {
                 && !self.has_ranged_attack()
         })
     }
+
+    /// A land unit that can fight and is not a scout.
+    pub fn is_land_soldier(&self) -> bool {
+        self.class == "military"
+            && self.domain.as_deref().is_none_or(|domain| domain == "land")
+            && self.promotion_class != "recon"
+            && (self.is_melee_capable() || self.has_ranged_attack())
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1514,6 +1522,10 @@ pub struct PolicySpec {
     /// it, and it cannot sit beside the government itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_of: Option<Name>,
+    /// `Policy_GovernmentExclusives_XP2`: the one government the card may be
+    /// slotted under. It is not offered under another, and leaves with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_under: Option<Name>,
     /// What the card keeps of its government's own bonuses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_effects: Option<Box<GovEffects>>,

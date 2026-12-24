@@ -325,13 +325,7 @@ impl AdvancedAi {
         let Some((cid, harbor, turns)) = self.statue_harbor_item(g, pid, plan) else {
             return;
         };
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let head = g.cities[&cid].queue.first().cloned();
         if let Some(item) = &head {
             if self.early_settler_floor_holds(g, pid, cid, plan)

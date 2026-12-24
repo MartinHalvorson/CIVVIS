@@ -12212,9 +12212,7 @@ impl AdvancedAi {
             self.campaign_city_health_v3.clear();
             self.campaign_cities_pressured_v3.clear();
         }
-        let major_war = g.players.iter().any(|p| {
-            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
-        });
+        let major_war = g.at_war_with_a_major(pid);
         if major_war {
             self.major_war_since.get_or_insert(g.turn);
         } else {
@@ -12387,13 +12385,7 @@ impl AdvancedAi {
         if !self.modernize_before_spending || g.players[pid].is_barbarian {
             return 0;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let threatened = at_major_war
             || self.threatened_city(g, pid).is_some()
             || BasicAi::barbarian_military_gap(g, pid);
@@ -13747,13 +13739,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<f64> {
-        let at_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         if self.active_victory_target(g) != Some(VictoryTarget::Domination) {
             return None;
         }
@@ -17095,13 +17081,7 @@ impl AdvancedAi {
             return false;
         }
         let city_count = g.player_city_ids(pid).len();
-        let at_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let recovery_reserve = 100.0 + 25.0 * city_count as f64;
         let economic_recovery =
             g.players[pid].gold_per_turn < -0.5 && g.players[pid].gold < recovery_reserve;
@@ -17587,13 +17567,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         if !self.plan_city_target
             || active_major_war
             || matches!(
@@ -18580,14 +18554,7 @@ impl AdvancedAi {
             // fewer soldiers than cities).
             if committed.is_none()
                 && self.industrial_zone_in_the_producers
-                && !(counts.military < n_cities
-                    && g.players.iter().any(|player| {
-                        player.id != pid
-                            && player.alive
-                            && !player.is_barbarian
-                            && !player.is_minor
-                            && g.is_at_war(pid, player.id)
-                    }))
+                && !(counts.military < n_cities && g.at_war_with_a_major(pid))
                 && !self
                     .base
                     .settler_due(g, pid, cid, n_cities, counts.settlers)
@@ -18633,14 +18600,7 @@ impl AdvancedAi {
                 && self.commercial_hub_in_the_strategic_queue
                 && self.base.commercial_hub_window_open(g)
                 && plan.threatened_city != Some(cid)
-                && !(counts.military < n_cities
-                    && g.players.iter().any(|player| {
-                        player.id != pid
-                            && player.alive
-                            && !player.is_barbarian
-                            && !player.is_minor
-                            && g.is_at_war(pid, player.id)
-                    }))
+                && !(counts.military < n_cities && g.at_war_with_a_major(pid))
                 && !self
                     .base
                     .settler_due(g, pid, cid, n_cities, counts.settlers)
@@ -19540,13 +19500,7 @@ impl AdvancedAi {
             || plan.threatened_city.is_some()
             || g.turn >= g.max_turns
             || self.contestable_city_states(g, pid) == 0
-            || g.players.iter().any(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return false;
         }
@@ -20313,13 +20267,7 @@ impl AdvancedAi {
         // city objective yet”. A real war or a defended city keeps the
         // wartime target; otherwise the ordinary per-city garrison is enough
         // to hold the line while exploration finds a routeable objective.
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         // Expansion pays back only if the home empire survives to use the new
         // city. In live run `civvis-20260815T064852Z`, Recovery was already
         // losing cities and power at t113, yet an empty Ostia began a Settler

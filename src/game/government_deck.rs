@@ -24,7 +24,7 @@ fn changing_government_drops_cards_the_new_slots_cannot_hold() {
             .rules
             .policies
             .iter()
-            .filter(|(_, spec)| spec.slot == slot)
+            .filter(|(_, spec)| spec.slot == slot && spec.only_under.is_none())
             .map(|(name, _)| *name)
             .collect();
         found.sort();
@@ -78,4 +78,71 @@ fn a_deck_that_fits_is_not_pruned() {
     let before = game.players[0].policies.clone();
     assert_eq!(game.prune_policies_to_government(0), 0);
     assert_eq!(game.players[0].policies, before);
+}
+
+/// `Policy_GovernmentExclusives_XP2`: two cards each for Democracy, Fascism and
+/// Communism. Every government of the last tiers could hold all six until
+/// 2026-12-24.
+#[test]
+fn six_cards_are_offered_by_one_government_and_leave_with_it() {
+    let own = [
+        ("collectivization", "communism"),
+        ("defense_of_motherland", "communism"),
+        ("finest_hour", "democracy"),
+        ("martial_law", "fascism"),
+        ("new_deal", "democracy"),
+        ("third_alternative", "fascism"),
+    ];
+    let mut game = Game::new_full(2, 24, 16, 207, 200, 0, false);
+    let shipped: Vec<(&str, &str)> = game
+        .rules
+        .policies
+        .iter()
+        .filter_map(|(card, spec)| Some((card.as_str(), spec.only_under.as_ref()?.as_str())))
+        .collect();
+    assert_eq!(BTreeMap::from(own), shipped.into_iter().collect());
+
+    let civics: Vec<Name> = game.rules.civics.keys().copied().collect();
+    game.players[0].civics.extend(civics);
+    for government in ["communism", "democracy", "fascism", "digital_democracy"] {
+        game.install_government(0, government);
+        let menu = game.available_policies(0);
+        for (card, belongs_to) in own {
+            let card = Name::new(card);
+            assert_eq!(
+                menu.contains(&card),
+                belongs_to == government,
+                "{card} under {government}"
+            );
+            assert_eq!(game.policy_available(0, card), menu.contains(&card));
+        }
+    }
+
+    game.install_government(0, "democracy");
+    let new_deal = crate::name!("new_deal");
+    game.apply(0, &Action::SlotPolicy { policy: new_deal })
+        .unwrap();
+    game.install_government(0, "communism");
+    assert!(!game.players[0].policies.contains(&new_deal));
+
+    // New Deal still retires Medina Quarter where it cannot be slotted.
+    assert!(!game.policy_available(0, crate::name!("medina_quarter")));
+}
+
+/// A host's menu answers while the mirror does not know the government.
+#[test]
+fn a_host_menu_offers_a_government_card_before_the_government_is_known() {
+    let mut game = Game::new_full(2, 24, 16, 207, 200, 0, false);
+    let new_deal = crate::name!("new_deal");
+    game.players[0].civics.insert(crate::name!("suffrage"));
+    game.players[0].government = None;
+    assert!(!game.policy_available(0, new_deal));
+    std::sync::Arc::make_mut(&mut game.host)
+        .host_policy_choices
+        .insert(0, BTreeSet::from([new_deal]));
+    game.board_written();
+    assert!(game.policy_available(0, new_deal));
+    assert!(game.available_policies(0).contains(&new_deal));
+    game.players[0].government = Some("communism".to_string());
+    assert!(!game.policy_available(0, new_deal));
 }
