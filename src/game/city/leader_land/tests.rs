@@ -177,3 +177,80 @@ fn a_nubian_pyramid_takes_a_yield_from_each_district_beside_it() {
     g.map.tiles.get_mut(&beside).unwrap().district = Some(crate::name!("theater_square"));
     assert_eq!(pay(&g).culture, 1.0);
 }
+
+/// civvis-t12-20261222T142711Z, Kupe: 107 of 107 tile-turns of an unimproved wood
+/// paid 1 or 2 Production more, and none of the Lumber Mills did.
+#[test]
+fn a_maori_wood_pays_until_somebody_improves_it() {
+    let paid = |civ: &str, feature: &str, improvement: Option<&str>, civics: &[&str]| {
+        let (mut g, id, plot, _) = land_of(civ);
+        for civic in civics {
+            g.players[0].civics.insert(Name::new(civic));
+        }
+        let tile = g.map.tiles.get_mut(&plot).unwrap();
+        tile.feature = Some(Name::new(feature));
+        tile.improvement = improvement.map(Name::new);
+        let alone = g.modeled_tile_yields(plot);
+        let tables = worked_yield_tables(&g.rules);
+        let city = &g.cities[&id];
+        let tile = &g.map.tiles[&plot];
+        let with_city =
+            g.compute_workable_tile_yields(city, plot, None, tile, tables, &mut None, None);
+        assert_eq!(alone, with_city, "{civ} {feature} {improvement:?}");
+        alone
+    };
+    let more = |feature: &str, improvement: Option<&str>, civics: &[&str]| {
+        let mut ours = paid("Maori", feature, improvement, civics);
+        ours.add_scaled(paid("Rome", feature, improvement, civics), -1.0);
+        ours
+    };
+    for feature in ["forest", "jungle"] {
+        for (civics, production) in [
+            (&[][..], 1.0),
+            (&["mercantilism"][..], 2.0),
+            (&["mercantilism", "conservation"][..], 4.0),
+        ] {
+            assert_eq!(
+                more(feature, None, civics),
+                yields(0.0, production, 0.0, 0.0, 0.0),
+                "{feature} {civics:?}"
+            );
+            assert_eq!(
+                more(feature, Some("lumber_mill"), civics),
+                Yields::default(),
+                "{feature} {civics:?}"
+            );
+        }
+    }
+    assert_eq!(more("marsh", None, &["mercantilism"]), Yields::default());
+}
+
+/// A job on a standing wood costs the Maori what the wood stops paying.
+#[test]
+fn a_maori_builder_counts_the_wood_it_would_lose() {
+    let (mut g, _, plot, _) = land_of("Maori");
+    let job =
+        |g: &Game, improvement: &str| g.leader_land_job_yields(0, plot, Name::new(improvement));
+    assert_eq!(job(&g, "mine"), Yields::default());
+    g.map.tiles.get_mut(&plot).unwrap().feature = Some(crate::name!("forest"));
+    assert_eq!(job(&g, "lumber_mill"), yields(0.0, -1.0, 0.0, 0.0, 0.0));
+    g.players[0].civics.insert(crate::name!("mercantilism"));
+    assert_eq!(job(&g, "lumber_mill"), yields(0.0, -2.0, 0.0, 0.0, 0.0));
+    g.map.tiles.get_mut(&plot).unwrap().feature = None;
+    assert_eq!(job(&g, "fishing_boats"), yields(1.0, 0.0, 0.0, 0.0, 0.0));
+}
+
+#[test]
+fn the_maori_harvest_no_resource() {
+    let harvests = |civ: &str| {
+        let (mut g, _, plot, _) = land_of(civ);
+        g.map.tiles.get_mut(&plot).unwrap().resource = Some(crate::name!("stone"));
+        for tech in ["mining", "masonry"] {
+            g.players[0].techs.insert(Name::new(tech));
+        }
+        g.builder_operations(0, plot)
+            .contains(&"harvest_resource".to_string())
+    };
+    assert!(harvests("Rome"));
+    assert!(!harvests("Maori"));
+}
