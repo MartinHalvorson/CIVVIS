@@ -36,7 +36,7 @@ TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Gover
     GameSpeeds Maps Map_GreatPersonClasses LeaderTraits CivilizationTraits ExcludedGreatPersonClasses
     GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders""".split()
 # Every game must have given each of these orders somewhere, or the check proves nothing.
-ORDERS = ("research", "civic", "government", "card", "build", "war", "launch")
+ORDERS = ("research", "civic", "government", "card", "build", "focus", "war", "launch")
 
 
 def _find(path: Path) -> Path | None:
