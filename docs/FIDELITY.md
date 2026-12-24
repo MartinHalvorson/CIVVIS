@@ -3857,11 +3857,36 @@ Two honest boundaries around it:
   `fertility_chance` and `fertility_production_chance` now carry the
   shipped odds per severity, rolled apart, and an eruption's Volcanic Soil
   settles on the plots the eruption actually enriched — which is what
-  `ReplaceFeature="true"` means on those same rows. The one departure is
-  `river_flood`: the table rates its three Floodplains features apart
-  (Plains Floodplains take Food most readily, Grassland Floodplains
-  Production) and `DisasterSpec` carries one rate per severity, so the
-  three are averaged. Tornado and Drought have no rows and stay at zero.
+  `ReplaceFeature="true"` means on those same rows. Tornado and Drought
+  have no rows and stay at zero.
+- **Floods enrich their floodplains (2026-12-24).** Until this date the
+  ruleset held one averaged flood rate and no flood read it:
+  `resolve_flood` applied the damage and stopped, so a simulated river
+  only took. Each of the three Floodplains features now carries its own
+  rows (`fertility_by_feature`). In 60 logged games of 2026-12-22 the
+  unimproved floodplains our seats saw gained, from every cause together:
+
+  | Floodplains | Plots | Food | Production | Food per Production |
+  |---|---|---|---|---|
+  | Desert | 55 | 26 | 13 | 2.0 |
+  | Grassland | 737 | 225 | 222 | 1.0 |
+  | Plains | 485 | 339 | 68 | 5.0 |
+
+  The rows give 2.9, 1.3 and 6.3 at the Moderate setting's own mix of
+  severities, and less Food per Production as a warmer climate makes
+  floods worse. A Dam and the Great Bath stop the damage and halve the
+  chances (`RandomEvents.MitigatedYieldReduction` is 50); Egypt's Iteru
+  and Liang's Reinforced Materials stop the damage alone. No sheltered
+  city loses citizens to a flood.
+- **A warm world ends it.** From the fourth sea-level rise floods and
+  storms leave no fertility (`HaltsFloodFertility`,
+  `HaltsStormFertility`). Not modelled: from the fifth, storms and
+  droughts take earlier fertility away (`FertilityRemovalChance` 15, 30
+  and 45); the rows do not say how much of it.
+- **Not modelled: Science and Culture from a volcano.** A Catastrophic
+  eruption also leaves Science on 10% of its plots and a Megacolossal one
+  on 15%; Vesuvius leaves Science on 25% and Culture on 50%. A tile here
+  holds only Food, Production and Faith.
 
 **Tenth wave (the fires):** forest and jungle fires break out, spread and
 regrow (`src/game/fires.rs`). Like the meteor shower they are **not** a game

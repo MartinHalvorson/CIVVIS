@@ -3180,3 +3180,17 @@ The engine before this change measures **16,707 decisions /
 `0x845f_24ba_b553_2490`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v92 (2026-12-24) — floods enrich their floodplains
+
+A rules correction (`src/game/disasters.rs`, `data/disasters.json`). A flood
+leaves permanent Food and Production on its floodplains at the odds the game
+gives each of the three kinds, half of them behind a Dam or the Great Bath. From
+the fourth sea-level rise floods and storms leave none. The live gains are in
+`docs/FIDELITY.md`. The anchor's seats work richer rivers.
+
+The engine before this change measures **15,861 decisions /
+`0x845f_24ba_b553_2490`**. The corrected engine measures **16,071 decisions /
+`0xe37d_a7c7_dbfe_d2fd`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
