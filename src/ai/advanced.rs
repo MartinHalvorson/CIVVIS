@@ -7388,6 +7388,11 @@ pub struct AdvancedAi {
     /// Campus is still claimed. See
     /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`. Opt-in.
     outgrown_hold_lets_the_first_campus_through: bool,
+    /// `outgunned-seat-opens-armed`: where the difficulty hands our rivals 3 or
+    /// more Combat Strength, Oligarchy comes before Classical Republic and the
+    /// opening holds four Archers. See
+    /// `advanced/outgunned_seat_opens_armed.rs`. Off by default.
+    outgunned_seat_opens_armed: bool,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -7561,11 +7566,6 @@ pub struct AdvancedAi {
     /// refused a Spy below capacity (first turn, last turn) and the turn the
     /// journal last noted it.
     racer_spies_slot_note: Cell<(u32, u32, u32)>,
-    /// `outgunned-seat-opens-armed`: where the difficulty hands our rivals 3 or
-    /// more Combat Strength, Oligarchy comes before Classical Republic and the
-    /// opening holds four Archers. See
-    /// `advanced/outgunned_seat_opens_armed.rs`. Off by default.
-    outgunned_seat_opens_armed: bool,
     /// `paused-district-finishes`: a district foundation on the board that the
     /// host quotes at two turns or less goes back to the head of its queue
     /// while the city stands at full health with no attack in reach,
