@@ -20,6 +20,7 @@ import posixpath
 import re
 import sys
 from collections.abc import Iterable
+from pathlib import Path
 
 
 # The tooling suite in collaboration-policy.yml covers every ``tools/test_*.py``
@@ -98,6 +99,39 @@ def requires_rust_gate(paths: Iterable[str]) -> bool:
     return not changed or any(not is_fast_path(path) for path in changed)
 
 
+#: Where the Rust that cargo builds is kept.
+RUST_FOLDERS = ("src", "crates", "tests", "benches", "examples")
+
+
+def rust_code(root: Path) -> str:
+    """Every line of Rust under `root` that is not a comment."""
+    sources = [root / "build.rs"]
+    for folder in RUST_FOLDERS:
+        sources += sorted((root / folder).rglob("*.rs"))
+    return "\n".join(
+        line
+        for source in sources
+        if source.is_file()
+        for line in source.read_text(encoding="utf-8", errors="replace").splitlines()
+        if not line.lstrip().startswith("//")
+    )
+
+
+def named_in_rust(paths: Iterable[str], root: Path) -> list[str]:
+    """The paths that some line of Rust under `root` spells out.
+
+    A file Rust compiles in (`include_str!("../../docs/gene_ledger.json")`)
+    or a test opens is named by its path from the root, whatever folder it is
+    in, so a change to it is a change to what Rust sees. A mention in a
+    comment is not one. A push to `main` is held to this and a pull request
+    is not: on a push nothing after it looks again until the next change that
+    runs the suite. No Rust found at all is a tree that cannot be judged, and
+    names everything.
+    """
+    code = rust_code(root)
+    return [path for path in paths if not code or path in code]
+
+
 def read_paths(data: bytes, *, nul_delimited: bool) -> list[str]:
     """Decode Git's path stream, preserving unusual valid filenames."""
     separator = b"\0" if nul_delimited else b"\n"
@@ -115,9 +149,22 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="read NUL-delimited paths from stdin (the git-safe form)",
     )
+    parser.add_argument(
+        "--named-in-rust",
+        metavar="ROOT",
+        type=Path,
+        help="also run the suite for a file that a Rust source under ROOT names",
+    )
     args = parser.parse_args(argv)
     paths = read_paths(sys.stdin.buffer.read(), nul_delimited=args.paths0)
-    print("rust_gate=" + ("true" if requires_rust_gate(paths) else "false"))
+    needed = requires_rust_gate(paths)
+    if not needed and args.named_in_rust is not None:
+        named = named_in_rust(paths, args.named_in_rust)
+        # On stderr: stdout is the step's output file.
+        for path in named:
+            print(f"{path}: a Rust source names it", file=sys.stderr)
+        needed = bool(named)
+    print("rust_gate=" + ("true" if needed else "false"))
     return 0
 
 

@@ -1224,7 +1224,7 @@ class TheGate(unittest.TestCase):
                            if "run: python3 tools/harness_share.py " in step]
                 conditions.append(re.findall(r"(?m)^        if: (.*)$", step))
             self.assertEqual(conditions[1], [
-                "github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'"])
+                "steps.scope.outputs.rust_gate == 'true'"])
             self.assertEqual(conditions[0], conditions[1])
             self.assertNotIn("continue-on-error", text)
             self.assertNotIn("|| true", text)
@@ -1240,7 +1240,8 @@ class TheGate(unittest.TestCase):
             )]
             self.assertEqual(order, sorted(order), name)
             self.assertIn("uses: taiki-e/install-action@nextest\n"
-                          "        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')",
+                          "        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') "
+                          "&& steps.scope.outputs.rust_gate == 'true'",
                           text, name)
 
 
