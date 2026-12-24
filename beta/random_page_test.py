@@ -2808,11 +2808,12 @@ class WhatTheOldLogsSay(InChrome):
                 rows.append([game.get(field, -1) for field in cls.FIELDS])
 
         race = {"diplo": 1, "statue_started": 0, "statue_built": 0, "dvp150": 9, "rival_dvp150": 8}
-        # The Statue: twelve of the Science seat's built it and won nine; a
-        # game over before turn 150 could not have, and is in no bar.
+        # The Statue: twelve of the Science seat's had begun it by turn 150
+        # and won nine. Ten began and finished it later: they stand where
+        # they stood at turn 150. A game over before then is in no bar.
         games(12, 9, **{**race, "statue_offered": 120, "statue_started": 130, "statue_built": 170, "ended": 3})
         games(20, 2, **{**race, "statue_offered": 0})
-        games(10, 0, **{**race, "statue_offered": 140})
+        games(10, 0, **{**race, "statue_offered": 140, "statue_started": 160, "statue_built": 190})
         games(30, 0, **{**race, "statue_offered": 0, "dvp150": -1, "rival_dvp150": -1})
         # Faith is the Religious seat's.
         games(20, 12, victory=4, religion=22, follow100=9, faith100=120)
@@ -2838,7 +2839,7 @@ class WhatTheOldLogsSay(InChrome):
       const chart = (id, name) => { const panel = [...document.querySelectorAll(id + " .civ-gap-panel")].find((p) => p.querySelector(".civ-gap-name").textContent === name);
         return panel ? { bars: [...panel.querySelectorAll(".bar-value")].map((n) => n.textContent), ticks: [...panel.querySelectorAll(".tick")].map((n) => n.textContent), tip: [...panel.querySelectorAll(".hit")].map((n) => n.dataset.tipText) } : null; };
       const said = (id) => document.getElementById("civ-" + id + "-says").textContent;
-      return { statue: chart("#civ-statue-grid", "Won, by how far the Statue got"), faith: chart("#civ-faith-grid", "Won, by our Faith a turn at turn 100"),
+      return { statue: chart("#civ-statue-grid", "Won, by where the Statue stood at turn 150"), faith: chart("#civ-faith-grid", "Won, by our Faith a turn at turn 100"),
         space: chart("#civ-space-grid", "Won, by the space race\u2019s Great People we took"), says: [said("statue"), said("faith"), said("army")] }; })"""
 
     def test_the_wins_are_set_out_by_each_figure(self):
@@ -2855,12 +2856,12 @@ class WhatTheOldLogsSay(InChrome):
         # A bar a band that holds a game, and under it the games it is over.
         self.assertEqual(deity["statue"]["bars"], ["10%", "0%", "75%"])
         self.assertEqual([tick for tick in deity["statue"]["ticks"] if tick in ("20", "10", "12", "50")], ["20", "10", "12"])
-        self.assertIn("the Science seat, the Statue built, in games that reached turn 150, over 12 games", deity["statue"]["tip"][-1])
+        self.assertIn("the Science seat, the Statue begun at turn 150, over 12 games", deity["statue"]["tip"][-1])
         self.assertEqual(deity["faith"]["bars"], ["5%", "60%"])
         self.assertIn("100 to 149 Faith a turn at turn 100, over 20 games", deity["faith"]["tip"][1])
         self.assertEqual(deity["space"]["bars"], ["10%", "50%"])
         self.assertEqual(deity["says"][0], "CIVVIS won 9 of 72 games with a Diplomatic victory."
-                                           " Of games that reached turn 150, it won 75% with the Statue of Liberty built and 7% without.")
+                                           " With the Statue of Liberty begun by turn 150 it won 75%, without 7%; among games with as many Diplomatic points by then, 68 more in a hundred.")
         self.assertTrue(deity["says"][1].endswith("With 100 Faith a turn or more at turn 100 it won 60%, with less 5%."), deity["says"][1])
 
     def test_the_army_s_answer_says_no_more_than_the_games_do(self):
@@ -2878,6 +2879,51 @@ class WhatTheOldLogsSay(InChrome):
         self.assertEqual(immortal, "A bigger army at turn 50 came with fewer invasions by turn 99: 0% of games with half the strongest rival\u2019s or more, 100% with less." + now)
         # Twelve games a side, every one invaded: no margin, and no answer.
         self.assertNotIn("A bigger army", emperor)
+
+
+class TheFlights(InChrome):
+    """The turns played after our launch (2026-12-24): the games we won with
+    it over the line, those a rival's Science victory ended under it."""
+
+    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "invaded", "spaceport", "launches", "exoplanet", "space_won", "space_lost"]
+    #: Lv 8: twelve won, the last turn played 14 after the launch (the record
+    #: has our win a turn later), and eleven lost 5 after it; a game a rival
+    #: won before any launch is in neither. Lv 7: too few for the answer.
+    PLAYED = [(8, 12, 180, 195, 0), (8, 11, 180, 0, 185), (8, 9, 0, 0, 170), (7, 3, 180, 191, 0), (7, 12, 180, 0, 180)]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = [[level, 1, 0, int(ours > 0), 3, 1, 0, 150, 4 if launched else 0, launched, ours, rival]
+                for level, games, launched, ours, rival in cls.PLAYED for _ in range(games)]
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
+                          "finished": {"8": 32, "7": 15}, "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious"]}, "self_play": None}
+
+    READ = """document.readyState === "complete" && !document.querySelector("html.drawing") && document.querySelector("#civ-space-grid figure") && [8, 7].map((level) => {
+      document.querySelector(`#rnd-civ-f-games button[data-value="${level}"]`).click();
+      const panel = [...document.querySelectorAll("#civ-space-grid .civ-gap-panel")].find((p) => p.querySelector(".civ-gap-name").textContent === "Turns played after our launch");
+      const line = panel.querySelector(".grid").getBoundingClientRect().top;
+      return { says: document.getElementById("civ-space-says").textContent, key: [...panel.querySelectorAll(".civ-gap-key span")].map((n) => n.textContent),
+        over: [...panel.querySelectorAll("rect[fill]")].filter((n) => n.getBoundingClientRect().bottom <= line + 1).length, bricks: panel.querySelectorAll("rect[fill]").length,
+        tips: [...panel.querySelectorAll(".hit")].map((n) => n.getAttribute("aria-label")) }; })"""
+
+    def test_a_launch_is_set_against_the_turns_it_had_left(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Page.navigate", {"url": self.address})
+        seen, deadline = None, time.time() + 20
+        while time.time() < deadline and not seen:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(self.READ)
+            time.sleep(0.1)
+        self.assertTrue(seen, self.dev.console[-5:])
+        deity, immortal = seen
+        self.assertEqual(deity["key"], ["We won with it: median 14 in 12 games", "A rival\u2019s Science victory: median 5 in 11 games"])
+        self.assertEqual((deity["over"], deity["bricks"]), (12, 23))
+        self.assertEqual(deity["tips"], ["14 turns after our launch: we won 12 games.", "5 turns after our launch: a rival won 11 games."])
+        self.assertTrue(deity["says"].endswith(" Its winning flights took a median 14 turns; rivals that won after its launch left it 5."), deity["says"])
+        # Three wins make no typical flight; a rival can win on the launch's own turn.
+        self.assertEqual(immortal["key"], ["We won with it: median 10 in 3 games", "A rival\u2019s Science victory: median 0 in 12 games"])
+        self.assertNotIn("median", immortal["says"])
 
 
 class WhatGoesWithWinning(InChrome):

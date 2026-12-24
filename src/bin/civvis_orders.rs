@@ -1379,14 +1379,58 @@ fn retarget_friendly_held_walks(
     retargeted
 }
 
-/// [`retarget_friendly_held_walks`] against the frame's authoritative board:
-/// our units where the host last exported them, and the order index at which
-/// each first moves off its hex.
-fn retarget_friendly_held_walks_on_board(
-    orders: &mut [Order],
-    walk_steps: &std::collections::BTreeMap<i64, Vec<(i32, i32)>>,
-    mirror_state: &civvis::mirror::LiveMirror,
+/// A step onto a hex another of our units holds, with a further step behind it,
+/// is left out: the next `MOVE_TO` is sent from where the unit stands.
+///
+/// A unit may cross its own line but not stop on it. The planner walks it
+/// across hex by hex, and most walks are folded into their last hex, so the
+/// host never hears of the hex between. The walks sent step by step do name
+/// it: a wounded unit's near an enemy (`wounded_local_routes`), a retry after
+/// a refusal, and any walk after an act. The host refuses that step
+/// (`move_no_path`) and the steps behind it go with it. In 60 live games of
+/// 2026-12-22, 125 of 186 walks whose first hex was held that way never left,
+/// and 37 of those units were gone the next turn.
+///
+/// `held` is asked as in [`retarget_friendly_held_walks`]: a mate that moves
+/// off first is waited for, not crossed. Returns how many steps were left out.
+fn cross_friendly_held_steps(
+    orders: &mut Vec<Order>,
+    held: impl Fn(i64, (i32, i32), usize) -> bool,
 ) -> usize {
+    let step = |order: &Order| {
+        (order.kind == "unit" && order.verb.as_deref() == Some("MOVE_TO"))
+            .then_some(order.pos)
+            .flatten()
+    };
+    // Read from the back, so each order knows whether its unit's next is a step.
+    let mut next_is_step: std::collections::BTreeMap<i64, bool> = std::collections::BTreeMap::new();
+    let mut crossed = std::collections::BTreeSet::new();
+    for (index, order) in orders.iter().enumerate().rev() {
+        let Some(subject) = order.subject.filter(|_| order.kind == "unit") else {
+            continue;
+        };
+        let to = step(order);
+        let walks_on = next_is_step.insert(subject, to.is_some()) == Some(true);
+        if walks_on && to.is_some_and(|hex| held(subject, hex, index)) {
+            crossed.insert(index);
+        }
+    }
+    let mut index = 0;
+    orders.retain(|_| {
+        index += 1;
+        !crossed.contains(&(index - 1))
+    });
+    crossed.len()
+}
+
+/// Whether a hex holds another of our units on the subject's stacking layer
+/// that does not move off before the order at an index, against the frame's
+/// authoritative board: our units where the host last exported them, and the
+/// order index at which each first moves off its hex.
+fn friendly_held_on_board<'a>(
+    orders: &[Order],
+    mirror_state: &'a civvis::mirror::LiveMirror,
+) -> impl Fn(i64, (i32, i32), usize) -> bool + 'a {
     let game = &mirror_state.game;
     let mirror_of: std::collections::HashMap<i64, u32> = mirror_state
         .civ6_of
@@ -1407,7 +1451,7 @@ fn retarget_friendly_held_walks_on_board(
             leaves_at.entry(subject).or_insert(index);
         }
     }
-    let held = |subject: i64, hex: (i32, i32), index: usize| {
+    move |subject, hex, index| {
         let Some(me) = mirror_of.get(&subject) else {
             return false;
         };
@@ -1430,8 +1474,7 @@ fn retarget_friendly_held_walks_on_board(
                         .is_some_and(|at| *at < index)
             })
         })
-    };
-    retarget_friendly_held_walks(orders, walk_steps, held)
+    }
 }
 
 #[cfg(test)]
@@ -6856,6 +6899,11 @@ fn decide(
     } else {
         std::collections::BTreeMap::new()
     };
+    let held = friendly_held_on_board(&orders, mirror_state);
+    let crossed = cross_friendly_held_steps(&mut orders, held);
+    if crossed > 0 {
+        note_bits.push(format!("own_line_crossed={crossed}"));
+    }
     let (causally_safe, deferred_unit_followups, coalesced_path_steps) =
         coalesce_unit_paths_except(orders, sequenced, &local_routes, &capture_tiles(state));
     orders = causally_safe;
@@ -6863,8 +6911,8 @@ fn decide(
         note_bits.push(format!("coalesced_path_steps={coalesced_path_steps}"));
     }
     if !walk_steps.is_empty() {
-        let retargeted =
-            retarget_friendly_held_walks_on_board(&mut orders, &walk_steps, mirror_state);
+        let held = friendly_held_on_board(&orders, mirror_state);
+        let retargeted = retarget_friendly_held_walks(&mut orders, &walk_steps, held);
         if retargeted > 0 {
             note_bits.push(format!("own_column_retargeted={retargeted}"));
         }
