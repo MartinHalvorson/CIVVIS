@@ -6988,7 +6988,8 @@ impl Game {
                                 4.0
                             };
                             // Reliquaries: `MODIFIER_SINGLE_CITY_ADJUST_GREATWORK_YIELD` on Relics,
-                            // ScalingFactor 300 — triple Faith in a city following the religion.
+                            // ScalingFactor 300 of the whole: triple Faith (+200%) in a
+                            // city following the religion.
                             base * (1.0
                                 + self.city_religion_belief_effect(city, names.relic_faith_pct)
                                     / 100.0)
@@ -7831,7 +7832,7 @@ impl Game {
         cs_mask: u16,
         pct: &mut Yields,
     ) {
-        if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_any_civilization(city.owner) {
+        if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_a_major(city.owner) {
             pct.science += 15.0;
         }
         if !player.great_people.is_empty() && (cs_mask & CS_BONUS_ANTANANARIVO) != 0 {
@@ -8810,6 +8811,31 @@ impl Game {
         out
     }
 
+    /// `BuildInLine` and `BuildOnFrontier`: "Must be built in a line along the
+    /// borders of your empire." In 57 live games of China 276 of 280 segments
+    /// touched land that was not their owner's when first seen, none ever had
+    /// more than two others beside it, and those two never touched each other.
+    fn wall_may_stand(&self, pid: usize, pos: Pos) -> bool {
+        let beside_walls = |at: Pos| -> Vec<Pos> {
+            self.nbrs(at)
+                .into_iter()
+                .filter(|next| {
+                    self.map
+                        .get(*next)
+                        .is_some_and(|tile| tile.improvement == Some(crate::name!("great_wall")))
+                })
+                .collect()
+        };
+        let walls = beside_walls(pos);
+        walls.len() <= 2
+            && walls.iter().all(|wall| beside_walls(*wall).len() < 2)
+            && !(walls.len() == 2 && self.wdist(walls[0], walls[1]) == 1)
+            && self
+                .nbrs(pos)
+                .into_iter()
+                .any(|next| self.tile_owner(next) != Some(pid))
+    }
+
     #[inline(never)]
     fn valid_improvements_visit_inner(
         &self,
@@ -9186,6 +9212,9 @@ impl Game {
                         .iter()
                         .any(|&idx| map_tiles[idx as usize].improvement == Some(name))
                 {
+                    continue;
+                }
+                if name == crate::name!("great_wall") && !self.wall_may_stand(pid, pos) {
                     continue;
                 }
                 if !spec.requires_adjacent_resource_classes.is_empty()

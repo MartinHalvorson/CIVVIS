@@ -10630,14 +10630,8 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
 fn command_phase_forms_corps_without_hollowing_out_the_army() {
     let mut g = Game::new_full(2, 24, 16, 80, 80, 0, false);
     g.players[0].civics.insert(crate::name!("nationalism"));
-    let pos = g
-        .map
-        .tiles
-        .iter()
-        .find(|(_, tile)| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-        .map(|(pos, _)| *pos)
-        .unwrap();
-    for _ in 0..6 {
+    // One to a tile: two that share one must part before they can combine.
+    for pos in crate::ai::tests::six_open_tiles(&g) {
         g.spawn_test_unit("warrior", 0, pos);
     }
     let before = g
@@ -17994,6 +17988,7 @@ fn install_surprise_war(game: &mut Game, attacker: usize, defender: usize, start
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
+            capture_refunds: Vec::new(),
             highlights: Vec::new(),
             theater: Vec::new(),
         },

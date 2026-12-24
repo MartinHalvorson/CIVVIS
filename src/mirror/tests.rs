@@ -14666,12 +14666,11 @@ fn top_level_host_state_effects(source: &str, signature: &str, indent: usize) ->
 /// therefore never reached the board at all: not in `dropped_units`, not in
 /// `unmapped`, simply absent.
 ///
-/// A unit the mirror cannot see is a unit no veto can refuse to shoot.
-/// Measured 2026-08-29: `civvis-20260827T145140Z` t52 struck the plot
-/// Bologna's TRADER stood on and `civvis-20260829T022207Z` t66 the plot
-/// Kumasi's did — both a surprise war on the host, neither visible to
-/// `Game::peaceful_foreign_unit_at`. `rebuild_from_state` has always planted
-/// minors through the same `plant_unit` as rivals; `sync` was the odd one out.
+/// `civvis-20260827T145140Z` t52 struck the plot Bologna's TRADER stood on and
+/// `civvis-20260829T022207Z` t66 the plot Kumasi's did, and neither Trader was
+/// on our board. (Neither blow touched them or began a war: the host hit the
+/// enemy soldier.) `rebuild_from_state` has always planted minors through the
+/// same `plant_unit` as rivals; `sync` was the odd one out.
 #[test]
 fn a_minors_unit_is_planted_on_a_plot_a_barbarian_already_holds() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -14753,8 +14752,8 @@ fn a_minors_unit_is_planted_on_a_plot_a_barbarian_already_holds() {
         "and we are at peace with its owner"
     );
     assert!(
-        mirror.game.peaceful_foreign_unit_at(0, pos),
-        "so the strike veto can see it"
+        !mirror.game.peaceful_foreign_unit_at(0, pos),
+        "a blow there still falls on the barbarian"
     );
 }
 

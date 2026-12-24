@@ -23,8 +23,10 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -191,38 +193,11 @@ impl TravRuleFlags {
     }
 
     #[inline]
-    fn get(rules: &Arc<crate::rules::Rules>) -> Arc<Self> {
-        struct Entry {
-            ptr: usize,
-            _weak: std::sync::Weak<crate::rules::Rules>,
-            flags: Arc<TravRuleFlags>,
-        }
+    fn get(rules: &Arc<crate::rules::Rules>) -> Rc<Self> {
         thread_local! {
-            static CACHE: RefCell<[Option<Entry>; 4]> = const { RefCell::new([const { None }; 4]) };
+            static TABLES: PerRules<Rc<TravRuleFlags>> = const { PerRules::new() };
         }
-        let ptr = Arc::as_ptr(rules) as usize;
-        CACHE.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots.iter().position(|s| {
-                // `rules` is live in this frame and `_weak` pins `ArcInner`
-                // until eviction, so matching `ptr` proves identity without
-                // an atomic `strong_count()` load on every hit.
-                s.as_ref().is_some_and(|e| e.ptr == ptr)
-            }) {
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
-                }
-                return Arc::clone(&slots[0].as_ref().expect("matched trav rule flags").flags);
-            }
-            let built = Arc::new(Self::build(rules));
-            slots.rotate_right(1);
-            slots[0] = Some(Entry {
-                ptr,
-                _weak: Arc::downgrade(rules),
-                flags: Arc::clone(&built),
-            });
-            built
-        })
+        TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules))))
     }
 
     /// 14-bit exact traversability bitmask for one tile across all 16

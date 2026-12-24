@@ -29,7 +29,7 @@ pub(crate) struct BeliefEffectTable {
     /// Pre-extracted 12 founder-belief yield coefficients per belief `Name::id()`:
     /// `[gold_per_city, gold_per_followers, gold_per_commercial_hub,
     ///   culture_per_followers, culture_per_foreign_followers, culture_per_theater_square,
-    ///   science_per_foreign_followers, science_per_campus,
+    ///   science_per_followers, science_per_campus,
     ///   faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city]`.
     founder_rows: Vec<Option<[f64; 12]>>,
     /// Whether this belief contributes any science or culture via founder yields.
@@ -108,7 +108,7 @@ impl BeliefEffectTable {
                                 .copied()
                                 .unwrap_or(0.0),
                             spec.effects
-                                .get("science_per_foreign_followers")
+                                .get("science_per_followers")
                                 .copied()
                                 .unwrap_or(0.0),
                             spec.effects
@@ -217,6 +217,11 @@ pub struct ObservedCityFaith {
 /// kills each moved 250 in every seen city out to six tiles and none from
 /// seven.
 pub(super) const RELIGIOUS_COMBAT_RADIUS: i32 = 6;
+
+/// "Must still have 3 spread charges": what the host asks of an Apostle before
+/// it evangelizes a belief or launches the Inquisition. A Lavra's or an
+/// Orator's extra charges are above it.
+pub(super) const APOSTLE_UNSPENT_CHARGES: i32 = 3;
 
 impl Game {
     /// What the host's banner showed of `religion` in city `cid`: its lifetime
@@ -589,6 +594,18 @@ impl Game {
     }
 
     #[inline]
+    /// The effect a belief pays to the founder of its religion alone: Holy
+    /// Order's discount in all the founder's cities and Missionary Zeal for
+    /// the founder's units ship behind `PLAYER_FOUNDED_RELIGION_REQUIREMENTS`.
+    pub(super) fn own_religion_effect(&self, pid: usize, effect: Name) -> f64 {
+        self.players[pid]
+            .religion
+            .as_deref()
+            .map_or(0.0, |religion| {
+                self.religion_belief_effect(religion, effect)
+            })
+    }
+
     pub(super) fn religion_founder(&self, religion: &str) -> Option<usize> {
         let target = religion.as_bytes();
         self.players
@@ -787,14 +804,15 @@ impl Game {
         if !any_coeff {
             return Yields::default();
         }
-        let [gold_per_city, gold_per_followers, gold_per_commercial_hub, culture_per_followers, culture_per_foreign_followers, culture_per_theater_square, science_per_foreign_followers, science_per_campus, faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city] =
+        let [gold_per_city, gold_per_followers, gold_per_commercial_hub, culture_per_followers, culture_per_foreign_followers, culture_per_theater_square, science_per_followers, science_per_campus, faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city] =
             coeffs;
 
         let need_following = gold_per_city != 0.0 || faith_per_city != 0.0;
         let need_foreign_following = faith_per_foreign_city != 0.0;
-        let need_all_followers = gold_per_followers != 0.0 || culture_per_followers != 0.0;
-        let need_foreign_followers =
-            culture_per_foreign_followers != 0.0 || science_per_foreign_followers != 0.0;
+        let need_all_followers = gold_per_followers != 0.0
+            || culture_per_followers != 0.0
+            || science_per_followers != 0.0;
+        let need_foreign_followers = culture_per_foreign_followers != 0.0;
         let need_holy_sites = faith_per_holy_site != 0.0;
         let need_theater_squares = culture_per_theater_square != 0.0;
         let need_wonder_cities = yield_per_wonder_city != 0.0;
@@ -914,8 +932,7 @@ impl Game {
                 + (culture_per_foreign_followers * foreign_followers).floor()
                 + culture_per_theater_square * theater_squares
                 + sacred_places,
-            // Cross-Cultural Dialogue counts followers abroad only.
-            science: (science_per_foreign_followers * foreign_followers).floor()
+            science: (science_per_followers * followers).floor()
                 + science_per_campus * campuses
                 + sacred_places,
             faith: faith_per_city * following
@@ -1107,6 +1124,9 @@ impl Game {
     ) -> Result<(), String> {
         if !self.players[pid].prophet_pending {
             return Err("no great prophet available".into());
+        }
+        if self.players[pid].pantheon.is_none() {
+            return Err("must found a pantheon first".into());
         }
         if self.religions_founded() >= self.max_religions() {
             return Err("this map has reached its religion limit".into());
@@ -1682,6 +1702,20 @@ impl Game {
         Ok(())
     }
 
+    /// The spreads an Apostle must still hold to launch the Inquisition: a
+    /// whole Apostle, or one charge under the Dark Age card of that name.
+    pub(super) fn inquisition_launch_charges(&self, pid: usize) -> i32 {
+        if self.inquisition_costs_one_charge(pid) {
+            1
+        } else {
+            APOSTLE_UNSPENT_CHARGES
+        }
+    }
+
+    pub(super) fn inquisition_costs_one_charge(&self, pid: usize) -> bool {
+        self.policy_effect(pid, crate::name!("inquisition_costs_one_charge")) > 0.0
+    }
+
     pub(super) fn do_evangelize_belief(
         &mut self,
         pid: usize,
@@ -1692,6 +1726,7 @@ impl Game {
         if apostle.kind != "apostle"
             || apostle.moves_left <= 0.0
             || apostle.religion != self.players[pid].religion
+            || apostle.charges < APOSTLE_UNSPENT_CHARGES
             || self.religion_belief_count(pid) >= 4
         {
             return Err("Apostle cannot evangelize another belief".into());
