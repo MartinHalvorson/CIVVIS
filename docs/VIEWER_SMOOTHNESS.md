@@ -145,11 +145,8 @@ harness above, and is promoted only when the complete-frame rule holds:
    - These painters reassign the global `cx` and read globals (`state`,
      `PLANET`, colours). They must be made pure over their inputs first. That
      refactor is most of the work.
-2. **Mark keys in the same worker (Stage 2 shipped opt-in behind `?worker-bake=1`,
-   default OFF, 2026-12-24):** `planetGpuMapMarkKeys` (plus whole-face and
-   close-up square bakes) now run inside `ground_bake_worker.js` in the same
-   round-trip. See "Stage 2: Mark keys, whole faces, close-up squares, and
-   headless Chrome A/B" below.
+2. **Mark keys in the same worker (done, the same section):**
+   `planetGpuMapMarkKeys` and close-up squares are made in the same round-trip.
 3. **The standings and the minimap.** The minimap can draw into an
    `OffscreenCanvas` in the worker the same way. The standings are DOM and stay
    on the main thread. Their cost (~17 ms on the efficiency cores) is mostly the
