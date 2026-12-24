@@ -7935,6 +7935,14 @@ pub const GENES: &[Gene] = &[
     // rows had no force at all. Then the falling city's row ranks first. See
     // `advanced/safe_capital_yields_the_falling_city.rs`.
     Gene { tag: "safe-capital-yields-the-falling-city", field: "safe_capital_yields_the_falling_city", kind: Kind::OptIn, enable: AdvancedAi::enable_safe_capital_yields_the_falling_city, disable: AdvancedAi::disable_safe_capital_yields_the_falling_city },
+    // `settler-trains-for-a-site-it-takes`: live 2026-12-13/14 Science
+    // seats, the early city floor queued Settlers (Emperor 184159Z t44-t49,
+    // Deity 003757Z t44-t51) for land whose sites the walker's Loyalty
+    // forecast then refused; three stood out t69-t138 in one and two
+    // stranded t67-t102 in the other. The floor asked only for a legal plot.
+    // Then a city whose best sites the walker would all refuse trains no
+    // floor Settler. See `advanced/settler_trains_for_a_site_it_takes.rs`.
+    Gene { tag: "settler-trains-for-a-site-it-takes", field: "settler_trains_for_a_site_it_takes", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_trains_for_a_site_it_takes, disable: AdvancedAi::disable_settler_trains_for_a_site_it_takes },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

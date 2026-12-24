@@ -11912,6 +11912,11 @@ pub struct AdvancedAi {
     /// can ranks ahead of the capital's. See
     /// `advanced/safe_capital_yields_the_falling_city.rs`. Opt-in.
     safe_capital_yields_the_falling_city: bool,
+    /// `settler-trains-for-a-site-it-takes`: the early city floor trains its
+    /// Settler only in a city with a site in reach that the walker's own
+    /// Loyalty forecast passes. See
+    /// `advanced/settler_trains_for_a_site_it_takes.rs`. Opt-in.
+    settler_trains_for_a_site_it_takes: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -14354,6 +14359,10 @@ mod settler_stall_counts_turns;
 /// A Settler is never sent to a site not worth the walk. One opt-in gene;
 /// see `advanced/settler_target_floor.rs`.
 mod settler_target_floor;
+/// `settler-trains-for-a-site-it-takes`: the early city floor trains its
+/// Settler only where the walker would take a site. See
+/// `advanced/settler_trains_for_a_site_it_takes.rs`.
+mod settler_trains_for_a_site_it_takes;
 /// An opening Settler that has walked too long founds within reach. One
 /// opt-in gene; see `advanced/settler_walk_deadline.rs`.
 mod settler_walk_deadline;

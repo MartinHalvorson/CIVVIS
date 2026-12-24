@@ -336,6 +336,12 @@ impl AdvancedAi {
         let item = Self::early_settler_item();
         let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
         let mut best: Option<(f64, u32)> = None;
+        // `settler-trains-for-a-site-it-takes`: the first city passed over
+        // because its walker would refuse every site. `None` with the gene off.
+        let mut site_refused: Option<(
+            String,
+            super::settler_trains_for_a_site_it_takes::FloorSiteRefusal,
+        )> = None;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
             if Some(cid) == opening_capital
@@ -387,6 +393,14 @@ impl AdvancedAi {
             if turns > max_turns {
                 continue;
             }
+            // `settler-trains-for-a-site-it-takes`: a city whose best sites
+            // the walker would all refuse trains no floor Settler. `None`
+            // with the gene off. See
+            // `advanced/settler_trains_for_a_site_it_takes.rs`.
+            if let Some(refusal) = self.floor_settler_lacks_a_site(g, pid, cid) {
+                site_refused.get_or_insert((city.name.clone(), refusal));
+                continue;
+            }
             // Leave the other cities in contention for the next Settler.
             if n_cities >= 2 && walkers + queued > 0 && !at_major_war && !hard {
                 if let Some(eta) = self.first_trader_before_repeat_settler(g, pid, cid, plan, turns)
@@ -405,6 +419,12 @@ impl AdvancedAi {
             }
         }
         let Some((turns, cid)) = best else {
+            if let Some((name, refusal)) = site_refused {
+                think!(self.journal(), Expansion, Detail,
+                    "No Settler for the early city floor";
+                    "settler-trains-for-a-site-it-takes: {name} would train it, but {}",
+                    refusal.describe());
+            }
             return;
         };
         if n_cities >= 4

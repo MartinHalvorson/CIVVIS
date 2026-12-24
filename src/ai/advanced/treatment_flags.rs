@@ -1375,6 +1375,9 @@ impl AdvancedAi {
         /// Opt-in gene `safe-capital-yields-the-falling-city`; see
         /// `advanced/safe_capital_yields_the_falling_city.rs`.
         safe_capital_yields_the_falling_city => enable_safe_capital_yields_the_falling_city, disable_safe_capital_yields_the_falling_city;
+        /// Opt-in gene `settler-trains-for-a-site-it-takes`; see
+        /// `advanced/settler_trains_for_a_site_it_takes.rs`.
+        settler_trains_for_a_site_it_takes => enable_settler_trains_for_a_site_it_takes, disable_settler_trains_for_a_site_it_takes;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
