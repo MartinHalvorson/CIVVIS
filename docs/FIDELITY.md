@@ -2166,6 +2166,37 @@ Still not modelled, because the rules live in the compiled game:
   `Barbarian City Assault` operation. Rare live: 5 siege units and 3 Battering
   Rams among the 1,186.
 
+## Closed: Barbarian camps are as sparse, and raids as small, as in live games
+
+Counted on 120 live King games to turn 80 and on 246 simulated ones (six
+players, Small, Online, our Religion seat), each unit only on the turns our seat
+sees it:
+
+| King, turns 1 to 80 | Live | Before | After |
+|---|---:|---:|---:|
+| Different Barbarian soldiers within 5 tiles of our cities | 10.0 | 25.8 | 11.0 |
+| Turns 10 to 45 with one within 3 tiles | 37% | 65% | 39% |
+| Waves, and soldiers in each | 4.5 of 2.7 | 4.4 of 5.9 | 3.4 of 3.2 |
+| Different Scouts within 6 tiles | 3.2 | 3.2 | 2.4 |
+| Camps known per 100 explored land tiles, turn 20 | 0.49 | 0.78 | 0.38 |
+| turn 40 | 0.39 | 1.04 | 0.37 |
+| turn 60 | 0.29 | 0.93 | 0.31 |
+
+Three rules changed, all in `src/game/barbarians.rs` and all fitted to those
+counts, because the shipped rules live in the compiled game:
+
+- A try for a new camp draws two plots from the whole map
+  (`BARBARIAN_CAMP_PLOT_DRAWS`) and gives up when neither can hold one. It used
+  to search on for a legal plot, which kept 17.8 camps standing.
+- One Scout's report raises one party. A camp used to replace its dead raiders
+  for the whole fifteen-turn alert.
+- A camp without a Scout raises another, one turn in eight
+  (`BARBARIAN_SCOUT_REPLACEMENT_ODDS`). It used to go without for good.
+
+Still open: a soldier near our cities is seen for 9.0 turns against 5.4 live, and
+loses health on 18% of them against 29%, so simulated raiders fight less than
+live ones. Raiders that ignored danger did not change either figure.
+
 ## Closed: Barbarians know what half the majors know
 
 `Base/Assets/Gameplay/Data/GlobalParameters.xml:68` ships

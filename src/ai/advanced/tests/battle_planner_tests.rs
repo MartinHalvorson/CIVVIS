@@ -5460,16 +5460,13 @@ fn the_peacetime_errand_clears_the_camp_and_collects_the_bounty() {
         "the clear is booked on the counter the boosts read"
     );
 
-    // The default barbarian response now deliberately answers a camp this
-    // close, so the errand is a non-regression check rather than a claim that
-    // the bounty flag is the only route to the camp.
+    // The default response answers raiders, so it takes this quiet camp only
+    // when a raid from somewhere else brings the swordsmen out, and may leave
+    // it standing (2026-12-24: camps stopped filling the board, and it does).
+    // Whenever it does take the camp, the errand must not be slower.
     let (without_errand, _) = run(false);
     assert!(
-        without_errand.is_some(),
-        "the default barbarian response must still clear the camp"
-    );
-    assert!(
-        with_errand.unwrap() <= without_errand.unwrap(),
+        without_errand.is_none_or(|turn| with_errand.unwrap() <= turn),
         "the errand (t{:?}) must not clear the camp after the default response \
          (t{:?})",
         with_errand,
