@@ -18,8 +18,9 @@ import getting_stronger
 WEEKS = ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"]
 
 
-def games(day: str, played: int, won: int, level: int = 8, kind: str = "on", mod: str = "", aim: str = "science", diplomatic: bool = False) -> list[dict]:
-    return [{"day": day, "set": kind, "level": level, "mod": mod, "aim": aim, "won": i < won, "diplomatic": diplomatic} for i in range(played)]
+def games(day: str, played: int, won: int, level: int = 8, kind: str = "on", mod: str = "", aim: str = "science", diplomatic: bool = False,
+          civ: str = "", **figures) -> list[dict]:
+    return [{"day": day, "set": kind, "level": level, "mod": mod, "aim": aim, "civ": civ, "won": i < won, "diplomatic": diplomatic, **figures} for i in range(played)]
 
 
 class TheWeeks(unittest.TestCase):
@@ -84,6 +85,49 @@ class TheFigure(unittest.TestCase):
         self.assertGreaterEqual(held / read, 0.91)
 
 
+class TheEconomy(unittest.TestCase):
+    @staticmethod
+    def dealt(luck: random.Random, week: str, played: int, add: float, **kind) -> list[dict]:
+        """Games averaging 50 and what the week adds, 10 more a level down."""
+        return [one for _ in range(played) for one in games(week, 1, 0, cities100=luck.gauss(50 + add + 10 * (8 - kind.get("level", 8)), 8), **kind)]
+
+    def test_a_week_dealt_an_easier_level_or_a_richer_civ_has_not_grown(self):
+        luck = random.Random(1)
+        dealt = self.dealt(luck, WEEKS[0], 200, 0) + self.dealt(luck, WEEKS[0], 100, 0, level=5) + self.dealt(luck, WEEKS[1], 60, 0) + self.dealt(luck, WEEKS[1], 240, 0, level=5)
+        first, second = getting_stronger.averaged(dealt, "cities100")
+        self.assertEqual([week[5] for week in (first, second)], [300, 300])
+        self.assertAlmostEqual(first[2], 50, delta=1.5)
+        self.assertAlmostEqual(second[2], 50, delta=1.5)
+        dealt = self.dealt(luck, WEEKS[0], 200, 0) + self.dealt(luck, WEEKS[0], 100, 20, civ="KOREA") + self.dealt(luck, WEEKS[1], 60, 0) + self.dealt(luck, WEEKS[1], 240, 20, civ="KOREA")
+        first, second = getting_stronger.averaged(dealt, "cities100")
+        self.assertAlmostEqual(second[2], first[2], delta=2)
+
+    def test_a_gain_is_told_and_its_range_holds_it(self):
+        luck = random.Random(2)
+        first, second = getting_stronger.averaged(self.dealt(luck, WEEKS[0], 150, 0) + self.dealt(luck, WEEKS[1], 150, 9, mod="rhai") + self.dealt(luck, WEEKS[0], 150, 0, mod="rhai"), "cities100")
+        self.assertTrue(first[3] < 50 < first[4] < second[3] < 59 < second[4], (first, second))
+
+    def test_the_range_holds_the_truth_as_often_as_it_says(self):
+        luck, held, read = random.Random(3), 0, 0
+        for _ in range(40):
+            adds = {week: luck.gauss(0, 5) for week in WEEKS}
+            season = [one for week in WEEKS for level in (8, 5) for one in self.dealt(luck, week, luck.randrange(20, 80), adds[week], level=level)]
+            for week, _, _, low, high, _ in getting_stronger.averaged(season, "cities100"):
+                held, read = held + (low <= 50 + adds[week] <= high), read + 1
+        self.assertEqual(read, 200)
+        self.assertGreaterEqual(held / read, 0.91)
+
+    def test_a_game_that_does_not_say_is_left_out_and_nought_is_a_figure(self):
+        told = [{**one, "cities100": figure} for week, figure in ((WEEKS[0], 0), (WEEKS[1], 6)) for one in games(week, 40, 0)]
+        unread = [{**one, "cities100": None} for one in games(WEEKS[1], 500, 0)]
+        first, second = getting_stronger.averaged(told + unread, "cities100")
+        self.assertEqual((first[5], second[5]), (40, 40))
+        self.assertAlmostEqual(first[2], 0, delta=0.3)
+        self.assertAlmostEqual(second[2], 6, delta=0.3)
+        self.assertIsNone(getting_stronger.averaged(unread, "cities100"))
+        self.assertEqual(list(getting_stronger.stronger(told)["economy"]), ["cities100"])
+
+
 class TheRecord(unittest.TestCase):
     def test_each_set_of_victories_is_read_by_itself(self):
         on = games(WEEKS[0], 100, 10, diplomatic=True) + games(WEEKS[1], 100, 40)
@@ -101,14 +145,15 @@ class TheRecord(unittest.TestCase):
         self.assertIsNone(getting_stronger.stronger([]))
         self.assertIsNone(getting_stronger.stronger(games("2026-11-01", 80, 80)))
         # One week of games is said to be too few to compare.
-        self.assertEqual(getting_stronger.stronger(games(WEEKS[0], 100, 10)), {"level": 8, "games": 100, "sets": {}, "won": [10, 0]})
+        self.assertEqual(getting_stronger.stronger(games(WEEKS[0], 100, 10)), {"level": 8, "games": 100, "sets": {}, "won": [10, 0], "economy": {}})
 
 
 class TheLedger(unittest.TestCase):
     def test_the_games_read_are_the_full_six_player_ones_against_the_ai_or_a_rated_mod(self):
         def summary(aim="science", mods=None, off=(), players=6, turns=250, speed="GAMESPEED_ONLINE") -> dict:
             on = {name: name not in off for name in ("science", "culture", "diplomatic", "religious", "domination", "score")}
-            return {"speed": speed, "max_turns": turns, "victory_target": aim, "rival_mods": mods, "seat": {"players": players, "victories": on}}
+            return {"speed": speed, "max_turns": turns, "victory_target": aim, "rival_mods": mods, "seat": {"players": players, "victories": on},
+                    "economy_marks": {"100": {"cities": 7, "science": 51.4}} if aim == "culture" else None}
 
         runs = [
             ("civvis-t11-20261210T100000Z", "win", "VICTORY_DIPLOMATIC", summary()),
@@ -134,10 +179,12 @@ class TheLedger(unittest.TestCase):
         read = lambda source, tags, pick: {tag: pick(told[tag]) for tag in tags if tag in told}
         with mock.patch.object(civs_page.research_page, "summaries", side_effect=read):
             found = civs_page.strength_games(pathlib.Path("."), rows)
+        unread = dict.fromkeys(getting_stronger.ECONOMY)
         self.assertEqual(found, [
-            {"day": "2026-12-10", "set": "on", "level": 8, "mod": "", "won": True, "aim": "science", "diplomatic": True},
-            {"day": "2026-12-10", "set": "off", "level": 8, "mod": "", "won": False, "aim": "religious", "diplomatic": False},
-            {"day": "2026-12-10", "set": "religion_off", "level": 8, "mod": "ai-plus", "won": True, "aim": "culture", "diplomatic": False}])
+            {"day": "2026-12-10", "set": "on", "level": 8, "mod": "", "won": True, "aim": "science", "civ": "Rome", "diplomatic": True, **unread},
+            {"day": "2026-12-10", "set": "off", "level": 8, "mod": "", "won": False, "aim": "religious", "civ": "Rome", "diplomatic": False, **unread},
+            {"day": "2026-12-10", "set": "religion_off", "level": 8, "mod": "ai-plus", "won": True, "aim": "culture", "civ": "Rome", "diplomatic": False,
+             **unread, "cities100": 7, "science_ours100": 51}])
 
 
 if __name__ == "__main__":

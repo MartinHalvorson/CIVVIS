@@ -1027,6 +1027,23 @@ class TheRecord(unittest.TestCase):
         self.assertNotIn("rival_mods", out[first])
         self.assertNotIn("rival_mods", out[second])
 
+    def test_a_reload_whose_first_run_left_no_summary_does_not_say_its_turn_100(self):
+        """Resumed at turn 187, it read its board there for turn 100's: "our"
+        49 technologies stood among games with 26 until 2026-12-24."""
+        lost, kept = "civvis-20261107T010000Z", "civvis-20261107T020000Z"
+        late = {"tech_marks": {"100": {"techs": 49, "rival_techs": 76}, "150": {"techs": 49, "rival_techs": 76}},
+                "boosts": {"at_t100": {"techs_boosted": 0, "civics_inspired": 0}}, "victory_target": "culture",
+                "economy_marks": {"150": {"cities": 7, "science": 80, "rival_science": 200}}}
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = ledger(scratch, [run(lost + "-cont1", "rival_victory"), run(kept + "-cont1", "rival_victory")],
+                          {lost + "-cont1": ([], late), kept: ([], {"victory_target": "culture"}), kept + "-cont1": ([], late)})
+            out = civs_page.progress(repo, [(tag, [tag, tag + "-cont1"], False, "2026-11-07") for tag in (lost, kept)])
+        read = lambda tag: [out[tag][field] for field in ("techs100", "rival_techs100", "techs150", "rival_techs150", "boosted100", "inspired100")]
+        self.assertEqual(read(lost), [-1] * 6)
+        self.assertEqual(read(kept), [49, 76, 49, 76, 0, 0])
+        # Its other word stands, for the marks that say when they were read.
+        self.assertEqual((out[lost]["victory"], out[lost]["dvp150"]), (civs_page.TARGETS.index("culture") + 1, -1))
+
 
 class TheSnapshots(unittest.TestCase):
     def test_the_marks_are_read_off_the_event_logs_or_the_summaries(self):
