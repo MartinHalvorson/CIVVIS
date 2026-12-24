@@ -1950,7 +1950,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const planetMiniCellIndex = () => idx, planetMiniClipPath = () => {}, planetMiniOutlinePath = () => {};\n"
             "const planetMiniCornerScreen = () => ({}), planetMiniCellShows = () => true, planetMiniCellPath = () => {};\n"
             "const planetMiniSeams = index => ({shown: new Int32Array(index.entries.length)}), planetMiniPatchPath = () => true;\n"
-            "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {};\n"
+            "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {}, drawMiniFallout = () => {};\n"
             "const PLANET = {cells: new Map()}, anim = {blasts: []};\n"
             "let state = {view_player: null, cities: []}, TMAP = new Map([['0,0', {pos:[0,0], c:'#5e9440', owner:null}]]);\n"
             "let PLANET_MINI_BG = null;\n"
@@ -2991,7 +2991,7 @@ const sheet = name => {
 const document = {createElement: () => sheet("sheet" + ++made)};
 const cv = sheet("page"); cv.width = 900; cv.height = 400; let cx = cv.getContext("2d");
 let MAPW = 900, MAPH = 400, mapLens = "", drawCost = 80, gpuNeedsSettledPaint = false, globe = false;
-let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}};
+let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}}, falloutHeld = new Set();
 const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, COSR = 1, SINR = 0;
 const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
 const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;
