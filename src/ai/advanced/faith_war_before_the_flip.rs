@@ -272,7 +272,7 @@ impl AdvancedAi {
         let living: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         let majors = living.len();
@@ -362,7 +362,7 @@ impl AdvancedAi {
     /// The faith `rival` founded, when it is a living major with one.
     pub(super) fn faith_war_faith(g: &Game, rival: usize) -> Option<&str> {
         let player = g.players.get(rival)?;
-        if !player.alive || player.is_minor || player.is_barbarian {
+        if !player.alive || !player.is_major() {
             return None;
         }
         player.religion.as_deref()
@@ -672,7 +672,7 @@ impl AdvancedAi {
         // the peace was made.
         if self.faith_war_before_the_flip_2 {
             for player in &g.players {
-                if player.id == pid || !player.alive || player.is_minor || player.is_barbarian {
+                if player.id == pid || !player.alive || !player.is_major() {
                     continue;
                 }
                 let rival = player.id;

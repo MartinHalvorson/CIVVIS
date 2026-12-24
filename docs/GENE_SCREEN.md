@@ -3678,6 +3678,37 @@ Mean rival economy at turn 50 / 80 / 100 / 125 / 150 / 175:
 turns early, and the rivals know about 4 fewer technologies at turn 100. Files
 made on this field do not merge with older ones (`--analyze` refuses).
 
+**Rivals that play RHAI follow RHAI's own curve (2026-12-24).** With
+`--rival-mod` set, `--rival-live-yields` holds the field to what RHAI v5.222 makes
+a citizen: the median of 38 live six-player Deity games of 12-20 to 12-24.
+From turn 40 a RHAI citizen makes less Science and Culture than the unmodded AI's,
+and from turn 50 more Production (a third more at turn 100).
+Without the option the simulated RHAI rivals are far too rich, and they win
+about 30 turns early. Measured on `rhai-5-live` at war rate 525, 48 maps, 200 turns,
+the same maps in both rows (seeds 956000000+). Mean rival at turn 40 / 60 / 80 /
+100 / 150 (ended: no game lasted that long):
+
+| | Production | Science | Technologies |
+|---|---|---|---|
+| Live RHAI | 92 / 171 / 275 / 478 / 846 | 35 / 67 / 112 / 153 / 276 | 14 / 24 / 32 / 40 / 60 |
+| Without the option | 137 / 283 / 529 / 721 / ended | 50 / 152 / 288 / 433 / ended | 14 / 25 / 36 / 49 / ended |
+| **With it** | 102 / 188 / 285 / 483 / 938 | 41 / 75 / 117 / 164 / 305 | 14 / 22 / 30 / 37 / 60 |
+
+| | Seat alive t80 | Alive t100 | Cities lost by t100 | Wars on us by t100 | Median rival win | First Science win | Our wins |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Live RHAI | 79-83% | 64-67% | 2.03 | 1.9-2.0 | t153 | t149 | 3 of 38 |
+| Without the option | 77% | 56% | 2.92 | 2.62 | t125 | t108 | 0 of 48 |
+| **With it** | 83% | 65% | 2.38 | 2.48 | t162 | t131 | 4 of 48 |
+
+Survival to turn 100 (z +1.4) and cities lost by then (z -1.9) both moved towards
+live, neither beyond chance on 48 maps. Of the results read without the option, those
+two are the most usable. Win rates, score shares and anything after about turn 110
+are not.
+
+⚠ Still off with it: about 0.5 wars and 0.35 lost cities too many by turn 100, the
+median rival win 9 turns late, and one Science win 18 turns before the first live
+one. The simulated rivals also sell our seat more luxuries than live ones do.
+
 #### ⭐ Recalibrated to the live finish: `--rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175` (2026-10-31)
 
 **The recommended faithful field is now** rung −2 + pace **plus** these three

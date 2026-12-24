@@ -383,7 +383,7 @@ impl BasicAi {
     fn barbarian_strength_gap(g: &Game, pid: usize) -> Option<(f64, f64)> {
         let barb_pid = g.barb_pid?;
         let player = g.players.get(pid)?;
-        if player.is_minor || player.is_barbarian || barb_pid == pid {
+        if !player.is_major() || barb_pid == pid {
             return None;
         }
         let mut cities: Vec<Pos> = Vec::new();

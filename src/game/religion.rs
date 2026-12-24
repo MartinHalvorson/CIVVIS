@@ -1026,7 +1026,7 @@ impl Game {
     }
 
     pub(super) fn do_choose_pantheon(&mut self, pid: usize, belief: &str) -> Result<(), String> {
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if !self.players[pid].is_major() {
             return Err("minor civilizations cannot choose pantheons".into());
         }
         if self.players[pid].pantheon.is_some() {

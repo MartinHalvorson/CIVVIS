@@ -334,7 +334,7 @@ fn emperor_conversion_paired_census() {
                                     (gene.disable)(&mut ai);
                                 }
                             }
-                        } else if !game.players[pid].is_minor && !game.players[pid].is_barbarian {
+                        } else if game.players[pid].is_major() {
                             ai.retarget(
                                 [
                                     VictoryTarget::Science,

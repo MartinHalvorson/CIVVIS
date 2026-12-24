@@ -58,8 +58,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && !observed.same_team(pid, rival.id)
                     && observed.has_met(pid, rival.id)
                     && rival.science_projects.contains("exoplanet_expedition")

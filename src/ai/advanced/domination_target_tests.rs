@@ -5,7 +5,7 @@ fn capital_and_cheaper_city_state() -> (Game, AdvancedAi, usize, u32) {
     let majors: Vec<_> = g
         .players
         .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_major())
         .map(|p| p.id)
         .collect();
     for pid in majors {
