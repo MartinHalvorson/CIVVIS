@@ -91,6 +91,8 @@ impl JournalLog {
 /// What one major did, as its row will tell it.
 #[derive(Clone, Default)]
 struct SeatReadings {
+    /// The land it started on.
+    starting_land: Vec<f64>,
     trajectory: Vec<civvis::ai::player::PaceSample>,
     trace: Vec<TraceSample>,
     /// ⭐ The edge ledger's marks (`edge_ledger::MARKS`), on the game's clock.
@@ -147,7 +149,13 @@ impl<'a> Readings<'a> {
         Readings {
             profile,
             seating,
-            seats: vec![SeatReadings::default(); world.players.len()],
+            seats: starting_land::of(world)
+                .into_iter()
+                .map(|starting_land| SeatReadings {
+                    starting_land,
+                    ..SeatReadings::default()
+                })
+                .collect(),
             moods,
             journal: journal.map(|journal| JournalLog {
                 journal,
@@ -263,6 +271,7 @@ impl<'a> Readings<'a> {
     pub(super) fn write_onto(&mut self, row: &mut Row, world: &Game, seat: usize) {
         let counts_wars = self.counts_wars() && self.seating.measured.contains(&seat);
         let readings = std::mem::take(&mut self.seats[seat]);
+        row.starting_land = readings.starting_land;
         row.trajectory = readings.trajectory;
         row.trace = readings.trace;
         row.edge_marks = readings.edge_marks;

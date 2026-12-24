@@ -68,6 +68,7 @@ fn quoted_army(bank: f64, price: f64) -> (Game, AdvancedAi, StrategicPlan, u32) 
     let home = game.player_city_ids(0)[0];
     game.players[0].techs.insert(crate::name!("archery"));
     game.players[0].government = Some("theocracy".into());
+    game.raise_test_chapel(home);
     game.players[0].faith = bank;
     game.players[0].gold = 100.0;
     game.players[0].gold_per_turn = 20.0;
