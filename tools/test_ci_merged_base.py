@@ -281,10 +281,10 @@ class TheRunSaysWhichMainItTested(Fixture):
                          "from the commit object")
 
 
-class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
+class TheScopeAction(Fixture):
     """The scope action's own script, run in the shallow clone."""
 
-    def decide(self, limited, event_base, event_head):
+    def decide(self, limited, event_base, event_head, before=""):
         (limited / "tools").mkdir(exist_ok=True)
         for tool in ("ci_merged_base.py", "ci_scope.py"):
             (limited / "tools" / tool).write_text(
@@ -295,11 +295,13 @@ class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
         ran = subprocess.run(
             ["bash", "-c", script_of(RUST_SCOPE, "scope")], cwd=limited,
             env=dict(os.environ, BASE_SHA=event_base, HEAD_SHA=event_head,
-                     GITHUB_OUTPUT=str(output)),
+                     BEFORE_SHA=before, GITHUB_OUTPUT=str(output)),
             text=True, capture_output=True)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         return output.read_text().strip()
 
+
+class TheRustGateAsksAboutThisPullRequestOnly(TheScopeAction):
     def test_somebody_elses_rust_does_not_send_documentation_through_the_suite(self):
         # The premise: against the lagging base the difference includes Rust.
         self.assertTrue(ci_scope.requires_rust_gate(
@@ -336,6 +338,54 @@ class TheRustGateAsksAboutThisPullRequestOnly(Fixture):
         # with a run of its own all the same.
         self.assertEqual(self.decide(limited, self.old_main, ready),
                          f"merged_main={self.old_main}\nrust_gate=true")
+
+
+class APushAsksWhatItChanged(TheScopeAction):
+    """The same script on a push to `main`, where the payload has no pull
+    request and names the commit the branch was at before."""
+
+    def setUp(self):
+        super().setUp()
+        self.git(self.full, "checkout", "--detach", self.new_main)
+        (self.full / "src/reads.rs").write_text(
+            '// see docs/only-mentioned.md\nconst T: &str = include_str!("../docs/compiled-in.md");\n')
+        (self.full / "docs").mkdir(exist_ok=True)
+        self.before = self.commit("Rust that reads a document")
+
+    def push(self, *paths, before=None):
+        """The answer for a push that writes `paths` on the commit before it."""
+        for path in paths:
+            (self.full / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.full / path).write_text(f"changed {path}\n")
+        after = self.commit("the push")
+        limited = self.shallow(after, "push-" + "-".join(path.replace("/", "-") for path in paths))
+        return self.decide(limited, "", "", before=self.before if before is None else before)
+
+    def test_a_push_that_changes_nothing_rust_reads_does_not_run_the_suite(self):
+        self.assertEqual(self.push("docs/plain.md", "tools/x.py", "beta/page.html"), "rust_gate=false")
+
+    def test_a_document_only_mentioned_in_a_comment_is_not_read(self):
+        self.assertEqual(self.push("docs/only-mentioned.md"), "rust_gate=false")
+
+    def test_a_push_of_rust_or_of_the_rules_runs_it(self):
+        self.assertEqual(self.push("src/new.rs", "docs/plain.md"), "rust_gate=true")
+        self.assertEqual(self.push("data/rules.json"), "rust_gate=true")
+
+    def test_a_document_rust_compiles_in_runs_it_whatever_its_folder(self):
+        """The pull request that changed it was let off by its folder."""
+        self.assertFalse(ci_scope.requires_rust_gate(["docs/compiled-in.md"]))
+        self.assertEqual(self.push("docs/compiled-in.md", "docs/plain.md"), "rust_gate=true")
+
+    def test_every_commit_of_the_push_counts(self):
+        (self.full / "src/first.rs").write_text("first\n")
+        self.commit("the first of two")
+        self.assertEqual(self.push("docs/second.md"), "rust_gate=true")
+
+    def test_without_a_commit_to_compare_with_the_suite_runs(self):
+        for name, before in (("a new branch", "0" * 40), ("no such field", ""),
+                             ("not a commit", "main"), ("one the server will not give", "1" * 40)):
+            with self.subTest(name):
+                self.assertEqual(self.push(f"docs/{name.replace(' ', '-')}.md", before=before), "rust_gate=true")
 
 
 class BothGatesAskThroughTheTool(unittest.TestCase):
@@ -388,7 +438,7 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
     def test_every_caller_passes_both_commits_of_the_event(self):
         for workflow, action in ((TESTS, "rust-gate-scope"),
                                  (SPEED, "paired-cost-scope")):
-            asking = 4 if workflow == TESTS else 2
+            asking = 5 if workflow == TESTS else 2
             text = workflow.read_text(encoding="utf-8")
             calls = text.split(f"uses: ./.github/actions/{action}\n")[1:]
             self.assertEqual(len(calls), asking, workflow.name)

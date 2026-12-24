@@ -197,6 +197,9 @@ fn model_move_refusal_reason(game: &civvis::game::Game, uid: u32, to: civvis::Po
 /// `from` coordinate with ample movement: this tests structural legality
 /// (terrain, borders, stacking and foreign units), not whether an earlier host
 /// action had already spent its movement allowance.
+///
+/// `walked_on` says the unit left `to` again on the same turn, so the step is
+/// asked as a crossing: Civilization VI checks stacking where a move ends.
 pub(super) fn audit_host_move(
     snapshot: &civvis::mirror::Snapshot,
     state: &civvis::mirror::StateSnapshot,
@@ -204,6 +207,7 @@ pub(super) fn audit_host_move(
     fallback_turns: u32,
     frontier: u32,
     observed: &ObservedHostMove,
+    walked_on: bool,
 ) -> HostMoveAuditVerdict {
     let from = civvis::hex::offset_to_axial(observed.from.0, observed.from.1);
     let to = civvis::hex::offset_to_axial(observed.to.0, observed.to.1);
@@ -218,13 +222,43 @@ pub(super) fn audit_host_move(
     let Some(uid) = mirror.uid_of.get(&observed.unit).copied() else {
         return HostMoveAuditVerdict::Unverifiable("unit_unmapped".to_string());
     };
-    match mirror.game.can_move_observed_step(uid, from, to) {
+    let admitted = if walked_on {
+        mirror.game.can_cross_observed_step(uid, from, to)
+    } else {
+        mirror.game.can_move_observed_step(uid, from, to)
+    };
+    match admitted {
         Some(true) => HostMoveAuditVerdict::ModelAllowed,
         Some(false) => {
             HostMoveAuditVerdict::ModelRefused(model_move_refusal_reason(&mirror.game, uid, to))
         }
         None => HostMoveAuditVerdict::Unverifiable("unit_missing".to_string()),
     }
+}
+
+/// The lines of `raw` holding a `host_move` whose unit left that tile again on
+/// the same turn. Such a step crossed the tile and did not finish there.
+pub(super) fn host_moves_walked_on(raw: &str) -> std::collections::BTreeSet<usize> {
+    let mut latest: std::collections::BTreeMap<i64, (usize, ObservedHostMove)> = Default::default();
+    let mut walked_on = std::collections::BTreeSet::new();
+    for (index, line) in raw.lines().enumerate() {
+        if !line.contains("host_move") {
+            continue;
+        }
+        let Some(step) = serde_json::from_str::<serde_json::Value>(line)
+            .ok()
+            .and_then(|event| observed_host_move(&event))
+        else {
+            continue;
+        };
+        if let Some((earlier, before)) = latest.get(&step.unit) {
+            if before.turn == step.turn && before.to == step.from {
+                walked_on.insert(*earlier);
+            }
+        }
+        latest.insert(step.unit, (index, step));
+    }
+    walked_on
 }
 
 /// Audit every `host_move` event in a recorded run.  The mod only emits one
@@ -243,6 +277,10 @@ pub(super) fn audit_host_moves(
     let mut snapshots: std::collections::BTreeMap<u32, civvis::mirror::Snapshot> =
         Default::default();
     let mut current: Option<(civvis::mirror::Snapshot, civvis::mirror::StateSnapshot)> = None;
+    // A state row carries no roster size: the `seat` event does. Without it a
+    // six-player game was replayed on the fallback's four seats, so a war with
+    // player 4 or 5 did not exist and their ground read as closed.
+    let mut seat = civvis::mirror::Seat::default();
     let mut observed = 0usize;
     let mut comparable = 0usize;
     let mut model_allowed = 0usize;
@@ -250,16 +288,25 @@ pub(super) fn audit_host_moves(
     let mut unverifiable: std::collections::BTreeMap<String, usize> = Default::default();
     let mut mismatches: Vec<serde_json::Value> = Vec::new();
 
-    for line in raw.lines() {
+    let walked_on = host_moves_walked_on(&raw);
+    for (index, line) in raw.lines().enumerate() {
         let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
         match event.get("kind").and_then(|kind| kind.as_str()) {
+            Some("seat") => {
+                if let Ok(read) = serde_json::from_value::<civvis::mirror::Seat>(event) {
+                    if !read.civ.is_empty() {
+                        seat = read;
+                    }
+                }
+            }
             Some("state") => {
-                let Ok(state) = serde_json::from_value::<civvis::mirror::StateSnapshot>(event)
+                let Ok(mut state) = serde_json::from_value::<civvis::mirror::StateSnapshot>(event)
                 else {
                     continue;
                 };
+                state.seat = seat.clone();
                 let snapshot = snapshots
                     .entry(state.turn)
                     .or_insert_with(|| {
@@ -290,6 +337,7 @@ pub(super) fn audit_host_moves(
                     fallback_turns,
                     frontier,
                     &host_move,
+                    walked_on.contains(&index),
                 ) {
                     HostMoveAuditVerdict::ModelAllowed => {
                         comparable += 1;

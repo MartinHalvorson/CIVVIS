@@ -7390,6 +7390,11 @@ pub struct AdvancedAi {
     /// Campus is still claimed. See
     /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`. Opt-in.
     outgrown_hold_lets_the_first_campus_through: bool,
+    /// `outgunned-seat-opens-armed`: where the difficulty hands our rivals 3 or
+    /// more Combat Strength, Oligarchy comes before Classical Republic and the
+    /// opening holds four Archers. See
+    /// `advanced/outgunned_seat_opens_armed.rs`. Off by default.
+    outgunned_seat_opens_armed: bool,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -10460,6 +10465,9 @@ mod nusantara_settles_the_shore;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
 mod one_upgrade_lifts_every_city;
+/// `outgunned-seat-opens-armed`: see
+/// `advanced/outgunned_seat_opens_armed.rs`.
+mod outgunned_seat_opens_armed;
 mod peacetime_republic;
 mod revealed_launch_research;
 /// `satellite-holds-the-pad`: see `advanced/satellite_holds_the_pad.rs`.
@@ -15012,6 +15020,9 @@ impl AdvancedAi {
         // Republic while no major is at war with us. See
         // `advanced/peacetime_republic.rs`.
         let choice = self.peacetime_republic_choice(g, pid, choice);
+        // `outgunned-seat-opens-armed`: at Deity the Republic becomes Oligarchy.
+        // See `advanced/outgunned_seat_opens_armed.rs`.
+        let choice = self.armed_government_choice(g, pid, choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {
@@ -24984,6 +24995,9 @@ impl AdvancedAi {
         // Compare the route income against the actual outgoing deck,
         // including any stronger Campus card that just earned its seat.
         self.compare_route_income(g, pid);
+        // `outgunned-seat-opens-armed`: the opening's four Archers, after every
+        // other writer of the queues. Exact no-op with the gene off.
+        self.claim_opening_archer(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

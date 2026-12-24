@@ -145,6 +145,7 @@ fn profile(recipe: &Recipe, seed: u64, journal_base: String) -> Profile {
         rival_lanes: None,
         rival_statue: None,
         rival_contests_diplomacy: false,
+        rival_apostle_attacks: None,
         rival_no_era_boosts: false,
         chair_tactics_census: false,
         seat_civ: recipe.seat_civ.map(str::to_string),

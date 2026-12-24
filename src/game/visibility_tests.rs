@@ -1783,7 +1783,7 @@ fn speculative_clones_share_valid_sight_work_and_keep_rules_state() {
     let scout = game.spawn_unit("scout", 0, origin);
     let _ = game.unit_visible_tiles(scout);
     assert!(
-        !game.vision.borrow().entries.seen.is_empty(),
+        !game.vision.borrow().entries.by_unit.is_empty(),
         "the control world should have a populated unit-vision cache"
     );
     let _ = game.wonder_built("pyramids");
@@ -1802,7 +1802,7 @@ fn speculative_clones_share_valid_sight_work_and_keep_rules_state() {
         "a clone should borrow immutable sight rays until a changed source misses its key"
     );
     assert!(
-        !branch.vision.borrow().entries.seen.is_empty(),
+        !branch.vision.borrow().entries.by_unit.is_empty(),
         "the branch should retain the source ray table rather than begin cold"
     );
     assert!(
@@ -2066,9 +2066,9 @@ fn a_moved_units_sight_reads_the_ray_its_reveal_cast() {
     game.player_visibility(0);
     {
         let cache = game.vision.borrow();
-        let slot = cache.entries.units.binary_search(&scout).unwrap();
+        let (_, seen) = cache.entries.by_unit.get(&scout).unwrap();
         assert!(
-            Arc::ptr_eq(cache.entries.seen[slot].bits(), revealed.bits()),
+            Arc::ptr_eq(seen.bits(), revealed.bits()),
             "the scout's sight is the ray its reveal cast, not a second cast"
         );
     }
