@@ -3724,7 +3724,7 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
     let state_assignment = render.find("state = st;").expect("install delivered state");
     let full_frame = render
         .find(
-            "drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
+            "drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
         )
         .expect("map, minimap, HUDs, and controls must repaint together");
     assert!(state_assignment < full_frame);
@@ -12044,7 +12044,7 @@ fn the_minimap_follows_a_moving_camera_on_its_own_budget_and_still_settles() {
     // A skipped paint is owed: when the camera stops the chart catches up.
     assert!(tick.contains("if (!cameraMoving && miniBehindCamera) {"));
     // Every turn still gets its complete chart, outside this budget.
-    assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
+    assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
 }
 
 #[test]
@@ -15733,7 +15733,7 @@ fn the_debugger_opens_on_the_debugger_view_and_single_player_is_a_switch() {
         // bar stay off.
         "if (SPEC || debuggerView()) sel = null;",
         // Nor in Edge of Tomorrow, whose seat is moved only by Auto-play.
-        "const waiting = debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();",
+        "return debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();",
         "if (!state || SPEC || debuggerView()) { rail.classList.remove(\"on\"); return; }",
         // The keys that play the seat wait for Single player too: a stray
         // Enter must not end a turn that was only being read. Nor in Edge of
@@ -15775,7 +15775,7 @@ fn browser_seats_a_person_in_the_civ_six_arrangement() {
         .find("  drawSoloHud();")
         .expect("the arrangement must be part of the render pass");
     let frame = EMBEDDED_INDEX
-        .find("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar();")
+        .find("drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar();")
         .expect("the complete frame");
     assert!(solo < frame);
 
