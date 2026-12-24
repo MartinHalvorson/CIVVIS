@@ -477,25 +477,7 @@ impl AdvancedAi {
         }
         let owner = self.owner_of(g, pid, uid);
         self.unit_orders.ladder = Some((uid, owner));
-        let sea_log = g.is_handicap_exempt(pid)
-            && g.units
-                .get(&uid)
-                .is_some_and(|unit| g.rules.units[unit.kind].domain.as_deref() == Some("sea"))
-            && std::env::var("CIVVIS_SEA_LOG").is_ok();
-        let before = g.units.get(&uid).map(|unit| (unit.pos, unit.moves_left));
         let acted = self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers);
-        // EXPERIMENT ONLY: the branch that had a ship's turn, orders or none.
-        if sea_log {
-            eprintln!(
-                "SEATURN t{} {uid} branch {:?} acted {acted} before {before:?} after {:?} explorer {} goal {:?} chart {} unseen {}",
-                g.turn, self.unit_orders.naming,
-                g.units.get(&uid).map(|unit| (unit.pos, unit.moves_left)),
-                self.naval_explorer_holds(g, pid, uid),
-                self.base.explore_goal.borrow().get(&uid),
-                BasicAi::naval_recon_ship_can_chart(g, pid, uid),
-                BasicAi::unseen_water_remains(g, pid),
-            );
-        }
         let step = self.unit_orders.naming.take().unwrap_or(OrderStep::Other);
         self.credit_orders(g, step);
         self.unit_orders.ladder = None;
@@ -617,28 +599,6 @@ impl AdvancedAi {
                 kind: Some(unit.kind),
                 within_two: false,
             });
-            // EXPERIMENT ONLY: who spent each ship's turn.
-            if g.is_handicap_exempt(pid)
-                && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
-                && std::env::var("CIVVIS_SEA_LOG").is_ok()
-            {
-                let order = &self.unit_orders.last[&uid];
-                let near = |reach: i32| {
-                    hostiles
-                        .iter()
-                        .filter(|pos| g.wdist(**pos, unit.pos) <= reach)
-                        .count()
-                };
-                eprintln!(
-                    "SEAORDER t{turn} {uid} {} {} at {},{} hp {} left {:.1} hostiles {} {} cross {} linked {} gap {}",
-                    unit.kind,
-                    if order.turn == turn { format!("{:?}", order.step) } else { "None".into() },
-                    unit.pos.0, unit.pos.1, unit.hp, unit.moves_left, near(2), near(5),
-                    u8::from(BasicAi::naval_recon_can_cross_ocean(g, pid)),
-                    u8::from(unit.linked_to.is_some()),
-                    u8::from(self.base.contact_gap_open(g, pid)),
-                );
-            }
         }
         for (uid, order) in self.unit_orders.last.iter_mut() {
             order.within_two = match g.units.get(uid) {
