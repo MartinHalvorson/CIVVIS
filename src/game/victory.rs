@@ -73,18 +73,28 @@ impl Game {
                             && self.city_religion(c) == Some(faith)
                     })
                     .count() as i64;
-                10 + 2 * followers
+                // `LINE_ITEM_RELIGION`: 5 for every belief of the religion. In
+                // 92 live turns that added one the host's score rose a median
+                // 6, against 1 in 12,608 turns that did not.
+                5 * self.religion_belief_count(pid) as i64 + 2 * followers
             }
             None => 0,
         };
+        // Future Tech and Future Civic "can be completed multiple times,
+        // increasing your points towards the Score Victory".
+        let repeats = |node: &str| {
+            p.counters
+                .get(&format!("tree_completions:{node}"))
+                .map_or(0, |&completions| (completions - 1).max(0))
+        };
         [
-            3 * p.civics.len() as i64,
+            3 * (p.civics.len() as i64 + repeats("future_civic")),
             5 * city_count,
             districts + buildings,
             pop,
             5 * p.great_people.len() as i64,
             religion,
-            2 * p.techs.len() as i64,
+            2 * (p.techs.len() as i64 + repeats("future_tech")),
             15 * wonders,
             p.era_score,
         ]

@@ -1053,9 +1053,8 @@ impl Game {
                 (total, n)
             }
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
-            ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
-                let o = &self.players[c.owner];
-                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
+            ParsedBoostTrigger::MetCiv => flag(self.players.iter().any(|other| {
+                other.id != pid && other.alive && other.is_major() && p.met.contains(&other.id)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),
@@ -1252,36 +1251,14 @@ impl Game {
         })
     }
 
+    /// "Meet 3 city-states": contact, by unit or by city, is the condition.
+    /// Seeing the city is only one way to make it.
     fn boost_met_city_states_count(&self, pid: usize) -> i64 {
-        let p = &self.players[pid];
-        if self.players.len() <= 64 {
-            let mut mask = 0u64;
-            for c in self.cities.values() {
-                let bit = 1u64 << c.owner;
-                if mask & bit != 0 {
-                    continue;
-                }
-                let o = &self.players[c.owner];
-                if o.is_minor && o.alive && p.explored.contains(&c.pos) {
-                    mask |= bit;
-                }
-            }
-            mask.count_ones() as i64
-        } else {
-            let mut met = vec![false; self.players.len()];
-            let mut total = 0i64;
-            for c in self.cities.values() {
-                if met[c.owner] {
-                    continue;
-                }
-                let o = &self.players[c.owner];
-                if o.is_minor && o.alive && p.explored.contains(&c.pos) {
-                    met[c.owner] = true;
-                    total += 1;
-                }
-            }
-            total
-        }
+        self.players[pid]
+            .met
+            .iter()
+            .filter(|&&minor| self.is_living_city_state(minor))
+            .count() as i64
     }
 
     fn boost_discovered_continent(&self, pid: usize) -> bool {
@@ -1633,9 +1610,8 @@ impl Game {
                 )
             }
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
-            ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
-                let o = &self.players[c.owner];
-                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
+            ParsedBoostTrigger::MetCiv => flag(self.players.iter().any(|other| {
+                other.id != pid && other.alive && other.is_major() && p.met.contains(&other.id)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),

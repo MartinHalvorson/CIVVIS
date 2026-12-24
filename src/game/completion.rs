@@ -651,9 +651,6 @@ impl Game {
                 }
                 self.note_district_completed_moments(pid, district, *pos);
                 self.launch_from_dockyard(pid, district, *pos);
-                if self.district_is_family(district, crate::name!("aerodrome")) {
-                    self.dedication_trigger(pid, "aerodrome", 1);
-                }
                 if self.district_has_defenses(*district) {
                     let max_wall = self.city_max_wall_hp(&self.cities[&cid]);
                     self.set_defending_district_state(

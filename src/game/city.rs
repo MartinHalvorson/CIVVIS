@@ -6988,7 +6988,8 @@ impl Game {
                                 4.0
                             };
                             // Reliquaries: `MODIFIER_SINGLE_CITY_ADJUST_GREATWORK_YIELD` on Relics,
-                            // ScalingFactor 300 — triple Faith in a city following the religion.
+                            // ScalingFactor 300 of the whole: triple Faith (+200%) in a
+                            // city following the religion.
                             base * (1.0
                                 + self.city_religion_belief_effect(city, names.relic_faith_pct)
                                     / 100.0)

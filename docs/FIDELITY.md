@@ -3747,12 +3747,10 @@ rather than asserted: the frozen anchor returned to 18,572 decisions and
   refusal. A guard beside the door protects only the people who walk through
   that door.
 
-⚠ **One genuine divergence surfaced and is deliberately not fixed here.**
 Gathering Storm's Cross-Cultural Dialogue is `BELIEF_YIELD_PER_FOLLOWER`
-(+1 Science per 4 followers); `beliefs.json` has
-`science_per_foreign_followers: 0.25` — the right rate on the wrong scope. It
-is a real correction, it needs an engine arm that does not exist yet, and it
-is not going into a revert.
+(+1 Science per 4 followers). `beliefs.json` paid the right rate on foreign
+followers alone until 2026-12-24 ("Culture and religion rules taken from their
+own rows").
 
 ### Faith at the empire level: unused Great Person points and a religion's own beliefs (2026-08-16, run `civvis-20260816T123936Z`)
 
@@ -3789,7 +3787,8 @@ in the model. Three causes:
   union `taken_religion_beliefs`. The mod now exports each religion with its
   founder and beliefs (`religions`), the mirror seats them on the founder's
   seat (rivals hold seats in host order), and Divine Inspiration, Reliquaries
-  (`MODIFIER_SINGLE_CITY_ADJUST_GREATWORK_YIELD` ScalingFactor 300 on Relics),
+  (`MODIFIER_SINGLE_CITY_ADJUST_GREATWORK_YIELD` ScalingFactor 300 on Relics,
+  which is three times the yield; until 2026-12-24 four times was paid),
   Lay Ministry (`BELIEF_YIELD_PER_DISTRICT`: +1 Faith per Holy Site, +1
   Culture per Theater Square in following cities, to the founder) and Sacred
   Places (`BELIEF_YIELD_PER_CITY_WITH_WONDER`: +2 of each yield per following
@@ -6519,6 +6518,50 @@ from its other builds.
 Still open: whether Neighborhoods, Mbanzas and Preserves exert a zone of control. Their
 rows say yes (`Districts.ZOC` 1, as for the City Center and the Encampment). The engine
 gives it to the defensible districts only, and the logs have not been asked yet.
+
+## Culture and religion rules taken from their own rows (2026-12-24)
+
+Each of these had a row or a text of its own that the engine read differently.
+
+| rule | shipped | the engine had |
+|---|---|---|
+| Writing's Eureka, Political Philosophy's Inspiration, city-state quests | `BOOST_TRIGGER_MEET_CIV`, `BOOST_TRIGGER_MEET_X_CITY_STATES`: contact | a city of theirs seen |
+| Cross-Cultural Dialogue | `BELIEF_YIELD_PER_FOLLOWER`, 1 Science for 4 | foreign followers only |
+| Reliquaries | `ScalingFactor` 300: "triple yield" | four times |
+| Relic Tourism against The Enlightenment | all of it is religious | the Reliquaries part escaped |
+| Holy Order, Missionary Zeal | `PLAYER_FOUNDED_RELIGION_REQUIREMENTS` | everybody of that faith |
+| founding a religion | "Must found a Pantheon first." | no Pantheon needed |
+| Evangelize Belief, Launch Inquisition | "Must still have 3 spread charges." | any Apostle |
+| the Inquisition card | "Start Inquisition with 1 Apostle charge." | not modelled |
+| Condemn Heretic | not a unit of "the Religion that you founded" | any at war |
+| Pilgrim | 3 spreads "when moving adjacent to a natural wonder for the first time" | 3 spreads at once |
+| Indulgence Vendor | "for the first time" | every conversion |
+| score | 5 for each belief; repeats of Future Tech and Future Civic | 10 for any religion; no repeats |
+| Sky and Stars | "each Aerodrome building" | the Aerodrome |
+| a Cathedral's slot | `GREATWORKSLOT_CATHEDRAL`: religious art only | any art |
+| Disrupt Rocketry | "pillaging of the enemy Spaceport district" | also wiped the Production of every project there |
+| Steal Tech Boost | "No Tech Boost to steal" | offered with every Eureka already known |
+| Flower Power | civilizations at peace receive 50% of a concert's Tourism | quoted, never paid |
+
+`ScalingFactor` is a percentage of the whole. St. Basil's Cathedral has 200 and
+its text says "+100%"; every other row was already read that way.
+
+**The Inquisition, live.** In 48 launches of November and December the Apostle
+was gone afterwards in all 26 without the Dark Age card. With the card slotted
+it paid one charge and stood there with no movement left, except in 3 of 22
+where it was gone; those may have dropped the card on the same turn.
+
+**Beliefs in the score, live.** In 92 turns that added a belief to our religion
+the host's score rose a median 6 after Era Score, technologies and civics are
+taken out, against 1 in 12,608 turns that did not.
+
+**Disrupt Rocketry, live.** `docs/CLOCK_MARGIN.md` finds three to four turns
+lost for each pillage of a racer's pad: a repair, not a project begun again.
+
+Open: which work a Great Work Heist takes (the victim's newest of that kind
+here), who chooses the Holy City, an Artifact's era and origin, theological
+combat, the World Religion resolution's +10 for Warrior Monks, and the Dark Age
+cards Twilight Valor and Letters of Marque.
 
 ## The last city is the end (2026-12-24)
 

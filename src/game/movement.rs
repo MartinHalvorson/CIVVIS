@@ -1742,9 +1742,7 @@ impl Game {
         let uflags = tables.unit_flags(unit.kind);
         let terms = StepTerms {
             religious_flat_movement: (uflags & MOV_U_RELIGIOUS) != 0
-                && unit.religion.as_deref().is_some_and(|religion| {
-                    self.religion_belief_effect(religion, names.religious_flat_movement) > 0.0
-                }),
+                && self.own_religion_effect(unit.owner, names.religious_flat_movement) > 0.0,
             ignores_terrain_movement_cost: (uflags & MOV_U_IGNORES_TERRAIN) != 0
                 || self.unit_ignores_terrain_from_modifiers(unit),
             ignores_river_movement_cost: (uflags & MOV_U_IGNORES_RIVER) != 0,
@@ -3289,10 +3287,9 @@ impl Game {
             let ignores_all = (uflags & MOV_U_IGNORES_TERRAIN) != 0
                 || self.unit_ignores_terrain_from_modifiers(unit)
                 || ((uflags & MOV_U_RELIGIOUS) != 0
-                    && unit.religion.as_deref().is_some_and(|religion| {
-                        let effect = movement_names().religious_flat_movement;
-                        self.religion_belief_effect(religion, effect) > 0.0
-                    }));
+                    && self
+                        .own_religion_effect(unit.owner, movement_names().religious_flat_movement)
+                        > 0.0);
             let waivers = GroundWaivers {
                 all: ignores_all,
                 woods: !ignores_all

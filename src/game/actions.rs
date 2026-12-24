@@ -1987,8 +1987,35 @@ impl Game {
         }
         self.maybe_clear_camp(uid);
         self.maybe_goody_hut(uid);
+        self.collect_pilgrim_charges(uid);
         self.record_move_step_adjacent(pid, uid, from, to);
         Ok(())
+    }
+
+    /// Pilgrim: "Gains 3 extra spreads when moving adjacent to a natural
+    /// wonder for the first time." Until then the promotion is worth nothing.
+    fn collect_pilgrim_charges(&mut self, uid: u32) {
+        let Some(unit) = self
+            .units
+            .get(&uid)
+            .filter(|unit| unit.religion.is_some() && !unit.promotions.is_empty())
+        else {
+            return;
+        };
+        let charges = self.promotion_effect(unit, crate::name!("natural_wonder_charges"));
+        if charges <= 0.0
+            || !self
+                .nbrs(unit.pos)
+                .into_iter()
+                .filter_map(|pos| self.map.get(pos))
+                .any(|tile| self.tile_is_natural_wonder(tile))
+        {
+            return;
+        }
+        let (owner, key) = (unit.owner, format!("pilgrim_charges:{uid}"));
+        if self.players[owner].counters.insert(key, 1).is_none() {
+            self.units.get_mut(&uid).unwrap().charges += charges as i32;
+        }
     }
 
     /// Chain one executed step onto the walked-route ledger. Consecutive steps
@@ -3994,6 +4021,28 @@ impl Game {
                 self.add_targeted_tourism(pid, target, tourism * nearby_pct);
             }
         }
+        // Flower Power: `EFFECT_ADJUST_UNIT_ROCK_BAND_TOURISM_BOMB_VALUE_PEACE`.
+        // Every civilization the band's owner is at peace with receives half
+        // the concert's Tourism as well.
+        let peace_pct =
+            self.policy_effect(pid, crate::name!("rock_band_concert_tourism_pct")) / 100.0;
+        if peace_pct > 0.0 && tourism > 0.0 {
+            let at_peace: Vec<usize> = self
+                .players
+                .iter()
+                .filter(|other| {
+                    other.id != pid
+                        && other.id != host
+                        && other.alive
+                        && other.is_major()
+                        && !self.is_at_war(pid, other.id)
+                })
+                .map(|other| other.id)
+                .collect();
+            for target in at_peace {
+                self.add_targeted_tourism(pid, target, tourism * peace_pct);
+            }
+        }
         self.players[pid].gold +=
             tourism * self.promotion_effect(&band, crate::name!("rock_gold_pct")) / 100.0;
         let loyalty_loss = self.promotion_effect(&band, crate::name!("rock_loyalty_loss"));
@@ -5228,12 +5277,8 @@ impl Game {
             // `HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER` target only Missionaries
             // and Apostles, not Inquisitors or Gurus.
             if matches!(unit, "missionary" | "apostle") {
-                if let Some(religion) = self.city_religion(city) {
-                    purchase_discount += self.religion_belief_effect(
-                        religion,
-                        crate::name!("religious_unit_faith_discount_pct"),
-                    );
-                }
+                purchase_discount += self
+                    .own_religion_effect(pid, crate::name!("religious_unit_faith_discount_pct"));
             }
             if unit == "guru" && self.cities.player_has_any_wonder(pid) {
                 purchase_discount +=
@@ -6224,12 +6269,7 @@ impl Game {
             .effects
             .get("religious_charges")
             .copied()
-            .unwrap_or(0.0)
-            + self.rules.promotions[promotion]
-                .effects
-                .get("natural_wonder_charges")
-                .copied()
-                .unwrap_or(0.0);
+            .unwrap_or(0.0);
         let rock_band = unit_kind == crate::name!("rock_band");
         let promotion_keeps_moves =
             self.civ_effect(pid, crate::name!("promote_no_finish_moves")) > 0.0;

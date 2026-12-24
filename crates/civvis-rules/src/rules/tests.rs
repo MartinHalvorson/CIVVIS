@@ -587,9 +587,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: a Janissary costs its city a Citizen, a Barbary Corsair raids
     // for no Movement, the Minas Geraes shoots at aircraft, an Oppidum pays no
     // plunder and a Polder slows whoever enters it.
+    // 2026-12-24: Cross-Cultural Dialogue counts every follower, Reliquaries
+    // pays three times a Relic and not four, the Inquisition card launches for
+    // one charge, and Sky and Stars scores Aerodrome buildings.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:27b2a56ca7e63e10"
+        "fnv1a64:dd86db3d7ce180dd"
     );
 }
 

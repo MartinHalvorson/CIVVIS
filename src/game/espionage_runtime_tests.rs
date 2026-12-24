@@ -492,7 +492,10 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
     game.cities.get_mut(&target).unwrap().production = 100.0;
     game.apply_spy_mission_effect(spy_id, &mission("disrupt_rocketry", spaceport), true);
     assert!(game.map.tiles[&spaceport].pillaged);
-    assert_eq!(game.cities[&target].production, 0.0);
+    assert_eq!(
+        game.cities[&target].production, 100.0,
+        "the mission pillages; the project keeps its Production"
+    );
     game.apply_spy_mission_effect(spy_id, &mission("breach_dam", dam), true);
     assert!(game.map.tiles[&dam].pillaged);
     // The flood is the worst one: what it reaches is pillaged or destroyed.
