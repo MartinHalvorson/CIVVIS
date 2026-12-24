@@ -104,12 +104,16 @@ local plainCard = {POLICY_LIBERALISM = 8, POLICY_COLONIZATION = 6, POLICY_ISOLAT
 
 -- The slots of the government screen's request, or nil when the rival's own choice stands.
 local function betterCards(player, culture)
-    local slots, held, total = {}, {}, culture:GetNumPolicySlots()
+    local slots, held, total = {}, {}, read(culture, "GetNumPolicySlots")
+    if type(total) ~= "number" or total <= 0 then return nil end
     for i = 0, total - 1 do
-        local index = culture:GetSlotPolicy(i)
-        local row = index and index >= 0 and GameInfo.Policies[index]
-        local kind = GameInfo.GovernmentSlots[culture:GetSlotType(i)]
-        slots[i] = {row = row, kind = kind and kind.GovernmentSlotType}
+        -- The screen uses -1 for an empty slot. Never clear an unreadable card.
+        local index = read(culture, "GetSlotPolicy", nil, i)
+        local row = type(index) == "number" and index >= 0 and GameInfo.Policies[index]
+        local slotType = read(culture, "GetSlotType", nil, i)
+        local kind = slotType and GameInfo.GovernmentSlots[slotType]
+        if not kind or (index ~= -1 and not row) then return nil end
+        slots[i] = {row = row, kind = kind.GovernmentSlotType}
         if row then held[row.PolicyType] = true end
     end
     local worth = cardWorth(player, held)
@@ -157,8 +161,11 @@ local function betterCards(player, culture)
     if not changed then return nil end
     local clear, add = {}, {}
     for i = 0, total - 1 do
+        -- Confirm is disabled until every slot is filled. Leave the whole
+        -- choice to Civ VI when we cannot complete the set ourselves.
+        if not (slots[i].row and slots[i].row.Hash) then return nil end
         clear[#clear+1] = i
-        if slots[i].row then add[i] = slots[i].row.Hash end
+        add[i] = slots[i].row.Hash
     end
     return clear, add
 end
@@ -167,9 +174,17 @@ local function chooseCards(id)
     local player = Players[id]
     if not eligible(player) then return end
     local culture = player:GetCulture()
-    if not (culture and culture.RequestPolicyChanges and culture.GetCostToUnlockPolicies
-        and culture.CanPolicyBeSlotted and culture.IsPolicyBanned and culture.GetSlotType) then return end
-    if culture:GetCostToUnlockPolicies() ~= 0 then return end
+    if not (culture and culture.RequestPolicyChanges and culture.CanPolicyBeSlotted
+        and culture.IsPolicyBanned) then return end
+    -- GovernmentScreen.lua:842-852,1383-1401. Check the acting player's
+    -- edit window as well as the cost. An empty slot can open it between civics.
+    local ok, allowed = pcall(Game and Game.IsAllowStrategicCommands, id)
+    if not ok or allowed ~= true or read(culture, "PolicyChangeMade") ~= false
+        or read(culture, "GetCostToUnlockPolicies") ~= 0 then return end
+    if read(culture, "CivicCompletedThisTurn") ~= true then
+        local open = read(culture, "GetNumPolicySlotsOpen")
+        if type(open) ~= "number" or open <= 0 then return end
+    end
     local clear, add = betterCards(player, culture)
     if clear then culture:RequestPolicyChanges(clear, add) end
 end

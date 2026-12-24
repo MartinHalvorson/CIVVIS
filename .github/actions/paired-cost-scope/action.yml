@@ -79,9 +79,17 @@ runs:
         # `--no-renames`: looking for renames reads file contents, and it
         # would list a file moved out of `src/` only where it went.
         changed="$(git diff --name-only --no-renames "$BASELINE" HEAD)"
-        if printf '%s\n' "$changed" | grep -qE '^(src/|data/|Cargo\.toml$|Cargo\.lock$|tools/speed_ab\.py$|tools/ci_merged_base\.py$|\.github/workflows/speed\.yml$|\.github/actions/paired-cost-scope/)'; then
+        # The records only the site's charts read are left out: no Rust source
+        # names one. They are `SITE_DATA` of `tools/ci_scope.py`, which the
+        # Rust suite has skipped since #8767, and `tools/test_speed_ab.py`
+        # holds the two to one another. Of the 539 pull requests merged from
+        # 2026-12-16 to 12-23 that were measured, 24 were measured for these
+        # records alone: 14 minutes of runners a push, to race a binary
+        # against itself.
+        site='^data/((interpretability|performance|research)/.*|chronology|tournaments)\.json$'
+        if printf '%s\n' "$changed" | grep -vE "$site" | grep -qE '^(src/|data/|Cargo\.toml$|Cargo\.lock$|tools/speed_ab\.py$|tools/ci_merged_base\.py$|\.github/workflows/speed\.yml$|\.github/actions/paired-cost-scope/)'; then
           echo "measure=true" >> "$GITHUB_OUTPUT"
         else
           echo "measure=false" >> "$GITHUB_OUTPUT"
-          echo "No src/, data/, Cargo or harness change: simulator cost cannot have moved."
+          echo "No src/, engine data, Cargo or harness change: simulator cost cannot have moved."
         fi

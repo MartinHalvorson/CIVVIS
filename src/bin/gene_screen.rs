@@ -76,7 +76,7 @@
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
-//!               [--rival-statue PCT:FROM-TO]
+//!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
@@ -2950,6 +2950,11 @@ struct Header {
     /// ([`rival_statue`]), or empty for never, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     rival_statue: String,
+    /// ⭐ `--rival-contests-diplomacy` (2026-12-23): the rival chairs contest the
+    /// leader of the Diplomatic race as the live CIVVIS opponents do
+    /// (`Game::contests_the_leader`). False, and absent, in every earlier file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rival_contests_diplomacy: bool,
     /// ⭐ `--rival-no-era-boosts` (2026-12-22): the rival chairs enter a new
     /// era without the free Eurekas and Inspirations of
     /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
@@ -3415,6 +3420,8 @@ struct Profile {
     /// ⭐ `--rival-statue`: how often, and from which turns, the chairs may
     /// build the Statue of Liberty ([`rival_statue`]). `None` is never.
     rival_statue: Option<rival_statue::RivalStatue>,
+    /// ⭐ `--rival-contests-diplomacy`: see the header field.
+    rival_contests_diplomacy: bool,
     /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
     /// ([`without_era_boosts`]).
     rival_no_era_boosts: bool,
@@ -3804,6 +3811,7 @@ fn play_game_with_target(
         ai_space_tech_floor: profile.rival_space_floor,
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
+        ai_contests_diplomacy: profile.rival_contests_diplomacy,
         ..GameOptions::new(
             profile.players,
             profile.width,
@@ -7272,6 +7280,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_mod != found.rival_mod
                                 || first.rival_lanes != found.rival_lanes
                                 || first.rival_statue != found.rival_statue
+                                || first.rival_contests_diplomacy != found.rival_contests_diplomacy
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
@@ -7379,6 +7388,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.rival_mod.is_empty()
         && header.rival_lanes.is_empty()
         && header.rival_statue.is_empty()
+        && !header.rival_contests_diplomacy
         && !header.rival_no_era_boosts
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -8378,6 +8388,9 @@ fn calibration_read(header: &Header) -> String {
             ", the chairs may build the Statue of Liberty at {}",
             header.rival_statue
         ));
+    }
+    if header.rival_contests_diplomacy {
+        line.push_str(", the chairs contest the leader of the Diplomatic race");
     }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
@@ -9598,6 +9611,18 @@ fn main() {
         );
         std::process::exit(2);
     }
+    // ⭐ `--rival-contests-diplomacy`: see `Game::contests_the_leader`.
+    let rival_contests_diplomacy = present(&args, "--rival-contests-diplomacy");
+    if rival_contests_diplomacy
+        && (!rivals_leave_the_statue(faithful, oldguard)
+            || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
+    {
+        eprintln!(
+            "--rival-contests-diplomacy acts on the calibrated chairs, so it needs --rivals \
+             {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
+        );
+        std::process::exit(2);
+    }
     // ⭐ `--rival-no-era-boosts`: see `without_era_boosts`.
     let rival_no_era_boosts = present(&args, "--rival-no-era-boosts");
     if rival_no_era_boosts && (!rivals || handicap_arg.as_deref() != Some(HANDICAP_RIVALS)) {
@@ -10098,6 +10123,7 @@ fn main() {
             .as_ref()
             .map(rival_statue::RivalStatue::id)
             .unwrap_or_default(),
+        rival_contests_diplomacy,
         rival_no_era_boosts,
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
@@ -10182,6 +10208,7 @@ fn main() {
         rival_mod,
         rival_lanes,
         rival_statue,
+        rival_contests_diplomacy,
         rival_no_era_boosts,
         chair_tactics_census,
         seat_civ,
@@ -10518,6 +10545,7 @@ mod tests {
             rival_mod: String::new(),
             rival_lanes: String::new(),
             rival_statue: String::new(),
+            rival_contests_diplomacy: false,
             rival_no_era_boosts: false,
             seat_civ: String::new(),
             design: "independent".into(),

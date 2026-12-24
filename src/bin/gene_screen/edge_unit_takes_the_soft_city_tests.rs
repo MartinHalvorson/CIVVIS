@@ -124,6 +124,7 @@ fn profile(turns: u32, seed: u64, walls: Option<u32>, journal_base: String) -> P
         rival_mod: None,
         rival_lanes: None,
         rival_statue: None,
+        rival_contests_diplomacy: false,
         rival_no_era_boosts: false,
         chair_tactics_census: false,
         seat_civ: Some(SEAT_CIV.to_string()),

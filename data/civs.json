@@ -99,7 +99,7 @@
     "leader": "Amanitore",
     "ability": "ta_seti",
     "unique_unit": "pitati_archer",
-    "note": "Ta-Seti: +30% production toward ranged units, which earn +50% experience. Kandake of Meroe: +20% production toward districts, +40% with a Nubian Pyramid beside the City Center",
+    "note": "Ta-Seti: +30% production toward ranged units, which earn +50% experience; Mines +1 Production over strategic resources and +2 Gold over bonus and luxury ones. Kandake of Meroe: +20% production toward districts, +40% with a Nubian Pyramid beside the City Center",
     "agenda": "city_planner",
     "traits": [
       "science_major_civ"
@@ -201,7 +201,7 @@
   "Korea": {
     "leader": "Seondeok",
     "ability": "three_kingdoms",
-    "note": "Three Kingdoms: its yields beside a Seowon are not modelled yet; the Seowon is",
+    "note": "Three Kingdoms: +1 Food for a Farm and +1 Science for a Mine beside each Seowon; the Seowon is modelled",
     "agenda": "cheomseongdae",
     "traits": [
       "science_major_civ"
@@ -220,7 +220,7 @@
   "Maya": {
     "leader": "Lady Six Sky",
     "ability": "mayab",
-    "note": "Mayab: no Housing from fresh water or the coast, +0.5 Housing from each Farm, and +1 Amenity for each luxury beside the City Center; its Farm Gold is not modelled yet; the Observatory is",
+    "note": "Mayab: no Housing from fresh water or the coast, +0.5 Housing from each Farm, and +1 Amenity for each luxury beside the City Center, and +1 Gold from each Farm; the Observatory is modelled",
     "agenda": "solitary_observer",
     "traits": [
       "science_major_civ"
@@ -1244,7 +1244,7 @@
     "leader": "Jayavarman VII",
     "ability": "baray",
     "agenda": "temple_builder",
-    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, and Holy Sites on a river +2 Housing; its Farm bonuses are not modelled yet; the Prasat is",
+    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; the Prasat is modelled",
     "traits": [
       "religious_major_civ"
     ],
