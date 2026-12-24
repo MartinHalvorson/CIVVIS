@@ -19,13 +19,15 @@ jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 55
+    env:
+      # A module read from its compiled copy would not show as read.
+      PYTHONDONTWRITEBYTECODE: 1
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
-            !/docs/gene_screens/*-standard-continuous-*.json
             !/docs/eval/**/*.xz
             !/docs/eval/**/*.gz
       - run: command -v strace || (sudo apt-get update || true; sudo apt-get install -y strace)
