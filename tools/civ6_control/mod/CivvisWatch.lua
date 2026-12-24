@@ -167,6 +167,14 @@ function CivvisWatch.isCivvis(pid)
 	return listed(cfg.HotseatSeats, pid);
 end
 
+function CivvisWatch.isWatched(pid)
+	if not W.isCivvis(pid) then return false; end
+	if type(cfg.HotseatWatchSeats) == "table" and #cfg.HotseatWatchSeats > 0 then
+		return listed(cfg.HotseatWatchSeats, pid);
+	end
+	return true;
+end
+
 function CivvisWatch.unitName(pid, unitId)
 	local name = nil;
 	pcall(function()
@@ -655,6 +663,7 @@ end
 -- again if nothing had landed yet. The units wait meanwhile (busy), so the
 -- frame's choices are still shown before the first unit moves.
 function CivvisWatch.onBatch(pid, phase, turn)
+	if not W.isWatched(pid) then return; end
 	if phase == "before" then
 		if W.pending ~= nil then W.settle(true); end
 		if W.before[pid] == nil then W.before[pid] = W.snapshot(pid); end
@@ -689,6 +698,7 @@ end
 
 -- `CivvisPace.holds`: this unit acts next; the camera goes to it now.
 function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned)
+	if not W.isWatched(pid) then return; end
 	local line = W.say(pid, unitId, verb, ux, uy, tx, ty);
 	local sub = W.shortName(pid);
 	if tonumber(nth) ~= nil and tonumber(planned) ~= nil and tonumber(planned) > 0 then
@@ -709,6 +719,7 @@ end
 
 -- The order has gone out: a long walk takes the camera along half way.
 function CivvisWatch.onGo(pid, unitId, verb, tx, ty)
+	if not W.isWatched(pid) then return; end
 	if tostring(verb) ~= "MOVE_TO" or tx == nil or tx < 0 then return; end
 	local unit = nil;
 	pcall(function() unit = Players[pid]:GetUnits():FindID(unitId); end);
@@ -770,7 +781,7 @@ function CivvisWatch.onTurnBegin()
 	W.publishBusy();
 	show("Card", false);
 	show("Caption", false);
-	if W.isCivvis(pid) then
+	if W.isWatched(pid) then
 		W.seat = pid;
 		local leader, civ, seat = W.seatName(pid);
 		local agents = cfg.HotseatSeatAgents or {};

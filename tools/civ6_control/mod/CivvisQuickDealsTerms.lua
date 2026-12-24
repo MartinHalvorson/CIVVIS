@@ -1,5 +1,6 @@
--- Shared by the Quick Deals UI and the receiving CIVVIS seat. Bind a reviewed
--- quote to the exact engine items, not just a leader, price or 31-bit board id.
+-- Shared by the Quick Deals UI, its gameplay enactor, and the receiving CIVVIS
+-- seat. Bind a quote to the exact engine items, not just a leader, price or
+-- 31-bit board id.
 CivvisQuickDealsTerms = {};
 
 function CivvisQuickDealsTerms.key(deal)
@@ -18,6 +19,28 @@ function CivvisQuickDealsTerms.key(deal)
 	end
 	table.sort(rows);
 	return #rows > 0 and table.concat(rows, ";") or nil;
+end
+
+-- Pure Favor trades use the same one-Gold-per-point hard floor as the
+-- native CIVVIS sale planner. Count actual installments, not just lump Gold.
+-- Mixed/barter quotes remain on the ordinary negotiator.
+function CivvisQuickDealsTerms.favorPrice(deal, pid, other)
+	if not DealItemTypes.FAVOR then return true; end
+	local owner, payer, favor, gold = nil, nil, 0, 0;
+	for item in deal:Items() do
+		local kind, from = item:GetType(), item:GetFromPlayerID();
+		if kind == DealItemTypes.FAVOR and (owner == nil or owner == from) then
+			owner, favor = from, favor + item:GetAmount();
+		elseif kind == DealItemTypes.GOLD and (payer == nil or payer == from) then
+			payer = from;
+			gold = gold + item:GetAmount() * math.max(1, item:GetDuration());
+		else
+			return true;
+		end
+	end
+	if favor <= 0 then return true; end
+	local opposite = owner == pid and other or pid;
+	return gold >= favor and payer == opposite;
 end
 
 function CivvisQuickDealsTerms.reviewed(run, proposer, seat, turn, deal)

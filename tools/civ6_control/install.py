@@ -575,6 +575,9 @@ def hotseat_seat_config(config: dict, seat: int) -> dict:
         seat_config["VictoryLane"] = lane
     if int(seat) in {int(s) for s in config.get("HotseatStubSeats") or []}:
         seat_config["CivvisDecides"] = False
+    watch_seats = config.get("HotseatWatchSeats")
+    if watch_seats is not None and int(seat) not in {int(s) for s in watch_seats}:
+        seat_config["HotseatWatch"] = False
     return seat_config
 
 
@@ -602,6 +605,7 @@ def hotseat_load_order(text: str) -> str:
 
 QUICK_DEALS_COMPAT = "CivvisQuickDeals"
 QUICK_DEALS_TERMS = "CivvisQuickDealsTerms"
+QUICK_DEALS_ENACT = "CivvisQuickDealsEnact"
 QUICK_DEALS_MOD_ID = "5aceed03-8639-4a81-8cbf-03f54d543502"
 QUICK_DEALS_CONTEXTS = ("qd_offerautomator", "qd_popuptab_sale", "qd_popuptab_purchase")
 #: Soft load-order references for standard UI mods whose VFS ImportFiles
@@ -625,11 +629,17 @@ def hotseat_quick_deals_modinfo(text: str) -> str:
         f'\t\t<Mod id="{BUILDER_CHARGES_MOD_ID}" title="Better Builder Charges Tracking"/>\n\t</References>',
         1,
     )
-    files = "".join(f"\t\t<File>{name}.lua</File>\n"
-                    for name in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS))
+    import_files = "".join(f"\t\t<File>{name}.lua</File>\n"
+                           for name in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS))
+    files = import_files + f"\t\t<File>{QUICK_DEALS_ENACT}.lua</File>\n"
     text = text.replace("\t</Files>", files + "\t</Files>", 1)
     imports = ('\t\t<ImportFiles id="CivvisQuickDealsFiles">\n'
-               + files.replace("\t\t<File>", "\t\t\t<File>") + '\t\t</ImportFiles>\n')
+               + import_files.replace("\t\t<File>", "\t\t\t<File>") + '\t\t</ImportFiles>\n')
+    enact_action = (
+        '\t\t<AddGameplayScripts id="CivvisQuickDealsEnactScript">\n'
+        f'\t\t\t<File>{QUICK_DEALS_ENACT}.lua</File>\n'
+        '\t\t</AddGameplayScripts>\n'
+    )
     replacements = "".join(
         f'\t\t<ReplaceUIScript id="CivvisQuickDeals_{context}">\n'
         f'\t\t\t<Properties>\n'
@@ -639,7 +649,7 @@ def hotseat_quick_deals_modinfo(text: str) -> str:
         f'\t\t\t</Properties>\n'
         f'\t\t</ReplaceUIScript>\n'
         for context in QUICK_DEALS_CONTEXTS)
-    return text.replace("\t</InGameActions>", imports + replacements + "\t</InGameActions>", 1)
+    return text.replace("\t</InGameActions>", imports + enact_action + replacements + "\t</InGameActions>", 1)
 
 
 def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
@@ -977,10 +987,23 @@ def _write_mod(target: Path, config: dict) -> None:
                     }) + installed_lua(src.read_text()))
                 else:
                     shutil.copy2(src, target / src.name)
-        elif src.stem in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS):
+        elif src.stem in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS, QUICK_DEALS_ENACT):
             if quick_deals:
                 source = installed_lua(src.read_text())
-                _write_script(target / src.name, (text if src.stem == QUICK_DEALS_COMPAT else "") + source)
+                if src.stem == QUICK_DEALS_COMPAT:
+                    _write_script(target / src.name, text + source)
+                elif src.stem == QUICK_DEALS_ENACT:
+                    _write_script(target / src.name, prelude({
+                        "Hotseat": config.get("Hotseat", False),
+                        "HotseatSeats": config.get("HotseatSeats") or [],
+                        "HotseatHumanSeats": config.get("HotseatHumanSeats") or [],
+                        "HotseatStubSeats": config.get("HotseatStubSeats") or [],
+                        "RequireHarness": config.get("RequireHarness", False),
+                        "HarnessRun": config.get("HarnessRun"),
+                        "RunTag": config.get("RunTag"),
+                    }) + source)
+                else:
+                    _write_script(target / src.name, source)
         elif src.stem == FRONT_LOBBY:
             # Never a file of its own: `front_menu` appends it to the menu script.
             continue

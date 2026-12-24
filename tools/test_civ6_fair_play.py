@@ -9,12 +9,14 @@ What that rests on, held here so a later change cannot quietly undo it:
   game for a move (`UI.Request...`, `...Manager.Request...`); the game's own
   rules accept or refuse each one. Only a gameplay script can change the
   game, and the mod as written runs none.
-* The installer can add two, and no third. The observer says whose fog the
-  screen draws while a person waits (a picture, no game state). The handicap
-  gives a seat the AI bonuses Civilization VI gives its own AI, only in a
-  game that asked for them by name (`--agent-cheat-level`,
-  `--firaxis-cheat-level`), and such a seat is a starred row of its own on
-  the scoreboard (`beta/elo_page.py`, `side`).
+* The installer can add three, and no fourth. The observer says whose fog the
+  screen draws while a person waits (a picture, no game state). The Quick Deals
+  enactor validates and enacts an accepted human-to-CIVVIS trade deal via the
+  engine's own `DealManager.EnactWorkingDeal` (only in a person's Hot Seat
+  game; grants nothing). The handicap gives a seat the AI bonuses Civilization
+  VI gives its own AI, only in a game that asked for them by name
+  (`--agent-cheat-level`, `--firaxis-cheat-level`), and such a seat is a
+  starred row of its own on the scoreboard (`beta/elo_page.py`, `side`).
 * Nothing else the mod ships gives a seat anything: no gold, unit, boost,
   sight, movement or healing.
 * The live seat's AI plans on what its civilization can see, not on the
@@ -49,8 +51,8 @@ GIVES = re.compile(
     r"|SetDamage|ChangeDamage|ChangeExperience|RestoreMovement|ChangeMovesRemaining"
     r"|SetRevealed|RevealAllPlots|ChangeVisibilityCount|SetOwner|ChangeDiplomaticFavor"
     r"|ChangeResourceAmount|ChangeEnvoy\w*|GrantGreatPerson\w*)\s*\(")
-#: Any call that sets, changes or makes something, for the two gameplay scripts.
-CHANGES = re.compile(r"[\w.]+[.:](?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*(?=\()")
+#: Any call that sets, changes, enacts or makes something, for gameplay scripts.
+CHANGES = re.compile(r"[\w.]+[.:](?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger|Enact)\w*(?=\()")
 
 
 def code(path: Path) -> str:
@@ -84,14 +86,16 @@ class FairPlay(unittest.TestCase):
         self.assertEqual(tree.findall(".//AddGameplayScripts"), [])
         source = Path(install.__file__).read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'<AddGameplayScripts id="(\w+)"', source),
-                         ["CivvisHotseatObserverScript", "CivvisHotseatHandicapScript"],
+                         ["CivvisHotseatObserverScript", "CivvisHotseatHandicapScript", "CivvisQuickDealsEnactScript"],
                          "the installer adds a gameplay script this test has not read")
 
-    def test_the_two_gameplay_scripts_change_only_what_they_say(self):
+    def test_the_gameplay_scripts_change_only_what_they_say(self):
         self.assertEqual(sorted(set(CHANGES.findall(code(MOD / "CivvisHotseatObserver.lua")))),
                          ["PlayerManager.SetLocalObserverTo"])
         self.assertEqual(sorted(set(CHANGES.findall(code(MOD / "CivvisHotseatHandicap.lua")))),
                          ["UnitManager.InitUnitValidAdjacentHex", "player:AttachModifierByID", "player:SetProperty"])
+        self.assertEqual(sorted(set(CHANGES.findall(code(MOD / "CivvisQuickDealsEnact.lua")))),
+                         ["DealManager.EnactWorkingDeal"])
 
     def test_a_game_that_asks_for_no_bonus_installs_nothing_that_gives_one(self):
         tables = {
@@ -116,7 +120,9 @@ class FairPlay(unittest.TestCase):
                 self.assertNotIn("CivvisHotseatHandicap", modinfo)
                 scripts = [entry.text for entry in
                            ElementTree.fromstring(modinfo).findall("./InGameActions/AddGameplayScripts/File")]
-                self.assertIn(scripts, ([], ["CivvisHotseatObserver.lua"]))
+                self.assertLessEqual(set(scripts), {"CivvisHotseatObserver.lua", "CivvisQuickDealsEnact.lua"})
+                if name in ("a single player's game", "a table against Deity"):
+                    self.assertEqual(scripts, [])
 
     def test_a_seat_given_bonuses_is_recorded_as_one(self):
         with tempfile.TemporaryDirectory() as temp:

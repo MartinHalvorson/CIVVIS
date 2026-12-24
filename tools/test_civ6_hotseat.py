@@ -233,9 +233,14 @@ class HotseatInstallTest(unittest.TestCase):
         self.assertIn(install.BETTER_TRADE_SCREEN_MOD_ID, refs)
         wrapper = f"{install.QUICK_DEALS_COMPAT}.lua"
         terms = f"{install.QUICK_DEALS_TERMS}.lua"
+        enactor = f"{install.QUICK_DEALS_ENACT}.lua"
         self.assertEqual(
             {f.text for f in tree.findall("InGameActions/ImportFiles[@id='CivvisQuickDealsFiles']/File")},
             {wrapper, terms},
+        )
+        self.assertEqual(
+            [f.text for f in tree.findall("InGameActions/AddGameplayScripts[@id='CivvisQuickDealsEnactScript']/File")],
+            [enactor],
         )
         self.assertEqual(
             {p.findtext("LuaContext") for p in tree.findall("InGameActions/ReplaceUIScript/Properties")
@@ -243,12 +248,15 @@ class HotseatInstallTest(unittest.TestCase):
             set(install.QUICK_DEALS_CONTEXTS),
         )
         self.assertIn('RunTag = "hotseat-test",', (out / wrapper).read_text())
+        self.assertIn('RunTag = "hotseat-test",', (out / enactor).read_text())
         self.assertTrue((out / terms).is_file())
 
         unattended = self.install({**config, "HotseatHumanSeats": []})
         self.assertFalse((unattended / wrapper).exists())
         self.assertFalse((unattended / terms).exists())
+        self.assertFalse((unattended / enactor).exists())
         self.assertNotIn(install.QUICK_DEALS_MOD_ID, (unattended / "CivvisControl.modinfo").read_text())
+        self.assertNotIn("CivvisQuickDealsEnact", (unattended / "CivvisControl.modinfo").read_text())
 
     def test_the_stub_seat_plays_the_fallback_ladder(self) -> None:
         config = hotseat.hotseat_config(game_args(auto_human="stub"), Path("/tmp/r"),
@@ -2651,7 +2659,10 @@ class CoverTest(unittest.TestCase):
                 modinfo = (out / "CivvisControl.modinfo").read_text()
                 self.assertNotIn("CivvisHotseatObserver", modinfo)
                 self.assertNotIn("CivvisHotseatView", modinfo)
-                self.assertNotIn("AddGameplayScripts", modinfo)
+                scripts = [f.text for f in ET.fromstring(modinfo).findall("./InGameActions/AddGameplayScripts/File")]
+                self.assertNotIn(observer, scripts)
+                if not (config.get("Hotseat") and config.get("HotseatHumanSeats") and config.get("HotseatSeats")):
+                    self.assertEqual(scripts, [])
                 cover = out / "CivvisHotseatCover.lua"
                 if cover.exists():
                     self.assertNotIn("HotseatSeeThrough = true,", cover.read_text().split("}\n", 1)[0])
@@ -2667,7 +2678,7 @@ class CoverTest(unittest.TestCase):
                 files = {f.text for f in tree.find("./Files")}
                 self.assertIn(observer, files)
                 scripts = [f.text for f in tree.findall("./InGameActions/AddGameplayScripts/File")]
-                self.assertEqual(scripts, [observer])
+                self.assertIn(observer, scripts)
                 self.assertIn(view, files)
                 replaced = {a.findtext("./Properties/LuaContext"): a for a in
                             tree.findall("./InGameActions/ReplaceUIScript")

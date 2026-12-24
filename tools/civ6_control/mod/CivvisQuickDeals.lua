@@ -1,7 +1,9 @@
 -- Compatibility layer for wltk's optional Quick Deals mod (Steam 2460661464).
 -- The native INSPECT/EQUALIZE path stays with Firaxis AI. CIVVIS seats are
--- engine humans: build their quotes locally and review/propose them in the
--- ordinary deal screen. Never send speculative diplomacy to a human seat.
+-- engine humans: build their quotes locally and treat them as real offers that
+-- enact immediately on Accept (via CivvisQuickDealsEnact.lua), while keeping
+-- the leader portrait's Deal Details path available. Never send speculative
+-- diplomacy to a human seat.
 local cfg = CivvisControlConfig or {};
 local contexts = { qd_offerautomator = true, qd_popuptab_sale = true, qd_popuptab_purchase = true };
 local context = string.lower(ContextPtr:GetID() or "");
@@ -55,26 +57,13 @@ local function freePair(pid, other)
 		and DiplomacyManager.FindOpenSessionID(pid, other) == nil;
 end
 
--- Pure Favor trades use the same one-Gold-per-point hard floor as the
--- native CIVVIS sale planner. Count actual installments, not just lump Gold.
--- Mixed/barter quotes remain on the ordinary negotiator.
 local function favorPrice(deal, pid, other)
-	if not DealItemTypes.FAVOR then return true; end
-	local owner, payer, favor, gold = nil, nil, 0, 0;
-	for item in deal:Items() do
-		local kind, from = item:GetType(), item:GetFromPlayerID();
-		if kind == DealItemTypes.FAVOR and (owner == nil or owner == from) then
-			owner, favor = from, favor + item:GetAmount();
-		elseif kind == DealItemTypes.GOLD and (payer == nil or payer == from) then
-			payer = from;
-			gold = gold + item:GetAmount() * math.max(1, item:GetDuration());
-		else
-			return true;
-		end
-	end
-	if favor <= 0 then return true; end
-	local opposite = owner == pid and other or pid;
-	return gold >= favor and payer == opposite;
+	return CivvisQuickDealsTerms.favorPrice(deal, pid, other);
+end
+
+local function canEnact()
+	return read(function() return ExposedMembers.CivvisQuickDealsAcceptReady; end, nil) == cfg.RunTag
+		and type(read(function() return ExposedMembers.CivvisQuickDealsEnact; end, nil)) == "function";
 end
 
 local function outgoing(pid, other)
@@ -188,7 +177,104 @@ if context == "qd_offerautomator" then
 			or type(AddHumanOfferedItemsToDeal) ~= "function" then return; end
 	ExposedMembers.CivvisQuickDealsReady = cfg.RunTag;
 	local start, finish, nativeOffer = OnStartAIOfferFetch, EndAIOfferFetch, GetPlayerOfferInDeal;
-	local fetch, drafts = nil, {};
+	local fetch, drafts, pendingEnact = nil, {}, nil;
+	local hasJob = HasJobRunning;
+	HasJobRunning = function(...)
+		return pendingEnact ~= nil or hasJob(...);
+	end;
+	local proceedPending = type(ProceedPendingJob) == "function" and ProceedPendingJob or nil;
+	local function finishEnact()
+		local job = pendingEnact;
+		if job == nil then return; end
+		pendingEnact = nil;
+		LuaEvents.QD_EndAIOfferAccept(job.offered);
+		if proceedPending ~= nil and not HasJobRunning() then proceedPending(); end
+	end
+	local hasEnactedEvent = false;
+	pcall(function()
+		if Events ~= nil and Events.DiplomacyDealEnacted ~= nil then
+			Events.DiplomacyDealEnacted.Add(function(p1, p2)
+				local job = pendingEnact;
+				if job ~= nil and ((p1 == job.pid and p2 == job.other)
+						or (p1 == job.other and p2 == job.pid)) then
+					finishEnact();
+				end
+			end);
+			hasEnactedEvent = true;
+		end
+	end);
+	pcall(function()
+		if Events ~= nil and Events.GameCoreEventPublishComplete ~= nil then
+			Events.GameCoreEventPublishComplete.Add(function()
+				local job = pendingEnact;
+				if job == nil then return; end
+				job.publishes = job.publishes + 1;
+				if job.publishes >= 2 then finishEnact(); end
+			end);
+		end
+	end);
+	pcall(function()
+		if LuaEvents.QDDealPopup_CloseRequest ~= nil then
+			LuaEvents.QDDealPopup_CloseRequest.Add(function() pendingEnact = nil; end);
+		end
+		if LuaEvents.QD_OnSurpriseSession ~= nil then
+			LuaEvents.QD_OnSurpriseSession.Add(function() pendingEnact = nil; end);
+		end
+	end);
+	if type(OnStartAIOfferAccept) == "function" then
+		ExposedMembers.CivvisQuickDealsAcceptReady = cfg.RunTag;
+		local startAccept = OnStartAIOfferAccept;
+		LuaEvents.QD_StartAIOfferAccept.Remove(startAccept);
+		OnStartAIOfferAccept = function(pid, other, ...)
+			if active(pid) and civvis(other) then
+				local req = ExposedMembers.CivvisQuickDealsAccept;
+				ExposedMembers.CivvisQuickDealsAccept = nil;
+				if HasJobRunning() or not canEnact() then return; end
+				local turn = Game.GetCurrentGameTurn();
+				if type(req) ~= "table" or req.pid ~= pid or req.other ~= other
+						or req.turn ~= turn or req.run ~= cfg.RunTag
+						or type(req.key) ~= "string" then
+					return;
+				end
+				if not eligible(pid, other) or not freePair(pid, other) then return; end
+				local deal = outgoing(pid, other);
+				if deal == nil or not favorPrice(deal, pid, other)
+						or not valid(deal) or key(deal) ~= req.key then
+					return;
+				end
+				local offered = GetPlayerOfferedItemsInDeal(deal, pid) or {};
+				local pair = tostring(pid) .. ":" .. tostring(other);
+				local prevDraft = drafts[pair];
+				local reviews = type(ExposedMembers.CivvisQuickDealsReviews) == "table"
+					and ExposedMembers.CivvisQuickDealsReviews or nil;
+				local prevReview = reviews ~= nil and reviews[pair] or nil;
+				drafts[pair] = nil;
+				if reviews ~= nil then reviews[pair] = nil; end
+				pendingEnact = { pid = pid, other = other, offered = offered, publishes = 0 };
+				local ok, enacted = pcall(ExposedMembers.CivvisQuickDealsEnact, pid, other, req.key);
+				if not (ok and enacted == true) then
+					pendingEnact = nil;
+					drafts[pair] = prevDraft;
+					if reviews ~= nil then reviews[pair] = prevReview; end
+					return;
+				end
+				req.enacted = true;
+				if not hasEnactedEvent then finishEnact(); end
+				return;
+			end
+			return startAccept(pid, other, ...);
+		end;
+		LuaEvents.QD_StartAIOfferAccept.Add(OnStartAIOfferAccept);
+	end
+	if type(OnStartMultiTurnGoldUpdate) == "function" then
+		local startMtg = OnStartMultiTurnGoldUpdate;
+		LuaEvents.QD_StartMultiTurnGoldUpdate.Remove(startMtg);
+		OnStartMultiTurnGoldUpdate = function(pid, other, ...)
+			if active(pid) and civvis(other) then return; end
+			return startMtg(pid, other, ...);
+		end;
+		LuaEvents.QD_StartMultiTurnGoldUpdate.Add(OnStartMultiTurnGoldUpdate);
+	end
 	GetPlayerOfferInDeal = function(deal, pid, other, asking, ...)
 		if active(pid) and deal ~= nil and not favorPrice(deal, pid, other) then return nil; end
 		local offer = nativeOffer(deal, pid, other, asking, ...);
@@ -321,9 +407,23 @@ OnShowDealDetails = function(other, ...)
 end;
 
 OnAcceptDeal = function(other, ...)
-	local pid = Game.GetLocalPlayer();
+	local pid, turn = Game.GetLocalPlayer(), Game.GetCurrentGameTurn();
 	if active(pid) then
-		if civvis(other) then return OnShowDealDetails(other, ...); end
+		if civvis(other) then
+			if not canEnact() then return OnShowDealDetails(other, ...); end
+			local row = reviewable[other];
+			local deal = outgoing(pid, other);
+			if row == nil or row.turn ~= turn or not eligible(pid, other) or not freePair(pid, other)
+					or deal == nil or not favorPrice(deal, pid, other)
+					or not valid(deal) or row.key ~= key(deal) then
+				return;
+			end
+			local req = { pid = pid, other = other, turn = turn, key = row.key, run = cfg.RunTag };
+			ExposedMembers.CivvisQuickDealsAccept = req;
+			LuaEvents.QD_StartAIOfferAccept(pid, other);
+			if req.enacted and reviewable[other] == row then reviewable[other] = nil; end
+			return;
+		end
 		local deal = outgoing(pid, other);
 		if deal == nil or not favorPrice(deal, pid, other) then return; end
 	end
@@ -333,10 +433,16 @@ end;
 PopulateAIOffer = function(offer, controls, ...)
 	populate(offer, controls, ...);
 	if offer.Civvis then
-		controls.AcceptDeal:SetHide(true);
-		controls.DealDetails:SetHide(false);
-		controls.DealDetails:SetToolTipString("Review and propose this quote. CIVVIS answers on its turn.");
-		controls.DealDetails:RegisterCallback(Mouse.eLClick, function() OnShowDealDetails(offer.PlayerId); end);
+		if canEnact() then
+			controls.DealDetails:SetHide(true);
+			controls.AcceptDeal:SetHide(false);
+			controls.AcceptDeal:RegisterCallback(Mouse.eLClick, function() OnAcceptDeal(offer.PlayerId); end);
+		else
+			controls.AcceptDeal:SetHide(true);
+			controls.DealDetails:SetHide(false);
+			controls.DealDetails:SetToolTipString("Review and propose this quote. CIVVIS answers on its turn.");
+			controls.DealDetails:RegisterCallback(Mouse.eLClick, function() OnShowDealDetails(offer.PlayerId); end);
+		end
 		controls.IncreaseMTG:SetDisabled(true);
 		controls.DecreaseMTG:SetDisabled(true);
 		controls.OneTimeGold.SelectButton:SetDisabled(true);

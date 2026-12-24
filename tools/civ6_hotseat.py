@@ -849,6 +849,9 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     # Read by the installer (`install.hotseat_watch_wanted`) and every seat's agent.
     pace = getattr(args, "watch", None)
     if pace:
+        watch_seats = getattr(args, "watch_seats", None)
+        if isinstance(watch_seats, str):
+            watch_seats = [int(part.strip()) for part in watch_seats.split(",") if part.strip()]
         config.update({
             "HotseatWatch": True,
             "HotseatWatchPace": float(pace),
@@ -861,6 +864,16 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
             "HotseatSeeThrough": False,
             "SeatLongTurnSeconds": WATCH_LONG_TURN,
         })
+        if watch_seats:
+            config["HotseatWatchSeats"] = [int(s) for s in watch_seats]
+            if float(pace) <= 0.7:
+                config.update({
+                    "HotseatWatchBudget": 24.0,
+                    "HotseatWatchMinPace": 0.25,
+                    "HotseatWatchBeatSeconds": 0.65,
+                    "HotseatWatchSettle": 0.35,
+                    "HotseatWatchWalkSeconds": 1.5,
+                })
         config.pop("HotseatFastAnimations", None)
         config.pop("HotseatFastRollover", None)
     # `--person-board` (off unless asked): the person's own board, for a mirror
@@ -2423,9 +2436,10 @@ def settings_from_config(config: dict) -> dict:
         "difficulty": config.get("PlayerDifficulty") or config.get("Difficulty"),
         # A quick game's "row" levels are its rows' Difficulty, which the save
         # carries: nothing to ask for again.
-        "agent_cheat_level": [level if isinstance(level, int) else 0 for level in (
+        "agent_cheat_level": ([level if isinstance(level, int) else 0 for level in (
             (config.get("HotseatAgentCheatLevels") or {}).get(str(seat), 0)
-            for seat in config.get("HotseatSeats", []))],
+            for seat in config.get("HotseatSeats", []))]
+            if config.get("HotseatAgentCheatLevels") else [0]),
         "firaxis_cheat_level": firaxis_levels_from_config(config, players, civvis_seats),
         "leader": config.get("Leader") or None,
         "victories_off": list(config.get("VictoriesOff") or []),
@@ -5560,6 +5574,9 @@ def main(argv: list[str] | None = None) -> int:
                          "Works unattended (`--self-play --watch`). Give it again with --resume")
     ap.add_argument("--no-watch-round", action="store_true",
                     help="with --watch: no side-by-side panel at the end of each round")
+    ap.add_argument("--watch-seats", default=None, metavar="SEATS",
+                    help="with --watch: comma-separated CIVVIS seat indices to watch at paced speed "
+                         "(e.g. 0); unlisted CIVVIS seats play at full burst speed")
     ap.add_argument("--person-board", action="store_true",
                     help="off by default: in a game you play, your own seat's board is written "
                          "beside the CIVVIS seats' (the run's `<tag>-own0` folder), so a mirror "
