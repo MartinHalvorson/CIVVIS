@@ -5879,6 +5879,29 @@
 
     const BOXES = [["rnd-civ-f-games", "games"], ["rnd-civ-f-diplo", "diplo"], ["rnd-civ-f-days", "days"]];
     let changedKey = "";
+    // ⭐ The sections under that row, far below the first screen: three
+    // quarters of what the page's script does. Drawn before the page showed
+    // they kept it back 0.4 s on a processor slowed six times (2026-12-24),
+    // so the first time each is a task of its own once it shows, and `html`
+    // is `drawing` until the last. They are drawn at once on a press, and
+    // where the page opens on a place whose height they make: a link to a
+    // section, a reload, a step back.
+    const BELOW = [leads, marks, spent, gap, statue, faith, space, makeup, research, army, raids, volume, ends, cities, road, districts, screens];
+    let undrawn = [];
+    const drawBelow = (opening) => {
+      const root = document.documentElement, came = performance.getEntriesByType("navigation")[0];
+      undrawn = opening && !location.hash && document.readyState === "loading" && (!came || came.type === "navigate") ? BELOW.slice() : [];
+      root.classList.toggle("drawing", undrawn.length > 0);
+      if (!undrawn.length) { for (const draw of BELOW) draw(); return; }
+      const next = () => {
+        const draw = undrawn.shift();
+        if (!draw) return;
+        // Whatever becomes of one, the rest are drawn.
+        if (undrawn.length) setTimeout(next); else root.classList.remove("drawing");
+        draw();
+      };
+      addEventListener("DOMContentLoaded", () => setTimeout(next));
+    };
     const render = () => {
       for (const [id, key] of BOXES) {
         for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
@@ -5891,28 +5914,9 @@
       const aimed = targeted(c.victory, c.par);
       document.getElementById("civ-victories-says").textContent = aimed.length ? against(aimed) : "";
       list(document.getElementById("civ-victories"), aimed, "No game here has the victory it aimed for on record.");
-      // Only `#civ-victories` above depends on `pick.days`; the fifteen
-      // sections below ignore `days`, so skip rebuilding ~55 SVGs
-      // when only the `Days` toggle changed.
-      if (changedKey !== "days") {
-        leads();
-        marks();
-        spent();
-        gap();
-        statue();
-        faith();
-        space();
-        makeup();
-        research();
-        army();
-        raids();
-        volume();
-        ends();
-        cities();
-        road();
-        districts();
-        screens();
-      }
+      // Only `#civ-victories` above depends on `pick.days`: the sections
+      // below ignore it, so a press of `Days` leaves their charts be.
+      if (changedKey !== "days") drawBelow(!changedKey);
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.
       const leftOut = document.getElementById("rnd-civ-left");

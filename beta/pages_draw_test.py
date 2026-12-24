@@ -182,7 +182,8 @@ def opened(dev: Devtools, address: str, width: int, phone: bool = False) -> None
     deadline = time.time() + 30
     while time.time() < deadline:
         with contextlib.suppress(Exception):  # the page may be between two documents
-            if dev.evaluate(f"location.href === {json.dumps(address)} && document.readyState === 'complete'"):
+            # Unreviewed Gen AI Charts draws its lower sections after it loads.
+            if dev.evaluate(f"location.href === {json.dumps(address)} && document.readyState === 'complete' && !document.querySelector('html.drawing')"):
                 break
         time.sleep(0.01)
 
