@@ -1015,13 +1015,13 @@ class LikeWithLike(VictoriesRead):
                   line: middle(line), dot: middle(dot), from: (bar.left - wide.left - 5) / (wide.width - 10), to: (bar.right - wide.left - 5) / (wide.width - 10),
                   inside: dot.left >= wide.left - 0.5 && dot.right <= wide.right + 0.5, cut: Math.max(value.scrollWidth - value.clientWidth, name.scrollWidth - name.clientWidth), share: wide.width / row.getBoundingClientRect().width }; }),
               wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()""")
-        # Draw the first four real series even after a later build arrives.
-        own = {"to": "2026-12-24", "builds": ai_mods.SIDE_BY_SIDE["builds"][:4]}
+        # Keep the first series on screen even after a later build arrives.
+        own = {"to": "2026-12-24", "builds": ai_mods.SIDE_BY_SIDE["builds"][:6]}
         for width in (1280, 390, 320):
             seen = drawn(own, width)
-            self.assertEqual(seen["says"], "Version 7 won all 6 games in its autoplay test on Deity.")
+            self.assertEqual(seen["says"], "Version 8 won 3 of 6 on Deity and 3 of 6 on Prince in autoplay.")
             self.assertLessEqual(seen["wide"], 0, width)
-            for row, share in zip(seen["rows"], (0.5, 0.8, 1, 1), strict=True):
+            for row, share in zip(seen["rows"], (0.5, 0.8, 1, 1, 0.5, 3 / 6), strict=True):
                 self.assertAlmostEqual(row["line"], 0.5, delta=0.01)
                 self.assertAlmostEqual(row["dot"], share, delta=0.01)
                 self.assertTrue(row["inside"], (width, row["name"]))
@@ -1029,17 +1029,26 @@ class LikeWithLike(VictoriesRead):
                 self.assertGreater(row["share"], 0.3, width)
         self.assertEqual(seen["over"], "To Dec 24.")
         self.assertEqual([(row["name"], row["value"], row["look"]) for row in seen["rows"]], [
-            (["Version 4", "10 of 20 won"], "50%", ""), (["Development build", "16 of 20 won"], "80%", "is-better"),
-            (["Version 6", "all 6 won"], "100%", "is-better"), (["Version 7", "all 6 won"], "100%", "is-better")])
-        self.assertEqual(seen["rows"][1]["tip"], "80% (95% range 58\u201392%): Development build of CIVVIS AI fix won 16 of 20 games; Civilization VI\u2019s own AI won 4.")
+            (["Version 4 · Deity", "10 of 20 won"], "50%", ""), (["Development build · Deity", "16 of 20 won"], "80%", "is-better"),
+            (["Version 6 · Deity", "all 6 won"], "100%", "is-better"), (["Version 7 · Deity", "all 6 won"], "100%", "is-better"),
+            (["Version 8 · Deity", "3 of 6 won"], "50%", ""),
+            (["Version 8 · Prince", "3 of 6 won"], "50%", "")])
+        self.assertEqual(seen["rows"][1]["tip"], "80% (95% range 58\u201392%): Development build of CIVVIS AI fix won 16 of 20 games on Deity. Firaxis won 4.")
         self.assertAlmostEqual(seen["rows"][1]["from"], 0.584, delta=0.01)
         self.assertAlmostEqual(seen["rows"][1]["to"], 0.919, delta=0.01)
         self.assertAlmostEqual(seen["rows"][3]["from"], 0.61, delta=0.01)
-        # Describe the newest series on its own, regardless of the result.
-        self.assertEqual(drawn({**own, "builds": own["builds"] + [{"build": "Version 8", "games": 20, "won": 12}]})["says"],
-                         "Version 8 won 12 of 20 games in its autoplay test on Deity.")
-        self.assertEqual(drawn({**own, "builds": [{"build": "Development build", "games": 20, "won": 3}]})["says"],
-                         "The development build won 3 of 20 games in its autoplay test on Deity.")
+        # A future test at two levels, including a win by the unassigned slot.
+        trial = [{"build": "Development build", "difficulty": "Prince", "games": 20, "won": 3, "autoplay": 1},
+                 {"build": "Development build", "difficulty": "King", "games": 6, "won": 6}]
+        shown = drawn({**own, "builds": trial}, 320)
+        self.assertEqual(shown["says"], "The development build won 3 of 20 on Prince and all 6 on King in autoplay.")
+        self.assertTrue(shown["rows"][0]["tip"].endswith("Firaxis won 16. The autoplay slot won 1."))
+        self.assertEqual(drawn({**own, "builds": trial[:1]})["says"], "The development build won 3 of 20 on Prince in autoplay.")
+        newest = {"build": "Next build", "difficulty": "Prince", "games": 20, "won": 12}
+        self.assertEqual(drawn({**own, "builds": own["builds"] + [newest]})["says"], "Next build won 12 of 20 on Prince in autoplay.")
+        earlier = drawn({"to": "2026-12-23", "builds": [{"build": "Version 7", "games": 6, "won": 6}]})
+        self.assertEqual(earlier["says"], "Version 7 won all 6 on Deity in autoplay.")
+        self.assertEqual(earlier["rows"][0]["name"], ["Version 7 · Deity", "all 6 won"])
         self.assertFalse(drawn(None)["shown"])
 
     def test_the_culture_race_says_how_far_both_sides_are_and_what_follows(self):

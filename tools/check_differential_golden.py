@@ -78,6 +78,102 @@ def _write_mutated_trace(
     )
 
 
+def _run_probes(oracle_path: Path, candidate_path: Path, probes: list[tuple]) -> str | None:
+    cli = str(TOOLS / "civ6_differential.py")
+    with tempfile.TemporaryDirectory() as temporary:
+        temp_dir = Path(temporary)
+        for label, mutator, expected_type, expected_turn, expected_phase, expected_path in probes:
+            mutated_path = temp_dir / f"{label}.jsonl"
+            _write_mutated_trace(candidate_path, mutated_path, mutator)
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    cli,
+                    "--oracle",
+                    str(oracle_path),
+                    "--candidate",
+                    str(mutated_path),
+                    "--require-contiguous",
+                    "--json",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 1:
+                return (
+                    f"fault probe {label} exited with {proc.returncode} instead of 1: "
+                    f"stderr={proc.stderr!r}"
+                )
+            report = json.loads(proc.stdout)
+            if report.get("equal"):
+                return f"fault probe {label} reported equal=True"
+            drift = report.get("first_divergence") or {}
+            if drift.get("type") != expected_type:
+                return f"fault probe {label}: expected type {expected_type!r}, got {drift!r}"
+            if drift.get("path") != expected_path:
+                return f"fault probe {label}: expected path {expected_path!r}, got {drift.get('path')!r}"
+            if expected_type in ("state", "frame_count"):
+                frame = drift.get("frame") or {}
+                if frame.get("turn") != expected_turn or frame.get("phase") != expected_phase:
+                    return (
+                        f"fault probe {label}: expected frame ({expected_turn}, {expected_phase}), "
+                        f"got {frame!r}"
+                    )
+    return None
+
+
+def _check_live_mirror_fault_injections(oracle_path: Path, candidate_path: Path) -> str | None:
+    """Exercise mirror-sync fault injection probes on the sanitized bridge corpus."""
+
+    def mutate_frame(turn: int, phase: str, fn):
+        def apply(records: list[dict]) -> list[dict]:
+            out = copy.deepcopy(records)
+            for rec in out:
+                if rec.get("turn") == turn and rec.get("phase") == phase:
+                    fn(rec)
+                    return out
+            raise AssertionError(f"missing frame ({turn}, {phase})")
+
+        return apply
+
+    probes = [
+        (
+            "mirror_turn2_city_pop",
+            mutate_frame(2, "setup", lambda r: r["state"]["cities"][0].__setitem__("pop", 5)),
+            "state",
+            2,
+            "setup",
+            "/cities/0/pop",
+        ),
+        (
+            "mirror_turn3_gold_drift",
+            mutate_frame(3, "setup", lambda r: r["state"].__setitem__("gold", 1700)),
+            "state",
+            3,
+            "setup",
+            "/gold",
+        ),
+        (
+            "mirror_turn4_unit_x_drift",
+            mutate_frame(4, "setup", lambda r: r["state"]["units"][0].__setitem__("x", 999)),
+            "state",
+            4,
+            "setup",
+            "/units/0/x",
+        ),
+        (
+            "mirror_turn5_revealed_plots_drift",
+            mutate_frame(5, "end", lambda r: r.__setitem__("revealed_plots", 0)),
+            "state",
+            5,
+            "end",
+            "/revealed_plots",
+        ),
+    ]
+    return _run_probes(oracle_path, candidate_path, probes)
+
+
 def _check_cli_fault_injections(oracle_path: Path, candidate_path: Path) -> str | None:
     """Exercise semantic and structural fault injection end-to-end via the CLI.
 
@@ -87,7 +183,6 @@ def _check_cli_fault_injections(oracle_path: Path, candidate_path: Path) -> str 
     with status 1 and localizes the drift to the exact turn, phase, and RFC 6901
     JSON pointer.
     """
-    cli = str(TOOLS / "civ6_differential.py")
 
     def mutate_frame(turn: int, phase: str, fn):
         def apply(records: list[dict]) -> list[dict]:
@@ -196,47 +291,7 @@ def _check_cli_fault_injections(oracle_path: Path, candidate_path: Path) -> str 
         ),
     ]
 
-    with tempfile.TemporaryDirectory() as temporary:
-        temp_dir = Path(temporary)
-        for label, mutator, expected_type, expected_turn, expected_phase, expected_path in probes:
-            mutated_path = temp_dir / f"{label}.jsonl"
-            _write_mutated_trace(candidate_path, mutated_path, mutator)
-            proc = subprocess.run(
-                [
-                    sys.executable,
-                    cli,
-                    "--oracle",
-                    str(oracle_path),
-                    "--candidate",
-                    str(mutated_path),
-                    "--require-contiguous",
-                    "--json",
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
-            if proc.returncode != 1:
-                return (
-                    f"fault probe {label} exited with {proc.returncode} instead of 1: "
-                    f"stderr={proc.stderr!r}"
-                )
-            report = json.loads(proc.stdout)
-            if report.get("equal"):
-                return f"fault probe {label} reported equal=True"
-            drift = report.get("first_divergence") or {}
-            if drift.get("type") != expected_type:
-                return f"fault probe {label}: expected type {expected_type!r}, got {drift!r}"
-            if drift.get("path") != expected_path:
-                return f"fault probe {label}: expected path {expected_path!r}, got {drift.get('path')!r}"
-            if expected_type in ("state", "frame_count"):
-                frame = drift.get("frame") or {}
-                if frame.get("turn") != expected_turn or frame.get("phase") != expected_phase:
-                    return (
-                        f"fault probe {label}: expected frame ({expected_turn}, {expected_phase}), "
-                        f"got {frame!r}"
-                    )
-    return None
+    return _run_probes(oracle_path, candidate_path, probes)
 
 
 def main() -> int:
@@ -311,12 +366,17 @@ def main() -> int:
             problem = _check_cli_fault_injections(oracle_path, candidate_path)
             if problem is not None:
                 return _fail(problem)
-            fault_probes_checked = 10
+            fault_probes_checked += 10
+        elif label == "live_mirror":
+            problem = _check_live_mirror_fault_injections(oracle_path, candidate_path)
+            if problem is not None:
+                return _fail(problem)
+            fault_probes_checked += 4
 
         total_frames += actual["records"]
 
-    if fault_probes_checked == 0:
-        return _fail("multi_turn corpus was not discovered for fault-injection probes")
+    if fault_probes_checked < 14:
+        return _fail("expected multi_turn and live_mirror corpora for fault-injection probes")
 
     print(
         "differential golden ratchet: PASS "

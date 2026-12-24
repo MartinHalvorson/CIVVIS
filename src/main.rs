@@ -1010,7 +1010,7 @@ fn site_bench_command(args: Vec<String>) {
         .enumerate()
         .filter(|(seat, _)| {
             let player = &report.session.game.players[*seat];
-            !player.is_minor && !player.is_barbarian
+            player.is_major()
         })
         .map(|(seat, seconds)| format!("{seat}={seconds:.3}"))
         .collect::<Vec<_>>()

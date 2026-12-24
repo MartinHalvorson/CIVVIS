@@ -622,10 +622,7 @@ impl Game {
         // The result screen's graphs: what this turn paid, net of upkeep.
         // A planning world is a copy the search throws away, so only the
         // played world keeps the record.
-        if self.planning_role == PlanningRole::Off
-            && !self.players[pid].is_minor
-            && !self.players[pid].is_barbarian
-        {
+        if self.planning_role == PlanningRole::Off && self.players[pid].is_major() {
             let row = TurnStats {
                 turn: self.turn,
                 player: pid as u16,

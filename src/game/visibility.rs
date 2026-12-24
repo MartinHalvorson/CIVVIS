@@ -687,12 +687,9 @@ impl Game {
         // Reaching for a seat mutably copies it, so ask before taking.
         // MOMENT_PLAYER_MET_MAJOR is +1 to each side, and completing the table
         // is MOMENT_PLAYER_MET_ALL_MAJORS at +3, or +5 first in the world.
-        let major = |player: &Player| !player.is_minor && !player.is_barbarian;
-        let living_major = |player: &Player| {
-            player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-        };
-        let major_civilization =
-            |player: &Player| !player.is_minor && !player.is_barbarian && !player.is_free_city;
+        let major = |player: &Player| player.is_major();
+        let living_major = |player: &Player| player.alive && player.is_major();
+        let major_civilization = |player: &Player| player.is_major();
         let city_state = |player: &Player| player.alive && player.is_minor && !player.is_barbarian;
         let between_majors = self.players.get(first).is_some_and(major)
             && self.players.get(second).is_some_and(major);
@@ -763,11 +760,7 @@ impl Game {
             return;
         }
         let outstanding = self.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !self.has_met(pid, other.id)
+            other.id != pid && other.alive && other.is_major() && !self.has_met(pid, other.id)
         });
         if outstanding {
             return;
@@ -3609,7 +3602,7 @@ impl Game {
             && self
                 .players
                 .get(pid)
-                .is_some_and(|player| !player.is_minor && !player.is_barbarian);
+                .is_some_and(|player| player.is_major());
         if keeps_observation_memory {
             self.memory_world_stamp()
         } else {
@@ -4125,8 +4118,7 @@ impl Game {
         if self.visibility_suppressed {
             return;
         }
-        let keeps_memory =
-            self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let keeps_memory = self.track_fog_memory && self.players[pid].is_major();
         if !keeps_memory {
             self.refresh_visibility_explored_only(pid, visible, span);
             return;
@@ -4279,8 +4271,7 @@ impl Game {
         if !self.track_fog_memory
             || pid != self.current
             || pid >= self.players.len()
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
+            || !self.players[pid].is_major()
         {
             return (None, false);
         }
@@ -5549,7 +5540,7 @@ impl Game {
         // civilizations, and the browser refuses to view a minor seat at all.
         // Most seats in a game are minor, so keeping their memory was most of
         // the memory kept.
-        let observed_seat = !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let observed_seat = self.players[pid].is_major();
         let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
@@ -5835,8 +5826,7 @@ impl Game {
                 .extend(newly_explored.iter().map(|&(_, pos)| pos));
         }
 
-        if newly_explored.is_empty() || self.players[pid].is_minor || self.players[pid].is_barbarian
-        {
+        if newly_explored.is_empty() || !self.players[pid].is_major() {
             if newly_explored.capacity() > 0 {
                 newly_explored.clear();
                 NEWLY_EXPLORED_SCRATCH.with(|cell| {

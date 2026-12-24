@@ -30,16 +30,19 @@ MEASURES = ("won", "eliminated", "invaded", "cities", "army", "techs")
 OWN, OWN_NAME = "civvis-ai-fix", "CIVVIS AI fix"
 OWN_BUILDS = (OWN, "civvis-ai-fix-trial")
 
-#: Its games against Civilization VI's own AI on one map, build by build,
-#: oldest first: the games, and those an opponent playing the mod won. An
-#: opponent on Firaxis's AI won the rest. No ledger holds these games
+#: Its games against Civilization VI's own AI on the same map, oldest
+#: first. Each row counts games at one difficulty and the ones an opponent
+#: playing the mod won. A win by the human slot on autoplay counts for
+#: neither side. No ledger holds these games
 #: (`tools/civ6_ai_fix_bench.py` plays them). The comparisons are recorded
 #: in `docs/CIV6_WORKSHOP.md`. Add a build here when its series is written there.
 SIDE_BY_SIDE = {"to": "2026-12-24", "builds": [
-    {"build": "Version 4", "games": 20, "won": 10},
-    {"build": "Development build", "games": 20, "won": 16},
-    {"build": "Version 6", "games": 6, "won": 6},
-    {"build": "Version 7", "games": 6, "won": 6},
+    {"build": "Version 4", "difficulty": "Deity", "games": 20, "won": 10},
+    {"build": "Development build", "difficulty": "Deity", "games": 20, "won": 16},
+    {"build": "Version 6", "difficulty": "Deity", "games": 6, "won": 6},
+    {"build": "Version 7", "difficulty": "Deity", "games": 6, "won": 6},
+    {"build": "Version 8", "difficulty": "Deity", "games": 6, "won": 3},
+    {"build": "Version 8", "difficulty": "Prince", "games": 6, "won": 3},
 ]}
 
 #: The fewest games on either side of a measure for a gap to be told.

@@ -357,8 +357,7 @@ impl AdvancedAi {
                 c.id != city.id
                     && c.is_capital
                     && c.owner != pid
-                    && !g.players[c.original_owner].is_minor
-                    && !g.players[c.original_owner].is_barbarian
+                    && g.players[c.original_owner].is_major()
                     && !g.same_team(pid, c.owner)
                     && (visible.contains(&c.pos) || self.remembered_city(c.id).is_some())
             })

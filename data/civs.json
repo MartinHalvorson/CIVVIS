@@ -287,7 +287,8 @@
     "agenda": "sea_lanes",
     "unique_unit": "bireme",
     "contextual_modifiers": [
-      "mediterranean_colonies_extra_sight"
+      "mediterranean_colonies_extra_sight",
+      "mediterranean_colonies_ignore_embark_disembark_cost"
     ],
     "traits": [
       "expansionist",
@@ -489,6 +490,9 @@
     "leader": "Harald Hardrada",
     "ability": "knarr",
     "agenda": "last_viking_king",
+    "contextual_modifiers": [
+      "knarr_ignore_embark_disembark_cost"
+    ],
     "note": "Knarr: Shipbuilding opens the ocean, and embarking costs no Movement. Thunderbolt of the North (Harald Hardrada): naval melee units raid the coast, at +50% production. Varangian Guard (the other Harald): levies cost 75% less, every unit 2 Gold less upkeep, and a levied unit's kill pays Faith, Science and Culture",
     "traits": [
       "aggressive_military"
@@ -1502,6 +1506,9 @@
     "leader": "Gitarja",
     "ability": "great_nusantara",
     "agenda": "archipelagic_state",
+    "contextual_modifiers": [
+      "gitarja_religious_no_embark_disembark_cost"
+    ],
     "note": "Great Nusantara: naval units can be bought with Faith, Entertainment Complexes on the coast give +1 Amenity, and every two Coast tiles beside a Campus, Holy Site, Theater Square or Industrial Zone pay 1",
     "traits": [
       "religious_major_civ"

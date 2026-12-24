@@ -1237,7 +1237,7 @@ impl Game {
         // civilization lookup while preserving custom modifier-granted abilities.
         let mut checked_taxis = false;
         let mut checked_tlatoani = false;
-        if !owner.is_minor && !owner.is_barbarian {
+        if owner.is_major() {
             let civ_bytes = owner.civ.as_bytes();
             let (flags, cs) = if civ_bytes
                 .first()
