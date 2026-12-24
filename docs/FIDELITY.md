@@ -1157,10 +1157,11 @@ every name up among the ordinary buildings. The host does offer a ruined Wonder
 for repair, at its whole price with nothing in the bank (1,872 readings), and
 never a ruined Palace (643). The board does not offer the Wonder's repair yet.
 
-`City::center_pillaged` holds the ruin. Only the live board sets it so far: the
-simulator's own nuclear strike still leaves the City Center standing and the
-city's health as it was. Not known: what health a city has the turn its center
-is repaired, since none ever was.
+`City::center_pillaged` holds the ruin. The live board sets it, and so does the
+simulator's own nuclear strike, with the city's health and walls at 0
+(`Game::detonate_tile`). It halves the population, where the middle city here
+lost a third, and leaves the Palace and Wonders working. Not known: what health
+a city has the turn its center is repaired, since none ever was.
 
 ## The strength a city fights with (2026-12-23)
 
@@ -4953,6 +4954,30 @@ Carbon Recapture project's value saw a clean world.
 
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
+
+## Canada's Tundra (2026-12-23)
+
+`TRAIT_LEADER_LAST_BEST_WEST` opens flat Tundra to Farms, and Tundra Hills with
+Civil Engineering. On Tundra and Snow, hills included, Farms and Camps pay 2 more
+Food and Mines and Lumber Mills 2 more Production. The engine had none of it, so
+the live seat did not know it could farm the ground Canada starts on.
+
+| | `civvis-t12-20261222T111250Z` | `civvis-t12-20261222T180605Z` |
+|---|---|---|
+| Turns played | 143 | 180 |
+| Farms on Tundra | 0 | 0 |
+| Bare flat Tundra owned at the end | 18 | 19 |
+
+The host pays a Mine on Snow Hills 4 Production before any upgrade (1 for the
+hill, 1 for the Mine, 2 for the trait), and a Camp on Tundra Deer 4 Food.
+
+Of 120 logged boards replayed, 64 give a Builder another order. The board
+already corrects each standing improvement to what the host pays, so forecasts
+stay put except in 8 city-turns, where a storm the engine rolled and the host did
+not pillages a Mine or a Lumber Mill. Such a city now loses the trait's 2 as well.
+
+Not modelled: Tundra and Snow plots at half price, and twice the strategic
+resources from them. The live seat reads both from the host.
 
 ## Ludwig's Wonders and Choral Music (2026-12-23)
 

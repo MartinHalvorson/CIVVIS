@@ -3453,7 +3453,10 @@ impl Game {
             let max = self.city_max_wall_hp(city);
             return max > 0
                 && city.wall_hp < max
-                && self.turn.saturating_sub(city.last_attacked) >= 3;
+                && self.turn.saturating_sub(city.last_attacked) >= 3
+                // "Production cannot be applied to anything in tiles
+                // containing contamination" (`NUKES_3`).
+                && !self.fallout_at(city.pos);
         }
         if project == names.repair_encampment {
             let max_wall = self.city_max_wall_hp(city);
@@ -3866,7 +3869,8 @@ impl Game {
         // City state (omitting raw `city.production` float and `last_attacked`
         // turn counters in favor of the exact boolean thresholds read by
         // `producible_items`).
-        let wall_repair_ready = self.turn.saturating_sub(city.last_attacked) >= 3;
+        let wall_repair_ready =
+            self.turn.saturating_sub(city.last_attacked) >= 3 && !self.fallout_at(city.pos);
         let enc_repair_ready = self.turn.saturating_sub(city.encampment_last_attacked) >= 3;
         mix(&mut sig, city.owner as u64);
         mix(

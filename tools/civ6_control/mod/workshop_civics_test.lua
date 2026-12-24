@@ -5,7 +5,7 @@ local file = assert(io.open(here .. "/workshop_rivals_test.lua"))
 local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
     "expected the Workshop game fixture before its first match")
 file:close()
-local world, constant, report = assert(loadstring(setup .. "\nreturn world, constant, report"))()
+local world, constant, report, player = assert(loadstring(setup .. "\nreturn world, constant, report, player"))()
 
 -- Realistic Gathering Storm Civic DAG (exact Civics / CivicPrereqs costs & edges).
 local specs = {
@@ -114,6 +114,25 @@ local function each(list) return function() local i = 0 return function() i = i 
 local function turn(now, has, options)
     options = options or {}
     local h = world(options.mode or "moonshot")
+    if options.faith then
+        local seat = options.seat or 1
+        local rival = h.players[seat]
+        h.faiths = {{Religion = 1, Founder = 3}}
+        if not options.noFounder then h.faiths[2] = {Religion = 2, Founder = seat} end
+        if not options.noSite then rival.districts = {{GetType = constant(2)}} end
+        if options.temple then h:addCity().GetBuildings = constant({HasBuilding = constant(true)}) end
+        if options.rocketry then rival.tech.HasTech = constant(true) end
+        if options.attack then rival.atWar[3] = true end
+        for _, id in ipairs({3, 4}) do
+            rival.met[id] = options.unmet ~= id
+            h.players[id].GetReligion = constant({GetReligionInMajorityOfCities = constant(1)})
+        end
+        if options.larger then
+            local majors = h.env.PlayerManager.GetAliveMajors()
+            h.players[7] = player(7, true, false)
+            majors[#majors + 1] = h.players[7]
+        end
+    end
     if options.dvp then h.players[options.seat or 1].stats.GetDiplomaticVictoryPoints = constant(options.dvp) end
     for _, key in ipairs(options.off or {}) do h.off[key] = true end
     local get = h.env.GameConfiguration.GetValue
@@ -146,6 +165,7 @@ local function turn(now, has, options)
     local culture = {now = now == nil and -1 or ID[now], orders = 0}
     function culture:HasCivic(i) return has[i] == true end
     function culture:GetProgressingCivic() return self.now end
+    function culture:GetTurnsLeftOnCurrentCivic() return options.turns or 4 end
     -- The interface's object: the same rival, with the chooser's own question.
     local seen = setmetatable({CanProgress = function(_, i)
         if has[i] or (options.closed or {})[NAME[i]] then return false end
@@ -198,7 +218,40 @@ do
     takes(other, ready, other, {mode = "mixed", dvp = 19})
 end
 
--- Up to Ideology the game's own order stands, whatever the rival is after.
+-- A founder with a Holy Site can answer a rival religion spreading to other
+-- empires. In a Small game Brazil reached Feudalism but lacked Mysticism,
+-- so the two turns shown for Theology stayed out of reach all game.
+do
+    local ready = known("DRAMA_POETRY", "FEUDALISM")
+    local current = "MEDIEVAL_FAIRES"
+    local function seeks(has, want, options, now)
+        options = options or {}
+        options.mode, options.faith = options.mode or "mixed", true
+        takes(now or current, has, want, options)
+    end
+    seeks(ready, "MYSTICISM")
+    -- World Rankings includes the follower in slot 4. Slot 3 is the founder.
+    seeks(ready, "MYSTICISM", {unmet = 4})
+    seeks(ready, "MYSTICISM", {mode = "split", seat = 1, turns = 2})
+    takes(nil, ready, "MYSTICISM", {mode = "mixed", faith = true})
+    seeks(ready, "MYSTICISM", {mode = "holy"})
+    seeks(ready, "MYSTICISM", nil, "MYSTICISM")
+    seeks(known("FEUDALISM", "MYSTICISM"), "DRAMA_POETRY")
+    seeks(known("FEUDALISM", "DRAMA_POETRY", "MYSTICISM"), "THEOLOGY")
+    seeks(known("FEUDALISM", "THEOLOGY"), current)
+    seeks(known("DRAMA_POETRY", "DEFENSIVE_TACTICS"), "FEUDALISM", nil, "FEUDALISM")
+    seeks(known("IDEOLOGY"), "CLASS_STRUGGLE", nil, "TOTALITARIANISM")
+    for _, options in ipairs({{noFounder = true}, {noSite = true}, {temple = true}, {rocketry = true},
+        {attack = true}, {larger = true},
+        {unmet = 3}, {off = {"VICTORY_RELIGIOUS"}}, {mode = "siege"}, {mode = "moonshot"},
+        {mode = "firaxis"}, {mode = "split", seat = 2}, {seat = 0}, {seat = 6}, {dvp = 19}, {shuffled = true},
+        {missing = "report"}, {turns = 1}, {turns = 0}, {missing = "GetTurnsLeftOnCurrentCivic"},
+        {closed = {MYSTICISM = true}}, {without = {FEUDALISM = true}}, {without = {THEOLOGY = true}}}) do
+        seeks(ready, current, options)
+    end
+end
+
+-- Without such a threat the game's own order stands up to Ideology.
 for _, mode in ipairs({"moonshot", "tourist", "holy", "swing", "siege"}) do
     takes("MYSTICISM", known("FOREIGN_TRADE"), "MYSTICISM", {mode = mode})
     takes("OPERA_BALLET", known("THE_ENLIGHTENMENT"), "OPERA_BALLET", {mode = mode})

@@ -8,9 +8,9 @@
 -- Synthetic Technocracy (30% on city projects), and after that no civic that would
 -- change its government again. The game sometimes falls back to an early government
 -- all the same, and going back to one it has had costs three turns of Anarchy. Then
--- it is free to take the next modern one. A rival that lives by war keeps its own choices, and
--- so does every rival up to Ideology: with a list of earlier goals our test rivals
--- made 13% less Culture.
+-- it is free to take the next modern one. A rival that lives by war keeps its own
+-- choices. A list of earlier goals cost our test rivals 13% of their Culture.
+-- Before Ideology there is only one exception, for a founder under pressure.
 --
 -- This is the choice a player makes on the civics screen: only a civic the chooser
 -- offers this rival now (`CanProgress`), and nothing is given. That question exists
@@ -55,8 +55,10 @@ local function civicTree()
     end
 end
 
-local function civicOrder(id, culture, space, lastPoint)
+local function civicOrder(id, culture, space, lastPoint, theology)
     local now = culture:GetProgressingCivic()
+    -- Finish what is a turn away. Never guess how much work is left.
+    if theology and now and now >= 0 and read(culture, "GetTurnsLeftOnCurrentCivic", 0) <= 1 then return nil end
     -- CIVIC_MITIGATION_GRANT_DIPLOVP gives one point on completion.
     local point = lastPoint and GameInfo.Civics.CIVIC_GLOBAL_WARMING_MITIGATION
     if point and not culture:HasCivic(point.Index) then
@@ -65,7 +67,7 @@ local function civicOrder(id, culture, space, lastPoint)
     end
     civicTree()
     local current = now and now >= 0 and GameInfo.Civics[now]
-    local goal, wanted = governmentGoal(culture, space), {}
+    local goal, wanted = theology or governmentGoal(culture, space), {}
     local function need(name)
         local info = GameInfo.Civics[name]
         if not info or wanted[info.Index] then return end
@@ -98,7 +100,14 @@ local function directCivics(player, choice)
     if not (culture and culture.HasCivic and culture.GetProgressingCivic and culture.SetProgressingCivic
         and ideology and GameInfo.CivicPrereqs and GameInfo.Governments) then return end
     local lane = choice and choice.lane
-    if not lane or lane == "siege" or not culture:HasCivic(ideology.Index) then return end
-    local order = civicOrder(player:GetID(), culture, lane == "moonshot", choice.lastPoint)
+    if not lane or lane == "siege" then return end
+    local theology
+    if not culture:HasCivic(ideology.Index) then
+        if not choice.needsTheology then return end
+        local feudalism = GameInfo.Civics.CIVIC_FEUDALISM
+        theology = GameInfo.Civics.CIVIC_THEOLOGY
+        if not (feudalism and culture:HasCivic(feudalism.Index) and theology and not culture:HasCivic(theology.Index)) then return end
+    end
+    local order = civicOrder(player:GetID(), culture, lane == "moonshot", choice.lastPoint, theology)
     if order then culture:SetProgressingCivic(order) end
 end

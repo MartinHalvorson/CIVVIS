@@ -225,7 +225,7 @@ impl Game {
                 continue;
             }
             let position = unit.pos;
-            let hp = unit.hp - Self::FALLOUT_UNIT_DAMAGE;
+            let hp = unit.hp - self.fallout_damage(unit);
             if hp <= 0 {
                 let kind = pretty(&self.units[&uid].kind);
                 self.remove_unit(uid);
@@ -968,6 +968,7 @@ impl Game {
                     max > 0
                         && city.wall_hp < max
                         && self.turn.saturating_sub(city.last_attacked) >= 3
+                        && !self.fallout_at(city.pos)
                 };
                 if can_repair {
                     let max = self.city_max_wall_hp(&self.cities[&cid]);

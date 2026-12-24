@@ -443,9 +443,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Prince had none, so its games do not move.
     // 2026-12-23: a Lighthouse gives a coastal city 3 Housing in all, and six
     // civilizations' notes name the comforts `game/leader_comforts.rs` pays.
+    // 2026-12-23: Canada's note says what its Tundra now pays; the rule is in
+    // `game/city/last_best_west.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3f0418612838ac86"
+        "fnv1a64:dcd2079e8510b102"
     );
 }
 
