@@ -447,11 +447,13 @@ impl Game {
         let formation = self.unit_formation_bonus(&self.units[&uid]);
         let target_spec = &self.rules.units[&target];
         if target_spec.class == "military" {
-            let best = self.players[pid]
-                .counters
-                .entry("strongest_unit_built".to_string())
-                .or_insert(0);
-            *best = (*best).max((target_spec.strength + formation).round() as i64);
+            if target_spec.domain.as_deref() != Some("air") {
+                let best = self.players[pid]
+                    .counters
+                    .entry("strongest_unit_built".to_string())
+                    .or_insert(0);
+                *best = (*best).max((target_spec.strength + formation).round() as i64);
+            }
             if target_spec.ranged_strength > 0.0 {
                 let best_ranged = self.players[pid]
                     .counters

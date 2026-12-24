@@ -17133,12 +17133,9 @@ impl AdvancedAi {
                     .max()?;
                 let (target, price, _) = g.unit_gold_upgrade_offer(pid, uid)?;
                 let to = &g.rules.units[target];
-                let formation = match unit.formation {
-                    0 => 1.0,
-                    1 => 2.0,
-                    _ => 3.0,
-                };
-                let upkeep = (to.maintenance - from.maintenance).max(0.0) * formation;
+                let upkeep = (Game::formation_upkeep(to, unit.formation)
+                    - Game::formation_upkeep(from, unit.formation))
+                .max(0.0);
                 let gain = to.strength.max(to.ranged_attack_strength())
                     - from.strength.max(from.ranged_attack_strength());
                 (gain > 0.0

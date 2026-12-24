@@ -7483,6 +7483,18 @@ impl Game {
         self.unit_gold_maintenance_cost_with_policies(unit, spec, discount, military_surcharge)
     }
 
+    /// The Gold a unit of `spec` costs a turn in this formation, before any
+    /// discount: 1.5 times one unit's for a Corps and twice for an Army. The
+    /// host charges a half as a whole Gold: 5 for a Corps of 3 Gold units, 8
+    /// for one of 5 (every one of 1,400 Corps rows in the logged games).
+    pub(crate) fn formation_upkeep(spec: &crate::rules::UnitSpec, formation: u8) -> f64 {
+        match formation {
+            0 => spec.maintenance,
+            1 => (spec.maintenance * 1.5).ceil(),
+            _ => spec.maintenance * 2.0,
+        }
+    }
+
     #[inline]
     fn unit_gold_maintenance_cost_with_policies(
         &self,
@@ -7494,11 +7506,6 @@ impl Game {
         if unit.levied_from.is_some() {
             return 0.0;
         }
-        let formation = match unit.formation {
-            1 => 1.5,
-            2.. => 2.0,
-            _ => 1.0,
-        };
         let surcharge = if spec.class == "military" {
             military_surcharge
         } else {
@@ -7515,9 +7522,7 @@ impl Game {
             .and_then(|facts| facts.maintenance)
         {
             Some(bill) => bill.max(0.0),
-            // A Corps of 3 Gold units costs 5 and one of 5 Gold units 8: the
-            // half is charged as a whole Gold.
-            None => (spec.maintenance * formation).ceil(),
+            None => Self::formation_upkeep(spec, unit.formation),
         };
         (base - discount).max(0.0) + surcharge
     }

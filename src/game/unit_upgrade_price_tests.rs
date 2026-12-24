@@ -227,3 +227,20 @@ fn a_corps_and_an_army_pay_for_every_body_they_carry() {
         );
     }
 }
+
+/// 367 city-turns in the logged games had a Bomber stronger than every other
+/// unit, and no city's Strength read it.
+#[test]
+fn an_aircraft_lends_no_city_its_strength() {
+    let mut game = settled_seat(7_406);
+    let city = game.player_city_ids(0)[0];
+    let pos = game.cities[&city].pos;
+    let before = game.city_banner_strength(city);
+    game.spawn_test_unit("bomber", 0, pos);
+    assert_eq!(game.city_banner_strength(city), before);
+    // Nor on a board that kept no record of the units built.
+    game.players[0].counters.remove("strongest_unit_built");
+    assert_eq!(game.city_banner_strength(city), before);
+    game.spawn_test_unit("tank", 0, pos);
+    assert_eq!(game.players[0].counters["strongest_unit_built"], 85);
+}
