@@ -284,6 +284,26 @@ totals for tied rivals. In 38 of 44 resolutions with at least two visible
 co-leaders, at least two received exactly the first-place point increment.
 Other income, resolutions and intervening turns can affect those balances.
 
+### What costs a member of an Aid Request (2026-12-24)
+
+`EmergencyScoreSources` takes score away in three rows. Two are modelled
+(`CompetitionScoreSource::WarWithTargetPerTurn`): a member at war with the
+target loses 30 a turn in a Send Aid request and 200 a turn in a Send Military
+Aid request, and may go below zero.
+
+It was checked against the host's own scores in 13 live Deity games started
+2026-12-21 to 12-24. In `civvis-20261224T005956Z` our seat's score was level
+until turn 88, fell by 30 on turn 89, the first turn the target was at war with
+us, and kept falling by 30. In `civvis-20261223T052403Z` one rival went from
+-200 on turn 157 to -1,000 on turn 162 of a Military Aid request, 200 at a time.
+
+The third row, `SEND_AID_SCORE_FROM_POLLUTION_REQUEST_AID` (-400,
+`FromBadCO2Footprint`), is not modelled. Live members lost 0 to 14 a turn to it,
+against 200 for one Send Aid project. In that second game our own seat lost 1 or
+2 on some of the turns it made about a fifth of the world's CO2, and nothing
+when it made less. That is too little to give the rule, and the logs do not
+carry the rivals' emissions.
+
 ### What the World's Fair pays
 
 Gold earns 100 points in every Great Person class
@@ -711,6 +731,18 @@ Zhang Heng's three modifiers set `GrantTechIfBoosted`. Each previously
 boosted target completes outright, including current research. Firaxis
 chooses the actual draws in live games. The simulator models eligibility
 and counts using its own random stream.
+
+### The Great Library hears of a rival's Scientist
+
+The Wonder has two rows. `GREAT_LIBRARY_ANCIENT_CLASSICAL_TECH_BOOSTS` boosts
+the first two eras when it is built. `GREATLIBRARY_BOOST_SCIENTIST`
+(`Expansion1_Buildings_Major.xml:80`; `EFFECT_GRANT_BOOST_WITH_GREAT_PERSON`,
+class Scientist, `TechBoost` 1, `OtherPlayers` 1) gives its holder a random
+Eureka each time another player recruits a Great Scientist, and was missing
+until 2026-12-24 (`src/game/great_people/great_library.rs`). It follows the
+Wonder, so whoever takes the city takes the news with it. The row names no era;
+the simulator draws from every technology still to be learned and boosted. On a
+live board the host pays it.
 
 ### Two Information Era merchants grant Tourism
 
@@ -2722,6 +2754,12 @@ t102 for the same reason. Four things follow, all shipped:
   incoming route paid nothing, the sender's origin nothing extra). The engine
   used to pay the origin +4 in `route_yields`; it now pays the destination +4
   per incoming international route.
+- **Two treaties put the ban first.** `ResolutionEffects` gives the Global
+  Energy Treaty `WC_RES_BUILDING_PRODUCTION_BAN` as `WhichEffect` 1 and the
+  production bonus as 2, and the Deforestation Treaty `WC_RES_DEFORESTATION_BAN`
+  as 1 and its Gold as 2. The engine had both the other way round until
+  2026-12-24, so a live ban on Coal Power Plants read as half price. Every
+  other resolution's effect 1 is the outcome the engine calls A.
 - **Rival routes into our cities are on the board.** `game.routes` carried only
   our own, so every destination-side rule (Zhang Qian, alliances, this one)
   paid nothing on a mirrored seat. `incoming_routes.origins[]` now names each
@@ -5009,6 +5047,20 @@ Not covered: the settlement scan does not count Appeal when it rates a site for
 Australia, and Australia's Production from being attacked or liberating a city is
 still missing.
 
+## What Ik-Kil and Paititi give the city beside them (2026-12-24)
+
+Three Natural Wonders have `GameModifiers` rows besides their yields. Two are
+now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
+there:
+
+- `IKKIL_PRODUCTION_DISTRICT` and `IKKIL_PRODUCTION_WONDER`, 50: a district or a
+  Wonder on a tile beside Ik-Kil is built with 50% more Production.
+- `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 Gold: each Trade Route abroad
+  from a city that owns a tile of Paititi.
+
+The third, `BERMUDA_TRIANGLE_TELEPORT`, moves a ship that enters the Bermuda
+Triangle to another part of the ocean and is not modelled.
+
 ## Kongo's and Poland's own traits (2026-12-23)
 
 `src/game/leader_great_works.rs` pays the rows of `TRAIT_CIVILIZATION_NKISI`,
@@ -5031,6 +5083,22 @@ alone. So do the Artist and Musician points and Poland's claims around an Encamp
 and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whether the 50% adds to a government's percentage or multiplies it is
 not known; here it adds. Not modelled: a Polish claim that takes a rival's land and
 converts its city.
+
+## Gaul's Mines and Ambiorix's fighters (2026-12-24)
+
+`GAUL_MINE_CULTURE_BOMB` (`Byzantium_Gaul_Civilizations.xml`; `ImprovementType`
+Mine, `CaptureOwnedTerritory` 0) is Gaul's only Culture Bomb. The engine claimed
+land around every Gallic specialty district and none around a Mine; it is now
+the other way round, with Poland's Fort, the Māori's Fishing Boats and
+Australia's Pasture in `Game::leader_claims_land_around`.
+
+`TRAIT_GRANT_CULTURE_UNIT_TRAINED` (`Byzantium_Gaul_Leaders.xml`; Culture, 20)
+pays Ambiorix a fifth of the cost of each unit he trains that is not a civilian,
+and was missing. The Basilikoi Paides has the same effect with Science, 25 and
+one city. Both now take their share of the cost at this game's speed, which is
+what the city paid; the Basilikoi Paides took it of the Standard cost except for
+Corps and Armies. No logged Macedon built one and the export carries no civic
+progress, so the choice of price is not confirmed by a host reading.
 
 ## Four civilizations' land (2026-12-23)
 
@@ -5183,85 +5251,6 @@ Wat, Angkor Thom and Malinalco read "+4 from Prasat" on every logged turn
 Over the 204 city-turns this moves, the next turn's Culture is exact on 81%
 from 1%. Ludwig's Tourism is exact on 92% of 77 turns from none.
 
-## Who gets the Power when fuel is short (2026-12-23)
-
-The board carries what each city needs and what its plants gave it, so a turn
-short of coal shows whom the host serves first. The 60 live games of
-2026-12-22 have 174 such turns, in ten games. The engine served the cities with
-the fewest plants in reach first, a rule chosen on turns with fuel to spare.
-
-| Rule | Every city's Power right |
-|---|---|
-| fewest plants in reach first (the engine) | 32 of 174 |
-| in city order | 136 |
-| plant by plant in city order, its own city first | 148 |
-| the same, with Magnus as below | 173 |
-
-**The order.** Plants burn in the order of their cities. Each serves its own
-city first, then the others it reaches in city order. What the last unit makes
-over goes to the next city that plant reaches, and to no other plant's. The one
-miss had 45 coal left: a building finished on that turn. The same rule fits all
-32 turns with Oil or Uranium plants, which do not show which fuel goes first.
-
-**Magnus** (Industrialist, +1 Power a unit) counts for units burnt for his own
-city, whichever plant burns them, and not for what his city's plant sends out.
-In `civvis-t12-20261222T123730Z-cont1`, turns 191 to 201, seven coal made 29
-Power while his city drew on the plants and 28 once it needed none.
-
-**Reach.** A plant is a regional building of its district: 6 tiles from the
-Industrial Zone, 3 more for the suzerain of Mexico City and 3 more for the
-plant Tesla retired at. The engine stretched Factories and not plants. Under
-Mexico City 95 of 97 city-turns at 7 to 9 tiles were fuelled. The 12 fuelled at
-that distance without it were all in reach of Tesla's plant
-(`civvis-t12-20261222T101856Z` turn 163, 9 tiles). None past 9 was.
-
-On the city forecasts this moves, the next turn's Production is exact on 61%
-from 5%, Science on 63% from 4%, and Gold on 67% from 8%.
-
-## What burning fuel emits (2026-12-23)
-
-The climate export carries our own lifetime CO2, so two boards give a turn's
-emissions. The engine matched 22 of 846 such turns of the 60 live games of
-2026-12-22, and was 13 points short on average.
-
-**Game speed.** Every lump of fuel emits twice what we charged: 6.56 points for
-coal in a plant, where 4 Power at 820 is 3.28, and 3.92 for oil. All logged
-games are Online, whose costs are half of Standard's, so the engine multiplies
-by 100 over the speed's cost percentage (`Game::emissions_factor`). The other
-speeds follow from that reading and are not measured.
-
-**Units** burn at half the plant's rate, as before. The host counts whole lumps
-over the game, so one unit reads 6, 0, 7, 0 and we charge 3.28 a turn.
-
-**A lump of coal is shared where its plant reaches.** We rounded the empire's
-whole draw up once. The host rounds up at a plant, and what the last lump makes
-over goes to any other city that plant reaches. Over 313 pairs of turns with
-coal plants only and an unchanged army and demand:
-
-| Rounding | All pairs | Pairs with a city out of the first plant's reach |
-|---|---|---|
-| each city alone | 60 | 16 of 54 |
-| once for the empire | 253 | 24 of 54 |
-| at each plant, shared in reach | 261 | 39 of 54 |
-
-`civvis-t12-20261222T180605Z` t145 shows it plainest: two cities lacking 2
-Power each, no plant in reach of both, and 2 lumps burnt. Which plant a city
-with a choice draws on is settled below, in "Who gets the Power when fuel is
-short".
-
-**Rivals emit too.** The Favor charge is against the average civilization, and
-a mirrored rival burns nothing, so the live board now takes the rivals' share
-from what the host's world total grew by between two boards
-(`ObservedClimate::co2_rivals_per_turn`; the board is rebuilt every turn, so
-`mirror/climate_history.rs` reads the earlier one back from the event log). With
-our own emissions read off the
-host, the charge is exact on 57% of 843 turns that way against 18% with clean
-rivals, and within 1 Favor on 74% against 41%. The world's total also holds
-emissions that are no living civilization's, which is most of the rest.
-
-With all three, the forecast of our whole Favor income is exact on 88.2% of
-7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
-
 ## Golden Ages that paid too little (2026-12-24)
 
 Four Dedications were missing rows of their Golden half. A Heroic Age pays them
@@ -5348,3 +5337,82 @@ Combat Strength belong to `EMERGENCY_MILITARY` and `EMERGENCY_NUCLEAR`, and to
 in every Emergency (`Emergency::arms_its_members`). The one logged game with a
 City-State Emergency had a Military one at the same time, so this is read from the
 table only.
+
+## Who gets the Power when fuel is short (2026-12-23)
+
+The board carries what each city needs and what its plants gave it, so a turn
+short of coal shows whom the host serves first. The 60 live games of
+2026-12-22 have 174 such turns, in ten games. The engine served the cities with
+the fewest plants in reach first, a rule chosen on turns with fuel to spare.
+
+| Rule | Every city's Power right |
+|---|---|
+| fewest plants in reach first (the engine) | 32 of 174 |
+| in city order | 136 |
+| plant by plant in city order, its own city first | 148 |
+| the same, with Magnus as below | 173 |
+
+**The order.** Plants burn in the order of their cities. Each serves its own
+city first, then the others it reaches in city order. What the last unit makes
+over goes to the next city that plant reaches, and to no other plant's. The one
+miss had 45 coal left: a building finished on that turn. The same rule fits all
+32 turns with Oil or Uranium plants, which do not show which fuel goes first.
+
+**Magnus** (Industrialist, +1 Power a unit) counts for units burnt for his own
+city, whichever plant burns them, and not for what his city's plant sends out.
+In `civvis-t12-20261222T123730Z-cont1`, turns 191 to 201, seven coal made 29
+Power while his city drew on the plants and 28 once it needed none.
+
+**Reach.** A plant is a regional building of its district: 6 tiles from the
+Industrial Zone, 3 more for the suzerain of Mexico City and 3 more for the
+plant Tesla retired at. The engine stretched Factories and not plants. Under
+Mexico City 95 of 97 city-turns at 7 to 9 tiles were fuelled. The 12 fuelled at
+that distance without it were all in reach of Tesla's plant
+(`civvis-t12-20261222T101856Z` turn 163, 9 tiles). None past 9 was.
+
+On the city forecasts this moves, the next turn's Production is exact on 61%
+from 5%, Science on 63% from 4%, and Gold on 67% from 8%.
+
+## What burning fuel emits (2026-12-23)
+
+The climate export carries our own lifetime CO2, so two boards give a turn's
+emissions. The engine matched 22 of 846 such turns of the 60 live games of
+2026-12-22, and was 13 points short on average.
+
+**Game speed.** Every lump of fuel emits twice what we charged: 6.56 points for
+coal in a plant, where 4 Power at 820 is 3.28, and 3.92 for oil. All logged
+games are Online, whose costs are half of Standard's, so the engine multiplies
+by 100 over the speed's cost percentage (`Game::emissions_factor`). The other
+speeds follow from that reading and are not measured.
+
+**Units** burn at half the plant's rate, as before. The host counts whole lumps
+over the game, so one unit reads 6, 0, 7, 0 and we charge 3.28 a turn.
+
+**A lump of coal is shared where its plant reaches.** We rounded the empire's
+whole draw up once. The host rounds up at a plant, and what the last lump makes
+over goes to any other city that plant reaches. Over 313 pairs of turns with
+coal plants only and an unchanged army and demand:
+
+| Rounding | All pairs | Pairs with a city out of the first plant's reach |
+|---|---|---|
+| each city alone | 60 | 16 of 54 |
+| once for the empire | 253 | 24 of 54 |
+| at each plant, shared in reach | 261 | 39 of 54 |
+
+`civvis-t12-20261222T180605Z` t145 shows it plainest: two cities lacking 2
+Power each, no plant in reach of both, and 2 lumps burnt. Which plant a city
+with a choice draws on is settled below, in "Who gets the Power when fuel is
+short".
+
+**Rivals emit too.** The Favor charge is against the average civilization, and
+a mirrored rival burns nothing, so the live board now takes the rivals' share
+from what the host's world total grew by between two boards
+(`ObservedClimate::co2_rivals_per_turn`; the board is rebuilt every turn, so
+`mirror/climate_history.rs` reads the earlier one back from the event log). With
+our own emissions read off the
+host, the charge is exact on 57% of 843 turns that way against 18% with clean
+rivals, and within 1 Favor on 74% against 41%. The world's total also holds
+emissions that are no living civilization's, which is most of the rest.
+
+With all three, the forecast of our whole Favor income is exact on 88.2% of
+7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.

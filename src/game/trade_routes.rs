@@ -337,7 +337,7 @@ impl Game {
         let dest = &self.cities[&dest];
         if let Some(origin) = self.cities.get(&origin) {
             if dest.owner != owner {
-                yields.gold += self.desert_origin_route_gold(origin);
+                yields.gold += self.origin_land_route_gold(origin);
             }
             yields = self.with_leader_route_yields(origin, dest, yields);
         }

@@ -14,6 +14,8 @@
 
 use super::*;
 
+#[cfg(test)]
+mod aid_war_tests;
 mod station;
 mod world_games;
 mod worlds_fair;
@@ -165,8 +167,8 @@ impl Game {
     /// | Climate Accords | Information+ | CO2 under the biggest polluter's each turn, and the three decommissioning projects | 2 points, 100 Favor |
     /// | International Space Station | Future+ | astronauts project, Spaceports and Campuses per turn | 1 point, 50 Favor |
     /// | Nobel Peace Prize | Industrial+, Sweden in the game | Diplomatic Favor per turn | 1 point |
-    /// | Send Aid | any | the aid project | 2 points, 100 Favor |
-    /// | Send Military Aid | any | the aid project | 2 points, 100 Favor |
+    /// | Send Aid | any | the aid project, Gold gifts, less 30 a turn at war with the target | 2 points, 100 Favor |
+    /// | Send Military Aid | any | the same, less 200 a turn at war with the target | 2 points, 100 Favor |
     ///
     /// ⚠ **The Nobel prizes for Literature and Physics are deliberately absent
     /// and are not a gap.** They are scored competitions like the rest, but
@@ -284,6 +286,7 @@ impl Game {
             scoring: &[
                 CompetitionScoreSource::Project,
                 CompetitionScoreSource::GoldGift,
+                CompetitionScoreSource::WarWithTargetPerTurn { cost: 30.0 },
             ],
             trigger: NativeCompetitionTrigger::RandomDisasterPopulationLoss,
             duration: 30,
@@ -300,6 +303,7 @@ impl Game {
             scoring: &[
                 CompetitionScoreSource::Project,
                 CompetitionScoreSource::GoldGift,
+                CompetitionScoreSource::WarWithTargetPerTurn { cost: 200.0 },
             ],
             trigger: NativeCompetitionTrigger::WarWithGrievances,
             duration: 30,
@@ -393,6 +397,7 @@ impl Game {
         };
         competition.scoring.iter().any(|source| match source {
             CompetitionScoreSource::GoldGift => self.players[pid].gold >= 1.0,
+            CompetitionScoreSource::WarWithTargetPerTurn { .. } => false,
             // Every empire generates Great Person Points and Diplomatic Favor,
             // so there is no ground to hold and nothing to gate on.
             CompetitionScoreSource::GreatPersonPointsPerTurn
@@ -514,6 +519,9 @@ impl Game {
     ///
     /// The World Games awards one point per Stadium or Aquatics Center.
     /// These holdings can earn a prize even when nobody trains athletes.
+    ///
+    /// War with an Aid Request's target is charged here too, and can take a
+    /// score below zero.
     pub(in crate::game) fn score_competition_holdings(&mut self, pid: usize) {
         // ⚠ Majors only. `begin_turn` runs for every seat, and a city-state
         // holds Campuses like anyone else — but an emergency's members are the
@@ -523,12 +531,11 @@ impl Game {
             return;
         }
         let turn = self.turn;
-        let Some(spec) = self
+        let Some((spec, target)) = self
             .competition
             .as_ref()
             .filter(|running| running.ends > turn && running.target != Some(pid))
-            .and_then(|running| Self::native_competition(&running.kind))
-            .copied()
+            .and_then(|running| Some((*Self::native_competition(&running.kind)?, running.target)))
         else {
             return;
         };
@@ -557,9 +564,14 @@ impl Game {
                 CompetitionScoreSource::Co2BelowThePolluter => {
                     (self.co2_polluter_rate() - self.players[pid].co2_this_turn).max(0.0)
                 }
+                CompetitionScoreSource::WarWithTargetPerTurn { cost }
+                    if target.is_some_and(|target| self.is_at_war(pid, target)) =>
+                {
+                    -cost
+                }
                 _ => 0.0,
             };
-            if held > 0.0 {
+            if held != 0.0 {
                 if let Some(running) = self.competition.as_mut() {
                     *running.scores.entry(pid).or_insert(0.0) += held;
                 }

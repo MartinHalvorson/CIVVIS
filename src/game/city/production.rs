@@ -1574,7 +1574,7 @@ impl Game {
                     .map(|district| self.district_family(district))
                     .unwrap_or(crate::name!("city_center"));
                 if self.congress_effect_active("urban_development_treaty", "B", district.as_str())
-                    || self.congress_effect_active("global_energy_treaty", "B", building)
+                    || self.congress_effect_active("global_energy_treaty", "A", building)
                 {
                     return f64::INFINITY;
                 }
@@ -1622,7 +1622,7 @@ impl Game {
             }
         }
         if let Item::Building { building } = item {
-            if self.congress_effect_active("global_energy_treaty", "A", building) {
+            if self.congress_effect_active("global_energy_treaty", "B", building) {
                 cost *= 0.5;
             }
         }
@@ -3019,7 +3019,7 @@ impl Game {
                 "urban_development_treaty",
                 "B",
                 congress_district.as_str(),
-            ) || self.congress_effect_active("global_energy_treaty", "B", &building))
+            ) || self.congress_effect_active("global_energy_treaty", "A", &building))
         {
             return false;
         }
@@ -5867,7 +5867,7 @@ impl Game {
                             congress_district.as_str(),
                         ) || self.congress_effect_active(
                             "global_energy_treaty",
-                            "B",
+                            "A",
                             name.as_str(),
                         ))
                     {
@@ -6024,7 +6024,7 @@ impl Game {
                             congress_district.as_str(),
                         ) || self.congress_effect_active(
                             "global_energy_treaty",
-                            "B",
+                            "A",
                             name.as_str(),
                         ))
                     {

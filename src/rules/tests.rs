@@ -465,6 +465,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
+    // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
+    // fighters; the rules are in `game/leader_great_works.rs` and
+    // `game/completion.rs`.
     // 2026-12-24: what a running project does and what starting one takes.
     // Bread and Circuses' IdentityPerCitizenChange is 1.0 (0.5 was its
     // Civilopedia text), Holy Site Prayers carry ReligiousPressureModifier
@@ -473,7 +478,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // names its +2 Aluminum a mine.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:89be244cc1a298f3"
+        "fnv1a64:f3fa96db0017e2f4"
     );
 }
 
