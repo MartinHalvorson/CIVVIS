@@ -3332,11 +3332,9 @@ impl Game {
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
-        if tile.owner_city != Some(cid)
-            || tile.district.is_some()
-            || tile.wonder.is_some()
-            || tile.submerged
-        {
+        // A tile the sea has taken is coast like any other: live rivals begin
+        // Harbors and Water Parks on them.
+        if tile.owner_city != Some(cid) || tile.district.is_some() || tile.wonder.is_some() {
             return false;
         }
         if !minor_or_barb {
@@ -3406,10 +3404,7 @@ impl Game {
         if !unlocked
             || pos == city.pos
             || self.map.get(pos).is_none_or(|t| {
-                t.owner_city != Some(cid)
-                    || t.district.is_some()
-                    || t.wonder.is_some()
-                    || t.submerged
+                t.owner_city != Some(cid) || t.district.is_some() || t.wonder.is_some()
             })
         {
             return false;
