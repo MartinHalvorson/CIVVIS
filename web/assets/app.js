@@ -2202,7 +2202,7 @@ const PLAYER_HUD_COLUMNS = [
   {key:"civ", label:"Civilization", block:"identity", min:"--hud-ident-min", width:2.035},
   {key:"leader", label:"Leader", block:"identity", min:"--hud-ident-min", width:1.85},
   {key:"watch", label:"Watch as", block:"identity", min:"--hud-watch-column", width:0, fixed:true},
-  {key:"player", label:"Player", block:"identity", min:"--hud-player-min", width:1.85},
+  {key:"player", label:"Level-Player-Version", block:"identity", min:"--hud-player-min", width:1.85},
   // The rating the player in this seat sat down with. A watched table seats a
   // rated Civ AI Agent at every civilization; a table with nobody rated has
   // no such fact, so the column is not part of it.
@@ -2840,7 +2840,7 @@ function playerHudSortHead(key, label, title, classes = "", attrs = "") {
 // in their tooltips.
 const PLAYER_HUD_HEAD_LABELS = {
   rank:["RANK", "Score rank"], civ:["CIV", "Civilization"],
-  leader:["LEADER", "Leader"], player:["PLAYER", "Player"],
+  leader:["LEADER", "Leader"], player:["LEVEL-PLAYER-VERSION", "Level, player and version"],
   elo:["ELO", "Player's Elo rating", "numeric"],
   elo_delta:["Δ", "Live Elo position against the living field", "numeric"],
   win_start:["START", "Win odds at the start of the game", "numeric"],
