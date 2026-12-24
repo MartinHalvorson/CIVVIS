@@ -293,6 +293,19 @@ class TheStatue(unittest.TestCase):
 
 
 
+class TheNotes(unittest.TestCase):
+    def test_a_long_note_is_a_term_a_paragraph(self):
+        # Until 2026-12-24 seven notes were one block of 180 to 240 words.
+        for inner in re.findall(r'<details class="fine">(.*?)</details>', PAGE, flags=re.S):
+            told = [(text, len(re.sub(r"<[^>]+>", " ", text).split()))
+                    for text in re.findall(r"<p\b[^>]*>(.*?)</p>", inner, flags=re.S)]
+            for text, words in told:
+                self.assertLessEqual(words, 140, text.strip()[:80])
+            if sum(words for _, words in told) > 140:
+                for text, _ in told:
+                    self.assertTrue(text.strip().startswith("<b>"), text.strip()[:80])
+
+
 class TheReligiousRace(unittest.TestCase):
     """The religious race, week by week (2026-12-07): drawn off Civ
     Analytics' game rows, so each publish fills it, only for games aimed at
@@ -2808,11 +2821,12 @@ class WhatTheOldLogsSay(InChrome):
                 rows.append([game.get(field, -1) for field in cls.FIELDS])
 
         race = {"diplo": 1, "statue_started": 0, "statue_built": 0, "dvp150": 9, "rival_dvp150": 8}
-        # The Statue: twelve of the Science seat's built it and won nine; a
-        # game over before turn 150 could not have, and is in no bar.
+        # The Statue: twelve of the Science seat's had begun it by turn 150
+        # and won nine. Ten began and finished it later: they stand where
+        # they stood at turn 150. A game over before then is in no bar.
         games(12, 9, **{**race, "statue_offered": 120, "statue_started": 130, "statue_built": 170, "ended": 3})
         games(20, 2, **{**race, "statue_offered": 0})
-        games(10, 0, **{**race, "statue_offered": 140})
+        games(10, 0, **{**race, "statue_offered": 140, "statue_started": 160, "statue_built": 190})
         games(30, 0, **{**race, "statue_offered": 0, "dvp150": -1, "rival_dvp150": -1})
         # Faith is the Religious seat's.
         games(20, 12, victory=4, religion=22, follow100=9, faith100=120)
@@ -2838,7 +2852,7 @@ class WhatTheOldLogsSay(InChrome):
       const chart = (id, name) => { const panel = [...document.querySelectorAll(id + " .civ-gap-panel")].find((p) => p.querySelector(".civ-gap-name").textContent === name);
         return panel ? { bars: [...panel.querySelectorAll(".bar-value")].map((n) => n.textContent), ticks: [...panel.querySelectorAll(".tick")].map((n) => n.textContent), tip: [...panel.querySelectorAll(".hit")].map((n) => n.dataset.tipText) } : null; };
       const said = (id) => document.getElementById("civ-" + id + "-says").textContent;
-      return { statue: chart("#civ-statue-grid", "Won, by how far the Statue got"), faith: chart("#civ-faith-grid", "Won, by our Faith a turn at turn 100"),
+      return { statue: chart("#civ-statue-grid", "Won, by where the Statue stood at turn 150"), faith: chart("#civ-faith-grid", "Won, by our Faith a turn at turn 100"),
         space: chart("#civ-space-grid", "Won, by the space race\u2019s Great People we took"), says: [said("statue"), said("faith"), said("army")] }; })"""
 
     def test_the_wins_are_set_out_by_each_figure(self):
@@ -2855,12 +2869,12 @@ class WhatTheOldLogsSay(InChrome):
         # A bar a band that holds a game, and under it the games it is over.
         self.assertEqual(deity["statue"]["bars"], ["10%", "0%", "75%"])
         self.assertEqual([tick for tick in deity["statue"]["ticks"] if tick in ("20", "10", "12", "50")], ["20", "10", "12"])
-        self.assertIn("the Science seat, the Statue built, in games that reached turn 150, over 12 games", deity["statue"]["tip"][-1])
+        self.assertIn("the Science seat, the Statue begun at turn 150, over 12 games", deity["statue"]["tip"][-1])
         self.assertEqual(deity["faith"]["bars"], ["5%", "60%"])
         self.assertIn("100 to 149 Faith a turn at turn 100, over 20 games", deity["faith"]["tip"][1])
         self.assertEqual(deity["space"]["bars"], ["10%", "50%"])
         self.assertEqual(deity["says"][0], "CIVVIS won 9 of 72 games with a Diplomatic victory."
-                                           " Of games that reached turn 150, it won 75% with the Statue of Liberty built and 7% without.")
+                                           " With the Statue of Liberty begun by turn 150 it won 75%, without 7%; among games with as many Diplomatic points by then, 68 more in a hundred.")
         self.assertTrue(deity["says"][1].endswith("With 100 Faith a turn or more at turn 100 it won 60%, with less 5%."), deity["says"][1])
 
     def test_the_army_s_answer_says_no_more_than_the_games_do(self):
