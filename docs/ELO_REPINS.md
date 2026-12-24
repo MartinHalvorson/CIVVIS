@@ -3239,7 +3239,7 @@ The counts from live games are in `docs/FIDELITY.md`, "What a step costs". The
 anchor's units leave and enter riverside cities sooner.
 
 The engine before this change measures **17,041 decisions /
-`0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,041 decisions /
-`0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
+`0x90cf_3362_1ddf_9607`**. The corrected engine measures **16,989 decisions /
+`0x07f7_701f_8bca_001e`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
