@@ -149,6 +149,16 @@ pub(crate) const OUTCLASSED_RADIUS: i32 = 4;
 /// Version two: a city is about to fall when the visible capturers' blows
 /// that can land on it over this many enemy turns meet its health and walls.
 pub(crate) const CAPTURE_TURNS: f64 = 2.0;
+/// Version two: minimum hit points for a melee blocker stepped onto a ring-1
+/// capture-approach tile ahead of an imminent wall breach.
+pub(crate) const BREACH_BLOCKER_MIN_HP: i32 = 50;
+/// Version two: damaged outer wall HP ceiling below which walls forecast to
+/// drop within two enemy turns trigger preemptive breach ring-blocking.
+const BREACH_WALL_HP_CEILING: i32 = 55;
+/// Version two: static thin-wall HP and ratio thresholds aligned with
+/// `battle_planner::wall_breach_imminent`.
+const BREACH_STATIC_WALL_HP: i32 = 40;
+const BREACH_STATIC_WALL_RATIO_DEN: i32 = 3;
 
 /// What a post is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -1538,6 +1548,105 @@ impl AdvancedAi {
         CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
     }
 
+    /// Version two: whether a walled city's outer defense is breach-imminent
+    /// (able to fall within 1–2 enemy turns to visible besiegers, or already
+    /// thin/breached with city HP threatened) while an approaching land melee
+    /// capturer can reach ring 1 to walk in. Never triggers on unwalled cities
+    /// or healthy full walls that cannot collapse in one turn.
+    fn wall_breach_imminent_v2(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        at: Pos,
+        threats: &[Threat],
+    ) -> bool {
+        let city = &g.cities[&cid];
+        let max_wall_hp = g.city_max_wall_hp(city).max(city.wall_hp);
+        if max_wall_hp <= 0 {
+            return false;
+        }
+        let melee_taker_ready = threats.iter().any(|threat| {
+            threat.capturer
+                && threat.melee
+                && !threat.sea
+                && (g.wdist(threat.pos, at) <= 2
+                    || threat.reach.iter().any(|p| g.wdist(*p, at) == 1))
+        });
+        if !melee_taker_ready {
+            return false;
+        }
+        if city.wall_hp <= 0 {
+            return city.hp <= 170;
+        }
+        let wall_thin = city.wall_hp <= BREACH_STATIC_WALL_HP
+            || city.wall_hp.saturating_mul(BREACH_STATIC_WALL_RATIO_DEN) <= max_wall_hp;
+        if (city.wall_hp <= 25 && city.hp <= 170) || (wall_thin && city.hp <= 150) {
+            return true;
+        }
+        let support_near = |owner: usize, kind: &str| {
+            g.city_allows_siege_support(cid, kind)
+                && g.units.values().any(|u| {
+                    u.owner == owner
+                        && u.hp > 0
+                        && u.kind == kind
+                        && g.wdist(u.pos, at) <= 2
+                        && self.battlefront_unit_visible(g, pid, u.id)
+                })
+        };
+        let mut wall_dmg_per_turn = 0.0;
+        let mut tower_city_dmg_per_turn = 0.0;
+        for threat in threats {
+            if !threat.capturer || threat_strikes(g, threat, at).is_none() {
+                continue;
+            }
+            let Some(unit) = g.units.get(&threat.uid) else {
+                continue;
+            };
+            let spec = &g.rules.units[unit.kind];
+            if spec.has_ranged_attack() {
+                if let Some((att, def)) = g.ranged_city_strengths(threat.uid, cid) {
+                    let dmg = expected_damage(att, def);
+                    let mult = if spec.siege { 1.0 } else { 0.5 };
+                    wall_dmg_per_turn += dmg * mult;
+                }
+            } else if threat.melee {
+                if let Some((att, def)) = g.city_melee_exchange_strengths(threat.uid, cid) {
+                    let dmg = expected_damage(att, def);
+                    let melee_support_class =
+                        matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry");
+                    let ram = melee_support_class && support_near(unit.owner, "battering_ram");
+                    let tower = melee_support_class && support_near(unit.owner, "siege_tower");
+                    let basil = g.byzantium_uses_basil_kit(unit.owner)
+                        && spec.cavalry
+                        && g.players[unit.owner]
+                            .religion
+                            .as_deref()
+                            .is_some_and(|rel| g.city_religion(city) == Some(rel));
+                    let akkad = melee_support_class
+                        && g.players.iter().any(|p| {
+                            p.alive
+                                && p.is_minor
+                                && p.civ == "Akkad"
+                                && g.suzerain_of(p.id) == Some(unit.owner)
+                        });
+                    let mult = if ram || basil || akkad { 1.0 } else { 0.15 };
+                    wall_dmg_per_turn += dmg * mult;
+                    if tower {
+                        tower_city_dmg_per_turn += dmg;
+                    }
+                }
+            }
+        }
+        let one_turn_wall_drop = wall_dmg_per_turn >= f64::from(city.wall_hp);
+        let two_turn_wall_drop = city.wall_hp < max_wall_hp
+            && (city.wall_hp <= BREACH_WALL_HP_CEILING
+                || city.wall_hp.saturating_mul(5) <= max_wall_hp.saturating_mul(3))
+            && CAPTURE_TURNS * wall_dmg_per_turn >= f64::from(city.wall_hp);
+        let tower_breach = CAPTURE_TURNS * tower_city_dmg_per_turn >= f64::from(city.hp.max(0));
+        one_turn_wall_drop || two_turn_wall_drop || tower_breach
+    }
+
     /// Whether the visible capturers can take our city `cid` within
     /// [`CAPTURE_TURNS`] enemy turns, read as version two reads it for its
     /// ring posts (`capture_soon` over `hold_threats` with every reach).
@@ -1588,6 +1697,7 @@ impl AdvancedAi {
 
         // Whether blocking matters, and whether we are outclassed.
         let soon = Self::capture_soon(g, cid, at, &threats);
+        let breach_imminent = !soon && self.wall_breach_imminent_v2(g, pid, cid, at, &threats);
         let ring_tiles: Vec<Pos> = g.nbrs(at).into_iter().collect();
         let quiet = !threats.iter().any(|threat| {
             threat.capturer
@@ -1734,6 +1844,155 @@ impl AdvancedAi {
                     blocked += 1;
                     posted.insert(pick);
                     posts.push((pick, post(tile, HoldRole::Ring)));
+                }
+            }
+        } else if breach_imminent {
+            // Outer walls are about to collapse with a melee capturer ready to
+            // walk in: step one healthy, survivable melee blocker onto the best
+            // ring-1 capture approach tile without committing to a full-ring
+            // suicide screen or pulling shooters out of firing range.
+            let melee_capturers: Vec<&Threat> = threats
+                .iter()
+                .filter(|threat| threat.capturer && threat.melee && !threat.sea)
+                .collect();
+            let approach_tiles: Vec<Pos> = ring_tiles
+                .iter()
+                .copied()
+                .filter(|tile| {
+                    g.map
+                        .get(*tile)
+                        .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+                        && !g
+                            .unit_ids_at(*tile)
+                            .iter()
+                            .any(|id| g.units[id].owner != pid)
+                        && melee_capturers.iter().any(|threat| {
+                            g.wdist(*tile, threat.pos) < g.wdist(at, threat.pos)
+                                && (g.wdist(threat.pos, *tile) <= 1 || threat.reach.contains(tile))
+                        })
+                })
+                .collect();
+            threatened = approach_tiles.len();
+            // Keep a healthy melee blocker already holding an approach tile
+            // (preserving its fortification) rather than letting Step 3 pull it
+            // off the breach line.
+            for &tile in &approach_tiles {
+                if let Some(holder) = g.unit_ids_at(tile).iter().copied().find(|id| {
+                    let unit = &g.units[id];
+                    unit.owner == pid && g.rules.units[unit.kind].class == "military"
+                }) {
+                    if !candidates.contains(&holder) || posted.contains(&holder) {
+                        blocked += 1;
+                    } else if ring_rank(g, holder).is_some()
+                        && g.units[&holder].hp >= BREACH_BLOCKER_MIN_HP
+                        && post_death_chance(g, holder, tile, &threats) < limit
+                    {
+                        blocked += 1;
+                        posted.insert(holder);
+                        posts.push((holder, post(tile, HoldRole::Ring)));
+                        break;
+                    }
+                }
+            }
+            if blocked == 0 {
+                let mut best_blocker: Option<(
+                    usize,
+                    i64,
+                    usize,
+                    std::cmp::Reverse<u8>,
+                    i64,
+                    std::cmp::Reverse<i64>,
+                    std::cmp::Reverse<i32>,
+                    std::cmp::Reverse<Pos>,
+                    std::cmp::Reverse<u32>,
+                    u32,
+                    Pos,
+                )> = None;
+                for &tile in &approach_tiles {
+                    let direct_entry_blocked = melee_capturers
+                        .iter()
+                        .filter(|threat| {
+                            g.wdist(at, threat.pos) == 2 && g.wdist(tile, threat.pos) == 1
+                        })
+                        .count();
+                    let blocked_count = melee_capturers
+                        .iter()
+                        .filter(|threat| g.wdist(tile, threat.pos) < g.wdist(at, threat.pos))
+                        .count();
+                    let mut tile_def = g.tile_defense_bonus(tile);
+                    if let Some(facing) = melee_capturers
+                        .iter()
+                        .min_by_key(|threat| (g.wdist(tile, threat.pos), threat.pos))
+                    {
+                        if g.wdist(tile, facing.pos) == 1
+                            && g.map.has_river_edge(tile, facing.pos)
+                        {
+                            tile_def += super::napoleon_maxims::RIVER_CROSSING_DEFENCE;
+                        }
+                    }
+                    let tile_def_tenths = (tile_def * 10.0).round() as i64;
+                    for &uid in &candidates {
+                        if posted.contains(&uid) {
+                            continue;
+                        }
+                        let Some(rank) = ring_rank(g, uid) else {
+                            continue;
+                        };
+                        let unit = &g.units[&uid];
+                        if unit.hp < BREACH_BLOCKER_MIN_HP
+                            || !open_for(g, pid, uid, tile)
+                            || !can_reach(g, uid, tile)
+                        {
+                            continue;
+                        }
+                        let death = post_death_chance(g, uid, tile, &threats);
+                        if death >= limit {
+                            continue;
+                        }
+                        let eff_def = (crate::game::effective_strength(
+                            defence_at_tile(g, unit, tile, false),
+                            unit.hp,
+                        ) * 100.0)
+                            .round() as i64;
+                        let death_bps = (death * 10_000.0).round() as i64;
+                        let key = (
+                            direct_entry_blocked,
+                            tile_def_tenths,
+                            blocked_count,
+                            std::cmp::Reverse(rank),
+                            eff_def,
+                            std::cmp::Reverse(death_bps),
+                            std::cmp::Reverse(g.wdist(unit.pos, tile)),
+                            std::cmp::Reverse(tile),
+                            std::cmp::Reverse(uid),
+                        );
+                        if best_blocker.as_ref().is_none_or(|old| {
+                            key > (old.0, old.1, old.2, old.3, old.4, old.5, old.6, old.7, old.8)
+                        }) {
+                            best_blocker = Some((
+                                key.0, key.1, key.2, key.3, key.4, key.5, key.6, key.7, key.8, uid,
+                                tile,
+                            ));
+                        }
+                    }
+                }
+                if let Some((_, _, _, _, _, _, _, _, _, pick, tile)) = best_blocker {
+                    let arrived = g.units[&pick].pos == tile
+                        || (g
+                            .apply(
+                                pid,
+                                &Action::MoveTo {
+                                    unit: pick,
+                                    to: tile,
+                                },
+                            )
+                            .is_ok()
+                            && g.units.get(&pick).is_some_and(|unit| unit.pos == tile));
+                    if arrived {
+                        blocked += 1;
+                        posted.insert(pick);
+                        posts.push((pick, post(tile, HoldRole::Ring)));
+                    }
                 }
             }
         }
@@ -1888,7 +2147,13 @@ impl AdvancedAi {
                 blocked,
                 threatened;
                 "defend-force-holds-the-city-2: {}; {}{}; ring [{}]; ready [{}]; marching [{}]",
-                if soon { "the city can fall within two enemy turns" } else { "no fall within two enemy turns, so no ring posts" },
+                if soon {
+                    "the city can fall within two enemy turns"
+                } else if breach_imminent && threatened > 0 {
+                    "wall breach imminent, blocking the approach"
+                } else {
+                    "no fall within two enemy turns, so no ring posts"
+                },
                 match (outclassed, full_ring) {
                     (_, true) => "a full ring, so no post is refused for its odds, ",
                     (true, false) => "outclassed, ",
