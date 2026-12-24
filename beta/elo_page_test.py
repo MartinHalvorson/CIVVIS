@@ -877,7 +877,7 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai"],
                          [(4, 1), (5, 2), (6, 3), (7, 4), (8, 5)])
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai-5"],
-                         [(4, 2), (5, 3), (6, 4), (7, 5), (8, 6)])
+                         [(4, 1), (5, 2), (6, 3), (7, 4), (8, 5)])
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "real-strategy"],
                          [(4, 0), (5, 1), (6, 2), (7, 3), (8, 4)])
         for r in board["rows"]:
@@ -892,12 +892,12 @@ class Scoreboard(unittest.TestCase):
         # AI bonuses it gets, its maker and its AI, and CIVVIS's version, the
         # day of the newest game behind its figures.
         self.assertEqual({key: (rows[key]["player"], rows[key]["version"]) for key in (
-            ("agent", "holy", 0), ("agent", "siege", 1), ("agent", "tourist", 0), ("mod", "rhai-5", 2), ("person", "dev", 0),
+            ("agent", "holy", 0), ("agent", "siege", 1), ("agent", "tourist", 0), ("mod", "rhai-5", 1), ("person", "dev", 0),
             ("centaur", "dev-54-holy", 0))}, {
             ("agent", "holy", 0): ("Lv 4 (Prince) CIVVIS HolyRoller", {"elo": "26-12-1"}),
             ("agent", "siege", 1): ("Lv 5 (King) CIVVIS SiegeTheDay", {"elo": "26-12-1"}),
             ("agent", "tourist", 0): ("Lv 4 (Prince) CIVVIS TouristTrap", {}),
-            ("mod", "rhai-5", 2): ("Lv 4 (Prince) RHAI v5.222 Beta", {}),
+            ("mod", "rhai-5", 1): ("Lv 4 (Prince) RHAI v5.222 Beta", {}),
             ("person", "dev", 0): ("Lv 4 (Prince) Human Dev", {}),
             ("centaur", "dev-54-holy", 0): ("Lv 4 (Prince) Centaur dev-54-holyroller", {"elo": "26-12-1"})})
         # A figure where the player's games in the category lead to Prince's, and nowhere else.
@@ -912,7 +912,7 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(rows["level", 4, 0]["elo"]["pangaea2_domination"]["elo"], 1000.0)
         self.assertIsNone(rows["level", 4, 0]["elo"]["continents6_no_diplo_religion"])
         self.assertEqual(sorted(rows["mod", "ai-plus", 4]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
-        self.assertEqual(sorted(rows["mod", "rhai-5", 2]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
+        self.assertEqual(sorted(rows["mod", "rhai-5", 1]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
         # A strategy given AI bonuses is a row of its own, beside itself with none.
         self.assertGreater(rows["agent", "siege", 1]["elo"]["pangaea2_domination"]["elo"],
                            rows["agent", "siege", 0]["elo"]["pangaea2_domination"]["elo"])
@@ -997,7 +997,7 @@ class Scoreboard(unittest.TestCase):
         for turn, speed in ((None, None), (True, None), (-1, None), ("soon", None), (54, "GAMESPEED_SOMETHING")):
             self.assertIsNone(elo_page.online_turn(turn, speed), (turn, speed))
         # The table is the engine's own (`GameSpeed::cost_percent`).
-        setup = (ROOT / "src/setup.rs").read_text(encoding="utf-8")
+        setup = (ROOT / "crates/civvis-rules/src/setup.rs").read_text(encoding="utf-8")
         body = setup[setup.index("pub const fn cost_percent"):]
         body = body[:body.index("}")]
         engine = {f"GAMESPEED_{name.upper()}": int(n) for name, n in re.findall(r"Self::(\w+) => (\d+)", body)}

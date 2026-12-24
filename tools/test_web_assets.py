@@ -5187,7 +5187,7 @@ class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
 
     def engine_scripts(self):
         """Every map script's id, and those the engine draws from the real Earth."""
-        setup = (REPO / "src" / "setup.rs").read_text(encoding="utf-8")
+        setup = (REPO / "crates" / "civvis-rules" / "src" / "setup.rs").read_text(encoding="utf-8")
         setup = setup[setup.index("impl MapScript {"):]
         ids = dict(re.findall(r'Self::(\w+) => "([a-z0-9_]+)",', self.cut(
             "pub const fn id(self) -> &'static str {", "\n    }\n", setup)))

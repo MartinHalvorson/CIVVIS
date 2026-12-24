@@ -14915,7 +14915,7 @@ function strategicUnitGlyphSeat(x, y, r, style = null) {
 // A circle is at its widest across the middle and never binds; a Trade flag is
 // narrowing toward its point there, so a plundered Trader's bar tightens into
 // the shape instead of hanging out over the tile.
-function drawStrategicUnitHealth(x, y, r, hp, now, style = null) {
+function drawStrategicUnitHealth(x, y, r, hp, now, style = null, scale = undefined) {
   if (!Number.isFinite(hp)) return;
   const health = Math.max(0, Math.min(100, Math.round(hp)));
   if (!(r > 0) || health >= 100) return;
@@ -14935,7 +14935,7 @@ function drawStrategicUnitHealth(x, y, r, hp, now, style = null) {
   cx.fillStyle = color;
   cx.beginPath(); cx.roundRect(x - bw / 2, by, bw * frac, bh, bh * .45);
   cx.fill();
-  if (healthFigureLegible(cx, bh * .76)) { // app_setup.js: a smaller figure is a smudge
+  if (healthFigureLegible(cx, bh * .76, scale)) { // app_setup.js: a smaller figure is a smudge
     cx.textAlign = "center"; cx.textBaseline = "middle";
     cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
     cx.lineWidth = Math.max(.65, bh * .14);
@@ -25584,7 +25584,7 @@ function drawPlanetMap() {
     const isCapital = Boolean(city.is_capital);
     const onMark = marked > 0 && planetGpuOverlayOnInk(cell.center.x, cell.center.y, r + 4, marked);
     if (onMark) planetGpuOverlayPause(true);
-    if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital)) {
+    if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital, DPR)) {
       // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
       if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
                                        pcol2(city.owner), isCapital);
@@ -25659,7 +25659,7 @@ function drawPlanetMap() {
     // with all of its stack; so is a stack whose health bars carry figures.
     const seat = walking ?? cell.center;
     const onPage = gpuOverlay && (isNaturalWonder(cell.tile.feature) || (stack.stacked
-      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76)
+      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76, DPR)
       : planetGpuOverlayOnInk(ux, uy, r + outline)));
     const cut = gpuOverlay && !onPage && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
     const doClip = Boolean(commandTokenClip && clipCell?.points) && !cut;
@@ -25672,7 +25672,7 @@ function drawPlanetMap() {
     }
     const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);
     if (unitHasHealth(unit))
-      drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
+      drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style, DPR);
     if (unitAlpha !== 1 || doClip) cx.restore();
     if (cut) planetGpuOverlayCutTo(null);
     if (pauseOverlay) planetGpuOverlayPause(false);
@@ -27131,7 +27131,7 @@ function drawPlanetMini() {
     mx2.globalAlpha = cityState ? MAP_CIV_HIERARCHY.cityStateMarker : 1;
     if (!drawPlanetMiniCityStamp(mx2, x, y, cityRadius, cityBannerColor(city.owner),
                                  cityState ? "#0b0e13" : "#f8edca", cityState,
-                                 Boolean(city.is_capital)))
+                                 Boolean(city.is_capital), true, DPR))
       drawCityIcon(mx2, x, y, cityRadius, cityBannerColor(city.owner),
                    cityState ? "#0b0e13" : "#f8edca", cityState,
                    Boolean(city.is_capital));
@@ -27372,7 +27372,7 @@ function drawMini() {
     // silhouette inside it so the minimap shares the map's settlement grammar.
     if (!drawPlanetMiniCityStamp(mx2, x, y, citySize * (cityState ? .55 : .62),
                                  cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
-                                 cityState, Boolean(c.is_capital), false))
+                                 cityState, Boolean(c.is_capital), false, DPR))
       drawCityIcon(mx2, x, y, citySize * (cityState ? .55 : .62),
                    cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
                    cityState, Boolean(c.is_capital), false);

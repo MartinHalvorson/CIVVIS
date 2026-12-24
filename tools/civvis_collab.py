@@ -932,7 +932,7 @@ def patch_base_ranges(patch: str) -> List[Tuple[int, int]]:
 #: (`settled_rules_pin`). So a hunk that does nothing but re-pin is left out
 #: of the ranges two pull requests are compared on. Anything else in the file,
 #: and any re-pin that also rewrites an older entry, is compared as before.
-RULES_PIN_FILE = "src/rules/tests.rs"
+RULES_PIN_FILE = "crates/civvis-rules/src/rules/tests.rs"
 RULES_PIN_ASSERTED = "Rules::shipped().source_fingerprint(),"
 RULES_PIN_VALUE = re.compile(r'"fnv1a64:[0-9a-f]{16}"')
 

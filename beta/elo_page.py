@@ -411,32 +411,15 @@ MODS_LISTED = ("rhai", "rhai-5", "real-strategy")
 #: - AI+ (`ai-plus`, +0 steps -> 0–4): no AI-only yield/unit/combat bonuses
 #:   (shared diplomacy/warmonger threshold tweaks in `diplomacy.xml` apply to all
 #:   players, plus AI behavior trees in `core.xml`).
-#: - RHAI v3.2.8 (`rhai`, +1 step -> 1–5): AI-only SQL cheats active from Prince
-#:   (`LAI_Main2/3/4.sql`, `Strategics.sql`, `Various_Bugfix.sql`,
-#:   `Internal_Strat.sql`, `Rise_and_Fall.sql`): +1 Luxury Amenity, free per-city
-#:   strategics (+1/+2 scaling with tech + Future Tech Alum/Uran), -1/-2/-4 unit
-#:   maintenance, 35% gold & resource upgrade discounts, -20% strategic unit
-#:   cost, free Rationalism at Ideology, +30–40% Aqueduct/Spaceport/Canal
-#:   production, +10 captured Loyalty, +1 Builder movement, AI-only policy/belief
-#:   yield boosts, free Spaceport AA Guns & late-tech capital AA/SAM; plus King–
-#:   Deity Classical strategics, Immortal 2nd Luxury Amenity, tech Builders and
-#:   Spaceport Supply Convoys, and Deity building/project AA/SAM spawns.
-#: - RHAI v5.222 Beta (`rhai-5`, +2 steps -> 2–6): RHAI SQL base plus default-on
-#:   single-player Lua & SQL cheats (`RH_Parameter_Setup.sql`: `MP_COMPAT=0`,
-#:   `LATE_STRATEGICS=1`, `SIEGE_MOVE_SHOOT=1`): `RH_m023.lua` unit gold
-#:   discounts (50%/65% Settlers, 65–80% Builders, 30%/50% off all bought units
-#:   Medieval+/Modern+, 94–97% off AA/SAM, 90–95% off Nuclear Subs, anytime Faith
-#:   Settlers/Builders, 70% hidden gold vault, instant remote improvements and
-#:   buildings), 45% gold / 35% resource upgrade discounts (+50%/+50% with
-#:   military cards, up to 95%/85% off), ~25–40% Corps/Army discounts, Siege
-#:   Move-and-Shoot, +1–3 spy levels, +2 spy escape & +1 permanent Diplomatic
-#:   Visibility (+3 CS), auto-theming, 0%-interest Encampment/Barracks/Armory
-#:   credit-buying, Monumentality free Settler; plus King–Deity +8–42% Tourism,
-#:   Emperor early free Builders, and Immortal/Deity Gov Plaza/DQ free Settlers &
-#:   IZ/CH/Harbor free Builders (draining only unvaulted gold).
+#: - RHAI v3.2.8 and v5.222 Beta (`rhai`, `rhai-5`, +1 step each -> 1–5): both
+#:   hand their AI players bonuses from Prince up, on top of the difficulty's.
+#:   Counted in Gold a turn against what one difficulty step is worth to the same
+#:   rivals in our real games, v3 comes to about half a step to one, v5 to about
+#:   two thirds of one to one and a quarter (`docs/CHEAT_SCALE.md`, "How a mod's
+#:   steps are counted"). Until 2026-12-24 v5 stood at +2, by judgement.
 MOD_CHEAT_LEVELS: dict[str, dict[int, int]] = {
     "rhai": {4: 1, 5: 2, 6: 3, 7: 4, 8: 5},
-    "rhai-5": {4: 2, 5: 3, 6: 4, 7: 5, 8: 6},
+    "rhai-5": {4: 1, 5: 2, 6: 3, 7: 4, 8: 5},
 }
 #: Short Firaxis difficulty handicap summary per rung (Lv 4–8), used in mod
 #: cheat-star hover explanations (`docs/CHEAT_SCALE.md`).
@@ -465,18 +448,18 @@ MOD_CHEAT_NOTES: dict[str, dict[int, str]] = {
         8: f"{_FIRAXIS_RUNG_HINTS[8]}. AI+ adds no extra AI-only bonuses; shared diplomacy/warmonger threshold tweaks apply to all players.",
     },
     "rhai": {
-        4: "Prince (0) + 1 mod step. RHAI v3.2.8 AI-only rules changes: +1 extra Amenity per Luxury, free per-city strategics (+1/t all, +2 Niter, scaling with tech + 12 Alum/4 Uran at Future Tech), -1/-2/-4 unit maintenance, 35% gold & resource upgrade discounts, -20% strategic unit cost, free permanent Rationalism at Ideology, +30% Aqueduct/Spaceport & +40% Canal production, +10 captured-city Loyalty, +1 Builder movement, AI-only policy/belief city yield boosts (+2–8/city), Gandhi AI Production boost, 2 free AA Guns per Spaceport, and free capital AA Gun/SAM at late techs (plus shared diplomacy/fuel tweaks).",
-        5: f"{_FIRAXIS_RUNG_HINTS[5]} + 1 mod step. RHAI v3.2.8 base AI cheats (+1 Luxury Amenity, free strategics, 35% upgrade & -1/-2/-4 maintenance discounts, free Rationalism, policy/belief yields, Spaceport AA Guns) plus Classical +2 Oil/city (+10 cap) and +1 extra AA Gun per Spaceport.",
-        6: f"{_FIRAXIS_RUNG_HINTS[6]} + 1 mod step. RHAI v3.2.8 base AI cheats plus Classical +1–2/city all strategics (+20 cap) and +4 extra AA Guns per Spaceport.",
-        7: f"{_FIRAXIS_RUNG_HINTS[7]} + 1 mod step. RHAI v3.2.8 base AI cheats plus 2nd extra Luxury Amenity at Economics, Classical +3–7/city all strategics (+70 cap), 2 free tech Builders (Mil Eng & Industrialization), and +1 free Supply Convoy per Spaceport.",
+        4: "Prince (0) + 1 mod step. RHAI v3.2.8 AI-only rules changes: units cost 1 less Gold a turn to keep (2 less from Feudalism, 4 from Cold War), 35% off upgrades in Gold and resources, -20% strategic unit cost, each Luxury serves 1 more city, +1 a turn from each strategic source (+2 Niter; more with later techs), free permanent Rationalism at Ideology, +30% Aqueduct/Spaceport & +40% Canal production, +10 captured-city Loyalty, +1 Builder movement, small policy and belief yields, 2 free AA Guns per Spaceport, and free capital AA Gun/SAM at late techs (plus shared diplomacy/fuel tweaks).",
+        5: f"{_FIRAXIS_RUNG_HINTS[5]} + 1 mod step. RHAI v3.2.8 base AI cheats (cheaper upkeep and upgrades, Luxuries that serve 1 more city, extra strategics, free Rationalism, policy/belief yields, Spaceport AA Guns) plus +2 Oil a source from the Classical era (+10 cap) and +1 extra AA Gun per Spaceport.",
+        6: f"{_FIRAXIS_RUNG_HINTS[6]} + 1 mod step. RHAI v3.2.8 base AI cheats plus +1–2 a strategic source from the Classical era (+20 cap) and +4 extra AA Guns per Spaceport.",
+        7: f"{_FIRAXIS_RUNG_HINTS[7]} + 1 mod step. RHAI v3.2.8 base AI cheats plus Luxuries that serve a 2nd extra city at Economics, +3–7 a strategic source from the Classical era (+70 cap), 2 free tech Builders (Mil Eng & Industrialization), and +1 free Supply Convoy per Spaceport.",
         8: f"{_FIRAXIS_RUNG_HINTS[8]} + 1 mod step. RHAI v3.2.8 Immortal cheats plus extra Apprenticeship free Builder, +7 extra AA Guns & +2 Supply Convoys per Spaceport, and free AA Gun/SAM on late buildings/projects.",
     },
     "rhai-5": {
-        4: "Prince (0) + 2 mod steps. RHAI v5.222 Beta AI-only rules changes: Lua unit gold discounts (50%/65% Settlers, 65–80% Builders, 30% off Medieval–Industrial & 50% off Modern+ bought units, 94–97% off AA/SAM, 90–95% off Nuclear Subs, anytime Faith Settlers/Builders, 70% hidden gold vault, instant remote improvements/buildings), 45% gold / 35% resource upgrade discounts (+50%/+50% with military cards, up to 95%/85% off), -1/-2/-4 unit maintenance, -20% strategic unit cost, ~25–40% Corps/Army discounts, +30–100% Aqueduct/Spaceport/Canal/Nuclear production, +1 Luxury Amenity, free per-city strategics, Siege Move-and-Shoot, +1–3 spy levels, +2 spy escape & +1 permanent Diplomatic Visibility (+3 CS), free permanent Rationalism, auto-themed museums/wonders, +10 captured Loyalty, +1 Builder move, 0%-interest Encampment/Barracks/Armory credit-buying, and free Monumentality Settler.",
-        5: f"{_FIRAXIS_RUNG_HINTS[5]} + 2 mod steps. RHAI v5.222 Beta base AI cheats (Lua unit/Settler/Builder discounts, up to 95% upgrade & -1/-2/-4 maintenance discounts, Siege Move-and-Shoot, +1 Luxury Amenity, free strategics, spy boosts/+3 CS visibility, free Rationalism, Corps/Army discounts) plus +8% Tourism and Classical +2 Oil/city (+10 cap).",
-        6: f"{_FIRAXIS_RUNG_HINTS[6]} + 2 mod steps. RHAI v5.222 Beta base AI cheats plus +16% Tourism, Classical +1–2/city all strategics (+20 cap), early building-triggered Builders, 2 free tech Builders, and +2 Military Engineer charges.",
-        7: f"{_FIRAXIS_RUNG_HINTS[7]} + 2 mod steps. RHAI v5.222 Beta base AI cheats plus free Settlers on Gov Plaza / Diplomatic Quarter buildings and free Builders on IZ / Commercial Hub / Harbor buildings (draining only unvaulted gold), 2nd extra Luxury Amenity at Economics, +34% Tourism, Classical +3–7/city all strategics (+70 cap), and +1 Supply Convoy per Spaceport.",
-        8: f"{_FIRAXIS_RUNG_HINTS[8]} + 2 mod steps. RHAI v5.222 Beta Immortal cheats plus +42% Tourism, extra Apprenticeship free Builder, and +2 Supply Convoys per Spaceport.",
+        4: "Prince (0) + 1 mod step. RHAI v5.222 Beta AI-only rules changes: units cost 1 less Gold a turn to keep (2 less from Feudalism, 4 from Cold War), cheaper bought units (30% off from Medieval, 50% from Modern, 35–50% off Settlers, 20–35% off Builders, 75% off to replace a lost unit), 45% off upgrades in Gold and 35% in resources (up to 95%/85% with military cards), -20% strategic unit cost, ~25–40% Corps/Army discounts, +30–100% Aqueduct/Spaceport/Canal/Nuclear production, each Luxury serves 1 more city, +1 a turn from each strategic source (+2 Niter; more with later techs), Siege Move-and-Shoot, +1–3 spy levels & +2 spy escape, free permanent Rationalism, auto-themed museums/wonders, +10 captured Loyalty, +1 Builder move, Encampment buildings on credit, and a free Monumentality Settler.",
+        5: f"{_FIRAXIS_RUNG_HINTS[5]} + 1 mod step. RHAI v5.222 Beta base AI cheats (cheaper units, upgrades and upkeep, Siege Move-and-Shoot, Luxuries that serve 1 more city, extra strategics, spy boosts, free Rationalism, Corps/Army discounts) plus +8% Tourism and +2 Oil a source from the Classical era (+10 cap).",
+        6: f"{_FIRAXIS_RUNG_HINTS[6]} + 1 mod step. RHAI v5.222 Beta base AI cheats plus +16% Tourism, +1–2 a strategic source from the Classical era (+20 cap), early building-triggered Builders, 2 free tech Builders, and +2 Military Engineer charges.",
+        7: f"{_FIRAXIS_RUNG_HINTS[7]} + 1 mod step. RHAI v5.222 Beta base AI cheats plus Settlers from Gov Plaza / Diplomatic Quarter buildings and Builders from IZ / Commercial Hub / Harbor buildings (paid for out of the unvaulted Gold), Luxuries that serve a 2nd extra city at Economics, +34% Tourism, +3–7 a strategic source from the Classical era (+70 cap), and +1 Supply Convoy per Spaceport.",
+        8: f"{_FIRAXIS_RUNG_HINTS[8]} + 1 mod step. RHAI v5.222 Beta Immortal cheats plus +42% Tourism, extra Apprenticeship free Builder, and +2 Supply Convoys per Spaceport.",
     },
 }
 
