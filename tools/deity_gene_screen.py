@@ -236,7 +236,7 @@ PROFILES: dict[str, Profile] = {
             "--rival-chairs", "5",
             "--rival-host-tactics",
             "--rival-mod", "rhai-5-live",
-            "--rival-war-pace", "800",
+            "--rival-war-pace", "525",
             "--turns", "120",
             "--trace",
         ),
@@ -249,7 +249,7 @@ PROFILES: dict[str, Profile] = {
         ),
         default_turns=120,
         reference_note=(
-            "War rate refitted 2026-12-24 to 36 live games against RHAI v5.222 "
+            "War and friendship rates refitted 2026-12-24 to 36 live games against RHAI v5.222 "
             "(docs/CHEAT_SCALE.md)."
         ),
         live_reference=RHAI_LIVE_MARKS,

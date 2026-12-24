@@ -120,15 +120,16 @@
 //! worse: on the same 47 maps the build of the day before had 64% at war by
 //! then, and this one 72% without the chairs' Scouts
 //! (`AdvancedAi::set_rival_scouts`). So a [`Pace::live_army`] chair rolls
-//! without the lift, and PCT 800 is its live rate.
+//! without the lift, at the rate `docs/CHEAT_SCALE.md` gives.
 //!
-//! **And it befriends our seat about a third as often (2026-12-24).**
+//! **And it befriends our seat under a third as often (2026-12-24).**
 //! [`WARM_HAZARD`] was counted on Firaxis' own AI. In the same 36 RHAI games
 //! the same count gives 0 first friendships in 349 rival-turns through turn 30
 //! and 23 in 5,256 after ([`RHAI_WARM_HAZARD`]). At the Firaxis rate the chairs
 //! were our friends in 16% of their turns at peace in turns 31-60 and 27% in
 //! 61-90, against 3% and 9% live. Of 33 friendships that ended live, 26 were
-//! struck again within two turns, so [`RENEWAL`] stands.
+//! struck again within two turns, so [`RENEWAL`] stands. A friend declares no
+//! war, so fewer friends open more: PCT went from 800 to 525 with this.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -141,7 +142,7 @@ use super::rival_moods::{self, Moods};
 
 /// The fitted logit's terms. See the module documentation.
 const BIAS: f64 = -4.96;
-const NEAR_CITY_TILES: i32 = 7;
+pub const NEAR_CITY_TILES: i32 = 7;
 const NEAR_CITY: f64 = 1.53;
 const MID_CITY_TILES: i32 = 10;
 const MID_CITY: f64 = 0.24;
