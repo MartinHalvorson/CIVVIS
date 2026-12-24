@@ -2884,6 +2884,9 @@ pub struct GoodyRewardSpec {
     pub min_turn: u32,
     #[serde(default)]
     pub requires_city: bool,
+    /// Shipped `RequiresUnit`: only for a village a unit walked into.
+    #[serde(default)]
+    pub requires_unit: bool,
     #[serde(default)]
     pub reward: BTreeMap<String, f64>,
 }

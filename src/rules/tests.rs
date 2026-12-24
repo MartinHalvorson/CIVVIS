@@ -487,9 +487,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // names its +2 Aluminum a mine.
     // 2026-12-24: India's note says its cities have every religion's follower
     // belief; the rule is in `game/follower_beliefs.rs`.
+    // 2026-12-24: six village rewards say they need a unit there (the shipped
+    // `RequiresUnit`), for villages that borders take.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:934a580cd16ed15a"
+        "fnv1a64:c50d4abcac234dd2"
     );
 }
 
