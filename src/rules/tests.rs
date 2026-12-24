@@ -465,9 +465,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: fourteen unique units carry the part of their ability that is
+    // only a number (experience, Flanking, a free promotion, pay for a kill).
+    // Their Combat Strength is in `game/unit_abilities.rs`, which this does not
+    // hash.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:53aedcfaae4981fa"
+        "fnv1a64:96ba902b58cf60d5"
     );
 }
 

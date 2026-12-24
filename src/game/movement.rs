@@ -42,6 +42,8 @@ const MOV_U_EMBARKS: u8 = 128;
 const MOV_U16_GDR: u16 = 1 << 8;
 const MOV_U16_CLEAR_START: u16 = 1 << 9;
 const MOV_U16_CLEAR_CHARIOT: u16 = 1 << 10;
+/// The unit type itself may move after attacking.
+const MOV_U16_MOVES_AFTER_ATTACK: u16 = 1 << 11;
 
 #[inline]
 fn civ_prefix8(bytes: &[u8]) -> u64 {
@@ -354,6 +356,14 @@ impl MovementTables {
             }
             if name == names.war_cart || name == names.maryannu_chariot_archer {
                 flags |= MOV_U16_CLEAR_CHARIOT;
+            }
+            if spec
+                .effects
+                .get_name(names.move_after_attack)
+                .unwrap_or(0.0)
+                > 0.0
+            {
+                flags |= MOV_U16_MOVES_AFTER_ATTACK;
             }
             unit_class_flags[id] = flags;
             let cid = if let Some(pos) = class_names.iter().position(|&c| c == spec.class.as_str())
@@ -2879,6 +2889,14 @@ impl Game {
         true
     }
 
+    /// `ADJUST_UNIT_ATTACK_AND_MOVE`: of the unit's own kind (Cossack, Voi
+    /// Chien) or of a promotion.
+    pub(super) fn moves_after_attacking(&self, u: &Unit) -> bool {
+        let tables = movement_tables(&self.rules);
+        (tables.unit_flags_u16(u.kind) & MOV_U16_MOVES_AFTER_ATTACK) != 0
+            || MovementTables::promo_sum(&tables.promo_move_after_attack, &u.promotions) > 0.0
+    }
+
     pub(super) fn can_move_step(&self, uid: u32, pos: Pos, stopping: bool) -> bool {
         self.can_move_step_with_cost(uid, pos, stopping, false)
             .is_some()
@@ -2905,7 +2923,10 @@ impl Game {
         {
             return None;
         }
-        if u.promotions.is_empty() && u.attacks_left < 1 {
+        if u.promotions.is_empty()
+            && u.attacks_left < 1
+            && (tables.unit_flags_u16(u.kind) & MOV_U16_MOVES_AFTER_ATTACK) == 0
+        {
             return None;
         }
         if u.linked_to.is_some() && !self.is_linked_leader(uid) {
@@ -2919,7 +2940,7 @@ impl Game {
         }
         if !u.promotions.is_empty()
             && u.attacks_left < self.unit_max_attacks(uid)
-            && MovementTables::promo_sum(&tables.promo_move_after_attack, &u.promotions) == 0.0
+            && !self.moves_after_attacking(u)
         {
             return None;
         }
