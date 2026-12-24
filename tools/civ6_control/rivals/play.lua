@@ -1,7 +1,7 @@
 -- A strict stand-in for Civilization VI, for `play.py`. Two rivals and a human player
 -- on the rules of a real ruleset. What the scripts ask must make sense there and what
 -- they order must be allowed, or it is a problem. The pace is invented: an order is
--- done on the next turn. Wars, sieges, launches, religions and debts come and go by seed.
+-- done on the next turn, or in every other game after what it costs. Wars, sieges, launches, religions and debts come and go by seed.
 local tables, options = ...
 local problems, counts, turn = {}, {}, 0
 local said = {}
@@ -45,6 +45,10 @@ end
 local function byHash(kind, hash, call)
     local row = type(hash) == "number" and tables[kind].hashes[hash]
     return row or error(call .. " wants a hash of " .. kind .. ", not " .. tostring(hash), 0)
+end
+-- What a city can build, by its hash.
+local function item(hash)
+    return tables.Buildings.hashes[hash] or tables.Districts.hashes[hash] or tables.Projects.hashes[hash] or tables.Units.hashes[hash]
 end
 -- Many rows for one name: {A = {B, C}}.
 local function grouped(kind, from, to)
@@ -326,12 +330,26 @@ local function newCity(me)
         end})
     function city.torn() return favored.YIELD_GOLD and favored.YIELD_PRODUCTION end
 
+    -- What the scripts gave the city and it has not finished; what they took away again since.
+    city.given, city.dropped, city.done = 0, {}, {}
+    -- A turn's work: true when that finishes it. The pace is three times Civ VI's, for these
+    -- games are short, and what is put aside keeps its progress.
+    function city:works()
+        if options.seed % 2 == 0 then
+            self.left = self.left - 1
+            return self.left < 0
+        end
+        self.done[self.making] = (self.done[self.making] or 0) + 3 * (8 + 2 * self.people)
+        if self.done[self.making] < (item(self.making).Cost or 50) then return false end
+        self.done[self.making] = nil
+        return true
+    end
     local queue = {GetSize = function() return city.making ~= 0 and 1 or 0 end, HasBeenPlaced = constant(false),
         GetCurrentProductionTypeHash = function() return city.making end}
     city.GetBuildQueue = constant(queue)
     for what, kind in pairs({Unit = "Units", Building = "Buildings", District = "Districts", Project = "Projects"}) do
         queue["Get" .. what .. "Cost"] = function(_, index) return byIndex(kind, index, "a cost").Cost end
-        queue["Get" .. what .. "Progress"] = function(_, index) byIndex(kind, index, "progress") return 0 end
+        queue["Get" .. what .. "Progress"] = function(_, index) return city.done[byIndex(kind, index, "progress").Hash] or 0 end
     end
     local function open(row) return me.reached(row) and (not row.TraitType or me.traits[row.TraitType] == true) end
     -- A civilization with a version of its own never sees the common one.
@@ -370,7 +388,7 @@ local function newCity(me)
     end
     function city:finish()
         local hash = self.making
-        self.making = 0
+        self.making, self.given, self.dropped = 0, 0, {}
         local building, district = tables.Buildings.hashes[hash], tables.Districts.hashes[hash]
         local project, unit = tables.Projects.hashes[hash], tables.Units.hashes[hash]
         if building then self.buildings[building.BuildingType] = true
@@ -503,6 +521,14 @@ local game = setmetatable({
             assert(kind == operation.BUILD and row and order.mode == "replace" and order.place == 0, "a malformed order")
             assert(city.asked ~= turn, "two orders for one city in a turn")
             assert(not order.district or order.x and order.y, "a district without a tile")
+            if city.making == city.given and city.given ~= 0 then
+                -- Two rules that disagree send a city back and forth.
+                local name = row.BuildingType or row.DistrictType or row.ProjectType or row.UnitType
+                if row.Hash == city.making then problem("an order for what the city builds already: " .. name) end
+                if city.dropped[row.Hash] then problem("a city goes back to what it was just taken off: " .. name) end
+                city.dropped[city.making] = true
+            else city.dropped = {} end
+            city.given = row.Hash
             assert(city:GetBuildQueue():CanProduce(unit and {UnitType = row.Hash, MilitaryFormationType = FORMATION}
                 or row.Hash), "an order the city cannot start")
             city.making, city.asked, city.left = row.Hash, turn, 0
@@ -584,8 +610,7 @@ for current = 1, options.turns do
         elseif me.finished == turn then me:refill() end
         for _, city in ipairs({unpack(me.cities)}) do
             if turn % 3 == 0 then city.people = math.min(12, city.people + 1) end
-            if city.making ~= 0 and city.left == 0 then city:finish()
-            else city.left = math.max(0, city.left - 1) end
+            if city.making ~= 0 and city:works() then city:finish() end
         end
         if turn % 12 == 0 and #me.cities < 6 then newCity(me) end
         if turn == 20 and i == 1 and options.seed % 2 == 0 then me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index end
