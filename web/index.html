@@ -5483,8 +5483,8 @@
      not out of the paths. A world with no turn cap draws no bar, and the
      empty column gives its width to the paths. */
   #victoryhud > .victory-region {
-    overflow: visible; display: grid; grid-template-columns: auto minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr);
+    display: grid; grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr); overflow: visible;
     container: victory-region / inline-size;
   }
   #victoryhud > .victory-region > .hud-region-bar { grid-area: 1 / 1 / 2 / -1; }
