@@ -4411,8 +4411,6 @@ pub struct AdvancedAi {
     /// Choose a race while the opening can still earn a Prophet or Congress
     /// points. See `advanced/adaptive_early_victory.rs`. Off by default.
     adaptive_early_victory: bool,
-    /// This turn's reading of `advanced/duel_guards_its_faith.rs`.
-    duel_guards_its_faith: bool,
     /// Opt-in gene `army-edge-raids-the-neighbour`: at 1.5 times a
     /// neighbour's steady power the bounded raid opens on any lane, with no
     /// capture forecast, no score veto and a smaller prize. See
@@ -4814,6 +4812,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// This turn's reading of `advanced/duel_guards_its_faith.rs`.
+    duel_guards_its_faith: bool,
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
     /// vetoes rival match points, and splits remaining Favor evenly across
