@@ -952,6 +952,13 @@ impl AdvancedAi {
                 || (domination_target && self.relief_outruns_income(g, pid, military)))
             && (g.players[pid].gold_per_turn < -0.5 || retained_domination_relief)
             || upgrade_funding_relief;
+        // A walled city can need the first stronger ranged unit before
+        // the empire runs a deficit. Keep the existing emergencies first.
+        // Bastions may still be waiting for its slot later in this pass.
+        let fund_strike = !maintenance_emergency
+            && self.city_strike_needs_income(g, pid)
+            && (!self.walls_for_the_war_front || Self::bastions_window(g, pid).is_none());
+        let maintenance_emergency = maintenance_emergency || fund_strike;
         if maintenance_emergency {
             desired.retain(|card| !matches!(*card, "conscription" | "levee_en_masse"));
             desired.splice(0..0, ["levee_en_masse", "conscription"]);
@@ -1698,6 +1705,11 @@ impl AdvancedAi {
                     let drain_borrows_a_wildcard =
                         drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
                             && g.rules.policies[current].slot != "military";
+                    if fund_strike && matches!(card, "conscription" | "levee_en_masse") {
+                        return !culture_defense_cards.contains(&current.as_str())
+                            && builder_window_card != Some(current.as_str())
+                            && Self::may_fund_city_strike_with(g, pid, current.as_str());
+                    }
                     if (upgrade_funding_relief
                         || (self.policy_deck_hysteresis_2 && maintenance_emergency))
                         && matches!(card, "conscription" | "levee_en_masse")
