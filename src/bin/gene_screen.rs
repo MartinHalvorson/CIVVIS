@@ -77,6 +77,7 @@
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
 //!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
+//!               [--rival-apostle-attacks HEALTHY:HURT]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
@@ -1102,6 +1103,13 @@ const OLDGUARD_KIND: &str = "oldguard";
 /// and keep the anchor's pace.
 fn oldguard_settles_like_deity(kind: &str, difficulty: &str) -> bool {
     kind == OLDGUARD_KIND && difficulty == "deity"
+}
+
+/// The two percentages of `--rival-apostle-attacks HEALTHY:HURT`.
+fn attack_shares(spec: &str) -> Option<(u8, u8)> {
+    let (healthy, hurt) = spec.split_once(':')?;
+    let read = |share: &str| share.trim().parse().ok().filter(|share: &u8| *share <= 100);
+    Some((read(healthy)?, read(hurt)?))
 }
 
 /// ⭐ A CALIBRATED CHAIR LEAVES THE STATUE OF LIBERTY TO OTHERS
@@ -2839,6 +2847,11 @@ struct Header {
     /// (`Game::contests_the_leader`). False, and absent, in every earlier file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rival_contests_diplomacy: bool,
+    /// ⭐ `--rival-apostle-attacks` (2026-12-24): the chances, in percent, a rival
+    /// chair takes to attack a healthy and a hurt religious unit of our seat
+    /// (`Game::rival_apostle_passes`). Absent, as in every earlier file, is all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rival_apostle_attacks: Option<(u8, u8)>,
     /// ⭐ `--rival-no-era-boosts` (2026-12-22): the rival chairs enter a new
     /// era without the free Eurekas and Inspirations of
     /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
@@ -3306,6 +3319,8 @@ struct Profile {
     rival_statue: Option<rival_statue::RivalStatue>,
     /// ⭐ `--rival-contests-diplomacy`: see the header field.
     rival_contests_diplomacy: bool,
+    /// ⭐ `--rival-apostle-attacks`: see the header field.
+    rival_apostle_attacks: Option<(u8, u8)>,
     /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
     /// ([`without_era_boosts`]).
     rival_no_era_boosts: bool,
@@ -3696,6 +3711,7 @@ fn play_game_with_target(
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
         ai_contests_diplomacy: profile.rival_contests_diplomacy,
+        ai_theological_attack_pct: profile.rival_apostle_attacks,
         ..GameOptions::new(
             profile.players,
             profile.width,
@@ -7160,6 +7176,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_lanes != found.rival_lanes
                                 || first.rival_statue != found.rival_statue
                                 || first.rival_contests_diplomacy != found.rival_contests_diplomacy
+                                || first.rival_apostle_attacks != found.rival_apostle_attacks
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
@@ -7268,6 +7285,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.rival_lanes.is_empty()
         && header.rival_statue.is_empty()
         && !header.rival_contests_diplomacy
+        && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -8270,6 +8288,12 @@ fn calibration_read(header: &Header) -> String {
     }
     if header.rival_contests_diplomacy {
         line.push_str(", the chairs contest the leader of the Diplomatic race");
+    }
+    if let Some((healthy, hurt)) = header.rival_apostle_attacks {
+        line.push_str(&format!(
+            ", the chairs take {healthy}% of their chances at a healthy religious unit of ours \
+             and {hurt}% at a hurt one"
+        ));
     }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
@@ -9502,6 +9526,22 @@ fn main() {
         );
         std::process::exit(2);
     }
+    // ⭐ `--rival-apostle-attacks HEALTHY:HURT`: see `Game::rival_apostle_passes`.
+    let rival_apostle_attacks = text(&args, "--rival-apostle-attacks").map(|spec| {
+        attack_shares(&spec).unwrap_or_else(|| {
+            eprintln!(
+                "--rival-apostle-attacks takes two percentages, HEALTHY:HURT, such as 50:100; \
+                 {spec:?} is not"
+            );
+            std::process::exit(2);
+        })
+    });
+    if rival_apostle_attacks.is_some() && handicap_arg.as_deref() != Some(HANDICAP_RIVALS) {
+        eprintln!(
+            "--rival-apostle-attacks acts on the handicapped chairs, so it needs --handicap rivals"
+        );
+        std::process::exit(2);
+    }
     // ⭐ `--rival-no-era-boosts`: see `without_era_boosts`.
     let rival_no_era_boosts = present(&args, "--rival-no-era-boosts");
     if rival_no_era_boosts && (!rivals || handicap_arg.as_deref() != Some(HANDICAP_RIVALS)) {
@@ -10003,6 +10043,7 @@ fn main() {
             .map(rival_statue::RivalStatue::id)
             .unwrap_or_default(),
         rival_contests_diplomacy,
+        rival_apostle_attacks,
         rival_no_era_boosts,
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
@@ -10088,6 +10129,7 @@ fn main() {
         rival_lanes,
         rival_statue,
         rival_contests_diplomacy,
+        rival_apostle_attacks,
         rival_no_era_boosts,
         chair_tactics_census,
         seat_civ,
@@ -10241,6 +10283,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attack_shares_are_two_percentages() {
+        assert_eq!(attack_shares("50:100"), Some((50, 100)));
+        for bad in ["50", "50:101", "50:-1", "x:50", ""] {
+            assert_eq!(attack_shares(bad), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn an_unknown_flag_is_refused_and_every_read_flag_is_known() {
@@ -10425,6 +10475,7 @@ mod tests {
             rival_lanes: String::new(),
             rival_statue: String::new(),
             rival_contests_diplomacy: false,
+            rival_apostle_attacks: None,
             rival_no_era_boosts: false,
             seat_civ: String::new(),
             design: "independent".into(),

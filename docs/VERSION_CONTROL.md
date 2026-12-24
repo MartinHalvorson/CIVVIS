@@ -78,6 +78,14 @@ starting work has the same guarantee synchronously: `start` fetches, updates
 the management worktree, and creates the new task worktree from that exact
 `origin/main` SHA.
 
+A dirty `main` checkout does not stop `start`. The new worktree is made from
+the fetched `origin/main`, never from that checkout, so `start` says which
+checkout holds the uncommitted files and how many, leaves them alone, and goes
+on. It repairs no background service that time, because services run out of the
+`main` checkout and it is stale. Any other failure to update `main` still stops
+it. A service switched off with `launchctl disable` is never rewritten or
+reloaded, by `start`, `bootstrap` or the timer.
+
 The guard rejects all pushes or deletions of `main`, new development branches
 that do not use the fleet naming convention, and non-fast-forward updates to a
 task branch. It permits tags and non-`main` branch deletion so completed and

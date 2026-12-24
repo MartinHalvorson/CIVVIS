@@ -1,0 +1,529 @@
+-- A strict stand-in for Civilization VI, for `play.py`. Two rivals and a human player
+-- on the rules of a real ruleset. What the scripts ask must make sense there and what
+-- they order must be allowed, or it is a problem. The pace is invented: an order is
+-- done on the next turn. Wars, sieges, launches, religions and debts come and go by seed.
+local tables, options = ...
+local problems, counts, turn = {}, {}, 0
+local said = {}
+local function problem(text)
+    text = tostring(text):match("^[^\n]*")
+    if not said[text] then
+        said[text] = true
+        problems[#problems+1] = turn .. " " .. text
+    end
+end
+local function count(what) counts[what] = (counts[what] or 0) + 1 end
+local function constant(value) return function() return value end end
+
+-- The rules, as `GameInfo` shows them: by index, by name, by hash, or in order.
+for _, info in pairs(tables) do
+    local rows, names, hashes = info.rows, info.names, info.hashes
+    setmetatable(info, {
+        __call = function()
+            local i = -1
+            return function() i = i + 1 return rows[i] end
+        end,
+        __index = function(_, key)
+            if type(key) == "number" then return rows[key] or hashes[key] end
+            return names[key]
+        end,
+    })
+end
+local function byIndex(kind, index, call)
+    local row = type(index) == "number" and tables[kind].rows[index]
+    return row or error(call .. " asks about no such row of " .. kind .. ": " .. tostring(index), 0)
+end
+local function byHash(kind, hash, call)
+    local row = type(hash) == "number" and tables[kind].hashes[hash]
+    return row or error(call .. " wants a hash of " .. kind .. ", not " .. tostring(hash), 0)
+end
+-- Many rows for one name: {A = {B, C}}.
+local function grouped(kind, from, to)
+    local result = {}
+    if tables[kind] then
+        for row in tables[kind]() do
+            result[row[from]] = result[row[from]] or {}
+            table.insert(result[row[from]], row[to])
+        end
+    end
+    return result
+end
+local techNeeds = grouped("TechnologyPrereqs", "Technology", "PrereqTech")
+local civicNeeds = grouped("CivicPrereqs", "Civic", "PrereqCivic")
+local buildingNeeds = grouped("BuildingPrereqs", "Building", "PrereqBuilding")
+local projectNeeds = grouped("ProjectPrereqs", "ProjectType", "PrereqProjectType")
+local rulesOut = grouped("MutuallyExclusiveBuildings", "Building", "MutuallyExclusiveBuilding")
+local obsoleteBy = grouped("ObsoletePolicies", "PolicyType", "ObsoletePolicy")
+local uniques, replaces = {}, {}
+for kind, prefix in pairs({BuildingReplaces = "Building", DistrictReplaces = "District"}) do
+    for row in tables[kind]() do
+        local own, common = row["CivUnique" .. prefix .. "Type"], row["Replaces" .. prefix .. "Type"]
+        replaces[own], uniques[common] = common, uniques[common] or {}
+        table.insert(uniques[common], own)
+    end
+end
+
+-- The situation. It changes every seven turns.
+local state = options.seed * 7919 + 17
+local function chance(n)
+    state = (state * 1103515245 + 12345) % 2147483648
+    return math.floor(state / 65536) % n
+end
+local now
+local function change()
+    now = {siege = chance(5) == 0, pillaged = chance(4) == 0, launched = chance(4) == 0, poor = chance(3) == 0,
+        faith = chance(3) == 0 and tables.Religions.names.RELIGION_ISLAM.Index or -1, strength = 50 + chance(900),
+        points = chance(20), damage = chance(6) == 0 and 30 or 0, suzerain = chance(3) - 1, near = chance(3) == 0,
+        war = {}}
+    if chance(3) == 0 then now.war[0] = true end
+end
+change()
+
+local function group(list)
+    return {Members = function() return ipairs(list) end, GetCount = function() return #list end,
+        FindID = function(_, id)
+            for _, member in ipairs(list) do if member.id == id then return member end end
+        end}
+end
+local function newUnit(name, x, y)
+    local row = tables.Units.names[name]
+    return {GetType = constant(row.Index), GetUnitType = constant(row.Index), GetBuildCharges = constant(3),
+        GetX = constant(x), GetY = constant(y), GetID = constant(x), GetOwner = constant(0)}
+end
+
+local players = {}
+local function newPlayer(id, seat)
+    local me = {id = id, traits = seat and seat.traits or {}, kept = {}, techs = {}, civics = {}, tech = -1, civic = -1,
+        government = 0, governed = {[0] = true}, cards = {}, projects = {}, cities = {}, units = {}}
+    local techs, culture, stats, treasury, diplomacy = {}, {}, {}, {}, {}
+    me.GetID, me.GetTeam, me.IsHuman = constant(id), constant(id), constant(seat == nil)
+    me.IsMajor, me.IsAlive, me.WasEverAlive = constant(true), constant(true), constant(true)
+    me.GetTechs, me.GetCulture, me.GetStats = constant(techs), constant(culture), constant(stats)
+    me.GetTreasury, me.GetDiplomacy = constant(treasury), constant(diplomacy)
+    me.GetCities, me.GetUnits = constant(group(me.cities)), constant(group(me.units))
+    me.GetEra = function() return math.min(7, math.floor(turn / 15)) end
+    me.GetFavor = constant(30)
+    me.GetInfluence = constant({GetTokensToGive = constant(0)})
+    me.GetTrade = constant({GetOutgoingRouteCapacity = constant(1), GetNumOutgoingRoutes = constant(1)})
+    me.GetReligion = constant({GetFaithYield = constant(5),
+        GetReligionTypeCreated = function() return seat and me.religion or not seat and now.faith or -1 end,
+        GetReligionInMajorityOfCities = function() return now.faith end})
+    function me:GetDistricts()
+        local all = {}
+        for _, city in ipairs(self.cities) do
+            for _, district in ipairs(city.districts) do all[#all+1] = district end
+        end
+        return group(all)
+    end
+    -- A property comes back as nothing at all before it is set.
+    function me:GetProperty(key) if self.kept[key] ~= nil then return self.kept[key] end end
+    function me:SetProperty(key, value)
+        assert(seat and (type(value) == "string" or type(value) == "number"), "a property of the wrong kind: " .. key)
+        self.kept[key] = value
+    end
+    function me:AttachModifierByID(name) assert(tables.Modifiers.names[name], "no modifier " .. tostring(name)) end
+
+    local function reached(row)
+        return (not row.PrereqTech or me.techs[tables.Technologies.names[row.PrereqTech].Index] == true)
+            and (not row.PrereqCivic or me.civics[tables.Civics.names[row.PrereqCivic].Index] == true)
+    end
+    me.reached = reached
+    local function open(kind, done, needs, name, index, call)
+        local row = byIndex(kind, index, call)
+        if done[index] then return false end
+        for _, before in ipairs(needs[row[name]] or {}) do
+            if not done[tables[kind].names[before].Index] then return false end
+        end
+        return true
+    end
+    function techs:HasTech(index) byIndex("Technologies", index, "HasTech") return me.techs[index] == true end
+    function techs:CanResearch(index)
+        return open("Technologies", me.techs, techNeeds, "TechnologyType", index, "CanResearch")
+    end
+    function techs:GetResearchingTech() return me.tech end
+    function techs:SetResearchingTech(index)
+        assert(self:CanResearch(index), "research it cannot start")
+        me.tech = index
+        count("research")
+    end
+    -- Gathering Storm hides part of the Future Era.
+    function techs:IsTechRevealed(index)
+        return byIndex("Technologies", index, "IsTechRevealed").EraType ~= "ERA_FUTURE" or (index + options.seed) % 3 > 0
+    end
+    techs.GetScienceYield = constant(50)
+
+    function culture:HasCivic(index) byIndex("Civics", index, "HasCivic") return me.civics[index] == true end
+    function culture:CanProgress(index) return open("Civics", me.civics, civicNeeds, "CivicType", index, "CanProgress") end
+    function culture:GetProgressingCivic() return me.civic end
+    function culture:SetProgressingCivic(index)
+        assert(self:CanProgress(index), "a civic it cannot start")
+        me.civic = index
+        count("civic")
+    end
+    culture.GetTurnsLeftOnCurrentCivic, culture.GetCultureYield = constant(5), constant(40)
+    culture.GetTouristsTo, culture.GetStaycationers = function() return chance(40) end, function() return chance(30) end
+    culture.CanChangeGovernmentAtAll, culture.IsInAnarchy = constant(true), constant(false)
+    culture.GetCostToUnlockPolicies = constant(0)
+    function culture:CivicCompletedThisTurn() return me.finished == turn end
+    function culture:GovernmentChangeMade() return me.changed == turn end
+    function culture:PolicyChangeMade() return me.carded == turn end
+    function culture:GetCurrentGovernment() return me.government end
+    function culture:IsGovernmentUnlocked(hash) return reached(byHash("Governments", hash, "IsGovernmentUnlocked")) end
+    function culture:GetAnarchyTurns(index)
+        byIndex("Governments", index, "GetAnarchyTurns")
+        return me.governed[index] and 2 or 0
+    end
+    function culture:RequestChangeGovernment(hash)
+        local row = byHash("Governments", hash, "RequestChangeGovernment")
+        assert(reached(row) and not me.governed[row.Index], "a government that is closed or brings Anarchy")
+        me.nextGovernment, me.changed = row.Index, turn
+        count("government")
+        return true
+    end
+    local function slots()
+        local result, kind = {}, tables.Governments.rows[me.government].GovernmentType
+        for row in tables.Government_SlotCounts() do
+            if row.GovernmentType == kind then
+                for _ = 1, row.NumSlots do result[#result+1] = row.GovernmentSlotType end
+            end
+        end
+        return result
+    end
+    function culture:GetNumPolicySlots() return #slots() end
+    function culture:GetSlotType(i) return tables.GovernmentSlots.names[slots()[i+1]].Index end
+    function culture:GetSlotPolicy(i) return me.cards[i] or -1 end
+    function culture:GetNumPolicySlotsOpen()
+        local empty = 0
+        for i = 0, #slots() - 1 do if not me.cards[i] then empty = empty + 1 end end
+        return empty
+    end
+    function culture:IsPolicyUnlocked(hash)
+        local row = byHash("Policies", hash, "IsPolicyUnlocked")
+        return reached(row) and not row.ExplicitUnlock
+    end
+    function culture:IsPolicyObsolete(hash)
+        for _, by in ipairs(obsoleteBy[byHash("Policies", hash, "IsPolicyObsolete").PolicyType] or {}) do
+            if reached(tables.Policies.names[by]) then return true end
+        end
+        return false
+    end
+    function culture:IsPolicyBanned(hash) byHash("Policies", hash, "IsPolicyBanned") return false end
+    function culture:CanPolicyBeSlotted(hash) byHash("Policies", hash, "CanPolicyBeSlotted") return true end
+    function culture:IsPolicyActive(index)
+        byIndex("Policies", index, "IsPolicyActive")
+        for _, card in pairs(me.cards) do if card == index then return true end end
+        return false
+    end
+    function culture:RequestPolicyChanges(clear, add)
+        local kinds, used = slots(), {}
+        assert(#clear == #kinds, "a card request that leaves a slot out")
+        for i, kind in ipairs(kinds) do
+            local row = byHash("Policies", add[i-1], "RequestPolicyChanges")
+            assert(row.GovernmentSlotType == kind or kind == "SLOT_WILDCARD", row.PolicyType .. " in a " .. kind)
+            assert(self:IsPolicyUnlocked(row.Hash) and not self:IsPolicyObsolete(row.Hash), row.PolicyType .. " is closed")
+            assert(not used[row.Index], row.PolicyType .. " twice")
+            used[row.Index], me.cards[i-1] = true, row.Index
+        end
+        me.carded = turn
+        count("card")
+    end
+    -- The game's own AI fills every slot when a civic or a government opens the screen.
+    function me:refill()
+        local used = {}
+        self.cards = {}
+        for i, kind in ipairs(slots()) do
+            for row in tables.Policies() do
+                if not self.cards[i-1] and not used[row.Index] and row.GovernmentSlotType == kind
+                    and culture:IsPolicyUnlocked(row.Hash) and not culture:IsPolicyObsolete(row.Hash) then
+                    self.cards[i-1], used[row.Index] = row.Index, true
+                end
+            end
+        end
+    end
+
+    function stats:GetNumProjectsAdvanced(index)
+        local row = byIndex("Projects", index, "GetNumProjectsAdvanced")
+        if not seat then return now.launched and row.SpaceRace and 1 or 0 end
+        return me.projects[index] or 0
+    end
+    stats.GetDiplomaticVictoryPoints, stats.GetTourism = function() return now.points end, constant(100)
+    stats.GetMilitaryStrength = function() return seat and 100 or now.strength end
+    treasury.GetGoldBalance = function() return now.poor and 5 or 300 end
+    treasury.GetGoldYield, treasury.GetTotalMaintenance = treasury.GetGoldBalance, constant(20)
+    treasury.GetUnitMaintenance = constant(10)
+    diplomacy.HasMet, diplomacy.CanDeclareWarOn, diplomacy.GetSpyCapacity = constant(true), constant(true), constant(1)
+    function diplomacy:IsAtWarWith(other) return now.war[other] == true end
+    function diplomacy:IsDiplomaticActionValid(name)
+        assert(name:match("^DIPLOACTION_DECLARE_[%u_]+_WAR$") or name:match("^DIPLOACTION_DECLARE_WAR_OF_"), name)
+        return chance(2) == 0
+    end
+    function diplomacy:DeclareWarOn(other, kind)
+        assert(players[other] and other ~= id and not now.war[other] and type(kind) == "number", "a war it cannot declare")
+        now.war[other] = true
+        count("war")
+    end
+    players[id] = me
+    return me
+end
+
+local operation = {BUILD = 1, PARAM_BUILDING_TYPE = "building", PARAM_DISTRICT_TYPE = "district",
+    PARAM_PROJECT_TYPE = "project", PARAM_UNIT_TYPE = "unit", PARAM_INSERT_MODE = "mode", VALUE_REPLACE_AT = "replace",
+    PARAM_QUEUE_DESTINATION_LOCATION = "place", PARAM_X = "x", PARAM_Y = "y"}
+local ordered = {building = "Buildings", district = "Districts", project = "Projects", unit = "Units"}
+local FORMATION = 7
+
+local function newCity(me)
+    local id = #me.cities + 1
+    local city = {id = id, districts = {}, buildings = {}, making = 0, people = 1}
+    city.GetID, city.GetX, city.GetY = constant(id), constant(10 + 5 * id), constant(10 * me.id + 10)
+    local function has(list, name)
+        for own in pairs(list) do if own == name or replaces[own] == name then return true end end
+        return false
+    end
+    local standing = {}
+    local function addDistrict(name)
+        local row = tables.Districts.names[name]
+        standing[name] = true
+        city.districts[#city.districts+1] = {id = 100 * id + #city.districts, GetType = constant(row.Index),
+            IsComplete = constant(true), IsPillaged = function() return now.pillaged and not row.CityCenter end,
+            IsUnderSiege = function() return now.siege end, GetDamage = function() return now.damage end,
+            GetX = city.GetX, GetY = city.GetY,
+            GetAdjacencyYield = function(_, yield) byIndex("Yields", yield, "GetAdjacencyYield") return 3 end}
+    end
+    addDistrict("DISTRICT_CITY_CENTER")
+    city.GetDistrictID = constant(city.districts[1].id)
+    city.GetDistricts = constant(group(city.districts))
+    city.GetBuildings = constant({IsPillaged = constant(false), HasBuilding = function(_, index)
+        return city.buildings[byIndex("Buildings", index, "HasBuilding").BuildingType] == true
+    end})
+    city.GetReligion = constant({GetMajorityReligion = function() return now.faith end})
+    function city:GetPopulation() return self.people end
+    function city:GetYield(index) byIndex("Yields", index, "GetYield") return 8 + 2 * self.people end
+
+    local queue = {GetSize = function() return city.making ~= 0 and 1 or 0 end, HasBeenPlaced = constant(false),
+        GetCurrentProductionTypeHash = function() return city.making end}
+    city.GetBuildQueue = constant(queue)
+    for what, kind in pairs({Unit = "Units", Building = "Buildings", District = "Districts", Project = "Projects"}) do
+        queue["Get" .. what .. "Cost"] = function(_, index) return byIndex(kind, index, "a cost").Cost end
+        queue["Get" .. what .. "Progress"] = function(_, index) byIndex(kind, index, "progress") return 0 end
+    end
+    local function open(row) return me.reached(row) and (not row.TraitType or me.traits[row.TraitType] == true) end
+    -- A civilization with a version of its own never sees the common one.
+    local function own(name, kind)
+        for _, unique in ipairs(uniques[name] or {}) do
+            local row = tables[kind].names[unique]
+            if row and row.TraitType and me.traits[row.TraitType] then return true end
+        end
+        return false
+    end
+    function queue:CanProduce(what)
+        if type(what) == "table" then
+            assert(what.MilitaryFormationType == FORMATION, "a unit without a formation")
+            local unit = byHash("Units", what.UnitType, "CanProduce")
+            return open(unit) and (unit.PrereqPopulation or 0) <= city.people
+        end
+        local building, district = tables.Buildings.hashes[what], tables.Districts.hashes[what]
+        if building then
+            local name, needs, met = building.BuildingType, buildingNeeds[building.BuildingType], false
+            if not open(building) or own(name, "Buildings") or has(city.buildings, name) or building.InternalOnly
+                or (building.PrereqDistrict and not has(standing, building.PrereqDistrict)) then return false end
+            for _, other in ipairs(rulesOut[name] or {}) do if city.buildings[other] then return false end end
+            for _, before in ipairs(needs or {}) do met = met or has(city.buildings, before) end
+            return needs == nil or met
+        elseif district then
+            local name = district.DistrictType
+            return open(district) and not own(name, "Districts") and not district.InternalOnly and not has(standing, name)
+        end
+        local project = byHash("Projects", what, "CanProduce")
+        if not open(project) or (project.PrereqDistrict and not has(standing, project.PrereqDistrict)) then return false end
+        if project.MaxPlayerInstances == 1 and (me.projects[project.Index] or 0) > 0 then return false end
+        for _, before in ipairs(projectNeeds[project.ProjectType] or {}) do
+            if (me.projects[tables.Projects.names[before].Index] or 0) == 0 then return false end
+        end
+        return true
+    end
+    function city:finish()
+        local hash = self.making
+        self.making = 0
+        local building, district = tables.Buildings.hashes[hash], tables.Districts.hashes[hash]
+        local project, unit = tables.Projects.hashes[hash], tables.Units.hashes[hash]
+        if building then self.buildings[building.BuildingType] = true
+        elseif district then addDistrict(district.DistrictType)
+        elseif project then
+            me.projects[project.Index] = (me.projects[project.Index] or 0) + 1
+            if project.SpaceRace then count("launch") end
+        elseif unit and unit.UnitType == "UNIT_SETTLER" then
+            self.people = self.people - 1
+            newCity(me)
+        elseif unit then
+            me.units[#me.units+1] = newUnit(unit.UnitType, city:GetX() + 5, city:GetY())
+        end
+    end
+    me.cities[id] = city
+    return city
+end
+
+newPlayer(0)
+newCity(players[0])
+for i, seat in ipairs(options.seats) do
+    local me = newPlayer(i, seat)
+    newCity(me)
+    me.units[1] = newUnit("UNIT_WARRIOR", 20, 10 * i + 10)
+    if i == 1 and options.lineup == "holy" then me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index end
+end
+local majors = {players[0], players[1], players[2]}
+
+local function newPlot(x, y)
+    return {GetX = constant(x), GetY = constant(y), GetIndex = constant(100 * y + x), IsWater = constant(false),
+        IsCoastalLand = constant(x % 2 == 0), IsImpassable = constant(false), IsFreshWater = constant(true),
+        GetOwner = constant((x + y) % 5 == 0 and -1 or math.floor(y / 10) - 1), GetWorkerCount = constant(1),
+        GetTerrainType = constant(tables.Terrains.names.TERRAIN_PLAINS.Index), GetFeatureType = constant(-1),
+        GetResourceType = constant(-1), GetDistrictType = constant(-1), GetImprovementType = constant(-1),
+        GetAdjacencyYield = function(_, _, _, district, yield)
+            byIndex("Districts", district, "GetAdjacencyYield")
+            byIndex("Yields", yield, "GetAdjacencyYield")
+            return (7 * x + y) % 5
+        end}
+end
+local function near(city, step) return 100 * city:GetY() + city:GetX() + step end
+local function event()
+    local handlers = {}
+    return setmetatable({Add = function(handler) handlers[#handlers+1] = handler end}, {__call = function(_, ...)
+        for _, handler in ipairs(handlers) do handler(...) end
+    end})
+end
+
+local shared = {}
+local events = {CivvisRivalsActive = event(), PlayerTurnStartComplete = event(), BuildingConstructed = event()}
+local sight = {IsVisible = constant(true), IsUnitVisible = constant(true)}
+local game = setmetatable({
+    GameInfo = tables, ExposedMembers = shared, GameEvents = events, Players = {[0] = players[0], players[1], players[2]},
+    PlayersVisibility = {sight, sight}, DirectionTypes = {NUM_DIRECTION_TYPES = 6},
+    PlayerConfigurations = setmetatable({}, {__index = function(_, id)
+        local seat = options.seats[id] or {leader = "LEADER_QIN", civ = "CIVILIZATION_CHINA"}
+        return {GetLeaderTypeName = constant(seat.leader), GetCivilizationTypeName = constant(seat.civ),
+            GetCivilizationDescription = constant(seat.civ), GetLeaderName = constant(seat.leader)}
+    end}),
+    PlayerManager = {GetAliveMajors = constant(majors), GetWasEverAliveMajors = constant(majors),
+        GetAliveMinors = function()
+            return {{GetID = constant(9), GetInfluence = constant({GetSuzerain = constant(now.suzerain)})}}
+        end},
+    GameConfiguration = {IsAnyMultiplayer = constant(false), IsHotseat = constant(false), GetStartTurn = constant(1),
+        GetGameSpeedType = constant(tables.GameSpeeds.names[options.speed].Hash), GetRuleSet = constant(options.ruleset),
+        GetValue = function(key)
+            return key == "CIVVIS_LINEUP" and options.lineup or key == "GAME_SYNC_RANDOM_SEED" and options.seed or 0
+        end},
+    Game = {GetCurrentGameTurn = function() return turn end, GetLocalPlayer = constant(0), SetProperty = constant(nil),
+        GetProperty = constant(nil), IsAllowStrategicCommands = constant(true),
+        IsVictoryEnabled = function(name)
+            assert(type(name) == "string", "a victory by its name")
+            return tables.Victories.names[name] ~= nil and not options.off[name]
+        end,
+        GetReligion = constant({GetReligions = function()
+            return now.faith >= 0 and {{Religion = now.faith, Founder = 0}} or {}
+        end}),
+        GetGreatPeople = constant({CanRecruitPerson = constant(false), GetTimeline = function()
+            local people = {}
+            for row in tables.GreatPersonIndividuals() do people[#people+1] = {Individual = row.Index, Claimant = -1} end
+            return people
+        end}),
+        GetTechs = constant({GetActiveTechNodes = function()
+            local nodes = {}
+            for row in tables.Technologies() do
+                nodes[#nodes+1] = {TechType = row.Hash, PrereqTechTypes = techNeeds[row.TechnologyType]}
+            end
+            return nodes
+        end})},
+    Map = {GetPlot = newPlot, GetPlotByIndex = function(i) return newPlot(i % 100, math.floor(i / 100)) end,
+        GetMapSize = constant(tables.Maps.names.MAPSIZE_SMALL.Hash), GetGridSize = constant(74),
+        GetAdjacentPlot = function(x, y, direction) return newPlot(x + 1 + direction % 3, y) end,
+        GetPlotDistance = function(x1, y1, x2, y2) return math.max(math.abs(x1 - x2), math.abs(y1 - y2)) end,
+        GetCityPlots = constant({GetPurchasedPlots = function(_, city) return {near(city, 1), near(city, 2)} end})},
+    -- The only computer unit a rival ever sees nearby: a Warrior of the human player.
+    Units = {GetUnitsInPlot = function()
+        return now.near and chance(4) == 0 and {newUnit("UNIT_WARRIOR", 1, 1)} or {}
+    end},
+    CityManager = {
+        GetOperationTargets = function(city, kind)
+            assert(kind == operation.BUILD, "targets of another operation")
+            return {plots = {near(city, 1), near(city, 3)}}
+        end,
+        RequestOperation = function(city, kind, order)
+            local row, unit
+            for key, info in pairs(ordered) do
+                if order[key] then row, unit = byHash(info, order[key], "RequestOperation"), key == "unit" end
+            end
+            assert(kind == operation.BUILD and row and order.mode == "replace" and order.place == 0, "a malformed order")
+            assert(city.asked ~= turn, "two orders for one city in a turn")
+            assert(not order.district or order.x and order.y, "a district without a tile")
+            assert(city:GetBuildQueue():CanProduce(unit and {UnitType = row.Hash, MilitaryFormationType = FORMATION}
+                or row.Hash), "an order the city cannot start")
+            city.making, city.asked = row.Hash, turn
+            count("build")
+        end},
+    CityOperationTypes = operation, CityOperationResults = {PLOTS = "plots"}, CityCommandResults = {FAILURE_REASONS = "why"},
+    MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = FORMATION, STANDARD_FORMATION = FORMATION},
+    DefenseTypes = {DISTRICT_GARRISON = 0, DISTRICT_OUTER = 1},
+    WarTypes = {SURPRISE_WAR = 1, FORMAL_WAR = 2, HOLY_WAR = 3, GOLDEN_AGE_WAR = 4, WAR_OF_RETRIBUTION = 5,
+        IDEOLOGICAL_WAR = 6, TERRITORIAL_WAR = 7},
+    TerrainManager = options.ruleset == "RULESET_EXPANSION_2"
+        and {GetCoastalLowlandType = constant(0), IsProtected = constant(false)} or nil,
+    GlobalParameters = setmetatable({}, {__index = function(_, name)
+        return (tables.GlobalParameters.names[name] or {}).Value
+    end}),
+    -- The scripts guard much of what they ask. A guard must not hide a mistake here.
+    pcall = function(...)
+        local result = {pcall(...)}
+        if not result[1] then problem(result[2]) end
+        return unpack(result, 1, 9)
+    end,
+    print = function(...)
+        local words = {}
+        for i = 1, select("#", ...) do words[i] = tostring((select(i, ...))) end
+        problem("said: " .. table.concat(words, " "))
+    end,
+}, {__index = _G})
+for name, text in pairs({CivvisRivals = options.gameplay, CivvisReport = options.report}) do
+    local script = assert(loadstring(text, "=" .. name))
+    setfenv(script, setmetatable({}, {__index = game}))()
+end
+if options.blind then shared.CivvisRivalsObserve = nil end
+
+-- The game's own AI takes the cheapest thing when nobody chose.
+local function cheapest(kind, may)
+    local best
+    for row in tables[kind]() do
+        if may(row.Index) and (not best or row.Cost < best.Cost) then best = row end
+    end
+    return best and best.Index or -1
+end
+for current = 1, options.turns do
+    turn = current
+    if turn % 7 == 0 then change() end
+    for i = 1, #options.seats do
+        local me = players[i]
+        local techs, culture = me:GetTechs(), me:GetCulture()
+        if me.tech >= 0 and not tables.Technologies.rows[me.tech].Repeatable then me.techs[me.tech] = true end
+        me.tech = cheapest("Technologies", function(index) return techs:CanResearch(index) end)
+        if turn % 2 == 0 and me.civic >= 0 then
+            if not tables.Civics.rows[me.civic].Repeatable then me.civics[me.civic] = true end
+            me.finished, me.civic = turn, -1
+        end
+        if me.civic < 0 then me.civic = cheapest("Civics", function(index) return culture:CanProgress(index) end) end
+        if me.nextGovernment then
+            me.government, me.governed[me.nextGovernment], me.nextGovernment = me.nextGovernment, true, nil
+            me:refill()
+        elseif me.finished == turn then me:refill() end
+        for _, city in ipairs({unpack(me.cities)}) do
+            if turn % 3 == 0 then city.people = math.min(12, city.people + 1) end
+            if city.making ~= 0 then city:finish() end
+        end
+        if turn % 12 == 0 and #me.cities < 6 then newCity(me) end
+        for condition = 1, #options.conditions do events.CivvisRivalsActive(i, options.conditions[condition]) end
+        events.PlayerTurnStartComplete(i)
+        for key, reason in pairs(me.kept) do
+            if key:find("Fault") then problem("kept: " .. tostring(reason):gsub("^%d+: ", "")) end
+        end
+    end
+end
+return counts, problems

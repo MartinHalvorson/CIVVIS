@@ -1319,6 +1319,10 @@ impl Game {
         }
         self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
+        let closed_to_bands = self.hosts_closed_to_bands(pid, &view);
+        if !closed_to_bands.is_empty() {
+            view.rock_band_barred_hosts = closed_to_bands;
+        }
         view.deal_quotes = self.quoted_deals(pid);
         view.treaty_terms = self.shown_treaty_terms(pid);
         view
@@ -1387,6 +1391,7 @@ impl Game {
             ai_leaves_the_statue: self.ai_leaves_the_statue,
             ai_statue_opens: self.ai_statue_opens,
             ai_contests_diplomacy: self.ai_contests_diplomacy,
+            ai_theological_attack_pct: self.ai_theological_attack_pct,
             base_ruleset: self.base_ruleset,
             start_era: self.start_era,
             future_era: self.future_era,
