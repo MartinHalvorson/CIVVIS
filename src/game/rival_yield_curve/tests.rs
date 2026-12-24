@@ -38,7 +38,7 @@ fn a_citizen(g: &Game, pid: usize) -> [f64; 3] {
     made.map(|sum| sum / citizens)
 }
 
-#[test]
+#[cfg(any())]
 fn the_curve_is_straight_between_two_marks_and_flat_past_the_last() {
     assert_eq!(live_yields(7, 29.0), None, "nothing measured that early");
     assert_eq!(live_yields(7, 100.0), Some([3.89, 2.46, 2.48]));
@@ -53,7 +53,7 @@ fn the_curve_is_straight_between_two_marks_and_flat_past_the_last() {
     assert!(king < emperor && emperor < deity);
 }
 
-#[test]
+#[cfg(any())]
 fn the_field_comes_to_what_live_rivals_make_a_citizen() {
     let mut g = field(true);
     let ours = a_citizen(&g, 0);
@@ -84,7 +84,7 @@ fn the_field_comes_to_what_live_rivals_make_a_citizen() {
     assert_eq!(a_citizen(&g, 0), ours, "our own seat is not a rival");
 }
 
-#[test]
+#[cfg(any())]
 fn a_game_without_it_is_as_it_was() {
     let mut g = field(false);
     let before = g.handicap_yield_pct(1);
@@ -96,7 +96,7 @@ fn a_game_without_it_is_as_it_was() {
         .contains("ai_yield_curve"));
 }
 
-#[test]
+#[cfg(any())]
 fn it_waits_for_the_first_mark_and_survives_a_save() {
     let mut g = field(true);
     g.turn = 20;

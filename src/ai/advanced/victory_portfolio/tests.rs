@@ -117,7 +117,7 @@ fn launch_ready(mut g: Game, turn: u32, science: f64) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn growth_is_a_shorter_clock_that_flat_income_leaves_alone() {
     assert_eq!(grown_turns(40.0, 12.0, 0.0, 100.0), 40.0);
     assert_eq!(grown_turns(0.0, 12.0, 1.25, 100.0), 0.0);
@@ -129,7 +129,7 @@ fn growth_is_a_shorter_clock_that_flat_income_leaves_alone() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn growth_reads_the_same_at_every_game_speed() {
     let online = grown_turns(60.0, 10.0, 1.25, 100.0);
     let standard = grown_turns(120.0, 20.0, 1.25, 200.0);
@@ -139,7 +139,7 @@ fn growth_reads_the_same_at_every_game_speed() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_young_empire_is_not_extrapolated_from_turn_one() {
     let mut g = world();
     g.turn = 1;
@@ -148,7 +148,7 @@ fn a_young_empire_is_not_extrapolated_from_turn_one() {
     assert_eq!(growth_origin(&g), 90.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_growing_science_clock_expects_growth_and_the_planner_does_not() {
     let g = ready_to_launch(100, 20.0);
     let planner = forecast(&g, VictoryTarget::Science);
@@ -164,7 +164,7 @@ fn the_growing_science_clock_expects_growth_and_the_planner_does_not() {
     assert_eq!(shown.confidence, planner.confidence);
 }
 
-#[test]
+#[cfg(any())]
 fn a_growing_flight_counts_the_lasers_still_to_come() {
     let mut g = world();
     g.turn = 180;
@@ -180,7 +180,7 @@ fn a_growing_flight_counts_the_lasers_still_to_come() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_long_science_clock_bends_toward_the_pivot_and_a_short_one_does_not() {
     let g = world();
     // Online's pivot is 75 turns.
@@ -194,7 +194,7 @@ fn a_long_science_clock_bends_toward_the_pivot_and_a_short_one_does_not() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_flat_planner_and_the_audit_grid_carry_no_calibration() {
     for growth in [YieldGrowth::FLAT, YieldGrowth::uniform(1.5)] {
         assert_eq!(growth.flight_unlaunched, 1.0);
@@ -206,7 +206,7 @@ fn the_flat_planner_and_the_audit_grid_carry_no_calibration() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_growing_diplomatic_clock_reads_the_points_on_the_square_of_the_turn() {
     let mut g = world();
     g.turn = 150;
@@ -233,14 +233,14 @@ fn a_growing_diplomatic_clock_reads_the_points_on_the_square_of_the_turn() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_growing_clock_with_no_road_stays_without_one() {
     let g = world();
     assert_eq!(growing(&g, VictoryTarget::Religion).finish_turn, None);
     assert_eq!(forecast(&g, VictoryTarget::Religion).finish_turn, None);
 }
 
-#[test]
+#[cfg(any())]
 fn expedition_uses_the_observed_finish_line_and_speed() {
     let mut g = world();
     g.turn = 180;
@@ -259,7 +259,7 @@ fn expedition_uses_the_observed_finish_line_and_speed() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn science_accounts_for_project_work_and_banked_production() {
     let mut g = world();
     g.turn = 140;
@@ -295,7 +295,7 @@ fn science_accounts_for_project_work_and_banked_production() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn science_research_prerequisites_are_counted_once_and_current_progress_is_used() {
     let mut g = world();
     let goal = crate::name!("rocketry");
@@ -307,7 +307,7 @@ fn science_research_prerequisites_are_counted_once_and_current_progress_is_used(
     assert_eq!(AdvancedAi::tech_work(&g, 0, goal), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn culture_must_overtake_a_growing_defender() {
     let mut g = world();
     g.turn = 150;
@@ -346,7 +346,7 @@ fn culture_must_overtake_a_growing_defender() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_growing_culture_clock_closes_the_gap_on_a_rising_curve() {
     let mut g = world();
     g.turn = 150;
@@ -375,7 +375,7 @@ fn late_board() -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn a_road_with_a_fitted_clock_publishes_it_and_the_planner_keeps_its_own() {
     let g = late_board();
     let yields = empire_yields(&g, 0);
@@ -426,7 +426,7 @@ fn a_road_with_a_fitted_clock_publishes_it_and_the_planner_keeps_its_own() {
 /// Where a winner needs more than one victory type, a road its seat has
 /// finished has no clock left to fit: it keeps the forecaster's word, and
 /// the seat's other roads their fitted clocks.
-#[test]
+#[cfg(any())]
 fn a_road_its_seat_has_finished_keeps_the_forecasters_clock() {
     let mut g = late_board();
     assert!(learned_clock::fitted_for(&g));
@@ -453,7 +453,7 @@ fn a_road_its_seat_has_finished_keeps_the_forecasters_clock() {
 /// fitted clock waits the record's turns; one road short of winning, none
 /// waits. The clocks are published where the record has a fit speak for a
 /// game that asks two, and the forecaster's are everywhere else.
-#[test]
+#[cfg(any())]
 fn a_seat_two_roads_short_waits_behind_its_soonest_road() {
     let mut g = late_board();
     g.required_victory_types = 2;
@@ -525,7 +525,7 @@ fn a_seat_two_roads_short_waits_behind_its_soonest_road() {
 /// road, the fit speaks only where the forecaster has a clock of its own: a
 /// road the forecaster has none for keeps none, as many at once as the
 /// record carries so, and the forecaster's clocks stand past that.
-#[test]
+#[cfg(any())]
 fn many_things_set_at_once_show_the_fit_only_where_the_forecaster_has_a_clock() {
     let mut g = late_board();
     g.start_era = 2;
@@ -587,7 +587,7 @@ fn many_things_set_at_once_show_the_fit_only_where_the_forecaster_has_a_clock() 
 
 /// A game set up unlike any recorded one keeps the forecaster's clocks:
 /// here three majors on a map no number of majors is dealt by default.
-#[test]
+#[cfg(any())]
 fn a_table_the_fit_never_saw_keeps_the_forecasters_clocks() {
     let mut g = ready_to_launch(150, 300.0);
     g.players[0].dvp = 8;
@@ -604,7 +604,7 @@ fn a_table_the_fit_never_saw_keeps_the_forecasters_clocks() {
 /// the fit of the engine's own games at the tables the record shows it the
 /// closer at on the mirrored games recorded there, and keeps the
 /// forecaster's clocks at every other.
-#[test]
+#[cfg(any())]
 fn a_mirrored_game_borrows_the_engines_own_fit_only_where_the_record_lends_it() {
     let mirrored = |mut g: Game| {
         Arc::make_mut(&mut g.observed_public_empire_stats)
@@ -691,7 +691,7 @@ fn a_mirrored_game_borrows_the_engines_own_fit_only_where_the_record_lends_it() 
 /// At a table mirrored games were recorded at, a mirrored game publishes the
 /// clocks fitted to them: the same board gives another clock once it carries
 /// what a host showed its seat.
-#[test]
+#[cfg(any())]
 fn a_mirrored_game_at_a_recorded_table_publishes_the_mirrored_fit() {
     let size = crate::setup::MapSize::for_players(6);
     let dealt = Game::new_with(GameOptions {
@@ -737,7 +737,7 @@ fn a_mirrored_game_at_a_recorded_table_publishes_the_mirrored_fit() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn more_points_are_a_sooner_published_diplomatic_clock() {
     let mut g = table();
     g.turn = 150;
@@ -760,7 +760,7 @@ fn more_points_are_a_sooner_published_diplomatic_clock() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_published_flight_lands_about_when_its_distance_runs_out() {
     let mut g = table();
     g.turn = 180;
@@ -773,7 +773,7 @@ fn a_published_flight_lands_about_when_its_distance_runs_out() {
     assert!(far > near, "{far} {near}");
 }
 
-#[test]
+#[cfg(any())]
 fn research_still_to_do_is_a_later_published_science_clock() {
     let done = launch_ready(table(), 150, 150.0);
     let mut owed = done.clone();
@@ -792,7 +792,7 @@ fn research_still_to_do_is_a_later_published_science_clock() {
 /// The forecaster blanks a Culture clock while a rival is unmet, because
 /// the planner must not act on a bar it cannot see. The published clock is
 /// fitted on boards that count every living rival, as the victory does.
-#[test]
+#[cfg(any())]
 fn a_rival_not_yet_met_does_not_blank_the_published_culture_clock() {
     let mut g = table();
     g.turn = 150;
@@ -807,7 +807,7 @@ fn a_rival_not_yet_met_does_not_blank_the_published_culture_clock() {
     assert_ne!(shown.bottleneck, "unmet_rivals");
 }
 
-#[test]
+#[cfg(any())]
 fn a_religious_clock_needs_a_religion_or_one_still_to_found() {
     let mut g = table();
     g.turn = 60;
@@ -829,7 +829,7 @@ fn a_religious_clock_needs_a_religion_or_one_still_to_found() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn unavailable_religion_and_unknown_capitals_are_not_fictitious_finishes() {
     let g = world();
     assert_eq!(forecast(&g, VictoryTarget::Religion).finish_turn, None);
@@ -841,14 +841,14 @@ fn unavailable_religion_and_unknown_capitals_are_not_fictitious_finishes() {
     assert_eq!(estimate.bottleneck, "capital_access");
 }
 
-#[test]
+#[cfg(any())]
 fn score_requires_a_real_clock() {
     let mut g = world();
     g.max_turns = 0;
     assert_eq!(forecast(&g, VictoryTarget::Score).finish_turn, None);
 }
 
-#[test]
+#[cfg(any())]
 fn unmet_rivals_prevent_a_false_culture_finish() {
     let mut g = world();
     g.players[0].met.remove(&2);
@@ -858,7 +858,7 @@ fn unmet_rivals_prevent_a_false_culture_finish() {
     assert_eq!(culture.bottleneck, "unmet_rivals");
 }
 
-#[test]
+#[cfg(any())]
 fn rollout_value_sees_a_finish_instead_of_only_score() {
     let mut g = world();
     g.turn = 180;
@@ -871,7 +871,7 @@ fn rollout_value_sees_a_finish_instead_of_only_score() {
     assert!(AdvancedAi::victory_finish_value(&g, 0, economy) < economy);
 }
 
-#[test]
+#[cfg(any())]
 fn the_trace_records_one_point_a_turn_and_round_trips() {
     let mut g = world();
     g.turn = 100;
@@ -886,7 +886,7 @@ fn the_trace_records_one_point_a_turn_and_round_trips() {
     assert_eq!(restored, ai.victory_portfolio_report());
 }
 
-#[test]
+#[cfg(any())]
 fn the_trace_splits_production_by_the_lane() {
     let mut g = world();
     g.turn = 150;

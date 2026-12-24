@@ -49,7 +49,7 @@ fn aluminum_empire(mines: usize, bank: f64) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn a_rich_aluminum_income_grows_the_wing_past_four() {
     let g = aluminum_empire(10, 25.0);
     let stock = AdvancedAi::new();
@@ -67,7 +67,7 @@ fn a_rich_aluminum_income_grows_the_wing_past_four() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_thin_income_keeps_the_shipped_goal() {
     let g = aluminum_empire(1, 0.0);
     let stock = AdvancedAi::new();

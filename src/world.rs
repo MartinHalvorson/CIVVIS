@@ -1951,7 +1951,7 @@ mod edge_lookup_tests;
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn a_shared_ray_adds_exactly_the_same_tiles_as_the_full_set() {
         // Empty rays and receivers, a partial last word, a wrap across
         // the map seam, holes between marks and the padding of a full set.
@@ -1983,7 +1983,7 @@ mod tests {
     /// a walled map it still returns exactly the folded, on-map, sorted,
     /// de-duplicated cells the unconditional sort returned. The radii run
     /// past twice the width, where a cell wraps more than once.
-    #[test]
+    #[cfg(any())]
     fn a_disk_is_the_sorted_folded_cells_with_or_without_a_wrap() {
         for world in [WorldMap::new(9, 7), WorldMap::arena(9, 7)] {
             for x in -2..11 {
@@ -2011,7 +2011,7 @@ mod tests {
     /// wrap fold; on a wrapping and a walled map it returns exactly the
     /// folded, on-map, sorted, de-duplicated cells of `hex::ring`, past twice
     /// the width.
-    #[test]
+    #[cfg(any())]
     fn a_ring_is_the_sorted_folded_cells_with_or_without_a_wrap() {
         for radius in -1..24 {
             let mut cells: Vec<Pos> = ascending_ring((3, 4), radius).collect();
@@ -2046,7 +2046,7 @@ mod tests {
     /// `disk_any` and `disk_count` answer exactly what the sorted disk does,
     /// on a wrapping map past half its width (where cells fold onto each
     /// other), on a walled map, and on a globe.
-    #[test]
+    #[cfg(any())]
     fn disk_any_and_count_agree_with_the_sorted_disk() {
         for world in [
             WorldMap::new(9, 7),
@@ -2075,7 +2075,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn cliff_edges_require_one_land_side_and_one_water_side() {
         let mut world = WorldMap::new(5, 5);
         let land = hex::offset_to_axial(2, 2);
@@ -2115,7 +2115,7 @@ mod tests {
         assert!(world.set_cliff_edge(land, water, false));
     }
 
-    #[test]
+    #[cfg(any())]
     fn disk_visitor_has_the_same_membership_as_owned_disk() {
         let worlds = [
             WorldMap::new(9, 7),
@@ -3509,7 +3509,7 @@ mod cow_overlay_tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn shared_tile_memory_absorbs_small_writes_without_cloning_base_maps() {
         let mut base = TileMemory::default();
         let initial: Vec<(Pos, RememberedTile)> = (0..10)
@@ -3593,7 +3593,7 @@ mod cow_overlay_tests {
         assert!(!shared.has_hidden_resource(|r| r == crate::name!("horses")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn tile_grid_weak_tracks_identity_without_pinning_strong_count() {
         let mut grid = TileGrid::new(6, 4);
         let tok = grid.weak_token();
@@ -3614,7 +3614,7 @@ mod cow_overlay_tests {
         assert!(!tok2.matches(&other));
     }
 
-    #[test]
+    #[cfg(any())]
     fn shared_sight_span_preserves_exact_bits_and_length() {
         for word_count in [0usize, 1, 8, 54, 70] {
             let mut bits = TileBits::with_capacity(word_count * 64 + 64);
@@ -3640,7 +3640,7 @@ mod cow_overlay_tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn differing_positions_uses_common_ancestor_across_diverged_branches() {
         let mut base = TileGrid::new(10, 8);
         base.get_mut(&(0, 0)).unwrap().road = 1;

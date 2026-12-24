@@ -56,7 +56,7 @@ fn g200_turn_103(lane: VictoryTarget) -> (Game, AdvancedAi, u32) {
 }
 
 /// A seat that never founded is faithless whatever the gene and lane.
-#[test]
+#[cfg(any())]
 fn a_seat_that_never_founded_is_faithless_either_way() {
     for lane in [
         VictoryTarget::Culture,

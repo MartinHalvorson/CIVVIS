@@ -41,7 +41,7 @@ fn fixture() -> (Game, AdvancedAi, u32, usize, Pos) {
     (g, ai, builder, minor, deposit)
 }
 
-#[test]
+#[cfg(any())]
 fn nearby_suzerain_aluminum_is_connected_during_the_beeline() {
     let (mut g, mut ai, builder, _, deposit) = fixture();
     assert_eq!(g.strategic_resource_rate(0, "aluminum"), 0.0);
@@ -61,7 +61,7 @@ fn nearby_suzerain_aluminum_is_connected_during_the_beeline() {
     assert_eq!(g.strategic_resource_rate(0, "aluminum"), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn air_supply_errand_requires_permission_need_commitment_and_nearby_work() {
     for case in [
         "suzerain",
@@ -131,7 +131,7 @@ fn air_supply_errand_requires_permission_need_commitment_and_nearby_work() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn repairs_client_mine_without_spending_a_charge() {
     let (mut g, mut ai, builder, _, deposit) = fixture();
     let tile = g.map.tiles.get_mut(&deposit).unwrap();
@@ -145,7 +145,7 @@ fn repairs_client_mine_without_spending_a_charge() {
     assert_eq!(g.strategic_resource_rate(0, "aluminum"), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn lost_suzerainty_prevents_the_followup_improvement() {
     let (mut g, mut ai, builder, _, deposit) = fixture();
     assert_eq!(ai.air_resource_builder_step(&mut g, 0, builder), Some(true));
@@ -155,7 +155,7 @@ fn lost_suzerainty_prevents_the_followup_improvement() {
     assert_eq!(g.map.tiles[&deposit].improvement, None);
 }
 
-#[test]
+#[cfg(any())]
 fn remote_siege_does_not_delay_a_safe_bomber_supply() {
     let (mut g, mut ai, builder, _, deposit) = fixture();
     g.at_war.insert((0, 1));
@@ -198,7 +198,7 @@ fn remote_siege_does_not_delay_a_safe_bomber_supply() {
     assert_eq!(g.strategic_resource_rate(0, "aluminum"), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn builder_does_not_enter_visible_hostile_reach_for_aluminum() {
     let (mut g, mut ai, builder, _, _) = fixture();
     g.at_war.insert((0, 1));

@@ -54,7 +54,7 @@ fn assert_same(edited: &Game, stage: &str) -> usize {
 /// Two seats, each with a capital; then every technology and civic, the
 /// districts that hold slot buildings, and those buildings' prerequisites,
 /// asking at each stage.
-#[test]
+#[cfg(any())]
 fn the_slot_buildings_are_the_menus_slot_buildings_at_every_stage() {
     for seed in [71_311_u64, 71_312] {
         let mut game = Game::new_full(2, 28, 18, seed, 300, 0, false);

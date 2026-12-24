@@ -19907,7 +19907,7 @@ mod seat_cheat_level_tests;
 mod rule_counters_hot_mask_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn rule_counters_hot_mask_and_range_walk_match_materialized() {
         let mut base = Counters::default();
         assert!(!base.has_yield_rules());

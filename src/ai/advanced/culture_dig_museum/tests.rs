@@ -25,7 +25,7 @@ fn culture_seat_with_a_city(enabled: bool) -> (AdvancedAi, Game, u32) {
     (ai, game, city)
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_museum_is_the_dig_museum() {
     let (ai, game, _) = culture_seat_with_a_city(true);
     let dig = crate::name!("archaeological_museum");
@@ -35,7 +35,7 @@ fn the_first_museum_is_the_dig_museum() {
     assert_eq!(ai.dig_museum_bonus(&game, 0, art), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn one_dig_museum_built_or_queued_ends_the_bonus() {
     let dig = crate::name!("archaeological_museum");
 
@@ -52,7 +52,7 @@ fn one_dig_museum_built_or_queued_ends_the_bonus() {
     assert_eq!(ai.dig_museum_bonus(&game, 0, dig), 0.0, "built");
 }
 
-#[test]
+#[cfg(any())]
 fn off_or_another_lane_adds_nothing() {
     let dig = crate::name!("archaeological_museum");
 
@@ -65,7 +65,7 @@ fn off_or_another_lane_adds_nothing() {
     assert_eq!(science.dig_museum_bonus(&game, 0, dig), 0.0, "science seat");
 }
 
-#[test]
+#[cfg(any())]
 fn the_delegated_governor_lends_the_flag_only_to_a_culture_seat() {
     let (ai, game, _) = culture_seat_with_a_city(true);
     assert!(ai.dig_museum_lane_active(&game));

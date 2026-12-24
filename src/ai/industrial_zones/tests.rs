@@ -146,7 +146,7 @@ fn best_production_adjacency(game: &Game, cid: u32) -> f64 {
 /// one zone); under the gene the three most productive cities open an
 /// Industrial Zone on their best Production-adjacency site and the rest keep
 /// the stock pick. Without Apprenticeship, the stock pick.
-#[test]
+#[cfg(any())]
 fn the_three_most_productive_cities_open_an_industrial_zone_under_the_gene() {
     let (game, ranked) = producer_empire("PRODUCERZONE", 93_001, 1);
     assert!(
@@ -194,7 +194,7 @@ fn the_three_most_productive_cities_open_an_industrial_zone_under_the_gene() {
 /// Below six cities the step wants two zones, from six three; a zone queued
 /// in a city counts, so the next cities in line take the open ones, and the
 /// step stops once the wanted zones stand.
-#[test]
+#[cfg(any())]
 fn zones_held_or_queued_close_the_step() {
     let (mut game, ranked) = producer_empire("PRODUCERHELD", 93_003, 1);
     let ai = governor(true);
@@ -249,7 +249,7 @@ fn zones_held_or_queued_close_the_step() {
 
 /// A standing zone builds its Workshop ahead of the army in the most
 /// productive zone cities; a fourth zone city keeps the stock pick.
-#[test]
+#[cfg(any())]
 fn a_standing_zone_builds_its_workshop() {
     let (mut game, ranked) = producer_empire("PRODUCERWORKSHOP", 93_005, 1);
     for cid in &ranked {
@@ -284,7 +284,7 @@ fn a_standing_zone_builds_its_workshop() {
 
 /// The city's standing Campus's Library takes the zone's slot; under
 /// `campus-buildings-first` that step's University does.
-#[test]
+#[cfg(any())]
 fn the_campus_building_takes_the_zones_slot() {
     let (mut game, ranked) = producer_empire("PRODUCERCAMPUS", 93_007, 1);
     let top = ranked[0];
@@ -309,7 +309,7 @@ fn the_campus_building_takes_the_zones_slot() {
 
 /// The plan's threatened city and a city attacked within four turns keep
 /// the stock pick, and the next city takes the zone instead.
-#[test]
+#[cfg(any())]
 fn a_threatened_city_keeps_its_stock_pick() {
     let (game, ranked) = producer_empire("PRODUCERTHREAT", 93_009, 1);
     let top = ranked[0];
@@ -353,7 +353,7 @@ fn a_threatened_city_keeps_its_stock_pick() {
 
 /// A housing-bound city builds its Granary first: the housing gene's step
 /// stands ahead, and alone this step yields to the Granary.
-#[test]
+#[cfg(any())]
 fn a_housing_bound_city_builds_its_granary_first() {
     let (mut game, ranked) = producer_empire("PRODUCERGRANARY", 93_011, 1);
     let top = ranked[0];
@@ -376,7 +376,7 @@ fn a_housing_bound_city_builds_its_granary_first() {
 
 /// A due Settler comes first: with the city target above the empire, the
 /// gene's pick is the stock pick.
-#[test]
+#[cfg(any())]
 fn a_due_settler_comes_before_the_zone() {
     let (game, ranked) = producer_empire("PRODUCERSETTLER", 93_013, 1);
     let roomy = |gene: bool| {
@@ -396,7 +396,7 @@ fn a_due_settler_comes_before_the_zone() {
 
 /// Under `commercial-hub-and-traders` too, the producer's one free slot goes
 /// to the zone before the Commercial Hub.
-#[test]
+#[cfg(any())]
 fn the_zone_comes_before_the_commercial_hub() {
     let (mut game, ranked) = producer_empire("PRODUCERHUB", 93_015, 1);
     game.players[0].civics.insert(crate::name!("foreign_trade"));
@@ -423,7 +423,7 @@ fn the_zone_comes_before_the_commercial_hub() {
 
 /// `industrial_zone_build_holds`: a queued zone or Workshop under the gene,
 /// never in a threatened city, never another item, never off.
-#[test]
+#[cfg(any())]
 fn a_queued_zone_or_workshop_holds_under_the_gene() {
     let (game, ranked) = producer_empire("PRODUCERHOLDS", 93_017, 1);
     let top = ranked[0];

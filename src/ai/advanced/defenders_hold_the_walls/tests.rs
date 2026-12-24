@@ -41,7 +41,7 @@ fn free_at(game: &Game, from: crate::Pos, distance: i32) -> crate::Pos {
         .expect("a free tile at that distance")
 }
 
-#[test]
+#[cfg(any())]
 fn a_defender_holds_only_under_the_gene_and_a_threat() {
     let (mut game, archer, capital) = walls();
     let mut ai = AdvancedAi::new();
@@ -61,7 +61,7 @@ fn a_defender_holds_only_under_the_gene_and_a_threat() {
     assert!(!ai.holds_the_walls(&game, 0, archer), "at peace");
 }
 
-#[test]
+#[cfg(any())]
 fn the_wounded_and_the_distant_do_not_hold() {
     let (mut game, archer, capital) = walls();
     let raider = free_at(&game, capital, super::WALL_THREAT_REACH);

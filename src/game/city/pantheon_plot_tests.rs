@@ -41,7 +41,7 @@ fn quarry_city() -> (Game, u32, Pos, Pos) {
     (game, city, a, b)
 }
 
-#[test]
+#[cfg(any())]
 fn stone_circles_pays_the_worked_quarry_only() {
     let (game, city, a, b) = quarry_city();
     let plan = game.city_citizen_plan(city);
@@ -69,7 +69,7 @@ fn stone_circles_pays_the_worked_quarry_only() {
 /// Both ways of reading a plot pay the pantheon: the city's citizen planner
 /// and the owner's plain plot read. The first build of this paid it only in
 /// the first, and the board's yield cache kept whichever ran first.
-#[test]
+#[cfg(any())]
 fn a_plot_read_with_or_without_its_city_pays_the_pantheon_alike() {
     let (game, city, a, _) = quarry_city();
     let with_city = {

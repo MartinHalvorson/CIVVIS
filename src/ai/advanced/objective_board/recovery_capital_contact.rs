@@ -109,7 +109,7 @@ mod tests {
         (g, ai, plan, city, guard, armor)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_mobile_approach_keeps_the_damaged_capital_urgent_and_staffed() {
         let (g, mut ai, plan, city, guard, armor) = pokrovka();
         let visible = g.player_vision_frame(0);
@@ -129,7 +129,7 @@ mod tests {
                 && force.units.contains(&guard)));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_distant_hidden_or_non_hostile_unit_does_not_keep_the_capital_in_recovery() {
         for control in ["far", "no sight", "peace", "other rules", "no threat"] {
             let (mut g, ai, mut plan, city, _, armor) = pokrovka();

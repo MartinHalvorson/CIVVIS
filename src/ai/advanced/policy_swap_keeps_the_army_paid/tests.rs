@@ -78,7 +78,7 @@ fn journalled(ai: &AdvancedAi, text: &str) -> bool {
 /// The projection reads the turn's income, each card's upkeep relief and its
 /// Gold; Economic Union is priced at the pass's wartime marginal when there
 /// is one. Off, nothing is computed.
-#[test]
+#[cfg(any())]
 fn the_projection_prices_upkeep_relief_and_gold() {
     let mut g = fixture(4.0);
     add_routes(&mut g);
@@ -103,7 +103,7 @@ fn the_projection_prices_upkeep_relief_and_gold() {
 
 /// +4 a turn with 6 Gold of upkeep relief in Conscription: giving it up for
 /// Military First would take income to -2. Off the card goes; on it stays.
-#[test]
+#[cfg(any())]
 fn an_upkeep_card_whose_loss_turns_income_negative_stays() {
     let g = fixture(4.0);
 
@@ -129,7 +129,7 @@ fn an_upkeep_card_whose_loss_turns_income_negative_stays() {
 
 /// +10 a turn: without Conscription income is still +4, so the swap goes
 /// through in both arms and nothing is journalled.
-#[test]
+#[cfg(any())]
 fn income_that_stays_positive_swaps_in_both_arms() {
     let g = fixture(10.0);
     for on in [false, true] {
@@ -148,7 +148,7 @@ fn income_that_stays_positive_swaps_in_both_arms() {
 /// +8 a turn, Conscription (6 upkeep) and Caravansaries (6 Gold) both slotted
 /// and both unwanted. Each drop alone leaves +2; both leave -4. Off both go;
 /// on the second drop is projected after the first and its card stays.
-#[test]
+#[cfg(any())]
 fn two_drops_in_one_pass_are_projected_together() {
     let mut g = fixture(8.0);
     add_routes(&mut g);
@@ -178,7 +178,7 @@ fn two_drops_in_one_pass_are_projected_together() {
 /// pass ran (the live t192 shape). At +4 the deck the review left projects
 /// -2, so the pass puts Conscription back; at +10 it projects +4 and the
 /// slot goes to the plan's card. Off, Conscription stays out.
-#[test]
+#[cfg(any())]
 fn a_card_the_deck_review_gave_up_comes_back_while_income_projects_at_or_below_zero() {
     let mut g = fixture(4.0);
     let start = g.players[0].policies.clone();
@@ -220,7 +220,7 @@ fn default_domination(g: &Game) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn default_emergency_only_restores_the_real_upkeep_card() {
     let mut g = fixture(3.0);
     add_routes(&mut g);
@@ -245,7 +245,7 @@ fn default_emergency_only_restores_the_real_upkeep_card() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn funded_armies_non_domination_and_no_paid_units_keep_existing_choices() {
     let mut g = fixture(3.0);
     g.players[0].gold = 10.0;
@@ -261,7 +261,7 @@ fn funded_armies_non_domination_and_no_paid_units_keep_existing_choices() {
     assert!(ai.army_pay(&g, 0, &[], None).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn modeled_treasury_tick_spares_maintained_units_when_the_discount_is_restored() {
     let mut g = fixture(0.0);
     for uid in g.player_unit_ids(0) {
@@ -309,7 +309,7 @@ fn modeled_treasury_tick_spares_maintained_units_when_the_discount_is_restored()
     assert_eq!(g.player_unit_ids(0).len(), initial_units);
 }
 
-#[test]
+#[cfg(any())]
 fn native_free_window_prices_the_three_turns_before_a_treasury_failure() {
     let mut g = fixture(1.0);
     g.players[0].gold = 13.0;

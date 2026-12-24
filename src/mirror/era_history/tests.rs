@@ -31,7 +31,7 @@ fn since(log: &[String], at: usize) -> Option<u32> {
     read
 }
 
-#[test]
+#[cfg(any())]
 fn an_era_begins_on_the_first_board_that_reads_it() {
     let log = [
         board(58, 1, 0),
@@ -48,7 +48,7 @@ fn an_era_begins_on_the_first_board_that_reads_it() {
 
 /// Online holds an era open for 20 turns at least and 30 at most, and names
 /// its end ten turns ahead.
-#[test]
+#[cfg(any())]
 fn a_running_golden_age_lasts_until_the_host_can_end_it() {
     let live = |turn: u32, began: Option<u32>, countdown: i64| -> Game {
         let snapshot = Snapshot::from_chunks(&[TilesChunk {

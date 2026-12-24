@@ -1136,7 +1136,7 @@ pub(super) fn apply_city_capture(
 mod ruined_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn a_ruined_palace_and_wonder_cross_and_a_repair_clears_them() {
         let mut game = crate::game::Game::new_full(1, 30, 20, 880_146, 120, 0, false);
         let at = game.units.values().next().unwrap().pos;

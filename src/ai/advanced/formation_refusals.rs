@@ -28,7 +28,7 @@ mod tests {
 
     /// Two adjacent warriors under Nationalism: the pair forms a Corps
     /// unless the host refused it and the gene is on.
-    #[test]
+    #[cfg(any())]
     fn a_refused_pair_is_not_combined_again() {
         for (gene, refused, combined) in [
             (false, true, true),

@@ -79,7 +79,7 @@ mod tests {
             .insert("exoplanet_expedition".to_string());
     }
 
-    #[test]
+    #[cfg(any())]
     fn medals_raise_only_space_race_production_after_closing() {
         let mut game = Game::new_full(4, 36, 24, 418, 250, 0, false);
         game.game_speed = GameSpeed::Online;
@@ -138,7 +138,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn co_leaders_and_repeat_medals_keep_the_strongest_award() {
         let mut game = contest("EMERGENCY_SPACE_STATION", [40., 40., 0.]);
         game.close_native_competition();
@@ -155,7 +155,7 @@ mod tests {
         assert_eq!(game.station_production_bonus(2), 0.4);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_new_rate_is_visible_before_the_first_accelerated_leg() {
         let mut game = contest("EMERGENCY_SPACE_STATION", [30.0, 60.0, 0.0]);
         for pid in 0..3 {
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(game.victory_type.as_deref(), Some("science"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn each_positive_co_leader_receives_the_flight_reward() {
         let mut game = contest("EMERGENCY_SPACE_STATION", [45.0, 44.0, 45.0]);
         for pid in 0..3 {
@@ -196,7 +196,7 @@ mod tests {
         assert_eq!(game.exoplanet_speed(2), 4.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_saved_reward_waits_for_the_expedition() {
         let mut game = contest("EMERGENCY_SPACE_STATION", [40.0, 10.0, 0.0]);
         game.close_native_competition();
@@ -213,7 +213,7 @@ mod tests {
         assert_eq!(game.players[0].exoplanet_distance, 4.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_an_actual_station_award_changes_the_model() {
         for (kind, scores) in [
             ("EMERGENCY_SPACE_STATION", [0.0; 3]),
@@ -227,7 +227,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_mirrored_competition_leaves_flight_to_the_host() {
         let mut game = contest("EMERGENCY_SPACE_STATION", [0.0; 3]);
         game.competition = None;

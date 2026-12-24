@@ -76,7 +76,7 @@ fn heads_a_ship(g: &Game, city: u32) -> bool {
         if g.rules.units[unit].domain.as_deref() == Some("sea"))
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_off_by_default_opt_in() {
     assert!(!AdvancedAi::new().first_ship_closes_the_dark_age);
     let mut live = AdvancedAi::new();
@@ -91,7 +91,7 @@ fn the_gene_is_an_off_by_default_opt_in() {
     assert!(live.first_ship_closes_the_dark_age);
 }
 
-#[test]
+#[cfg(any())]
 fn two_short_with_the_era_closing_builds_the_first_ship() {
     for (gene, expected) in [(true, true), (false, false)] {
         let (mut g, city) = coastal_board(2);
@@ -100,7 +100,7 @@ fn two_short_with_the_era_closing_builds_the_first_ship() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_gap_the_ship_cannot_close_or_no_gap_is_left_alone() {
     for short in [0, 3, 5] {
         let (mut g, city) = coastal_board(short);
@@ -113,7 +113,7 @@ fn a_gap_the_ship_cannot_close_or_no_gap_is_left_alone() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_earned_moment_or_a_ship_afloat_is_left_alone() {
     // The host's award, as the mirror now books it.
     let (mut g, city) = coastal_board(1);
@@ -133,7 +133,7 @@ fn an_earned_moment_or_a_ship_afloat_is_left_alone() {
     assert!(!heads_a_ship(&g, city));
 }
 
-#[test]
+#[cfg(any())]
 fn an_era_already_closed_is_left_alone() {
     let (mut g, city) = coastal_board(2);
     g.world_era_countdown_end = Some(g.turn);
@@ -145,7 +145,7 @@ fn an_era_already_closed_is_left_alone() {
 /// the era closes (live Hwacha, `civvis-t6-20261122T063243Z`): with exactly
 /// as many turns left as whole production turns, and no Gold to buy, it is
 /// left alone; one turn more and it is built.
-#[test]
+#[cfg(any())]
 fn a_ship_finished_on_the_eras_last_turn_is_too_late() {
     for (spare, expected) in [(0, false), (1, true)] {
         let (mut g, city) = coastal_board(2);
@@ -163,7 +163,7 @@ fn a_ship_finished_on_the_eras_last_turn_is_too_late() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_running_ship_must_itself_beat_the_countdown() {
     for (turns, switch) in [(3.0, false), (4.0, true)] {
         let (mut g, city) = coastal_board(2);

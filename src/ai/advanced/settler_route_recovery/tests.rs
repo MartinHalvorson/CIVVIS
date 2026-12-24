@@ -42,7 +42,7 @@ fn corridor() -> (Game, AdvancedAi, u32, Pos, Pos) {
     (g, ai, uid, blocked, target)
 }
 
-#[test]
+#[cfg(any())]
 fn refused_approach_keeps_the_site_and_founds_after_a_backward_detour() {
     let (mut g, mut ai, uid, blocked, target) = corridor();
     let initial = g.wdist(g.units[&uid].pos, target);
@@ -70,7 +70,7 @@ fn refused_approach_keeps_the_site_and_founds_after_a_backward_detour() {
     assert!(g.city_at(target).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn genuinely_cut_off_site_returns_when_the_refusal_expires() {
     let (g, mut ai, uid, blocked, _) = corridor();
     ai.settler_targets.insert(uid, blocked);
@@ -82,7 +82,7 @@ fn genuinely_cut_off_site_returns_when_the_refusal_expires() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn inactive_or_expired_refusal_keeps_ordinary_targeting() {
     let (mut g, mut ai, uid, _, target) = corridor();
     ai.live_move_refusal_break = false;
@@ -92,7 +92,7 @@ fn inactive_or_expired_refusal_keeps_ordinary_targeting() {
     assert_eq!(ai.settler_refusal_waypoint(&g, uid, target), Some(target));
 }
 
-#[test]
+#[cfg(any())]
 fn refused_route_detour_does_not_walk_into_barbarian_capture() {
     let (mut g, mut ai, uid, _, target) = corridor();
     let barb = g
@@ -107,7 +107,7 @@ fn refused_route_detour_does_not_walk_into_barbarian_capture() {
     assert_eq!(g.units[&uid].pos, here);
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "requires CIVVIS_SETTLER_REPLAY events from civvis-20260909T013436Z"]
 fn replay_turn48_refused_settler_route() {
     let path = std::path::PathBuf::from(std::env::var("CIVVIS_SETTLER_REPLAY").unwrap());

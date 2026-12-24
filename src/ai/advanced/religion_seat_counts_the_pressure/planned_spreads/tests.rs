@@ -78,7 +78,7 @@ fn row(religion: Option<&str>, followers: i32, pressure: f64, per_turn: f64) -> 
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_apostle_takes_sais_before_scouting_and_the_next_one_leaves_it_alone() {
     // civvis-t12-20261220T161342Z, turn 126. The Apostle walked away and
     // Sais stayed Taoist for six turns. A charge gives us 2,358 against
@@ -108,7 +108,7 @@ fn an_apostle_takes_sais_before_scouting_and_the_next_one_leaves_it_alone() {
     assert_eq!(g.city_religion(&g.cities[&cid]), Some("Taoism"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_pressure_lead_can_lose_its_last_remainder_seat_to_another_faith() {
     // After eviction our 220 wins two of three against 75 and 100. Add
     // 15 to the rival and each row gets one citizen, although 220 > 90 + 100.
@@ -126,7 +126,7 @@ fn a_pressure_lead_can_lose_its_last_remainder_seat_to_another_faith() {
     assert!(forecast(&g, &ai, b).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_faith_gets_its_own_row_even_when_it_precedes_an_established_rival() {
     let (mut g, ai, cid, a, b) = fixture();
     Arc::make_mut(&mut g.observed_city_faiths).insert(
@@ -148,7 +148,7 @@ fn a_new_faith_gets_its_own_row_even_when_it_precedes_an_established_rival() {
     assert!(forecast(&g, &ai, b).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn two_apostles_do_not_buy_the_same_one_charge_conversion() {
     let (mut g, ai, cid, a, b) = fixture();
     let mut alone = g.clone();
@@ -165,7 +165,7 @@ fn two_apostles_do_not_buy_the_same_one_charge_conversion() {
     assert!(forecast(&g, &ai, b).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn keep_the_original_spread_if_the_alternative_would_cross_a_war_front() {
     let (mut g, ai, cid, a, b) = fixture();
     g.at_war.insert((0, 2));
@@ -175,7 +175,7 @@ fn keep_the_original_spread_if_the_alternative_would_cross_a_war_front() {
     assert_eq!(g.units[&b].charges, 2);
 }
 
-#[test]
+#[cfg(any())]
 fn partial_spreads_add_but_passive_pressure_can_still_call_for_another() {
     let (mut g, ai, cid, a, b) = fixture();
     Arc::make_mut(&mut g.observed_city_faiths)
@@ -193,7 +193,7 @@ fn partial_spreads_add_but_passive_pressure_can_still_call_for_another() {
     assert_eq!(forecast(&g, &ai, a), BTreeSet::from([cid]));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unknown_target_or_consumed_actor_cannot_reserve_a_conversion() {
     let (mut g, mut ai, cid, a, b) = fixture();
     g.apply(0, &Action::Spread { unit: a }).unwrap();

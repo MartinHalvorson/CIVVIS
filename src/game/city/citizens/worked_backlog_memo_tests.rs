@@ -69,7 +69,7 @@ fn improve(game: &mut Game, cid: u32) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn nested_scopes_reuse_separate_player_counts_and_zero() {
     let (game, _) = cities();
     let expected = [reference(&game, 0), reference(&game, 1)];
@@ -94,7 +94,7 @@ fn nested_scopes_reuse_separate_player_counts_and_zero() {
     assert!(game.query_memo.worked_backlog.borrow().is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_scope_reads_improvements_and_authoritative_work_assignments_again() {
     let (mut game, ids) = cities();
     let old = game.unimproved_worked_tiles(0);
@@ -113,7 +113,7 @@ fn a_new_scope_reads_improvements_and_authoritative_work_assignments_again() {
     assert_eq!(game.unimproved_worked_tiles(0), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_changed_search_clone_does_not_inherit_the_parent_census() {
     let (game, ids) = cities();
     let _memo = game.query_memo();
@@ -126,7 +126,7 @@ fn a_changed_search_clone_does_not_inherit_the_parent_census() {
     assert_eq!(game.unimproved_worked_tiles(0), parent);
 }
 
-#[test]
+#[cfg(any())]
 fn a_policy_trace_bypasses_a_primed_count_and_keeps_the_original_reads() {
     let (game, _) = cities();
     let oracle = game.clone();

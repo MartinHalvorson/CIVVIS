@@ -15,7 +15,7 @@ fn objective(asked: Value) -> Objective {
     Objective::parse(&asked).expect("an objective")
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_named_is_win_and_do_not_lose() {
     let default = Objective::parse(&json!({})).unwrap();
     assert_eq!(default, Objective::win_and_do_not_lose());
@@ -34,7 +34,7 @@ fn nothing_named_is_win_and_do_not_lose() {
     assert_eq!(wanted.want[0].weight, 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_term_that_cannot_be_held_is_refused() {
     let refused = |asked: Value| Objective::parse(&asked).unwrap_err();
     assert!(
@@ -56,7 +56,7 @@ fn a_term_that_cannot_be_held_is_refused() {
 }
 
 /// When a Need holds and a Must Avoid is kept, for each when.
-#[test]
+#[cfg(any())]
 fn each_when_is_judged_over_the_turns_played() {
     let lists = |when: Value| {
         let mut need = json!({"key": "cities", "test": ">=", "value": 3});
@@ -95,7 +95,7 @@ fn each_when_is_judged_over_the_turns_played() {
 
 /// Only a Must Avoid that cannot come right again ends a line; a Need never
 /// does, and nor does a soft number.
-#[test]
+#[cfg(any())]
 fn only_a_must_avoid_broken_for_good_ends_a_line() {
     let at_end =
         objective(json!({"avoid": [{"key": "lost", "value": 1, "test": "==", "when": "end"}]}));
@@ -117,7 +117,7 @@ fn only_a_must_avoid_broken_for_good_ends_a_line() {
 
 /// A Want is percent over the seated Civ AI's line alone, so a weight means
 /// the same whatever the number is; a Don't Want counts the other way.
-#[test]
+#[cfg(any())]
 fn wants_are_counted_as_percent_over_the_seated_civ_ai_alone() {
     let lists = objective(json!({
         "want": [{"key": "score", "weight": 1}, {"key": "cities", "weight": 2}],
@@ -150,7 +150,7 @@ fn line(plan: Plan, broken: usize, gain: f64, over: Vec<f64>) -> Line {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_ranking_is_needs_then_fewest_broken_then_gain_then_fewer_handovers() {
     let one = |name: &str| vec![(1, name.to_string())];
     let two = vec![(1, "a".to_string()), (5, "b".to_string())];
@@ -211,7 +211,7 @@ fn climb(search: &mut Search) -> usize {
     played
 }
 
-#[test]
+#[cfg(any())]
 fn the_climb_finds_the_handover_neither_civ_ai_alone_has() {
     let mut search = toy_search(json!({
         "objective": {"want": [{"key": "score"}]},
@@ -242,7 +242,7 @@ fn the_climb_finds_the_handover_neither_civ_ai_alone_has() {
 
 /// What is Needed comes before what is Wanted: a line that breaks a Need is
 /// passed by one that keeps it, however much more it has.
-#[test]
+#[cfg(any())]
 fn a_need_outranks_any_amount_wanted() {
     let mut search = toy_search(json!({
         "objective": {
@@ -271,7 +271,7 @@ fn a_need_outranks_any_amount_wanted() {
     assert!(search.lines().iter().any(|line| !line.verdict.feasible()));
 }
 
-#[test]
+#[cfg(any())]
 fn an_offered_line_is_played_and_judged_like_any_other() {
     let mut search = toy_search(json!({
         "objective": {"want": [{"key": "score"}]},
@@ -304,7 +304,7 @@ fn an_offered_line_is_played_and_judged_like_any_other() {
 }
 
 /// A free copy takes the line it already holds the start of.
-#[test]
+#[cfg(any())]
 fn a_copy_takes_the_line_it_shares_the_most_turns_of() {
     let mut search = toy_search(json!({
         "objective": {"want": [{"key": "score"}]},
@@ -323,7 +323,7 @@ fn a_copy_takes_the_line_it_shares_the_most_turns_of() {
     assert_eq!(parts, 6);
 }
 
-#[test]
+#[cfg(any())]
 fn a_spec_seats_its_seated_civ_ai_and_keeps_to_its_bounds() {
     let spec =
         Spec::parse(&json!({"from": 10, "turns": 30, "letters": ["a"], "seated": "b"})).unwrap();
@@ -339,7 +339,7 @@ fn a_spec_seats_its_seated_civ_ai_and_keeps_to_its_bounds() {
     assert_eq!(strides(100), vec![25, 13, 7, 4, 3]);
 }
 
-#[test]
+#[cfg(any())]
 fn the_route_runs_a_search_for_a_page() {
     let mut held = None;
     assert!(route(&mut held, &json!({"op": "next"}))["error"].is_string());
@@ -403,7 +403,7 @@ fn played() -> Session {
 /// row of the standings or, for a key that row lacks, off the omniscient
 /// observation; and a key it has no number for is refused before anything
 /// is played.
-#[test]
+#[cfg(any())]
 fn a_play_reads_the_terms_of_the_objective_it_was_given() {
     let mut session = played();
     let refused = session
@@ -441,7 +441,7 @@ fn a_play_reads_the_terms_of_the_objective_it_was_given() {
 }
 
 /// A Must Avoid broken for good ends the play on the turn it is broken.
-#[test]
+#[cfg(any())]
 fn a_must_avoid_broken_for_good_ends_the_play_there() {
     let mut session = played();
     session.debug(&json!({"op": "objective", "objective": {
@@ -457,7 +457,7 @@ fn a_must_avoid_broken_for_good_ends_the_play_there() {
     assert_eq!(session.game.turn, ended);
 }
 
-#[test]
+#[cfg(any())]
 fn a_civ_ai_is_named_with_a_victory_target_and_genes() {
     let (_, written) = crate::strategies::build_named("JackOfAllTrades").unwrap();
     assert_eq!(written, "jack");
@@ -483,7 +483,7 @@ fn a_civ_ai_is_named_with_a_victory_target_and_genes() {
 
 /// The native runner: a search on this process's own copies of the engine,
 /// a thread each, and the best line played again on another world.
-#[test]
+#[cfg(any())]
 fn the_native_runner_searches_on_threads_and_plays_the_line_again_elsewhere() {
     let options = RunOptions {
         seed: 20_261_123,

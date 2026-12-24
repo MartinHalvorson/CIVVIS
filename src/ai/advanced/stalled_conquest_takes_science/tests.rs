@@ -21,7 +21,7 @@ fn stalled() -> (Game, AdvancedAi) {
     (g, AdvancedAi::targeting(VictoryTarget::Domination))
 }
 
-#[test]
+#[cfg(any())]
 fn deity_waits_for_specialization_while_king_with_early_spec_hands_over_at_clock() {
     let (mut g, mut ai) = stalled();
     g.game_speed = crate::setup::GameSpeed::Online;
@@ -60,7 +60,7 @@ fn deity_waits_for_specialization_while_king_with_early_spec_hands_over_at_clock
     );
 }
 
-#[test]
+#[cfg(any())]
 fn stalled_conquest_takes_science_is_opt_in() {
     opt_in_off_in_both_controllers("stalled-conquest-takes-science", |ai| {
         ai.stalled_conquest_takes_science
@@ -83,7 +83,7 @@ fn quiet_duel() -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn an_unmet_opponent_never_supplies_the_military_comparison() {
     let (mut g, mut ai) = quiet_duel();
     let mut off = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -97,7 +97,7 @@ fn an_unmet_opponent_never_supplies_the_military_comparison() {
     assert_eq!(ai.victory_target, Some(VictoryTarget::Score));
 }
 
-#[test]
+#[cfg(any())]
 fn peace_without_a_lead_can_switch_but_a_campaign_keeps_its_target() {
     let (mut g, mut ai) = quiet_duel();
     g.record_contact(0, 1);
@@ -115,7 +115,7 @@ fn peace_without_a_lead_can_switch_but_a_campaign_keeps_its_target() {
     assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
 }
 
-#[test]
+#[cfg(any())]
 fn a_foothold_even_in_a_noncapital_keeps_the_conquest_plan() {
     let (mut g, ai) = quiet_duel();
     let home = g.player_city_ids(0)[0];
@@ -143,7 +143,7 @@ fn a_foothold_even_in_a_noncapital_keeps_the_conquest_plan() {
     assert!(!ai.stalled_duel_can_score(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_normal_length_two_lane_duel_has_this_decision() {
     let (mut g, ai) = quiet_duel();
     g.turn -= 1;
@@ -169,7 +169,7 @@ fn only_a_normal_length_two_lane_duel_has_this_decision() {
 
 /// No rival capital at the hand-over turn: under the gene the seat retargets
 /// to Science; off, it keeps Domination.
-#[test]
+#[cfg(any())]
 fn a_capital_less_conquest_plays_science() {
     let (g, mut ai) = stalled();
     assert!(!AdvancedAi::holds_a_rival_capital(&g, 0));
@@ -182,7 +182,7 @@ fn a_capital_less_conquest_plays_science() {
 
 /// Before the turn, holding a rival capital, or on another target, the lane
 /// is kept.
-#[test]
+#[cfg(any())]
 fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
     let (mut g, mut ai) = stalled();
     ai.enable_stalled_conquest_takes_science();

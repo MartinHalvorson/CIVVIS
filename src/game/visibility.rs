@@ -2028,7 +2028,7 @@ impl Game {
         } else {
             self.rules.units[unit.kind].sight
         };
-        base + unit_vis.promo_sight(unit)
+        base + unit_vis.promo_sight(unit) + self.unit_conditional_sight(unit)
     }
 
     /// Terrain-aware sight from a proposed observation post. This prices a
@@ -2107,7 +2107,7 @@ impl Game {
                     > 0.0;
             (spec.sight, stw, spec.domain.as_deref() == Some("air"))
         };
-        let sight = base_sight + unit_vis.promo_sight(unit);
+        let sight = base_sight + unit_vis.promo_sight(unit) + self.unit_conditional_sight(unit);
         let see_through_woods = base_stw || unit_vis.promo_see_through_woods(unit);
         // Under a fixed `heights.stamp` (`vision_geometry_stamp`), `origin`
         // uniquely determines `see_from_level(origin)`, so defer reading the
@@ -2398,7 +2398,7 @@ impl Game {
                     > 0.0;
             (spec.sight, stw, spec.domain.as_deref() == Some("air"))
         };
-        let sight = base_sight + unit_vis.promo_sight(unit);
+        let sight = base_sight + unit_vis.promo_sight(unit) + self.unit_conditional_sight(unit);
         let see_through_woods = base_stw || unit_vis.promo_see_through_woods(unit);
         let key = vision_key(&[
             (u64::from(origin.0 as u32) << 32) | u64::from(origin.1 as u32),
@@ -2549,13 +2549,16 @@ impl Game {
                 return;
             }
             if !audit {
-                if let Some(seen) =
-                    self.vision
-                        .borrow()
-                        .unit_union(stamp, pid, tiles_len, owner_epoch)
-                {
-                    seen.add_to(into);
-                    return;
+                let has_unit_sight_mods = self.player_has_unit_sight_modifiers(pid);
+                if !has_unit_sight_mods {
+                    if let Some(seen) =
+                        self.vision
+                            .borrow()
+                            .unit_union(stamp, pid, tiles_len, owner_epoch)
+                    {
+                        seen.add_to(into);
+                        return;
+                    }
                 }
                 self.vision.borrow_mut().clear_unit_union(pid);
                 self.rebase_ray_cache(stamp);
@@ -2573,10 +2576,15 @@ impl Game {
                             continue;
                         };
                         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                        let promo_packed = if unit.promotions.is_empty() {
+                        let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
                             0
                         } else {
-                            let sight_delta = unit_vis.promo_sight(unit);
+                            let sight_delta = unit_vis.promo_sight(unit)
+                                + if has_unit_sight_mods {
+                                    self.unit_conditional_sight(unit)
+                                } else {
+                                    0
+                                };
                             let stw_promo = unit_vis.promo_see_through_woods(unit);
                             ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
                         };
@@ -2601,10 +2609,15 @@ impl Game {
                             continue;
                         };
                         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                        let promo_packed = if unit.promotions.is_empty() {
+                        let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
                             0
                         } else {
-                            let sight_delta = unit_vis.promo_sight(unit);
+                            let sight_delta = unit_vis.promo_sight(unit)
+                                + if has_unit_sight_mods {
+                                    self.unit_conditional_sight(unit)
+                                } else {
+                                    0
+                                };
                             let stw_promo = unit_vis.promo_see_through_woods(unit);
                             ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
                         };

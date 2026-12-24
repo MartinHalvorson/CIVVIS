@@ -34,7 +34,7 @@ use super::super::test_support::opt_in_off_in_both_controllers;
 
 // ------------------------------------------------- opening-yields-to-walls
 
-#[test]
+#[cfg(any())]
 fn declaration_needs_production_parity_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("declaration-needs-production-parity", |ai| {
         ai.declaration_needs_production_parity

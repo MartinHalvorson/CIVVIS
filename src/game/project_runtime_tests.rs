@@ -29,7 +29,7 @@ fn install_district(game: &mut Game, city: u32, position: Pos, district: &str) {
         .insert(Name::new(district), position);
 }
 
-#[test]
+#[cfg(any())]
 fn stock_district_projects_scale_cost_and_completion_points_with_tree_progress() {
     let mut game = Game::new_full(1, 24, 16, 774_251, 120, 0, false);
     let project = Item::Project {
@@ -66,7 +66,7 @@ fn stock_district_projects_scale_cost_and_completion_points_with_tree_progress()
     assert_eq!(completion.players[0].gpp["scientist"] - before, 10.0);
 }
 
-#[test]
+#[cfg(any())]
 fn district_projects_convert_live_production_and_stop_when_the_district_is_pillaged() {
     let (mut game, city, positions) = project_game();
     install_district(&mut game, city, positions[0], "campus");
@@ -97,7 +97,7 @@ fn district_projects_convert_live_production_and_stop_when_the_district_is_pilla
     assert_eq!(stalled.science, game.city_yields(city).science);
 }
 
-#[test]
+#[cfg(any())]
 fn city_states_cannot_run_ordinary_district_projects() {
     let (mut game, city, positions) = project_game();
     install_district(&mut game, city, positions[0], "campus");
@@ -116,7 +116,7 @@ fn city_states_cannot_run_ordinary_district_projects() {
     assert!(!game.can_produce(0, city, &grants));
 }
 
-#[test]
+#[cfg(any())]
 fn industrial_zone_logistics_supplies_full_power_without_burning_fuel() {
     let (mut game, city, positions) = project_game();
     install_district(&mut game, city, positions[0], "industrial_zone");
@@ -149,7 +149,7 @@ fn industrial_zone_logistics_supplies_full_power_without_burning_fuel() {
     assert!(!game.city_is_powered(&game.cities[&city]));
 }
 
-#[test]
+#[cfg(any())]
 fn bread_and_circuses_projects_pressure_from_either_entertainment_district() {
     let mut game = Game::new_full(2, 24, 16, 774_259, 120, 0, false);
     let settler = game

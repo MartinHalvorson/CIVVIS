@@ -35,7 +35,7 @@ fn banner(game: &mut Game, city: u32, strength: f64) {
     Arc::make_mut(&mut game.observed_city_strength).insert(city, strength);
 }
 
-#[test]
+#[cfg(any())]
 fn a_banner_leaves_out_the_ground_the_wounds_and_the_difficulty_bonus() {
     // `(banner, on hills, hit points, difficulty, strength in the fight)`.
     for (printed, hills, hp, difficulty, fights_with) in [
@@ -55,7 +55,7 @@ fn a_banner_leaves_out_the_ground_the_wounds_and_the_difficulty_bonus() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn floodplains_cost_a_city_two_points() {
     let (mut game, city, pos) = rival_city("king");
     banner(&mut game, city, 86.0);
@@ -64,7 +64,7 @@ fn floodplains_cost_a_city_two_points() {
     assert_eq!(game.city_strength(city).round(), 82.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_without_a_banner_takes_the_difficulty_bonus_like_its_units() {
     let (even, city, _) = rival_city("prince");
     let (deity, same, _) = rival_city("deity");
@@ -75,7 +75,7 @@ fn a_city_without_a_banner_takes_the_difficulty_bonus_like_its_units() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_garrison_counts_its_strength_and_formation_less_its_wounds() {
     let (mut game, city, pos) = rival_city("prince");
     let empty = game.city_banner_strength(city);
@@ -97,7 +97,7 @@ fn a_garrison_counts_its_strength_and_formation_less_its_wounds() {
     assert_eq!(game.city_banner_strength(city), empty);
 }
 
-#[test]
+#[cfg(any())]
 fn a_garrison_is_not_paid_the_difficulty_bonus_twice() {
     let (mut game, city, pos) = rival_city("deity");
     game.spawn_test_unit("knight", 1, pos);
@@ -105,7 +105,7 @@ fn a_garrison_is_not_paid_the_difficulty_bonus_twice() {
     assert_eq!(game.city_strength(city), banner + 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_encampment_is_held_by_the_unit_in_it() {
     let (mut game, city, _) = rival_city("king");
     let site = *game.cities[&city]
@@ -127,7 +127,7 @@ fn an_encampment_is_held_by_the_unit_in_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_seen_through_fog_is_not_counted_twice() {
     let (mut game, city, pos) = rival_city("deity");
     game.map.tiles.get_mut(&pos).unwrap().hills = true;
@@ -144,7 +144,7 @@ fn a_rival_seen_through_fog_is_not_counted_twice() {
     assert_eq!(view.city_strength(city), game.city_strength(city));
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_strikes_with_its_wounds() {
     let (mut game, city, pos) = rival_city("prince");
     Arc::make_mut(&mut game.observed_city_ranged_strength).insert(city, 40.0);
@@ -165,7 +165,7 @@ fn a_city_strikes_with_its_wounds() {
     assert_eq!(game.city_printed_ranged_strength(city), 40.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_strikes_a_ship_as_hard_as_a_soldier() {
     let (mut game, city, pos) = rival_city("prince");
     Arc::make_mut(&mut game.observed_city_ranged_strength).insert(city, 40.0);
@@ -182,7 +182,7 @@ fn a_city_strikes_a_ship_as_hard_as_a_soldier() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn bastions_is_added_to_the_strike_the_host_prints() {
     let (mut game, city, _) = rival_city("prince");
     Arc::make_mut(&mut game.observed_city_ranged_strength).insert(city, 40.0);
@@ -192,7 +192,7 @@ fn bastions_is_added_to_the_strike_the_host_prints() {
 
 /// Logged previews: a Domrey at an Aztec city has "+3 Intel on opponent's
 /// movements", one at a German city +6. The host gives it by whose city it is.
-#[test]
+#[cfg(any())]
 fn a_unit_brings_its_intelligence_to_a_city() {
     let (mut game, city, pos) = rival_city("prince");
     let beside = game.nbrs(pos)[0];

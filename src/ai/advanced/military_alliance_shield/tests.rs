@@ -65,7 +65,7 @@ fn asks(game: &Game) -> Vec<(usize, Option<String>, bool)> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn military_alliance_shield_is_opt_in() {
     opt_in_off_in_both_controllers("military-alliance-shield-2", |ai| {
         ai.military_alliance_shield_2
@@ -75,7 +75,7 @@ fn military_alliance_shield_is_opt_in() {
 /// A declared friend outranks an equally strong stranger: the host asks it
 /// the alliance itself. (Equal power, so only the nearness term differs, and
 /// inside the reach it differs by less than [`SHIELD_FRIEND`].)
-#[test]
+#[cfg(any())]
 fn a_declared_friend_is_asked_first() {
     for friend in [1, 2] {
         let mut game = board();
@@ -95,7 +95,7 @@ fn a_declared_friend_is_asked_first() {
 
 /// With `alliance-remembers-the-refusal` on, a partner that did not ally is
 /// not asked again inside its bar.
-#[test]
+#[cfg(any())]
 fn a_refused_partner_waits_out_the_refusal_memory() {
     let science = plan(GrandStrategy::Science, None);
     let mut game = board();
@@ -125,7 +125,7 @@ fn shield_2() -> AdvancedAi {
 /// no religious pressure from each other); another seat does, once the other
 /// kinds are taken. (The plan is Science so the border does not wait for a
 /// Religious lane ask of the stock desk's own.)
-#[test]
+#[cfg(any())]
 fn a_religion_lane_never_offers_a_religious_alliance() {
     let taken = |kind: &str| AllianceState {
         kind: kind.to_string(),

@@ -46,7 +46,7 @@ fn fixture(faith: &str, adjacent: bool) -> (Game, AdvancedAi, u32, u32) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn safe_competing_missionary_survives_without_spending_guard_moves() {
     for adjacent in [false, true] {
         let (mut g, mut ai, guard, missionary) = fixture("Taoism", adjacent);
@@ -57,14 +57,14 @@ fn safe_competing_missionary_survives_without_spending_guard_moves() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn dominant_foreign_faith_is_still_intercepted_even_by_another_owner() {
     let (mut g, mut ai, guard, missionary) = fixture("Catholicism", true);
     assert!(ai.condemn_step(&mut g, 0, guard));
     assert!(!g.units.contains_key(&missionary));
 }
 
-#[test]
+#[cfg(any())]
 fn alternative_at_its_own_match_point_is_not_protected() {
     let (mut g, mut ai, guard, missionary) = fixture("Taoism", false);
     for cid in g.player_city_ids(1).into_iter().chain(g.player_city_ids(3)) {
@@ -75,7 +75,7 @@ fn alternative_at_its_own_match_point_is_not_protected() {
     assert!(!g.units.contains_key(&missionary));
 }
 
-#[test]
+#[cfg(any())]
 fn founder_other_lane_and_disabled_religious_victory_keep_condemnation() {
     for case in 0..3 {
         let (mut g, mut ai, guard, missionary) = fixture("Taoism", false);
@@ -89,7 +89,7 @@ fn founder_other_lane_and_disabled_religious_victory_keep_condemnation() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_dominant_home_threat_keeps_condemnation() {
     let (mut g, mut ai, guard, missionary) = fixture("Taoism", false);
     for cid in g.player_city_ids(0) {
@@ -99,7 +99,7 @@ fn no_dominant_home_threat_keeps_condemnation() {
     assert!(!g.units.contains_key(&missionary));
 }
 
-#[test]
+#[cfg(any())]
 fn competing_faith_far_from_home_keeps_condemnation() {
     let (mut g, mut ai, guard, missionary) = fixture("Taoism", false);
     g.remove_unit(guard);

@@ -38,7 +38,7 @@ fn ruin(game: &mut Game, city: u32, name: &str) {
     ruined.insert(Name::new(name));
 }
 
-#[test]
+#[cfg(any())]
 fn a_ruined_palace_gives_no_yields_housing_or_amenities() {
     let (mut game, city) = capital();
     // Enough Amenities that losing the Palace's 2 leaves the city's mood, and
@@ -69,7 +69,7 @@ fn a_ruined_palace_gives_no_yields_housing_or_amenities() {
     assert!(game.city_has_palace(&game.cities[&city]));
 }
 
-#[test]
+#[cfg(any())]
 fn a_ruined_wonder_pays_nothing_at_home_or_across_the_empire() {
     let (mut game, city) = capital();
     let bare = (

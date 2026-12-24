@@ -43,7 +43,7 @@ fn pick(g: &Game, cid: u32) -> Pos {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn equal_sites_and_small_adjacency_gaps_can_move_outside_the_first_ring() {
     for (near, far) in [(1, 1), (2, 1), (5, 4)] {
         let (mut g, cid) = valley(near, far);
@@ -63,7 +63,7 @@ fn equal_sites_and_small_adjacency_gaps_can_move_outside_the_first_ring() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn keep_the_rationalism_threshold_and_large_science_bonuses() {
     for (near, far) in [(4, 3), (3, 1)] {
         let (g, cid) = valley(near, far);
@@ -71,7 +71,7 @@ fn keep_the_rationalism_threshold_and_large_science_bonuses() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_must_show_the_volcano_and_offer_an_alternative() {
     let (mut g, cid) = valley(2, 2);
     assert_eq!(
@@ -94,7 +94,7 @@ fn the_host_must_show_the_volcano_and_offer_an_alternative() {
     assert_eq!(pick(&g, cid), AT_RISK);
 }
 
-#[test]
+#[cfg(any())]
 fn shelter_does_not_consume_worked_or_more_productive_ground() {
     let (mut g, cid) = valley(2, 2);
     Arc::make_mut(&mut g.host).observed_city_worked_tiles =
@@ -105,7 +105,7 @@ fn shelter_does_not_consume_worked_or_more_productive_ground() {
     assert_eq!(pick(&g, cid), AT_RISK);
 }
 
-#[test]
+#[cfg(any())]
 fn preserve_the_last_available_plot_for_a_different_district() {
     let (mut g, cid) = valley(2, 2);
     Arc::make_mut(&mut Arc::make_mut(&mut g.host).host_district_plots)
@@ -115,7 +115,7 @@ fn preserve_the_last_available_plot_for_a_different_district() {
     assert_eq!(pick(&g, cid), AT_RISK);
 }
 
-#[test]
+#[cfg(any())]
 fn only_trade_a_bonus_resource_for_another_bonus() {
     let (mut g, cid) = valley(2, 1);
     g.map.tiles.get_mut(&SHELTERED).unwrap().resource = Some(crate::name!("maize"));

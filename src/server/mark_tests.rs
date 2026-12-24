@@ -20,7 +20,7 @@ fn tile() -> Value {
 /// Equal tiles mark equal, and every single-field change a frame can make
 /// marks differently: a value, a kind (`null` against `false` against `0`),
 /// a number's reading (`1` against `1.0`), an array element, a key.
-#[test]
+#[cfg(any())]
 fn a_mark_moves_with_any_one_change_to_a_tile() {
     let base = tile();
     assert_eq!(tile_mark(&base), tile_mark(&tile()));

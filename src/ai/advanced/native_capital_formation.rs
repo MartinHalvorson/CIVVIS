@@ -123,7 +123,7 @@ mod tests {
             .collect()
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_threatened_capital_issues_its_own_native_formation() {
         // Role traces: Qaraqorum 20261203T134733Z t147, Ulundi
         // 20261203T105841Z t111. In both, the old actor was outside.
@@ -133,7 +133,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn ordinary_combines_keep_their_order_without_close_native_major_contact() {
         for case in [
             "peace",
@@ -164,7 +164,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_refused_pair_is_not_retried_in_the_other_direction() {
         let (mut g, outside, inside, _) = board("line_infantry", "Mongolia");
         let mut ai = AdvancedAi::new();

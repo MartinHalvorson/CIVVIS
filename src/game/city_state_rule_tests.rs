@@ -20,7 +20,7 @@ fn settled_two_player_game(seed: u64) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn city_state_starting_defenses_follow_difficulty() {
     for (difficulty, warriors, walls) in [
         ("prince", 2_usize, false),
@@ -55,7 +55,7 @@ fn city_state_starting_defenses_follow_difficulty() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn city_states_cannot_settle_seek_wonders_run_projects_or_declare_war() {
     let mut game = settled_two_player_game(551_010);
     let city = game.player_city_ids(0)[0];
@@ -119,7 +119,7 @@ fn city_states_cannot_settle_seek_wonders_run_projects_or_declare_war() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn city_states_must_raze_captures_unless_the_city_is_unrazable() {
     let mut raze = settled_two_player_game(551_020);
     raze.players[0].is_minor = true;

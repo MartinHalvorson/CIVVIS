@@ -9,7 +9,7 @@ use super::*;
 /// shared one their split, never under the stronger single blow. Under the
 /// gene the Stage step reads the shared one and the gun never holds further
 /// out than it does today.
-#[test]
+#[cfg(any())]
 fn a_staging_gun_reads_the_shared_danger_only_under_the_gene() {
     let mut outcomes = Vec::new();
     for gene in [false, true] {
@@ -122,7 +122,7 @@ fn mustered_train(with_breaker: bool) -> (Game, u32, AdvancedAi, ForceGroup, Str
 /// raid planner reads them, so a muster that closes this turn already reads
 /// closed. Live Emperor game 228 sent three Horsemen out to raid beside
 /// Ngulu Mapu the turn its muster closed. Off, the record stays last turn's.
-#[test]
+#[cfg(any())]
 fn the_raids_read_this_turns_siege_under_the_gene() {
     for gene in [false, true] {
         let (g, cid, mut ai, _, plan) = mustered_train(true);

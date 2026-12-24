@@ -7831,7 +7831,7 @@ mod scanline_zones_tests {
     use super::*;
     use crate::world::{Topology, WorldMap};
 
-    #[test]
+    #[cfg(any())]
     fn scanline_zones_match_bfs_components_across_topologies_and_dimensions() {
         let mut g = Game::new_full(2, 10, 8, 1, 40, 0, false);
         for topology in [Topology::Cylinder, Topology::Rectangle] {

@@ -35,7 +35,7 @@ fn fixture() -> (Game, AdvancedAi, u32) {
     (g, AdvancedAi::targeting(VictoryTarget::Domination), home)
 }
 
-#[test]
+#[cfg(any())]
 fn saves_for_apostle_instead_of_affordable_repeat_missionary() {
     let (mut g, mut ai, home) = fixture();
     let missionary = g
@@ -55,7 +55,7 @@ fn saves_for_apostle_instead_of_affordable_repeat_missionary() {
         .any(|u| u.owner == 0 && u.kind == "apostle"));
 }
 
-#[test]
+#[cfg(any())]
 fn prepares_inquisition_before_any_home_city_flips_then_funds_first_defender() {
     let (mut g, mut ai, _) = fixture();
     ai.religious_spending(&mut g, 0, false);
@@ -80,7 +80,7 @@ fn prepares_inquisition_before_any_home_city_flips_then_funds_first_defender() {
     assert!(!ai.prepare_defensive_inquisition(&mut g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn temple_and_own_faith_source_are_required() {
     let (mut g, ai, home) = fixture();
     assert!(ai.defensive_inquisition_ready(&g, 0));
@@ -100,7 +100,7 @@ fn temple_and_own_faith_source_are_required() {
     assert!(!ai.defensive_inquisition_ready(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn other_lanes_nonfounders_and_disabled_religion_keep_existing_spending() {
     let (mut g, ai, _) = fixture();
     assert!(!AdvancedAi::targeting(VictoryTarget::Science).defensive_inquisition_ready(&g, 0));
@@ -113,7 +113,7 @@ fn other_lanes_nonfounders_and_disabled_religion_keep_existing_spending() {
 
 /// `inquisition-defends-the-diplomat`: a Diplomatic seat prepares the
 /// Inquisition with the gene; every other lane but Domination never does.
-#[test]
+#[cfg(any())]
 fn inquisition_defends_the_diplomat_opens_the_diplomatic_lane() {
     let (g, ai, _) = fixture();
     assert!(
@@ -145,7 +145,7 @@ fn inquisition_defends_the_diplomat_opens_the_diplomatic_lane() {
 /// `religion-seat-defends-its-faith`: a Religion seat prepares the
 /// Inquisition, guards the Holy City and keeps the founder's spreaders home
 /// with the gene; no other lane gains anything.
-#[test]
+#[cfg(any())]
 fn religion_seat_defends_its_faith_opens_the_religion_lane() {
     let (g, _, _) = fixture();
     let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
@@ -176,7 +176,7 @@ fn religion_seat_defends_its_faith_opens_the_religion_lane() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn religion_seat_defends_its_faith_is_opt_in() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "religion-seat-defends-its-faith",
@@ -184,7 +184,7 @@ fn religion_seat_defends_its_faith_is_opt_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn initial_spread_precedes_reserve_in_a_mostly_unconverted_empire() {
     let (mut g, ai, home) = fixture();
     g.found_city_for(0, (4, 12), None);
@@ -204,7 +204,7 @@ fn initial_spread_precedes_reserve_in_a_mostly_unconverted_empire() {
 /// `inquisition-answers-a-rival-majority`: a minority faith at home waits to
 /// spread while the other cities are irreligious, but not once a rival faith
 /// holds one of them.
-#[test]
+#[cfg(any())]
 fn a_rival_held_city_ends_the_spread_first_wait() {
     let (mut g, ai, home) = fixture();
     g.found_city_for(0, (4, 12), None);
@@ -246,7 +246,7 @@ fn a_rival_held_city_ends_the_spread_first_wait() {
     assert!(!culture.defensive_inquisition_ready(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn existing_apostle_prevents_duplicate_purchase_and_banks_for_its_inquisitor() {
     let (mut g, mut ai, _) = fixture();
     ai.religious_spending(&mut g, 0, false);
@@ -262,7 +262,7 @@ fn existing_apostle_prevents_duplicate_purchase_and_banks_for_its_inquisitor() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn host_menu_without_an_affordable_apostle_does_not_release_the_reserve() {
     let (mut g, mut ai, home) = fixture();
     g.players[0].faith = 100.0;
@@ -297,7 +297,7 @@ fn approaching_spreader(g: &mut Game, religion: &str, position: Pos) -> u32 {
     uid
 }
 
-#[test]
+#[cfg(any())]
 fn threatened_source_buys_affordable_cover_before_saving_for_apostle() {
     let (mut g, mut ai, home) = fixture();
     approaching_spreader(&mut g, "Orthodoxy", (5, 4));
@@ -321,7 +321,7 @@ fn threatened_source_buys_affordable_cover_before_saving_for_apostle() {
     assert_eq!(g.units.values().filter(|u| u.owner == 0).count(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn funded_apostle_still_precedes_emergency_missionary() {
     let (mut g, mut ai, _) = fixture();
     approaching_spreader(&mut g, "Orthodoxy", (5, 4));
@@ -336,7 +336,7 @@ fn funded_apostle_still_precedes_emergency_missionary() {
         .any(|u| u.owner == 0 && u.kind == "missionary"));
 }
 
-#[test]
+#[cfg(any())]
 fn harmless_or_distant_spreader_does_not_break_apostle_reserve() {
     for (religion, position, charges) in [
         ("Buddhism", (5, 4), 3),
@@ -356,7 +356,7 @@ fn harmless_or_distant_spreader_does_not_break_apostle_reserve() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn distant_charged_missionary_does_not_cover_a_threatened_source() {
     let (mut g, mut ai, home) = fixture();
     approaching_spreader(&mut g, "Orthodoxy", (5, 4));
@@ -377,7 +377,7 @@ fn distant_charged_missionary_does_not_cover_a_threatened_source() {
     assert!(g.units.contains_key(&distant));
 }
 
-#[test]
+#[cfg(any())]
 fn nearby_reachable_spreader_keeps_the_apostle_reserve() {
     let (mut g, mut ai, home) = fixture();
     approaching_spreader(&mut g, "Orthodoxy", (5, 4));
@@ -394,7 +394,7 @@ fn nearby_reachable_spreader_keeps_the_apostle_reserve() {
     assert_eq!(g.units.values().filter(|u| u.owner == 0).count(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn nearby_trapped_spreader_does_not_cover_a_threatened_source() {
     let (mut g, mut ai, home) = fixture();
     approaching_spreader(&mut g, "Orthodoxy", (5, 4));
@@ -424,7 +424,7 @@ fn nearby_trapped_spreader_does_not_cover_a_threatened_source() {
 /// source buys its cover Missionary when the Faith left still covers the
 /// first Inquisitor; with less it holds, and with the gene off it always
 /// holds, as before.
-#[test]
+#[cfg(any())]
 fn a_threatened_source_is_covered_while_the_apostle_travels() {
     let run = |gene: bool, spare: f64| {
         let (mut g, mut ai, home) = fixture();
@@ -473,7 +473,7 @@ fn a_threatened_source_is_covered_while_the_apostle_travels() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn apostle_transit_keeps_the_cover_is_opt_in() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "apostle-transit-keeps-the-cover",

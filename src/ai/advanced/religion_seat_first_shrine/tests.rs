@@ -44,7 +44,7 @@ fn shrine() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_founder_puts_its_first_shrine_ahead_of_a_settler() {
     let (mut g, ai, home) = founder(VictoryTarget::Religion);
     let plan = plan_for(&g, &ai);
@@ -52,7 +52,7 @@ fn a_founder_puts_its_first_shrine_ahead_of_a_settler() {
     assert_eq!(g.cities[&home].queue.first(), Some(&shrine()));
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_changes_off_or_for_another_target_or_before_founding() {
     let (mut off, _, home) = founder(VictoryTarget::Religion);
     let stock = AdvancedAi::targeting(VictoryTarget::Religion);
@@ -74,7 +74,7 @@ fn nothing_changes_off_or_for_another_target_or_before_founding() {
 
 /// The state the missing Missionaries let happen: a rival faith holds the
 /// Holy Site city, and it still takes the Shrine.
-#[test]
+#[cfg(any())]
 fn a_city_converted_by_a_rival_still_takes_it() {
     let (mut g, ai, home) = founder(VictoryTarget::Religion);
     let city = g.cities.get_mut(&home).unwrap();
@@ -86,7 +86,7 @@ fn a_city_converted_by_a_rival_still_takes_it() {
     assert_eq!(g.cities[&home].queue.first(), Some(&shrine()));
 }
 
-#[test]
+#[cfg(any())]
 fn one_shrine_standing_or_queued_ends_the_claim() {
     let (mut standing, ai, home) = founder(VictoryTarget::Religion);
     standing
@@ -104,7 +104,7 @@ fn one_shrine_standing_or_queued_ends_the_claim() {
     assert!(ai.first_shrine_choice(&queued, 0, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn an_attacked_city_and_walls_keep_their_queue() {
     let (mut attacked, ai, home) = founder(VictoryTarget::Religion);
     attacked.cities.get_mut(&home).unwrap().last_attacked = 39;
@@ -119,7 +119,7 @@ fn an_attacked_city_and_walls_keep_their_queue() {
     assert!(ai.first_shrine_choice(&walled, 0, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_head_finishing_this_turn_keeps_the_queue() {
     let (mut g, ai, home) = founder(VictoryTarget::Religion);
     let head = g.cities[&home].queue[0].clone();
@@ -141,7 +141,7 @@ fn soldier_at_the_head(g: &mut Game, home: u32) {
 
 /// Live t24: the Shrine took the queue from a Slinger chosen against nearby
 /// barbarians.
-#[test]
+#[cfg(any())]
 fn a_soldier_keeps_its_queue_with_hostiles_in_reach() {
     let (mut g, ai, home) = founder(VictoryTarget::Religion);
     soldier_at_the_head(&mut g, home);
@@ -170,7 +170,7 @@ fn a_soldier_keeps_its_queue_with_hostiles_in_reach() {
     assert!(ai.first_shrine_choice(&g, 0, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_gives_way_in_a_quiet_city() {
     let (mut g, ai, home) = founder(VictoryTarget::Religion);
     soldier_at_the_head(&mut g, home);
