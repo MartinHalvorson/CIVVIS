@@ -3358,3 +3358,43 @@ Measured as in the section above, 150 to 200 frames a run, before and after in t
 What is drawn is the same: over 100 settled frames of each of six views, everything sent
 to the graphics processor and every stroke and stamp on the page's canvas was compared,
 and nothing differs but the order. Not measured: a browser, or a game on the site.
+
+## An order was answered with every tile, and the autosave built twice (2026-12-23)
+
+A watched world's turn comes to the page as the tiles that changed. A played one's did
+not: every order, a unit's one step or a city's next building, was answered with every
+tile the player had ever seen. And each ended turn is followed by an autosave, for which
+the engine built the whole game as a tree of values, wrote the text from the tree and
+dropped it, on the one thread that has to answer the player's next click.
+
+- The page names the list of tiles it holds (`orderAnswer`, app.js) by the number the
+  engine gave it, and is sent the difference when that is the last list the engine sent
+  (`state_for_page`, src/wasm.rs). In every other case, and always from the desktop build,
+  it is sent every tile as before. Auto-play is answered the same way.
+- What is compared is the look at the world after the order and the rivals' turns, never
+  one a rival took on the way (`action`, src/routes.rs).
+- A save is written straight from the game (`write_save`, src/protocol.rs), here and in
+  the desktop build's save files. Numbers the game keeps in 32 bits come out shorter
+  (`0.1`, not `0.10000000149011612`) and load as the same number.
+
+The site's own engine, as CI builds it, in Node 24 on the 4 GB laptop, given one player's
+orders on three games, this change and the `main` under it (middle of each kind):
+
+| | turn 8 | | turn 58 | | turn 133 | |
+|---|---|---|---|---|---|---|
+| | before | after | before | after | before | after |
+| the autosave | 123 ms | 17 ms | 144 ms | 30 ms | 287 ms | 33 ms |
+| an order, in the engine | 6 ms | 8 ms | 19 ms | 18 ms | 55 ms | 40 ms |
+| its answer | 46 KB | 24 KB | 193 KB | 65 KB | 1,104 KB | 198 KB |
+| reading that answer | 0.8 ms | 0.4 ms | 2.2 ms | 0.9 ms | 10.4 ms | 2.4 ms |
+| the engine's memory | 60 MB | 43 MB | 95 MB | 89 MB | 144 MB | 125 MB |
+
+The two engines gave the same state after every one of 146 orders, turns and reads, with
+the patches put onto the list held as the page does it, and their last saves hold the same
+values. The page has less to do too, since what it keeps by tile is worked out again only
+for a tile that is new to it; that was not measured, nor was a game on the site.
+
+Tried and left out: holding the autosave back until the player pauses. At 30 ms there is
+too little left to win for a save that could come too late.
+
+`beta/order_answer_test.py` holds the page's half to the engine's.

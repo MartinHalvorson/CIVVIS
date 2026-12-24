@@ -13942,7 +13942,8 @@ fn loading_a_human_save_from_the_exhibition_returns_control_to_the_player() {
         .as_array()
         .unwrap()
         .is_empty());
-    let outcome = crate::routes::action(&mut uploaded, &json!({"action": {"type": "end_turn"}}));
+    let end_turn = json!({"action": {"type": "end_turn"}});
+    let outcome = crate::routes::action(&mut uploaded, &end_turn, Session::state);
     assert!(outcome.out["error"].is_null(), "{}", outcome.out);
     assert_eq!(uploaded.game.turn, human.game.turn + 1);
     assert_eq!(uploaded.game.current, 0);

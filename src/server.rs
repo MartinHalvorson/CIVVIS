@@ -3848,8 +3848,8 @@ fn write_save(game: &Game, path: &std::path::Path) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let temporary = path.with_extension("writing");
-    let save = crate::protocol::save_value(game).map_err(std::io::Error::other)?;
-    let bytes = serde_json::to_vec(&save).map_err(std::io::Error::other)?;
+    let mut bytes = Vec::new();
+    crate::protocol::write_save(game, &mut bytes).map_err(std::io::Error::other)?;
     std::fs::write(&temporary, bytes)?;
     std::fs::rename(&temporary, path)
 }
@@ -5648,8 +5648,11 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         }
         ("GET", "/save") => {
             let session = lock_or_recover(&sh.session);
-            let save = crate::routes::save(&session);
-            respond_json(stream, &save);
+            let mut save = Vec::new();
+            if !crate::routes::save(&session, &mut save) {
+                save = b"null".to_vec();
+            }
+            respond(stream, "200 OK", "application/json", &save);
         }
         // The district adjacency calculator over the live game: every
         // buildable district for a city's civilization, every legal plot,
@@ -5895,8 +5898,9 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         // remembered on the seat so a run continued in chunks stays one agent.
         ("POST", "/autoplay") => {
             let mut session = lock_or_recover(&sh.session);
+            let identity = Some(process_identity());
             let outcome =
-                match crate::routes::autoplay(&mut session, &parsed, Some(process_identity())) {
+                match crate::routes::autoplay(&mut session, &parsed, identity, Session::state) {
                     Ok(outcome) => outcome,
                     Err(error) => {
                         drop(session);
@@ -5934,7 +5938,7 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
         ("POST", "/action") => {
             let mut session = lock_or_recover(&sh.session);
             let spectating = session.params.spectate;
-            let outcome = crate::routes::action(&mut session, &parsed);
+            let outcome = crate::routes::action(&mut session, &parsed, Session::state);
             let autosave = outcome.autosave_due(spectating);
             let mut out = outcome.out;
             // Civ 6 autosaves at the top of every turn, and the reason is the
