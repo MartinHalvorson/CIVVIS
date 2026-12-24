@@ -589,7 +589,9 @@ fn a_whole_turn_leaves_the_called_shooters_at_the_capital() {
     assert_eq!(
         notes
             .iter()
-            .filter(|note| note.contains("comes home to the capital"))
+            // The nearest reaches the City Center with a shot in hand.
+            .filter(|note| note.contains("comes home to the capital")
+                || note.contains("takes its stand at the capital"))
             .count(),
         3,
         "each walk is journalled: {notes:#?}"

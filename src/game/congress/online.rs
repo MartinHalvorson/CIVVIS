@@ -1,5 +1,8 @@
-//! Observed Online Congress clock. Opening is the turn the players cast
-//! their votes. Results arrive at the start of the following world turn.
+//! The Congress calendar, as recorded Online games keep it. Opening is the
+//! turn the players cast their votes, and the results arrive at the start of
+//! the following world turn. The next session comes
+//! `WORLD_CONGRESS_MAX_TIME_BETWEEN_MEETINGS` after the last, by the speed's
+//! own scale. No shipped row makes any of it Online's alone.
 
 use super::*;
 
@@ -7,20 +10,11 @@ use super::*;
 mod tests;
 
 impl Game {
-    pub(in crate::game) fn online_congress(&self) -> bool {
-        self.game_speed == GameSpeed::Online
-    }
-
     pub(in crate::game) fn congress_vote_deadline(&self) -> u32 {
-        self.turn
-            + if self.online_congress() {
-                1
-            } else {
-                self.standard_duration(5)
-            }
+        self.turn + 1
     }
 
-    pub(super) fn initialize_online_congress(&mut self) {
+    pub(super) fn initialize_congress_calendar(&mut self) {
         if self.next_regular_congress.is_some() || self.world_era < 2 {
             return;
         }
@@ -51,7 +45,7 @@ impl Game {
         self.next_regular_congress = Some(next);
     }
 
-    pub(super) fn open_online_congress_if_due(&mut self) {
+    pub(super) fn open_congress_if_due(&mut self) {
         if self.world_era < 2 || self.next_regular_congress.is_none_or(|day| day > self.turn) {
             return;
         }

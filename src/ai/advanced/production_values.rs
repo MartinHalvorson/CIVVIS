@@ -167,9 +167,7 @@ impl AdvancedAi {
                         .players
                         .iter()
                         .filter(|minor| {
-                            minor.is_minor
-                                && !minor.is_barbarian
-                                && g.suzerain_of(minor.id) == Some(pid)
+                            minor.is_city_state() && g.suzerain_of(minor.id) == Some(pid)
                         })
                         .count() as f64;
                     direct += suzerain_favor_pct / 100.0
@@ -517,9 +515,7 @@ impl AdvancedAi {
             let rival = g
                 .players
                 .iter()
-                .filter(|player| {
-                    player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-                })
+                .filter(|player| player.id != pid && player.alive && player.is_major())
                 .map(|player| player.gpp.get(&kind).copied().unwrap_or(0.0))
                 .fold(0.0_f64, f64::max);
             let useful = award.min((cost - mine).max(0.0));
@@ -539,34 +535,7 @@ impl AdvancedAi {
         }
 
         if project == "bread_and_circuses" {
-            let loyalty_need = (100.0 - city.loyalty).max(0.0);
-            let nearby_foreign_pressure = g
-                .cities
-                .values()
-                .filter(|other| {
-                    other.owner != pid
-                        && !g.players[other.owner].is_barbarian
-                        && g.alliance_with(pid, other.owner)
-                            .is_none_or(|alliance| alliance.kind != "cultural")
-                })
-                .filter_map(|other| {
-                    let distance = g.wdist(city.pos, other.pos);
-                    (distance <= 9)
-                        .then_some(other.pop.max(1) as f64 * (10 - distance) as f64 / 10.0)
-                })
-                .sum::<f64>();
-            if loyalty_need < 5.0 && nearby_foreign_pressure < 2.0 {
-                value -= 260.0;
-            } else {
-                value += loyalty_need * 8.0
-                    + nearby_foreign_pressure * horizon * 7.0
-                    + spec
-                        .effects
-                        .get("completion_loyalty")
-                        .copied()
-                        .unwrap_or(0.0)
-                        * 7.0;
-            }
+            value += Self::loyalty_project_worth(g, pid, city, spec, horizon);
         }
 
         // A project may exploit completed infrastructure, but should not
@@ -665,6 +634,52 @@ impl AdvancedAi {
                 .into_iter()
                 .map(|(kind, score)| self.host_competition_score_value(g, pid, kind, score, turns))
                 .sum::<f64>()
+    }
+
+    /// What Bread and Circuses is worth to `city`: the loyalty it saves there.
+    ///
+    /// A city at full loyalty that loses none has nothing to save, whoever its
+    /// neighbours are. It was credited with the 20 points on completion, which
+    /// stop at 100, and with every foreign Citizen in reach, those of
+    /// city-states included, though they press on nobody. Three computer seats
+    /// in each of three live games of 2026-12-24 put 17% of their production
+    /// from turn 70 into it, 806 runs, and in all but 8 of the 4,342 city-turns
+    /// that offered it the city stood at 100 and was not falling.
+    fn loyalty_project_worth(
+        g: &Game,
+        pid: usize,
+        city: &crate::game::City,
+        spec: &crate::rules::ProjectSpec,
+        horizon: f64,
+    ) -> f64 {
+        let need = (100.0 - city.loyalty).max(0.0);
+        let falling = (-g.city_loyalty_per_turn(city)).max(0.0);
+        if BasicAi::loyalty_is_safe(g, city) {
+            return -260.0;
+        }
+        let foreign_pressure = g
+            .cities
+            .values()
+            .filter(|other| {
+                let owner = &g.players[other.owner];
+                other.owner != pid
+                    && owner.is_major()
+                    && !g.same_team(pid, other.owner)
+                    && g.alliance_with(pid, other.owner)
+                        .is_none_or(|alliance| alliance.kind != "cultural")
+            })
+            .filter_map(|other| {
+                let distance = g.wdist(city.pos, other.pos);
+                (distance <= 9).then_some(other.pop.max(1) as f64 * (10 - distance) as f64 / 10.0)
+            })
+            .sum::<f64>();
+        let on_completion = spec
+            .effects
+            .get("completion_loyalty")
+            .copied()
+            .unwrap_or(0.0)
+            .min(need + falling * horizon);
+        need * 8.0 + foreign_pressure * horizon * 7.0 + on_completion * 7.0
     }
 
     /// Firaxis's EmergencyScoreSources award one score per Great Person point:
@@ -1418,6 +1433,96 @@ impl AdvancedAi {
     /// chain at a time keeps the rest of the research economy working and
     /// prevents a crisis from turning into a blanket Entertainment Complex
     /// build-out.
+    /// Renew missing Luxury trades on a peaceful Pop-10+ Science empire when
+    /// Amenities approach or dip below 0. Regular `strategic_bilateral_trade`
+    /// executes one trade every six turns across all categories, so late-game
+    /// strategic and Great Work quotes routinely crowd out Luxury renewals
+    /// once earlier deals expire around t115-t150.
+    pub(super) fn renew_science_amenity_luxuries(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        city_ids: &[u32],
+    ) {
+        let active_major_war = g.at_war_with_a_major(pid);
+        if self.base.minor
+            || self.base.barb
+            || active_major_war
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city.is_some()
+            || !(self.victory_target == Some(VictoryTarget::Science)
+                || plan.strategy == GrandStrategy::Science)
+            || g.turn % 3 != pid as u32 % 3
+            || g.players[pid].gold < 160.0
+            || g.players[pid].gold_per_turn < 0.0
+        {
+            return;
+        }
+        let (has_pop10, short_cities, near_zero_pop10, total_shortfall) = {
+            let _memo = g.query_memo();
+            let mut pop10 = false;
+            let mut short = 0usize;
+            let mut near_zero = 0usize;
+            let mut shortfall = 0i64;
+            for &cid in city_ids {
+                let city = &g.cities[&cid];
+                let surplus = g.city_amenity_surplus(city);
+                if city.pop >= 10 {
+                    pop10 = true;
+                    if surplus <= 0 {
+                        near_zero += 1;
+                    }
+                }
+                if surplus < 0 {
+                    short += 1;
+                    shortfall += -surplus;
+                }
+            }
+            (pop10, short, near_zero, shortfall)
+        };
+        if !has_pop10 || (short_cities == 0 && near_zero_pop10 < 2) {
+            return;
+        }
+        let reserve = if short_cities >= 1 {
+            120.0 + 15.0 * city_ids.len() as f64
+        } else {
+            200.0 + 25.0 * city_ids.len() as f64
+        };
+        let max_deals = if total_shortfall >= 4 { 2 } else { 1 };
+        for _ in 0..max_deals {
+            let spendable = (g.players[pid].gold - reserve).max(0.0);
+            if spendable < 20.0 {
+                break;
+            }
+            let max_gpt = (g.players[pid].gold_per_turn * 0.5).max(0.0);
+            let best = g
+                .quick_deals(pid)
+                .into_iter()
+                .filter(|deal| {
+                    deal.category == "luxury"
+                        && deal.direction == "buy"
+                        && deal.my_value >= 2.0
+                        && deal.partner_value >= 2.0
+                        && deal.offer.gold <= spendable + f64::EPSILON
+                        && deal.offer.gold_per_turn <= max_gpt + f64::EPSILON
+                })
+                .max_by(|left, right| {
+                    self.base
+                        .deal_objective(left)
+                        .total_cmp(&self.base.deal_objective(right))
+                        .then_with(|| right.partner.cmp(&left.partner))
+                        .then_with(|| right.item.cmp(&left.item))
+                });
+            let Some(deal) = best else {
+                break;
+            };
+            if !self.base.close_quick_deal(g, pid, deal) {
+                break;
+            }
+        }
+    }
+
     pub(super) fn redirect_repeatable_projects_for_amenity_crisis(
         &self,
         g: &mut Game,
@@ -1431,6 +1536,9 @@ impl AdvancedAi {
         }
 
         let city_ids = g.player_city_ids(pid);
+        if !broad_wartime_only && !active_major_war && plan.threatened_city.is_none() {
+            self.renew_science_amenity_luxuries(g, pid, plan, &city_ids);
+        }
         let city_count = city_ids.len();
         // Each surplus values the whole empire's luxury allocation; one memo
         // shares it across the cities.
@@ -1451,6 +1559,18 @@ impl AdvancedAi {
             .copied()
             .filter(|(_, shortfall)| *shortfall >= 3)
             .collect();
+        let has_pop10_city = city_ids.iter().any(|cid| g.cities[cid].pop >= 10);
+        // Peaceful Pop-10+ Science empires lose 10-20% Science and stall below
+        // Pop-15 Rationalism when cities sit at -1..-2 while looping Campus
+        // Research Grants. Let them preempt repeatable projects for regional
+        // Amenity buildings (Zoo, Aquarium, Arena, Ferris Wheel) or one
+        // uncovered Amenity district before cities hit -3.
+        let science_midgame_amenity = !broad_wartime_only
+            && !active_major_war
+            && (self.victory_target == Some(VictoryTarget::Science)
+                || plan.strategy == GrandStrategy::Science)
+            && has_pop10_city
+            && (short_cities >= 2 || total_shortfall >= 3);
         // The ordinary handoff protects all active Conquest queues. Its one
         // exception is deliberately much stricter than the peaceful -3 band:
         // at least three quarters of a four-or-more-city empire must already
@@ -1474,13 +1594,20 @@ impl AdvancedAi {
         {
             return;
         }
-        if severe.is_empty() && !broad_wartime_conquest {
+        if severe.is_empty() && !broad_wartime_conquest && !science_midgame_amenity {
             return;
         }
-        let may_start_district = severe.len() >= 2 || broad_wartime_conquest;
+        let may_start_district =
+            severe.len() >= 2 || broad_wartime_conquest || science_midgame_amenity;
 
         let is_amenity_repair = |item: &Item| match item {
-            Item::District { district, .. } => g.rules.districts[district].amenity > 0.0,
+            Item::District { district, .. } => {
+                g.rules.districts[district].amenity > 0.0
+                    || matches!(
+                        g.district_family(*district).as_str(),
+                        "entertainment_complex" | "water_park"
+                    )
+            }
             Item::Building { building } => g.rules.buildings[building].amenity > 0.0,
             _ => false,
         };
@@ -1492,19 +1619,34 @@ impl AdvancedAi {
         {
             return;
         }
+        let standing_ec_positions: Vec<Pos> = city_ids
+            .iter()
+            .flat_map(|cid| g.cities[cid].districts.iter())
+            .filter(|(d, _)| g.district_family(**d) == "entertainment_complex")
+            .map(|(_, pos)| *pos)
+            .collect();
+        let standing_wp_positions: Vec<Pos> = city_ids
+            .iter()
+            .flat_map(|cid| g.cities[cid].districts.iter())
+            .filter(|(d, _)| g.district_family(**d) == "water_park")
+            .map(|(_, pos)| *pos)
+            .collect();
 
         let mut best: Option<(u8, i64, f64, u32, String, Item)> = None;
         for cid in city_ids {
             let shortfall = (-g.city_amenity_surplus(&g.cities[&cid])).max(0);
-            if shortfall == 0 {
+            let city = &g.cities[&cid];
+            let has_regional_host = science_midgame_amenity
+                && (g.city_has_district_family(city, crate::name!("entertainment_complex"))
+                    || g.city_has_district_family(city, crate::name!("water_park")));
+            if shortfall == 0 && !has_regional_host {
                 continue;
             }
-            let city = &g.cities[&cid];
             let threatened = plan.threatened_city == Some(cid)
                 || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
             // The wartime exception never replaces production in a city the
             // defense governor has named or that the host says was just hit.
-            if broad_wartime_conquest && threatened {
+            if (broad_wartime_conquest || science_midgame_amenity) && threatened {
                 continue;
             }
             let redirectable = match g.cities[&cid].queue.first() {
@@ -1520,20 +1662,81 @@ impl AdvancedAi {
                 continue;
             }
             for item in g.producible_items(pid, cid) {
-                let (stage, amenity) = match &item {
-                    Item::Building { building } => (1, g.rules.buildings[building].amenity),
-                    Item::District { district, .. } => (0, g.rules.districts[district].amenity),
+                let (stage, need, amenity) = match &item {
+                    Item::Building { building } => {
+                        let spec = &g.rules.buildings[building];
+                        if spec.amenity <= 0.0 {
+                            continue;
+                        }
+                        if shortfall == 0 {
+                            let reached = g.short_cities_reached_by_regional_amenity(
+                                city,
+                                *building,
+                                &shortfalls,
+                            );
+                            if reached < 2 {
+                                continue;
+                            }
+                            (1, reached as i64, spec.amenity * reached as f64)
+                        } else {
+                            let reached = if spec.regional_range > 0 {
+                                g.short_cities_reached_by_regional_amenity(
+                                    city,
+                                    *building,
+                                    &shortfalls,
+                                )
+                                .max(1)
+                            } else {
+                                1
+                            };
+                            (
+                                1,
+                                shortfall.max(reached as i64),
+                                spec.amenity * reached as f64,
+                            )
+                        }
+                    }
+                    Item::District { district, .. } => {
+                        if shortfall == 0 {
+                            continue;
+                        }
+                        let family = g.district_family(*district);
+                        let is_ec = family == "entertainment_complex";
+                        let is_wp = family == "water_park";
+                        if science_midgame_amenity && severe.is_empty() {
+                            // Avoid spamming overlapping Entertainment Complexes
+                            // or Water Parks when a standing one already covers
+                            // this city's regional radius.
+                            if is_ec
+                                && standing_ec_positions
+                                    .iter()
+                                    .any(|&pos| g.wdist(pos, city.pos) <= 6)
+                            {
+                                continue;
+                            }
+                            if is_wp
+                                && standing_wp_positions
+                                    .iter()
+                                    .any(|&pos| g.wdist(pos, city.pos) <= 9)
+                            {
+                                continue;
+                            }
+                        }
+                        (0, shortfall, g.rules.districts[district].amenity)
+                    }
                     _ => continue,
                 };
                 // A district begins only in the deep band that triggered the
-                // ordinary emergency. The broad wartime arm is the one
-                // exception: its empire-level threshold is stricter, and it
-                // must reserve a remaining slot while its local city is still
-                // at -1. Its direct amenity building may finish after the
-                // district has already lifted that city into the -1/-2 band.
+                // ordinary emergency. The broad wartime arm and mid-game
+                // Pop-10+ Science protection are the two exceptions: their
+                // empire-level thresholds protect Pop-10..15 growth before
+                // cities fall to -3.
                 if amenity <= 0.0
                     || (stage == 0
-                        && (!may_start_district || (shortfall < 3 && !broad_wartime_conquest)))
+                        && (!may_start_district
+                            || (shortfall < 3
+                                && !broad_wartime_conquest
+                                && !science_midgame_amenity)))
                 {
                     continue;
                 }
@@ -1542,8 +1745,8 @@ impl AdvancedAi {
                     |(old_stage, old_shortfall, old_amenity, old_city, old_key, _)| {
                         stage > *old_stage
                             || (stage == *old_stage
-                                && (shortfall > *old_shortfall
-                                    || (shortfall == *old_shortfall
+                                && (need > *old_shortfall
+                                    || (need == *old_shortfall
                                         && (amenity > *old_amenity + f64::EPSILON
                                             || ((amenity - *old_amenity).abs() <= f64::EPSILON
                                                 && (cid, key.as_str())
@@ -1551,7 +1754,7 @@ impl AdvancedAi {
                     },
                 );
                 if replace {
-                    best = Some((stage, shortfall, amenity, cid, key, item));
+                    best = Some((stage, need, amenity, cid, key, item));
                 }
             }
         }
@@ -1722,13 +1925,15 @@ impl AdvancedAi {
             .count();
         let total_shortfall: i64 = shortfalls.iter().map(|(_, shortfall)| *shortfall).sum();
 
+        let is_amenity_district_family =
+            |family: Name| matches!(family.as_str(), "entertainment_complex" | "water_park");
         let is_direct_entertainment_repair = |item: &Item| match item {
             Item::Building { building } => {
                 let spec = &g.rules.buildings[building];
                 spec.amenity > 0.0
                     && spec
                         .district
-                        .map(|district| g.district_family(district) == "entertainment_complex")
+                        .map(|district| is_amenity_district_family(g.district_family(district)))
                         .unwrap_or(false)
             }
             _ => false,
@@ -1737,11 +1942,12 @@ impl AdvancedAi {
             g.cities[cid]
                 .districts
                 .keys()
-                .any(|district| g.district_family(*district) == "entertainment_complex")
+                .any(|district| is_amenity_district_family(g.district_family(*district)))
         });
-        // An Entertainment Complex, Arena, Zoo, or Stadium already underway
-        // owns this one path reservation. Do not create a competing copy while
-        // Firaxis still reports the earlier build as current.
+        // An Entertainment Complex / Water Park or its Arena / Zoo / Stadium /
+        // Ferris Wheel / Aquarium / Aquatics Center already underway owns this
+        // reservation. Do not create a competing copy while Firaxis still
+        // reports the earlier build as current.
         // `amenity-stages-match-the-shortage`: one stage per three short
         // cities. T11 20261211T000413Z: 13 of 13 cities short, 24 Amenities
         // missing, and one city at a time built the empire's only stage.
@@ -1751,7 +1957,7 @@ impl AdvancedAi {
                 g.cities[cid].queue.first().is_some_and(|item| {
                     is_direct_entertainment_repair(item)
                         || matches!(item, Item::District { district, .. }
-                            if g.district_family(*district) == "entertainment_complex")
+                            if is_amenity_district_family(g.district_family(*district)))
                 })
             })
             .count();
@@ -1764,47 +1970,60 @@ impl AdvancedAi {
             return;
         }
         // With the gene, a short city may open its own Entertainment Complex
-        // once no standing one lies within a regional amenity building's
-        // reach (Zoo, Stadium: 6 tiles); a city inside that reach is left to
-        // the host's regional building, which repairs several at once.
-        let regional_reach = g
-            .rules
-            .buildings
-            .values()
-            .filter(|spec| {
-                spec.amenity > 0.0
-                    && spec.district.is_some_and(|district| {
-                        g.district_family(district) == "entertainment_complex"
-                    })
-            })
-            .map(|spec| spec.regional_range)
-            .max()
-            .unwrap_or(0)
-            .max(0);
-        let standing_complexes: Vec<_> = city_ids
+        // or Water Park once no standing district of that family lies within
+        // its regional amenity building's reach (Zoo/Stadium: 6 tiles;
+        // Aquarium/Aquatics Center: 9 tiles); a city inside that reach is left
+        // to the host's regional building, which repairs several at once.
+        let family_regional_reach = |family_name: &str| {
+            g.rules
+                .buildings
+                .values()
+                .filter(|spec| {
+                    spec.amenity > 0.0
+                        && spec
+                            .district
+                            .is_some_and(|district| g.district_family(district) == family_name)
+                })
+                .map(|spec| spec.regional_range)
+                .max()
+                .unwrap_or(0)
+                .max(0)
+        };
+        let ec_reach = family_regional_reach("entertainment_complex");
+        let wp_reach = family_regional_reach("water_park");
+        let standing_complexes: Vec<(Name, Pos)> = city_ids
             .iter()
             .flat_map(|cid| g.cities[cid].districts.iter())
-            .filter(|(district, _)| g.district_family(**district) == "entertainment_complex")
-            .map(|(_, pos)| *pos)
+            .filter_map(|(district, pos)| {
+                let family = g.district_family(*district);
+                is_amenity_district_family(family).then_some((family, *pos))
+            })
             .collect();
-        let may_open_complex = |cid: u32| {
+        let may_open_complex = |cid: u32, family: Name| {
             if !self.amenity_stages_match_the_shortage {
                 return !has_entertainment_complex;
             }
+            let reach = if family == "water_park" {
+                wp_reach
+            } else {
+                ec_reach
+            };
             let city = &g.cities[&cid];
             standing_complexes
                 .iter()
-                .all(|pos| g.wdist(*pos, city.pos) > regional_reach)
+                .filter(|(standing_family, _)| *standing_family == family)
+                .all(|(_, pos)| g.wdist(*pos, city.pos) > reach)
         };
 
         // Prefer a direct building when the district already exists. Otherwise
-        // reserve precisely one legal Entertainment Complex; it is the missing
-        // first stage that lets the existing Arena/Zoo path ever bind. Within a
-        // stage prefer deeper local shortfalls or more newly covered cities,
-        // then the greatest amenity lift and fastest legal completion. A
-        // regional building in a content city can make a direct repair: Adana
-        // had a six-turn Zoo quote at turn 161 of the 20261203T201204Z
-        // native duel, with four short cities in range, but built a Campus.
+        // reserve precisely one legal Entertainment Complex or Water Park; it
+        // is the missing first stage that lets the existing Arena/Zoo or
+        // Ferris Wheel/Aquarium path ever bind. Within a stage prefer deeper
+        // local shortfalls or more newly covered cities, then the greatest
+        // amenity lift and fastest legal completion. A regional building in a
+        // content city can make a direct repair: Adana had a six-turn Zoo quote
+        // at turn 161 of the 20261203T201204Z native duel, with four short
+        // cities in range, but built a Campus.
         let mut best: Option<(u8, i64, f64, f64, u32, String, Item)> = None;
         for &(cid, shortfall) in &shortfalls {
             if !g.cities[&cid].queue.is_empty() {
@@ -1813,6 +2032,8 @@ impl AdvancedAi {
             let city = &g.cities[&cid];
             if shortfall == 0
                 && g.city_district_family_position(city, crate::name!("entertainment_complex"))
+                    .is_none()
+                && g.city_district_family_position(city, crate::name!("water_park"))
                     .is_none()
             {
                 continue;
@@ -1843,8 +2064,8 @@ impl AdvancedAi {
                     }
                     Item::District { district, pos }
                         if shortfall > 0
-                            && g.district_family(*district) == "entertainment_complex"
-                            && may_open_complex(cid) =>
+                            && is_amenity_district_family(g.district_family(*district))
+                            && may_open_complex(cid, g.district_family(*district)) =>
                     {
                         (0, shortfall, g.district_amenity(district, *pos))
                     }
@@ -1929,6 +2150,8 @@ impl AdvancedAi {
     }
 }
 
+#[cfg(test)]
+mod loyalty_project_tests;
 #[cfg(test)]
 mod paid_host_defender_tests;
 #[cfg(test)]

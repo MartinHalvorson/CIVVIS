@@ -205,7 +205,7 @@ impl AdvancedAi {
 
     /// Whether the border arm waits for the lane's own alliance: the kind
     /// `propose_strategic_alliance` asks for on this plan is not Military, we
-    /// hold none of it, it is legal on our tree, and its ask reaches the live
+    /// hold none of it, and its ask reaches the live
     /// host (the Diplomatic lane always; the Culture and Science lanes under
     /// their seat genes; an adaptive native seat has no host filter).
     pub(super) fn shield_lane_alliance_waits(
@@ -228,7 +228,6 @@ impl AdvancedAi {
             }
         };
         if kind == "military"
-            || (kind == "research" && g.tree_effect(pid, "research_agreements") <= 0.0)
             || g.players[pid]
                 .alliances
                 .values()

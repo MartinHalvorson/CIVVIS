@@ -71,6 +71,57 @@ class TheGap(unittest.TestCase):
         self.assertIsNone(ai_mods.compare(games[:80], {"easy": "Easy"}))
 
 
+class TheLevels(unittest.TestCase):
+    """How many difficulty levels a mod is worth."""
+
+    @staticmethod
+    def played(offsets: dict[str, float], each: int = 200, aims=((1, 0.0),)) -> list[dict]:
+        """Games won as often as the log odds say: 1.2 a level from evens at
+        Lv 6, each mod `offsets` levels harder, `aims` with their own worth."""
+        out = []
+        for mod, above in offsets.items():
+            for level in civs_page.LEVELS:
+                for aim, worth in aims:
+                    share = 1 / (1 + math.exp(1.2 * (level + above - 6) - worth))
+                    out += [game(mod, 100 * (i < round(each * share)), (level, "on", aim)) for i in range(each)]
+        return out
+
+    def test_a_mod_is_worth_the_levels_it_was_made_with(self):
+        told = ai_mods.levels(self.played({"": 0.0, "hard": 2.0, "even": 0.0, "easy": -1.5}))
+        self.assertEqual(sorted(told), ["easy", "even", "hard"])
+        for mod, made in (("hard", 2.0), ("even", 0.0), ("easy", -1.5)):
+            self.assertAlmostEqual(told[mod][0], made, delta=0.05)
+            self.assertLess(told[mod][1], 0.3)
+        # A quarter of the games, and the range is twice as wide.
+        few = ai_mods.levels(self.played({"": 0.0, "hard": 2.0}, 50))
+        self.assertAlmostEqual(few["hard"][1] / ai_mods.levels(self.played({"": 0.0, "hard": 2.0}))["hard"][1], 2, delta=0.1)
+
+    def test_a_mod_is_not_harder_for_the_aim_it_was_met_with(self):
+        """Against the mod every game had the aim that wins least; pooled, it
+        would look two levels harder."""
+        aims = ((1, 1.2), (2, -1.2))
+        games = [one for one in self.played({"": 0.0, "met": 0.0}, 100, aims) if one["mod"] == "" or one["kind"][2] == 2]
+        above, margin = ai_mods.levels(games)["met"]
+        self.assertLess(abs(above), 0.1)
+        self.assertGreater(margin, 0.2)
+
+    def test_what_the_games_cannot_say_is_not_told(self):
+        games = self.played({"": 0.0, "hard": 1.0}, 40)
+        self.assertNotIn("few", ai_mods.levels(games + [game("few", 0, (8, "on", 1))] * (ai_mods.FEWEST_LEVELS - 1)))
+        self.assertIn("few", ai_mods.levels(games + [game("few", 0, (8, "on", 1))] * ai_mods.FEWEST_LEVELS))
+        self.assertEqual(ai_mods.levels([one for one in games if one["mod"]]), {}, "nothing to set it beside")
+        self.assertEqual(ai_mods.levels([one for one in games if one["kind"][0] == 8]), {}, "one level has no step")
+        backwards = [{**one, "kind": (12 - one["kind"][0], "on", 1)} for one in games]
+        self.assertEqual(ai_mods.levels(backwards), {}, "a harder level that wins more")
+        self.assertEqual(ai_mods.levels([]), {})
+
+    def test_the_page_is_given_them_with_the_plain_games_they_stand_beside(self):
+        told = ai_mods.compare(self.played({"": 0.0, "hard": 2.0}, 40), {"hard": "Hard"})
+        self.assertAlmostEqual(told["mods"][0]["levels"][0], 2.0, delta=0.2)
+        self.assertEqual(told["plain"], 200)
+        self.assertIsNone(ai_mods.compare([game(mod, 100 * (i % 2)) for mod in ("", "hard") for i in range(40)], {"hard": "Hard"})["mods"][0]["levels"])
+
+
 class TheLedger(unittest.TestCase):
     def games(self, runs: list[tuple[str, str, dict]]) -> list[dict]:
         """`mod_games` over runs of `(tag, outcome, summary)`; a run without a

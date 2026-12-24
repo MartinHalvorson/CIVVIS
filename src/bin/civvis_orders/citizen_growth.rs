@@ -8,6 +8,9 @@ use civvis::{hex, mirror};
 
 use super::{IssuedOrder, Verdict};
 
+#[path = "citizen_growth/housing.rs"]
+mod housing;
+
 /// `food-focus-grows-the-small-city`: the largest city the widened request
 /// reaches, and the largest Food surplus a turn at which it is made. See
 /// `src/ai/advanced/food_focus_grows_the_small_city.rs`.
@@ -335,7 +338,9 @@ pub(super) fn is_space_build(producing: Option<&str>) -> bool {
 /// `capped_city` (`capped-city-leans-on-production`): a city with no Housing
 /// to spare (citizens at or over its Housing) on a Food surplus of at least
 /// [`CAPPED_CITY_MIN_FOOD`], with no Food preference and no Production
-/// preference, asks for `FAVOR_PRODUCTION_CAPPED`, whatever it builds. It
+/// preference, asks for `FAVOR_PRODUCTION_CAPPED`, whatever it builds.
+/// With at most one free Housing it may also ask for a shorter build via
+/// `FAVOR_PRODUCTION_FINISH` when a current plot would save a turn. It
 /// keeps the focus until its Housing room reaches
 /// [`CAPPED_CITY_RELEASE_ROOM`].
 ///
@@ -345,6 +350,7 @@ pub(super) fn is_space_build(producing: Option<&str>) -> bool {
 /// no Production preference and receive no request for it. With only
 /// `settler_pump` on this is the settler pump's rule unchanged.
 pub(super) fn production_focus_choices(
+    snapshot: &mirror::Snapshot,
     state: &mirror::StateSnapshot,
     leans: ProductionLeans,
 ) -> Vec<Choice> {
@@ -416,6 +422,11 @@ pub(super) fn production_focus_choices(
                 Some("FAVOR_PRODUCTION_WONDER")
             } else if lean_capped {
                 Some("FAVOR_PRODUCTION_CAPPED")
+            } else if capped
+                && room.is_some_and(|room| room <= 1.0)
+                && housing::can_finish_sooner(snapshot, state, city)
+            {
+                Some("FAVOR_PRODUCTION_FINISH")
             } else {
                 None
             }
@@ -446,6 +457,7 @@ pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verd
         verb @ ("FAVOR_PRODUCTION"
         | "FAVOR_PRODUCTION_WONDER"
         | "FAVOR_PRODUCTION_CAPPED"
+        | "FAVOR_PRODUCTION_FINISH"
         | "RELEASE_PRODUCTION"),
     ) = order.verb.as_deref()
     {
@@ -456,7 +468,10 @@ pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verd
         };
         return match (verb, favored, managed) {
             (
-                "FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_WONDER" | "FAVOR_PRODUCTION_CAPPED",
+                "FAVOR_PRODUCTION"
+                | "FAVOR_PRODUCTION_WONDER"
+                | "FAVOR_PRODUCTION_CAPPED"
+                | "FAVOR_PRODUCTION_FINISH",
                 true,
                 true,
             )
@@ -490,3 +505,7 @@ mod finish_tests;
 #[cfg(test)]
 #[path = "citizen_growth/rescue_tests.rs"]
 mod rescue_tests;
+
+#[cfg(test)]
+#[path = "citizen_growth/housing_tests.rs"]
+mod housing_tests;

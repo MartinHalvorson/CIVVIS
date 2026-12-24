@@ -221,7 +221,7 @@
     "cost": 1800,
     "tech": "rocketry",
     "specialty": false,
-    "max_per_city": null,
+    "max_per_city": 1,
     "placement": "flat_land",
     "yields": {},
     "appeal": -1

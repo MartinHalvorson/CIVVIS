@@ -157,10 +157,9 @@ fn the_nearest_safe_rival_is_asked() {
 }
 
 #[test]
-fn a_culture_seat_does_not_wait_for_scientific_theory() {
-    // `research-alliance-first` holds the slot for a Research Alliance until
-    // our tree has Scientific Theory; a Culture seat under the gene asks for
-    // its stock kind meanwhile.
+fn a_culture_seat_asks_a_safe_partner_for_research_at_civil_service() {
+    // Under `research-alliance-first` the kind is Research with either seat
+    // gene; the Culture seat's gene decides who is asked.
     let run = |mut ai: AdvancedAi| {
         let mut g = board();
         let barred = 1;
@@ -169,11 +168,12 @@ fn a_culture_seat_does_not_wait_for_scientific_theory() {
         ai.enable_research_alliance_first();
         let plan = culture_plan(g.turn);
         ai.propose_strategic_alliance(&mut g, 0, &plan, None);
-        proposed(&g, 0)
+        proposed(&g, 0).expect("someone is asked")
     };
-    assert_eq!(run(stock()), None, "research-alliance-first waits");
-    let asked = run(allies()).expect("the gene asks");
-    assert_eq!(asked.1.as_deref(), Some("cultural"));
+    assert_eq!(run(stock()).1.as_deref(), Some("research"));
+    let (partner, kind) = run(allies());
+    assert_eq!(kind.as_deref(), Some("research"));
+    assert_ne!(partner, 1, "the Science leader sets our culture bar too");
 }
 
 fn science_stock() -> AdvancedAi {
@@ -227,11 +227,6 @@ fn a_science_seat_never_asks_the_science_racer_but_may_ask_the_bar_holder() {
             .science_projects
             .insert("launch_earth_satellite".to_string());
         domestic(&mut g, 3, 400);
-        for pid in 0..4 {
-            g.players[pid]
-                .techs
-                .insert(crate::name!("scientific_theory"));
-        }
         let mut ai = ai;
         let plan = science_plan(g.turn);
         ai.propose_strategic_alliance(&mut g, 0, &plan, None);
@@ -246,16 +241,14 @@ fn a_science_seat_never_asks_the_science_racer_but_may_ask_the_bar_holder() {
 }
 
 #[test]
-fn a_science_seat_keeps_waiting_for_a_research_alliance() {
+fn a_science_seat_asks_for_a_research_alliance_at_civil_service() {
     let mut g = board();
     science(&mut g, 1, 90.0);
     let mut ai = science_allies();
     ai.enable_research_alliance_first();
     let plan = science_plan(g.turn);
     ai.propose_strategic_alliance(&mut g, 0, &plan, None);
-    assert_eq!(
-        proposed(&g, 0),
-        None,
-        "no stock kind while our tree lacks Scientific Theory"
-    );
+    let (partner, kind) = proposed(&g, 0).expect("Civil Service is enough");
+    assert_eq!(kind.as_deref(), Some("research"));
+    assert_ne!(partner, 1, "never the Science racer");
 }

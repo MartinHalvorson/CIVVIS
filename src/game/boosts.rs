@@ -790,6 +790,7 @@ impl Game {
         node: &str,
         first: bool,
     ) {
+        self.refresh_district_tally(pid);
         let effects = if technology {
             // A free technology can skip selection altogether.
             self.players[pid].banked_eurekas.remove(&Name::new(node));
@@ -798,6 +799,7 @@ impl Game {
             self.players[pid]
                 .banked_inspirations
                 .remove(&Name::new(node));
+            self.players[pid].policy_clock.civic = Some(self.turn);
             self.rules.civics[node].effects.clone()
         };
         *self.players[pid]

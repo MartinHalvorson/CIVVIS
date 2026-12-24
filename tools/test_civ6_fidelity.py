@@ -617,6 +617,10 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                  "OwnerRequirementSetId": "PLAYER_IS_HUMAN"},
                 {"ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS",
                  "OwnerRequirementSetId": "PLAYER_IS_HIGH_DIFFICULTY_AI"},
+                {"ModifierId": "LOW_DIFFICULTY_HUMAN_MARTIAL_LAW",
+                 "SubjectRequirementSetId": "PLAYER_IS_LOW_DIFFICULTY_HUMAN"},
+                {"ModifierId": "HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW",
+                 "SubjectRequirementSetId": "PLAYER_IS_EMPEROR_OR_ABOVE_HUMAN"},
             ],
             # The free boosts keep their definition and lose this row, as the
             # expansions ship them.
@@ -624,7 +628,9 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                 {"TraitType": "TRAIT_LEADER_MAJOR_CIV", "ModifierId": modifier}
                 for modifier in ("HIGH_DIFFICULTY_SCIENCE_SCALING",
                                  "LOW_DIFFICULTY_COMBAT_SCALING",
-                                 "BARBARIAN_CAMP_GOLD_SCALING")
+                                 "BARBARIAN_CAMP_GOLD_SCALING",
+                                 "LOW_DIFFICULTY_HUMAN_MARTIAL_LAW",
+                                 "HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW")
             ],
             "ModifierArguments": [
                 {"ModifierId": "HIGH_DIFFICULTY_SCIENCE_SCALING", "Name": "Amount",
@@ -637,6 +643,10 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                  "SecondExtra": "DIFFICULTY_PRINCE"},
                 {"ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS", "Name": "Amount",
                  "Type": "LinearScaleFromDefaultHandicap", "Value": "0", "Extra": "1"},
+                {"ModifierId": "LOW_DIFFICULTY_HUMAN_MARTIAL_LAW", "Name": "Amount",
+                 "Type": "ARGTYPE_IDENTITY", "Value": "7"},
+                {"ModifierId": "HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW", "Name": "Amount",
+                 "Type": "ARGTYPE_IDENTITY", "Value": "-3"},
             ],
             "Requirements": [
                 {"RequirementId": "REQUIRES_HIGH_DIFFICULTY",
@@ -645,12 +655,16 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                  "RequirementType": "REQUIREMENT_PLAYER_HANDICAP_AT_OR_ABOVE", "Inverse": "1"},
                 {"RequirementId": "REQUIRES_PLAYER_IS_AI",
                  "RequirementType": "REQUIREMENT_PLAYER_IS_AI"},
+                {"RequirementId": "REQUIRES_EMPEROR",
+                 "RequirementType": "REQUIREMENT_PLAYER_HANDICAP_AT_OR_ABOVE", "Inverse": "0"},
             ],
             "RequirementArguments": [
                 {"RequirementId": "REQUIRES_HIGH_DIFFICULTY", "Name": "Handicap",
                  "Value": "DIFFICULTY_PRINCE"},
                 {"RequirementId": "REQUIRES_LOW_DIFFICULTY", "Name": "Handicap",
                  "Value": "DIFFICULTY_WARLORD"},
+                {"RequirementId": "REQUIRES_EMPEROR", "Name": "Handicap",
+                 "Value": "DIFFICULTY_EMPEROR"},
             ],
             "RequirementSetRequirements": [
                 {"RequirementSetId": "PLAYER_IS_HIGH_DIFFICULTY_AI",
@@ -659,6 +673,8 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                  "RequirementId": "REQUIRES_HIGH_DIFFICULTY"},
                 {"RequirementSetId": "PLAYER_IS_LOW_DIFFICULTY_HUMAN",
                  "RequirementId": "REQUIRES_LOW_DIFFICULTY"},
+                {"RequirementSetId": "PLAYER_IS_EMPEROR_OR_ABOVE_HUMAN",
+                 "RequirementId": "REQUIRES_EMPEROR"},
             ],
             "MajorStartingUnits": [
                 {"Unit": "UNIT_WARRIOR", "Era": "ERA_ANCIENT", "District": "DISTRICT_CITY_CENTER",
@@ -727,6 +743,17 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
         projected = civ6_fidelity.project_difficulties(self.ladder_database())
         self.assertEqual(projected["settler"]["human_camp_gold"], 15)
         self.assertEqual(projected["deity"]["human_camp_gold"], -20)
+
+    def test_two_modifiers_share_the_garrison_field(self):
+        """One row pays below Warlord and another takes from Emperor up; the
+        rungs between have neither."""
+        projected = civ6_fidelity.project_difficulties(self.ladder_database())
+        ours = civ6_fidelity.ours_difficulties()
+        for entries in (projected, ours):
+            self.assertEqual(
+                [entries[rung.removeprefix("DIFFICULTY_").lower()]["human_garrison_loyalty"]
+                 for rung in self.LADDER],
+                [7, 7, 0, 0, 0, -3, -3, -3])
 
     def test_start_units_floor_the_per_rung_delta(self):
         projected = civ6_fidelity.project_difficulties(self.ladder_database())
@@ -897,6 +924,18 @@ class RandomEventsAreAudited(unittest.TestCase):
         self.assertEqual(row["coastal_lowland_pillaged"], 1.0)
         self.assertEqual(row["naval_units"], [0.6, 40.0, 60.0])
         self.assertEqual(row["land_units"], [0.0, 0.0, 0.0])
+
+    def test_the_random_events_file_is_loaded(self):
+        self.assertIsNotNone(civ6_fidelity.FILE_PATTERN.match("Expansion2_RandomEvents.xml"))
+
+    def test_a_table_that_compared_nothing_is_named(self):
+        ours, theirs = {"flood": {"chance": 1}}, {"flood": {"chance": 1}}
+        met = civ6_fidelity.compare("Met", ours, theirs)
+        missed = civ6_fidelity.compare("Missed", ours, {})
+        empty = civ6_fidelity.compare("Empty", {}, theirs)
+        self.assertEqual(
+            civ6_fidelity.tables_that_compared_nothing([met, missed, empty]), ["Missed"]
+        )
 
     def test_every_shipped_class_reaches_the_audit(self):
         ours = civ6_fidelity.ours_random_events()

@@ -6,6 +6,7 @@ local source = file:read("*a"); file:close()
 local section = assert(source:match("(CivvisCitizenGrowth =.-)\n%-%- Expansion2/UI/Additions/SettlerInfluenceIconManager"))
 local owner, hash, production, surplus = 0, 73, 4, 6
 local pop, housing = 3, 6
+local turns, growth = 6, 6
 local cityProduction
 local preference, disfavor, requests = {[0]=false,[1]=false}, {[0]=false,[1]=false}, {}
 local can, throws = true, false
@@ -16,10 +17,12 @@ local city = {
     GetPopulation=function() return pop end,
     GetYield=function(_, kind) assert(kind == 1); return cityProduction or production end,
     GetGrowth=function() return {
-        GetHousing=function() return housing end, GetFoodSurplus=function() return surplus end
+        GetHousing=function() return housing end, GetFoodSurplus=function() return surplus end,
+        GetTurnsUntilGrowth=function() return growth end
     } end,
     GetBuildQueue=function() return {
         GetCurrentProductionTypeHash=function() return hash end,
+        GetTurnsLeft=function() return turns end,
         GetProductionYield=function() return production end,
     } end,
     GetCitizens=function() return {
@@ -35,6 +38,8 @@ local env = setmetatable({
         [-798712536]={UnitType="UNIT_SETTLER"},
     }, Buildings={
         [911]={BuildingType="BUILDING_STATUE_LIBERTY"},[912]={BuildingType="BUILDING_MONUMENT"},
+        [913]={BuildingType="BUILDING_WALLS"},[914]={BuildingType="BUILDING_GRANARY"},
+        [915]={BuildingType="BUILDING_CASTLE"},[916]={BuildingType="BUILDING_STAR_FORT"},
     }},
     try=function(fn, fallback) local ok, result=pcall(fn); if ok then return result end; return fallback end,
     CivvisK={attempt=function(fn) return (pcall(fn)) end},
@@ -211,6 +216,51 @@ surplus=-1
 assert(focus.settleEndTurn(32,61) and requests[#requests] == 0, "a starving capped city lets go")
 preference[1]=false; surplus=8
 assert(not focus.settleEndTurn(32,61.5))
+
+-- Kty, turn 68. The newly requested preference must really shorten the build.
+pop=2; housing=3; surplus=3; hash=913; turns=6; growth=6
+local function askFinish()
+    return focus.request(city,true,68,70,"finish")
+end
+local function confirmRelease()
+    assert(requests[#requests]==0)
+    preference[1]=false
+    assert(not focus.settleEndTurn(69,74) and not focus.read(city,69).managed)
+end
+for _,head in ipairs({73,913,914,915,916}) do
+    hash=head
+    assert(focus.finishBuild(city)==head)
+end
+for _,head in ipairs({0,911,912,99999}) do
+    hash=head
+    assert(not askFinish(),"a different or missing build should be refused")
+end
+hash=913; housing=4; assert(not askFinish())
+housing=3; surplus=2; assert(not askFinish())
+surplus=3; turns=1; assert(not askFinish())
+turns=6; growth=1; assert(not askFinish())
+growth=6; preference[0]=true; assert(not askFinish())
+preference[0]=false; disfavor[1]=true; assert(not askFinish())
+disfavor[1]=false
+assert(askFinish()); preference[1]=true
+assert(focus.read(city,68).managed)
+assert(focus.settleEndTurn(68,71),"unchanged deadline gives the preference back")
+confirmRelease()
+assert(askFinish()); preference[1]=true; turns=5; surplus=2
+assert(not focus.settleEndTurn(68,71),"a faster build keeps the preference")
+turns=1
+assert(not focus.settleEndTurn(69,72),"keep it through the last turn")
+hash=914; turns=7
+assert(focus.settleEndTurn(69,73),"a new Granary does not inherit the wall preference")
+confirmRelease()
+surplus=3; turns=6
+assert(askFinish()); preference[1]=true; turns=4; surplus=0
+assert(focus.settleEndTurn(68,71),"keep a Food reserve even when production rose")
+confirmRelease()
+surplus=3; turns=6
+assert(askFinish()); preference[1]=true; turns=4; housing=4
+assert(focus.settleEndTurn(68,71),"release at full growth")
+confirmRelease()
 
 for _, field in ipairs({"production_favored","production_disfavored","production_focus_managed"}) do
     assert(source:find(field .. " = productionFocus and productionFocus.", 1, true))

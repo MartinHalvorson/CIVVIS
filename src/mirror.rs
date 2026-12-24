@@ -44,6 +44,8 @@ mod band_closed_hosts;
 mod band_concert_history;
 mod board;
 pub(crate) use board::*;
+mod board_numbers;
+pub use board_numbers::{board_numbers, BoardNumber, BOARD_NUMBERS};
 mod capital_identity;
 mod cities;
 use cities::*;
@@ -1875,7 +1877,7 @@ pub fn minor_actor_assignments<'a>(
     let mut city_state_seats = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id);
     let free_city_seat = game
         .players
@@ -1928,7 +1930,7 @@ fn retire_gone_city_state_seats(
     let open: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .filter(|seat| !assigned.contains(seat))
         .collect();
@@ -2669,6 +2671,10 @@ pub struct Seat {
     /// exporters omit the field, which leaves Monopolies off.
     #[serde(default)]
     pub modes: Vec<String>,
+    /// The ids of the AI mods the other seats play with (`Modding.IsModActive`
+    /// over the known ones), empty for the game's own AI or an older exporter.
+    #[serde(default)]
+    pub rival_mods: Vec<String>,
     /// The six victory checkboxes as the host reports them
     /// (`Game.IsVictoryEnabled`, the shipped WorldRankings check). The mod has
     /// exported these all along and the mirror dropped them, so a live board's
@@ -3743,6 +3749,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_promotions = refused_promotions_through(path, turn);
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
+    state.held_builder_steps = native_builder_denials::held_steps::before(&raw, best_start, &state);
     great_people_used::through(path, &raw, best_start).record_on(&mut state);
     state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
     state.host_previews = host_previews_on(path, state.turn);
@@ -9160,15 +9167,38 @@ fn record_host_observed(game: &mut crate::game::Game, snapshot: &Snapshot) {
         .filter(|unit| unit.owner != crate::game::MIRRORED_SEAT)
         .map(|unit| unit.pos)
         .collect();
+    let mut sight_exported = false;
     for (x, y) in snapshot.revealed_positions() {
         if !snapshot.plot((x, y)).is_some_and(|plot| plot.vis) {
             continue;
         }
+        sight_exported = true;
         let pos = crate::hex::offset_to_axial(x, y);
         if game.map.get(pos).is_some() {
             observed.insert(pos);
         }
     }
+    // A city-state met during a war never shows its Suzerain what it sees
+    // (`Player::met_at_war`). The export does not date the meeting, and does
+    // not have to: the centre of a sharing one is always in sight. An export
+    // that marks no plot as in sight says nothing either way.
+    let withheld = game
+        .players
+        .iter()
+        .filter(|seat| seat.is_city_state())
+        .map(|seat| seat.id)
+        .filter(|&seat| {
+            let mut centres = game
+                .cities
+                .values()
+                .filter(|city| city.owner == seat)
+                .peekable();
+            sight_exported
+                && centres.peek().is_some()
+                && centres.all(|city| !observed.contains(&city.pos))
+        })
+        .collect();
+    game.players[crate::game::MIRRORED_SEAT].met_at_war = withheld;
     game.host_observed = Arc::new(observed);
 }
 
