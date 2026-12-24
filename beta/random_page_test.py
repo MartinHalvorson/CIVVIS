@@ -1710,30 +1710,63 @@ class DistrictsSaid(InChrome):
     """How many districts win (2026-12-23): the win rate with fewer and with
     more finished districts a city, held at the same number of cities."""
 
-    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "cities50", "cities100", "districts100"]
+    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "cities50", "cities100", "districts100", "invaded", "production100", "spent_settler", "spent_military"]
 
     @classmethod
     def record(cls) -> dict:
         rows = []
 
-        def games(level: int, cities: int, districts: int, n: int, won: int) -> None:
-            rows.extend([level, 1 + i % 2, 1, int(i < won), i % 14, 0, 3, cities, districts] for i in range(n))
+        def games(level: int, cities: int, districts: int, n: int, won: int, invaded: int = 0, made: int = -1, settlers: int = -1, soldiers: int = -1) -> None:
+            rows.extend([level, 1 + i % 2, 1, int(i < won), i % 14, 0, 3, cities, districts, invaded, *(v + i % 3 - 1 if v > 0 else v for v in (made, settlers, soldiers))]
+                        for i in range(n))
 
         # Deity: at either size, two districts a city won 40% and one 10%.
         for cities in (4, 9):
-            games(8, cities, cities, 40, 4)
-            games(8, cities, 2 * cities, 40, 16)
+            games(8, cities, cities, 40, 4, made=60, settlers=20, soldiers=25)
+            games(8, cities, 2 * cities, 40, 16, made=90, settlers=10, soldiers=15)
         # Lv 7: the wide empires won more and held more districts, and at one
         # size the districts made no difference.
         for cities, fewer, more, rate in ((4, 80, 20, 0.05), (9, 20, 80, 0.4)):
             games(7, cities, cities, fewer, round(fewer * rate))
             games(7, cities, 2 * cities, more, round(more * rate))
+        # Lv 5: a rival invaded most of the games with few districts, and it
+        # is that which lost them and bought the soldiers.
+        for invaded, fewer, more, rate, soldiers in ((60, 80, 20, 0.05, 40), (0, 20, 80, 0.4, 10)):
+            games(5, 6, 6, fewer, round(fewer * rate), invaded, made=70, settlers=12, soldiers=soldiers)
+            games(5, 6, 12, more, round(more * rate), invaded, made=70, settlers=12, soldiers=soldiers)
         # Lv 6: too few to say. A game with no reading is in no bar.
         games(6, 9, 18, 5, 5)
         games(6, 9, 9, 5, 0)
         games(8, 9, -1, 30, 30)
         return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
                           "finished": {"8": 190}, "level": 8, "targets": ["Science", "Religious"]}, "self_play": None}
+
+    def test_what_else_set_them_apart_is_drawn_and_an_invasion_is_not_the_districts_doing(self):
+        """2026-12-24: at the same number of cities the games with more
+        districts made a third more Production, and the page did not say so.
+        Their fewer soldiers were mostly their fewer invasions."""
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Page.navigate", {"url": self.address})
+        seen, deadline = None, time.time() + 20
+        while time.time() < deadline and not seen:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate("""document.querySelector('#civ-districts-grid svg') && [8, 5, 7].map((level) => {
+                    document.querySelector(`#rnd-civ-f-games [data-value="${level}"]`).click();
+                    const panel = [...document.querySelectorAll('#civ-districts-grid .civ-gap-panel')].find((fig) => fig.textContent.includes('What else set them apart'));
+                    const bars = panel ? [...panel.querySelectorAll('.bar')].map((n) => Number(n.getAttribute('width'))) : [];
+                    return [document.getElementById('civ-districts-says').textContent, panel && [...panel.querySelectorAll('.bar-value')].map((n) => n.textContent).join(' '),
+                      bars.map((wide) => Math.round(wide)).join(' ')];
+                  })""")
+            time.sleep(0.1)
+        said = "At the same number of cities, games with 1.5 or more districts a city at turn 100 won "
+        self.assertEqual(seen, [
+            # Production on a scale of its own, the two shares on one.
+            [said + "40% and those with fewer 10%. With more districts they also made 90 Production a turn, not 60, and spent less of it on Settlers.",
+             "60 90 20% 10% 25% 15%", "180 270 216 108 270 162"],
+            [said + "23% and those with fewer 23%: too close to call.", "70 70 12% 12% 25% 25%", "270 270 129 129 270 270"],
+            # No game says what it made: no panel.
+            [said + "23% and those with fewer 23%: too close to call.", None, ""]])
 
     def test_the_answer_holds_the_number_of_cities(self):
         if not self.chrome:
@@ -1749,7 +1782,8 @@ class DistrictsSaid(InChrome):
                   })""")
             time.sleep(0.1)
         self.assertEqual(seen, [
-            ["At the same number of cities, games with 1.5 or more districts a city at turn 100 won 40% and those with fewer 10%.", "10% 40% 10% 40%"],
+            ["At the same number of cities, games with 1.5 or more districts a city at turn 100 won 40% and those with fewer 10%."
+             " With more districts they also made 90 Production a turn, not 60, and spent less of it on Settlers.", "10% 40% 10% 40%"],
             ["At the same number of cities, games with 1.5 or more districts a city at turn 100 won 23% and those with fewer 23%: too close to call.",
              "5% 5% 40% 40%"],
             ["At the same number of cities, do more districts win?", "0% 100%"]])
