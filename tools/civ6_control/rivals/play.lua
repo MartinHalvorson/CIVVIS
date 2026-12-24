@@ -434,7 +434,7 @@ local game = setmetatable({
         GetAliveMinors = function()
             return {{GetID = constant(9), GetInfluence = constant({GetSuzerain = constant(now.suzerain)})}}
         end},
-    GameConfiguration = {IsAnyMultiplayer = constant(false), IsHotseat = constant(false), GetStartTurn = constant(1),
+    GameConfiguration = {IsAnyMultiplayer = constant(false), GetStartTurn = constant(1),
         GetGameSpeedType = constant(tables.GameSpeeds.names[options.speed].Hash), GetRuleSet = constant(options.ruleset),
         GetValue = function(key)
             return key == "CIVVIS_LINEUP" and options.lineup or key == "GAME_SYNC_RANDOM_SEED" and options.seed
@@ -522,7 +522,11 @@ local function start(scripts)
     for name in pairs(shared) do shared[name] = nil end
     for _, name in ipairs({"CivvisRivalsActive", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
-        setfenv(assert(loadstring(scripts[name], "=" .. name)), setmetatable({}, {__index = game}))()
+        local context = setmetatable({}, {__index = game})
+        if name == "CivvisReport" then
+            context.GameConfiguration = setmetatable({IsHotseat = constant(false)}, {__index = game.GameConfiguration})
+        end
+        setfenv(assert(loadstring(scripts[name], "=" .. name)), context)()
     end
 end
 local function opening(me) return tostring(me.memory):match("^%a+|") or "nothing" end

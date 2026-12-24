@@ -598,6 +598,14 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_LTO: "off"
+      # ★ NOT OPTIMISED. This job compiles the whole library for some thousand
+      # tests that run in 5 s, 32 s without optimisation. Measured 2026-12-24
+      # on one runner, its four test commands cold (#9241): 318 s at the
+      # profile's opt-level 3, 253 and 254 s at 1, 123 s at 0, every test
+      # passing each time. The profile's debug assertions stay on. The library
+      # as it ships is still tested: its own unit tests build at 3 in the two
+      # jobs above, and `paired-cost` plays games with a build at 3.
+      CARGO_PROFILE_CI_OPT_LEVEL: "0"
     steps:
       - uses: actions/checkout@v4
         with:
