@@ -121,9 +121,9 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
 
 /// The most a run of up to `charges` more jobs adds for each turn spent on
 /// it, one that has already added `gain` in `turns` and ends on the last of
-/// `done`.
+/// `done`. `walks` holds the turns from each job to each other.
 fn best_run(
-    g: &Game,
+    walks: &[Vec<f64>],
     open: &[(f64, Job)],
     done: &mut Vec<usize>,
     turns: f64,
@@ -134,19 +134,18 @@ fn best_run(
     let Some(last) = done.last().filter(|_| charges > 0) else {
         return best;
     };
-    let from = open[*last].1.at;
+    let walks_on = &walks[*last];
     for next in 0..open.len() {
         if done.contains(&next) {
             continue;
         }
         let job = open[next].1;
-        let walk = (f64::from(g.wdist(from, job.at)) * HEX_TURNS).ceil();
         done.push(next);
         let run = best_run(
-            g,
+            walks,
             open,
             done,
-            turns + walk + 1.0,
+            turns + walks_on[next] + 1.0,
             gain + job.gain,
             charges - 1,
         );
@@ -219,10 +218,22 @@ impl AdvancedAi {
         });
         open.truncate(SHORTLIST);
         let more = (unit.charges.max(1) as usize).min(LONGEST_RUN) - 1;
+        let turns_between = |a: Pos, b: Pos| (f64::from(g.wdist(a, b)) * HEX_TURNS).ceil();
+        let walks: Vec<Vec<f64>> = if more == 0 {
+            Vec::new()
+        } else {
+            open.iter()
+                .map(|(_, from)| {
+                    open.iter()
+                        .map(|(_, to)| turns_between(from.at, to.at))
+                        .collect()
+                })
+                .collect()
+        };
         (0..open.len())
             .map(|first| {
                 let (turns, job) = open[first];
-                let run = best_run(g, &open, &mut vec![first], turns, job.gain, more);
+                let run = best_run(&walks, &open, &mut vec![first], turns, job.gain, more);
                 (run, first)
             })
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
