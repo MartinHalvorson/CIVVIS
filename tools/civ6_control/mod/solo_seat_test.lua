@@ -52,7 +52,7 @@ local function game(refuse, set)
 			IsTurnActive = function() return g.active == id end,
 			GetDiplomacy = function() return {
 				CanDeclareWarOn = function(_, to) return to ~= 5 end,
-				IsDiplomaticActionValid = function(_, _, to) return to ~= 5 end,
+				IsDiplomaticActionValid = function(_, _, to) return to ~= 5, to == 5 and { FailureReasons = { "too soon" } } or nil end,
 				DeclareWarOn = function(_, to, war, all) g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end,
 				IsAtWarWith = function(_, to) return g.war ~= nil and g.war:find(id .. ">" .. to, 1, true) == 1 end,
 			} end,
@@ -67,6 +67,7 @@ local function game(refuse, set)
 			if sql:find("^ATTACH") then return {} end
 			return { set and { age = set.age } or nil }
 		end },
+		Locale = { Lookup = function(text) return text end },
 		Automation = { Log = function(t) g.log[#g.log + 1] = t end, GetTime = function() return g.now or 0 end },
 		SlotStatus = { SS_TAKEN = 3, SS_COMPUTER = 1 },
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
@@ -462,6 +463,7 @@ ask(1, 4, "DECLARE_GOLDEN_AGE_WAR"); assert(g.war == "1>4 golden true")
 ask(1, 5, "DECLARE_SURPRISE_WAR"); assert(g.war == "1>4 golden true", "not on a friend")
 ask(1, 4, "DENOUNCE"); ask(1, 5, "DENOUNCE"); frames(g, 10)
 assert(#g.talks == 0 and g.X.CivvisSoloAsks == nil and table.concat(g.acts, ",") == "1>4 denounces", "never one the game forbids")
+assert(table.concat(g.log):find("CIVVIS_SOLO no DENOUNCE seat=1 to=5 turn=7: too soon", 1, true), "and says why")
 -- A friendship takes both of them, and neither old wishes nor a rival Civ VI plays.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
 g.agent.DiplomacyManager.RequestSession(1, 2, "DECLARE_FRIEND"); assert(#g.acts == 0)

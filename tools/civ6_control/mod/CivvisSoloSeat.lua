@@ -139,7 +139,17 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- Only what the shipped screen would let a person choose
 	-- (DiplomacyStatementSupport.lua:167).
 	function CivvisSolo.act(to, kind, choice)
-		if Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(choice, to, true) ~= true then return false; end
+		local valid, why = Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(choice, to, true);
+		if valid ~= true then
+			-- The game's own reasons, for our log (DiplomacyStatementSupport.lua:176 shows a person them).
+			pcall(function()
+				local said = {};
+				for _, text in ipairs(why and why.FailureReasons or {}) do said[#said + 1] = Locale.Lookup(text); end
+				Automation.Log(string.format("CIVVIS_SOLO no %s seat=%d to=%d turn=%d: %s\n", kind, CivvisSolo.seat, to,
+					CivvisSolo.shipped.Game.GetCurrentGameTurn(), table.concat(said, " / ")));
+			end);
+			return false;
+		end
 		CivvisSolo.shipped.DiplomacyManager.SendAction(CivvisSolo.seat, to, DiplomacyActionTypes[kind], {});
 		return true;
 	end
