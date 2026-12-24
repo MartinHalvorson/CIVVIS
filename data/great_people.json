@@ -77,7 +77,7 @@
   "dmitri_mendeleev": {"name":"Dmitri Mendeleev","kind":"scientist","era":4,"cost":420,"effects":{"tech_boosts":2},"boost_targets":{"technologies":["chemistry"],"eras":[4,4]}},
   "james_young": {"name":"James Young","kind":"scientist","era":4,"cost":420,"effects":{"tech_boosts":2},"boost_targets":{"eras":[4,5]}},
   "alan_turing": {"name":"Alan Turing","kind":"scientist","era":5,"cost":660,"effects":{"tech_boosts":2},"boost_targets":{"technologies":["computers"],"eras":[5,5]}},
-  "alfred_nobel": {"name":"Alfred Nobel","kind":"scientist","era":5,"cost":660,"effects":{"modern_atomic_tech_boosts":1}},
+  "alfred_nobel": {"name":"Alfred Nobel","kind":"scientist","era":5,"cost":660,"effects":{"modern_atomic_tech_boosts":1,"great_person_points":100}},
 
   "ovid": {"name":"Ovid","kind":"writer","era":1,"cost":60,"effects":{"great_work_writing":2}},
   "valmiki": {"name":"Valmiki","kind":"writer","era":1,"cost":60,"effects":{"great_work_writing":2}},
