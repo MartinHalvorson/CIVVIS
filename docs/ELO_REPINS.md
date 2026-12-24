@@ -3049,3 +3049,17 @@ The engine before this change measures **16,249 decisions /
 `0xa83a_fa6a_ec4d_9894`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v83 (2026-12-24) — a Farm leaves the floodplain under it
+
+One rules correction, one line of data: the Farm no longer removes the
+Floodplains or Volcanic Soil it is built on (`data/improvements.json`). The
+shipped `Improvement_ValidFeatures` rows let it stand on both, and none of the
+636 desert Farms counted over 600 live games stood on bare ground. The anchor's
+cities farm the same rivers as everyone's, and keep the Food under them.
+
+The engine before this change measures **16,248 decisions /
+`0xa83a_fa6a_ec4d_9894`**. The corrected engine measures **16,340 decisions /
+`0x91b8_6d8a_3283_aa30`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
