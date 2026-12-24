@@ -16,7 +16,8 @@ pub(super) struct Crossed {
 
 /// Add an order for every action of ours that `planned_game` logged from entry
 /// `begin` on. `ours` learns what each city was asked for, so that the next
-/// turn can tell our own plan from the ladder's.
+/// turn can tell our own plan from the ladder's. `positions` holds where the
+/// orders before these leave a unit that moved, and is kept up to date.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn append(
     ai: &AdvancedAi,
@@ -25,6 +26,7 @@ pub(super) fn append(
     planned_game: &Game,
     begin: usize,
     ours: &mut BTreeMap<i64, String>,
+    positions: &mut BTreeMap<u32, civvis::Pos>,
     orders: &mut Vec<Order>,
     note_bits: &mut Vec<String>,
 ) -> Crossed {
@@ -51,12 +53,13 @@ pub(super) fn append(
             let trails = planned_game.chronicle.unit_move_trails.iter();
             let steps = walks.steps_before(trails, planned_game.turn, action);
             orders.extend(steps.into_iter().filter_map(|to| {
-                translate(&Action::Move { unit: *unit, to }, mirror_state, state)
+                let step = Action::Move { unit: *unit, to };
+                translate_with_pos(&step, mirror_state, state, positions)
                     .filter(|order| order.verb.as_deref() == Some("MOVE_TO"))
             }));
         }
-        let Some(mut order) = translate(action, mirror_state, state) else {
-            crossed.skipped.record(mirror_state, action);
+        let Some(mut order) = translate_with_pos(action, mirror_state, state, positions) else {
+            crossed.skipped.record(mirror_state, positions, action);
             continue;
         };
         if let Some(site) = planned_game.log.work_site(index) {
@@ -86,6 +89,8 @@ pub(super) fn append(
     }
     let gated = filter_live_fortify_orders(orders, mirror_state, planned_game, begin, state);
     crossed.skipped.add("fortify_spent_or_swapped", gated);
+    let stacked = defer_same_frame_stacked_ranged_attacks(orders, mirror_state);
+    note_bits.push_count("deferred_stacked_ranged", stacked);
     if policies_changed {
         let locked = policy_deck_cards_not_currently_legal(planned_game, &mirror_state.game, 0);
         if locked.is_empty() {
@@ -125,6 +130,7 @@ mod tests {
             &planned,
             begin,
             &mut ours,
+            &mut BTreeMap::new(),
             &mut orders,
             &mut note,
         );

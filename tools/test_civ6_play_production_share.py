@@ -161,7 +161,7 @@ class ProductionShareSpeedTest(unittest.TestCase):
             self.assertEqual(civ6_play.online_turns(120, speed), 120, speed)
 
     def test_the_table_matches_the_engine(self):
-        setup = (Path(civ6_play.__file__).resolve().parent.parent / "src" / "setup.rs"
+        setup = (Path(civ6_play.__file__).resolve().parent.parent / "crates" / "civvis-rules" / "src" / "setup.rs"
                  ).read_text(encoding="utf-8")
         body = setup.split("pub const fn cost_percent(self) -> u32 {", 1)[1][:400]
         for speed, percent in civ6_play.SPEED_COST_PERCENT.items():

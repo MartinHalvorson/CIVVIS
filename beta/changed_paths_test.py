@@ -136,7 +136,7 @@ class TheGateSaysWhatAPushChanges(unittest.TestCase):
     def test_one_push_in_sixteen_has_no_list(self):
         noted = step(self.NAME)
         self.assertIn("      if: github.event_name != 'pull_request' && !endsWith(github.sha, '0')\n", noted)
-        self.assertIn("BEFORE_SHA: ${{ inputs.before-sha }}", noted)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", noted)
         self.assertEqual((WORKFLOW + CHECKS).count(f'"{changed_paths.ON_A_PUSH}='), 1)
         self.assertLess(CHECKS.index(f"- name: {self.NAME}\n"), CHECKS.index("- name: The publish pipeline's own tests\n"))
 
@@ -162,13 +162,17 @@ class TheGateSaysWhatAPushChanges(unittest.TestCase):
             git(root, "clone", "--bare", str(full), str(root / "remote.git"))
             git(root, "clone", "--depth=1", "--no-tags", (root / "remote.git").as_uri(), str(root / "limited"))
             env_file = root / "github-env"
-            for before, listed in ((commits[0], ["first.md", "second.md"]), ("0" * 40, None),
-                                   ("", None), ("main", None), ("1" * 40, None)):
-                with self.subTest(before=before):
+            # What GitHub would name as the last commit whose gate passed. It
+            # can be some merges back, and all of them are on the list.
+            (root / "limited/tools").mkdir()
+            for green, listed in ((commits[0], ["first.md", "second.md"]), (commits[1], ["second.md"]),
+                                  ("", None), ("1" * 40, None)):
+                with self.subTest(green=green):
+                    (root / "limited/tools/ci_last_green_main.py").write_text(f"print({green!r})\n" if green else "")
                     env_file.write_text("")
                     ran = subprocess.run(
                         ["bash", "-e", "-c", script(self.NAME)], cwd=root / "limited", text=True, capture_output=True,
-                        env=dict(os.environ, BEFORE_SHA=before, RUNNER_TEMP=str(root), GITHUB_ENV=str(env_file)))
+                        env=dict(os.environ, RUNNER_TEMP=str(root), GITHUB_ENV=str(env_file)))
                     self.assertEqual(ran.returncode, 0, ran.stderr)
                     said = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
                     self.assertEqual(changed(said, changed_paths.ON_A_PUSH), listed)
@@ -195,8 +199,7 @@ class TheGateSaysWhatThePullRequestChanges(unittest.TestCase):
         noted = step(self.NAME)
         self.assertIn("BASE_SHA: ${{ inputs.base-sha }}", noted)
         self.assertIn("HEAD_SHA: ${{ inputs.head-sha }}", noted)
-        for commit in ("base-sha: ${{ github.event.pull_request.base.sha }}", "head-sha: ${{ github.event.pull_request.head.sha }}",
-                       "before-sha: ${{ github.event.before }}"):
+        for commit in ("base-sha: ${{ github.event.pull_request.base.sha }}", "head-sha: ${{ github.event.pull_request.head.sha }}"):
             self.assertEqual(len(re.findall(r"uses: \./\.github/actions/site-checks\n        with:\n(?:          .*\n)*?          " + re.escape(commit), WORKFLOW)), 2)
         said = script(self.NAME)
         self.assertIn('base="$(python3 tools/ci_merged_base.py', said)
@@ -274,7 +277,7 @@ class ThePlayedGameNamesEverythingItRunsOn(unittest.TestCase):
 
     def test_the_page_its_parts_its_test_and_what_the_test_stands_on(self):
         inputs = self.inputs()
-        for path in ("beta/chess.html", "beta/chess/game.js", "beta/chess/rules.js", "beta/verify.py",
+        for path in ("beta/chess.html", "beta/chess/game.js", "beta/chess/rules.js", "beta/headless.py",
                      "beta/chess/vendor/stockfish-18-lite-single.wasm", "beta/wizard_chess_test.py",
                      "beta/changed_paths.py", ".github/workflows/tests.yml"):
             with self.subTest(path=path):
@@ -296,7 +299,7 @@ class ThePlayedGameNamesEverythingItRunsOn(unittest.TestCase):
             seen.add(name)
             self.assertTrue(touches(f"beta/{name}.py", inputs), f"beta/{name}.py is imported and is not an input")
             waiting += re.findall(r"(?m)^\s*(?:from|import) ([A-Za-z_]\w*)", file.read_text(encoding="utf-8"))
-        self.assertGreaterEqual(seen, {"wizard_chess_test", "verify", "changed_paths"})
+        self.assertGreaterEqual(seen, {"wizard_chess_test", "headless", "changed_paths"})
 
     def test_the_page_loads_nothing_from_outside_its_inputs(self):
         """What makes the skip sound: the page is its own folder and file.

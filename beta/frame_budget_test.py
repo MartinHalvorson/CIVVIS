@@ -41,6 +41,7 @@ ASSETS = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets"
 
 GLOW = "// ---- A city's glow is drawn once, not on every frame"
 HEALTH = "// ---- A health figure too small to read is not drawn"
+CANVAS_SCALE = "function canvasScale(context)"
 STAGE = "// ---- The stage is measured a few times a second, not eighteen times a frame"
 MAP_AREA = "// ---- A fitted map does not follow every pixel the standings move"
 TEXT_RULES = "// ---- The text fitter asks each panel only for the rules that can be in it"
@@ -181,9 +182,42 @@ class HealthFigure(unittest.TestCase):
         # The exhibition's own zoom drew them at 0.3-2.7 px.
         self.assertFalse(self.legible(1, 2.7))
 
+    def test_a_canvas_whose_scale_is_known_is_not_asked_for_it(self):
+        out = node(cut("app_setup.js", HEALTH, STAGE) +
+                   "\nconst g = {getTransform() { throw new Error('asked'); }};"
+                   "\nconsole.log(JSON.stringify([[1, 5.9], [1, 6], [2, 2.9], [2, 3]].map(([scale, size]) => healthFigureLegible(g, size, scale))));\n")
+        self.assertEqual(out, [False, True, False, True])
+
+    def test_the_globe_and_the_minimaps_hand_on_the_scale_they_set(self):
+        # Each paints at DPR: set outright at its start, and nothing after it but a
+        # chart's tilt (heights only) and a turn, neither of which `canvasScale` sees.
+        for name, g, ends, calls in (("drawPlanetMap", "cx", ", DPR)", ("drawPlanetCityStamp(", "healthFigureLegible(", "drawStrategicUnitHealth(")),
+                               ("drawPlanetMini", "mx2", ", true, DPR)", ("drawPlanetMiniCityStamp(",)), ("drawMini", "mx2", ", false, DPR)", ("drawPlanetMiniCityStamp(",))):
+            body = function("app.js", name)
+            for call in calls:
+                self.assertEqual(body.count(call), 1, (name, call))
+                at = body.index(call)
+                depth, end = 1, at + len(call)
+                while depth:
+                    depth += {"(": 1, ")": -1}.get(body[end], 0)
+                    end += 1
+                self.assertTrue(body[at:end].endswith(ends), body[at:end])
+                sets = [line for line in body[:at].splitlines() if f"{g}.setTransform(" in line]
+                self.assertIn(f"{g}.setTransform(DPR, 0, 0, DPR, 0, 0);", sets[-1])
+            self.assertNotIn(f"{g}.scale(", body)
+            self.assertNotIn(f"{g}.transform(", body)
+        self.assertEqual([line.strip() for line in function("app.js", "applyPlanetGroundTilt").splitlines() if ".scale(" in line], ["cx.scale(1, projection);"])
+
+    def test_a_bar_hands_its_scale_on_to_the_painter_of_figures(self):
+        out = node("const told = [], cx = {getTransform() { throw new Error('asked'); }}, leanEffects = () => true, planetGpuOverlayActive = () => false;\n"
+                   "let drawStrategicUnitHealth = (...a) => told.push(a.at(-1));\n" + cut("app_setup.js", HEALTH, STAGE) + cut("app_setup.js", LEAN_HEALTH_WONDERS, "  let wonderEdgeCache = null;") + "}\n"
+                   "drawStrategicUnitHealth(0, 0, 9, 50, 0, null, 3); drawStrategicUnitHealth(0, 0, 20, 50, 0, null, 1.25); drawStrategicUnitHealth(0, 0, 9, NaN, 0, null, 2);\n"
+                   "console.log(JSON.stringify(told));\n")
+        self.assertEqual(out, [3, 1.25, 2])
+
     def test_the_bar_is_drawn_whatever_and_only_the_figure_waits(self):
         renderer = function("app.js", "drawStrategicUnitHealth")
-        gate = renderer.index("if (healthFigureLegible(cx, bh * .76)) {")
+        gate = renderer.index("if (healthFigureLegible(cx, bh * .76, scale)) {")
         self.assertLess(renderer.index("cx.roundRect(x - bw / 2, by, bw * frac, bh, bh * .45);"), gate)
         self.assertLess(gate, renderer.index("cx.strokeText(String(health), x, by + bh / 2);"))
         self.assertLess(gate, renderer.index("cx.fillText(String(health), x, by + bh / 2); }"))
@@ -1204,7 +1238,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const screen = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+            stand_in + cut("app_setup.js", CANVAS_SCALE, STAGE) +
+            cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
             cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const a = drawPlanetCityStamp(screen, 100, 80, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const b = drawPlanetCityStamp(screen, 140, 90, 6.6, '#c03030', '#ffe08a', false, true);\n"
@@ -1282,7 +1317,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
 
     def test_draw_planet_map_guards_zero_radius_and_exact_hex_clips(self):
         frame = function("app.js", "drawPlanetMap")
-        self.assertIn("if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital))", frame)
+        self.assertIn("if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital, DPR))", frame)
         self.assertIn("if (!(r > 0)) continue;", frame)
         self.assertIn("Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;", frame)
 
@@ -1308,7 +1343,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const mx = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+            stand_in + cut("app_setup.js", CANVAS_SCALE, STAGE) +
+            cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
             cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const ok1 = drawPlanetMiniCityStamp(mx, 40, 50, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const ok2 = drawPlanetMiniCityStamp(mx, 60, 70, 2.35, '#c03030', '#f8edca', false, true);\n"
@@ -2365,7 +2401,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             clock_src.index("function restoreLiveClock(")
         ]
         frame_block = clock_src[
-            clock_src.index("let liveClockFramePaintedAt ="):
+            clock_src.index("const LIVE_CLOCK_POST_MS ="):
         ]
         cam_src = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
         land_block = cam_src[
@@ -2373,7 +2409,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             cam_src.index("function mainLandmassAnchor(")
         ]
         out = node(
-            # 1. app_clock.js: throttled sessionStorage writes + lean ~10Hz sub-second clock paints
+            # 1. app_clock.js: throttled sessionStorage writes + sub-second clock paints, ~10 Hz lean and ~20 Hz full
             "let nowWall = 10000, clockMs = 5000, storeWrites = 0, clockPaints = 0, lean = true;\n"
             "Date.now = () => nowWall;\n"
             "const LIVE_CLOCK_STORE = 'test-clock';\n"
@@ -2403,8 +2439,10 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const leanAfter100ms = clockPaints;\n"
             "clockMs = 2005; paintLiveClockWithFrame();\n"
             "const leanOnSecondCross = clockPaints;\n"
-            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2020; paintLiveClockWithFrame();\n"
-            "const fullUnthrottled = clockPaints;\n"
+            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2040; paintLiveClockWithFrame();\n"
+            "const fullSubSecond = clockPaints;\n"
+            "clockMs = 2055; paintLiveClockWithFrame();\n"
+            "const fullAfter50ms = clockPaints;\n"
             # 2. app_camera.js: activeAreaCenter WeakSet per track
             "const ACTIVE_AREA = {radius:3, frame:8, reaimTiles:4, reaimMargin:1.25, holdMs:4000, memoryTurns:4};\n"
             "let activeAreaTrack = null, remembers = 0;\n"
@@ -2471,7 +2509,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const m3 = mainLandmassTiles();\n"
             "const canon3 = canonCalls;\n"
             "console.log(JSON.stringify({writesThrottled, writesForced, writesOnPause, writesAfterWindow,\n"
-            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullUnthrottled,\n"
+            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullSubSecond, fullAfter50ms,\n"
             "  remSamePlayer, trackHasWeakSet, remSwitchPlayer, subjIds, subjDistCalls, fitOk,\n"
             "  m1Len: m1.length, m2Len: m2.length, m2FreshRefs, m3Len: m3.length, canon1, canon2, canon3}));\n"
         )
@@ -2482,7 +2520,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["leanSubSecond"], 1)
         self.assertEqual(out["leanAfter100ms"], 2)
         self.assertEqual(out["leanOnSecondCross"], 3)
-        self.assertEqual(out["fullUnthrottled"], 5)
+        self.assertEqual((out["fullSubSecond"], out["fullAfter50ms"]), (3, 4))
         self.assertIn('window.addEventListener("pagehide"', clock_src)
         self.assertEqual(out["remSamePlayer"], 1)
         self.assertTrue(out["trackHasWeakSet"])
@@ -2863,6 +2901,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const absorbReasoning = () => {}, syncReasonOptions = () => {}, syncEventOptions = () => {};\n"
             "const livePause = { available: false };\n"
             "const reasoningLog = { cursor: 1, thoughts: [{id: 10, turn: 1, headline: 'A'}], dropped: 0, truncatedTurns: 0 };\n"
+            "const reasoningAwaited = null;\n"
             "const reasonFilters = { level: 'all', topic: 'all' }, eventFilters = { player: 'all', kind: 'all' };\n"
             "let reasonRenderLimit = 50;\n"
             "const reasonFilteredThoughts = () => ({ thoughts: reasoningLog.thoughts, hasMore: false, player: 0 });\n"

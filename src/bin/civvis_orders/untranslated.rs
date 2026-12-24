@@ -17,12 +17,18 @@ pub(super) struct Tally {
 }
 
 impl Tally {
-    /// Count an action [`translate`] had no order for.
-    pub(super) fn record(&mut self, mirror_state: &mirror::LiveMirror, action: &Action) {
+    /// Count an action [`translate_with_pos`] had no order for. `positions`
+    /// holds where the orders before it leave a unit that moved.
+    pub(super) fn record(
+        &mut self,
+        mirror_state: &mirror::LiveMirror,
+        positions: &BTreeMap<u32, civvis::Pos>,
+        action: &Action,
+    ) {
         if self.examples.len() < EXAMPLES {
             self.examples.push(format!("{action:?}"));
         }
-        self.add(&reason(mirror_state, action), 1);
+        self.add(&reason(mirror_state, positions, action), 1);
     }
 
     /// Count `count` orders dropped after translation.
@@ -49,7 +55,15 @@ impl Tally {
 /// Why `action` has no order: a unit or a city the mirror cannot name on the
 /// host, a condition the host does not meet, or a kind with no counterpart,
 /// which goes by the kind's own name.
-fn reason(mirror_state: &mirror::LiveMirror, action: &Action) -> String {
+fn reason(
+    mirror_state: &mirror::LiveMirror,
+    positions: &BTreeMap<u32, civvis::Pos>,
+    action: &Action,
+) -> String {
+    let stands_on = |unit: &u32| {
+        let seen = || mirror_state.game.units.get(unit).map(|unit| unit.pos);
+        positions.get(unit).copied().or_else(seen)
+    };
     let unit_or = |unit: u32, otherwise: &str| {
         if rebuilt_unit_missing(mirror_state, unit) {
             "unit_not_mapped".to_string()
@@ -58,13 +72,7 @@ fn reason(mirror_state: &mirror::LiveMirror, action: &Action) -> String {
         }
     };
     match action {
-        Action::MoveTo { unit, to } | Action::Move { unit, to }
-            if mirror_state
-                .game
-                .units
-                .get(unit)
-                .is_some_and(|unit| unit.pos == *to) =>
-        {
+        Action::MoveTo { unit, to } | Action::Move { unit, to } if stands_on(unit) == Some(*to) => {
             self_tile_move_key(mirror_state, *unit)
         }
         Action::MoveTo { unit, .. }
@@ -137,6 +145,16 @@ mod tests {
             .expect("the board carries a unit of the host's");
         let kind = &mirror.game.units[&unit].kind;
         let missing = mirror.game.units.keys().max().unwrap() + 1_000;
+        // A unit that already moved this turn stands where that left it.
+        let next = (here.0 + 1, here.1);
+        let back = Action::Move { unit, to: here };
+        let moved = BTreeMap::from([(unit, next)]);
+        assert_eq!(reason(&mirror, &moved, &back), "unit_action_untranslated");
+        let again = Action::Move { unit, to: next };
+        assert_eq!(
+            reason(&mirror, &moved, &again),
+            format!("self_tile_move:{kind}")
+        );
         for (action, why) in [
             (
                 Action::Move { unit, to: here },
@@ -166,7 +184,11 @@ mod tests {
             ),
             (Action::EndTurn, "EndTurn".to_string()),
         ] {
-            assert_eq!(reason(&mirror, &action), why, "{action:?}");
+            assert_eq!(
+                reason(&mirror, &BTreeMap::new(), &action),
+                why,
+                "{action:?}"
+            );
         }
     }
 
@@ -181,7 +203,7 @@ mod tests {
         assert!(note.is_empty(), "nothing was dropped");
 
         for _ in 0..EXAMPLES + 3 {
-            tally.record(&mirror, &Action::EndTurn);
+            tally.record(&mirror, &BTreeMap::new(), &Action::EndTurn);
         }
         tally.add("fortify_spent_or_swapped", 2);
         tally.note(&mut note);

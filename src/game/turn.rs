@@ -480,6 +480,7 @@ impl Game {
     }
 
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.forget_districts_finished(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
         self.process_spies(pid);
@@ -692,6 +693,15 @@ impl Game {
         if let Some((node, first)) = completed_civic {
             self.note(pid, "Culture", format!("adopted {}", pretty(&node)), None);
             self.apply_tree_completion(pid, false, &node, first);
+        }
+        self.forget_districts_finished(pid);
+    }
+
+    /// Only the turn processing that finished a district holds it back from
+    /// the discount's total (`refresh_district_tally`).
+    fn forget_districts_finished(&mut self, pid: usize) {
+        if self.players[pid].districts_finished_now != 0 {
+            self.players[pid].districts_finished_now = 0;
         }
     }
 

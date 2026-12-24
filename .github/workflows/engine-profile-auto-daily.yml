@@ -12,12 +12,14 @@ name: engine-profile-auto-daily
 # It is made here and not in the publish because it takes a whole build of the
 # engine more, on every publish of a new commit, to say what yesterday's
 # already says: a function that changed since is compiled as it always was, and
-# the rest are as they were. Nothing waits for this job. When it fails, or no
-# record is kept, engines are built from the last one, or without.
+# the rest are as they were. Nothing waits for this job. When it fails, engines
+# are built from the last one. Only a compiler that has none yet gets its first
+# from the publish itself, the same way (to-test-auto-30).
 #
 # A record is no part of what a game does: engines built with and without one
 # play the same games. So an engine that is kept is never built again for a
-# newer record (tools/engine_cache.py, "--advice").
+# newer record (tools/engine_cache.py, "--advice"). For a first one it is:
+# publish.sh opens up fewer calls with a record, which is another command.
 #
 # A pull request that changes how it is made makes one, and keeps nothing: it is
 # the run's artifact.
