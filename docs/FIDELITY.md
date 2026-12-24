@@ -1435,9 +1435,9 @@ its abilities to every combat unit all the same: Menelik's Hills bonus is one.
 Norway's free boarding (`KNARR_IGNORE_EMBARK_DISEMBARK_COST`) is another, so it
 is for soldiers too.
 
-Not in the simulator: 1 for a ship that has entered the Bermuda Triangle, and
-the 2 that Cyrus, Chandragupta and Robert the Bruce get for ten turns after
-declaring a surprise, territorial or liberation war.
+Not in the simulator: 1 for a ship that has entered the Bermuda Triangle. The 2
+that Cyrus, Chandragupta and Robert the Bruce get after declaring a war of their
+kind are in "The first ten turns of a leader's war".
 
 ## What a unit brings against a city (2026-12-23)
 
@@ -5587,8 +5587,8 @@ the Appeal line is read from the game's text, which files it with the adjacency
 lines, and is not confirmed by a host reading.
 
 Not covered: the settlement scan does not count Appeal when it rates a site for
-Australia, and Australia's Production from being attacked or liberating a city is
-still missing.
+Australia. Curtin's Production from being attacked and from liberating a city is
+in "The first ten turns of a leader's war".
 
 ## What Ik-Kil and Paititi give the city beside them (2026-12-24)
 
@@ -6267,9 +6267,8 @@ press on it harder than any other civilization's, her Great Works not counted.
 A city-state still becomes a Free City first. A kill by a city's or an
 Encampment's strike does not shake the city it fell in.
 
-**Not modelled:** Mvemba's use of the beliefs of his cities' religion, the
-experience a Mapuche Governor gives new units, and Cyrus's Movement after a
-Surprise War.
+**Not modelled:** Mvemba's use of the beliefs of his cities' religion, and the
+experience a Mapuche Governor gives new units.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
@@ -6331,8 +6330,8 @@ brought none.
 Philosophy in both Persian games, Cyrus on t45 and Nader Shah on t37, with no
 Market or Lighthouse.
 
-Not modelled: the experience Mapuche units get from a Governor, Ibrahim, and
-Cyrus's Movement after a surprise war. The AI's own forecast of what a captured
+Not modelled: the experience Mapuche units get from a Governor, and Ibrahim. The
+AI's own forecast of what a captured
 city will weigh still takes a quarter of its Citizens off for the Ottomans.
 
 ## Macedon's conquests and Arabia's Prophet
@@ -6708,6 +6707,45 @@ What is left is in the reading, or known:
   land. Which of several equally needy cities a
   luxury serves is not settled either: no order of ties that we tried matches more than
   73% of cities. The live game's own totals correct both before the AI plans.
+
+## The first ten turns of a leader's war (2026-12-24)
+
+`game/leader_wars.rs`. Four leaders gain something for ten turns after a war of
+theirs begins, at any game speed (`TurnsActive` 10):
+
+| Leader | After | For ten turns |
+|---|---|---|
+| Cyrus | he declares a Surprise War | 2 Movement for every unit |
+| Chandragupta | he declares a War of Territorial Expansion | 2 Movement for every unit, 5 Strength |
+| Robert the Bruce | he declares a War of Liberation | 2 Movement for every unit, twice the Production |
+| John Curtin | somebody declares war on him, or he frees a city | twice the Production |
+
+**What 86 logged games of the four show:**
+
+- **Movement**, from the turn after the declaration through the tenth: all five
+  of Cyrus's Surprise Wars and both of Chandragupta's Territorial ones. It is for
+  Builders, Traders, Spies, Settlers, ships and embarked units too. In the turn
+  of the declaration a unit that has moved keeps the old figure.
+- **Nothing** after Chandragupta's two Surprise Wars, Cyrus's one Territorial War
+  and his two attacks on city-states.
+- **Production** in all of Curtin's cities, over a dozen times, from the turn of
+  the attack through the tenth after it. The host lists it as +100% beside the
+  other percentages, on the same base: 21, less 10% for Amenities, plus 21 is
+  the 39.9 it shows. Three attackers in one turn bring it once
+  (`civvis-20261031T151509Z-cont1`, t163). City-states that join the attacker later do not make it
+  longer, and a war he starts himself brings nothing, unless an ally answers for
+  the one he attacks (once, in `civvis-20261102T065458Z` on t177).
+
+**From the rows alone:** Chandragupta's 5 Strength, everything of Robert's (no
+game logged a War of Liberation), and Curtin's freed city.
+
+**Not explained:** Curtin's cities had the +100% from t196 to t205 of
+`civvis-t12-20261214T043318Z` with no attack on him and no freed city in the log.
+
+A second event while the ten turns run makes them end later and adds nothing on
+top. Both rows of a leader can hold only once in the game's table, and no log has
+a second attack on Curtin inside the ten turns by another major civilization, so the later end
+is our reading.
 
 ## What Natural Wonders give the units that visit them (2026-12-24)
 

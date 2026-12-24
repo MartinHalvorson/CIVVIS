@@ -323,11 +323,8 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let totals = yield_totals(g);
     let revealed = revealed_resources(g, pid, omniscient);
     let marks_asked = tile_marks_asked();
-    let for_the_page = marks_asked
-        .as_ref()
-        .is_some_and(|request| request.for_the_page);
+    let for_the_page = marks_asked.is_some();
     let _left_out = for_the_page.then(ForThePage::begin);
-    let as_marks = marks_asked.is_some();
     // In a full spectator frame, both sight lists are the positions of the
     // tiles in this very order. Only a reader that can restore the lists
     // after applying its tile patch may use this representation.
@@ -355,12 +352,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 .as_deref()
                 .filter(|held| held.len() == tile_count);
             let mut marks = Vec::with_capacity(tile_count);
-            // The page's own tiles are written out here. Any other reader is
-            // handed a tree of each.
-            let mut text = request
-                .for_the_page
-                .then(|| TileText::new(held_slice.is_none(), tile_count));
-            let mut values = Vec::with_capacity(if text.is_some() { 0 } else { tile_count });
+            let mut text = TileText::new(held_slice.is_none(), tile_count);
             for (at, tile) in g.map.tiles.values().filter(on_map).enumerate() {
                 let doc = tile_doc_in_sight(&tile_ctx, tile, &planned);
                 if doc.improvement == Some(crate::name!("barbarian_camp")) {
@@ -368,38 +360,24 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 }
                 let mark = tile_mark::mark_of(&doc);
                 marks.push(mark);
-                let emit = held_slice.is_none_or(|held| held[at] != mark);
-                if let Some(text) = &mut text {
-                    if emit {
-                        text.push(at, &doc);
-                    }
-                    continue;
+                if held_slice.is_none_or(|held| held[at] != mark) {
+                    text.push(at, &doc);
                 }
-                values.push(emit.then(|| serde_json::to_value(&doc).unwrap_or(Value::Null)));
             }
             // Fewer tiles than the map holds are fewer than the page has, and
             // a list of another length is sent whole.
             if marks.len() != tile_count && held_slice.is_some() {
                 let all = g.map.tiles.values().filter(on_map);
-                if let Some(text) = &mut text {
-                    *text = TileText::new(true, tile_count);
-                    all.enumerate().for_each(|(at, tile)| {
-                        text.push(at, &tile_doc_in_sight(&tile_ctx, tile, &planned))
-                    });
-                } else {
-                    values = all
-                        .map(|tile| {
-                            serde_json::to_value(tile_doc_in_sight(&tile_ctx, tile, &planned)).ok()
-                        })
-                        .collect();
-                }
+                text = TileText::new(true, tile_count);
+                all.enumerate().for_each(|(at, tile)| {
+                    text.push(at, &tile_doc_in_sight(&tile_ctx, tile, &planned))
+                });
             }
             sight_from_tiles &= marks.len() == tile_count;
             TILE_MARKS.with(|slot| {
                 *slot.borrow_mut() = Some(MarkRequest::Answered(FrameTileMarks {
                     marks,
-                    values,
-                    text,
+                    text: Some(text),
                     parts: Vec::new(),
                     #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
@@ -417,7 +395,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 .collect()
         }
     } else {
-        let mut tile_docs: Vec<TileDoc> = if as_marks {
+        let mut tile_docs: Vec<TileDoc> = if for_the_page {
             Vec::with_capacity(explored.len())
         } else {
             Vec::new()
@@ -461,7 +439,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 } else {
                     None
                 };
-                if as_marks {
+                if for_the_page {
                     sight_from_tiles &= tile.pos == *pos;
                     tile_docs.push(tile_doc(&tile_ctx, tile, owner, liveness, tile_planned));
                     return None;
@@ -484,35 +462,23 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             // How many of the new tiles stand before the one being written: the
             // page's own list is that much shorter there.
             let mut new_before = 0;
-            let mut text = request
-                .for_the_page
-                .then(|| TileText::new(held.is_none(), tile_docs.len()));
-            let values = tile_docs
-                .iter()
-                .enumerate()
-                .map(|(at, doc)| {
-                    if doc.improvement == Some(crate::name!("barbarian_camp")) {
-                        camps_from_docs.push(json!(doc.pos));
-                    }
-                    let is_new = added
-                        .as_ref()
-                        .is_some_and(|added| added.get(new_before) == Some(&at));
-                    new_before += usize::from(is_new);
-                    let emit = is_new || held.is_none_or(|held| held[at - new_before] != marks[at]);
-                    if let Some(text) = &mut text {
-                        if emit {
-                            text.push(at, doc);
-                        }
-                        return None;
-                    }
-                    emit.then(|| serde_json::to_value(doc).unwrap_or(Value::Null))
-                })
-                .collect();
+            let mut text = TileText::new(held.is_none(), tile_docs.len());
+            for (at, doc) in tile_docs.iter().enumerate() {
+                if doc.improvement == Some(crate::name!("barbarian_camp")) {
+                    camps_from_docs.push(json!(doc.pos));
+                }
+                let is_new = added
+                    .as_ref()
+                    .is_some_and(|added| added.get(new_before) == Some(&at));
+                new_before += usize::from(is_new);
+                if is_new || held.is_none_or(|held| held[at - new_before] != marks[at]) {
+                    text.push(at, doc);
+                }
+            }
             TILE_MARKS.with(|slot| {
                 *slot.borrow_mut() = Some(MarkRequest::Answered(FrameTileMarks {
                     marks,
-                    values,
-                    text,
+                    text: Some(text),
                     parts: Vec::new(),
                     #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
@@ -667,7 +633,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     } else {
         Value::Array(unit_move_trails_json(g, pid, omniscient, &vis))
     };
-    let camps: Vec<Value> = if as_marks {
+    let camps: Vec<Value> = if for_the_page {
         camps_from_docs
     } else {
         tiles
@@ -2540,22 +2506,20 @@ fn tile_json(
     .unwrap_or(Value::Null)
 }
 
-/// A frame's tiles for delivery: every tile's mark, and the tile itself as a
-/// `Value` for each tile the frame sends.
+/// A frame's tiles for delivery: every tile's mark, and the text of each tile
+/// the frame sends.
 ///
 /// ★★★ A FRAME BUILT EVERY TILE'S JSON TO SEND THE FEW THAT CHANGED. A page is
 /// sent only the tiles whose mark moved since the frame it holds, but marking
 /// them meant building every tile as a `serde_json::Value` (thirty-one keys,
 /// each an allocated string in a tree) and walking it, every frame: on a whole
 /// site game the frame document was 10.8% of the engine thread. Now each tile
-/// is marked straight off its typed document (`tile_mark::mark_of`), and a
-/// `Value` is built only for a tile whose mark differs from the one the page
-/// holds, or for every tile when the page holds none.
+/// is marked straight off its typed document (`tile_mark::mark_of`), and only a
+/// tile whose mark differs from the one the page holds is written out, or
+/// every tile when the page holds none.
 pub(crate) struct FrameTileMarks {
     pub(crate) marks: Vec<u64>,
-    values: Vec<Option<Value>>,
-    /// The tiles to send already written out, for the page's own frame
-    /// ([`with_whole_map_as_text`]). `values` holds none then.
+    /// The tiles to send, written out. `None` once taken.
     text: Option<TileText>,
     /// Other lists of that frame, by their key in the document, which holds
     /// nothing there ([`hand_over`]).
@@ -2600,12 +2564,6 @@ impl FrameTileMarks {
     #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn take_added(&mut self) -> Option<Vec<usize>> {
         self.added.take()
-    }
-
-    /// The tile at `at` as the document carries it. Built for every tile the
-    /// frame sends, as decided by the marks the page was found to hold.
-    pub(crate) fn take(&mut self, at: usize) -> Value {
-        self.values[at].take().unwrap_or(Value::Null)
     }
 
     /// The tiles as text, when that is how they were built.
@@ -2710,9 +2668,6 @@ struct TileRequest {
     /// Where those tiles stand, if its frame was a seat's ([`tiles_added`]).
     places: Vec<Pos>,
     sight_from_tiles: bool,
-    /// Whether this is the page's own frame, whose long lists come back as
-    /// text ([`TileText`], [`hand_over`]) without what no page reads.
-    for_the_page: bool,
 }
 
 enum MarkRequest {
@@ -2725,39 +2680,15 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Run `observe` with the first observation it makes marking its tiles into
-/// [`FrameTileMarks`] (and leaving the document's `map.tiles` empty), given the
-/// marks of the tiles the page holds (`held`, `None` when it holds none or
-/// cannot be sent a patch). A tile is built as a `Value` when the page holds
-/// no tiles, holds a different number of them, or holds a different mark for
-/// it: exactly the tiles a delivery comparing the same marks sends.
-#[cfg(test)]
-pub(crate) fn with_tile_marks<T>(
-    held: Option<Vec<u64>>,
-    observe: impl FnOnce() -> T,
-) -> (T, Option<FrameTileMarks>) {
-    with_frame_tiles(held, false, observe)
-}
-
-/// Mark a frame's tiles and optionally let a full-map spectator derive
-/// visibility from them. Seated views always carry their own sight lists.
-#[cfg(test)]
-pub(crate) fn with_frame_tiles<T>(
-    held: Option<Vec<u64>>,
-    sight_from_tiles: bool,
-    observe: impl FnOnce() -> T,
-) -> (T, Option<FrameTileMarks>) {
-    let request = TileRequest {
-        held,
-        places: Vec::new(),
-        sight_from_tiles,
-        for_the_page: false,
-    };
-    observe_with_tiles(request, observe)
-}
-
-/// [`with_frame_tiles`] for the page's own frame, whose caller writes the
-/// answer: its tiles and its other long lists come as text.
+/// Run `observe` with the first observation it makes being the page's own
+/// frame: its long lists come back as text ([`TileText`], [`hand_over`]),
+/// without what no page reads, and its tiles are marked into
+/// [`FrameTileMarks`]. `held` is the marks of the tiles the page holds, `None`
+/// when it holds none or cannot be sent a patch, and `places` where they stand
+/// when its frame was a seat's. A tile is written when the page holds no
+/// tiles, holds a different number of them, or holds a different mark for it.
+/// With `sight_from_tiles` a full-map spectator derives visibility from them;
+/// seated views always carry their own sight lists.
 pub(crate) fn with_whole_map_as_text<T>(
     held: Option<Vec<u64>>,
     places: Vec<Pos>,
@@ -2768,15 +2699,7 @@ pub(crate) fn with_whole_map_as_text<T>(
         held,
         places,
         sight_from_tiles,
-        for_the_page: true,
     };
-    observe_with_tiles(request, observe)
-}
-
-fn observe_with_tiles<T>(
-    request: TileRequest,
-    observe: impl FnOnce() -> T,
-) -> (T, Option<FrameTileMarks>) {
     TILE_MARKS.with(|slot| *slot.borrow_mut() = Some(MarkRequest::Asked(request)));
     let answer = observe();
     let tiles = TILE_MARKS.with(|slot| match slot.borrow_mut().take() {
