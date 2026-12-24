@@ -5115,6 +5115,9 @@ impl AdvancedAi {
             if !g.rules.is_passable(tile) {
                 return Some("impassable");
             }
+            if self.exhaustion_prefers_seen_ground(g, pid) && Self::fog_is_sea(g, target) {
+                return Some("fog with nothing but sea seen around it");
+            }
             if g.within_city_range(target) {
                 return Some("a city within three tiles");
             }
