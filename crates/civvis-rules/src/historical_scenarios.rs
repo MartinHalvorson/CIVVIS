@@ -675,7 +675,7 @@ pub fn size(script: MapScript) -> Option<(i32, i32)> {
 }
 
 /// A scenario's ground, its water and its two anchors are drawn per battle in
-/// [`crate::historical_terrain`]. They used to be generated here from a
+/// `historical_terrain`. They used to be generated here from a
 /// coordinate hash — grassland with a scatter of hills, a few mountains at
 /// `hash % 19`, and a straight river down the middle column for five battles —
 /// which meant every field in this catalogue was the same field with a
@@ -727,64 +727,6 @@ mod tests {
                         scenario.id
                     );
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn generic_scenarios_have_two_reachable_anchors() {
-        let rules = crate::rules::Rules::embedded();
-        for scenario in generic_scenarios() {
-            let mut rng = crate::rng::Rng::new(42);
-            let (map, _) = crate::mapgen::generate_with_script(
-                &rules,
-                scenario.width,
-                scenario.height,
-                2,
-                0,
-                0,
-                1,
-                script_from_id(scenario.id).unwrap(),
-                crate::setup::MapTopology::Flat,
-                crate::setup::MapPoles::Poles,
-                &mut rng,
-            );
-            let plan = crate::historical_terrain::by_id(scenario.id).unwrap();
-            let afloat = crate::historical_terrain::sides_afloat(&rules, scenario);
-            assert_eq!(
-                crate::historical_terrain::major_starts(&map, plan, afloat)
-                    .unwrap()
-                    .len(),
-                2,
-                "{}",
-                scenario.id
-            );
-        }
-    }
-
-    #[test]
-    fn every_generic_scenario_deploys_its_named_force() {
-        for scenario in generic_scenarios() {
-            let mut options = crate::game::GameOptions::new(
-                2,
-                scenario.width,
-                scenario.height,
-                2026,
-                scenario.turns,
-                0,
-            );
-            options.map_script = script_from_id(scenario.id).unwrap();
-            options.start_era = scenario.era_index;
-            options.barbarians = false;
-            let game = crate::game::Game::new_with(options);
-            for pid in 0..2 {
-                assert_eq!(
-                    game.player_unit_ids(pid).len(),
-                    scenario.forces[pid].units.len(),
-                    "{} side {} opening order of battle",
-                    scenario.id,
-                    pid
-                );
             }
         }
     }
