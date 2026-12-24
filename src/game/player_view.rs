@@ -2219,14 +2219,14 @@ impl Game {
                     let (score, tech_era, foreign_t, domestic_t) = if let Some(hit) = cached_stats {
                         if public_rate_audit_enabled() {
                             assert_eq!(hit.0, self.score(other));
-                            assert_eq!(hit.1, self.player_tech_era(other));
+                            assert_eq!(hit.1, self.colonial_war_era(other));
                             assert_eq!(hit.2, self.foreign_tourists(other).max(0) as usize);
                             assert_eq!(hit.3, self.domestic_tourists(other).max(0) as usize);
                         }
                         hit
                     } else {
                         let score = self.score(other);
-                        let tech_era = self.player_tech_era(other);
+                        let tech_era = self.colonial_war_era(other);
                         let foreign_t = self.foreign_tourists(other).max(0) as usize;
                         let domestic_t = self.domestic_tourists(other).max(0) as usize;
                         let maj_rel = self.majority_religion_of(other).map(str::to_string);
@@ -2275,7 +2275,7 @@ impl Game {
                     (
                         self.military_power(other),
                         self.score(other),
-                        self.player_tech_era(other),
+                        self.colonial_war_era(other),
                         self.foreign_tourists(other).max(0) as usize,
                         self.domestic_tourists(other).max(0) as usize,
                     )

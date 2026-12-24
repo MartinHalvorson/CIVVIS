@@ -465,20 +465,13 @@ impl BasicAi {
                 })
                 .unwrap();
             if my_power > self.w.war_ratio * g.military_power(weakest) + self.w.war_margin {
-                let formal = g.players[pid]
-                    .denounced_until
-                    .get(&weakest)
-                    .is_some_and(|until| *until > g.turn && *until <= g.turn + 25);
+                let formal = g.formal_war_open(pid, weakest);
                 let action = if formal {
                     Action::DeclareWarWithCasusBelli {
                         player: weakest,
                         casus_belli: "formal_war".to_string(),
                     }
-                } else if !g.players[pid]
-                    .denounced_until
-                    .get(&weakest)
-                    .is_some_and(|until| *until > g.turn)
-                {
+                } else if !g.denounced_active(pid, weakest) {
                     Action::Denounce { player: weakest }
                 } else {
                     return;

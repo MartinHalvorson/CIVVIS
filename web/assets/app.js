@@ -30583,6 +30583,12 @@ function empireGovernment() {
   // silently dropped; the engine, not this layout, is the authority.
   for (const policy of held) frames.push({kind: policySlotOf(policy), policy});
   const unslot = new Map(legalFor("unslot_policy").map(a => [a.policy, a]));
+  // Between civics the engine sells the change; one payment opens the deck
+  // for the rest of the turn.
+  const deckPrice = Math.round(me.policy_change_cost || 0);
+  const deckNote = deckPrice
+    ? ` · changing cards costs ${deckPrice} Gold, free when a civic is finished` : "";
+  const priced = label => deckPrice ? `${label} · ${deckPrice} Gold` : label;
   // What each slotted card is worth this turn, and the deck together.
   const ledger = currentPolicyLedger();
   const worthOf = new Map(((ledger && ledger.cards) || []).map(card => [card.policy, card.worth]));
@@ -30599,7 +30605,7 @@ function empireGovernment() {
       cls: `filled empire-slot-${frame.kind}`,
       note: (spec.note || "") + (ledger
         ? `<div class="policy-worth">Worth now ${worth || `<span class="pw none">nothing measurable</span>`}</div>` : ""),
-      actions: drop ? [empireAct(drop, "✕ Remove")] : [],
+      actions: drop ? [empireAct(drop, priced("✕ Remove"))] : [],
     });
   });
 
@@ -30608,14 +30614,14 @@ function empireGovernment() {
     return empireCard({
       title: titleCase(a.policy), kind: `${policySlotOf(a.policy)} card`,
       cls: `empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
-      actions: [empireAct(a, "Slot it", "primary")],
+      actions: [empireAct(a, priced("Slot it"), "primary")],
     });
   });
 
   return empireGroup("Government", current, empireGrid(govs, "No other government is unlocked yet.")) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
-          ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : ""),
+          ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : "") + deckNote,
       empireGrid(frameCards, "This government provides no policy slots.")) +
     empireGroup("Cards in hand", `${slottable.length} available`,
       empireGrid(slottable, "Every unlocked card is already slotted."));
