@@ -491,7 +491,10 @@
     "charges": 3,
     "religious_strength": 75,
     "religious_spread": 0,
-    "requires_building": "temple"
+    "requires_building": "temple",
+    "effects": {
+      "home_religious_strength": 35
+    }
   },
   "battering_ram": {
     "class": "support",
@@ -951,13 +954,14 @@
     "class": "military", "cost": 200, "maintenance": 3, "moves": 2, "strength": 40,
     "bombard_strength": 50, "range": 2, "tech": "military_engineering", "unique_to": "Khmer",
     "replaces": "trebuchet", "siege": true, "promotion_class": "siege", "zone_of_control": true,
-    "upgrade_to": "bombard", "obsolete_tech": "guidance_systems"
+    "upgrade_to": "bombard", "obsolete_tech": "guidance_systems",
+    "effects": {"attack_after_move": 1}
   },
   "hwacha": {
     "class": "military", "cost": 250, "maintenance": 3, "moves": 2, "strength": 45,
     "ranged_strength": 60, "range": 2, "tech": "gunpowder", "unique_to": "Korea",
     "replaces": "field_cannon", "promotion_class": "ranged", "upgrade_to": "machine_gun",
-    "obsolete_tech": "advanced_ballistics"
+    "field_setup": true, "obsolete_tech": "advanced_ballistics"
   },
   "hetairoi": {
     "class": "military", "cost": 100, "maintenance": 2, "moves": 4, "strength": 36,
@@ -1090,6 +1094,7 @@
   "medic": {"class": "support", "cost": 370, "maintenance": 5, "moves": 2, "tech": "sanitation", "effects": {"adjacent_heal": 20}, "upgrade_to": "supply_convoy"},
   "tank": {
     "class": "military", "cost": 480, "maintenance": 6, "moves": 4, "strength": 85,
+    "clear_terrain_start_movement": 1,
     "tech": "combustion", "requires_resource": "oil", "resource_cost": 1, "resource_maintenance": 1, "cavalry": true,
     "promotion_class": "heavy_cavalry", "zone_of_control": true,
     "upgrade_to": "modern_armor"
@@ -1125,6 +1130,7 @@
   "drone": {"class": "support", "cost": 420, "maintenance": 3, "moves": 3, "tech": "computers", "sight": 5, "effects": {"adjacent_siege_range": 1, "adjacent_siege_bombard": 5}},
   "modern_armor": {
     "class": "military", "cost": 680, "maintenance": 8, "moves": 4, "strength": 95,
+    "clear_terrain_start_movement": 1,
     "tech": "composites", "requires_resource": "oil", "resource_cost": 1, "resource_maintenance": 1, "cavalry": true,
     "promotion_class": "heavy_cavalry", "zone_of_control": true
   },

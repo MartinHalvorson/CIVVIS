@@ -92,13 +92,18 @@ class TheSiteInTheFastLane(unittest.TestCase):
                 self.assertFalse(embedded & {name.encode() for name in told})
 
     def test_the_sites_tests_run_whatever_lane_a_pull_request_takes(self):
-        """What makes the lane safe for a page: the job that tests the pages
-        does not ask this script anything."""
+        """What makes the lane safe for a page: the step that tests the pages
+        does not wait on this script's answer. (The job does ask it, for the
+        browser's build of the library: `tools/test_ci_gate.py`.)"""
         root = Path(__file__).resolve().parent.parent
         workflow = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         job = workflow.split("\n  published-build:\n", 1)[1].split("\n  control-mod:\n", 1)[0]
         self.assertIn("run: python3 beta/run_tests.py\n", job)
-        self.assertNotIn("rust_gate", "\n".join(line.partition("#")[0] for line in job.splitlines()))
+        [tests] = [step for step in job.split("\n      - ") if "run: python3 beta/run_tests.py\n" in step]
+        said = "\n".join(line.partition("#")[0] for line in tests.splitlines())
+        self.assertNotIn("rust_gate", said)
+        self.assertNotIn(" if:", said)
+        self.assertNotIn("continue-on-error", job)
 
 
 if __name__ == "__main__":

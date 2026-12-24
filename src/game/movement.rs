@@ -2819,6 +2819,18 @@ impl Game {
     /// unit or either endpoint is absent, or the event is not one map edge.
     /// The authoritative game is never changed.
     pub fn can_move_observed_step(&self, uid: u32, from: Pos, to: Pos) -> Option<bool> {
+        Some(self.observed_step_probe(uid, from, to)?.can_move(uid, to))
+    }
+
+    /// [`Self::can_move_observed_step`] for an edge the unit walked on from: a
+    /// tile it crossed, where a friend may stand, and not one it finished on.
+    pub fn can_cross_observed_step(&self, uid: u32, from: Pos, to: Pos) -> Option<bool> {
+        let probe = self.observed_step_probe(uid, from, to)?;
+        Some(probe.can_move_step(uid, to, false))
+    }
+
+    /// The isolated branch both readings of a host-observed edge are asked on.
+    fn observed_step_probe(&self, uid: u32, from: Pos, to: Pos) -> Option<Game> {
         if !self.units.contains_key(&uid)
             || !self.map.tiles.contains_key(&from)
             || !self.map.tiles.contains_key(&to)
@@ -2854,7 +2866,7 @@ impl Game {
             unit.host_embarked = None;
             unit.started_turn_in_zoc = false;
         }
-        Some(probe.can_move(uid, to))
+        Some(probe)
     }
 
     /// `can_move` for a hex in the middle of a longer walk, where the unit is
@@ -3714,7 +3726,10 @@ impl Game {
             if through_units {
                 return true;
             }
-            if has_great_person_plots && self.foreign_great_person_blocks(pos, u.owner) {
+            if has_great_person_plots
+                && !unit_is_religious
+                && self.foreign_great_person_blocks(pos, u.owner)
+            {
                 return false;
             }
             if let Some(mask) = war_mask {
@@ -4141,8 +4156,11 @@ impl Game {
         // and the arrival is not.
         let mut stacked = false;
         // A Great Person the host has on this plot but CIVVIS has no unit for,
-        // read from the plot map. A foreign one blocks every unit, at war or
-        // not: Firaxis captures no Great Person. Live King
+        // read from the plot map. A foreign one blocks every unit but a
+        // religious one, at war or not: Firaxis captures no Great Person, and
+        // religious units hold a layer of their own (28 live Deity games,
+        // December 23 and 24: Missionaries, Apostles and Gurus entered a
+        // rival Great Person's plot 84 times in 18 of them). Live King
         // civvis-20261004T160213Z (game 65) ordered a helicopter MOVE_TO
         // (44,20), a Babylonian Great Scientist's plot beside Kar-Shamash, on
         // turns 193-195 at war with Babylon: the host left it where it stood
@@ -4151,7 +4169,9 @@ impl Game {
         if !self.great_person_plots.is_empty() {
             if let Some(owner) = self.great_person_plots.get(&pos) {
                 if *owner != u.owner {
-                    return Entry::Blocked;
+                    if !u_religious {
+                        return Entry::Blocked;
+                    }
                 } else if (uflags & MOV_U_CIVILIAN) != 0 {
                     stacked = true;
                 }

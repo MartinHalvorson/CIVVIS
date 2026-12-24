@@ -7144,21 +7144,6 @@ impl Game {
         }
     }
 
-    #[inline]
-    fn resolve_closed_borders_bits(&self) -> Option<Arc<Vec<u64>>> {
-        let grid = &self.map.tiles;
-        let tile_len = grid.values().as_slice().len();
-        if tile_len == 0 {
-            return None;
-        }
-        let mut words = vec![0u64; tile_len.div_ceil(64)];
-        for &pos in &self.closed_borders {
-            let idx = grid.index_of(pos)?;
-            words[idx >> 6] |= 1u64 << (idx & 63);
-        }
-        Some(Arc::new(words))
-    }
-
     #[cold]
     #[inline(never)]
     fn flow_passer_enemy_patrol_blocks(
@@ -7310,24 +7295,15 @@ impl Game {
             || territory_access_fallback
                 .as_ref()
                 .is_some_and(|access| access.iter().any(|&ok| !ok));
-        let (closed_bits, closed_bounds) = if access_class == 0 && self.closed_borders_bind(u.owner)
-        {
-            if let Some(bits) = self.resolve_closed_borders_bits() {
-                (Some(bits), None)
-            } else {
-                (
-                    None,
-                    self.closed_borders
-                        .first()
-                        .copied()
-                        .zip(self.closed_borders.last().copied()),
-                )
-            }
+        let closed_bounds = if access_class == 0 && self.closed_borders_bind(u.owner) {
+            self.closed_borders
+                .first()
+                .copied()
+                .zip(self.closed_borders.last().copied())
         } else {
-            (None, None)
+            None
         };
-        let check_territory =
-            any_territory_denied || closed_bits.is_some() || closed_bounds.is_some();
+        let check_territory = any_territory_denied || closed_bounds.is_some();
         let city_slots = self.city_by_pos.slots().as_slice();
         let city_owners = if has_foreign_cities {
             self.cities.dense_owners()
@@ -7402,14 +7378,7 @@ impl Game {
                         }
                     }
                     None => {
-                        if let Some(bits) = closed_bits.as_deref() {
-                            let blocked = (bits[to_index >> 6] & (1u64 << (to_index & 63))) != 0;
-                            #[cfg(debug_assertions)]
-                            debug_assert_eq!(blocked, self.closed_borders.contains(&pos));
-                            if blocked {
-                                return false;
-                            }
-                        } else if let Some((min_pos, max_pos)) = closed_bounds {
+                        if let Some((min_pos, max_pos)) = closed_bounds {
                             if pos >= min_pos
                                 && pos <= max_pos
                                 && self.closed_borders.contains(&pos)
@@ -7445,6 +7414,7 @@ impl Game {
                 return true;
             }
             if has_great_person_plots
+                && !unit_is_religious
                 && self
                     .great_person_plots
                     .get(&pos)

@@ -100,59 +100,74 @@ impl BasicAi {
         want_ranged: bool,
     ) -> bool {
         let budget = g.players[pid].gold - reserve;
-        if budget <= 0.0 {
+        if budget <= 0.0 || city_ids.is_empty() {
             return false;
         }
-        let choose = |role: Option<bool>| -> Option<(u32, String)> {
-            let mut best: Option<(f64, f64, String, u32)> = None;
+        // Pre-filter player-invariant unit candidates once across all cities
+        // and both role passes instead of scanning the full rules unit map per city.
+        let candidates: Vec<(Name, bool, bool, f64, f64)> = g
+            .rules
+            .units
+            .iter()
+            .filter_map(|(&name, spec)| {
+                let has_ranged = spec.has_ranged_attack();
+                let is_melee = spec.is_melee_capable();
+                if spec.class != "military"
+                    || (!self.legacy_defender_purchases && spec.promotion_class == "recon")
+                    || spec.domain.as_deref() == Some("sea")
+                    || (!has_ranged && !is_melee)
+                {
+                    return None;
+                }
+                // `parity-upgrades-before-it-buys-2`: no obsolete body.
+                if self.obsolete_military_buys_barred && Self::obsolete_buy(g, name.as_str()) {
+                    return None;
+                }
+                let power = spec.strength.max(spec.ranged_attack_strength());
+                Some((name, has_ranged, is_melee, spec.cost, power))
+            })
+            .collect();
+        let choose = |role: Option<bool>| -> Option<(u32, Name)> {
+            let mut best: Option<(f64, f64, Name, u32)> = None;
             for cid in city_ids {
-                for (name, spec) in &g.rules.units {
+                for &(name, has_ranged, is_melee, spec_cost, power) in &candidates {
                     let matches_role = match role {
-                        Some(true) => spec.has_ranged_attack(),
-                        Some(false) => spec.is_melee_capable(),
-                        None => spec.has_ranged_attack() || spec.is_melee_capable(),
+                        Some(true) => has_ranged,
+                        Some(false) => is_melee,
+                        None => true,
                     };
-                    if spec.class != "military"
-                        || (!self.legacy_defender_purchases && spec.promotion_class == "recon")
-                        || spec.domain.as_deref() == Some("sea")
-                        || !matches_role
-                    {
-                        continue;
-                    }
-                    // `parity-upgrades-before-it-buys-2`: no obsolete body.
-                    if self.obsolete_military_buys_barred && Self::obsolete_buy(g, name.as_str()) {
+                    if !matches_role {
                         continue;
                     }
                     // Current controllers budget the actual purchase quote.
                     // The historical anchor retains its original price and
                     // predicate order, together with its old recon eligibility.
                     let price = if self.legacy_defender_purchases {
-                        spec.cost * 4.0
+                        spec_cost * 4.0
                     } else {
-                        let Some(price) = g.unit_purchase_cost(pid, *cid, name, "gold") else {
+                        let Some(price) = g.unit_purchase_cost(pid, *cid, &name, "gold") else {
                             continue;
                         };
                         price
                     };
                     if price > budget + 1e-9
-                        || !g.can_produce(pid, *cid, &Item::Unit { unit: *name })
-                        || g.purchase_is_blocked(*cid, &Item::Unit { unit: *name })
+                        || !g.can_produce(pid, *cid, &Item::Unit { unit: name })
+                        || g.purchase_is_blocked(*cid, &Item::Unit { unit: name })
                     {
                         continue;
                     }
-                    let power = spec.strength.max(spec.ranged_attack_strength());
-                    let replace = match &best {
+                    let replace = match best {
                         None => true,
                         Some((bp, bc, bn, bid)) => {
-                            power > *bp + 1e-9
-                                || ((power - *bp).abs() < 1e-9
-                                    && (price < *bc - 1e-9
-                                        || ((price - *bc).abs() < 1e-9
-                                            && (name.as_str(), *cid) < (bn.as_str(), *bid))))
+                            power > bp + 1e-9
+                                || ((power - bp).abs() < 1e-9
+                                    && (price < bc - 1e-9
+                                        || ((price - bc).abs() < 1e-9
+                                            && (name.as_str(), *cid) < (bn.as_str(), bid))))
                         }
                     };
                     if replace {
-                        best = Some((power, price, name.to_string(), *cid));
+                        best = Some((power, price, name, *cid));
                     }
                 }
             }
@@ -166,7 +181,7 @@ impl BasicAi {
             pid,
             &Action::Buy {
                 city,
-                unit: Name::new(&unit),
+                unit,
                 formation: 0,
                 currency: "gold".to_string(),
             },
@@ -199,7 +214,7 @@ impl BasicAi {
         }
         let budget = g.players[pid].gold - reserve;
         let discretionary_budget = g.players[pid].gold - reserve.max(0.0);
-        if budget <= 0.0 {
+        if budget <= 0.0 || city_ids.is_empty() {
             return false;
         }
 
@@ -207,36 +222,48 @@ impl BasicAi {
         // responding to each city's housing, amenity, and defensive needs.
         // Only one purchase is made per turn, keeping the action workload
         // bounded even at Lightning spectator speed.
-        let mut best: Option<(f64, f64, f64, String, u32)> = None;
-        for cid in city_ids {
-            let city = &g.cities[cid];
-            let housing_need = (city.pop as f64 + 2.0 - g.city_housing(city)).max(0.0);
-            let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
-            for (building, spec) in &g.rules.buildings {
-                if spec.wonder
-                    || !g.can_produce(
-                        pid,
-                        *cid,
-                        &Item::Building {
-                            building: *building,
-                        },
-                    )
-                    || g.purchase_is_blocked(
-                        *cid,
-                        &Item::Building {
-                            building: *building,
-                        },
-                    )
-                {
-                    continue;
+        // Pre-filter non-wonder buildings and compute city-independent terms once.
+        let player = &g.players[pid];
+        let monument = crate::name!("monument");
+        let granary = crate::name!("granary");
+        let candidates: Vec<(Name, &crate::rules::BuildingSpec, f64, bool)> = g
+            .rules
+            .buildings
+            .iter()
+            .filter_map(|(&building, spec)| {
+                if spec.wonder {
+                    return None;
                 }
-                let Some(price) = g.building_purchase_cost(pid, *cid, building, "gold") else {
-                    continue;
-                };
+                if spec.tech.is_some_and(|t| !player.techs.contains(&t))
+                    || spec.civic.is_some_and(|c| !player.civics.contains(&c))
+                {
+                    return None;
+                }
                 let available = if spec.outer_defense > 0 {
                     budget
                 } else {
                     discretionary_budget
+                };
+                if available <= 0.0 {
+                    return None;
+                }
+                Some((building, spec, available, building == granary))
+            })
+            .collect();
+        let mut best: Option<(f64, f64, f64, Name, u32)> = None;
+        for cid in city_ids {
+            let city = &g.cities[cid];
+            let housing_need = (city.pop as f64 + 2.0 - g.city_housing(city)).max(0.0);
+            let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
+            for &(building, spec, available, is_granary) in &candidates {
+                if city.buildings.contains(&building)
+                    || !g.can_produce(pid, *cid, &Item::Building { building })
+                    || g.purchase_is_blocked(*cid, &Item::Building { building })
+                {
+                    continue;
+                }
+                let Some(price) = g.building_purchase_cost(pid, *cid, &building, "gold") else {
+                    continue;
                 };
                 if price > available + 1e-9 {
                     continue;
@@ -260,10 +287,10 @@ impl BasicAi {
                     + spec.builder_charges.max(0) as f64 * 24.0
                     + spec.unit_levels.max(0) as f64 * 18.0
                     - spec.maintenance.max(0.0) * 10.0;
-                if building == "monument" {
+                if building == monument {
                     value += 90.0;
                 }
-                if building == "granary" && housing_need > 0.0 {
+                if is_granary && housing_need > 0.0 {
                     value += 120.0;
                 }
                 if spec.outer_defense > 0 {
@@ -277,21 +304,21 @@ impl BasicAi {
                     continue;
                 }
                 let efficiency = value / price.max(1.0);
-                let replace = match &best {
+                let replace = match best {
                     None => true,
                     Some((old_efficiency, old_value, old_price, old_building, old_cid)) => {
-                        efficiency > *old_efficiency + 1e-9
-                            || ((efficiency - *old_efficiency).abs() < 1e-9
-                                && (value > *old_value + 1e-9
-                                    || ((value - *old_value).abs() < 1e-9
-                                        && (price < *old_price - 1e-9
-                                            || ((price - *old_price).abs() < 1e-9
+                        efficiency > old_efficiency + 1e-9
+                            || ((efficiency - old_efficiency).abs() < 1e-9
+                                && (value > old_value + 1e-9
+                                    || ((value - old_value).abs() < 1e-9
+                                        && (price < old_price - 1e-9
+                                            || ((price - old_price).abs() < 1e-9
                                                 && (building.as_str(), *cid)
-                                                    < (old_building.as_str(), *old_cid))))))
+                                                    < (old_building.as_str(), old_cid))))))
                     }
                 };
                 if replace {
-                    best = Some((efficiency, value, price, building.to_string(), *cid));
+                    best = Some((efficiency, value, price, building, *cid));
                 }
             }
         }
@@ -302,7 +329,7 @@ impl BasicAi {
             pid,
             &Action::BuyBuilding {
                 city,
-                building: Name::new(&building),
+                building,
                 currency: "gold".to_string(),
             },
         )
